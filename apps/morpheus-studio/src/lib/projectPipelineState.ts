@@ -1,4 +1,4 @@
-import { GENERATING_PROJECT_STATUSES } from './pipelineDisplay';
+import { GENERATING_PROJECT_STATUSES, executionStateLabel, humanizeWorkerFailure } from './pipelineDisplay';
 import type { Project } from '../types';
 
 export type ProjectPipelineAttentionTone = 'error' | 'paused' | 'waiting';
@@ -20,13 +20,12 @@ export interface ProjectPipelineAttention {
 export function isPipelineFailureActionable(
   status: Project['status'],
   workerStatus?: string | null,
-  options: { hasAuthoritativeStageArtifacts?: boolean } = {},
+  _options: { hasAuthoritativeStageArtifacts?: boolean } = {},
 ): boolean {
   const failed = String(workerStatus || '').trim().toLowerCase();
   return (
     (failed === 'error' || failed === 'failed') &&
-    GENERATING_PROJECT_STATUSES.includes(status) &&
-    !options.hasAuthoritativeStageArtifacts
+    GENERATING_PROJECT_STATUSES.includes(status)
   );
 }
 
@@ -51,19 +50,57 @@ export function projectPipelineAttention(
     };
   }
 
+  const execution = job.execution;
+  if (execution?.state === 'replanning') {
+    const needsRevisionRetry = Boolean(
+      execution.retryable &&
+        (execution.action === 'retry' ||
+          execution.resolutionAction === 'retry_current_revision' ||
+          execution.resolutionAction === 'replan_retry'),
+    );
+    return {
+      tone: 'waiting',
+      label: needsRevisionRetry
+        ? 'Refresh & retry'
+        : executionStateLabel(execution) || 'Refreshing changes',
+      detail: execution.displayMessage,
+    };
+  }
+  if (execution?.state === 'blocked' || execution?.state === 'awaiting_user_gate') {
+    return {
+      tone: 'waiting',
+      label: executionStateLabel(execution) || 'Waiting',
+      detail: execution.displayMessage,
+    };
+  }
+  if (execution?.state === 'paused') {
+    return {
+      tone: 'paused',
+      label: 'Paused',
+      detail: execution.displayMessage,
+    };
+  }
+  if (execution?.state === 'failed') {
+    return {
+      tone: 'error',
+      label: 'Needs attention',
+      detail: execution.displayMessage,
+    };
+  }
+
   const status = job.status.trim().toLowerCase();
   if (job.cancelRequested || status === 'cancel_requested' || status === 'cancelled') {
     return {
       tone: 'paused',
       label: 'Paused',
-      detail: job.message || 'Pipeline work was cancelled and can be resumed from the workspace.',
+      detail: 'Pipeline work is paused and can be resumed from the workspace.',
     };
   }
   if (status === 'error' || status === 'failed') {
     return {
       tone: 'error',
       label: 'Needs attention',
-      detail: job.message || 'The latest pipeline job failed.',
+      detail: humanizeWorkerFailure(job.message || 'The latest pipeline job failed.'),
     };
   }
   if (status === 'complete') {

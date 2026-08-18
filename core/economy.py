@@ -239,6 +239,7 @@ class EconomyPreflightResult:
     # The buffered/floored hold the preflight compares the balance against.
     # Defaults to 0 so existing constructions stay valid.
     required_hold_credits: float = 0.0
+    authoring_revision: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -260,6 +261,7 @@ class EconomyPreflightResult:
             # less than the gate requires, so the next attempt blocked again.
             "required_hold_credits": int(self.required_hold_credits),
             "audit_only": self.audit_only,
+            "authoring_revision": self.authoring_revision,
         }
 
 
@@ -309,6 +311,41 @@ def estimate_job_cost(
     return credits
 
 
+def required_hold_credits_for_job(
+    estimated_base_cost_usd: float,
+    *,
+    markup_rate: float = FALLBACK_MARKUP_RATES["payg"],
+    tier_id: str = "payg",
+    project_profile: str | None = None,
+    min_hold_credits: int = 0,
+    buffer_percent: float | None = None,
+) -> int:
+    """Return the exact whole-credit reservation used by preflight.
+
+    Quote surfaces and the mutating gate must share this pure calculation;
+    otherwise a user can accept a displayed price and immediately fail a
+    larger hidden buffered hold. ``buffer_percent=None`` reads the configured
+    runtime buffer, while tests/callers may inject a stable value.
+    """
+    estimated_credits = estimate_job_cost(
+        estimated_base_cost_usd,
+        markup_rate,
+        tier_id=tier_id,
+        project_profile=project_profile,
+    )
+    buffer = (
+        hold_buffer_percent()
+        if buffer_percent is None
+        else max(0.0, float(buffer_percent))
+    )
+    buffered = (
+        math.ceil(estimated_credits * (1.0 + buffer) - 1e-9)
+        if estimated_credits > 0
+        else 0
+    )
+    return max(buffered, max(0, int(min_hold_credits or 0)))
+
+
 async def economy_preflight_gate(
     user_id: str,
     pipeline_job_id: str,
@@ -316,12 +353,14 @@ async def economy_preflight_gate(
     estimated_base_cost_usd: float = 0.0,
     project_profile: str | None = None,
     min_hold_credits: int = 0,
+    authoring_revision: str | None = None,
 ) -> EconomyPreflightResult:
     """Pre-flight credit gate: estimate cost, check balance, place hold.
 
     When the economy is disabled or in audit mode, the gate logs what it
     would do but does not block.
     """
+    revision = str(authoring_revision or "").strip() or None
     if not economy_enabled():
         return EconomyPreflightResult(
             allowed=True,
@@ -332,6 +371,7 @@ async def economy_preflight_gate(
             hold_id=None,
             balance_credits=0.0,
             audit_only=True,
+            authoring_revision=revision,
         )
 
     audit_only = economy_audit_mode()
@@ -346,6 +386,7 @@ async def economy_preflight_gate(
             hold_id=None,
             balance_credits=0.0,
             audit_only=True,
+            authoring_revision=revision,
         )
 
     tier_id, markup_rate = await resolve_user_tier(user_id)
@@ -355,7 +396,6 @@ async def economy_preflight_gate(
         tier_id=tier_id,
         project_profile=project_profile,
     )
-    buffer = hold_buffer_percent()
     # Whole credits only: the credit is the billing unit, so every wallet
     # movement is integral. The hold rounds UP (buffer absorbs the round);
     # settlement refunds land the net charge on the billed integer.
@@ -365,12 +405,13 @@ async def economy_preflight_gate(
     # (core.financials.unit_credits_billed), so a phase weighted toward $0.005
     # upscales bills more credits than converting its dollar total once would
     # suggest; at observed live model mixes that gap sits inside the 20%.
-    hold_amount = math.ceil(estimated_credits * (1.0 + buffer) - 1e-9) if estimated_credits > 0 else 0
-    # Per-phase reserve floor (PHASE_MIN_HOLD_CREDITS). Only ever raises the
-    # hold; settlement still refunds down to what the job actually used, so a
-    # floor costs the user nothing on a cheap run.
-    if min_hold_credits > 0:
-        hold_amount = max(hold_amount, int(min_hold_credits))
+    hold_amount = required_hold_credits_for_job(
+        estimated_base_cost_usd,
+        markup_rate=markup_rate,
+        tier_id=tier_id,
+        project_profile=project_profile,
+        min_hold_credits=min_hold_credits,
+    )
 
     wallet = await persistence.get_wallet(user_id)
     balance = float(wallet.get("balance_credits") or 0) if wallet else 0.0
@@ -391,6 +432,8 @@ async def economy_preflight_gate(
                 hold_id=None,
                 balance_credits=balance,
                 audit_only=True,
+                required_hold_credits=hold_amount,
+                authoring_revision=revision,
             )
         return EconomyPreflightResult(
             allowed=False,
@@ -401,7 +444,9 @@ async def economy_preflight_gate(
             hold_id=None,
             balance_credits=balance,
             audit_only=False,
-            required_hold_credits=hold_amount,)
+            required_hold_credits=hold_amount,
+            authoring_revision=revision,
+        )
 
     hold_id: str | None = None
     if hold_amount > 0:
@@ -415,6 +460,7 @@ async def economy_preflight_gate(
                 tier_id=tier_id,
                 markup_rate=markup_rate,
                 description=f"Hold — {stage_label_from_job_ref(pipeline_job_id)} (refunds if unused)",
+                metadata={"authoring_revision": revision} if revision else None,
             )
             hold_row = await persistence.create_hold(
                 user_id=user_id,
@@ -423,6 +469,7 @@ async def economy_preflight_gate(
                 estimated_cost_usd=estimated_base_cost_usd,
                 tier_id=tier_id,
                 api_markup_rate=markup_rate,
+                authoring_revision=revision,
             )
             hold_id = str(hold_row.get("id") or "")
             wallet = await persistence.get_wallet(user_id)
@@ -442,6 +489,8 @@ async def economy_preflight_gate(
                     hold_id=None,
                     balance_credits=balance,
                     audit_only=False,
+                    required_hold_credits=hold_amount,
+                    authoring_revision=revision,
                 )
 
     return EconomyPreflightResult(
@@ -453,6 +502,8 @@ async def economy_preflight_gate(
         hold_id=hold_id,
         balance_credits=balance,
         audit_only=audit_only,
+        required_hold_credits=hold_amount,
+        authoring_revision=revision,
     )
 
 

@@ -15,9 +15,74 @@ from core.economy import (
     stage_label_from_job_ref,
 )
 from core.financials import TIER_MARKUPS, job_credits_billed
-from core.cost_router import route
+from core.cost_router import RoutedCharge, route
 
 logger = logging.getLogger("core.economy_settlement")
+
+
+def _route_pipeline_job_units(
+    unit_costs: list[dict[str, Any]],
+    pipeline_job_id: str,
+) -> RoutedCharge:
+    """Route one job's provider rows through the product rules it executed.
+
+    ``media_restyle`` is deliberately a mixed product: converted stills use
+    the one-credit-per-twenty loss-leader, while the dependent clip rerenders
+    use the normal provider-cost rule.  Both children share one usage attempt
+    and one hold, so aggregating their rows under ``rule="job"`` erases that
+    boundary and overcharges the restyled stills.
+
+    The restyle handler stamps both ``generation_stage=restyle`` and
+    ``handler=restyle_image`` into the durable token-usage metadata.  Accept
+    either marker so rows written by the first revision-aware deployment are
+    still classified after a rolling deploy.  The special split is scoped to
+    the exact queue operation; the same metadata on any other job retains the
+    ordinary job rule.
+    """
+    job_ref = str(pipeline_job_id or "").strip()
+    job_key = job_ref.split(":", 1)[1] if ":" in job_ref else job_ref
+    if job_key != "media_restyle":
+        return route(unit_costs, rule="job")
+
+    def is_restyle_unit(row: dict[str, Any]) -> bool:
+        metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+        generation_stage = str(metadata.get("generation_stage") or "").strip().lower()
+        handler = str(metadata.get("handler") or "").strip().lower()
+        return generation_stage == "restyle" or handler == "restyle_image"
+
+    restyle_units = [row for row in unit_costs if is_restyle_unit(row)]
+    if not restyle_units:
+        return route(unit_costs, rule="job")
+
+    dependent_units = [row for row in unit_costs if not is_restyle_unit(row)]
+    restyle_charge = route(
+        restyle_units,
+        rule="restyle",
+        image_count=len(restyle_units),
+    )
+    dependent_charge = route(dependent_units, rule="job")
+    component_bases = [restyle_charge.basis]
+    if dependent_units:
+        component_bases.append(dependent_charge.basis)
+    basis = component_bases[0] if len(set(component_bases)) == 1 else "mixed"
+
+    return RoutedCharge(
+        credits=restyle_charge.credits + dependent_charge.credits,
+        billable_usd=restyle_charge.billable_usd + dependent_charge.billable_usd,
+        basis=basis,  # type: ignore[arg-type] - assembled from CostBasis values
+        rule="media_restyle",
+        priced_rows=restyle_charge.priced_rows + dependent_charge.priced_rows,
+        unpriced_rows=restyle_charge.unpriced_rows + dependent_charge.unpriced_rows,
+        media_units=restyle_charge.media_units + dependent_charge.media_units,
+        exact_credits=restyle_charge.exact_credits + dependent_charge.exact_credits,
+        detail={
+            "restyleImageCount": len(restyle_units),
+            "components": {
+                "restyle": restyle_charge.as_dict(),
+                "dependentMedia": dependent_charge.as_dict(),
+            },
+        },
+    )
 
 
 def _accepts_since(method: Any) -> bool:
@@ -44,6 +109,7 @@ async def settle_job(
     *,
     usage_job_id: str | None = None,
     durable_outputs_only: bool = False,
+    expected_authoring_revision: str | None = None,
 ) -> dict[str, Any] | None:
     """Settle a held credit amount against **billable** job costs only.
 
@@ -66,6 +132,30 @@ async def settle_job(
     if not hold or hold.get("status") != "held":
         logger.warning("settle_job_skip hold=%s status=%s", hold_id, hold.get("status") if hold else "missing")
         return None
+
+    expected_revision = str(expected_authoring_revision or "").strip()
+    hold_revision = str(hold.get("authoring_revision") or "").strip()
+    if expected_revision and hold_revision != expected_revision:
+        logger.error(
+            "settle_job_revision_mismatch hold=%s job=%s hold_revision=%s expected_revision=%s; releasing stale hold",
+            hold_id,
+            pipeline_job_id,
+            hold_revision or "legacy",
+            expected_revision,
+        )
+        released = await release_hold(
+            hold_id,
+            pipeline_job_id,
+            usage_job_id=usage_job_id,
+        )
+        return {
+            "hold_id": hold_id,
+            "pipeline_job_id": pipeline_job_id,
+            "revision_mismatch": True,
+            "hold_authoring_revision": hold_revision or None,
+            "expected_authoring_revision": expected_revision,
+            "released": bool(released),
+        }
 
     user_id = str(hold["user_id"])
     tier_id = str(hold.get("tier_id") or "payg")
@@ -150,7 +240,7 @@ async def settle_job(
     else:
         # The cost router is the one production conversion from provider rows
         # to credits. It also distinguishes truly free work from unpriced work.
-        routed = route(unit_costs, rule="job")
+        routed = _route_pipeline_job_units(unit_costs, pipeline_job_id)
         actual_base_cost = routed.billable_usd
         actual_credits = routed.credits
 
@@ -290,6 +380,7 @@ async def release_hold(
     pipeline_job_id: str,
     *,
     usage_job_id: str | None = None,
+    expected_authoring_revision: str | None = None,
 ) -> dict[str, Any] | None:
     """Release a hold back to the wallet on job failure/cancel. No credits consumed.
 
@@ -303,8 +394,35 @@ async def release_hold(
         return None
 
     hold = await persistence.get_hold(hold_id)
-    if not hold or hold.get("status") != "held":
+    if not hold:
         return None
+    hold_status = str(hold.get("status") or "").strip().lower()
+    if hold_status == "released":
+        # Idempotent recovery acknowledgement: there is no longer an active
+        # reservation to strand, so a fence-owned terminal writer may safely
+        # continue even if an earlier retry completed the transition.
+        return {
+            "hold_id": hold_id,
+            "pipeline_job_id": pipeline_job_id,
+            "released_credits": 0.0,
+            "platform_loss_usd": 0.0,
+            "usage_job_id": usage_job_id,
+            "already_transitioned": True,
+            "hold_status": hold_status,
+        }
+    if hold_status != "held":
+        return None
+
+    expected_revision = str(expected_authoring_revision or "").strip()
+    hold_revision = str(hold.get("authoring_revision") or "").strip()
+    if expected_revision and hold_revision != expected_revision:
+        logger.warning(
+            "release_hold_revision_mismatch hold=%s job=%s hold_revision=%s expected_revision=%s",
+            hold_id,
+            pipeline_job_id,
+            hold_revision or "legacy",
+            expected_revision,
+        )
 
     user_id = str(hold["user_id"])
     tier_id = str(hold.get("tier_id") or "payg")
@@ -396,6 +514,7 @@ async def settle_failed_job(
     pipeline_job_id: str,
     *,
     usage_job_id: str | None,
+    expected_authoring_revision: str | None = None,
 ) -> dict[str, Any] | None:
     """Settle durable outputs from a failed attempt; refund everything else."""
     return await settle_job(
@@ -403,4 +522,5 @@ async def settle_failed_job(
         pipeline_job_id,
         usage_job_id=usage_job_id,
         durable_outputs_only=True,
+        expected_authoring_revision=expected_authoring_revision,
     )

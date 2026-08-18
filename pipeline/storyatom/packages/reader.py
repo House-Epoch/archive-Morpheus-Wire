@@ -8,7 +8,7 @@ prompts.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -25,7 +25,42 @@ FAMILY_KINDS = {
 
 
 class PackageReadError(ValueError):
-    """Corrupt, missing, or unsupported package handoff."""
+    """Base class for an unusable Story Atom package handoff.
+
+    ``code`` is intentionally stable: media reports surface it to Studio and
+    worker logs so callers can offer the right recovery action without parsing
+    prose.
+    """
+
+    code = "package_read_error"
+
+
+class PackageMissingError(PackageReadError):
+    code = "package_missing"
+
+
+class PackageCorruptError(PackageReadError):
+    code = "package_corrupt"
+
+
+class PackageUnsupportedSchemaError(PackageReadError):
+    code = "package_schema_unsupported"
+
+
+class PackageLegacyRevisionError(PackageReadError):
+    code = "package_revision_missing"
+
+
+class PackageStaleError(PackageReadError):
+    code = "package_stale"
+
+
+class PackageCurrentRevisionError(PackageReadError):
+    code = "package_current_revision_unavailable"
+
+
+class PackageAmbiguousError(PackageReadError):
+    code = "package_ambiguous"
 
 
 @dataclass(frozen=True)
@@ -37,6 +72,7 @@ class PackageManifest:
     packages: tuple[dict[str, Any], ...]
     gaps: tuple[dict[str, Any], ...]
     scope: str = ""
+    authoring_revision: str = ""
 
     def packages_of(self, *kinds: str) -> tuple[dict[str, Any], ...]:
         wanted = set(kinds)
@@ -83,14 +119,17 @@ def discover_handoff_paths(
         if path.is_file() and resolved not in seen:
             found.append(path)
             seen.add(resolved)
-    if found:
-        return found
     extras = sorted(
         path
         for path in graph.glob("generation_packages*.json")
         if path.is_file()
     )
-    return extras
+    for path in extras:
+        resolved = path.resolve()
+        if resolved not in seen:
+            found.append(path)
+            seen.add(resolved)
+    return found
 
 
 def discover_project_handoff_paths(
@@ -113,43 +152,43 @@ def _find_sandbox(project_dir: Path | str) -> Path | None:
 def load_manifest(path: Path | str) -> PackageManifest:
     file_path = Path(path)
     if not file_path.is_file():
-        raise PackageReadError(f"package handoff missing: {file_path}")
+        raise PackageMissingError(f"package handoff missing: {file_path}")
     try:
         payload = json.loads(file_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-        raise PackageReadError(
+        raise PackageCorruptError(
             f"package handoff unreadable: {file_path} ({type(exc).__name__})"
         ) from exc
     if not isinstance(payload, dict):
-        raise PackageReadError(f"package handoff is not an object: {file_path}")
+        raise PackageCorruptError(f"package handoff is not an object: {file_path}")
     fmt = str(payload.get("format") or "").strip()
     if fmt != HANDOFF_FORMAT:
-        raise PackageReadError(
+        raise PackageUnsupportedSchemaError(
             f"unsupported package format {fmt!r} in {file_path}; "
             f"expected {HANDOFF_FORMAT}"
         )
     packages = payload.get("packages")
     gaps = payload.get("gaps")
     if not isinstance(packages, list):
-        raise PackageReadError(f"packages[] missing or not a list: {file_path}")
+        raise PackageCorruptError(f"packages[] missing or not a list: {file_path}")
     if not isinstance(gaps, list):
-        raise PackageReadError(f"gaps[] missing or not a list: {file_path}")
+        raise PackageCorruptError(f"gaps[] missing or not a list: {file_path}")
     typed: list[dict[str, Any]] = []
     for index, item in enumerate(packages):
         if not isinstance(item, dict):
-            raise PackageReadError(
+            raise PackageCorruptError(
                 f"packages[{index}] is not an object in {file_path}"
             )
         kind = str(item.get("package_kind") or "").strip()
         if kind not in SUPPORTED_KINDS:
-            raise PackageReadError(
+            raise PackageUnsupportedSchemaError(
                 f"unsupported package_kind {kind!r} at packages[{index}] in {file_path}"
             )
         typed.append(dict(item))
     clean_gaps: list[dict[str, Any]] = []
     for index, item in enumerate(gaps):
         if not isinstance(item, dict):
-            raise PackageReadError(f"gaps[{index}] is not an object in {file_path}")
+            raise PackageCorruptError(f"gaps[{index}] is not an object in {file_path}")
         clean_gaps.append(
             {
                 "kind": str(item.get("kind") or ""),
@@ -165,9 +204,31 @@ def load_manifest(path: Path | str) -> PackageManifest:
     )
     declared = payload.get("package_count")
     count = len(typed)
-    if declared is not None and int(declared) != count:
-        raise PackageReadError(
-            f"package_count {declared} disagrees with packages[] length {count} in {file_path}"
+    if declared is not None:
+        try:
+            declared_count = int(declared)
+        except (TypeError, ValueError) as exc:
+            raise PackageCorruptError(
+                f"package_count {declared!r} is not an integer in {file_path}"
+            ) from exc
+        if declared_count != count:
+            raise PackageCorruptError(
+                f"package_count {declared} disagrees with packages[] length {count} in {file_path}"
+            )
+    filename_scope = _scope_from_name(file_path)
+    raw_scope = payload.get("scope")
+    if raw_scope is not None and not isinstance(raw_scope, str):
+        raise PackageCorruptError(f"package scope must be a string in {file_path}")
+    declared_scope = str(raw_scope or "").strip()
+    if filename_scope and declared_scope and filename_scope != declared_scope:
+        raise PackageCorruptError(
+            f"package scope {declared_scope!r} disagrees with filename scope "
+            f"{filename_scope!r} in {file_path}"
+        )
+    raw_revision = payload.get("authoring_revision")
+    if raw_revision is not None and not isinstance(raw_revision, str):
+        raise PackageCorruptError(
+            f"authoring_revision must be a string in {file_path}"
         )
     return PackageManifest(
         path=file_path,
@@ -176,7 +237,8 @@ def load_manifest(path: Path | str) -> PackageManifest:
         package_count=count,
         packages=tuple(typed),
         gaps=tuple(clean_gaps),
-        scope=_scope_from_name(file_path),
+        scope=declared_scope or filename_scope,
+        authoring_revision=str(raw_revision or "").strip(),
     )
 
 
@@ -188,22 +250,106 @@ def load_project_manifest(
     project_dir: Path | str,
     *,
     scope: str | None = None,
+    current_authoring_revision: str | None = None,
+    allow_legacy: bool = True,
 ) -> PackageManifest:
-    """Load the authoritative aggregate handoff, preferring scoped files."""
+    """Load one authoritative handoff.
+
+    When ``current_authoring_revision`` is supplied, existence and filename
+    preference are never enough: only an exact revision match is eligible.
+    ``allow_legacy`` exists solely for explicit migration/legacy lanes.
+    """
     paths = discover_project_handoff_paths(project_dir, scope=scope)
     if not paths:
-        raise PackageReadError(
+        raise PackageMissingError(
             f"no Story Atom generation_packages handoff under {project_dir}"
         )
-    # Prefer the full aggregate over a cast-only checkpoint.
+    manifests: list[PackageManifest] = []
+    errors: list[PackageReadError] = []
+    for path in paths:
+        try:
+            manifests.append(load_manifest(path))
+        except PackageReadError as exc:
+            errors.append(exc)
+    if not manifests:
+        # Preserve the most specific structural/schema diagnosis.
+        raise errors[0] if errors else PackageCorruptError(
+            f"no readable Story Atom generation_packages handoff under {project_dir}"
+        )
+
+    requested_scope = str(scope or "").strip()
+    exact_scope = [m for m in manifests if requested_scope and m.scope == requested_scope]
+    unscoped = [m for m in manifests if not m.scope]
+    # Revision freshness outranks filename/scope preference. During an atomic
+    # vendor handoff there may briefly be an old scope file beside the current
+    # aggregate; choosing the old exact-scope file first would report a false
+    # stale error even though the requested scope is present in the current
+    # aggregate. Other named scopes remain ineligible.
+    candidates = (
+        [*exact_scope, *unscoped]
+        if requested_scope
+        else unscoped or manifests
+    )
+    if not candidates:
+        available = ", ".join(sorted({m.scope or "<unscoped>" for m in manifests}))
+        raise PackageMissingError(
+            f"no package handoff for scope {requested_scope!r}; available scopes: {available}"
+        )
+
+    current = str(current_authoring_revision or "").strip()
+    if current:
+        matching = [m for m in candidates if m.authoring_revision == current]
+        if not matching:
+            available = ", ".join(
+                sorted({m.authoring_revision or "<unversioned>" for m in candidates})
+            )
+            raise PackageStaleError(
+                f"no package handoff matches current Story Atom revision {current!r}; "
+                f"available revisions: {available}"
+            )
+        candidates = matching
+    elif not allow_legacy and any(not m.authoring_revision for m in candidates):
+        raise PackageLegacyRevisionError(
+            "package handoff has no authoring_revision; re-run Story Atom packaging"
+        )
+
+    # Prefer a full aggregate over the cast checkpoint, then exact declared
+    # scope over an unscoped compatibility file. Equal-ranked duplicates are a
+    # contract error instead of a filename lottery.
     ranked = sorted(
-        paths,
-        key=lambda path: (
-            ".cast." in path.name or path.name.endswith("packages.cast.json"),
-            path.name,
+        candidates,
+        key=lambda manifest: (
+            ".cast." in manifest.path.name
+            or manifest.path.name.endswith("packages.cast.json"),
+            bool(requested_scope and manifest.scope != requested_scope),
+            manifest.path.name,
         ),
     )
-    return load_manifest(ranked[0])
+    best_rank = (
+        ".cast." in ranked[0].path.name
+        or ranked[0].path.name.endswith("packages.cast.json"),
+        bool(requested_scope and ranked[0].scope != requested_scope),
+    )
+    equally_ranked = [
+        m
+        for m in ranked
+        if (
+            ".cast." in m.path.name or m.path.name.endswith("packages.cast.json"),
+            bool(requested_scope and m.scope != requested_scope),
+        )
+        == best_rank
+    ]
+    if len(equally_ranked) > 1:
+        identities = {
+            tuple(package_identity(item) for item in manifest.packages)
+            for manifest in equally_ranked
+        }
+        if len(identities) > 1:
+            raise PackageAmbiguousError(
+                "multiple equally authoritative package handoffs disagree: "
+                + ", ".join(str(m.path) for m in equally_ranked)
+            )
+    return ranked[0]
 
 
 def merge_manifests(manifests: Iterable[PackageManifest]) -> PackageManifest:
@@ -213,9 +359,17 @@ def merge_manifests(manifests: Iterable[PackageManifest]) -> PackageManifest:
     families: list[str] = []
     last_path = Path(".")
     last_scope = ""
+    authoring_revision = ""
+    seen_revision: str | None = None
     for manifest in manifests:
         last_path = manifest.path
         last_scope = manifest.scope or last_scope
+        if seen_revision is not None and manifest.authoring_revision != seen_revision:
+            raise PackageStaleError(
+                "cannot merge package handoffs from different authoring revisions"
+            )
+        seen_revision = manifest.authoring_revision
+        authoring_revision = manifest.authoring_revision
         for family in manifest.families:
             if family not in families:
                 families.append(family)
@@ -231,6 +385,7 @@ def merge_manifests(manifests: Iterable[PackageManifest]) -> PackageManifest:
         packages=packages,
         gaps=tuple(gaps),
         scope=last_scope,
+        authoring_revision=authoring_revision,
     )
 
 

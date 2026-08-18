@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from web.sidecar_worker_payloads import (
     configured_worker_queue_capacity,
+    filter_superseded_pipeline_error_rows,
     queue_job_matches_worker_origin,
     resolve_worker_origin,
     service_build_revision,
+    supabase_job_to_worker_payload,
 )
 
 
@@ -63,3 +65,71 @@ def test_queue_job_matches_worker_origin_preserves_deploy_aliases() -> None:
     assert queue_job_matches_worker_origin({"payload": {"worker_origin": "deploy"}}, "deploy-hermetic-v2")
     assert queue_job_matches_worker_origin({"payload": {"worker_origin": "deploy-hermetic-v2"}}, "deploy")
     assert not queue_job_matches_worker_origin({"payload": {"worker_origin": "local-dev"}}, "deploy")
+
+
+def test_style_maintenance_completion_does_not_hide_generation_failure() -> None:
+    frame_error = {
+        "id": "frame-error",
+        "job_key": "frame_generation",
+        "status": "error",
+        "target_phase": 5,
+        "updated_at": "2026-08-17T10:00:00Z",
+    }
+    style_complete = {
+        "id": "style-complete",
+        "job_key": "media_style_change",
+        "status": "complete",
+        "target_phase": 6,
+        "updated_at": "2026-08-17T11:00:00Z",
+    }
+
+    assert filter_superseded_pipeline_error_rows(
+        [frame_error, style_complete]
+    ) == [frame_error, style_complete]
+
+    real_video_complete = {
+        **style_complete,
+        "id": "video-complete",
+        "job_key": "video_generation",
+    }
+    assert filter_superseded_pipeline_error_rows(
+        [frame_error, real_video_complete]
+    ) == [real_video_complete]
+
+
+def test_worker_payload_projects_only_sanitized_style_target() -> None:
+    def project(row):
+        return supabase_job_to_worker_payload(
+            row,
+            default_job_name=lambda name, _phase: name,
+            pipeline_job_status_from_row=lambda _row: None,
+            job_sub_progress=lambda *_args, **_kwargs: None,
+        )
+
+    worker = project(
+        {
+            "id": "job-1",
+            "job_key": "media_restyle",
+            "status": "queued",
+            "target_phase": 6,
+            "payload": {
+                "target_media_style": "new_digital_anime",
+                "media_style_mutation_id": "secret-control-id",
+                "project_fence_token": "secret-token",
+            },
+        }
+    )
+    assert worker["targetMediaStyle"] == "new_digital_anime"
+    assert "mediaStyleMutationId" not in worker
+    assert "projectFenceToken" not in worker
+
+    unsafe = project(
+        {
+            "id": "job-2",
+            "job_key": "media_style_change",
+            "status": "queued",
+            "target_phase": 6,
+            "payload": {"targetMediaStyle": "<script>"},
+        }
+    )
+    assert unsafe["targetMediaStyle"] is None

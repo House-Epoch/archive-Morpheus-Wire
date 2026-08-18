@@ -1,11 +1,18 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 
+import persistence
 from pipeline.storyatom.graph_handle import PictureUnit
-from pipeline.storyatom.recovery import reconcile_storyatom_production
-from web.workspace_workers import _failed_items_from_row
+from pipeline.storyatom.recovery import compact_recovery, reconcile_storyatom_production
+from web.workspace_workers import (
+    STATUS_UNAVAILABLE_WORKER_ID,
+    _failed_items_from_row,
+    apply_worker_revision_overlay,
+    workspace_queue_workers,
+)
 
 
 class _FakeStoryAtom:
@@ -184,8 +191,10 @@ def test_recovery_uses_clip_packages_and_owned_dialogue_failures(tmp_path: Path)
 
     assert clips["expectedIds"] == ["clip_scene_0001_0001", "clip_scene_0001_0002"]
     assert clips["failed"] == ["clip_scene_0001_0001"]
-    assert clips["missing"] == ["clip_scene_0001_0002"]
-    assert set(clips["retryTargets"]) == {"clip_scene_0001_0001", "clip_scene_0001_0002"}
+    assert clips["blocked"] == ["clip_scene_0001_0002"]
+    # One blocked sibling must not suppress the independent failed clip's
+    # exact recovery target.
+    assert clips["retryTargets"] == ["clip_scene_0001_0001"]
 
 
 def test_recovery_reports_fulfilled_gates(tmp_path: Path) -> None:
@@ -232,6 +241,334 @@ def test_worker_failed_items_promote_exact_retry_targets() -> None:
             "id": "frame_scene_0004_0011",
             "kind": "frame",
             "status": "failed",
-            "errorType": "provider returned no image",
+            "errorType": "execution_failed",
+            "reasonCode": "execution_failed",
+            "displayMessage": "This media item did not finish.",
         }
     ]
+
+
+def test_stale_failed_items_cannot_override_queue_replan_or_fence(
+    monkeypatch,
+) -> None:
+    failed_items = [
+        {
+            "id": "frame-old",
+            "kind": "frame",
+            "status": "failed",
+            "errorType": "Traceback /private/path token=secret",
+        }
+    ]
+
+    class Jobs:
+        async def list_pipeline_jobs(self, _project_id, *, include_terminal=True):
+            assert include_terminal is True
+            return [
+                {
+                    "job_key": "queued_job",
+                    "status": "queued",
+                    "target_phase": 5,
+                    "payload": {"failedItems": failed_items},
+                },
+                {
+                    "job_key": "revision_job",
+                    "status": "error",
+                    "target_phase": 6,
+                    "payload": {
+                        "failedItems": failed_items,
+                        "failure_cause": "authoring_revision_mismatch",
+                        "revisionState": "stale",
+                        "replanRequired": True,
+                        "resolutionAction": "retry_current_revision",
+                    },
+                },
+                {
+                    "job_key": "fence_job",
+                    "status": "queued",
+                    "target_phase": 5,
+                    "payload": {
+                        "failedItems": failed_items,
+                        "wait_reason": "project_fence",
+                        "blockedByJobKey": "active_job",
+                    },
+                },
+                {
+                    "job_key": "failed_job",
+                    "status": "error",
+                    "target_phase": 5,
+                    "payload": {"failedItems": failed_items},
+                },
+            ]
+
+    monkeypatch.setattr(persistence, "get_pipeline_jobs_persistence", lambda *_args: Jobs())
+    workers = asyncio.run(workspace_queue_workers("project_1"))
+    by_id = {worker["id"]: worker for worker in workers}
+
+    assert by_id["queued_job"]["execution"]["state"] == "queued"
+    assert by_id["revision_job"]["execution"]["state"] == "replanning"
+    assert by_id["fence_job"]["execution"]["state"] == "blocked"
+    for worker_id in ("queued_job", "revision_job", "fence_job"):
+        assert "failedItems" not in by_id[worker_id]
+        assert "Traceback" not in repr(by_id[worker_id])
+
+    assert by_id["failed_job"]["execution"]["state"] == "failed"
+    assert by_id["failed_job"]["retryTargets"] == ["frame-old"]
+    assert by_id["failed_job"]["execution"]["retryTargets"] == ["frame-old"]
+    assert "token=secret" not in repr(by_id["failed_job"])
+
+
+def test_queue_read_failure_returns_safe_typed_status_unavailable_worker(
+    monkeypatch,
+) -> None:
+    class Jobs:
+        async def list_pipeline_jobs(self, _project_id, *, include_terminal=True):
+            assert include_terminal is True
+            raise RuntimeError("Traceback /private/project token=super-secret")
+
+    monkeypatch.setattr(persistence, "get_pipeline_jobs_persistence", lambda *_args: Jobs())
+
+    workers = asyncio.run(workspace_queue_workers("project_1"))
+
+    assert len(workers) == 1
+    worker = workers[0]
+    assert worker["id"] == STATUS_UNAVAILABLE_WORKER_ID
+    assert worker["subProgress"] == {
+        "kind": "status_unavailable",
+        "retryable": False,
+        "lastFailureMessage": (
+            "Pipeline queue status is temporarily unavailable. Reconnecting…"
+        ),
+    }
+    assert worker["execution"]["state"] == "blocked"
+    assert worker["execution"]["reasonCode"] == "pipeline_queue_status_unavailable"
+    assert worker["execution"]["action"] == "wait"
+    assert worker["execution"]["retryable"] is False
+    assert "super-secret" not in repr(workers)
+    assert "/private/project" not in repr(workers)
+
+
+def test_current_revision_clears_superseded_replan_failure_evidence() -> None:
+    workers = [
+        {
+            "id": "video_generation",
+            "status": "queued",
+            "expectedAuthoringRevision": "revision-b",
+            "failedCount": 1,
+            "failedItems": [{"id": "clip-old", "errorType": "old failure"}],
+            "retryTargets": ["clip-old"],
+            "resolutionAction": "retry_current_revision",
+            "execution": {
+                "state": "replanning",
+                "reasonCode": "authoring_revision_mismatch",
+                "displayMessage": "old retry",
+                "action": "retry",
+                "retryable": True,
+                "revisionState": "stale",
+                "replanRequired": True,
+                "resolutionAction": "retry_current_revision",
+                "retryTargets": ["clip-old"],
+            },
+        }
+    ]
+
+    apply_worker_revision_overlay(
+        workers,
+        current_revision="revision-b",
+    )
+
+    worker = workers[0]
+    assert worker["revisionState"] == "current"
+    assert worker["replanRequired"] is False
+    assert worker["resolutionAction"] is None
+    assert worker["failedCount"] == 0
+    assert "failedItems" not in worker
+    assert "retryTargets" not in worker
+    assert worker["execution"]["state"] == "queued"
+    assert worker["execution"]["reasonCode"] == "already_queued"
+    assert worker["execution"]["action"] == "wait"
+    assert worker["execution"]["retryable"] is False
+    assert worker["execution"]["revisionState"] == "current"
+    assert "retryTargets" not in worker["execution"]
+
+
+def test_compact_recovery_keeps_stale_and_convertible_state() -> None:
+    compact = compact_recovery(
+        {
+            "clips": {
+                "expected": 1,
+                "complete": 0,
+                "ready": False,
+                "recoverable": True,
+                "retryTargets": ["clip_1"],
+                "missing": [],
+                "failed": [],
+                "stale": ["clip_1"],
+                "blocked": [],
+                "inFlight": [],
+            }
+        }
+    )
+
+    assert compact["clips"]["stale"] == ["clip_1"]
+    assert compact["clips"]["state"] == "replanning"
+    assert compact["clips"]["readiness"] == "stale"
+    assert compact["clips"]["reasonCode"] == "artifact_fingerprint_changed"
+    assert compact["clips"]["action"] == "replan"
+
+
+def test_compact_recovery_preserves_package_wait_and_queue_semantics() -> None:
+    compact = compact_recovery(
+        {
+            "clips": {
+                "expected": 2,
+                "complete": 0,
+                "ready": False,
+                "recoverable": False,
+                "retryTargets": [],
+                "missing": [],
+                "failed": [],
+                "stale": [],
+                "blocked": ["clip_wait"],
+                "inFlight": [],
+                "details": {
+                    "decisions": [
+                        {
+                            "itemId": "clip_wait",
+                            "readiness": "waiting_for_reference",
+                            "reasonCode": "required_reference_missing",
+                        }
+                    ]
+                },
+            },
+            "pages": {
+                "expected": 1,
+                "complete": 0,
+                "ready": False,
+                "recoverable": False,
+                "retryTargets": [],
+                "missing": [],
+                "failed": [],
+                "stale": [],
+                "blocked": [],
+                "inFlight": ["page_1"],
+                "details": {
+                    "decisions": [
+                        {
+                            "itemId": "page_1",
+                            "readiness": "queued",
+                            "reasonCode": "already_queued",
+                        }
+                    ]
+                },
+            },
+        }
+    )
+
+    assert compact["clips"]["state"] == "blocked"
+    assert compact["clips"]["readiness"] == "waiting_for_reference"
+    assert compact["clips"]["reasonCode"] == "required_reference_missing"
+    assert compact["pages"]["state"] == "queued"
+    assert compact["pages"]["reasonCode"] == "already_queued"
+
+
+def test_packaged_clip_alias_does_not_certify_current_completion(tmp_path: Path) -> None:
+    from pipeline.storyatom.packages.reader import HANDOFF_FORMAT
+
+    _write_scope(tmp_path, "short_story")
+    sandbox = tmp_path / "story_atom" / "handoff" / "graph"
+    sandbox.mkdir(parents=True)
+    (sandbox / "generation_packages.short-film.json").write_text(
+        json.dumps(
+            {
+                "format": HANDOFF_FORMAT,
+                "families": ["clip"],
+                "package_count": 1,
+                "gaps": [],
+                "packages": [
+                    {
+                        "package_kind": "clip",
+                        "clip_id": "clip_scene_0001_0001",
+                        "frames_consumed": ["frame_scene_0001_0001"],
+                        "duration_s": 4,
+                        "provider_ready": True,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    sa = _FakeStoryAtom(tmp_path, frame_count=1)
+    sa.production["artifacts"]["video_frame_scene_0001_0001"] = {
+        "status": "complete",
+        "video_artifact_id": "video/clips/old.mp4",
+    }
+    sa.video_available = lambda cid: cid == "video_frame_scene_0001_0001"
+
+    clips = reconcile_storyatom_production(tmp_path, graph=sa)["clips"]
+
+    assert clips["complete"] == 0
+    assert clips["completeIds"] == []
+    assert clips["blocked"] == ["clip_scene_0001_0001"]
+
+
+def test_packaged_clip_revision_change_is_replanning_not_complete(tmp_path: Path) -> None:
+    from pipeline.storyatom.packages.reader import HANDOFF_FORMAT
+
+    _write_scope(tmp_path, "short_story")
+    sandbox = tmp_path / "story_atom" / "handoff" / "graph"
+    sandbox.mkdir(parents=True)
+    (sandbox / "generation_packages.short-film.json").write_text(
+        json.dumps(
+            {
+                "format": HANDOFF_FORMAT,
+                "authoring_revision": "revision-b",
+                "families": ["clip"],
+                "package_count": 1,
+                "gaps": [],
+                "packages": [
+                    {
+                        "package_kind": "clip",
+                        "clip_id": "clip_scene_0001_0001",
+                        "frames_consumed": ["frame_scene_0001_0001"],
+                        "duration_s": 4,
+                        "provider_ready": True,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    sa = _FakeStoryAtom(tmp_path, frame_count=1)
+    frame_path = tmp_path / "frames" / "composed" / "frame_scene_0001_0001.png"
+    frame_path.parent.mkdir(parents=True)
+    frame_path.write_bytes(b"frame")
+    sa.production["artifacts"]["clip_scene_0001_0001"] = {
+        "package_id": "clip_scene_0001_0001",
+        "package_kind": "clip",
+        "status": "complete",
+        "video_artifact_id": "video/clips/old.mp4",
+        "storage_bucket": "project-media",
+        "storage_object_path": "video/clips/old.mp4",
+        "input_authoring_revision": "revision-a",
+        "current_authoring_revision": "revision-a",
+        "input_package_hash": "old-package-hash",
+        "reference_binding_hash": "old-reference-hash",
+        "execution_lane": "video_v2_package",
+    }
+
+    clips = reconcile_storyatom_production(tmp_path, graph=sa)["clips"]
+    compact = compact_recovery({"clips": clips})["clips"]
+    decision = clips["details"]["decisions"][0]
+
+    assert clips["complete"] == 0
+    assert clips["stale"] == ["clip_scene_0001_0001"]
+    assert decision["reasonCode"] == "authoring_revision_mismatch"
+    assert decision["revisions"] == {
+        "current": "revision-a",
+        "package": "revision-b",
+        "input": "revision-a",
+        "expected": None,
+        "match": False,
+    }
+    assert compact["state"] == "replanning"
+    assert compact["reasonCode"] == "authoring_revision_mismatch"

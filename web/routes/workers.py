@@ -113,7 +113,7 @@ class WorkerRouteDependencies:
     # which is frontend-only: a direct API caller bypassed it entirely, and even
     # via the UI that endpoint wrote no gate voucher.
     authorize_paid_stage_spend: (
-        Callable[[Path, str, Sequence[str] | None], Awaitable[None]] | None
+        Callable[[Path, str, Sequence[str] | None, str], Awaitable[None]] | None
     ) = None
 
 
@@ -183,6 +183,8 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
         row: dict[str, Any] | None,
         project_dir: Path,
         worker_id: str,
+        *,
+        allow_persisted_targets: bool = True,
     ) -> tuple[str, ...] | None:
         """Return the durable failed media ids that this retry can execute.
 
@@ -201,25 +203,26 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             if isinstance(row, dict) and isinstance(row.get("result"), dict)
             else {}
         )
-        candidates = (
-            payload.get("failedItems"),
-            payload.get("failed_items"),
-            result.get("failed"),
-            payload.get("retryTargets"),
-        )
-        for candidate in candidates:
-            if not isinstance(candidate, list):
-                continue
-            targets: list[str] = []
-            for entry in candidate:
-                if isinstance(entry, dict):
-                    target = str(entry.get("id") or entry.get("cid") or "").strip()
-                else:
-                    target = str(entry or "").strip()
-                if target and target not in targets:
-                    targets.append(target)
-            if targets:
-                return tuple(targets)
+        if allow_persisted_targets:
+            candidates = (
+                payload.get("failedItems"),
+                payload.get("failed_items"),
+                result.get("failed"),
+                payload.get("retryTargets"),
+            )
+            for candidate in candidates:
+                if not isinstance(candidate, list):
+                    continue
+                targets: list[str] = []
+                for entry in candidate:
+                    if isinstance(entry, dict):
+                        target = str(entry.get("id") or entry.get("cid") or "").strip()
+                    else:
+                        target = str(entry or "").strip()
+                    if target and target not in targets:
+                        targets.append(target)
+                if targets:
+                    return tuple(targets)
         # Older terminal rows predate failedItems. Reconstruct the exact media
         # scope from authored expectations versus durable artifacts rather than
         # widening that retry back to the whole paid stage.
@@ -251,10 +254,90 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             )
         return None
 
+    def _job_expected_authoring_revision(row: dict[str, Any] | None) -> str:
+        if not isinstance(row, dict):
+            return ""
+        payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+        return str(
+            row.get("expected_authoring_revision")
+            or payload.get("expected_authoring_revision")
+            or payload.get("expectedAuthoringRevision")
+            or ""
+        ).strip()
+
+    def _current_retry_authoring_revision(project_dir: Path) -> str:
+        try:
+            from pipeline.storyatom.adapter import current_authoring_revision
+
+            return str(current_authoring_revision(project_dir) or "").strip()
+        except Exception as exc:  # noqa: BLE001 - paid retry fails closed
+            try:
+                from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+                active = bool(open_story_atom_graph(project_dir).ready)
+            except Exception:  # noqa: BLE001
+                active = False
+            if active:
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "error": "authoring_revision_unavailable",
+                        "message": (
+                            "Cannot retry paid work because the current Story Atom "
+                            "revision could not be resolved."
+                        ),
+                    },
+                ) from exc
+            return ""
+
+    async def _release_stale_retry_hold(
+        project_id: str,
+        worker_id: str,
+        current_revision: str,
+    ) -> None:
+        """Release a held reservation for another authored revision."""
+        if not current_revision:
+            return
+        try:
+            from persistence import get_economy_persistence
+
+            economy = get_economy_persistence()
+            if economy is None:
+                return
+            job_ref = f"{project_id}:{worker_id}"
+            hold = await economy.get_active_hold_for_job(job_ref)
+            if not isinstance(hold, dict):
+                return
+            hold_revision = str(hold.get("authoring_revision") or "").strip()
+            from core.economy_settlement import release_hold
+
+            released = await release_hold(
+                str(hold.get("id") or ""),
+                job_ref,
+                expected_authoring_revision=hold_revision or None,
+            )
+            if not released:
+                raise RuntimeError("stale revision credit hold could not be released")
+        except HTTPException:
+            raise
+        except Exception as exc:  # noqa: BLE001 - never fund B from A
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "error": "stale_authoring_hold_release_failed",
+                    "expectedAuthoringRevision": current_revision,
+                    "message": (
+                        "The previous revision's credit hold could not be released, "
+                        "so the retry was not queued."
+                    ),
+                },
+            ) from exc
+
     async def _authorize_retry_spend(
         project_dir: Path,
         worker_id: str,
         retry_targets: Sequence[str] | None = None,
+        expected_authoring_revision: str = "",
     ) -> None:
         """Record spend consent for a paid retry before the job is spawned.
 
@@ -286,7 +369,22 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             worker_id,
             only=retry_targets,
         ):
-            await deps.authorize_paid_stage_spend(project_dir, stage, stage_only)
+            if expected_authoring_revision:
+                await deps.authorize_paid_stage_spend(
+                    project_dir,
+                    stage,
+                    stage_only,
+                    expected_authoring_revision,
+                )
+            else:
+                # Rolling compatibility for legacy projects and injected
+                # route tests: the fourth argument was added solely for an
+                # active Story Atom revision fence.
+                await deps.authorize_paid_stage_spend(
+                    project_dir,
+                    stage,
+                    stage_only,
+                )
 
     async def _clear_circuit_breaker_for_retry(
         project_id: str, worker_id: str, row: dict[str, Any]
@@ -347,6 +445,7 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
         worker_id: str,
         target_phase: int,
         retry_targets: Sequence[str] | None = None,
+        expected_authoring_revision: str | None = None,
     ) -> dict[str, Any]:
         kwargs = deps.pipeline_spawn_kwargs(worker_id, target_phase)
         if retry_targets:
@@ -357,9 +456,28 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
 
             if paid_stages_for_job(project_dir, worker_id):
                 kwargs["retry_targets"] = tuple(retry_targets)
+        if expected_authoring_revision:
+            kwargs["expected_authoring_revision"] = expected_authoring_revision
+            kwargs["retry_scope_revision"] = expected_authoring_revision
         if target_phase == 6:
             kwargs["force_phase6_regeneration"] = True
         return kwargs
+
+    def _retry_revision_response(
+        prior_revision: str,
+        current_revision: str,
+        revision_matches: bool,
+    ) -> dict[str, Any]:
+        if not (prior_revision or current_revision):
+            return {}
+        return {
+            "expectedAuthoringRevision": current_revision or None,
+            "currentAuthoringRevision": current_revision or None,
+            "previousExpectedAuthoringRevision": prior_revision or None,
+            "retryTargetsRevision": current_revision or None,
+            "revisionState": "current" if revision_matches else "replanned",
+            "replanRequired": False,
+        }
 
     @router.get("/api/projects/{project_id}/workers")
     async def get_project_workers(project_id: str) -> list[dict[str, Any]]:
@@ -715,14 +833,62 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             # would place a credit hold for a job the worker was still going to
             # refuse at claim time -- which is exactly how 16 holds / 226
             # credits accumulated on interknotted.
-            retry_targets = await _retry_targets(failed_job, project_dir, worker_id)
+            prior_revision = _job_expected_authoring_revision(failed_job)
+            current_revision = _current_retry_authoring_revision(project_dir)
+            revision_matches = bool(
+                not current_revision or prior_revision == current_revision
+            )
+            retry_targets = await _retry_targets(
+                failed_job,
+                project_dir,
+                worker_id,
+                allow_persisted_targets=revision_matches,
+            )
             await _clear_circuit_breaker_for_retry(project_id, worker_id, failed_job)
-            await _authorize_retry_spend(project_dir, worker_id, retry_targets)
-            return await deps.spawn_pipeline_phase_job(
+            await _release_stale_retry_hold(project_id, worker_id, current_revision)
+            await _authorize_retry_spend(
+                project_dir,
+                worker_id,
+                retry_targets,
+                current_revision,
+            )
+            revision_after_authorization = _current_retry_authoring_revision(project_dir)
+            if current_revision and revision_after_authorization != current_revision:
+                # The revision changed after the captured-A authorization.
+                # Compensate any reservation an injected authorizer may have
+                # created; an A authorization remains audit evidence but can
+                # never finance B because the plan revision is exact-matched.
+                await _release_stale_retry_hold(
+                    project_id, worker_id, revision_after_authorization
+                )
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "error": "authoring_revision_changed_during_retry",
+                        "expectedAuthoringRevision": current_revision,
+                        "currentAuthoringRevision": revision_after_authorization,
+                        "replanRequired": True,
+                        "resolutionAction": "retry_current_revision",
+                        "message": "Story Atom changed while the retry was being authorized. Replan and retry again.",
+                    },
+                )
+            spawned = await deps.spawn_pipeline_phase_job(
                 worker_id,
                 target_phase,
-                **_retry_spawn_kwargs(project_dir, worker_id, target_phase, retry_targets),
+                **_retry_spawn_kwargs(
+                    project_dir,
+                    worker_id,
+                    target_phase,
+                    retry_targets,
+                    current_revision,
+                ),
             )
+            return {
+                **spawned,
+                **_retry_revision_response(
+                    prior_revision, current_revision, revision_matches
+                ),
+            }
 
         job = deps.ui_pipeline_jobs.get(worker_id)
         retry_job: dict[str, Any] | None = job
@@ -768,12 +934,54 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                 status_code=409,
                 detail=f"Worker '{worker_id}' does not have a retryable target phase",
             )
-        retry_targets = await _retry_targets(retry_job, project_dir, worker_id)
-        await _authorize_retry_spend(project_dir, worker_id, retry_targets)
-        return await deps.spawn_pipeline_phase_job(
+        prior_revision = _job_expected_authoring_revision(retry_job)
+        current_revision = _current_retry_authoring_revision(project_dir)
+        revision_matches = bool(not current_revision or prior_revision == current_revision)
+        retry_targets = await _retry_targets(
+            retry_job,
+            project_dir,
+            worker_id,
+            allow_persisted_targets=revision_matches,
+        )
+        await _release_stale_retry_hold(project_id, worker_id, current_revision)
+        await _authorize_retry_spend(
+            project_dir,
+            worker_id,
+            retry_targets,
+            current_revision,
+        )
+        revision_after_authorization = _current_retry_authoring_revision(project_dir)
+        if current_revision and revision_after_authorization != current_revision:
+            await _release_stale_retry_hold(
+                project_id, worker_id, revision_after_authorization
+            )
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "error": "authoring_revision_changed_during_retry",
+                    "expectedAuthoringRevision": current_revision,
+                    "currentAuthoringRevision": revision_after_authorization,
+                    "replanRequired": True,
+                    "resolutionAction": "retry_current_revision",
+                    "message": "Story Atom changed while the retry was being authorized. Replan and retry again.",
+                },
+            )
+        spawned = await deps.spawn_pipeline_phase_job(
             worker_id,
             target_phase,
-            **_retry_spawn_kwargs(project_dir, worker_id, target_phase, retry_targets),
+            **_retry_spawn_kwargs(
+                project_dir,
+                worker_id,
+                target_phase,
+                retry_targets,
+                current_revision,
+            ),
         )
+        return {
+            **spawned,
+            **_retry_revision_response(
+                prior_revision, current_revision, revision_matches
+            ),
+        }
 
     return router

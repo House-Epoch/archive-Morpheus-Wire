@@ -21,6 +21,7 @@ Usage in web_gateway.py::
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -54,10 +55,16 @@ def _slug(status: int) -> str:
 def _correlation_id(request: Request) -> str | None:
     try:
         from pipeline.graph.api import current_correlation_id
+
         cid = current_correlation_id()
-        return str(cid) if cid else None
+        if cid:
+            return str(cid)
     except Exception:  # noqa: bare-except-ok
-        return request.headers.get("x-correlation-id")
+        pass
+    # Minimal gateway apps and requests outside a graph execution have no
+    # context-local id. Preserve the caller's correlation id in that case so
+    # Problem Details remain traceable at every HTTP seam.
+    return request.headers.get("x-correlation-id")
 
 
 def _build_problem(
@@ -79,7 +86,17 @@ def _build_problem(
     if cid:
         body["correlation_id"] = cid
     if extras:
-        body.update(extras)
+        # RFC 7807 explicitly permits extension members. Keep them typed so a
+        # client can branch on ``code``/``action``/revision evidence instead of
+        # parsing backend prose, but do not let an exception override the
+        # response's authoritative status or request instance.
+        body.update(
+            {
+                key: value
+                for key, value in extras.items()
+                if key not in {"status", "instance"} and value is not None
+            }
+        )
     return JSONResponse(
         status_code=status,
         content=body,
@@ -88,7 +105,27 @@ def _build_problem(
 
 
 async def _http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
-    detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail) if exc.detail else None
+    if isinstance(exc.detail, dict):
+        structured = dict(exc.detail)
+        raw_detail = structured.pop("detail", None)
+        raw_message = structured.pop("message", None)
+        detail = next(
+            (
+                value.strip()
+                for value in (raw_detail, raw_message, structured.get("reason"))
+                if isinstance(value, str) and value.strip()
+            ),
+            None,
+        )
+        code = structured.get("code") or structured.get("error")
+        if isinstance(code, str) and code.strip():
+            normalized = re.sub(r"[^a-z0-9_-]+", "-", code.strip().lower()).strip("-")
+            structured["code"] = normalized or _slug(exc.status_code)
+            structured.setdefault(
+                "type", f"https://morpheuswire.io/errors/{structured['code']}"
+            )
+        return _build_problem(exc.status_code, detail, request, extras=structured)
+    detail = exc.detail.strip() if isinstance(exc.detail, str) and exc.detail.strip() else None
     return _build_problem(exc.status_code, detail, request)
 
 
@@ -102,7 +139,12 @@ async def _validation_exception_handler(request: Request, exc: RequestValidation
         422,
         summary,
         request,
-        extras={"validation_errors": errors[:10]},
+        extras={
+            "code": "request_validation_failed",
+            "action": "edit_request",
+            "retryable": False,
+            "validation_errors": errors[:10],
+        },
     )
 
 

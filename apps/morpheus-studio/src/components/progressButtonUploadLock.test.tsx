@@ -97,4 +97,31 @@ describe('ProgressButton reference-upload lock', () => {
     fireEvent.click(button);
     expect(onClick).toHaveBeenCalledTimes(1);
   });
+
+  it('turns a retryable revision mismatch into a refresh-and-retry CTA', () => {
+    const onClick = vi.fn();
+    render(
+      <ProgressButton
+        status="generating_video"
+        hasFailed
+        execution={{
+          state: 'replanning',
+          readiness: 'stale',
+          reasonCode: 'authoring_revision_mismatch',
+          displayMessage: 'Story changes were detected. Refresh the plan and try this step again.',
+          action: 'retry',
+          retryable: true,
+          resolutionAction: 'retry_current_revision',
+        }}
+        onClick={onClick}
+      />,
+    );
+
+    const button = progressButton();
+    expect(button.textContent).toContain('refresh & retry');
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute('aria-label')).toContain('Refresh the plan and try again');
+    fireEvent.click(button);
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
 });

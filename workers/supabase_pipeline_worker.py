@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import os
@@ -9,7 +10,9 @@ import re
 import signal
 import socket
 import subprocess
+import shutil
 import sys
+import threading
 import time
 import uuid
 import hashlib
@@ -211,6 +214,10 @@ CANCEL_REQUESTED_FINALIZE_SECONDS = max(
 CANCEL_REQUESTED_REPAIR_LIMIT = max(
     1,
     int(os.getenv("MORPHEUSWIRE_WORKER_CANCEL_REQUESTED_REPAIR_LIMIT") or "5"),
+)
+ORPHANED_PRELAUNCH_REPAIR_SECONDS = max(
+    300.0,
+    float(os.getenv("MORPHEUSWIRE_ORPHANED_PRELAUNCH_REPAIR_SECONDS") or "900"),
 )
 # Unclaimable-queue diagnostic. dev and prod share one Supabase project and
 # rows are routed purely by `payload.worker_origin` (untagged defaults to
@@ -687,7 +694,7 @@ async def repair_stale_running_jobs(persistence) -> int:
             columns=(
                 "project_id,job_key,status,progress,message,active_phase,target_phase,"
                 "payload,updated_at,attempt_count,worker_name,claimed_by,cancel_requested,"
-                "owner_user_id,owner_email"
+                "owner_user_id,owner_email,project_fence_token,project_fence_version"
             ),
             filters={
                 "status": "eq.running",
@@ -747,7 +754,10 @@ async def repair_stale_running_jobs(persistence) -> int:
         try:
             fresh_rows = await persistence.select_rows(
                 MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
-                columns="status,updated_at,worker_name,claimed_by",
+                columns=(
+                    "status,updated_at,worker_name,claimed_by,project_fence_token,"
+                    "project_fence_version"
+                ),
                 filters={
                     "project_id": f"eq.{project_id}",
                     "job_key": f"eq.{job_key}",
@@ -797,19 +807,51 @@ async def repair_stale_running_jobs(persistence) -> int:
             }
         )
         try:
-            await persistence.update_pipeline_job(
-                project_id=project_id,
-                job_key=job_key,
-                status="queued",
-                progress=int(row.get("progress") or 0),
-                message="Recovered stale worker claim; queued to hydrate checkpoints and resume.",
-                active_phase=int(row.get("active_phase") or row.get("target_phase") or 0) or None,
-                target_phase=int(row.get("target_phase") or 0) or None,
-                payload=repair_payload,
-                worker_name=None,
-                owner_user_id=str(row.get("owner_user_id") or "").strip() or None,
-                owner_email=str(row.get("owner_email") or "").strip() or None,
+            recover_stale = getattr(
+                persistence, "recover_stale_pipeline_claim", None
             )
+            if callable(recover_stale):
+                recovered = await recover_stale(
+                    project_id=project_id,
+                    job_key=job_key,
+                    observed_lease_token=str(
+                        fresh.get("project_fence_token") or ""
+                    ).strip()
+                    or None,
+                    observed_fence_version=(
+                        int(fresh.get("project_fence_version"))
+                        if fresh.get("project_fence_version") is not None
+                        else None
+                    ),
+                    stale_before=cutoff,
+                    status="queued",
+                    progress=int(row.get("progress") or 0),
+                    message="Recovered stale worker claim; queued to hydrate checkpoints and resume.",
+                    cancel_requested=False,
+                    payload=repair_payload,
+                    result=(
+                        dict(row.get("result") or {})
+                        if isinstance(row.get("result"), dict)
+                        else None
+                    ),
+                )
+                if not recovered:
+                    continue
+            else:
+                await _transition_claimed_job(
+                    persistence,
+                    fresh,
+                    project_id=project_id,
+                    job_key=job_key,
+                    status="queued",
+                    progress=int(row.get("progress") or 0),
+                    message="Recovered stale worker claim; queued to hydrate checkpoints and resume.",
+                    active_phase=int(row.get("active_phase") or row.get("target_phase") or 0) or None,
+                    target_phase=int(row.get("target_phase") or 0) or None,
+                    payload=repair_payload,
+                    owner_user_id=str(row.get("owner_user_id") or "").strip() or None,
+                    owner_email=str(row.get("owner_email") or "").strip() or None,
+                )
             with suppress(Exception):
                 await persistence.append_pipeline_event(
                     project_id=project_id,
@@ -1068,7 +1110,8 @@ async def repair_wedged_cancel_requested_jobs(persistence) -> int:
             columns=(
                 "project_id,job_key,status,progress,message,active_phase,target_phase,"
                 "payload,result,updated_at,attempt_count,worker_name,claimed_by,"
-                "cancel_requested,owner_user_id,owner_email"
+                "cancel_requested,owner_user_id,owner_email,project_fence_token,"
+                "project_fence_version"
             ),
             filters={
                 "status": "eq.cancel_requested",
@@ -1121,7 +1164,10 @@ async def repair_wedged_cancel_requested_jobs(persistence) -> int:
         try:
             fresh_rows = await persistence.select_rows(
                 MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
-                columns="status,updated_at,worker_name,claimed_by",
+                columns=(
+                    "status,updated_at,worker_name,claimed_by,project_fence_token,"
+                    "project_fence_version"
+                ),
                 filters={
                     "project_id": f"eq.{project_id}",
                     "job_key": f"eq.{job_key}",
@@ -1167,25 +1213,94 @@ async def repair_wedged_cancel_requested_jobs(persistence) -> int:
                 "cancel_wedged_age_seconds": wedged_age_seconds,
             }
         )
+        if (
+            job_key in _MEDIA_STYLE_MUTATION_JOBS
+            and str(payload.get("media_style_mutation_state") or "")
+            == "hold_release_recovery"
+        ):
+            hold_id = str(payload.get("economy_hold_id") or "").strip()
+            if hold_id:
+                try:
+                    from core.economy_settlement import (
+                        release_hold as _economy_release_hold,
+                    )
+
+                    released = await _economy_release_hold(
+                        hold_id,
+                        f"{project_id}:{job_key}",
+                        expected_authoring_revision=(
+                            _job_expected_authoring_revision(row) or None
+                        ),
+                    )
+                except Exception as release_exc:  # noqa: BLE001 - retain recovery row
+                    log_exception(
+                        LOGGER,
+                        "wedged_media_style_hold_release_failed",
+                        release_exc,
+                        level=logging.WARNING,
+                        project_id=project_id,
+                        job_key=job_key,
+                        hold_id=hold_id,
+                    )
+                    continue
+                if not released:
+                    continue
+                finalize_payload.update(
+                    {
+                        "media_style_mutation_state": "cancelled",
+                        "mediaStyleMutationState": "cancelled",
+                        "media_style_hold_released": True,
+                        "mediaStyleHoldReleased": True,
+                    }
+                )
         try:
-            await persistence.update_pipeline_job(
-                project_id=project_id,
-                job_key=job_key,
-                status="error",
-                progress=int(row.get("progress") or 0),
-                message=str(row.get("message") or "").strip() or "Stopped by user",
-                active_phase=int(row.get("active_phase") or row.get("target_phase") or 0) or None,
-                target_phase=int(row.get("target_phase") or 0) or None,
-                cancel_requested=True,
-                payload=finalize_payload,
-                # `update_pipeline_job` always writes `result`, so omitting it
-                # would null out whatever partial output the cancelled run had
-                # already recorded. Forward the existing value.
-                result=dict(row.get("result") or {}) if isinstance(row.get("result"), dict) else {},
-                worker_name=None,
-                owner_user_id=str(row.get("owner_user_id") or "").strip() or None,
-                owner_email=str(row.get("owner_email") or "").strip() or None,
+            recover_stale = getattr(
+                persistence, "recover_stale_pipeline_claim", None
             )
+            if callable(recover_stale):
+                recovered = await recover_stale(
+                    project_id=project_id,
+                    job_key=job_key,
+                    observed_lease_token=str(
+                        fresh.get("project_fence_token") or ""
+                    ).strip()
+                    or None,
+                    observed_fence_version=(
+                        int(fresh.get("project_fence_version"))
+                        if fresh.get("project_fence_version") is not None
+                        else None
+                    ),
+                    stale_before=cutoff,
+                    status="error",
+                    progress=int(row.get("progress") or 0),
+                    message=str(row.get("message") or "").strip() or "Stopped by user",
+                    cancel_requested=True,
+                    payload=finalize_payload,
+                    result=(
+                        dict(row.get("result") or {})
+                        if isinstance(row.get("result"), dict)
+                        else {}
+                    ),
+                )
+                if not recovered:
+                    continue
+            else:
+                await _transition_claimed_job(
+                    persistence,
+                    fresh,
+                    project_id=project_id,
+                    job_key=job_key,
+                    status="error",
+                    progress=int(row.get("progress") or 0),
+                    message=str(row.get("message") or "").strip() or "Stopped by user",
+                    active_phase=int(row.get("active_phase") or row.get("target_phase") or 0) or None,
+                    target_phase=int(row.get("target_phase") or 0) or None,
+                    cancel_requested=True,
+                    payload=finalize_payload,
+                    result=dict(row.get("result") or {}) if isinstance(row.get("result"), dict) else {},
+                    owner_user_id=str(row.get("owner_user_id") or "").strip() or None,
+                    owner_email=str(row.get("owner_email") or "").strip() or None,
+                )
             with suppress(Exception):
                 await persistence.append_pipeline_event(
                     project_id=project_id,
@@ -1223,6 +1338,109 @@ async def repair_wedged_cancel_requested_jobs(persistence) -> int:
                 job_key=job_key,
                 worker_name=WORKER_NAME,
             )
+    return repaired
+
+
+async def repair_orphaned_prelaunch_jobs(persistence: Any) -> int:
+    """Fail a lost sidecar prelaunch instead of silently skipping it.
+
+    Claim SQL excludes ``prelaunch_pending`` rows. If the sidecar restarts,
+    this durable repair waits past the lease window, atomically verifies no
+    live prelaunch fence exists, and makes the row explicitly retryable.
+    """
+    stale_before = datetime.fromtimestamp(
+        datetime.now(timezone.utc).timestamp() - ORPHANED_PRELAUNCH_REPAIR_SECONDS,
+        timezone.utc,
+    ).isoformat()
+    try:
+        rows = await persistence.select_rows(
+            MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
+            columns=(
+                "project_id,job_key,status,payload,updated_at,owner_user_id,"
+                "owner_email,expected_authoring_revision,retry_scope_revision"
+            ),
+            filters={
+                "status": "eq.queued",
+                "updated_at": f"lt.{stale_before}",
+                "order": "updated_at.asc",
+                "limit": str(STALE_RUNNING_REPAIR_LIMIT * 3),
+            },
+        )
+    except Exception as exc:  # pragma: no cover - best-effort repair
+        log_exception(
+            LOGGER,
+            "orphaned_prelaunch_lookup_failed",
+            exc,
+            level=logging.WARNING,
+        )
+        return 0
+    recover = getattr(persistence, "recover_orphaned_prelaunch", None)
+    if not callable(recover):
+        return 0
+    repaired = 0
+    for row in rows:
+        queue_data = (
+            dict(row.get("payload") or {})
+            if isinstance(row.get("payload"), dict)
+            else {}
+        )
+        if not bool(
+            queue_data.get("prelaunch_pending")
+            or queue_data.get("prelaunchPending")
+        ):
+            continue
+        project_id = str(row.get("project_id") or "").strip()
+        job_key = str(row.get("job_key") or "").strip()
+        if not project_id or not job_key:
+            continue
+        repaired_payload = dict(queue_data)
+        repaired_payload.update(
+            {
+                "prelaunchPending": False,
+                "prelaunch_pending": False,
+                "failure_cause": "prelaunch_orphaned",
+                "replanRequired": True,
+                "resolutionAction": "retry_prelaunch",
+                "prelaunch_orphaned_at": _utc_iso(),
+                "prelaunch_orphaned_by": WORKER_NAME,
+            }
+        )
+        recovered = await recover(
+            project_id,
+            job_key,
+            stale_before=stale_before,
+            message=(
+                "Prelaunch was interrupted by a sidecar restart; retry to apply "
+                "the review updates before execution."
+            ),
+            payload=repaired_payload,
+        )
+        if not recovered:
+            continue
+        hold_id = str(queue_data.get("economy_hold_id") or "").strip()
+        if hold_id:
+            try:
+                from core.economy_settlement import release_hold
+
+                await release_hold(
+                    hold_id,
+                    f"{project_id}:{job_key}",
+                    expected_authoring_revision=(
+                        _job_expected_authoring_revision(row) or None
+                    ),
+                )
+            except Exception as exc:  # noqa: BLE001 - row is safely terminal
+                log_exception(
+                    LOGGER,
+                    "orphaned_prelaunch_hold_release_failed",
+                    exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                    job_key=job_key,
+                )
+        repaired += 1
+        if repaired >= STALE_RUNNING_REPAIR_LIMIT:
+            break
     return repaired
 
 
@@ -1751,6 +1969,8 @@ def _build_pipeline_command(
     skeleton_only: bool = False,
     operation: str = "",
     only: Sequence[str] | None = None,
+    expected_authoring_revision: str = "",
+    media_only: bool = False,
 ) -> list[str]:
     config = _read_json_file(project_dir / "source_files" / "onboarding_config.json") if project_dir else {}
     command = [
@@ -1766,6 +1986,13 @@ def _build_pipeline_command(
     ]
     if operation in PIPELINE_OPERATIONS:
         command.extend(["--operation", operation])
+    if str(expected_authoring_revision or "").strip():
+        command.extend(
+            [
+                "--expected-authoring-revision",
+                str(expected_authoring_revision).strip(),
+            ]
+        )
     if operation in {"reference_build", "frame_generation", "video_generation"}:
         for target in dict.fromkeys(
             str(item).strip() for item in only or () if str(item).strip()
@@ -1773,6 +2000,8 @@ def _build_pipeline_command(
             command.extend(["--only", target])
     if skeleton_only:
         command.append("--skeleton-only")
+    if media_only:
+        command.append("--media-only")
     if target_phase == 6:
         # Same per-scope flags as web/sidecar_pipeline_jobs: video scopes
         # keep the export step, the comic scope schedules the pages render
@@ -2415,6 +2644,1469 @@ async def _current_job_row(persistence, project_id: str, job_key: str) -> dict |
     return await persistence.get_pipeline_job(project_id, job_key)
 
 
+class ProjectFenceOwnershipLost(RuntimeError):
+    """The local attempt no longer owns the project's execution authority."""
+
+
+_FENCE_NEXT_ELIGIBLE_UNSET = object()
+
+
+def _job_fence_binding(job: dict[str, Any] | None) -> tuple[str, int | None]:
+    if not isinstance(job, dict):
+        return "", None
+    token = str(job.get("project_fence_token") or "").strip()
+    try:
+        version = int(job.get("project_fence_version"))
+    except (TypeError, ValueError):
+        version = None
+    return token, version
+
+
+def _job_expected_authoring_revision(job: dict[str, Any] | None) -> str:
+    if not isinstance(job, dict):
+        return ""
+    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    return str(
+        job.get("expected_authoring_revision")
+        or payload.get("expected_authoring_revision")
+        or payload.get("expectedAuthoringRevision")
+        or ""
+    ).strip()
+
+
+async def _heartbeat_claimed_job(
+    persistence: Any,
+    job: dict[str, Any],
+    *,
+    project_id: str,
+    job_key: str,
+    progress: int | None = None,
+    message: str | None = None,
+    active_phase: int | None = None,
+    target_phase: int | None = None,
+    payload: dict[str, Any] | None = None,
+) -> bool:
+    token, version = _job_fence_binding(job)
+    return await persistence.update_pipeline_job_if_owned(
+        project_id=project_id,
+        job_key=job_key,
+        worker_name=str(job.get("worker_name") or job.get("claimed_by") or WORKER_NAME),
+        status="running",
+        progress=progress,
+        message=message,
+        active_phase=active_phase,
+        target_phase=target_phase,
+        payload=payload,
+        project_fence_token=token or None,
+        project_fence_version=version,
+    )
+
+
+async def _transition_claimed_job(
+    persistence: Any,
+    job: dict[str, Any],
+    *,
+    project_id: str,
+    job_key: str,
+    status: str,
+    progress: int,
+    message: str,
+    active_phase: int | None = None,
+    target_phase: int | None = None,
+    cancel_requested: bool | None = None,
+    payload: dict[str, Any] | None = None,
+    result: dict[str, Any] | None = None,
+    attempt_count: int | None = None,
+    next_eligible_at: Any = _FENCE_NEXT_ELIGIBLE_UNSET,
+    owner_user_id: str | None = None,
+    owner_email: str | None = None,
+    expected_authoring_revision: str | None = None,
+    retry_scope_revision: str | None = None,
+) -> bool:
+    """Transition only this claim; never stamp over a newer fence version."""
+    token, version = _job_fence_binding(job)
+    transition = getattr(persistence, "transition_pipeline_job_if_owned", None)
+    if callable(transition):
+        kwargs: dict[str, Any] = {
+            "project_id": project_id,
+            "job_key": job_key,
+            "worker_name": str(
+                job.get("worker_name") or job.get("claimed_by") or WORKER_NAME
+            ),
+            "project_fence_token": token or None,
+            "project_fence_version": version,
+            "status": status,
+            "progress": progress,
+            "message": message,
+            "active_phase": active_phase,
+            "target_phase": target_phase,
+            "cancel_requested": cancel_requested,
+            "payload": payload,
+            "result": result,
+            "attempt_count": attempt_count,
+            "owner_user_id": owner_user_id,
+            "owner_email": owner_email,
+            "expected_authoring_revision": (
+                expected_authoring_revision
+                or str((payload or {}).get("expected_authoring_revision") or "").strip()
+                or _job_expected_authoring_revision(job)
+                or None
+            ),
+            "retry_scope_revision": (
+                retry_scope_revision
+                or str((payload or {}).get("retry_scope_revision") or "").strip()
+                or str(job.get("retry_scope_revision") or "").strip()
+                or None
+            ),
+        }
+        if next_eligible_at is not _FENCE_NEXT_ELIGIBLE_UNSET:
+            kwargs["next_eligible_at"] = next_eligible_at
+        transitioned = await transition(**kwargs)
+        if not transitioned:
+            raise ProjectFenceOwnershipLost(
+                f"project fence lost for {project_id}/{job_key}"
+            )
+        return True
+
+    # Lightweight test doubles and a draining pre-migration row retain the
+    # prior path. Production persistence always exposes the fenced method.
+    fallback_kwargs: dict[str, Any] = {
+        "project_id": project_id,
+        "job_key": job_key,
+        "status": status,
+        "progress": progress,
+        "message": message,
+        "active_phase": active_phase,
+        "target_phase": target_phase,
+        "cancel_requested": cancel_requested,
+        "payload": payload,
+        "result": result,
+        "worker_name": (
+            None if status in {"queued", "complete", "error"} else WORKER_NAME
+        ),
+        "owner_user_id": owner_user_id,
+        "owner_email": owner_email,
+        "attempt_count": attempt_count,
+        "expected_authoring_revision": expected_authoring_revision,
+        "retry_scope_revision": retry_scope_revision,
+    }
+    if next_eligible_at is not _FENCE_NEXT_ELIGIBLE_UNSET:
+        fallback_kwargs["next_eligible_at"] = next_eligible_at
+    await persistence.update_pipeline_job(**fallback_kwargs)
+    return True
+
+
+_MEDIA_STYLE_MUTATION_JOBS = frozenset({"media_style_change", "media_restyle"})
+_MEDIA_STYLE_MUTATION_HEARTBEAT_SECONDS = 10.0
+_MEDIA_STYLE_AUTHORITY_RELS = (
+    "graph/production_state.json",
+    "source_files/onboarding_config.json",
+)
+_MEDIA_STYLE_JOURNAL_ROOT = "media_style_mutation_journals"
+
+
+class ClaimedMediaStyleMutationError(RuntimeError):
+    """A claimed style mutation failed before any provider child started."""
+
+    def __init__(self, step: str, cause: BaseException | str) -> None:
+        self.step = str(step or "unknown").strip() or "unknown"
+        self.cause = cause
+        super().__init__(f"{self.step}: {cause}")
+
+
+def _media_style_mutation_id(
+    payload: dict[str, Any],
+) -> str:
+    existing = str(
+        payload.get("media_style_mutation_id")
+        or payload.get("mediaStyleMutationId")
+        or ""
+    ).strip()
+    if existing:
+        try:
+            return str(uuid.UUID(existing))
+        except ValueError:
+            pass
+    return str(uuid.uuid4())
+
+
+def _media_style_journal_rel(mutation_id: str) -> str:
+    return f"{_MEDIA_STYLE_JOURNAL_ROOT}/{mutation_id}/journal.json"
+
+
+def _media_style_journal_path(project_dir: Path, mutation_id: str) -> Path:
+    return project_dir / _media_style_journal_rel(mutation_id)
+
+
+def _read_media_style_journal(
+    project_dir: Path,
+    mutation_id: str,
+) -> dict[str, Any] | None:
+    try:
+        value = json.loads(
+            _media_style_journal_path(project_dir, mutation_id).read_text(
+                encoding="utf-8"
+            )
+        )
+    except (OSError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _write_media_style_journal(project_dir: Path, journal: dict[str, Any]) -> None:
+    mutation_id = str(journal.get("mutationId") or "").strip()
+    if not mutation_id:
+        raise ValueError("media-style journal is missing mutationId")
+    path = _media_style_journal_path(project_dir, mutation_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".json.tmp")
+    temporary.write_text(
+        json.dumps(journal, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    temporary.replace(path)
+
+
+def _authority_file_snapshot(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        return {"exists": False, "sha256": "", "contentBase64": ""}
+    content = path.read_bytes()
+    return {
+        "exists": True,
+        "sha256": hashlib.sha256(content).hexdigest(),
+        "contentBase64": base64.b64encode(content).decode("ascii"),
+    }
+
+
+def _restore_authority_file(path: Path, snapshot: dict[str, Any]) -> None:
+    if not bool(snapshot.get("exists")):
+        path.unlink(missing_ok=True)
+        return
+    encoded = str(snapshot.get("contentBase64") or "")
+    content = base64.b64decode(encoded.encode("ascii"), validate=True)
+    expected_sha = str(snapshot.get("sha256") or "")
+    if expected_sha and hashlib.sha256(content).hexdigest() != expected_sha:
+        raise ValueError(f"media-style journal checksum mismatch for {path.name}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".media-style-rollback.tmp")
+    temporary.write_bytes(content)
+    temporary.replace(path)
+
+
+def _authority_file_matches_snapshot(path: Path, snapshot: dict[str, Any]) -> bool:
+    if not bool(snapshot.get("exists")):
+        return not path.exists()
+    if not path.is_file():
+        return False
+    expected_sha = str(snapshot.get("sha256") or "")
+    if not expected_sha:
+        return False
+    return hashlib.sha256(path.read_bytes()).hexdigest() == expected_sha
+
+
+def _copy_tree_with_checkpoint(
+    source: Path,
+    destination: Path,
+    checkpoint: Callable[[], None],
+) -> None:
+    checkpoint()
+    destination.mkdir(parents=True, exist_ok=True)
+    for item in sorted(source.rglob("*")):
+        checkpoint()
+        relative = item.relative_to(source)
+        target = destination / relative
+        if item.is_dir():
+            target.mkdir(parents=True, exist_ok=True)
+            continue
+        if not item.is_file():
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(item, target)
+        checkpoint()
+
+
+def _prepare_media_style_mutation_journal(
+    project_dir: Path,
+    *,
+    mutation_id: str,
+    target_media_style: str,
+    checkpoint: Callable[[], None],
+) -> dict[str, Any]:
+    """Capture exact rollback inputs before the first destructive style write."""
+    existing = _read_media_style_journal(project_dir, mutation_id)
+    if existing is not None:
+        if str(existing.get("targetMediaStyle") or "") != target_media_style:
+            raise ValueError("media-style journal target does not match queue target")
+        return existing
+
+    from persistence.media_branches import branch_dir, iter_media_rel_paths
+    from web.media_style_service import current_media_style, quote_style_change
+
+    checkpoint()
+    source_style, source_prefix = current_media_style(project_dir)
+    quote = quote_style_change(project_dir, target_media_style)
+    journal_dir = _media_style_journal_path(project_dir, mutation_id).parent
+    if journal_dir.exists():
+        shutil.rmtree(journal_dir)
+    journal_dir.mkdir(parents=True, exist_ok=True)
+
+    source_branch = branch_dir(project_dir, source_style) if source_style else None
+    branch_backup = journal_dir / "outgoing_branch_backup"
+    original_branch_files: list[str] = []
+    if source_branch is not None and source_branch.is_dir():
+        original_branch_files = sorted(
+            path.relative_to(project_dir).as_posix()
+            for path in source_branch.rglob("*")
+            if path.is_file()
+        )
+        _copy_tree_with_checkpoint(source_branch, branch_backup, checkpoint)
+
+    live_head_files: list[str] = []
+    if str(getattr(quote, "mode", "") or "") == "restore":
+        live_head_files = iter_media_rel_paths(project_dir)
+        live_heads_backup = journal_dir / "live_heads_backup"
+        for rel in live_head_files:
+            source = project_dir / rel
+            if not source.is_file():
+                continue
+            checkpoint()
+            destination = live_heads_backup / rel
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, destination)
+            checkpoint()
+
+    authorities = {
+        rel: _authority_file_snapshot(project_dir / rel)
+        for rel in _MEDIA_STYLE_AUTHORITY_RELS
+    }
+    journal = {
+        "schema": "morpheuswire.media_style_mutation_journal/v1",
+        "mutationId": mutation_id,
+        "state": "prepared",
+        "sourceMediaStyle": source_style,
+        "sourceMediaStylePrefix": source_prefix,
+        "targetMediaStyle": target_media_style,
+        "quoteMode": str(getattr(quote, "mode", "") or ""),
+        "authorities": authorities,
+        "outgoingBranchExisted": bool(original_branch_files),
+        "outgoingBranchOriginalFiles": original_branch_files,
+        "liveHeadFiles": live_head_files,
+        "preparedAt": _utc_iso(),
+    }
+    checkpoint()
+    _write_media_style_journal(project_dir, journal)
+    checkpoint()
+    return journal
+
+
+def _rollback_media_style_mutation_local(
+    project_dir: Path,
+    journal: dict[str, Any],
+    checkpoint: Callable[[], None],
+) -> tuple[dict[str, Any], list[str]]:
+    """Restore heads, branch replacement, and exact authority bytes locally."""
+    from persistence.media_branches import branch_dir, iter_media_rel_paths
+
+    source_style = str(journal.get("sourceMediaStyle") or "").strip()
+    quote_mode = str(journal.get("quoteMode") or "").strip()
+    source_branch = branch_dir(project_dir, source_style) if source_style else None
+    stale_branch_assets: list[str] = []
+    authorities = journal.get("authorities")
+    if not isinstance(authorities, dict):
+        raise ValueError("media-style journal is missing authority snapshots")
+    # A restore can be interrupted after only some target heads reached local
+    # disk/cloud. Restore from the durable journal copy, never from the
+    # outgoing style branch: that branch may predate the live render set that
+    # existed when this mutation was approved.
+    if quote_mode == "restore":
+        original_heads = {
+            str(rel)
+            for rel in (journal.get("liveHeadFiles") or [])
+            if str(rel).strip()
+        }
+        current_heads = set(iter_media_rel_paths(project_dir))
+        for rel in sorted(current_heads - original_heads):
+            checkpoint()
+            (project_dir / rel).unlink(missing_ok=True)
+            stale_branch_assets.append(rel)
+        heads_backup = _media_style_journal_path(
+            project_dir, str(journal.get("mutationId") or "")
+        ).parent / "live_heads_backup"
+        for rel in sorted(original_heads):
+            source = heads_backup / rel
+            if not source.is_file():
+                raise FileNotFoundError(
+                    f"media-style journal is missing live head backup {rel}"
+                )
+            checkpoint()
+            destination = project_dir / rel
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, destination)
+            checkpoint()
+
+    if source_branch is not None:
+        current_files = {
+            path.relative_to(project_dir).as_posix()
+            for path in source_branch.rglob("*")
+            if path.is_file()
+        } if source_branch.is_dir() else set()
+        original_files = {
+            str(rel)
+            for rel in (journal.get("outgoingBranchOriginalFiles") or [])
+            if str(rel).strip()
+        }
+        stale_branch_assets.extend(sorted(current_files - original_files))
+        checkpoint()
+        if source_branch.exists():
+            shutil.rmtree(source_branch)
+        checkpoint()
+        backup = _media_style_journal_path(
+            project_dir, str(journal.get("mutationId") or "")
+        ).parent / "outgoing_branch_backup"
+        if bool(journal.get("outgoingBranchExisted")) and backup.is_dir():
+            _copy_tree_with_checkpoint(backup, source_branch, checkpoint)
+
+    for rel in _MEDIA_STYLE_AUTHORITY_RELS:
+        snapshot = authorities.get(rel)
+        if not isinstance(snapshot, dict):
+            raise ValueError(f"media-style journal is missing {rel}")
+        checkpoint()
+        _restore_authority_file(project_dir / rel, snapshot)
+        checkpoint()
+
+    restored = dict(journal)
+    restored["state"] = "rolled_back"
+    restored["rolledBackAt"] = _utc_iso()
+    _write_media_style_journal(project_dir, restored)
+    return restored, sorted(set(stale_branch_assets))
+
+
+def _target_media_style(payload: dict[str, Any] | None) -> str:
+    source = payload if isinstance(payload, dict) else {}
+    return str(
+        source.get("target_media_style")
+        or source.get("targetMediaStyle")
+        or ""
+    ).strip()
+
+
+def _media_style_mutation_files_match(
+    project_dir: Path,
+    target_media_style: str,
+) -> tuple[bool, int]:
+    """Verify both authoritative style files and return production revision."""
+    from pipeline.storyatom.production_state import load_production_state
+
+    production = load_production_state(project_dir)
+    production_style = str(production.get("media_style") or "").strip()
+    try:
+        onboarding = json.loads(
+            (project_dir / "source_files" / "onboarding_config.json").read_text(
+                encoding="utf-8"
+            )
+        )
+    except (OSError, ValueError):
+        onboarding = {}
+    if not isinstance(onboarding, dict):
+        onboarding = {}
+    onboarding_style = str(onboarding.get("mediaStyle") or "").strip()
+    try:
+        production_revision = int(production.get("revision") or 0)
+    except (TypeError, ValueError):
+        production_revision = 0
+    return (
+        production_style == target_media_style
+        and onboarding_style == target_media_style,
+        production_revision,
+    )
+
+
+async def _require_media_style_mutation_ownership(
+    persistence: Any,
+    job: dict[str, Any],
+    *,
+    project_id: str,
+    job_key: str,
+    target_phase: int,
+    progress: int,
+    message: str,
+    payload: dict[str, Any],
+    honor_cancel: bool = True,
+) -> None:
+    try:
+        still_owned = await _heartbeat_claimed_job(
+            persistence,
+            job,
+            project_id=project_id,
+            job_key=job_key,
+            progress=progress,
+            message=message,
+            active_phase=target_phase,
+            target_phase=target_phase,
+            payload=payload,
+        )
+    except ProjectFenceOwnershipLost:
+        raise
+    except Exception as exc:  # noqa: BLE001 - uncertainty fails closed
+        raise ClaimedMediaStyleMutationError("lease_heartbeat", exc) from exc
+    if not still_owned:
+        raise ProjectFenceOwnershipLost(
+            f"project fence lost during media-style mutation for "
+            f"{project_id}/{job_key}"
+        )
+    get_job = getattr(persistence, "get_pipeline_job", None)
+    if honor_cancel and callable(get_job):
+        try:
+            current = await get_job(project_id, job_key)
+        except Exception as exc:  # noqa: BLE001 - uncertain cancel state fails closed
+            raise ClaimedMediaStyleMutationError("lease_heartbeat", exc) from exc
+        if isinstance(current, dict) and job_has_user_stop(current):
+            raise ClaimedMediaStyleMutationError(
+                "cancel_requested",
+                "media-style mutation was stopped by the operator",
+            )
+
+
+async def _sync_media_style_journal(
+    persistence: Any,
+    job: dict[str, Any],
+    *,
+    project_id: str,
+    job_key: str,
+    target_phase: int,
+    project_dir: Path,
+    payload: dict[str, Any],
+    mutation_id: str,
+    include_backups: bool = True,
+) -> None:
+    """Publish backup bytes first and the journal commit marker last."""
+    journal_path = _media_style_journal_path(project_dir, mutation_id)
+    journal_dir = journal_path.parent
+    paths = (
+        sorted(
+            (
+                path
+                for path in journal_dir.rglob("*")
+                if path.is_file() and path != journal_path
+            ),
+            key=lambda path: path.relative_to(journal_dir).as_posix(),
+        )
+        if include_backups
+        else []
+    )
+    if journal_path.is_file():
+        paths.append(journal_path)
+    for path in paths:
+        await _require_media_style_mutation_ownership(
+            persistence,
+            job,
+            project_id=project_id,
+            job_key=job_key,
+            target_phase=target_phase,
+            progress=max(1, int(job.get("progress") or 0)),
+            message="Persisting media-style recovery journal",
+            payload=payload,
+        )
+        rel = path.relative_to(project_dir).as_posix()
+        try:
+            await persistence.ensure_asset_synced(
+                project_dir,
+                rel,
+                local_path=path,
+                _skip_ensure_project=True,
+            )
+        except Exception as exc:  # noqa: BLE001 - journal durability is required
+            raise ClaimedMediaStyleMutationError("sync_mutation_journal", exc) from exc
+
+
+async def _sync_media_style_tree_then_authorities(
+    persistence: Any,
+    job: dict[str, Any],
+    *,
+    project_id: str,
+    job_key: str,
+    target_phase: int,
+    project_dir: Path,
+    payload: dict[str, Any],
+    message_prefix: str,
+    stale_asset_paths: Sequence[str] = (),
+    honor_cancel: bool = True,
+) -> None:
+    """Publish branch/head bytes first, then switch the two style pointers."""
+    delete_asset = getattr(persistence, "delete_asset_by_rel_path", None)
+    if delete_asset is not None:
+        for rel in stale_asset_paths:
+            await _require_media_style_mutation_ownership(
+                persistence,
+                job,
+                project_id=project_id,
+                job_key=job_key,
+                target_phase=target_phase,
+                progress=max(1, int(job.get("progress") or 0)),
+                message=f"{message_prefix} stale branch cleanup",
+                payload=payload,
+                honor_cancel=honor_cancel,
+            )
+            try:
+                await delete_asset(project_id, str(rel))
+            except Exception as exc:  # noqa: BLE001 - stale branch revival is unsafe
+                raise ClaimedMediaStyleMutationError(
+                    "delete_stale_branch_asset", exc
+                ) from exc
+
+    async def _style_tree_sync_heartbeat(snapshot: dict[str, int]) -> None:
+        await _require_media_style_mutation_ownership(
+            persistence,
+            job,
+            project_id=project_id,
+            job_key=job_key,
+            target_phase=target_phase,
+            progress=max(1, int(job.get("progress") or 0)),
+            message=(
+                f"{message_prefix} project tree "
+                f"({snapshot.get('synced', 0)}/{snapshot.get('total', 0)} files)"
+            ),
+            payload=payload,
+            honor_cancel=honor_cancel,
+        )
+
+    try:
+        await persistence.sync_project_tree(
+            project_dir,
+            unlink_uploaded=False,
+            heartbeat=_style_tree_sync_heartbeat,
+            heartbeat_interval_seconds=5.0,
+            exclude_rel_paths=frozenset(_MEDIA_STYLE_AUTHORITY_RELS),
+            _skip_ensure_project=True,
+        )
+    except ProjectFenceOwnershipLost:
+        raise
+    except ClaimedMediaStyleMutationError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - no pointer may publish after this
+        raise ClaimedMediaStyleMutationError("sync_project_tree", exc) from exc
+
+    await _require_media_style_mutation_ownership(
+        persistence,
+        job,
+        project_id=project_id,
+        job_key=job_key,
+        target_phase=target_phase,
+        progress=max(1, int(job.get("progress") or 0)),
+        message=f"{message_prefix} production state",
+        payload=payload,
+        honor_cancel=honor_cancel,
+    )
+    for rel, label in (
+        ("graph/production_state.json", "production_state"),
+        ("source_files/onboarding_config.json", "onboarding_config"),
+    ):
+        path = project_dir / rel
+        try:
+            if path.is_file():
+                await persistence.ensure_asset_synced(
+                    project_dir,
+                    rel,
+                    local_path=path,
+                    _skip_ensure_project=True,
+                )
+            elif delete_asset is not None:
+                await delete_asset(project_id, rel)
+            else:
+                raise FileNotFoundError(rel)
+        except Exception as exc:  # noqa: BLE001 - pointer publication is atomic-by-order
+            raise ClaimedMediaStyleMutationError(f"sync_{label}", exc) from exc
+        await _require_media_style_mutation_ownership(
+            persistence,
+            job,
+            project_id=project_id,
+            job_key=job_key,
+            target_phase=target_phase,
+            progress=max(1, int(job.get("progress") or 0)),
+            message=f"{message_prefix} {label.replace('_', ' ')}",
+            payload=payload,
+            honor_cancel=honor_cancel,
+        )
+
+
+async def _commit_claimed_media_style_mutation(
+    persistence: Any,
+    job: dict[str, Any],
+    *,
+    project_id: str,
+    job_key: str,
+    target_phase: int,
+    project_dir: Path,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """Apply and publish a durable style switch while this claim owns the project.
+
+    The endpoint only plans and authorizes the prospective target. Mutation is
+    deliberately delayed until the queue row owns the project-wide token and
+    monotonic fence version. A crash can therefore replay from
+    ``target_media_style``; a commit is trusted only when both hydrated
+    authorities still name that target.
+    """
+    if job_key not in _MEDIA_STYLE_MUTATION_JOBS:
+        return dict(payload)
+
+    target_media_style = _target_media_style(payload)
+    if not target_media_style:
+        raise ClaimedMediaStyleMutationError(
+            "payload",
+            "target_media_style is required for a media-style job",
+        )
+
+    committed_style = str(
+        payload.get("committed_media_style")
+        or payload.get("committedMediaStyle")
+        or ""
+    ).strip()
+    already_committed = bool(
+        payload.get("media_style_mutation_committed")
+        or payload.get("mediaStyleMutationCommitted")
+    )
+    if already_committed and committed_style == target_media_style:
+        try:
+            matches, production_revision = _media_style_mutation_files_match(
+                project_dir, target_media_style
+            )
+        except Exception:  # noqa: BLE001 - reapply below repairs stale hydrate
+            matches, production_revision = False, 0
+        if matches:
+            committed_payload = dict(payload)
+            committed_payload.update(
+                {
+                    "media_style_mutation_state": "committed",
+                    "mediaStyleMutationState": "committed",
+                    "media_style_mutation_committed": True,
+                    "mediaStyleMutationCommitted": True,
+                    "committed_media_style": target_media_style,
+                    "committedMediaStyle": target_media_style,
+                    "media_style_mutation_production_revision": production_revision,
+                    "mediaStyleMutationProductionRevision": production_revision,
+                }
+            )
+            await _require_media_style_mutation_ownership(
+                persistence,
+                job,
+                project_id=project_id,
+                job_key=job_key,
+                target_phase=target_phase,
+                progress=max(1, int(job.get("progress") or 0)),
+                message=f"Media style {target_media_style} already committed",
+                payload=committed_payload,
+            )
+            return committed_payload
+
+    started_at = _utc_iso()
+    mutation_id = _media_style_mutation_id(payload)
+    prepared_payload = dict(payload)
+    prepared_payload.update(
+        {
+            "target_media_style": target_media_style,
+            "targetMediaStyle": target_media_style,
+            "media_style_mutation_state": "applying",
+            "mediaStyleMutationState": "applying",
+            "media_style_mutation_committed": False,
+            "mediaStyleMutationCommitted": False,
+            "media_style_mutation_started_at": started_at,
+            "mediaStyleMutationStartedAt": started_at,
+            "media_style_mutation_id": mutation_id,
+            "mediaStyleMutationId": mutation_id,
+            "media_style_mutation_journal": _media_style_journal_rel(mutation_id),
+            "mediaStyleMutationJournal": _media_style_journal_rel(mutation_id),
+            "wait_reason": "media_style_mutation",
+        }
+    )
+    # Keep the caller's recovery context current if an exception escapes.
+    payload.update(prepared_payload)
+    mutation_progress = max(1, int(job.get("progress") or 0))
+    await _require_media_style_mutation_ownership(
+        persistence,
+        job,
+        project_id=project_id,
+        job_key=job_key,
+        target_phase=target_phase,
+        progress=mutation_progress,
+        message=f"Applying media style {target_media_style}",
+        payload=prepared_payload,
+    )
+
+    heartbeat_failure: list[BaseException] = []
+    lease_cancelled = threading.Event()
+
+    async def _lease_keepalive() -> None:
+        while True:
+            await asyncio.sleep(_MEDIA_STYLE_MUTATION_HEARTBEAT_SECONDS)
+            try:
+                await _require_media_style_mutation_ownership(
+                    persistence,
+                    job,
+                    project_id=project_id,
+                    job_key=job_key,
+                    target_phase=target_phase,
+                    progress=mutation_progress,
+                    message=f"Applying media style {target_media_style}",
+                    payload=prepared_payload,
+                )
+            except asyncio.CancelledError:
+                raise
+            except BaseException as exc:  # noqa: BLE001 - relayed on main task
+                heartbeat_failure.append(exc)
+                lease_cancelled.set()
+                return
+
+    def _raise_keepalive_failure() -> None:
+        if not heartbeat_failure:
+            return
+        failure = heartbeat_failure[0]
+        if isinstance(failure, ProjectFenceOwnershipLost):
+            raise failure
+        if isinstance(failure, ClaimedMediaStyleMutationError):
+            raise failure
+        raise ClaimedMediaStyleMutationError("lease_heartbeat", failure)
+
+    keepalive_task = asyncio.create_task(_lease_keepalive())
+    try:
+        def _lease_checkpoint() -> None:
+            if not lease_cancelled.is_set():
+                return
+            failure = heartbeat_failure[0] if heartbeat_failure else None
+            if isinstance(
+                failure,
+                (ProjectFenceOwnershipLost, ClaimedMediaStyleMutationError),
+            ):
+                raise failure
+            raise ProjectFenceOwnershipLost(
+                f"project fence lost during media-style mutation for "
+                f"{project_id}/{job_key}"
+            )
+
+        try:
+            journal = await asyncio.to_thread(
+                _prepare_media_style_mutation_journal,
+                project_dir,
+                mutation_id=mutation_id,
+                target_media_style=target_media_style,
+                checkpoint=_lease_checkpoint,
+            )
+        except (ProjectFenceOwnershipLost, ClaimedMediaStyleMutationError):
+            raise
+        except Exception as exc:  # noqa: BLE001 - mutation cannot start unjournaled
+            raise ClaimedMediaStyleMutationError(
+                "prepare_mutation_journal", exc
+            ) from exc
+        prepared_payload.update(
+            {
+                "source_media_style": str(
+                    journal.get("sourceMediaStyle") or ""
+                ) or None,
+                "sourceMediaStyle": str(
+                    journal.get("sourceMediaStyle") or ""
+                ) or None,
+                "media_style_mutation_mode": str(
+                    journal.get("quoteMode") or ""
+                ) or None,
+                "mediaStyleMutationMode": str(
+                    journal.get("quoteMode") or ""
+                ) or None,
+                "media_style_mutation_state": "journal_prepared",
+                "mediaStyleMutationState": "journal_prepared",
+            }
+        )
+        payload.update(prepared_payload)
+        await _sync_media_style_journal(
+            persistence,
+            job,
+            project_id=project_id,
+            job_key=job_key,
+            target_phase=target_phase,
+            project_dir=project_dir,
+            payload=prepared_payload,
+            mutation_id=mutation_id,
+        )
+        await _require_media_style_mutation_ownership(
+            persistence,
+            job,
+            project_id=project_id,
+            job_key=job_key,
+            target_phase=target_phase,
+            progress=mutation_progress,
+            message="Media-style recovery journal committed",
+            payload=prepared_payload,
+        )
+
+        try:
+            from web.media_style_service import apply_style_change
+
+            # Branch archive/restore copies can be large. Keep the event loop
+            # free so the lease heartbeat continues while local files move.
+            result = await asyncio.to_thread(
+                apply_style_change,
+                project_dir,
+                target_media_style,
+                checkpoint=_lease_checkpoint,
+                replay=True,
+            )
+        except (ProjectFenceOwnershipLost, ClaimedMediaStyleMutationError):
+            raise
+        except Exception as exc:  # noqa: BLE001 - typed terminal path below
+            raise ClaimedMediaStyleMutationError("apply_style_change", exc) from exc
+        _raise_keepalive_failure()
+
+        mutation_mode = str(getattr(getattr(result, "quote", None), "mode", "") or "").strip()
+        if job_key == "media_style_change" and bool(
+            getattr(result, "needs_restyle_job", False)
+        ):
+            raise ClaimedMediaStyleMutationError(
+                "mutation_mode",
+                "style change became payable after planning; re-approval is required",
+            )
+        journal = dict(journal)
+        journal.update(
+            {
+                "state": "applied",
+                "appliedAt": _utc_iso(),
+                "appliedMode": mutation_mode or None,
+            }
+        )
+        _write_media_style_journal(project_dir, journal)
+
+        from persistence.media_branches import branch_dir
+
+        source_style = str(journal.get("sourceMediaStyle") or "").strip()
+        new_branch_files = {
+            path.relative_to(project_dir).as_posix()
+            for path in branch_dir(project_dir, source_style).rglob("*")
+            if source_style and path.is_file()
+        }
+        original_branch_files = {
+            str(rel)
+            for rel in (journal.get("outgoingBranchOriginalFiles") or [])
+            if str(rel).strip()
+        }
+        stale_branch_assets = sorted(original_branch_files - new_branch_files)
+        prepared_payload.update(
+            {
+                "media_style_mutation_state": "publishing",
+                "mediaStyleMutationState": "publishing",
+                "media_style_mutation_mode": mutation_mode or None,
+                "mediaStyleMutationMode": mutation_mode or None,
+            }
+        )
+        payload.update(prepared_payload)
+        await _sync_media_style_tree_then_authorities(
+            persistence,
+            job,
+            project_id=project_id,
+            job_key=job_key,
+            target_phase=target_phase,
+            project_dir=project_dir,
+            payload=prepared_payload,
+            message_prefix="Publishing media-style",
+            stale_asset_paths=stale_branch_assets,
+        )
+        _raise_keepalive_failure()
+
+        try:
+            matches, production_revision = _media_style_mutation_files_match(
+                project_dir, target_media_style
+            )
+        except Exception as exc:  # noqa: BLE001 - verification is authoritative
+            raise ClaimedMediaStyleMutationError("verify_style_authorities", exc) from exc
+        if not matches:
+            raise ClaimedMediaStyleMutationError(
+                "verify_style_authorities",
+                "production and onboarding do not both name the durable target",
+            )
+    finally:
+        keepalive_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await keepalive_task
+
+    _raise_keepalive_failure()
+    committed_at = _utc_iso()
+    committed_payload = dict(prepared_payload)
+    committed_payload.update(
+        {
+            "media_style_mutation_state": "committed",
+            "mediaStyleMutationState": "committed",
+            "media_style_mutation_committed": True,
+            "mediaStyleMutationCommitted": True,
+            "committed_media_style": target_media_style,
+            "committedMediaStyle": target_media_style,
+            "media_style_mutation_mode": mutation_mode or None,
+            "mediaStyleMutationMode": mutation_mode or None,
+            "media_style_mutation_production_revision": production_revision,
+            "mediaStyleMutationProductionRevision": production_revision,
+            "media_style_mutation_committed_at": committed_at,
+            "mediaStyleMutationCommittedAt": committed_at,
+            "wait_reason": "media_style_mutation_committed",
+        }
+    )
+    journal = dict(journal)
+    journal.update({"state": "committed", "committedAt": committed_at})
+    _write_media_style_journal(project_dir, journal)
+    await _sync_media_style_journal(
+        persistence,
+        job,
+        project_id=project_id,
+        job_key=job_key,
+        target_phase=target_phase,
+        project_dir=project_dir,
+        payload=committed_payload,
+        mutation_id=mutation_id,
+        include_backups=False,
+    )
+    await _require_media_style_mutation_ownership(
+        persistence,
+        job,
+        project_id=project_id,
+        job_key=job_key,
+        target_phase=target_phase,
+        progress=mutation_progress,
+        message=f"Media style {target_media_style} committed",
+        payload=committed_payload,
+    )
+    log_event(
+        LOGGER,
+        logging.INFO,
+        "worker_media_style_mutation_committed",
+        project_id=project_id,
+        job_key=job_key,
+        target_media_style=target_media_style,
+        mutation_mode=mutation_mode or None,
+        production_revision=production_revision,
+    )
+    return committed_payload
+
+
+async def _rollback_claimed_media_style_mutation(
+    persistence: Any,
+    job: dict[str, Any],
+    *,
+    project_id: str,
+    job_key: str,
+    target_phase: int,
+    project_dir: Path,
+    payload: dict[str, Any],
+    failed_step: str,
+) -> dict[str, Any]:
+    """Compensate a pre-provider style failure while the same fence is held."""
+    mutation_id = str(
+        payload.get("media_style_mutation_id")
+        or payload.get("mediaStyleMutationId")
+        or ""
+    ).strip()
+    journal = (
+        _read_media_style_journal(project_dir, mutation_id)
+        if mutation_id
+        else None
+    )
+    # Journal preparation itself is read/copy-only. If it failed before the
+    # durable marker existed, no style authority or head was changed.
+    if journal is None:
+        unchanged = dict(payload)
+        unchanged.update(
+            {
+                "media_style_mutation_state": "rolled_back",
+                "mediaStyleMutationState": "rolled_back",
+                "media_style_mutation_rollback": "not_required",
+                "mediaStyleMutationRollback": "not_required",
+            }
+        )
+        return unchanged
+
+    rollback_payload = dict(payload)
+    rollback_payload.update(
+        {
+            "media_style_mutation_state": "rolling_back",
+            "mediaStyleMutationState": "rolling_back",
+            "media_style_mutation_rollback_step": failed_step,
+            "mediaStyleMutationRollbackStep": failed_step,
+            "provider_work_started": False,
+            "providerWorkStarted": False,
+            "wait_reason": "media_style_mutation_rollback",
+        }
+    )
+    await _require_media_style_mutation_ownership(
+        persistence,
+        job,
+        project_id=project_id,
+        job_key=job_key,
+        target_phase=target_phase,
+        progress=max(1, int(job.get("progress") or 0)),
+        message="Rolling back media-style mutation",
+        payload=rollback_payload,
+        honor_cancel=False,
+    )
+
+    heartbeat_failure: list[BaseException] = []
+    lease_cancelled = threading.Event()
+
+    async def _keepalive() -> None:
+        while True:
+            await asyncio.sleep(_MEDIA_STYLE_MUTATION_HEARTBEAT_SECONDS)
+            try:
+                await _require_media_style_mutation_ownership(
+                    persistence,
+                    job,
+                    project_id=project_id,
+                    job_key=job_key,
+                    target_phase=target_phase,
+                    progress=max(1, int(job.get("progress") or 0)),
+                    message="Rolling back media-style mutation",
+                    payload=rollback_payload,
+                    honor_cancel=False,
+                )
+            except asyncio.CancelledError:
+                raise
+            except BaseException as exc:  # noqa: BLE001 - thread checkpoint reads it
+                heartbeat_failure.append(exc)
+                lease_cancelled.set()
+                return
+
+    def _checkpoint() -> None:
+        if not lease_cancelled.is_set():
+            return
+        failure = heartbeat_failure[0] if heartbeat_failure else None
+        if isinstance(
+            failure,
+            (ProjectFenceOwnershipLost, ClaimedMediaStyleMutationError),
+        ):
+            raise failure
+        raise ProjectFenceOwnershipLost(
+            f"project fence lost during media-style rollback for "
+            f"{project_id}/{job_key}"
+        )
+
+    keepalive_task = asyncio.create_task(_keepalive())
+    try:
+        try:
+            restored_journal, stale_assets = await asyncio.to_thread(
+                _rollback_media_style_mutation_local,
+                project_dir,
+                journal,
+                _checkpoint,
+            )
+        except (ProjectFenceOwnershipLost, ClaimedMediaStyleMutationError):
+            raise
+        except Exception as exc:  # noqa: BLE001 - do not release before recovery
+            raise ClaimedMediaStyleMutationError("rollback_local", exc) from exc
+        if heartbeat_failure:
+            raise heartbeat_failure[0]
+
+        await _sync_media_style_tree_then_authorities(
+            persistence,
+            job,
+            project_id=project_id,
+            job_key=job_key,
+            target_phase=target_phase,
+            project_dir=project_dir,
+            payload=rollback_payload,
+            message_prefix="Rolling back media-style",
+            stale_asset_paths=stale_assets,
+            honor_cancel=False,
+        )
+        if heartbeat_failure:
+            raise heartbeat_failure[0]
+    finally:
+        keepalive_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await keepalive_task
+
+    rolled_back_at = str(restored_journal.get("rolledBackAt") or _utc_iso())
+    rollback_payload.update(
+        {
+            "media_style_mutation_state": "rolled_back",
+            "mediaStyleMutationState": "rolled_back",
+            "media_style_mutation_rollback": "complete",
+            "mediaStyleMutationRollback": "complete",
+            "media_style_mutation_rolled_back_at": rolled_back_at,
+            "mediaStyleMutationRolledBackAt": rolled_back_at,
+            "wait_reason": "media_style_mutation_rolled_back",
+        }
+    )
+    await _require_media_style_mutation_ownership(
+        persistence,
+        job,
+        project_id=project_id,
+        job_key=job_key,
+        target_phase=target_phase,
+        progress=max(1, int(job.get("progress") or 0)),
+        message="Media-style mutation rolled back",
+        payload=rollback_payload,
+        honor_cancel=False,
+    )
+    return rollback_payload
+
+
+async def _fail_claimed_media_style_mutation(
+    persistence: Any,
+    job: dict[str, Any],
+    *,
+    project_id: str,
+    job_key: str,
+    target_phase: int,
+    payload: dict[str, Any],
+    error: ClaimedMediaStyleMutationError,
+    tracker: Any = None,
+    usage_handle: Any = None,
+    economy_hold_id: str = "",
+    expected_authoring_revision: str = "",
+) -> None:
+    """Commit a typed pre-provider failure and release any unused hold."""
+    target_media_style = _target_media_style(payload)
+    detail = _redact_secrets(str(error.cause or type(error.cause).__name__))[:500]
+    failed_at = _utc_iso()
+    cancelled = error.step == "cancel_requested"
+    reason_code = (
+        "media_style_mutation_cancelled"
+        if cancelled
+        else "media_style_mutation_failed"
+    )
+    failure_payload = dict(payload)
+    failure_payload.update(
+        {
+            "failure_cause": reason_code,
+            "failure_detail": detail or error.step,
+            "reason_code": reason_code,
+            "media_style_mutation_state": "cancelled" if cancelled else "error",
+            "mediaStyleMutationState": "cancelled" if cancelled else "error",
+            "media_style_mutation_committed": False,
+            "mediaStyleMutationCommitted": False,
+            "media_style_mutation_failed_step": error.step,
+            "mediaStyleMutationFailedStep": error.step,
+            "media_style_mutation_failed_at": failed_at,
+            "mediaStyleMutationFailedAt": failed_at,
+            "target_media_style": target_media_style or None,
+            "targetMediaStyle": target_media_style or None,
+            "provider_work_started": False,
+            "providerWorkStarted": False,
+            "resolutionAction": "retry_media_style_mutation",
+            "wait_reason": "media_style_mutation_failed",
+        }
+    )
+    if economy_hold_id:
+        released_hold: Any = None
+        release_error: BaseException | None = None
+        try:
+            from core.economy_settlement import release_hold as _economy_release_hold
+
+            released_hold = await _economy_release_hold(
+                economy_hold_id,
+                f"{project_id}:{job_key}",
+                expected_authoring_revision=expected_authoring_revision or None,
+            )
+        except Exception as exc:  # noqa: BLE001 - retry remains fence-owned
+            release_error = exc
+        if not released_hold:
+            recovery_payload = dict(failure_payload)
+            recovery_payload.update(
+                {
+                    "failure_cause": "media_style_hold_release_required",
+                    "reason_code": "media_style_hold_release_required",
+                    "media_style_mutation_state": "hold_release_recovery",
+                    "mediaStyleMutationState": "hold_release_recovery",
+                    "wait_reason": "media_style_hold_release_recovery",
+                    "resolutionAction": "retry_hold_release",
+                }
+            )
+            # Do not release the project fence or terminalize the row while an
+            # unused provider hold is still live. Leaving the exact row/token
+            # attached lets stale-claim recovery retry the refund safely.
+            await _require_media_style_mutation_ownership(
+                persistence,
+                job,
+                project_id=project_id,
+                job_key=job_key,
+                target_phase=target_phase,
+                progress=max(1, int(job.get("progress") or 0)),
+                message="Waiting to release unused media-style credit hold",
+                payload=recovery_payload,
+                honor_cancel=False,
+            )
+            LOGGER.warning(
+                "economy_media_style_mutation_release_deferred "
+                "hold=%s project=%s job=%s err=%s",
+                economy_hold_id,
+                project_id,
+                job_key,
+                release_error or "release returned no transition",
+                exc_info=release_error is not None,
+            )
+            with suppress(Exception):
+                await persistence.append_pipeline_event(
+                    project_id=project_id,
+                    event="worker_media_style_hold_release_deferred",
+                    level="warning",
+                    job_key=job_key,
+                    phase=f"phase_{target_phase}",
+                    stage="media_style_mutation",
+                    error_type="media_style_hold_release_required",
+                    message=(
+                        "Media-style provider work never started; credit hold "
+                        "release will be retried before terminal completion."
+                    ),
+                    details={
+                        "hold_id": economy_hold_id,
+                        "provider_work_started": False,
+                        "worker_name": WORKER_NAME,
+                    },
+                )
+            return
+
+    await _transition_claimed_job(
+        persistence,
+        job,
+        project_id=project_id,
+        job_key=job_key,
+        status="error",
+        progress=100,
+        message=(
+            "Media style change stopped and rolled back"
+            if cancelled
+            else (
+                f"Media style mutation failed before provider work ({error.step}). "
+                "Retry the style change."
+            )
+        ),
+        active_phase=target_phase,
+        target_phase=target_phase,
+        cancel_requested=True if cancelled else None,
+        payload=failure_payload,
+        result={
+            "reasonCode": reason_code,
+            "failedStep": error.step,
+            "targetMediaStyle": target_media_style or None,
+            "providerWorkStarted": False,
+        },
+    )
+    if usage_handle is not None and tracker is not None:
+        with suppress(Exception):
+            await tracker.complete_job(
+                usage_handle,
+                status="canceled" if cancelled else "failed",
+                metadata={
+                    "reason": reason_code,
+                    "failed_step": error.step,
+                    "target_media_style": target_media_style or None,
+                    "provider_work_started": False,
+                },
+            )
+    with suppress(Exception):
+        await persistence.append_pipeline_event(
+            project_id=project_id,
+            event=(
+                "worker_media_style_mutation_cancelled"
+                if cancelled
+                else "worker_media_style_mutation_failed"
+            ),
+            level="info" if cancelled else "error",
+            job_key=job_key,
+            phase=f"phase_{target_phase}",
+            stage="media_style_mutation",
+            error_type=reason_code,
+            message=(
+                "Media-style mutation was stopped and rolled back before provider work."
+                if cancelled
+                else f"Media-style mutation failed at {error.step} before provider work."
+            ),
+            details={
+                "failed_step": error.step,
+                "target_media_style": target_media_style or None,
+                "provider_work_started": False,
+                "worker_name": WORKER_NAME,
+            },
+        )
+
+
+async def _publish_completed_job_while_owned(
+    persistence: Any,
+    job: dict[str, Any],
+    *,
+    project_id: str,
+    job_key: str,
+    target_phase: int,
+    project_dir: Path,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """Publish the Studio checkpoint before releasing the project fence.
+
+    ``user_projects`` is derived from the worker's local project tree. A
+    terminal queue transition releases the project-wide fence, so doing this
+    write afterwards lets a newer same-project worker start and then have its
+    listing overwritten by this stale attempt. Refresh the lease, perform the
+    soft listing write, and only then commit the terminal transition.
+
+    Listing publication remains best-effort and terminal transition retries
+    retain their existing failure semantics: an exhausted terminal write still
+    raises, while a listing failure never prevents a completed job from being
+    marked complete.
+    """
+    still_owned = await _heartbeat_claimed_job(
+        persistence,
+        job,
+        project_id=project_id,
+        job_key=job_key,
+        progress=99,
+        message="Publishing completed project listing",
+        active_phase=target_phase,
+        target_phase=target_phase,
+    )
+    if not still_owned:
+        raise ProjectFenceOwnershipLost(
+            f"project fence lost before listing publication for {project_id}/{job_key}"
+        )
+
+    try:
+        listing_fields = await _sync_completed_project_listing(
+            persistence,
+            project_id,
+            project_dir,
+        )
+    except Exception as exc:  # pragma: no cover - defensive soft publication
+        log_exception(
+            LOGGER,
+            "worker_project_listing_sync_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            job_key=job_key,
+        )
+        listing_fields = {}
+
+    for mark_attempt in range(1, WORKER_ERROR_MARK_RETRIES + 1):
+        try:
+            await _transition_claimed_job(
+                persistence,
+                job,
+                project_id=project_id,
+                job_key=job_key,
+                status="complete",
+                progress=100,
+                message="Pipeline job completed",
+                active_phase=target_phase,
+                target_phase=target_phase,
+                payload=payload,
+            )
+            break
+        except ProjectFenceOwnershipLost:
+            raise
+        except Exception:
+            if mark_attempt >= WORKER_ERROR_MARK_RETRIES:
+                LOGGER.exception(
+                    "Failed to mark job %s/%s complete after %d attempts",
+                    project_id,
+                    job_key,
+                    mark_attempt,
+                )
+                raise
+            await asyncio.sleep(0.5 * (2 ** (mark_attempt - 1)))
+    return listing_fields
+
+
 async def _hold_if_user_stopped(
     persistence,
     row: dict[str, Any] | None,
@@ -2464,7 +4156,10 @@ async def _hold_if_user_stopped(
             else {}
         )
     )
-    await persistence.update_pipeline_job(
+    transition_job = dict(held or row or {})
+    await _transition_claimed_job(
+        persistence,
+        transition_job,
         project_id=project_id,
         job_key=job_key,
         status="error",
@@ -2476,7 +4171,6 @@ async def _hold_if_user_stopped(
         cancel_requested=True,
         payload=hold_payload,
         result=existing_result,
-        worker_name=worker_name,
         owner_user_id=owner_user_id
         or str((held or {}).get("owner_user_id") or "").strip()
         or None,
@@ -2496,7 +4190,7 @@ async def _hold_if_user_stopped(
     return True
 
 
-def _job_ownership_lost(row: dict | None) -> bool:
+def _job_ownership_lost(row: dict | None, claimed_job: dict | None = None) -> bool:
     """True when a running job row no longer belongs to this worker.
 
     ``repair_stale_running_jobs`` on another pod may have requeued the row
@@ -2513,6 +4207,12 @@ def _job_ownership_lost(row: dict | None) -> bool:
         return True
     row_status = str(row.get("status") or "").strip().lower()
     if row_status and row_status != "running":
+        return True
+    expected_token, expected_version = _job_fence_binding(claimed_job)
+    current_token, current_version = _job_fence_binding(row)
+    if expected_token and (
+        current_token != expected_token or current_version != expected_version
+    ):
         return True
     return False
 
@@ -2715,7 +4415,9 @@ async def _requeue_transient_supabase_job(
     next_eligible = datetime.now(timezone.utc) + timedelta(seconds=30)
     try:
         await _with_transient_supabase_retry(
-            lambda: persistence.update_pipeline_job(
+            lambda: _transition_claimed_job(
+                persistence,
+                job,
                 project_id=project_id,
                 job_key=job_key,
                 status="queued",
@@ -2728,7 +4430,6 @@ async def _requeue_transient_supabase_job(
                 target_phase=int(target_phase or 0) or None,
                 cancel_requested=False,
                 payload=requeue_payload,
-                worker_name=None,
                 owner_user_id=str(job.get("owner_user_id") or "").strip() or None,
                 owner_email=str(job.get("owner_email") or "").strip() or None,
                 next_eligible_at=next_eligible.isoformat(),
@@ -2785,6 +4486,7 @@ async def _settle_cancelled_job_hold(
     project_id: str,
     job_key: str,
     usage_handle: Any | None,
+    expected_authoring_revision: str = "",
 ) -> None:
     """Charge only durable output and release the rest of a canceled hold."""
     resolved_hold = str(hold_id or "").strip()
@@ -2793,10 +4495,17 @@ async def _settle_cancelled_job_hold(
     try:
         from core.economy_settlement import settle_failed_job
 
+        settle_kwargs: dict[str, Any] = {
+            "usage_job_id": usage_handle.id if usage_handle is not None else None
+        }
+        if str(expected_authoring_revision or "").strip():
+            settle_kwargs["expected_authoring_revision"] = str(
+                expected_authoring_revision
+            ).strip()
         await settle_failed_job(
             resolved_hold,
             f"{project_id}:{job_key}",
-            usage_job_id=(usage_handle.id if usage_handle is not None else None),
+            **settle_kwargs,
         )
     except Exception as exc:  # noqa: BLE001 - cancellation must still terminate
         LOGGER.warning(
@@ -2827,10 +4536,14 @@ async def _settle_supervisor_failed_job_hold(job: dict[str, Any]) -> None:
     try:
         from core.economy_settlement import settle_failed_job
 
+        settle_kwargs: dict[str, Any] = {"usage_job_id": None}
+        expected_revision = _job_expected_authoring_revision(job)
+        if expected_revision:
+            settle_kwargs["expected_authoring_revision"] = expected_revision
         await settle_failed_job(
             hold_id,
             f"{project_id}:{job_key}",
-            usage_job_id=None,
+            **settle_kwargs,
         )
     except Exception as exc:  # noqa: BLE001 - supervisor must still free its slot
         LOGGER.warning(
@@ -2841,6 +4554,269 @@ async def _settle_supervisor_failed_job_hold(job: dict[str, Any]) -> None:
             exc,
             exc_info=True,
         )
+
+
+async def _replan_fenced_authoring_transition(
+    persistence: Any,
+    job: dict[str, Any],
+    *,
+    project_dir: Path,
+    project_id: str,
+    job_key: str,
+    target_phase: int,
+    progress: int,
+    expected_authoring_revision: str,
+    economy_hold_id: str,
+    stderr_tail: list[str],
+    stdout_tail: list[str],
+) -> dict[str, Any] | None:
+    """Atomically turn an A-authored child into a media-only B claim.
+
+    The bridge proves no media child ran by emitting its transition marker
+    before returning code 75. A normal first run carries an unbound voucher
+    and hold; an exact-revision retry may carry A-bound artifacts but can only
+    continue when its authoring output is still A. Only then does one database
+    transaction bind the unspent hold (when present) and queue media-only work
+    against the output revision while releasing the project fence.
+    """
+    transition_match = _AUTHORING_REVISION_TRANSITION_RE.search(
+        "\n".join(stdout_tail[-40:] + stderr_tail[-40:])
+    )
+    if transition_match is None:
+        return None
+    old_revision = str(transition_match.group("old") or "").strip()
+    new_revision = str(transition_match.group("new") or "").strip()
+    if (
+        not old_revision
+        or not new_revision
+        or old_revision != expected_authoring_revision
+    ):
+        return None
+
+    current_payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    binding_mode = str(
+        current_payload.get("authoringSpendBinding")
+        or current_payload.get("authoring_spend_binding")
+        or ""
+    ).strip().lower()
+    retry_targets = current_payload.get("retryTargets")
+    if not isinstance(retry_targets, list):
+        retry_targets = current_payload.get("retry_targets")
+    has_retry_targets = bool(
+        isinstance(retry_targets, list)
+        and any(str(item or "").strip() for item in retry_targets)
+    )
+    already_media_only = bool(
+        current_payload.get("mediaOnly")
+        or current_payload.get("media_only")
+        or current_payload.get("skipAuthoringOnce")
+        or current_payload.get("skip_authoring_once")
+    )
+    targeted_retry = has_retry_targets and binding_mode != "deferred"
+    if targeted_retry or already_media_only:
+        # Targeted and media-only retries never run the authoring child. A
+        # forged transition marker may not turn their exact A authorization
+        # into authority for another revision. Deferred first-run rows can
+        # inherit stale retry diagnostics from a prior terminal upsert; their
+        # unbound voucher/hold is the authoritative evidence, and those stale
+        # keys are stripped from the media-only handoff below.
+        return None
+    if binding_mode == "deferred":
+        pass
+    elif binding_mode == "bound" and old_revision == new_revision:
+        pass
+    else:
+        # Bound A may finance A, but never B. Missing binding evidence is also
+        # fail-closed so rolling deploys cannot infer authority from a hold.
+        return None
+
+    from pipeline.ensemble.spend import (
+        authorization_database_row,
+        bind_spend_authorization_from_gate_approval,
+        bind_spend_authorization_for_authoring_transition,
+        build_spend_plan,
+        stage_spend_required,
+    )
+    from pipeline.media.items import paid_stage_scopes_for_job
+    from pipeline.storyatom.adapter import current_authoring_revision
+
+    if str(current_authoring_revision(project_dir) or "").strip() != new_revision:
+        return None
+
+    plans: list[Any] = []
+    required_max_usd = 0.0
+    for stage, stage_only in paid_stage_scopes_for_job(
+        project_dir, job_key, only=None
+    ):
+        if not stage_spend_required(
+            None,
+            stage,
+            project_dir=project_dir,
+            only=stage_only,
+        ):
+            continue
+        plan = build_spend_plan(
+            None,
+            stage,
+            project_dir=project_dir,
+            only=stage_only,
+        )
+        if str(getattr(plan, "authoring_revision", "") or "").strip() != new_revision:
+            return None
+        plans.append(plan)
+        required_max_usd += float(plan.estimated_max_usd or 0.0)
+    if not plans:
+        return None
+
+    if economy_hold_id:
+        hold_rows = await persistence.select_rows(
+            "morpheuswire_credit_holds",
+            columns=(
+                "id,pipeline_job_id,status,authoring_revision,estimated_cost_usd,"
+                "actual_cost_usd,settled_credits"
+            ),
+            filters={"id": f"eq.{economy_hold_id}", "limit": "1"},
+        )
+        hold = hold_rows[0] if hold_rows else None
+        if not isinstance(hold, dict):
+            return None
+        hold_revision = str(hold.get("authoring_revision") or "").strip()
+        required_hold_revision = "" if binding_mode == "deferred" else old_revision
+        if (
+            str(hold.get("pipeline_job_id") or "") != f"{project_id}:{job_key}"
+            or str(hold.get("status") or "") != "held"
+            or hold_revision != required_hold_revision
+            or float(hold.get("actual_cost_usd") or 0.0) != 0.0
+            or hold.get("settled_credits") is not None
+            or float(hold.get("estimated_cost_usd") or 0.0) + 1e-9
+            < required_max_usd
+        ):
+            return None
+
+    for plan in plans:
+        if binding_mode == "deferred" and old_revision != new_revision:
+            record = bind_spend_authorization_for_authoring_transition(
+                project_dir,
+                plan,
+                input_authoring_revision=old_revision,
+                output_authoring_revision=new_revision,
+            )
+        else:
+            record = bind_spend_authorization_from_gate_approval(
+                project_dir, plan
+            )
+        await persistence.upsert_rows(
+            "morpheuswire_media_spend_authorizations",
+            authorization_database_row(record),
+            on_conflict="project_id,stage,plan_hash",
+        )
+
+    async def _replan_sync_heartbeat(snapshot: dict[str, int]) -> None:
+        still_owned = await _heartbeat_claimed_job(
+            persistence,
+            job,
+            project_id=project_id,
+            job_key=job_key,
+            progress=progress,
+            message=(
+                "Publishing authored revision transition "
+                f"({snapshot.get('synced', 0)}/{snapshot.get('total', 0)} files)"
+            ),
+            active_phase=target_phase,
+            target_phase=target_phase,
+        )
+        if not still_owned:
+            raise ProjectFenceOwnershipLost(
+                f"project fence lost publishing revision {new_revision}"
+            )
+
+    await persistence.sync_project_tree(
+        project_dir,
+        unlink_uploaded=False,
+        include_story_atom_store=True,
+        heartbeat=_replan_sync_heartbeat,
+    )
+    if str(current_authoring_revision(project_dir) or "").strip() != new_revision:
+        return None
+
+    token, version = _job_fence_binding(job)
+    if not token or version is None:
+        return None
+    replan_payload = dict(job.get("payload") or {})
+    replan_payload.update(
+        {
+            "expected_authoring_revision": new_revision,
+            "expectedAuthoringRevision": new_revision,
+            "retry_scope_revision": new_revision,
+            "retryScopeRevision": new_revision,
+            "economy_hold_authoring_revision": new_revision,
+            "economyHoldAuthoringRevision": new_revision,
+            "mediaOnly": True,
+            "media_only": True,
+            "skipAuthoringOnce": True,
+            "skip_authoring_once": True,
+            "authoringRevisionTransition": {
+                "input": old_revision,
+                "output": new_revision,
+            },
+            "authoring_revision_transition": {
+                "input": old_revision,
+                "output": new_revision,
+            },
+            "authoringSpendBinding": "bound",
+            "authoring_spend_binding": "bound",
+            "revisionState": "replanned",
+            "replanRequired": False,
+            "resolutionAction": "execute_current_revision",
+            "replanned_at": _utc_iso(),
+            "replanned_by": WORKER_NAME,
+            "wait_reason": "revision_replanned",
+        }
+    )
+    for stale_key in (
+        "failure_cause",
+        "failure_detail",
+        "dead_lettered",
+        "dead_lettered_at",
+        "dead_lettered_by",
+        "failedItems",
+        "failed_items",
+        "failedCount",
+        "failed_count",
+        "retryTargets",
+        "retry_targets",
+        "failed_items_summary",
+    ):
+        replan_payload.pop(stale_key, None)
+    replanner = getattr(persistence, "replan_pipeline_job_revision_if_owned", None)
+    if not callable(replanner):
+        return None
+    transitioned = await replanner(
+        project_id=project_id,
+        job_key=job_key,
+        worker_name=str(job.get("worker_name") or job.get("claimed_by") or WORKER_NAME),
+        project_fence_token=token,
+        project_fence_version=version,
+        hold_id=economy_hold_id or None,
+        old_authoring_revision=old_revision,
+        new_authoring_revision=new_revision,
+        required_max_usd=round(required_max_usd, 6),
+        progress=max(0, min(int(progress or 0), 99)),
+        message="Authored revision updated; queued media-only execution against the new revision.",
+        active_phase=target_phase,
+        target_phase=target_phase,
+        payload=replan_payload,
+    )
+    if not transitioned:
+        raise ProjectFenceOwnershipLost(
+            f"project fence lost replanning {project_id}/{job_key}"
+        )
+    return {
+        "input_authoring_revision": old_revision,
+        "output_authoring_revision": new_revision,
+        "required_max_usd": round(required_max_usd, 6),
+        "stages": [str(plan.stage) for plan in plans],
+    }
 
 
 class JobProgressState:
@@ -3252,6 +5228,10 @@ _FAILURE_OOM_MARKERS: tuple[str, ...] = (
 _FAILURE_DISK_FULL_MARKERS: tuple[str, ...] = (
     "oserror: [errno 28]",
     "no space left on device",
+)
+_AUTHORING_REVISION_TRANSITION_RE = re.compile(
+    r"AUTHORING_REVISION_TRANSITION\s+old=(?P<old>\S+)\s+new=(?P<new>\S+)",
+    re.IGNORECASE,
 )
 # Phase-3 graph validators raise RuntimeError("Phase 3 video-direction
 # validation failed...") and similar shapes (cast continuity, dialogue
@@ -3667,7 +5647,9 @@ def _classify_failure_cause(
 ) -> str:
     """Classify a subprocess failure into a closed failure-bucket vocabulary.
 
-    Returns one of ``phase_4_references_blocked`` |
+    Returns one of ``authoring_revision_mismatch`` |
+    ``authoring_revision_replan_required`` |
+    ``phase_4_references_blocked`` |
     ``phase_6_video_generation_blocked`` | ``pydantic_validation`` |
     ``media_path_validation`` | ``replicate_api`` | ``xai_api`` |
     ``oom`` | ``disk_full`` | ``supabase_timeout`` | ``graph_validation`` |
@@ -3704,6 +5686,10 @@ def _classify_failure_cause(
     joined_out = "\n".join(out_tail).lower()
     joined_all = f"{joined_err}\n{joined_out}"
 
+    if "authoring_revision_replan_required" in joined_all:
+        return "authoring_revision_replan_required"
+    if "authoring_revision_mismatch" in joined_all:
+        return "authoring_revision_mismatch"
     if any(marker in joined_all for marker in _FAILURE_PYDANTIC_MARKERS):
         return "pydantic_validation"
     if any(marker in joined_all for marker in _FAILURE_MEDIA_PATH_MARKERS):
@@ -4210,7 +6196,9 @@ async def _enforce_reclaim_policy_on_claim(
             dead_payload["prior_failure_cause"] = failure_cause_last
         dead_payload["failure_cause"] = "attempts_exhausted"
         try:
-            await persistence.update_pipeline_job(
+            await _transition_claimed_job(
+                persistence,
+                job,
                 project_id=project_id,
                 job_key=job_key,
                 status="error",
@@ -4223,7 +6211,6 @@ async def _enforce_reclaim_policy_on_claim(
                 active_phase=target_phase,
                 target_phase=target_phase,
                 payload=dead_payload,
-                worker_name=WORKER_NAME,
             )
         except Exception as exc:
             log_exception(
@@ -4290,7 +6277,9 @@ async def _enforce_reclaim_policy_on_claim(
     if not _is_backoff_elapsed(attempt_count, last_claim_at):
         required_delay = _compute_reclaim_delay(attempt_count)
         try:
-            await persistence.update_pipeline_job(
+            await _transition_claimed_job(
+                persistence,
+                job,
                 project_id=project_id,
                 job_key=job_key,
                 status="queued",
@@ -4299,7 +6288,6 @@ async def _enforce_reclaim_policy_on_claim(
                 active_phase=target_phase,
                 target_phase=target_phase,
                 payload=payload,
-                worker_name=WORKER_NAME,
             )
         except Exception as exc:
             log_exception(
@@ -4341,17 +6329,23 @@ async def _enforce_reclaim_policy_on_claim(
     new_payload["last_worker_name"] = WORKER_NAME
     new_payload["worker_origin"] = WORKER_ORIGIN
     try:
-        updated = await persistence.update_pipeline_job(
+        still_owned = await _heartbeat_claimed_job(
+            persistence,
+            job,
             project_id=project_id,
             job_key=job_key,
-            status="running",
             progress=int(job.get("progress") or 0),
             message=str(job.get("message") or ""),
             active_phase=target_phase,
             target_phase=target_phase,
             payload=new_payload,
-            worker_name=WORKER_NAME,
         )
+        if not still_owned:
+            raise ProjectFenceOwnershipLost(
+                f"project fence lost while stamping attempt for {project_id}/{job_key}"
+            )
+    except ProjectFenceOwnershipLost:
+        raise
     except Exception as exc:
         log_exception(
             LOGGER,
@@ -4370,11 +6364,6 @@ async def _enforce_reclaim_policy_on_claim(
         return mutated
     # `update_pipeline_job` returns the upserted row; prefer it so downstream
     # consumers (circuit breaker, event emits) see the canonical shape.
-    if isinstance(updated, dict) and updated:
-        merged = dict(job)
-        merged.update(updated)
-        merged["payload"] = new_payload
-        return merged
     mutated = dict(job)
     mutated["payload"] = new_payload
     return mutated
@@ -4445,19 +6434,23 @@ async def _adopt_rescue_claim(persistence, job: dict) -> dict:
     rescue_payload["rescue_claim_prior_dispatch_revision"] = prior_dispatch_revision or None
     rescue_payload["rescue_claim_worker_revision"] = _normalise_revision(WORKER_BUILD_REVISION)
     try:
-        updated = await persistence.update_pipeline_job(
+        still_owned = await _heartbeat_claimed_job(
+            persistence,
+            job,
             project_id=project_id,
             job_key=job_key,
-            status="running",
             progress=int(job.get("progress") or 0),
             message=str(job.get("message") or ""),
             active_phase=active_phase,
             target_phase=target_phase,
             payload=rescue_payload,
-            worker_name=WORKER_NAME,
-            owner_user_id=str(job.get("owner_user_id") or "").strip() or None,
-            owner_email=str(job.get("owner_email") or "").strip() or None,
         )
+        if not still_owned:
+            raise ProjectFenceOwnershipLost(
+                f"project fence lost while adopting rescue claim for {project_id}/{job_key}"
+            )
+    except ProjectFenceOwnershipLost:
+        raise
     except Exception as exc:  # pragma: no cover - best-effort adopt
         log_exception(
             LOGGER,
@@ -4487,11 +6480,6 @@ async def _adopt_rescue_claim(persistence, job: dict) -> dict:
             "deploy's dispatch_revision pin."
         ),
     )
-    if isinstance(updated, dict) and updated:
-        merged = dict(job)
-        merged.update(updated)
-        merged["payload"] = rescue_payload
-        return merged
     mutated = dict(job)
     mutated["payload"] = rescue_payload
     return mutated
@@ -4555,7 +6543,9 @@ async def _release_stale_revision_claim(persistence, job: dict) -> None:
     ):
         return
     try:
-        await persistence.update_pipeline_job(
+        await _transition_claimed_job(
+            persistence,
+            job,
             project_id=project_id,
             job_key=job_key,
             status="queued",
@@ -4565,7 +6555,6 @@ async def _release_stale_revision_claim(persistence, job: dict) -> None:
             target_phase=target_phase,
             cancel_requested=False,
             payload=release_payload,
-            worker_name=None,
             owner_user_id=str(job.get("owner_user_id") or "").strip() or None,
             owner_email=str(job.get("owner_email") or "").strip() or None,
             next_eligible_at=eligible_at,
@@ -5129,7 +7118,9 @@ async def _run_claimed_job_body(
             "quarantined_by": WORKER_NAME,
             "quarantine_reason": quarantine_reason,
         }
-        await persistence.update_pipeline_job(
+        await _transition_claimed_job(
+            persistence,
+            job,
             project_id=project_id,
             job_key=job_key,
             status="error",
@@ -5142,7 +7133,6 @@ async def _run_claimed_job_body(
             active_phase=target_phase,
             target_phase=target_phase,
             payload=quarantine_payload,
-            worker_name=WORKER_NAME,
         )
         log_event(
             LOGGER,
@@ -5202,7 +7192,11 @@ async def _run_claimed_job_body(
                 from core.economy_settlement import release_hold as _economy_release_hold
 
                 await _economy_release_hold(
-                    _quarantine_hold_id, f"{project_id}:{job_key}"
+                    _quarantine_hold_id,
+                    f"{project_id}:{job_key}",
+                    expected_authoring_revision=(
+                        _job_expected_authoring_revision(job) or None
+                    ),
                 )
             except Exception as _econ_exc:
                 # WARNING, not debug: this is the refund path. A silent failure
@@ -5353,13 +7347,16 @@ async def _run_claimed_job_body(
     # the earliest dirty phase (e.g. phase 4) even while the subprocess is
     # running a higher target phase (e.g. phase 6). That stale signature
     # freezes the stuck-progress watchdog and confuses the UI.
-    with suppress(Exception):
-        if target_phase <= 3:
-            clear_pipeline_invalidations(project_dir, 1, 2, 3)
-        elif target_phase == 4:
-            clear_pipeline_invalidations(project_dir, 1, 2, 3, 4)
-        else:
-            clear_pipeline_invalidations(project_dir, *range(1, int(target_phase) + 1))
+    if job_key not in _MEDIA_STYLE_MUTATION_JOBS:
+        with suppress(Exception):
+            if target_phase <= 3:
+                clear_pipeline_invalidations(project_dir, 1, 2, 3)
+            elif target_phase == 4:
+                clear_pipeline_invalidations(project_dir, 1, 2, 3, 4)
+            else:
+                clear_pipeline_invalidations(
+                    project_dir, *range(1, int(target_phase) + 1)
+                )
     # Mission B / Fix 7 — ensure the local graph file reflects the freshest
     # `morpheuswire_project_graph_snapshots` row before the subprocess starts.
     # Fails open: if Supabase is unreachable or no snapshot exists yet, the
@@ -5443,6 +7440,327 @@ async def _run_claimed_job_body(
     # holds placed, jobs succeeded, and every hold stayed 'held' forever with
     # the user's credits neither charged nor returned.
     economy_hold_id = str(payload.get("economy_hold_id") or "").strip()
+    expected_authoring_revision = _job_expected_authoring_revision(job)
+    story_atom_active = False
+    try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        story_atom_active = bool(open_story_atom_graph(project_dir).ready)
+    except Exception:  # noqa: BLE001 - legacy projects remain unfenced
+        story_atom_active = False
+    if story_atom_active:
+        current_authoring_revision_value = ""
+        revision_error = ""
+        try:
+            from pipeline.storyatom.adapter import current_authoring_revision
+
+            current_authoring_revision_value = str(
+                current_authoring_revision(project_dir) or ""
+            ).strip()
+        except Exception as exc:  # noqa: BLE001 - revision authority is fail-closed
+            revision_error = str(exc).strip() or type(exc).__name__
+        if (
+            not expected_authoring_revision
+            or not current_authoring_revision_value
+            or current_authoring_revision_value != expected_authoring_revision
+        ):
+            revision_state = (
+                "missing"
+                if not expected_authoring_revision
+                else "unavailable"
+                if not current_authoring_revision_value
+                else "stale"
+            )
+            revision_payload = dict(payload)
+            revision_payload.update(
+                {
+                    "failure_cause": "authoring_revision_mismatch",
+                    "expected_authoring_revision": expected_authoring_revision or None,
+                    "expectedAuthoringRevision": expected_authoring_revision or None,
+                    "current_authoring_revision": current_authoring_revision_value or None,
+                    "currentAuthoringRevision": current_authoring_revision_value or None,
+                    "revisionState": revision_state,
+                    "replanRequired": True,
+                    "resolutionAction": "retry_current_revision",
+                    "revision_error": revision_error or None,
+                }
+            )
+            await _transition_claimed_job(
+                persistence,
+                job,
+                project_id=project_id,
+                job_key=job_key,
+                status="error",
+                progress=100,
+                message=(
+                    "Authored Story Atom revision changed before execution; "
+                    "replan and retry against the current revision."
+                ),
+                active_phase=target_phase,
+                target_phase=target_phase,
+                payload=revision_payload,
+                owner_user_id=str(job.get("owner_user_id") or "").strip() or None,
+                owner_email=str(job.get("owner_email") or "").strip() or None,
+            )
+            if usage_handle is not None and tracker is not None:
+                with suppress(Exception):
+                    await tracker.complete_job(
+                        usage_handle,
+                        status="failed",
+                        metadata={
+                            "reason": "authoring_revision_mismatch",
+                            "expected_authoring_revision": expected_authoring_revision or None,
+                            "current_authoring_revision": current_authoring_revision_value or None,
+                            "revision_state": revision_state,
+                        },
+                    )
+            if economy_hold_id:
+                try:
+                    from core.economy_settlement import release_hold as _economy_release_hold
+
+                    await _economy_release_hold(
+                        economy_hold_id,
+                        f"{project_id}:{job_key}",
+                        expected_authoring_revision=expected_authoring_revision or None,
+                    )
+                except Exception as exc:  # noqa: BLE001 - terminal row is authoritative
+                    LOGGER.warning(
+                        "economy_revision_mismatch_release_failed hold=%s project=%s job=%s err=%s",
+                        economy_hold_id,
+                        project_id,
+                        job_key,
+                        exc,
+                        exc_info=True,
+                    )
+            return
+
+    if job_key in _MEDIA_STYLE_MUTATION_JOBS:
+        # The style target is a project mutation, not subprocess input. Honor a
+        # Stop that landed after claim before touching either local authority.
+        mutation_row = await _current_job_row(persistence, project_id, job_key)
+        if mutation_row and job_has_user_stop(mutation_row):
+            if _job_ownership_lost(mutation_row, job):
+                raise ProjectFenceOwnershipLost(
+                    f"project fence lost before media-style cancel for "
+                    f"{project_id}/{job_key}"
+                )
+            cancel_payload = dict(payload)
+            cancel_payload.update(
+                {
+                    "cancelRequested": True,
+                    "cancel_requested": True,
+                    "media_style_mutation_state": "cancelled",
+                    "mediaStyleMutationState": "cancelled",
+                    "media_style_mutation_committed": False,
+                    "mediaStyleMutationCommitted": False,
+                    "provider_work_started": False,
+                    "providerWorkStarted": False,
+                }
+            )
+            await _transition_claimed_job(
+                persistence,
+                job,
+                project_id=project_id,
+                job_key=job_key,
+                status="error",
+                progress=100,
+                message="Media style change stopped before mutation",
+                active_phase=target_phase,
+                target_phase=target_phase,
+                cancel_requested=True,
+                payload=cancel_payload,
+            )
+            if usage_handle is not None and tracker is not None:
+                with suppress(Exception):
+                    await tracker.complete_job(
+                        usage_handle,
+                        status="canceled",
+                        metadata={
+                            "reason": "cancel_requested_before_media_style_mutation"
+                        },
+                    )
+            await _settle_cancelled_job_hold(
+                economy_hold_id,
+                project_id,
+                job_key,
+                usage_handle,
+                expected_authoring_revision,
+            )
+            return
+
+        try:
+            payload = await _commit_claimed_media_style_mutation(
+                persistence,
+                job,
+                project_id=project_id,
+                job_key=job_key,
+                target_phase=target_phase,
+                project_dir=project_dir,
+                payload=payload,
+            )
+        except ProjectFenceOwnershipLost:
+            # A stale owner cannot publish a typed row after its token/version
+            # has expired. It still aborts before provider work; the reclaiming
+            # worker reconstructs from the durable target and pending evidence.
+            raise
+        except ClaimedMediaStyleMutationError as exc:
+            try:
+                payload = await _rollback_claimed_media_style_mutation(
+                    persistence,
+                    job,
+                    project_id=project_id,
+                    job_key=job_key,
+                    target_phase=target_phase,
+                    project_dir=project_dir,
+                    payload=payload,
+                    failed_step=exc.step,
+                )
+            except ProjectFenceOwnershipLost:
+                # The reclaiming token owns recovery now. Never let this stale
+                # attempt publish a terminal row or release the shared hold.
+                raise
+            except ClaimedMediaStyleMutationError as rollback_exc:
+                recovery_payload = dict(payload)
+                recovery_payload.update(
+                    {
+                        "failure_cause": "media_style_mutation_recovery_required",
+                        "reason_code": "media_style_mutation_recovery_required",
+                        "media_style_mutation_state": "recovery_required",
+                        "mediaStyleMutationState": "recovery_required",
+                        "media_style_mutation_failed_step": exc.step,
+                        "mediaStyleMutationFailedStep": exc.step,
+                        "media_style_mutation_recovery_failed_step": rollback_exc.step,
+                        "mediaStyleMutationRecoveryFailedStep": rollback_exc.step,
+                        "provider_work_started": False,
+                        "providerWorkStarted": False,
+                        "wait_reason": "media_style_mutation_recovery",
+                    }
+                )
+                await _transition_claimed_job(
+                    persistence,
+                    job,
+                    project_id=project_id,
+                    job_key=job_key,
+                    status="queued",
+                    progress=0,
+                    message="Recovering interrupted media-style mutation",
+                    active_phase=target_phase,
+                    target_phase=target_phase,
+                    payload=recovery_payload,
+                    next_eligible_at=(
+                        datetime.now(timezone.utc) + timedelta(seconds=5)
+                    ).isoformat(),
+                )
+                if usage_handle is not None and tracker is not None:
+                    with suppress(Exception):
+                        await tracker.complete_job(
+                            usage_handle,
+                            status="failed",
+                            metadata={
+                                "reason": "media_style_mutation_recovery_required",
+                                "failed_step": exc.step,
+                                "recovery_failed_step": rollback_exc.step,
+                                "provider_work_started": False,
+                            },
+                        )
+                return
+            await _fail_claimed_media_style_mutation(
+                persistence,
+                job,
+                project_id=project_id,
+                job_key=job_key,
+                target_phase=target_phase,
+                payload=payload,
+                error=exc,
+                tracker=tracker,
+                usage_handle=usage_handle,
+                economy_hold_id=economy_hold_id,
+                expected_authoring_revision=expected_authoring_revision,
+            )
+            return
+
+        # Keep committed evidence in-memory as well as in the conditional DB
+        # stamp. Later progress/failure writers use ``job.payload`` as their
+        # preservation source, including rolling-deploy requeue paths.
+        job = dict(job)
+        job["payload"] = dict(payload)
+
+        if job_key == "media_style_change":
+            # Free/restore changes have no bridge plan and must not manufacture
+            # a no-op subprocess merely to reach the normal completion path.
+            final_payload = dict(payload)
+            final_payload.update(
+                {
+                    "provider_work_started": False,
+                    "providerWorkStarted": False,
+                    "circuit_breaker": {
+                        "same_count": 0,
+                        "signature": "",
+                        "last_succeeded_at": _utc_iso(),
+                    },
+                }
+            )
+            await _publish_completed_job_while_owned(
+                persistence,
+                job,
+                project_id=project_id,
+                job_key=job_key,
+                target_phase=target_phase,
+                project_dir=project_dir,
+                payload=final_payload,
+            )
+            if usage_handle is not None and tracker is not None:
+                with suppress(Exception):
+                    await tracker.complete_job(
+                        usage_handle,
+                        status="succeeded",
+                        metadata={
+                            "reason": "media_style_mutation_complete",
+                            "target_media_style": _target_media_style(payload),
+                            "provider_work_started": False,
+                        },
+                    )
+            if economy_hold_id:
+                # Defensive compatibility for a row dispatched by a mixed
+                # deploy. Current planners never reserve a hold for this job.
+                try:
+                    from core.economy_settlement import release_hold as _economy_release_hold
+
+                    await _economy_release_hold(
+                        economy_hold_id,
+                        f"{project_id}:{job_key}",
+                        expected_authoring_revision=(
+                            expected_authoring_revision or None
+                        ),
+                    )
+                except Exception as exc:  # noqa: BLE001 - refund path warning
+                    LOGGER.warning(
+                        "economy_media_style_change_release_failed "
+                        "hold=%s project=%s err=%s",
+                        economy_hold_id,
+                        project_id,
+                        exc,
+                        exc_info=True,
+                    )
+            await _append_worker_lifecycle_event(
+                persistence,
+                project_id=project_id,
+                job_key=job_key,
+                target_phase=target_phase,
+                event="worker_job_completed",
+                stage="media_style_mutation",
+                message="Worker committed media style without provider work.",
+                job=job,
+                details={
+                    "target_media_style": _target_media_style(payload),
+                    "mutation_mode": payload.get("media_style_mutation_mode"),
+                    "production_revision": payload.get(
+                        "media_style_mutation_production_revision"
+                    ),
+                    "provider_work_started": False,
+                },
+            )
+            return
     env = dict(os.environ)
     # All readers are on canonical names after C.1 step 3; the env_compat
     # layer was retired in step 5.
@@ -5489,6 +7807,13 @@ async def _run_claimed_job_body(
     env["MORPHEUSWIRE_CURRENT_PROJECT_ID"] = project_id
     env["MORPHEUSWIRE_CURRENT_RUN_ID"] = job_key
     env["MORPHEUSWIRE_CURRENT_PHASE"] = f"phase_{target_phase}"
+    fence_token, fence_version = _job_fence_binding(job)
+    if fence_token:
+        env["MORPHEUSWIRE_PROJECT_FENCE_TOKEN"] = fence_token
+    if fence_version is not None:
+        env["MORPHEUSWIRE_PROJECT_FENCE_VERSION"] = str(fence_version)
+    if expected_authoring_revision:
+        env["MORPHEUSWIRE_EXPECTED_AUTHORING_REVISION"] = expected_authoring_revision
     if target_phase == 2:
         env["MORPHEUSWIRE_RUN_ID"] = _workflow_run_uuid(job, project_id, job_key)
     if usage_handle is not None:
@@ -5582,21 +7907,23 @@ async def _run_claimed_job_body(
     # work has not started — otherwise UI shows progress=7 with a stale
     # "Queued: …" message and looks like a free-slot hang.
     persistence_client = get_persistence_client()
-    if persistence_client is not None:
-        with suppress(Exception):
-            preflight_payload = dict(job.get("payload") or {})
-            preflight_payload["wait_reason"] = "sidecar_preflight"
-            await persistence_client.update_pipeline_job(
-                project_id=project_id,
-                job_key=job_key,
-                status="running",
-                progress=int(job.get("progress") or 0),
-                message="Waiting for local sidecar preflight (not a free-slot delay)…",
-                active_phase=target_phase,
-                target_phase=target_phase,
-                payload=preflight_payload,
-                worker_name=WORKER_NAME,
-            )
+    preflight_payload = dict(job.get("payload") or {})
+    preflight_payload["wait_reason"] = "sidecar_preflight"
+    still_owned = await _heartbeat_claimed_job(
+        persistence,
+        job,
+        project_id=project_id,
+        job_key=job_key,
+        progress=int(job.get("progress") or 0),
+        message="Waiting for local sidecar preflight (not a free-slot delay)…",
+        active_phase=target_phase,
+        target_phase=target_phase,
+        payload=preflight_payload,
+    )
+    if not still_owned:
+        raise ProjectFenceOwnershipLost(
+            f"project fence lost before sidecar preflight for {project_id}/{job_key}"
+        )
     preflight = await _wait_for_internal_sidecar(
         sidecar_url,
         project_id=project_id,
@@ -5653,42 +7980,41 @@ async def _run_claimed_job_body(
             preflight_wait_ms=preflight.wait_ms,
             attempts=preflight.attempts,
         )
-        if persistence_client is not None:
-            interrupt_payload: dict[str, Any] = dict(job.get("payload") or {})
-            interrupt_payload["interrupted_at"] = _utc_iso()
-            interrupt_payload["interrupted_by"] = WORKER_NAME
-            interrupt_payload["interrupt_reason"] = "sidecar_preflight_unreachable"
-            interrupt_payload["interrupt_sidecar_url"] = sidecar_url
-            interrupt_payload["preflight_wait_ms"] = preflight.wait_ms
-            interrupt_payload["wait_reason"] = "sidecar_preflight"
-            await persistence_client.update_pipeline_job(
-                project_id=project_id,
-                job_key=job_key,
-                status="queued",
-                progress=0,
-                message=(
-                    f"Sidecar preflight unreachable after {preflight.wait_ms:.0f}ms "
-                    f"({preflight.attempts} attempts) — requeued ~30s. "
-                    "Not a free-slot delay."
-                ),
-                active_phase=target_phase,
-                target_phase=target_phase,
-                cancel_requested=False,
-                payload=interrupt_payload,
-                worker_name="",
-                next_eligible_at=(datetime.now(timezone.utc) + timedelta(seconds=30)).isoformat(),
-                # status='queued' branch in update_pipeline_job already
-                # zeros attempt_count, but we explicitly set next_eligible_at
-                # to add a 30s backoff so multiple workers don't stampede the
-                # same job while the sidecar is down.
-            )
-        # Raise so the supervisor's task-level error path runs (it
-        # records the exception event) — but the row is already back
-        # to queued, so the next claim-RPC cycle picks it up cleanly.
-        raise RuntimeError(
-            f"server.py sidecar unreachable at {sidecar_url}; "
-            "row requeued for next worker tick."
+        interrupt_payload: dict[str, Any] = dict(job.get("payload") or {})
+        interrupt_payload["interrupted_at"] = _utc_iso()
+        interrupt_payload["interrupted_by"] = WORKER_NAME
+        interrupt_payload["interrupt_reason"] = "sidecar_preflight_unreachable"
+        interrupt_payload["interrupt_sidecar_url"] = sidecar_url
+        interrupt_payload["preflight_wait_ms"] = preflight.wait_ms
+        interrupt_payload["wait_reason"] = "sidecar_preflight"
+        await _transition_claimed_job(
+            persistence,
+            job,
+            project_id=project_id,
+            job_key=job_key,
+            status="queued",
+            progress=0,
+            message=(
+                f"Sidecar preflight unreachable after {preflight.wait_ms:.0f}ms "
+                f"({preflight.attempts} attempts) — requeued ~30s. "
+                "Not a free-slot delay."
+            ),
+            active_phase=target_phase,
+            target_phase=target_phase,
+            cancel_requested=False,
+            payload=interrupt_payload,
+            next_eligible_at=(
+                datetime.now(timezone.utc) + timedelta(seconds=30)
+            ).isoformat(),
         )
+        if usage_handle is not None and tracker is not None:
+            with suppress(Exception):
+                await tracker.complete_job(
+                    usage_handle,
+                    status="interrupted",
+                    metadata={"reason": "sidecar_preflight_unreachable"},
+                )
+        return
 
     command = _build_pipeline_command(
         project_id,
@@ -5702,6 +8028,13 @@ async def _run_claimed_job_body(
             else payload.get("retry_targets")
             if isinstance(payload.get("retry_targets"), list)
             else None
+        ),
+        expected_authoring_revision=expected_authoring_revision,
+        media_only=bool(
+            payload.get("mediaOnly")
+            or payload.get("media_only")
+            or payload.get("skipAuthoringOnce")
+            or payload.get("skip_authoring_once")
         ),
     )
     # Pre-spawn cancel check. The mid-execution loop below polls
@@ -5719,8 +8052,35 @@ async def _run_claimed_job_body(
     # of the spawn the cancel lands on.
     pre_spawn_state = await _current_job_row(persistence, project_id, job_key)
     if pre_spawn_state and job_has_user_stop(pre_spawn_state):
+        if _job_ownership_lost(pre_spawn_state, job):
+            raise ProjectFenceOwnershipLost(
+                f"project fence lost before cancel sync for {project_id}/{job_key}"
+            )
+        async def _pre_spawn_cancel_heartbeat(snapshot: dict[str, int]) -> None:
+            still_owned = await _heartbeat_claimed_job(
+                persistence,
+                job,
+                project_id=project_id,
+                job_key=job_key,
+                progress=0,
+                message=(
+                    "Uploading partial output before cancel "
+                    f"({snapshot.get('synced', 0)}/{snapshot.get('total', 0)} files)"
+                ),
+                active_phase=target_phase,
+                target_phase=target_phase,
+            )
+            if not still_owned:
+                raise ProjectFenceOwnershipLost(
+                    f"project fence lost during cancel sync for {project_id}/{job_key}"
+                )
         try:
-            await persistence.sync_project_tree(project_dir)
+            await persistence.sync_project_tree(
+                project_dir,
+                heartbeat=_pre_spawn_cancel_heartbeat,
+            )
+        except ProjectFenceOwnershipLost:
+            raise
         except Exception as sync_exc:
             log_exception(
                 LOGGER,
@@ -5733,7 +8093,9 @@ async def _run_claimed_job_body(
         cancel_payload = JobProgressState(target_phase=target_phase).snapshot_payload(
             target_phase=target_phase, cancel_requested=True
         )
-        await persistence.update_pipeline_job(
+        await _transition_claimed_job(
+            persistence,
+            job,
             project_id=project_id,
             job_key=job_key,
             status="error",
@@ -5743,7 +8105,6 @@ async def _run_claimed_job_body(
             target_phase=target_phase,
             cancel_requested=True,
             payload=cancel_payload,
-            worker_name=WORKER_NAME,
         )
         if usage_handle is not None and tracker is not None:
             try:
@@ -5759,6 +8120,7 @@ async def _run_claimed_job_body(
             project_id,
             job_key,
             usage_handle,
+            expected_authoring_revision,
         )
         log_event(
             LOGGER,
@@ -5896,8 +8258,31 @@ async def _run_claimed_job_body(
         await terminate_process_tree(proc, grace_seconds=5)
         # Best-effort partial sync on user cancel so the user can see
         # what was done before they hit stop.
+        async def _cancel_sync_heartbeat(snapshot: dict[str, int]) -> None:
+            still_owned = await _heartbeat_claimed_job(
+                persistence,
+                job,
+                project_id=project_id,
+                job_key=job_key,
+                progress=100,
+                message=(
+                    "Uploading partial output after stop "
+                    f"({snapshot.get('synced', 0)}/{snapshot.get('total', 0)} files)"
+                ),
+                active_phase=target_phase,
+                target_phase=target_phase,
+            )
+            if not still_owned:
+                raise ProjectFenceOwnershipLost(
+                    f"project fence lost during stop sync for {project_id}/{job_key}"
+                )
         try:
-            await persistence.sync_project_tree(project_dir)
+            await persistence.sync_project_tree(
+                project_dir,
+                heartbeat=_cancel_sync_heartbeat,
+            )
+        except ProjectFenceOwnershipLost:
+            raise
         except Exception as sync_exc:
             log_exception(
                 LOGGER,
@@ -5911,7 +8296,9 @@ async def _run_claimed_job_body(
         cancel_payload = progress_state.snapshot_payload(
             target_phase=target_phase, cancel_requested=True
         )
-        await persistence.update_pipeline_job(
+        await _transition_claimed_job(
+            persistence,
+            job,
             project_id=project_id,
             job_key=job_key,
             status="error",
@@ -5921,7 +8308,6 @@ async def _run_claimed_job_body(
             target_phase=target_phase,
             cancel_requested=True,
             payload=cancel_payload,
-            worker_name=WORKER_NAME,
         )
         if usage_handle is not None and tracker is not None:
             try:
@@ -5937,6 +8323,7 @@ async def _run_claimed_job_body(
             project_id,
             job_key,
             usage_handle,
+            expected_authoring_revision,
         )
         log_event(
             LOGGER,
@@ -5984,7 +8371,7 @@ async def _run_claimed_job_body(
                     target_phase=target_phase,
                 )
                 return
-            elif _job_ownership_lost(current):
+            elif _job_ownership_lost(current, job):
                 # Another actor owns the row now (re-claim after our
                 # heartbeats failed, or a repair pass requeued it). Abort
                 # the local subprocess instead of stamping the row back.
@@ -6082,6 +8469,7 @@ async def _run_claimed_job_body(
                         project_id,
                         job_key,
                         usage_handle,
+                        expected_authoring_revision,
                     )
                     return
 
@@ -6123,54 +8511,52 @@ async def _run_claimed_job_body(
                         ),
                     }
                 )
-                # Flip the row to ``queued`` BEFORE the long sync. If the deploy
-                # SIGTERMs us (or the pod OOMs) mid-sync the row is already
-                # eligible for any healthy worker to re-claim — without this
-                # ordering, a deploy interrupting the sync left the row stuck
-                # ``running`` forever (Orchids Gambit, 2026-05-08).
+                # Publish the last safe checkpoint while this attempt still
+                # owns the project fence. Releasing/requeueing first lets a new
+                # job hydrate while this stale worker is still uploading.
                 try:
-                    await persistence.update_pipeline_job(
-                        project_id=project_id,
-                        job_key=job_key,
-                        status=stuck_status,
-                        progress=progress,
-                        message=stuck_message,
-                        active_phase=active_phase,
-                        target_phase=target_phase,
-                        payload=stuck_payload,
-                        worker_name=None,
-                        owner_user_id=owner_user_id,
-                        owner_email=str(job.get("owner_email") or "").strip() or None,
-                        next_eligible_at=(
-                            datetime.now(timezone.utc)
-                            + timedelta(seconds=STUCK_PROGRESS_REQUEUE_DELAY_SECONDS)
-                        ).isoformat()
-                        if not stuck_recovery_exhausted
-                        else None,
+                    async def _stuck_sync_heartbeat(snapshot: dict[str, int]) -> None:
+                        still_owned = await _heartbeat_claimed_job(
+                            persistence,
+                            job,
+                            project_id=project_id,
+                            job_key=job_key,
+                            progress=progress,
+                            message=(
+                                "Saving checkpoint after stalled-job recovery "
+                                f"({snapshot.get('synced', 0)}/{snapshot.get('total', 0)} files)"
+                            ),
+                            active_phase=active_phase,
+                            target_phase=target_phase,
+                            payload=stuck_payload,
+                        )
+                        if not still_owned:
+                            raise ProjectFenceOwnershipLost(
+                                f"project fence lost during stuck recovery for {project_id}/{job_key}"
+                            )
+
+                    await persistence.sync_project_tree(
+                        project_dir,
+                        heartbeat=_stuck_sync_heartbeat,
+                        heartbeat_interval_seconds=30.0,
                     )
-                except Exception as queue_exc:
+                except ProjectFenceOwnershipLost:
+                    raise
+                except Exception as sync_exc:
                     log_exception(
                         LOGGER,
-                        "worker_stuck_progress_queue_flip_failed",
-                        queue_exc,
-                        level=logging.ERROR,
+                        "worker_stuck_progress_sync_failed",
+                        sync_exc,
+                        level=logging.WARNING,
                         project_id=project_id,
                         job_key=job_key,
                         target_phase=target_phase,
                     )
                 if stuck_recovery_exhausted:
-                    # The job row is ``error`` now, but the Studio directory
-                    # renders from ``user_projects`` -- and until this line the
-                    # *completion* path was the only thing that ever refreshed
-                    # it. A job that died here therefore left the project
-                    # advertising ``generating_frames`` forever: no error to
-                    # read, no retry affordance, and a progress bar frozen
-                    # mid-run. Three projects sat in exactly that state, one of
-                    # them for eleven days. Re-derive the listing from what is
-                    # actually on disk so a failed run stops masquerading as a
-                    # running one. Best-effort: the job row already carries the
-                    # authoritative error, and a listing refresh that raises
-                    # must not bury it.
+                    # Refresh user_projects before the terminal error releases
+                    # the project fence. A different queued job for this
+                    # project may claim immediately afterwards and must not be
+                    # overwritten by this stale worker's local checkpoint.
                     try:
                         await _sync_completed_project_listing(
                             persistence,
@@ -6188,57 +8574,34 @@ async def _run_claimed_job_body(
                             target_phase=target_phase,
                         )
                 try:
-                    # Once another worker claims the released row, stop
-                    # touching it entirely — the old unconditional
-                    # status="queued", worker_name=None rewrite could yank a
-                    # re-claimed running job back to queued (triple
-                    # execution).
-                    stuck_row_released = False
-
-                    async def _stuck_sync_heartbeat(snapshot: dict[str, int]) -> None:
-                        # Heartbeat during the post-requeue sync stays on the
-                        # already-queued row (we must not flip it back to
-                        # running just to ferry a progress message — another
-                        # worker may have already claimed it). The write is
-                        # conditional on the row still being queued AND
-                        # unclaimed (worker_name IS NULL).
-                        nonlocal stuck_row_released
-                        if stuck_row_released:
-                            return
-                        still_unclaimed = await persistence.update_pipeline_job_if_owned(
-                            project_id=project_id,
-                            job_key=job_key,
-                            worker_name=None,
-                            status="queued",
-                            progress=progress,
-                            message=(
-                                "Saving checkpoint after stalled-job recovery "
-                                f"({snapshot.get('synced', 0)}/{snapshot.get('total', 0)} files)"
-                            ),
-                            active_phase=active_phase,
-                            target_phase=target_phase,
-                            payload=stuck_payload,
-                        )
-                        if not still_unclaimed:
-                            stuck_row_released = True
-                            LOGGER.info(
-                                "Stuck-recovery sync heartbeat released %s/%s: "
-                                "row re-claimed by another worker",
-                                project_id,
-                                job_key,
-                            )
-
-                    await persistence.sync_project_tree(
-                        project_dir,
-                        heartbeat=_stuck_sync_heartbeat,
-                        heartbeat_interval_seconds=30.0,
+                    await _transition_claimed_job(
+                        persistence,
+                        job,
+                        project_id=project_id,
+                        job_key=job_key,
+                        status=stuck_status,
+                        progress=progress,
+                        message=stuck_message,
+                        active_phase=active_phase,
+                        target_phase=target_phase,
+                        payload=stuck_payload,
+                        owner_user_id=owner_user_id,
+                        owner_email=str(job.get("owner_email") or "").strip() or None,
+                        next_eligible_at=(
+                            datetime.now(timezone.utc)
+                            + timedelta(seconds=STUCK_PROGRESS_REQUEUE_DELAY_SECONDS)
+                        ).isoformat()
+                        if not stuck_recovery_exhausted
+                        else None,
                     )
-                except Exception as sync_exc:
+                except ProjectFenceOwnershipLost:
+                    raise
+                except Exception as queue_exc:
                     log_exception(
                         LOGGER,
-                        "worker_stuck_progress_sync_failed",
-                        sync_exc,
-                        level=logging.WARNING,
+                        "worker_stuck_progress_queue_flip_failed",
+                        queue_exc,
+                        level=logging.ERROR,
                         project_id=project_id,
                         job_key=job_key,
                         target_phase=target_phase,
@@ -6287,11 +8650,11 @@ async def _run_claimed_job_body(
             # treat like cancellation.
             heartbeat_owned = True
             try:
-                heartbeat_owned = await persistence.update_pipeline_job_if_owned(
+                heartbeat_owned = await _heartbeat_claimed_job(
+                    persistence,
+                    job,
                     project_id=project_id,
                     job_key=job_key,
-                    worker_name=WORKER_NAME,
-                    status="running",
                     progress=progress,
                     message=display_message,
                     active_phase=active_phase,
@@ -6299,6 +8662,7 @@ async def _run_claimed_job_body(
                     payload=payload,
                 )
             except Exception as hb_exc:
+                heartbeat_owned = False
                 log_exception(
                     LOGGER,
                     "worker_heartbeat_failed",
@@ -6327,11 +8691,11 @@ async def _run_claimed_job_body(
                         # Conditional like the main heartbeat: if ownership was
                         # lost mid-sync the stamp must not land. The next poll
                         # tick (2s away) detects the loss and aborts the run.
-                        still_owned = await persistence.update_pipeline_job_if_owned(
+                        still_owned = await _heartbeat_claimed_job(
+                            persistence,
+                            job,
                             project_id=project_id,
                             job_key=job_key,
-                            worker_name=WORKER_NAME,
-                            status="running",
                             progress=progress,
                             message=(
                                 "Saving in-progress project state to Supabase "
@@ -6342,10 +8706,8 @@ async def _run_claimed_job_body(
                             payload=progress_state.snapshot_payload(target_phase=target_phase),
                         )
                         if not still_owned:
-                            LOGGER.warning(
-                                "Mid-phase sync heartbeat skipped for %s/%s: job ownership lost",
-                                project_id,
-                                job_key,
+                            raise ProjectFenceOwnershipLost(
+                                f"project fence lost during mid-phase sync for {project_id}/{job_key}"
                             )
 
                     sync_result = await persistence.sync_project_tree(
@@ -6365,6 +8727,8 @@ async def _run_claimed_job_body(
                     last_sync_at = now
                     sync_failures = 0
                     next_sync_not_before = 0.0
+                except ProjectFenceOwnershipLost:
+                    raise
                 except Exception as sync_exc:
                     if checkpoint_sync_requested:
                         progress_state.sync_requested = True
@@ -6421,6 +8785,7 @@ async def _run_claimed_job_body(
                 project_id,
                 job_key,
                 usage_handle,
+                expected_authoring_revision,
             )
             return
 
@@ -6516,7 +8881,10 @@ async def _run_claimed_job_body(
                 )
 
         if effective_returncode == 0:
-            _clear_successful_job_invalidations(project_dir, target_phase, job_started_at)
+            if job_key not in _MEDIA_STYLE_MUTATION_JOBS:
+                _clear_successful_job_invalidations(
+                    project_dir, target_phase, job_started_at
+                )
             # unlink_uploaded=True keeps the worker's ephemeral disk bounded
             # — media files (4K frames, MP4 clips) get pushed to Supabase
             # Storage and then deleted locally, leaving only small JSONs
@@ -6525,6 +8893,20 @@ async def _run_claimed_job_body(
             # Flush the composed graph to PostgreSQL BEFORE the tree sync so any
             # concurrent hydration (web pod or next worker tick) reads the composed
             # state instead of racing with the pending T=0 snapshot.
+            still_owned = await _heartbeat_claimed_job(
+                persistence,
+                job,
+                project_id=project_id,
+                job_key=job_key,
+                progress=99,
+                message="Finalizing project artifacts",
+                active_phase=target_phase,
+                target_phase=target_phase,
+            )
+            if not still_owned:
+                raise ProjectFenceOwnershipLost(
+                    f"project fence lost before final publication for {project_id}/{job_key}"
+                )
             await persistence.upsert_graph_snapshot(project_dir, reason="worker_complete")
             # Heartbeat during the fan-out upload so claim_morpheuswire_pipeline_job
             # can't reclaim this job mid-sync. Before this fix, serial uploads
@@ -6532,11 +8914,11 @@ async def _run_claimed_job_body(
             # re-claimed the job, and a fresh pipeline spawned in parallel —
             # the exact symptom behind "graph keeps looping" on prod.
             async def _sync_heartbeat(snapshot: dict[str, int]) -> None:
-                still_owned = await persistence.update_pipeline_job_if_owned(
+                still_owned = await _heartbeat_claimed_job(
+                    persistence,
+                    job,
                     project_id=project_id,
                     job_key=job_key,
-                    worker_name=WORKER_NAME,
-                    status="running",
                     progress=99,
                     message=(
                         f"Syncing project tree to Supabase ({snapshot.get('synced', 0)}"
@@ -6546,10 +8928,8 @@ async def _run_claimed_job_body(
                     target_phase=target_phase,
                 )
                 if not still_owned:
-                    LOGGER.warning(
-                        "Completion sync heartbeat skipped for %s/%s: job ownership lost",
-                        project_id,
-                        job_key,
+                    raise ProjectFenceOwnershipLost(
+                        f"project fence lost during completion sync for {project_id}/{job_key}"
                     )
             sync_result = await persistence.sync_project_tree(
                 project_dir,
@@ -6570,39 +8950,19 @@ async def _run_claimed_job_body(
                 "signature": "",
                 "last_succeeded_at": _utc_iso(),
             }
-            # Retry the terminal complete write with the same backoff shape as
-            # the error mark (WORKER_ERROR_MARK_RETRIES). A transient 5xx here
-            # used to escape as worker_exception AFTER
-            # sync_project_tree(unlink_uploaded=True) had already deleted the
-            # local media — finished work got marked error and fully re-run.
-            for mark_attempt in range(1, WORKER_ERROR_MARK_RETRIES + 1):
-                try:
-                    await persistence.update_pipeline_job(
-                        project_id=project_id,
-                        job_key=job_key,
-                        status="complete",
-                        progress=100,
-                        message="Pipeline job completed",
-                        active_phase=target_phase,
-                        target_phase=target_phase,
-                        payload=final_payload,
-                        worker_name=WORKER_NAME,
-                    )
-                    break
-                except Exception:
-                    if mark_attempt >= WORKER_ERROR_MARK_RETRIES:
-                        LOGGER.exception(
-                            "Failed to mark job %s/%s complete after %d attempts",
-                            project_id,
-                            job_key,
-                            mark_attempt,
-                        )
-                        raise
-                    await asyncio.sleep(0.5 * (2 ** (mark_attempt - 1)))
-            listing_fields = await _sync_completed_project_listing(
+            # Publish user_projects while the project fence is still held.
+            # The terminal transition releases that fence; publishing after it
+            # can overwrite a newer same-project worker's listing with stale
+            # local state. The helper preserves the existing terminal retry
+            # semantics and keeps listing publication best-effort.
+            listing_fields = await _publish_completed_job_while_owned(
                 persistence,
-                project_id,
-                project_dir,
+                job,
+                project_id=project_id,
+                job_key=job_key,
+                target_phase=target_phase,
+                project_dir=project_dir,
+                payload=final_payload,
             )
             await _append_worker_lifecycle_event(
                 persistence,
@@ -6997,6 +9357,7 @@ async def _run_claimed_job_body(
                         _econ_hold_id,
                         f"{project_id}:{job_key}",
                         usage_job_id=(usage_handle.id if usage_handle is not None else None),
+                        expected_authoring_revision=expected_authoring_revision or None,
                     )
                 except Exception as _econ_exc:
                     # WARNING, not debug: a settlement that never runs leaves the
@@ -7055,7 +9416,9 @@ async def _run_claimed_job_body(
             # Preserve the worker_origin tag and correlation_id so the
             # next claim by the same worker class lands on the same row
             # without re-routing or losing the trace chain.
-            await persistence.update_pipeline_job(
+            await _transition_claimed_job(
+                persistence,
+                job,
                 project_id=project_id,
                 job_key=job_key,
                 status="queued",
@@ -7068,7 +9431,6 @@ async def _run_claimed_job_body(
                 target_phase=target_phase,
                 cancel_requested=False,
                 payload=interrupt_payload,
-                worker_name="",
                 # attempt_count and next_eligible_at omitted: the
                 # status='queued' branch in update_pipeline_job zeros
                 # attempt_count and clears next_eligible_at, which is
@@ -7125,21 +9487,77 @@ async def _run_claimed_job_body(
                             )
                     return
 
+            early_failure_cause = _classify_failure_cause(
+                stderr_tail, effective_returncode, stdout_tail
+            )
+            if early_failure_cause == "authoring_revision_replan_required":
+                try:
+                    replan_result = await _replan_fenced_authoring_transition(
+                        persistence,
+                        job,
+                        project_dir=project_dir,
+                        project_id=project_id,
+                        job_key=job_key,
+                        target_phase=target_phase,
+                        progress=int((post_exit_row or {}).get("progress") or 0),
+                        expected_authoring_revision=expected_authoring_revision,
+                        economy_hold_id=economy_hold_id,
+                        stderr_tail=stderr_tail,
+                        stdout_tail=stdout_tail,
+                    )
+                except ProjectFenceOwnershipLost:
+                    raise
+                except Exception as replan_exc:  # noqa: BLE001 - typed reapproval below
+                    replan_result = None
+                    log_exception(
+                        LOGGER,
+                        "worker_authoring_revision_auto_replan_rejected",
+                        replan_exc,
+                        level=logging.WARNING,
+                        project_id=project_id,
+                        job_key=job_key,
+                        expected_authoring_revision=expected_authoring_revision,
+                    )
+                if replan_result is not None:
+                    if usage_handle is not None and tracker is not None:
+                        with suppress(Exception):
+                            await tracker.complete_job(
+                                usage_handle,
+                                status="interrupted",
+                                metadata={
+                                    "reason": "authoring_revision_replanned",
+                                    **replan_result,
+                                },
+                            )
+                    log_event(
+                        LOGGER,
+                        logging.INFO,
+                        "worker_authoring_revision_replanned",
+                        project_id=project_id,
+                        job_key=job_key,
+                        **replan_result,
+                    )
+                    return
+
             # Don't unlink on failure — operator may need the partial output
             # for diagnosis.
             async def _failure_sync_heartbeat(snapshot: dict[str, int]) -> None:
-                await persistence.update_pipeline_job(
+                still_owned = await _heartbeat_claimed_job(
+                    persistence,
+                    job,
                     project_id=project_id,
                     job_key=job_key,
-                    status="running",
                     message=(
                         "Uploading partial output after pipeline failure "
                         f"({snapshot.get('synced', 0)}/{snapshot.get('total', 0)} files)"
                     ),
                     active_phase=active_phase,
                     target_phase=target_phase,
-                    worker_name=WORKER_NAME,
                 )
+                if not still_owned:
+                    raise ProjectFenceOwnershipLost(
+                        f"project fence lost during failure sync for {project_id}/{job_key}"
+                    )
             try:
                 await persistence.sync_project_tree(
                     project_dir,
@@ -7151,6 +9569,8 @@ async def _run_claimed_job_body(
                     include_story_atom_store=True,
                     heartbeat=_failure_sync_heartbeat,
                 )
+            except ProjectFenceOwnershipLost:
+                raise
             except Exception as failure_sync_exc:
                 # The partial-output upload is diagnostic best-effort. If it
                 # raises (e.g. a flaky Storage 400 that persistence could not
@@ -7220,6 +9640,41 @@ async def _run_claimed_job_body(
             if failure_cause == "pydantic_validation":
                 failure_detail = _extract_pydantic_failure_detail(stderr_tail)
             failure_payload["failure_cause"] = failure_cause
+            if failure_cause in {
+                "authoring_revision_mismatch",
+                "authoring_revision_replan_required",
+            }:
+                current_revision = ""
+                transition_match = _AUTHORING_REVISION_TRANSITION_RE.search(
+                    "\n".join(stdout_tail[-40:] + stderr_tail[-40:])
+                )
+                if transition_match is not None:
+                    current_revision = str(
+                        transition_match.group("new") or ""
+                    ).strip()
+                with suppress(Exception):
+                    from pipeline.storyatom.adapter import current_authoring_revision
+
+                    current_revision = current_revision or str(
+                        current_authoring_revision(project_dir) or ""
+                    ).strip()
+                failure_payload.update(
+                    {
+                        "circuit_breaker": existing_breaker,
+                        "expected_authoring_revision": expected_authoring_revision or None,
+                        "expectedAuthoringRevision": expected_authoring_revision or None,
+                        "current_authoring_revision": current_revision or None,
+                        "currentAuthoringRevision": current_revision or None,
+                        "revisionState": "stale" if current_revision else "unavailable",
+                        "replanRequired": True,
+                        "resolutionAction": "retry_current_revision",
+                    }
+                )
+                if transition_match is not None:
+                    failure_payload["authoringRevisionTransition"] = {
+                        "input": str(transition_match.group("old") or "").strip(),
+                        "output": current_revision or None,
+                    }
             if failure_detail is not None:
                 failure_payload["failure_detail"] = failure_detail
             # The last meaningful line of either stream is the operator's
@@ -7266,6 +9721,8 @@ async def _run_claimed_job_body(
                 "phase_4_references_blocked",
                 "phase_6_video_generation_blocked",
                 "pipeline_fail",
+                "authoring_revision_mismatch",
+                "authoring_revision_replan_required",
             }
             if failure_cause in soft_causes:
                 # Pull the actionable diagnostic line, strip the
@@ -7278,7 +9735,15 @@ async def _run_claimed_job_body(
                 detail = stderr_summary or "see project logs"
                 detail = detail.removeprefix("RuntimeError:").strip()
                 detail = _humanize_validator_message(detail)
-                if failure_cause == "graph_validation":
+                if failure_cause in {
+                    "authoring_revision_mismatch",
+                    "authoring_revision_replan_required",
+                }:
+                    failure_message = (
+                        "Authored Story Atom revision changed during execution; "
+                        "replan and retry against the current revision."
+                    )
+                elif failure_cause == "graph_validation":
                     failure_message = detail
                 elif failure_cause == "phase_4_references_blocked":
                     failure_message = f"Reference build paused — {detail}"
@@ -7326,7 +9791,9 @@ async def _run_claimed_job_body(
                     "failure_cause": failure_cause,
                     "alerted_at": _utc_iso(),
                 }
-            await persistence.update_pipeline_job(
+            await _transition_claimed_job(
+                persistence,
+                job,
                 project_id=project_id,
                 job_key=job_key,
                 status="error",
@@ -7335,7 +9802,6 @@ async def _run_claimed_job_body(
                 active_phase=target_phase,
                 target_phase=target_phase,
                 payload=failure_payload,
-                worker_name=WORKER_NAME,
             )
             if usage_handle is not None and tracker is not None:
                 try:
@@ -7359,6 +9825,7 @@ async def _run_claimed_job_body(
                         _econ_hold_id_fail,
                         f"{project_id}:{job_key}",
                         usage_job_id=(usage_handle.id if usage_handle is not None else None),
+                        expected_authoring_revision=expected_authoring_revision or None,
                     )
                 except Exception as _econ_exc:
                     # WARNING, not debug: durable outputs from a failed stage
@@ -7721,6 +10188,18 @@ async def main() -> None:
             project_id = str(job.get("project_id") or "")
             job_key = str(job.get("job_key") or job.get("id") or "")
             target_phase = int(job.get("target_phase") or 0)
+            if isinstance(exc, ProjectFenceOwnershipLost):
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "worker_job_ownership_lost",
+                    project_id=project_id or None,
+                    job_key=job_key,
+                    target_phase=target_phase,
+                    worker_name=WORKER_NAME,
+                    message=str(exc),
+                )
+                return
             if project_id and job_key and target_phase >= 6 and _is_transient_supabase_error(exc):
                 payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
                 requeued = await _requeue_transient_supabase_job(
@@ -7773,7 +10252,9 @@ async def main() -> None:
                 # hot loop seen on 2026-04-23.
                 for mark_attempt in range(1, WORKER_ERROR_MARK_RETRIES + 1):
                     try:
-                        await persistence.update_pipeline_job(
+                        await _transition_claimed_job(
+                            persistence,
+                            job,
                             project_id=project_id,
                             job_key=job_key,
                             status="error",
@@ -7782,9 +10263,18 @@ async def main() -> None:
                             active_phase=target_phase,
                             target_phase=target_phase,
                             payload=supervisor_payload,
-                            worker_name=WORKER_NAME,
                         )
                         break
+                    except ProjectFenceOwnershipLost:
+                        log_event(
+                            LOGGER,
+                            logging.WARNING,
+                            "worker_job_error_mark_skipped_ownership_lost",
+                            project_id=project_id,
+                            job_key=job_key,
+                            target_phase=target_phase,
+                        )
+                        return
                     except Exception as mark_exc:
                         if mark_attempt >= WORKER_ERROR_MARK_RETRIES:
                             log_exception(
@@ -7916,7 +10406,9 @@ async def main() -> None:
                 # attempt_count and clears next_eligible_at on the 'queued'
                 # branch, so the next worker gets a fresh claim without
                 # dead-letter pressure.
-                await persistence.update_pipeline_job(
+                await _transition_claimed_job(
+                    persistence,
+                    job,
                     project_id=project_id,
                     job_key=job_key,
                     status="queued",
@@ -7929,7 +10421,6 @@ async def main() -> None:
                     target_phase=target_phase,
                     cancel_requested=False,
                     payload=interrupt_payload,
-                    worker_name="",
                 )
                 log_event(
                     LOGGER,
@@ -8034,6 +10525,7 @@ async def main() -> None:
                 last_stale_running_repair = now
                 await repair_stale_running_jobs(persistence)
                 await repair_wedged_cancel_requested_jobs(persistence)
+                await repair_orphaned_prelaunch_jobs(persistence)
                 # Ride the repair cadence rather than adding a poll-rate query.
                 await _report_unclaimable_queue_if_due()
             await slot_sem.acquire()

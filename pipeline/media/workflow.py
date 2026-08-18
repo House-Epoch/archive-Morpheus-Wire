@@ -148,6 +148,49 @@ class MediaWorkflowError(RuntimeError):
     """A media workflow could not complete."""
 
 
+class AuthoringRevisionMismatchError(MediaWorkflowError):
+    """The queued Story Atom revision is no longer current."""
+
+    # Package executors deliberately catch ordinary provider failures so one
+    # bad unit can be reported without discarding its siblings.  A revision
+    # fence is not an item failure: continuing (or stamping it as failed under
+    # the old plan) would let a stale authorization cross authority.  Keep the
+    # marker dependency-free so package-native callers can propagate the fence
+    # without importing the media workflow module and creating a cycle.
+    fatal_execution_fence = True
+
+
+def _require_expected_authoring_revision(
+    project_dir: Path | str,
+    expected_authoring_revision: str | None,
+) -> str:
+    """Return the exact current revision, or fail before paid provider work.
+
+    An empty expectation is the explicit legacy/direct-call compatibility
+    lane. Queue-owned current Story Atom work always supplies an expectation;
+    those calls query Store authority at each provider boundary so a revision
+    that moves after planning cannot spend against the old authorization.
+    """
+    expected = str(expected_authoring_revision or "").strip()
+    if not expected:
+        return ""
+    try:
+        from pipeline.storyatom.adapter import current_authoring_revision
+
+        current = str(current_authoring_revision(project_dir) or "").strip()
+    except Exception as exc:  # noqa: BLE001 - revision authority fails closed
+        raise AuthoringRevisionMismatchError(
+            "authoring_revision_unavailable: "
+            f"expected={expected!r} ({type(exc).__name__}: {exc})"
+        ) from exc
+    if current != expected:
+        raise AuthoringRevisionMismatchError(
+            "authoring_revision_mismatch: "
+            f"expected={expected!r} current={current or 'missing'!r}"
+        )
+    return current
+
+
 @dataclass(frozen=True, slots=True)
 class SpendGrant:
     """An operator's authorization to spend, carried from the gate approval."""
@@ -233,10 +276,12 @@ def _pending_units(
 
 
 def _authorized_plan(
-    sa: StoryAtomGraph,
+    project_dir: Path | str,
     *,
     project_id: str,
     stage: str,
+    authoring_hash: str,
+    authoring_revision: str = "",
     items: Sequence[str],
     clip_seconds: dict[str, float] | None,
     require_spend: bool,
@@ -252,11 +297,28 @@ def _authorized_plan(
     plan = finalize_spend_plan(
         project_id=project_id,
         stage=stage,
-        authoring_hash=sa.authoring_hash(stage),
+        authoring_hash=authoring_hash,
+        authoring_revision=authoring_revision,
         items=items,
         clip_seconds=clip_seconds,
     )
-    persist_spend_plan(sa.project_dir, plan)
+    return _require_plan_authorization(
+        project_dir,
+        plan,
+        require_spend=require_spend,
+        grant=grant,
+    )
+
+
+def _require_plan_authorization(
+    project_dir: Path | str,
+    plan: MediaSpendPlan,
+    *,
+    require_spend: bool,
+    grant: SpendGrant | None,
+) -> MediaSpendPlan:
+    """Persist and authorize an already-finalized plan before provider access."""
+    persist_spend_plan(project_dir, plan)
     if not require_spend or not spend_authorization_required():
         return plan
     if grant is not None:
@@ -264,13 +326,13 @@ def _authorized_plan(
         # different hash would not match this run, and the gate would reject it
         # for the wrong reason.
         authorize_spend_plan(
-            sa.project_dir,
+            project_dir,
             plan,
             actor_id=grant.actor_id,
             max_usd=grant.max_usd,
             idempotency_key=grant.idempotency_key,
         )
-    require_spend_authorization(sa.project_dir, plan)
+    require_spend_authorization(project_dir, plan)
     return plan
 
 
@@ -813,9 +875,10 @@ async def _run(
 
     payable_items = expected_items(sa, stage, only=report.planned)
     plan = _authorized_plan(
-        sa,
+        sa.project_dir,
         project_id=Path(sa.project_dir).name,
         stage=stage,
+        authoring_hash=sa.authoring_hash(stage),
         items=payable_items,
         clip_seconds=clip_seconds,
         require_spend=require_spend,
@@ -840,8 +903,37 @@ async def run_image_generation(
     require_spend: bool = True,
     grant: SpendGrant | None = None,
     publish: Callable[[str], None] | None = None,
+    expected_authoring_revision: str | None = None,
 ) -> WorkflowReport:
     """Draw the stills Story Atom has described, and record what was drawn."""
+    from pipeline.storyatom.packages import PackageReadError, resolve_package_authority
+
+    try:
+        authority = resolve_package_authority(
+            project_dir,
+            expected_authoring_revision=expected_authoring_revision,
+        )
+    except PackageReadError as exc:
+        report = WorkflowReport(kind="image_generation", stage="frames")
+        report.fail("packages", f"{exc.code}: {exc}")
+        return report
+    if authority.registry is not None and authority.registry.of_kind("frame"):
+        return await _run_package_family(
+            project_dir,
+            kind="frame",
+            stage="frames",
+            authority=authority,
+            handler=handler,
+            only=only,
+            force=force,
+            require_spend=require_spend,
+            grant=grant,
+            publish=publish,
+        )
+    if authority.registry is not None and authority.registry.authoring_revision:
+        report = WorkflowReport(kind="image_generation", stage="frames")
+        report.fail("packages", "waiting_for_story_atom: current handoff has no frame packages")
+        return report
     sa = open_story_atom_graph(project_dir)
     if not sa.ready:
         raise MediaWorkflowError(f"no Story Atom graph to render from at {project_dir}")
@@ -862,9 +954,12 @@ async def run_image_generation(
     )
 
 
-async def _run_clip_packages(
-    sa: StoryAtomGraph,
+async def _run_package_family(
+    project_dir: Path | str,
     *,
+    kind: str,
+    stage: str,
+    authority: Any,
     handler: Any,
     only: Sequence[str] | None,
     force: bool,
@@ -872,60 +967,80 @@ async def _run_clip_packages(
     grant: SpendGrant | None,
     publish: Callable[[str], None] | None,
 ) -> WorkflowReport:
-    """Render Story Atom clip packages: duration, owned dialogue, whisper extend."""
-    from pipeline.media.items import expected_items
+    """Plan, authorize, and execute one authoritative package family."""
     from pipeline.storyatom.packages.clip_runtime import clip_runtime_spec
     from pipeline.storyatom.packages.execute import execute_packages
-    from pipeline.storyatom.packages.registry import PackageRegistry
+    from pipeline.storyatom.packages.planner import (
+        COMPLETE,
+        GENERATING,
+        QUEUED,
+        READY_FOR_GENERATION,
+        STALE,
+        plan_packages,
+    )
 
-    report = WorkflowReport(kind="clip_generation", stage="clips")
-    registry = PackageRegistry.load(sa.project_dir)
-    # Story Atom's declared order, not manifest array order. Generation is
-    # order-sensitive -- an extension continues the clip before it -- and
-    # `pipeline.media.export` already assembles by `sequence`, so reading the
-    # array here meant a cut could be generated in one order and exported in
-    # another whenever the manifest was not already sorted (a merged handoff
-    # unions by identity, later files winning, and need not preserve order).
-    records = registry.clips_in_order()
-    wanted = {str(item).strip() for item in (only or []) if str(item).strip()}
-    clip_seconds: dict[str, float] = {}
-    pending: list[str] = []
-    for record in records:
-        try:
-            spec = clip_runtime_spec(record.package)
-        except Exception as exc:  # noqa: BLE001 - keep the rest of the cut moving
-            report.fail(record.identity, f"{type(exc).__name__}: {exc}")
-            continue
-        clip_seconds[spec.clip_id] = float(spec.duration_s)
-        for frame_id in spec.frame_ids:
-            clip_seconds.setdefault(frame_id, float(spec.duration_s))
-        aliases = {
-            spec.clip_id,
-            record.identity,
-            *spec.frame_ids,
-            *[f"clip:{cid}" for cid in (spec.clip_id, record.identity, *spec.frame_ids)],
-        }
-        if wanted and not (wanted & aliases):
-            continue
-        available = sa.video_available(spec.clip_id) or any(
-            sa.video_available(frame_id) for frame_id in spec.frame_ids
+    operation = {
+        "frame": "image_generation",
+        "comic_page": "page_generation",
+        "clip": "clip_generation",
+    }[kind]
+    report = WorkflowReport(kind=operation, stage=stage)
+    registry = authority.registry
+    if registry is None:
+        raise MediaWorkflowError("package family requested without a package registry")
+    planned = plan_packages(
+        project_dir,
+        registry,
+        kinds=[kind],
+        only=only,
+        force=force,
+    )
+    report.planned = [item.identity for item in planned]
+    payable = []
+    for item in planned:
+        if item.readiness in {READY_FOR_GENERATION, STALE}:
+            payable.append(item)
+        elif item.readiness == COMPLETE and force:
+            payable.append(item)
+        elif item.readiness in {COMPLETE, QUEUED, GENERATING}:
+            report.skipped.append(item.identity)
+        else:
+            # Waiting for Story Atom, a parent, a reference, or a user gate is
+            # not a billable retry merely because --force was supplied. Surface
+            # the planner decision without minting a hold the executor cannot
+            # consume.
+            report.fail(item.identity, item.why())
+    if not payable:
+        report.notes.append(
+            "nothing chargeable to render; requested packages are complete, "
+            "in flight, or blocked before authorization"
         )
-        if available and not force:
-            report.skipped.append(spec.clip_id)
-            continue
-        pending.append(spec.clip_id)
-    report.planned = list(pending)
-    if not pending:
-        report.notes.append("nothing to render; every requested clip already has its artifact")
         return report
 
-    payable = expected_items(sa, "clips", only=pending)
+    clip_seconds: dict[str, float] = {}
+    if kind == "clip":
+        valid_payable = []
+        for item in payable:
+            try:
+                spec = clip_runtime_spec(item.package)
+            except Exception as exc:
+                report.fail(item.identity, f"{type(exc).__name__}: {exc}")
+                continue
+            clip_seconds[spec.clip_id] = float(spec.duration_s)
+            valid_payable.append(item)
+        payable = valid_payable
+        if not payable:
+            report.notes.append("no valid clip package reached spend authorization")
+            return report
+    item_ids = tuple(f"{item.kind}:{item.identity}" for item in payable)
     plan = _authorized_plan(
-        sa,
-        project_id=Path(sa.project_dir).name,
-        stage="clips",
-        items=payable,
-        clip_seconds=clip_seconds,
+        project_dir,
+        project_id=Path(project_dir).name,
+        stage=stage,
+        authoring_hash=authority.authoring_revision or registry.authoring_revision,
+        authoring_revision=authority.authoring_revision or registry.authoring_revision,
+        items=item_ids,
+        clip_seconds=clip_seconds or None,
         require_spend=require_spend,
         grant=grant,
     )
@@ -937,18 +1052,24 @@ async def _run_clip_packages(
             return await handler.generate(payload)
 
     family = await execute_packages(
-        sa.project_dir,
+        project_dir,
         generate=generate,
-        kinds=["clip"],
-        only=pending,
+        kinds=[kind],
+        only=[item.identity for item in payable],
         force=force,
+        expected_authoring_revision=(authority.authoring_revision or None),
     )
     report.rendered.extend(family.rendered)
     report.skipped.extend(family.skipped)
     for failed_id in family.failed:
-        report.fail(failed_id, "package clip render failed")
+        report.fail(failed_id, f"package {kind} render failed")
+    blocked = set(family.blocked_ids)
+    reasons = {item.identity: item.why() for item in family.planned}
+    for blocked_id in blocked:
+        report.fail(blocked_id, reasons.get(blocked_id, "package is not ready"))
     report.notes.extend(family.notes)
-    report.notes.append("package_native_clips")
+    report.notes.extend(family.blocked)
+    report.notes.append(f"package_native_{kind}")
     if publish is not None:
         for rel in family.rendered:
             publish(rel)
@@ -964,27 +1085,40 @@ async def run_clip_generation(
     require_spend: bool = True,
     grant: SpendGrant | None = None,
     publish: Callable[[str], None] | None = None,
+    expected_authoring_revision: str | None = None,
 ) -> WorkflowReport:
     """Animate the pictures that carry a Story Atom video leaf."""
+    from pipeline.storyatom.packages import PackageReadError, resolve_package_authority
+
+    try:
+        authority = resolve_package_authority(
+            project_dir,
+            expected_authoring_revision=expected_authoring_revision,
+        )
+    except PackageReadError as exc:
+        report = WorkflowReport(kind="clip_generation", stage="clips")
+        report.fail("packages", f"{exc.code}: {exc}")
+        return report
+    if authority.registry is not None:
+        if not authority.registry.of_kind("clip"):
+            report = WorkflowReport(kind="clip_generation", stage="clips")
+            report.fail("packages", "waiting_for_story_atom: package handoff has no clip packages")
+            return report
+        return await _run_package_family(
+            project_dir,
+            kind="clip",
+            stage="clips",
+            authority=authority,
+            handler=handler,
+            only=only,
+            force=force,
+            require_spend=require_spend,
+            grant=grant,
+            publish=publish,
+        )
     sa = open_story_atom_graph(project_dir)
     if not sa.ready:
         raise MediaWorkflowError(f"no Story Atom graph to render from at {project_dir}")
-    try:
-        from pipeline.storyatom.packages import packages_available
-        from pipeline.storyatom.packages.registry import PackageRegistry
-
-        if packages_available(sa.project_dir) and PackageRegistry.load(sa.project_dir).of_kind("clip"):
-            return await _run_clip_packages(
-                sa,
-                handler=handler,
-                only=only,
-                force=force,
-                require_spend=require_spend,
-                grant=grant,
-                publish=publish,
-            )
-    except Exception:
-        LOGGER.warning("clip_package_render_unavailable dir=%s", sa.project_dir, exc_info=True)
     units = [unit for unit in sa.pictures() if unit.video_prompt]
     return await _run(
         project_dir,
@@ -1011,8 +1145,37 @@ async def run_page_generation(
     require_spend: bool = True,
     grant: SpendGrant | None = None,
     publish: Callable[[str], None] | None = None,
+    expected_authoring_revision: str | None = None,
 ) -> WorkflowReport:
     """Draw each authored comic page as one finished image."""
+    from pipeline.storyatom.packages import PackageReadError, resolve_package_authority
+
+    try:
+        authority = resolve_package_authority(
+            project_dir,
+            expected_authoring_revision=expected_authoring_revision,
+        )
+    except PackageReadError as exc:
+        report = WorkflowReport(kind="page_generation", stage="pages")
+        report.fail("packages", f"{exc.code}: {exc}")
+        return report
+    if authority.registry is not None and authority.registry.of_kind("comic_page"):
+        return await _run_package_family(
+            project_dir,
+            kind="comic_page",
+            stage="pages",
+            authority=authority,
+            handler=handler,
+            only=only,
+            force=force,
+            require_spend=require_spend,
+            grant=grant,
+            publish=publish,
+        )
+    if authority.registry is not None and authority.registry.authoring_revision:
+        report = WorkflowReport(kind="page_generation", stage="pages")
+        report.fail("packages", "waiting_for_story_atom: current handoff has no comic-page packages")
+        return report
     sa = open_story_atom_graph(project_dir)
     if not sa.ready:
         raise MediaWorkflowError(f"no Story Atom graph to render from at {project_dir}")
@@ -1041,9 +1204,10 @@ async def run_page_generation(
     from pipeline.media.items import expected_items
 
     plan = _authorized_plan(
-        sa,
+        sa.project_dir,
         project_id=Path(sa.project_dir).name,
         stage="pages",
+        authoring_hash=sa.authoring_hash("pages"),
         items=expected_items(sa, "pages", only=report.planned),
         clip_seconds=None,
         require_spend=require_spend,

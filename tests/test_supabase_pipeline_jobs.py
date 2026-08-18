@@ -259,6 +259,11 @@ def test_running_job_payload_preserves_dispatch_metadata():
                     "operator_patch": "orchids_manifest_first_lin_downstairs_f008_f010",
                     "rebuild_source": "creative_output/manifest.md",
                     "forcePhase6Regeneration": True,
+                    "target_media_style": "new_digital_anime",
+                    "media_style_mutation_state": "committed",
+                    "media_style_mutation_committed": True,
+                    "committed_media_style": "new_digital_anime",
+                    "media_style_mutation_production_revision": 12,
                 }
             }
         ]
@@ -288,8 +293,61 @@ def test_running_job_payload_preserves_dispatch_metadata():
     assert payload["dispatch_revision"] == "abcdef123456"
     assert payload["target_frames"] == ["f_008", "f_009", "f_010"]
     assert payload["operator_patch"] == "orchids_manifest_first_lin_downstairs_f008_f010"
+    assert payload["target_media_style"] == "new_digital_anime"
+    assert payload["media_style_mutation_state"] == "committed"
+    assert payload["media_style_mutation_committed"] is True
+    assert payload["committed_media_style"] == "new_digital_anime"
+    assert payload["media_style_mutation_production_revision"] == 12
     assert payload["rebuild_source"] == "creative_output/manifest.md"
     assert payload["forcePhase6Regeneration"] is True
+
+
+def test_fresh_media_style_payload_overrides_historical_recovery_journal():
+    client, captured = _client_with_captured_upserts()
+
+    async def fake_select(*args, **kwargs):
+        return [
+            {
+                "payload": {
+                    "target_media_style": "claymation",
+                    "media_style_mutation_id": "00000000-0000-0000-0000-000000000111",
+                    "media_style_mutation_journal": "old/journal.json",
+                    "source_media_style": "classic",
+                    "media_style_mutation_mode": "restore",
+                    "media_style_mutation_rollback": "complete",
+                }
+            }
+        ]
+
+    client.select_rows = fake_select
+    new_id = "00000000-0000-0000-0000-000000000222"
+    asyncio.run(
+        client.update_pipeline_job(
+            project_id="project_1",
+            job_key="media_restyle",
+            status="queued",
+            progress=0,
+            message="Queued a fresh media-style mutation",
+            active_phase=6,
+            target_phase=6,
+            payload={
+                "target_media_style": "new_digital_anime",
+                "media_style_mutation_id": new_id,
+                "media_style_mutation_journal": None,
+                "source_media_style": None,
+                "media_style_mutation_mode": None,
+                "media_style_mutation_rollback": None,
+            },
+        )
+    )
+
+    payload = captured[0]["payload"]
+    assert payload["target_media_style"] == "new_digital_anime"
+    assert payload["media_style_mutation_id"] == new_id
+    assert payload["media_style_mutation_journal"] is None
+    assert payload["source_media_style"] is None
+    assert payload["media_style_mutation_mode"] is None
+    assert payload["media_style_mutation_rollback"] is None
 
 
 def test_running_job_payload_can_explicitly_clear_dispatch_metadata():
@@ -636,3 +694,40 @@ def test_update_pipeline_job_if_owned_unclaimed_uses_null_filter():
     assert owned is False
     assert captured[0]["filters"]["worker_name"] == "is.null"
     assert captured[0]["filters"]["status"] == "eq.queued"
+
+
+def test_prelaunch_terminal_publication_uses_token_version_rpc():
+    client, _captured = _client_with_captured_upserts()
+    calls: list[tuple[str, dict]] = []
+
+    async def fake_rpc(name, payload):
+        calls.append((name, payload))
+        return True
+
+    client.rpc = fake_rpc
+    transitioned = asyncio.run(
+        client.transition_project_prelaunch_if_owned(
+            "project_1",
+            "frame_generation",
+            lease_token="00000000-0000-0000-0000-000000000111",
+            fence_version=9,
+            status="queued",
+            progress=30,
+            message="Queued after review updates",
+            active_phase=5,
+            target_phase=5,
+            cancel_requested=False,
+            payload={"prelaunchPending": False},
+            attempt_count=0,
+            next_eligible_at=None,
+            expected_authoring_revision="rev-b",
+            retry_scope_revision=None,
+        )
+    )
+
+    assert transitioned is True
+    name, payload = calls[0]
+    assert name == "transition_morpheuswire_project_prelaunch"
+    assert payload["p_lease_token"] == "00000000-0000-0000-0000-000000000111"
+    assert payload["p_fence_version"] == 9
+    assert payload["p_expected_authoring_revision"] == "rev-b"

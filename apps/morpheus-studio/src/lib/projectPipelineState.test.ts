@@ -55,6 +55,49 @@ describe('projectPipelineAttention', () => {
       progress: 100,
     }))).toBeNull();
   });
+
+  it('surfaces revision replanning as a neutral, typed wait', () => {
+    expect(projectPipelineAttention(project('generating_video', {
+      key: 'video_generation:6',
+      status: 'queued',
+      progress: 0,
+      message: '/internal/revision/A does not match B',
+      execution: {
+        state: 'replanning',
+        readiness: 'stale',
+        reasonCode: 'authoring_revision_mismatch',
+        displayMessage: 'Story changes were detected. The generation plan is being refreshed.',
+        action: 'replan',
+        retryable: false,
+      },
+    }))).toEqual({
+      tone: 'waiting',
+      label: 'Refreshing changes',
+      detail: 'Story changes were detected. The generation plan is being refreshed.',
+    });
+  });
+
+  it('names the operator action when replanning requires a current-revision retry', () => {
+    expect(projectPipelineAttention(project('generating_video', {
+      key: 'video_generation:6',
+      status: 'error',
+      progress: 80,
+      message: 'Traceback /private/path token=secret',
+      execution: {
+        state: 'replanning',
+        readiness: 'stale',
+        reasonCode: 'authoring_revision_mismatch',
+        displayMessage: 'Story changes were detected. Refresh the plan and try this step again.',
+        action: 'retry',
+        retryable: true,
+        resolutionAction: 'retry_current_revision',
+      },
+    }))).toEqual({
+      tone: 'waiting',
+      label: 'Refresh & retry',
+      detail: 'Story changes were detected. Refresh the plan and try this step again.',
+    });
+  });
 });
 
 describe('isPipelineFailureActionable', () => {
@@ -68,11 +111,11 @@ describe('isPipelineFailureActionable', () => {
     expect(isPipelineFailureActionable('generating_export', 'failed')).toBe(true);
   });
 
-  it('lets authoritative stage artifacts supersede an older failed attempt', () => {
+  it('does not let one artifact URL suppress a failed current lane', () => {
     expect(
       isPipelineFailureActionable('generating_video', 'error', {
         hasAuthoritativeStageArtifacts: true,
       }),
-    ).toBe(false);
+    ).toBe(true);
   });
 });

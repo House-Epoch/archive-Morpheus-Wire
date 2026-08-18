@@ -34,14 +34,38 @@ def video_approval_readiness_error(
     approvals: dict[str, Any],
     *,
     phase_complete: PhaseComplete,
-) -> str | None:
-    """Return why final video review cannot be approved yet, if anything."""
+) -> dict[str, Any] | None:
+    """Return a convertible gate problem when final review is not ready."""
     if not approvals.get("timelineApprovedAt"):
-        return "Timeline approval is required before video approval"
+        return {
+            "code": "gate_prerequisite_missing",
+            "message": "Approve the timeline before approving the final video.",
+            "state": "awaiting_user_gate",
+            "readiness": "awaiting_user_gate",
+            "action": "review_gate",
+            "retryable": False,
+            "gate": "timeline",
+        }
     if not manifest_phase_complete(manifest, 6):
-        return "Video approval is not ready because Phase 6 is not complete"
+        return {
+            "code": "video_generation_incomplete",
+            "message": "The video is still being generated.",
+            "state": "generating",
+            "readiness": "generating",
+            "action": "wait",
+            "retryable": False,
+            "gate": "video",
+        }
     if not phase_complete(manifest, 6):
-        return "Video approval is not ready because rendered clip evidence is incomplete"
+        return {
+            "code": "video_clips_incomplete",
+            "message": "Some video clips still need to finish before final approval.",
+            "state": "blocked",
+            "readiness": "waiting_for_parent",
+            "action": "retry",
+            "retryable": True,
+            "gate": "video",
+        }
     return None
 
 

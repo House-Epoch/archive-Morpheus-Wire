@@ -33,6 +33,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--only", action="append", default=[])
     parser.add_argument("--force", action="store_true")
+    parser.add_argument(
+        "--expected-authoring-revision",
+        default="",
+        help=(
+            "Refuse package-native media work unless the current Story Atom "
+            "authoring revision exactly matches this value"
+        ),
+    )
     return parser.parse_args(argv)
 
 
@@ -65,7 +73,14 @@ async def _run(args: argparse.Namespace) -> dict[str, object]:
 
     if args.render == "export":
         from pipeline.media.export import run_native_export
-        return (await run_native_export(args.project_dir)).to_dict()
+        return (
+            await run_native_export(
+                args.project_dir,
+                expected_authoring_revision=(
+                    str(args.expected_authoring_revision or "").strip() or None
+                ),
+            )
+        ).to_dict()
 
     # The paid clip executor must never be the thing that discovers Video v2 is
     # unauthored. Production normally reaches here after the worker's dedicated
@@ -74,7 +89,7 @@ async def _run(args: argparse.Namespace) -> dict[str, object]:
     # legacy semantic clip packer. Make the boundary idempotent here as well:
     # provider-ready v2 packages are an immediate no-op; otherwise run the full
     # 9 -> 10 -> 11 directing bundle and package once before any clip plan read.
-    if args.render == "clips":
+    if args.render == "clips" and not args.expected_authoring_revision:
         from pipeline.storyatom.adapter import run_stage_video
 
         authored = await asyncio.to_thread(run_stage_video, args.project_dir)
@@ -102,7 +117,14 @@ async def _run(args: argparse.Namespace) -> dict[str, object]:
         operation = run_reference_generation
     elif args.render == "restyle":
         from pipeline.media.restyle import run_media_restyle
-        report = await run_media_restyle(args.project_dir, handler=handler, only=args.only or None)
+        report = await run_media_restyle(
+            args.project_dir,
+            handler=handler,
+            only=args.only or None,
+            expected_authoring_revision=(
+                str(args.expected_authoring_revision or "").strip() or None
+            ),
+        )
         return report.to_dict()
     else:
         operation = {
@@ -110,12 +132,16 @@ async def _run(args: argparse.Namespace) -> dict[str, object]:
             "clips": run_clip_generation,
             "pages": run_page_generation,
         }[args.render]
-    report = await operation(
-        args.project_dir,
-        handler=handler,
-        only=args.only or None,
-        force=bool(args.force),
-    )
+    operation_kwargs: dict[str, object] = {
+        "handler": handler,
+        "only": args.only or None,
+        "force": bool(args.force),
+    }
+    if args.render in {"references", "frames", "clips", "pages"}:
+        operation_kwargs["expected_authoring_revision"] = (
+            str(args.expected_authoring_revision or "").strip() or None
+        )
+    report = await operation(args.project_dir, **operation_kwargs)
     return report.to_dict()
 
 

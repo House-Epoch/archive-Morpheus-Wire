@@ -44,13 +44,29 @@ class SidecarWorkerRuntime:
         *,
         queue_position: int | None = None,
     ) -> dict[str, Any]:
-        return _worker_payloads.supabase_job_to_worker_payload(
+        payload = _worker_payloads.supabase_job_to_worker_payload(
             row,
             queue_position=queue_position,
             default_job_name=self.default_job_name,
             pipeline_job_status_from_row=self.pipeline_job_status_from_row,
             job_sub_progress=self.job_sub_progress,
         )
+        row_payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+        expected_revision = str(
+            row.get("expected_authoring_revision")
+            or row_payload.get("expected_authoring_revision")
+            or row_payload.get("expectedAuthoringRevision")
+            or ""
+        ).strip()
+        retry_revision = str(
+            row.get("retry_scope_revision")
+            or row_payload.get("retry_scope_revision")
+            or row_payload.get("retryScopeRevision")
+            or ""
+        ).strip()
+        payload["expectedAuthoringRevision"] = expected_revision or None
+        payload["retryTargetsRevision"] = retry_revision or None
+        return payload
 
     async def project_workers_payload_async(
         self,
@@ -58,7 +74,7 @@ class SidecarWorkerRuntime:
         *,
         local_project_workers_payload: Callable[[], list[dict[str, Any]]] | None = None,
     ) -> list[dict[str, Any]]:
-        return await _worker_payloads.project_workers_payload_async(
+        workers = await _worker_payloads.project_workers_payload_async(
             project_id,
             deps=_worker_payloads.ProjectWorkerPayloadDependencies(
                 local_project_workers_payload=local_project_workers_payload or self.local_project_workers_payload,
@@ -71,6 +87,42 @@ class SidecarWorkerRuntime:
                 pipeline_jobs_table=self.pipeline_jobs_table,
             ),
         )
+        fence: dict[str, Any] | None = None
+        persistence = self.get_pipeline_jobs_persistence(self.get_http_client())
+        get_fence = getattr(persistence, "get_project_execution_fence", None)
+        if callable(get_fence):
+            try:
+                candidate = await get_fence(project_id)
+                if isinstance(candidate, dict) and candidate.get("status") == "held":
+                    fence = candidate
+            except Exception:  # noqa: BLE001 - worker list remains available
+                fence = None
+
+        for worker in workers:
+            if fence is None:
+                continue
+            owner_job_key = str(fence.get("owner_job_key") or "").strip()
+            worker_id = str(worker.get("id") or worker.get("jobKey") or "").strip()
+            worker["projectFenceExpiresAt"] = fence.get("expires_at")
+            if (
+                str(worker.get("status") or "").strip().lower() == "queued"
+                and owner_job_key
+                and owner_job_key != worker_id
+            ):
+                worker["blockedByJobKey"] = owner_job_key
+                worker["waitReason"] = "project_fence"
+                worker["message"] = (
+                    f"Waiting for {owner_job_key.replace('_', ' ')} to finish in this project."
+                )
+
+        # Gateway workspaces and sidecar `/workers` responses use the same
+        # expected-vs-current comparison and the same typed execution overlay.
+        # Run it after fence projection so a sibling waiting on the project
+        # lease stays blocked even if its queued revision is also stale.
+        from web.workspace_workers import overlay_project_worker_revisions
+
+        overlay_project_worker_revisions(workers, self.assert_project(project_id))
+        return workers
 
     async def sync_job_state_to_supabase(self, job: dict[str, Any]) -> None:
         await _job_sync.sync_job_state_to_supabase(

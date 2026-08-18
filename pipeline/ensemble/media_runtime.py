@@ -55,6 +55,7 @@ from pipeline.ensemble.spend import (
     SpendAuthorizationError,
     authorize_spend_plan,
     build_spend_plan,
+    finalize_spend_plan,
     persist_spend_plan,
     require_spend_authorization,
     spend_authorization_required,
@@ -391,17 +392,103 @@ class EnsembleMediaRuntime:
         If the project has generation_packages*.json, that contract is
         authoritative. The retired v5 planner is not consulted.
         """
-        from pipeline.storyatom.packages import PackageRegistry, packages_available
+        from pipeline.storyatom.packages import (
+            LANE_LEGACY_GRAPH,
+            PackageReadError,
+            resolve_package_authority,
+        )
         from pipeline.storyatom.packages.execute import execute_packages
+        from pipeline.storyatom.packages.planner import (
+            COMPLETE,
+            GENERATING,
+            QUEUED,
+            READY_FOR_GENERATION,
+            STALE,
+            plan_packages,
+        )
 
-        if not packages_available(self.project_dir):
-            return None
         try:
-            registry = PackageRegistry.load(self.project_dir)
-        except Exception:
+            authority = resolve_package_authority(self.project_dir)
+        except PackageReadError as exc:
+            report = MediaRenderReport(operation=operation)
+            report.fail("packages", f"{exc.code}: {exc}")
+            report.notes.append(exc.code)
+            return report
+        if authority.lane == LANE_LEGACY_GRAPH:
+            return None
+        registry = authority.registry
+        if registry is None:
             return None
         if kinds and not registry.of_kind(*kinds):
-            return None
+            # Once a handoff is authoritative, an absent family is a Story
+            # Atom readiness failure, never permission to reopen raw semantics.
+            report = MediaRenderReport(operation=operation)
+            report.fail(
+                "packages",
+                "waiting_for_story_atom: authoritative handoff has no "
+                + ",".join(kinds)
+                + " packages",
+            )
+            return report
+
+        planned = plan_packages(
+            self.project_dir,
+            registry,
+            kinds=kinds,
+            only=tuple(str(item) for item in only) if only is not None else None,
+            force=force,
+        )
+        chargeable = []
+        preflight = MediaRenderReport(operation=operation)
+        preflight.expected.extend(item.identity for item in planned)
+        for item in planned:
+            if item.readiness in {READY_FOR_GENERATION, STALE}:
+                chargeable.append(item)
+            elif item.readiness == COMPLETE and force:
+                chargeable.append(item)
+            elif item.readiness in {COMPLETE, QUEUED, GENERATING}:
+                preflight.skipped.append(item.identity)
+                if item.readiness == COMPLETE:
+                    preflight.completed.append(item.identity)
+            else:
+                preflight.fail(item.identity, item.why())
+        if not chargeable:
+            preflight.notes.append(
+                "package preflight found no chargeable provider work"
+            )
+            return preflight
+        if "clip" in kinds:
+            from pipeline.storyatom.packages.clip_runtime import clip_runtime_spec
+
+            valid = []
+            for item in chargeable:
+                try:
+                    clip_runtime_spec(item.package)
+                except Exception as exc:
+                    preflight.fail(
+                        item.identity,
+                        f"{type(exc).__name__}: {exc}",
+                    )
+                else:
+                    valid.append(item)
+            chargeable = valid
+            if not chargeable:
+                preflight.notes.append(
+                    "no valid clip package reached spend authorization"
+                )
+                return preflight
+        chargeable_ids = [item.identity for item in chargeable]
+
+        stage = {
+            "frame_generation": "frames",
+            "page_generation": "pages",
+            "video_generation": "clips",
+        }.get(operation)
+        if stage is not None:
+            self._check_spend(
+                stage,
+                only=chargeable_ids,
+            )
 
         async def generate(name: str, payload: Any) -> Any:
             handler = self._handler(name)
@@ -412,11 +499,11 @@ class EnsembleMediaRuntime:
             self.project_dir,
             generate=generate,
             kinds=kinds,
-            only=tuple(str(item) for item in only) if only is not None else None,
+            only=chargeable_ids,
             force=force,
+            expected_authoring_revision=authority.authoring_revision or None,
         )
-        report = MediaRenderReport(operation=operation)
-        report.expected.extend(item.identity for item in family.planned)
+        report = preflight
         report.rendered.extend(family.rendered)
         report.skipped.extend(family.skipped)
         report.completed.extend(family.completed)
@@ -428,6 +515,11 @@ class EnsembleMediaRuntime:
         }
         report.item_errors.update(blocked_by_id)
         report.notes.append("package_native")
+        report.notes.append(f"execution_lane={authority.lane}")
+        if authority.authoring_revision:
+            report.notes.append(
+                f"authoring_revision={authority.authoring_revision}"
+            )
         report.notes.extend(family.blocked)
         return report
 
@@ -6573,6 +6665,34 @@ class EnsembleMediaRuntime:
         if not stills:
             report.notes.append("no rendered stills to restyle")
             return report
+
+        graph = self._graph()
+        authoring_hash = str(
+            getattr(graph, "authoring_hash", "")
+            or getattr(graph, "content_hash", "")
+            or ""
+        ).strip()
+        if not authoring_hash:
+            raise SpendAuthorizationError(
+                "restyle cannot authorize spend without an authored graph fingerprint"
+            )
+        plan = finalize_spend_plan(
+            project_id=str(getattr(graph.project, "project_id", "") or self.project_dir.name),
+            stage="restyle",
+            authoring_hash=authoring_hash,
+            items=tuple(f"restyle:{rel}" for rel in stills),
+        )
+        persist_spend_plan(self.project_dir, plan)
+        if self.require_spend:
+            if self.spend_grant is not None:
+                authorize_spend_plan(
+                    self.project_dir,
+                    plan,
+                    actor_id=self.spend_grant.actor_id,
+                    max_usd=self.spend_grant.max_usd,
+                    idempotency_key=self.spend_grant.idempotency_key,
+                )
+            require_spend_authorization(self.project_dir, plan)
 
         frame_dir = f"{frame_composed_dir()}/"
         frame_ids_by_rel = {

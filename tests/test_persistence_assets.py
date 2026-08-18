@@ -247,6 +247,94 @@ def test_sync_project_tree_ensures_project_once_for_all_assets(
     ]
 
 
+def test_sync_project_tree_propagates_heartbeat_failure_and_cancels_uploads(
+    tmp_path: Path,
+) -> None:
+    project_dir = tmp_path / "project_fenced_sync"
+    project_dir.mkdir()
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+    client = _client()
+    upload_cancelled = asyncio.Event()
+
+    class LeaseLost(RuntimeError):
+        pass
+
+    async def fake_ensure_project(_path, *, include_graph_snapshot=False):
+        return {"id": project_dir.name}
+
+    async def slow_sync(*_args, **_kwargs):
+        try:
+            await asyncio.sleep(5)
+        except asyncio.CancelledError:
+            upload_cancelled.set()
+            raise
+
+    async def lose_lease(_snapshot):
+        raise LeaseLost("project fence expired")
+
+    client.ensure_project = fake_ensure_project
+    client.ensure_asset_synced = slow_sync
+
+    with pytest.raises(LeaseLost, match="project fence expired"):
+        asyncio.run(
+            client.sync_project_tree(
+                project_dir,
+                heartbeat=lose_lease,
+                heartbeat_interval_seconds=0.001,
+            )
+        )
+    assert upload_cancelled.is_set()
+
+
+def test_story_atom_tree_sync_can_publish_heads_without_style_authorities(
+    tmp_path: Path,
+) -> None:
+    project_dir = tmp_path / "project_ordered_style_sync"
+    story_graph = project_dir / "story_atom" / "sa" / "graph" / "project_graph.json"
+    story_graph.parent.mkdir(parents=True)
+    story_graph.write_text('{"nodes":[]}', encoding="utf-8")
+    production = project_dir / "graph" / "production_state.json"
+    production.parent.mkdir(parents=True)
+    production.write_text('{"artifacts":{}}', encoding="utf-8")
+    onboarding = project_dir / "source_files" / "onboarding_config.json"
+    onboarding.parent.mkdir(parents=True)
+    onboarding.write_text("{}", encoding="utf-8")
+    head = project_dir / "frames" / "composed" / "frame_1.png"
+    head.parent.mkdir(parents=True)
+    head.write_bytes(b"head")
+    client = _client()
+    synced: list[str] = []
+
+    async def forbidden_ensure_project(*_args, **_kwargs):
+        raise AssertionError("ordered style sync must skip scaffold publication")
+
+    async def fake_sync(_path, rel, **_kwargs):
+        synced.append(str(rel))
+        return {"logical_path": str(rel), "asset_kind": guess_asset_kind(rel)}
+
+    async def fake_graph_snapshot(*_args, **_kwargs):
+        return {"project_id": project_dir.name}
+
+    client.ensure_project = forbidden_ensure_project
+    client.ensure_asset_synced = fake_sync
+    client.upsert_graph_snapshot = fake_graph_snapshot
+
+    asyncio.run(
+        client.sync_project_tree(
+            project_dir,
+            exclude_rel_paths={
+                "graph/production_state.json",
+                "source_files/onboarding_config.json",
+            },
+            _skip_ensure_project=True,
+        )
+    )
+
+    assert "frames/composed/frame_1.png" in synced
+    assert "graph/production_state.json" not in synced
+    assert "source_files/onboarding_config.json" not in synced
+
+
 def test_story_atom_tree_sync_skips_residual_narrative_graphs(tmp_path: Path) -> None:
     project_dir = tmp_path / "project_story_atom"
     story_graph = project_dir / "story_atom" / "sa" / "graph" / "project_graph.json"

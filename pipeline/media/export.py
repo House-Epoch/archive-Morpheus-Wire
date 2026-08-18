@@ -16,7 +16,13 @@ from pipeline.project_runtime_config import project_scopes_from_config, read_onb
 from pipeline.storyatom.adapter import map_scope
 from pipeline.storyatom.graph_handle import StoryAtomGraph, open_story_atom_graph
 from pipeline.storyatom.packages.clip_runtime import VIDEO_V2_SCHEMA
-from pipeline.storyatom.packages.registry import PackageRegistry
+from pipeline.storyatom.packages import (
+    LANE_LEGACY_GRAPH,
+    LANE_LEGACY_PACKAGE,
+    PackageReadError,
+    resolve_package_authority,
+)
+from pipeline.storyatom.packages.planner import COMPLETE, plan_packages
 from pipeline.storyatom.production_state import artifact_rel
 
 
@@ -94,7 +100,79 @@ async def _ensure_local(project_dir: Path, rels: list[str]) -> list[str]:
     return missing
 
 
-def _comic_pages(sa: StoryAtomGraph) -> list[ComicPageRecord]:
+def _comic_pages(
+    sa: StoryAtomGraph,
+    *,
+    expected_authoring_revision: str | None = None,
+) -> list[ComicPageRecord]:
+    authority = resolve_package_authority(
+        sa.project_dir,
+        scope=map_scope("comic"),
+        expected_authoring_revision=expected_authoring_revision,
+    )
+    if authority.registry is not None:
+        records = sorted(
+            authority.registry.of_kind("comic_page"),
+            key=lambda record: (
+                record.sequence is None,
+                record.sequence if record.sequence is not None else 0,
+                authority.registry.order.index(record.identity),
+            ),
+        )
+        if records:
+            planned = {
+                item.identity: item
+                for item in plan_packages(
+                    sa.project_dir,
+                    authority.registry,
+                    kinds=["comic_page"],
+                    state=sa.production,
+                )
+            }
+            packaged: list[ComicPageRecord] = []
+            for index, record in enumerate(records, start=1):
+                package = record.package
+                page_id = str(package.get("page_id") or record.identity)
+                item = planned.get(record.identity)
+                artifact = (
+                    str(item.production.get("image_artifact_id") or "").strip()
+                    if item is not None and item.readiness == COMPLETE
+                    else ""
+                )
+                panels = package.get("panels") if isinstance(package.get("panels"), list) else []
+                panel_ids = tuple(
+                    str(panel.get("panel_id") or panel.get("frame_id") or "").strip()
+                    for panel in panels
+                    if isinstance(panel, dict)
+                    and str(panel.get("panel_id") or panel.get("frame_id") or "").strip()
+                )
+                if not panel_ids:
+                    panel_ids = tuple(
+                        str(panel_id).strip()
+                        for panel_id in package.get("panel_ids") or []
+                        if str(panel_id or "").strip()
+                    )
+                packaged.append(
+                    ComicPageRecord(
+                        page_id=page_id,
+                        scene_id=str(package.get("scene_id") or "").strip(),
+                        number=int(record.sequence or index),
+                        beat_ids=tuple(
+                            dict.fromkeys(
+                                str(panel.get("beat_id") or "").strip()
+                                for panel in panels
+                                if isinstance(panel, dict) and panel.get("beat_id")
+                            )
+                        ),
+                        frame_ids=panel_ids,
+                        media_artifact_id=artifact,
+                    )
+                )
+            return packaged
+        if authority.authoring_revision:
+            raise PackageReadError(
+                "current package handoff has no comic_page packages to export"
+            )
     pages: list[ComicPageRecord] = []
     for index, row in enumerate(sa.pages(), start=1):
         page_id = str(row.get("cid") or "").strip()
@@ -118,11 +196,26 @@ def _comic_pages(sa: StoryAtomGraph) -> list[ComicPageRecord]:
     return pages
 
 
-async def _export_comic(sa: StoryAtomGraph, report: NativeExportReport, *, project_name: str) -> None:
+async def _export_comic(
+    sa: StoryAtomGraph,
+    report: NativeExportReport,
+    *,
+    project_name: str,
+    expected_authoring_revision: str | None = None,
+) -> None:
     from pipeline.export_archives import ExportArchiveError, assemble_comic_pages_zip, write_comic_pdf, zip_safe_name
 
     item_id = "export:comic"
-    pages = _comic_pages(sa)
+    try:
+        pages = _comic_pages(
+            sa,
+            expected_authoring_revision=expected_authoring_revision,
+        )
+    except PackageReadError as exc:
+        error = f"{exc.code}: {exc}"
+        sa.stamp_export("comic", status="failed", error=error)
+        report.fail(item_id, error)
+        return
     missing_ids = [page.page_id for page in pages if not page.media_artifact_id]
     if not pages or missing_ids:
         error = "missing rendered pages: " + ", ".join(missing_ids or ["all pages"])
@@ -159,42 +252,76 @@ async def _export_comic(sa: StoryAtomGraph, report: NativeExportReport, *, proje
     report.completed.append(item_id)
 
 
-def _v2_export_rows(sa: StoryAtomGraph, scope: str) -> tuple[list[str], list[str]]:
+def _v2_export_rows(
+    sa: StoryAtomGraph,
+    scope: str,
+    *,
+    expected_authoring_revision: str | None = None,
+) -> tuple[list[str], list[str]]:
     """Return logical v2 clip ids/artifacts in Story Atom package sequence."""
-    try:
-        registry = PackageRegistry.load(sa.project_dir, scope=map_scope(scope))
-    except Exception:
+    authority = resolve_package_authority(
+        sa.project_dir,
+        scope=map_scope(scope),
+        expected_authoring_revision=expected_authoring_revision,
+    )
+    if authority.lane == LANE_LEGACY_GRAPH:
+        return [], []
+    registry = authority.registry
+    if registry is None:
         return [], []
     records = [
         record
-        for record in registry.of_kind("clip")
+        for record in registry.clips_in_order()
         if str(record.package.get("schema") or "") == VIDEO_V2_SCHEMA
     ]
     if not records:
+        if authority.lane != LANE_LEGACY_PACKAGE:
+            raise PackageReadError(
+                "current package handoff has no Video v2 clips to export"
+            )
         return [], []
-    records.sort(
-        key=lambda record: (
-            record.sequence is None,
-            record.sequence if record.sequence is not None else 10**9,
-            record.identity,
+    planned = {
+        item.identity: item
+        for item in plan_packages(
+            sa.project_dir,
+            registry,
+            kinds=["clip"],
+            state=sa.production,
         )
-    )
+    }
     ids: list[str] = []
     rels: list[str] = []
     for record in records:
         ids.append(record.identity)
-        rel = artifact_rel(sa.production, record.identity, "video_artifact_id")
-        if not rel:
-            rel = artifact_rel(sa.production, str(record.package.get("clip_id") or ""), "video_artifact_id")
+        item = planned.get(record.identity)
+        rel = ""
+        if item is not None and item.readiness == COMPLETE:
+            rel = str(item.production.get("video_artifact_id") or "").strip()
         rels.append(rel)
     return ids, rels
 
 
-async def _export_video(sa: StoryAtomGraph, report: NativeExportReport, scope: str) -> None:
+async def _export_video(
+    sa: StoryAtomGraph,
+    report: NativeExportReport,
+    scope: str,
+    *,
+    expected_authoring_revision: str | None = None,
+) -> None:
     from pipeline.ensemble.export_runtime import ExportRuntimeError, export_ordered_clips
 
     item_id = f"export:{scope}"
-    logical_ids, v2_rels = _v2_export_rows(sa, scope)
+    try:
+        logical_ids, v2_rels = _v2_export_rows(
+            sa,
+            scope,
+            expected_authoring_revision=expected_authoring_revision,
+        )
+    except PackageReadError as exc:
+        error = f"{exc.code}: {exc}"
+        sa.stamp_export(scope, status="failed", error=error)
+        report.fail(item_id, error)
+        return
     if logical_ids:
         missing_ids = [clip_id for clip_id, rel in zip(logical_ids, v2_rels) if not rel]
         if missing_ids:
@@ -252,7 +379,11 @@ async def _export_video(sa: StoryAtomGraph, report: NativeExportReport, scope: s
     report.completed.append(item_id)
 
 
-async def run_native_export(project_dir: Path | str) -> NativeExportReport:
+async def run_native_export(
+    project_dir: Path | str,
+    *,
+    expected_authoring_revision: str | None = None,
+) -> NativeExportReport:
     sa = open_story_atom_graph(project_dir)
     if not sa.ready:
         raise RuntimeError(f"Story Atom graph is unavailable for {Path(project_dir)}")
@@ -263,9 +394,19 @@ async def run_native_export(project_dir: Path | str) -> NativeExportReport:
     project_name = str(config.get("projectName") or sa.project_dir.name).strip()
     for scope in exportable:
         if scope == "comic":
-            await _export_comic(sa, report, project_name=project_name)
+            await _export_comic(
+                sa,
+                report,
+                project_name=project_name,
+                expected_authoring_revision=expected_authoring_revision,
+            )
         else:
-            await _export_video(sa, report, scope)
+            await _export_video(
+                sa,
+                report,
+                scope,
+                expected_authoring_revision=expected_authoring_revision,
+            )
     sa.save_production()
     return report
 

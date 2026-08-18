@@ -2,6 +2,19 @@
 
 This document is the implementation northstar for fixing the remaining Story Atom / Morpheus pipeline coordination failures.
 
+## Implementation status
+
+PR #467 implements the contract together with upstream Story Atom PR #60:
+
+- Story Atom owns a deterministic scoped `sha256:` authoring revision and writes it through one canonical handoff compiler; Morpheus pins that vendor commit and asks the vendor for the current revision.
+- `resolve_package_authority()` is the only execution-lane classifier. Revisioned frame, comic-page, and clip work is package-native and fails closed on missing, corrupt, stale, ambiguous, or unversioned-v2 handoffs.
+- Planner completion requires the logical package, durable artifact, package hash, reference-binding hash, and exact current/job/package authoring revision. Aliases are lookup evidence only.
+- Planning and the user/spend gate precede every provider call. Force is limited to explicitly safe retry states and cannot cross dependency, gate, active-owner, or revision boundaries.
+- Pipeline jobs claim a project-wide lease token and monotonic fence version. Heartbeat, publication, terminal writes, requeue, stale repair, and sidecar prelaunch are ownership-conditional.
+- An authoring A→B transition stops before paid media, revision-binds the unspent approved reservation, and atomically requeues a media-only B claim. Revision-bound retries do not adopt B silently.
+- Recovery and queue APIs expose structured execution/readiness/revision state through Problem Details; Studio preserves that state and maps it to review, wait, replan, retry, and diagnostics UX without parsing raw prose.
+- Production stamps and workflow observability retain package/lane/revision/decision evidence so stale-alias, missing-fingerprint, and revision-mismatch anomalies remain auditable.
+
 ## Core diagnosis
 
 The normal worker sequence is already synchronous at the child-process level:
@@ -362,36 +375,36 @@ At minimum inspect and update as needed:
 
 ## Implementation checklist
 
-- [ ] Define deterministic Story Atom `authoring_revision` / checkpoint identity.
-- [ ] Add the revision to current Story Atom generation-package handoffs.
-- [ ] Parse/expose it through Morpheus `PackageReader` / `PackageRegistry`.
-- [ ] Reject/classify stale package revisions before media planning.
-- [ ] Add `expected_authoring_revision` to Story Atom-derived queue jobs.
-- [ ] Add `input_authoring_revision` to production-state execution records.
-- [ ] Make package planner compare authored revision + package hash + reference-binding hash.
-- [ ] Remove artifact-exists early skip ahead of clip package planning.
-- [ ] Remove Video-v2 catch-all fallback into legacy semantic clip planning.
-- [ ] Keep legacy compatibility only under explicit legacy dispatch.
-- [ ] Make Story Atom stage/package completeness checks revision-aware.
-- [ ] Make targeted retries refuse stale authored revisions.
-- [ ] Revalidate spend/gate authorization when authored revision changes.
-- [ ] Route current Story Atom frame generation through package-native planner/executor.
-- [ ] Route current Story Atom comic-page generation through package-native planner/executor.
-- [ ] Keep Video v2 exclusively package-native.
-- [ ] Prevent old package files from winning simply because they exist.
-- [ ] Add durable project-scoped authoring/execution fencing across different job keys.
-- [ ] Preserve cancellation, stale-running rescue, requeue, and deploy recovery behavior.
-- [ ] Persist revision/lane/fingerprint evidence for observability.
-- [ ] Add Store A -> Store B stale-package regression for frames.
-- [ ] Add Store A -> Store B stale-package regression for comic pages.
-- [ ] Add Store A -> Store B stale-package regression for clips.
-- [ ] Add first-run/retry Video-v2 lane-parity regression.
-- [ ] Add targeted-retry revision mismatch regression.
-- [ ] Add concurrent different-job-key same-project fence regression.
-- [ ] Add alias-does-not-mask-staleness regression.
-- [ ] Add current-package-selection regression with old+new handoffs present.
-- [ ] Run focused package/media/worker/queue/video/export suites.
-- [ ] Run final architecture grep for live Story Atom semantic fallbacks in Morpheus.
+- [x] Define deterministic Story Atom `authoring_revision` / checkpoint identity.
+- [x] Add the revision to current Story Atom generation-package handoffs.
+- [x] Parse/expose it through Morpheus `PackageReader` / `PackageRegistry`.
+- [x] Reject/classify stale package revisions before media planning.
+- [x] Add `expected_authoring_revision` to Story Atom-derived queue jobs.
+- [x] Add `input_authoring_revision` to production-state execution records.
+- [x] Make package planner compare authored revision + package hash + reference-binding hash.
+- [x] Remove artifact-exists early skip ahead of clip package planning.
+- [x] Remove Video-v2 catch-all fallback into legacy semantic clip planning.
+- [x] Keep legacy compatibility only under explicit legacy dispatch.
+- [x] Make Story Atom stage/package completeness checks revision-aware.
+- [x] Make targeted retries refuse stale authored revisions.
+- [x] Revalidate spend/gate authorization when authored revision changes.
+- [x] Route current Story Atom frame generation through package-native planner/executor.
+- [x] Route current Story Atom comic-page generation through package-native planner/executor.
+- [x] Keep Video v2 exclusively package-native.
+- [x] Prevent old package files from winning simply because they exist.
+- [x] Add durable project-scoped authoring/execution fencing across different job keys.
+- [x] Preserve cancellation, stale-running rescue, requeue, and deploy recovery behavior.
+- [x] Persist revision/lane/fingerprint evidence for observability.
+- [x] Add Store A -> Store B stale-package regression for frames.
+- [x] Add Store A -> Store B stale-package regression for comic pages.
+- [x] Add Store A -> Store B stale-package regression for clips.
+- [x] Add first-run/retry Video-v2 lane-parity regression.
+- [x] Add targeted-retry revision mismatch regression.
+- [x] Add concurrent different-job-key same-project fence regression.
+- [x] Add alias-does-not-mask-staleness regression.
+- [x] Add current-package-selection regression with old+new handoffs present.
+- [x] Run focused package/media/worker/queue/video/export suites.
+- [x] Run final architecture grep for live Story Atom semantic fallbacks in Morpheus.
 
 ## Definition of done
 

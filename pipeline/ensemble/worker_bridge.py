@@ -35,6 +35,9 @@ DIRECT_PHASE_BY_OPERATION = {
     # Media-style change on a project that has already rendered. Authoring is
     # untouched — the story did not change, only how it is drawn.
     "media_restyle": None,
+    # Free swaps and branch restores complete entirely inside the queue's
+    # durable prelaunch fence. The claimed row deliberately has no child.
+    "media_style_change": None,
     **{
         contract.continue_operation: contract.resume_phase
         for contract in GATE_CONTRACTS_BY_NAME.values()
@@ -54,6 +57,7 @@ RENDER_BY_OPERATION = {
     "video_generation": "clips",
     "export": "export",
     "media_restyle": "restyle",
+    "media_style_change": None,
 }
 # UI target-phase fallback (jobs enqueued without an explicit operation).
 OPERATION_BY_UI_TARGET = {
@@ -85,7 +89,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--target-phase", required=True, type=int)
     parser.add_argument("--operation", choices=tuple(DIRECT_PHASE_BY_OPERATION))
     parser.add_argument("--skeleton-only", action="store_true")
+    parser.add_argument(
+        "--media-only",
+        action="store_true",
+        help="Execute the already-authored revision without rerunning its Story Atom stage",
+    )
     parser.add_argument("--compat-through-export", action="store_true")
+    parser.add_argument(
+        "--expected-authoring-revision",
+        default="",
+        help="Refuse paid media when Story Atom no longer matches this revision",
+    )
     # Comic scope active: schedule the pages render (and the export that
     # assembles the pages zip + PDF) inside the phase-6 job.
     parser.add_argument("--comic-pages", action="store_true")
@@ -105,6 +119,22 @@ def _operation(args: argparse.Namespace) -> str | None:
     if args.operation:
         return normalize_pipeline_operation(args.operation)
     return OPERATION_BY_UI_TARGET.get(args.target_phase)
+
+
+def _require_expected_authoring_revision(args: argparse.Namespace) -> str:
+    """Fail closed before planning/executing paid work from another revision."""
+    expected = str(getattr(args, "expected_authoring_revision", "") or "").strip()
+    if not expected:
+        return ""
+    from pipeline.storyatom.adapter import current_authoring_revision
+
+    current = str(current_authoring_revision(args.project_dir) or "").strip()
+    if current != expected:
+        raise ValueError(
+            "authoring_revision_mismatch: "
+            f"expected={expected or 'missing'} current={current or 'missing'}"
+        )
+    return current
 
 
 def _base_command(args: argparse.Namespace) -> list[str]:
@@ -167,10 +197,17 @@ def _render_command(
             "--render",
             render,
         ]
+        expected_revision = str(
+            getattr(args, "expected_authoring_revision", "") or ""
+        ).strip()
+        if expected_revision:
+            command.extend(
+                ["--expected-authoring-revision", expected_revision]
+            )
         force_phase6 = str(os.getenv("MORPHEUSWIRE_FORCE_PHASE6_REGEN") or "").strip().lower()
         if render in {"clips", "pages"} and force_phase6 in {"1", "true", "yes", "on"}:
             command.append("--force")
-        targets = args.only if only is None else only
+        targets = getattr(args, "only", ()) if only is None else only
         for target in dict.fromkeys(
             str(item).strip() for item in targets if str(item).strip()
         ):
@@ -187,8 +224,15 @@ def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
     plan: list[tuple[str, list[str]]] = []
     render = RENDER_BY_OPERATION[operation]
     phase = DIRECT_PHASE_BY_OPERATION[operation]
-    targeted_media_retry = bool(args.only and render not in {None, "export", "restyle"})
-    if phase is not None and not targeted_media_retry:
+    requested_only = tuple(getattr(args, "only", ()) or ())
+    targeted_media_retry = bool(
+        requested_only and render not in {None, "export", "restyle"}
+    )
+    if targeted_media_retry:
+        _require_expected_authoring_revision(args)
+    if phase is not None and not targeted_media_retry and not bool(
+        getattr(args, "media_only", False)
+    ):
         label = "Spatial_build_phase_2" if phase == 2 else f"Story_Atom_authoring_stage_{phase}"
         plan.append((label, _phase_command(args, phase)))
     if render is None:
@@ -209,7 +253,7 @@ def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
         for stage, stage_only in paid_stage_scopes_for_job(
             args.project_dir,
             operation,
-            only=args.only,
+            only=requested_only,
         ):
             child_render = render_by_stage.get(stage)
             if child_render is None:
@@ -226,15 +270,16 @@ def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
             )
         return plan
     if render == "restyle":
-        # Two stages, in this order and never merged. The restyle converts the
-        # stills; it cannot touch video, so it marks the clips its converted
-        # frames feed and the second stage re-renders exactly those, along the
-        # same clip↔frame DAG they were built on and at the normal video price.
-        # --dirty-only is what keeps the clip stage to that set instead of
-        # re-rendering the whole film.
+        # The sidecar authorizes the clip child from this same classifier.  A
+        # comic-only project (or a package family with no executable clips)
+        # therefore stops after its still conversion instead of entering an
+        # unpriced clips command that must fail at runtime.
+        from pipeline.ensemble.spend import stage_spend_required
+
         plan.append(("Native_media_restyle", _render_command(args, "restyle")))
-        clip_command = _render_command(args, "clips")
-        plan.append(("Native_media_render_clips", clip_command))
+        if stage_spend_required(None, "clips", project_dir=args.project_dir):
+            clip_command = _render_command(args, "clips")
+            plan.append(("Native_media_render_clips", clip_command))
         return plan
     if render != "clips":
         if render == "frames":
@@ -310,16 +355,69 @@ async def _main_async(args: argparse.Namespace) -> int:
         )
         return 0
     operation = _operation(args) or ""
-    for stage_label, command in plan:
+    for index, (stage_label, command) in enumerate(plan):
         if operation == "atom_outline":
             stage_label = f"{stage_label}_atom_outline_story_atom_1_4"
         print(
             f"SUBSTAGE phase={args.target_phase} stage={PIPELINE_ENGINE} label={stage_label}",
             flush=True,
         )
+        future_media_child = any(
+            next_label.startswith("Native_media_")
+            for next_label, _next_command in plan[index + 1 :]
+        )
+        if stage_label.startswith("Story_Atom_authoring_stage_") and future_media_child:
+            # A normal authoring+media operation is deliberately split into
+            # two project-fenced claims.  Validate input A immediately before
+            # the authoring process: a revision that drifted after the queue
+            # claim may not be silently adopted as that child's input.
+            try:
+                _require_expected_authoring_revision(args)
+            except Exception as exc:  # noqa: BLE001 - deterministic worker signal
+                print(f"FAIL: {exc}", flush=True)
+                return 75
+        if stage_label.startswith("Native_media_"):
+            try:
+                _require_expected_authoring_revision(args)
+            except Exception as exc:  # noqa: BLE001 - deterministic worker signal
+                print(f"FAIL: {exc}", flush=True)
+                return 75
         code = await _run_child(command, active)
         if code != 0:
             return code
+        if (
+            stage_label.startswith("Story_Atom_authoring_stage_")
+            and str(getattr(args, "expected_authoring_revision", "") or "").strip()
+            and future_media_child
+        ):
+            from pipeline.storyatom.adapter import current_authoring_revision
+
+            old_revision = str(args.expected_authoring_revision).strip()
+            new_revision = str(current_authoring_revision(args.project_dir) or "").strip()
+            if not new_revision:
+                print(
+                    "FAIL: authoring_revision_replan_required: "
+                    f"old={old_revision} new=missing",
+                    flush=True,
+                )
+                return 75
+            # Always stop before paid media, including the idempotent A -> A
+            # case.  The first claim holds only an unbound graph-floor voucher
+            # and credit reservation.  The owning worker binds those to the
+            # actual authoring output and atomically queues a media-only claim;
+            # provider work can therefore never run against an uncommitted A.
+            print(
+                "AUTHORING_REVISION_TRANSITION "
+                f"old={old_revision} new={new_revision} "
+                f"operation={operation}",
+                flush=True,
+            )
+            print(
+                "FAIL: authoring_revision_replan_required: "
+                f"old={old_revision} new={new_revision}",
+                flush=True,
+            )
+            return 75
         if stop_requested.is_set():
             return 130
     return 0

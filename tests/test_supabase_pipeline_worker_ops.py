@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import ast
 import builtins
+import inspect
 import json
 import sys
+import time
 from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -10,6 +13,538 @@ from pathlib import Path
 import pytest
 
 from workers import supabase_pipeline_worker as worker
+
+
+class _MediaStyleMutationPersistence:
+    def __init__(self, *, lose_on_heartbeat: int | None = None) -> None:
+        self.lose_on_heartbeat = lose_on_heartbeat
+        self.heartbeat_count = 0
+        self.events: list[tuple[str, object]] = []
+
+    async def update_pipeline_job_if_owned(self, **kwargs):
+        self.heartbeat_count += 1
+        self.events.append(
+            (
+                "heartbeat",
+                {
+                    "message": kwargs.get("message"),
+                    "payload": dict(kwargs.get("payload") or {}),
+                },
+            )
+        )
+        return self.heartbeat_count != self.lose_on_heartbeat
+
+    async def ensure_asset_synced(self, _project_dir, rel_path, **_kwargs):
+        self.events.append(("asset", str(rel_path)))
+        return {"logical_path": str(rel_path)}
+
+    async def sync_project_tree(self, _project_dir, **kwargs):
+        self.events.append(("tree", None))
+        await kwargs["heartbeat"]({"synced": 2, "total": 2})
+        return {"synced": 2, "total": 2}
+
+    async def delete_asset_by_rel_path(self, _project_id, rel_path):
+        self.events.append(("delete", str(rel_path)))
+        return {"logical_path": str(rel_path)}
+
+
+def _media_style_claim(payload: dict | None = None) -> dict:
+    return {
+        "project_id": "project-a",
+        "job_key": "media_restyle",
+        "worker_name": worker.WORKER_NAME,
+        "progress": 7,
+        "project_fence_token": "00000000-0000-0000-0000-000000000201",
+        "project_fence_version": 9,
+        "payload": dict(payload or {"target_media_style": "new_digital_anime"}),
+    }
+
+
+def _patch_style_mutation(
+    monkeypatch: pytest.MonkeyPatch,
+    project_dir: Path,
+    events: list[tuple[str, object]],
+    *,
+    mode: str = "restyle",
+) -> None:
+    from web import media_style_service
+
+    def apply_style_change(
+        _project_dir: Path,
+        target: str,
+        *,
+        checkpoint=None,
+        replay: bool = False,
+    ):
+        assert replay is True
+        if checkpoint is not None:
+            checkpoint()
+        events.append(("apply", target))
+        production = project_dir / "graph" / "production_state.json"
+        production.parent.mkdir(parents=True, exist_ok=True)
+        production.write_text(
+            json.dumps(
+                {
+                    "revision": 12,
+                    "media_style": target,
+                    "artifacts": {},
+                }
+            ),
+            encoding="utf-8",
+        )
+        onboarding = project_dir / "source_files" / "onboarding_config.json"
+        onboarding.parent.mkdir(parents=True, exist_ok=True)
+        onboarding.write_text(
+            json.dumps({"mediaStyle": target}),
+            encoding="utf-8",
+        )
+        if checkpoint is not None:
+            checkpoint()
+        return SimpleNamespace(
+            quote=SimpleNamespace(mode=mode),
+            needs_restyle_job=(mode == "restyle"),
+        )
+
+    monkeypatch.setattr(media_style_service, "apply_style_change", apply_style_change)
+
+
+@pytest.mark.asyncio
+async def test_claimed_media_style_mutation_publishes_tree_before_authorities(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    persistence = _MediaStyleMutationPersistence()
+    _patch_style_mutation(monkeypatch, tmp_path, persistence.events)
+
+    committed = await worker._commit_claimed_media_style_mutation(
+        persistence,
+        _media_style_claim(),
+        project_id="project-a",
+        job_key="media_restyle",
+        target_phase=6,
+        project_dir=tmp_path,
+        payload={"target_media_style": "new_digital_anime"},
+    )
+
+    names = [name for name, _value in persistence.events]
+    authority_assets = [
+        value
+        for name, value in persistence.events
+        if name == "asset" and value in worker._MEDIA_STYLE_AUTHORITY_RELS
+    ]
+    assert names.index("apply") < next(
+        index
+        for index, (name, value) in enumerate(persistence.events)
+        if name == "asset" and value in worker._MEDIA_STYLE_AUTHORITY_RELS
+    )
+    assert authority_assets == [
+        "graph/production_state.json",
+        "source_files/onboarding_config.json",
+    ]
+    assert names.index("tree") < min(
+        index
+        for index, (name, value) in enumerate(persistence.events)
+        if name == "asset" and value in worker._MEDIA_STYLE_AUTHORITY_RELS
+    )
+    assert names[-1] == "heartbeat"
+    assert committed["media_style_mutation_committed"] is True
+    assert committed["committed_media_style"] == "new_digital_anime"
+    assert committed["media_style_mutation_mode"] == "restyle"
+    assert committed["media_style_mutation_production_revision"] == 12
+    journal_rel = committed["media_style_mutation_journal"]
+    assert [
+        value
+        for name, value in persistence.events
+        if name == "asset" and value == journal_rel
+    ] == [journal_rel, journal_rel]
+    journal = json.loads((tmp_path / journal_rel).read_text(encoding="utf-8"))
+    assert journal["state"] == "committed"
+
+
+@pytest.mark.asyncio
+async def test_claimed_media_style_mutation_lease_loss_aborts_publication(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Lose after journal durability but before the style can publish.
+    persistence = _MediaStyleMutationPersistence(lose_on_heartbeat=3)
+    _patch_style_mutation(monkeypatch, tmp_path, persistence.events)
+
+    with pytest.raises(worker.ProjectFenceOwnershipLost):
+        await worker._commit_claimed_media_style_mutation(
+            persistence,
+            _media_style_claim(),
+            project_id="project-a",
+            job_key="media_restyle",
+            target_phase=6,
+            project_dir=tmp_path,
+            payload={"targetMediaStyle": "new_digital_anime"},
+        )
+
+    assert ("asset", "graph/production_state.json") not in persistence.events
+    assert ("asset", "source_files/onboarding_config.json") not in persistence.events
+    assert ("tree", None) not in persistence.events
+    assert not any(
+        bool((value.get("payload") or {}).get("mediaStyleMutationCommitted"))
+        for name, value in persistence.events
+        if name == "heartbeat" and isinstance(value, dict)
+    )
+
+
+@pytest.mark.asyncio
+async def test_claimed_media_style_checkpoint_stops_mutator_after_lease_loss(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from web import media_style_service
+
+    persistence = _MediaStyleMutationPersistence(lose_on_heartbeat=4)
+    monkeypatch.setattr(worker, "_MEDIA_STYLE_MUTATION_HEARTBEAT_SECONDS", 0.005)
+
+    def slow_mutation(_project_dir, _target, *, checkpoint, replay):
+        assert replay is True
+        for _ in range(100):
+            checkpoint()
+            time.sleep(0.002)
+        raise AssertionError("lease checkpoint should have interrupted the loop")
+
+    monkeypatch.setattr(media_style_service, "apply_style_change", slow_mutation)
+
+    with pytest.raises(worker.ProjectFenceOwnershipLost):
+        await worker._commit_claimed_media_style_mutation(
+            persistence,
+            _media_style_claim(),
+            project_id="project-a",
+            job_key="media_restyle",
+            target_phase=6,
+            project_dir=tmp_path,
+            payload={"target_media_style": "new_digital_anime"},
+        )
+
+    assert ("tree", None) not in persistence.events
+    assert not any(
+        value in worker._MEDIA_STYLE_AUTHORITY_RELS
+        for name, value in persistence.events
+        if name == "asset"
+    )
+
+
+@pytest.mark.asyncio
+async def test_media_style_rollback_restores_exact_authorities_and_branch(
+    tmp_path: Path,
+) -> None:
+    from persistence.media_branches import branch_dir
+
+    production = tmp_path / "graph" / "production_state.json"
+    production.parent.mkdir(parents=True)
+    original_production = b'{"revision":7,"media_style":"classic"}\n'
+    production.write_bytes(original_production)
+    onboarding = tmp_path / "source_files" / "onboarding_config.json"
+    onboarding.parent.mkdir(parents=True)
+    original_onboarding = b'{"mediaStyle":"classic","custom":"keep"}\n'
+    onboarding.write_bytes(original_onboarding)
+
+    old_branch = branch_dir(tmp_path, "classic")
+    (old_branch / "frames/composed").mkdir(parents=True)
+    (old_branch / "branch.json").write_text(
+        '{"mediaStyle":"classic","entries":[]}\n', encoding="utf-8"
+    )
+    (old_branch / "frames/composed/old.png").write_bytes(b"old-branch")
+
+    mutation_id = "00000000-0000-0000-0000-000000000321"
+    journal = worker._prepare_media_style_mutation_journal(
+        tmp_path,
+        mutation_id=mutation_id,
+        target_media_style="new_digital_anime",
+        checkpoint=lambda: None,
+    )
+    assert journal["sourceMediaStyle"] == "classic"
+
+    production.write_bytes(b'{"revision":8,"media_style":"new_digital_anime"}\n')
+    onboarding.write_bytes(b'{"mediaStyle":"new_digital_anime"}\n')
+    (old_branch / "branch.json").write_text(
+        '{"mediaStyle":"classic","entries":[{"rel_path":"new.png"}]}\n',
+        encoding="utf-8",
+    )
+    (old_branch / "frames/composed/extra.png").write_bytes(b"new-branch")
+
+    class StoppedPersistence(_MediaStyleMutationPersistence):
+        async def get_pipeline_job(self, _project_id, _job_key):
+            return {"status": "cancel_requested", "cancel_requested": True}
+
+    # Compensation must keep heartbeating the same fence even though the Stop
+    # flag that triggered it remains durable on the row.
+    persistence = StoppedPersistence()
+    rolled_back = await worker._rollback_claimed_media_style_mutation(
+        persistence,
+        _media_style_claim(),
+        project_id="project-a",
+        job_key="media_restyle",
+        target_phase=6,
+        project_dir=tmp_path,
+        payload={
+            "target_media_style": "new_digital_anime",
+            "media_style_mutation_id": mutation_id,
+        },
+        failed_step="sync_project_tree",
+    )
+
+    assert production.read_bytes() == original_production
+    assert onboarding.read_bytes() == original_onboarding
+    assert (old_branch / "frames/composed/old.png").read_bytes() == b"old-branch"
+    assert not (old_branch / "frames/composed/extra.png").exists()
+    assert rolled_back["media_style_mutation_rollback"] == "complete"
+    assert any(name == "delete" for name, _value in persistence.events)
+
+
+def test_preapply_restore_rollback_does_not_replace_live_heads(tmp_path: Path) -> None:
+    from persistence.media_branches import branch_dir
+
+    production = tmp_path / "graph" / "production_state.json"
+    production.parent.mkdir(parents=True)
+    production.write_text(
+        '{"revision":7,"media_style":"classic","artifacts":{}}\n',
+        encoding="utf-8",
+    )
+    onboarding = tmp_path / "source_files" / "onboarding_config.json"
+    onboarding.parent.mkdir(parents=True)
+    onboarding.write_text('{"mediaStyle":"classic"}\n', encoding="utf-8")
+    live_head = tmp_path / "frames" / "composed" / "frame_1.png"
+    live_head.parent.mkdir(parents=True)
+    live_head.write_bytes(b"current-live-head")
+
+    source_branch = branch_dir(tmp_path, "classic")
+    (source_branch / "frames/composed").mkdir(parents=True)
+    (source_branch / "frames/composed/frame_1.png").write_bytes(
+        b"historical-classic-head"
+    )
+    (source_branch / "branch.json").write_text(
+        json.dumps(
+            {
+                "mediaStyle": "classic",
+                "entries": [
+                    {
+                        "rel_path": "frames/composed/frame_1.png",
+                        "sha256": "",
+                        "bytes": 23,
+                        "media": "still",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    target_branch = branch_dir(tmp_path, "new_digital_anime")
+    target_branch.mkdir(parents=True)
+    (target_branch / "branch.json").write_text(
+        json.dumps({"mediaStyle": "new_digital_anime", "entries": []}),
+        encoding="utf-8",
+    )
+
+    journal = worker._prepare_media_style_mutation_journal(
+        tmp_path,
+        mutation_id="00000000-0000-0000-0000-000000000322",
+        target_media_style="new_digital_anime",
+        checkpoint=lambda: None,
+    )
+    assert journal["quoteMode"] == "restore"
+
+    worker._rollback_media_style_mutation_local(
+        tmp_path,
+        journal,
+        lambda: None,
+    )
+
+    assert live_head.read_bytes() == b"current-live-head"
+
+
+def test_restore_journal_recovers_mixed_cross_replica_heads(tmp_path: Path) -> None:
+    from persistence.media_branches import branch_dir
+
+    production = tmp_path / "graph" / "production_state.json"
+    production.parent.mkdir(parents=True)
+    production.write_text(
+        '{"revision":4,"media_style":"classic","artifacts":{}}\n',
+        encoding="utf-8",
+    )
+    onboarding = tmp_path / "source_files" / "onboarding_config.json"
+    onboarding.parent.mkdir(parents=True)
+    onboarding.write_text('{"mediaStyle":"classic"}\n', encoding="utf-8")
+    first = tmp_path / "frames" / "composed" / "frame_1.png"
+    second = tmp_path / "frames" / "composed" / "frame_2.png"
+    first.parent.mkdir(parents=True)
+    first.write_bytes(b"source-one")
+    second.write_bytes(b"source-two")
+    target_branch = branch_dir(tmp_path, "new_digital_anime")
+    target_branch.mkdir(parents=True)
+    (target_branch / "branch.json").write_text(
+        json.dumps({"mediaStyle": "new_digital_anime", "entries": []}),
+        encoding="utf-8",
+    )
+
+    journal = worker._prepare_media_style_mutation_journal(
+        tmp_path,
+        mutation_id="00000000-0000-0000-0000-000000000323",
+        target_media_style="new_digital_anime",
+        checkpoint=lambda: None,
+    )
+    assert sorted(journal["liveHeadFiles"]) == [
+        "frames/composed/frame_1.png",
+        "frames/composed/frame_2.png",
+    ]
+
+    # Simulate a new pod hydrating a partial prior publication: one target
+    # head overwrote its source, the other source survived, and a target-only
+    # head appeared. Recovery must use the durable journal, not either branch.
+    first.write_bytes(b"target-one")
+    extra = tmp_path / "frames" / "composed" / "target_only.png"
+    extra.write_bytes(b"target-extra")
+    production.write_text(
+        '{"revision":5,"media_style":"new_digital_anime","artifacts":{}}\n',
+        encoding="utf-8",
+    )
+    onboarding.write_text(
+        '{"mediaStyle":"new_digital_anime"}\n', encoding="utf-8"
+    )
+
+    _restored, stale = worker._rollback_media_style_mutation_local(
+        tmp_path,
+        journal,
+        lambda: None,
+    )
+
+    assert first.read_bytes() == b"source-one"
+    assert second.read_bytes() == b"source-two"
+    assert not extra.exists()
+    assert "frames/composed/target_only.png" in stale
+
+
+@pytest.mark.asyncio
+async def test_style_failure_does_not_terminalize_when_hold_release_is_pending(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from core import economy_settlement
+
+    class Persistence(_MediaStyleMutationPersistence):
+        def __init__(self) -> None:
+            super().__init__()
+            self.transitions: list[dict] = []
+
+        async def transition_pipeline_job_if_owned(self, **kwargs):
+            self.transitions.append(kwargs)
+            return True
+
+        async def append_pipeline_event(self, **_kwargs):
+            return None
+
+    async def release_failed(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(economy_settlement, "release_hold", release_failed)
+    persistence = Persistence()
+    payload = {
+        "target_media_style": "new_digital_anime",
+        "economy_hold_id": "hold-1",
+        "provider_work_started": False,
+    }
+
+    await worker._fail_claimed_media_style_mutation(
+        persistence,
+        _media_style_claim(payload),
+        project_id="project-a",
+        job_key="media_restyle",
+        target_phase=6,
+        payload=payload,
+        error=worker.ClaimedMediaStyleMutationError("cancel_requested", "stop"),
+        economy_hold_id="hold-1",
+    )
+
+    assert persistence.transitions == []
+    heartbeat_payloads = [
+        value["payload"]
+        for name, value in persistence.events
+        if name == "heartbeat"
+    ]
+    assert heartbeat_payloads[-1]["media_style_mutation_state"] == (
+        "hold_release_recovery"
+    )
+    assert heartbeat_payloads[-1]["provider_work_started"] is False
+
+
+@pytest.mark.asyncio
+async def test_claimed_media_style_mutation_reuses_verified_durable_commit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    persistence = _MediaStyleMutationPersistence()
+    _patch_style_mutation(monkeypatch, tmp_path, persistence.events)
+    # Materialize the durable authorities, then prove recovery does not call
+    # the mutator again when committed target/revision evidence agrees.
+    from web import media_style_service
+
+    media_style_service.apply_style_change(
+        tmp_path, "new_digital_anime", replay=True
+    )
+    persistence.events.clear()
+    monkeypatch.setattr(
+        media_style_service,
+        "apply_style_change",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("verified commit must not reapply")
+        ),
+    )
+    payload = {
+        "target_media_style": "new_digital_anime",
+        "media_style_mutation_committed": True,
+        "committed_media_style": "new_digital_anime",
+        "media_style_mutation_mode": "restyle",
+    }
+
+    recovered = await worker._commit_claimed_media_style_mutation(
+        persistence,
+        _media_style_claim(payload),
+        project_id="project-a",
+        job_key="media_restyle",
+        target_phase=6,
+        project_dir=tmp_path,
+        payload=payload,
+    )
+
+    assert recovered["mediaStyleMutationCommitted"] is True
+    assert recovered["mediaStyleMutationProductionRevision"] == 12
+    assert [name for name, _value in persistence.events] == ["heartbeat"]
+
+
+def test_media_style_change_completes_before_subprocess_spawn() -> None:
+    """The no-provider style job returns through its claimed completion path."""
+    tree = ast.parse(inspect.getsource(worker._run_claimed_job_body))
+    spawn_line = next(
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "asyncio"
+        and node.func.attr == "create_subprocess_exec"
+    )
+    style_branch = next(
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.If)
+        and any(
+            isinstance(child, ast.Constant)
+            and child.value == "media_style_change"
+            for child in ast.walk(node.test)
+        )
+        and any(
+            isinstance(child, ast.Call)
+            and isinstance(child.func, ast.Name)
+            and child.func.id == "_publish_completed_job_while_owned"
+            for child in ast.walk(node)
+        )
+    )
+    assert style_branch.lineno < spawn_line
+    assert any(isinstance(node, ast.Return) for node in style_branch.body)
 
 
 def _write_storyatom_comic(project_dir: Path) -> None:
@@ -839,6 +1374,44 @@ async def test_listing_write_failure_stays_soft(
 
 
 @pytest.mark.asyncio
+async def test_completion_listing_publishes_before_terminal_fence_release(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    events: list[str] = []
+
+    async def heartbeat(*_args, **_kwargs):
+        events.append("heartbeat")
+        return True
+
+    async def sync_listing(*_args, **_kwargs):
+        events.append("listing")
+        return {"status": "timeline_review", "progress": 75}
+
+    async def terminal_transition(*_args, **kwargs):
+        assert kwargs["status"] == "complete"
+        events.append("terminal_release")
+        return True
+
+    monkeypatch.setattr(worker, "_heartbeat_claimed_job", heartbeat)
+    monkeypatch.setattr(worker, "_sync_completed_project_listing", sync_listing)
+    monkeypatch.setattr(worker, "_transition_claimed_job", terminal_transition)
+
+    fields = await worker._publish_completed_job_while_owned(
+        object(),
+        {"project_fence_token": "fence-a", "project_fence_version": 7},
+        project_id="project-a",
+        job_key="frame_generation",
+        target_phase=5,
+        project_dir=tmp_path,
+        payload={"currentAuthoringRevision": "revision-a"},
+    )
+
+    assert fields == {"status": "timeline_review", "progress": 75}
+    assert events == ["heartbeat", "listing", "terminal_release"]
+
+
+@pytest.mark.asyncio
 async def test_derivation_exception_does_not_double_signal(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -882,3 +1455,237 @@ async def test_derivation_exception_does_not_double_signal(
     assert fields == {}
     assert "worker_project_listing_status_derivation_failed" in events
     assert "worker_project_listing_contract_failed" not in events
+
+
+class _RevisionHandoffPersistence:
+    def __init__(self, hold_revision: str | None) -> None:
+        self.hold_revision = hold_revision
+        self.replans: list[dict] = []
+        self.authorizations: list[dict] = []
+
+    async def select_rows(self, _table, *, columns, filters):
+        return [
+            {
+                "id": "00000000-0000-0000-0000-000000000101",
+                "pipeline_job_id": "project-a:frame_generation",
+                "status": "held",
+                "authoring_revision": self.hold_revision,
+                "estimated_cost_usd": 2.0,
+                "actual_cost_usd": 0.0,
+                "settled_credits": None,
+            }
+        ]
+
+    async def upsert_rows(self, _table, row, *, on_conflict):
+        self.authorizations.append(dict(row))
+        return [row]
+
+    async def update_pipeline_job_if_owned(self, **_kwargs):
+        return True
+
+    async def sync_project_tree(self, _project_dir, **kwargs):
+        await kwargs["heartbeat"]({"synced": 1, "total": 1})
+        return {"synced": 1, "total": 1}
+
+    async def replan_pipeline_job_revision_if_owned(self, **kwargs):
+        self.replans.append(dict(kwargs))
+        return True
+
+
+def _revision_handoff_job(binding_mode: str) -> dict:
+    return {
+        "project_id": "project-a",
+        "job_key": "frame_generation",
+        "worker_name": worker.WORKER_NAME,
+        "project_fence_token": "00000000-0000-0000-0000-000000000201",
+        "project_fence_version": 7,
+        "payload": {
+            "authoringSpendBinding": binding_mode,
+            "expected_authoring_revision": "rev-a",
+            "economy_hold_id": "00000000-0000-0000-0000-000000000101",
+        },
+    }
+
+
+def _patch_revision_handoff_planner(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    current_revision: str,
+):
+    from pipeline.ensemble import spend
+    from pipeline.media import items
+    from pipeline.storyatom import adapter
+
+    plan = SimpleNamespace(
+        stage="frames",
+        authoring_revision=current_revision,
+        estimated_max_usd=1.25,
+    )
+    monkeypatch.setattr(adapter, "current_authoring_revision", lambda *_args: current_revision)
+    monkeypatch.setattr(
+        items,
+        "paid_stage_scopes_for_job",
+        lambda *_args, **_kwargs: (("frames", None),),
+    )
+    monkeypatch.setattr(spend, "stage_spend_required", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(spend, "build_spend_plan", lambda *_args, **_kwargs: plan)
+    monkeypatch.setattr(
+        spend,
+        "authorization_database_row",
+        lambda record: {"id": record["authorizationId"]},
+    )
+    return spend
+
+
+@pytest.mark.asyncio
+async def test_normal_unchanged_revision_binds_unbound_hold_and_queues_media_only(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    spend = _patch_revision_handoff_planner(
+        monkeypatch, current_revision="rev-a"
+    )
+    ordinary_calls: list[str] = []
+    monkeypatch.setattr(
+        spend,
+        "bind_spend_authorization_from_gate_approval",
+        lambda _project_dir, plan: ordinary_calls.append(plan.authoring_revision)
+        or {"authorizationId": "auth-a"},
+    )
+    monkeypatch.setattr(
+        spend,
+        "bind_spend_authorization_for_authoring_transition",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("A -> A uses the ordinary one-time voucher binder")
+        ),
+    )
+    persistence = _RevisionHandoffPersistence(None)
+
+    result = await worker._replan_fenced_authoring_transition(
+        persistence,
+        _revision_handoff_job("deferred"),
+        project_dir=tmp_path,
+        project_id="project-a",
+        job_key="frame_generation",
+        target_phase=5,
+        progress=40,
+        expected_authoring_revision="rev-a",
+        economy_hold_id="00000000-0000-0000-0000-000000000101",
+        stderr_tail=[],
+        stdout_tail=["AUTHORING_REVISION_TRANSITION old=rev-a new=rev-a"],
+    )
+
+    assert result and result["output_authoring_revision"] == "rev-a"
+    assert ordinary_calls == ["rev-a"]
+    assert persistence.replans[0]["old_authoring_revision"] == "rev-a"
+    assert persistence.replans[0]["new_authoring_revision"] == "rev-a"
+    assert persistence.replans[0]["payload"]["mediaOnly"] is True
+
+
+@pytest.mark.asyncio
+async def test_normal_revision_change_binds_unbound_voucher_then_requeues_b(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    spend = _patch_revision_handoff_planner(
+        monkeypatch, current_revision="rev-b"
+    )
+    transition_calls: list[tuple[str, str]] = []
+
+    def bind_transition(_project_dir, _plan, **kwargs):
+        transition_calls.append(
+            (
+                kwargs["input_authoring_revision"],
+                kwargs["output_authoring_revision"],
+            )
+        )
+        return {"authorizationId": "auth-b"}
+
+    monkeypatch.setattr(
+        spend, "bind_spend_authorization_for_authoring_transition", bind_transition
+    )
+    monkeypatch.setattr(
+        spend,
+        "bind_spend_authorization_from_gate_approval",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("A -> B requires the transition binder")
+        ),
+    )
+    persistence = _RevisionHandoffPersistence(None)
+
+    handoff_job = _revision_handoff_job("deferred")
+    handoff_job["payload"].update(
+        {
+            "failure_cause": "provider_failure",
+            "failure_detail": "Traceback /private/path token=secret",
+            "failedItems": [{"id": "frame-old"}],
+            "failed_items": [{"id": "frame-older"}],
+            "failedCount": 2,
+            "failed_count": 2,
+            "retryTargets": ["frame-old"],
+            "retry_targets": ["frame-older"],
+            "failed_items_summary": "private failure details",
+        }
+    )
+    result = await worker._replan_fenced_authoring_transition(
+        persistence,
+        handoff_job,
+        project_dir=tmp_path,
+        project_id="project-a",
+        job_key="frame_generation",
+        target_phase=5,
+        progress=40,
+        expected_authoring_revision="rev-a",
+        economy_hold_id="00000000-0000-0000-0000-000000000101",
+        stderr_tail=[],
+        stdout_tail=["AUTHORING_REVISION_TRANSITION old=rev-a new=rev-b"],
+    )
+
+    assert result and result["output_authoring_revision"] == "rev-b"
+    assert transition_calls == [("rev-a", "rev-b")]
+    assert persistence.replans[0]["new_authoring_revision"] == "rev-b"
+    replan_payload = persistence.replans[0]["payload"]
+    assert replan_payload["expectedAuthoringRevision"] == "rev-b"
+    assert replan_payload["authoringRevisionTransition"] == {
+        "input": "rev-a",
+        "output": "rev-b",
+    }
+    assert replan_payload["authoring_revision_transition"] == {
+        "input": "rev-a",
+        "output": "rev-b",
+    }
+    for stale_key in (
+        "failure_cause",
+        "failure_detail",
+        "failedItems",
+        "failed_items",
+        "failedCount",
+        "failed_count",
+        "retryTargets",
+        "retry_targets",
+        "failed_items_summary",
+    ):
+        assert stale_key not in replan_payload
+
+
+@pytest.mark.asyncio
+async def test_bound_retry_cannot_roll_authority_from_a_to_b(tmp_path: Path) -> None:
+    persistence = _RevisionHandoffPersistence("rev-a")
+
+    result = await worker._replan_fenced_authoring_transition(
+        persistence,
+        _revision_handoff_job("bound"),
+        project_dir=tmp_path,
+        project_id="project-a",
+        job_key="frame_generation",
+        target_phase=5,
+        progress=40,
+        expected_authoring_revision="rev-a",
+        economy_hold_id="00000000-0000-0000-0000-000000000101",
+        stderr_tail=[],
+        stdout_tail=["AUTHORING_REVISION_TRANSITION old=rev-a new=rev-b"],
+    )
+
+    assert result is None
+    assert persistence.replans == []
+    assert persistence.authorizations == []

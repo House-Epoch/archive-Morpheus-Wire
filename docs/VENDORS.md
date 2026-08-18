@@ -110,7 +110,7 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Branch pin: **`main`** @ `97213227351884cafb511969070b3a7a04d780e9` (**#58 layered video directing v2** — `storyatom.video_generation.v2` is the clip handoff; plus #50 generation packages + #56 authored-handoff alignment + #57 clip-local prompts)
+- Branch pin: **`fix/morpheus-authoring-revision`** @ `bef29d4e0aef32d5cdfdb8fc76f32d8ead34e3ef` (**#60 deterministic authoring revision contract** — scoped generation handoffs carry the Store-owned revision consumed by Morpheus; includes #58 layered video directing v2)
   (*wave-9 fan-out* — `video_prompt_agent` writes the scene timed brief onto
   every `video_{frame}` leaf under the container so package export / MW handoff
   share one prompt; includes the prior cut-agent / beat-slot / state-provenance
@@ -199,7 +199,7 @@ Rolling back is the same flow with an older `<sha>` in step 2.
   is also the only sequencing with no mismatch window — the `ARG` on `main` is
   correct both before and after a bump merges, whereas a variable is wrong on
   one side of the merge whichever order you choose. Failing that, set both to
-  `b54fd354ef1c76079d250c3ab57f7eb7a7310213` when this merges:
+  `bef29d4e0aef32d5cdfdb8fc76f32d8ead34e3ef` when this merges:
 
   Syntax below is Railway CLI 4.x, which took `variables set` / `variables
   delete` subcommands. There is no `--unset` flag, and the top-level `--set`
@@ -208,14 +208,14 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
   ```sh
   # preferred — the ARG then tracks the repo forever, and no future bump needs this step
-  #             ← what was done for b54fd35, AFTER the code pins merged
+  #             ← preferred after the code pins merge
   railway variables delete STORY_ATOM_REF --service web    --environment production
   railway variables delete STORY_ATOM_REF --service worker --environment production
 
   # or, keeping the override, move it with this bump
-  railway variables set STORY_ATOM_REF=b54fd354ef1c76079d250c3ab57f7eb7a7310213 \
+  railway variables set STORY_ATOM_REF=bef29d4e0aef32d5cdfdb8fc76f32d8ead34e3ef \
     --service web    --environment production --skip-deploys
-  railway variables set STORY_ATOM_REF=b54fd354ef1c76079d250c3ab57f7eb7a7310213 \
+  railway variables set STORY_ATOM_REF=bef29d4e0aef32d5cdfdb8fc76f32d8ead34e3ef \
     --service worker --environment production --skip-deploys
   ```
 

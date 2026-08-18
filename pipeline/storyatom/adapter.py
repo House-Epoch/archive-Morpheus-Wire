@@ -161,6 +161,7 @@ _STDIO_TAIL_LIMIT = 4000
 _STREAM_TAIL_LINES = 200
 DEFAULT_TIMEOUT_SECONDS = 3600.0
 _WINDOWS_SAFE_PATH_LIMIT = 240
+AUTHORING_REVISION_FORMAT = "storyatom.authoring_revision.v1"
 
 
 class StoryAtomError(RuntimeError):
@@ -173,6 +174,10 @@ class StoryAtomUnavailableError(StoryAtomError):
 
 class StoryAtomStageError(StoryAtomError):
     pass
+
+
+class StoryAtomRevisionError(StoryAtomError):
+    """Story Atom could not name its current canonical authored revision."""
 
 
 def map_scope(wire_scope: str) -> str:
@@ -329,13 +334,30 @@ def stage4_complete(sandbox_dir: Path | str, storyatom_scope: str = "") -> bool:
     return all(f"image_{cid}" in cids for cid in pictures)
 
 
-def stage_video_complete(project_dir: Path | str) -> bool:
+def stage_video_complete(
+    project_dir: Path | str,
+    engine: "StoryAtomEngine | None" = None,
+) -> bool:
     """True only when every current clip is provider-ready Video v2."""
     try:
-        from pipeline.storyatom.packages import PackageRegistry, packages_available
-        if not packages_available(project_dir):
+        from pipeline.storyatom.packages import (
+            FRESHNESS_CURRENT,
+            LANE_VIDEO_V2_PACKAGE,
+            resolve_package_authority,
+        )
+
+        current = current_authoring_revision(project_dir, engine=engine)
+        authority = resolve_package_authority(
+            project_dir,
+            current_authoring_revision=current,
+        )
+        if authority.registry is None:
             return False
-        clips = PackageRegistry.load(project_dir).of_kind("clip")
+        if authority.lane != LANE_VIDEO_V2_PACKAGE:
+            return False
+        if authority.registry.freshness != FRESHNESS_CURRENT:
+            return False
+        clips = authority.registry.of_kind("clip")
     except Exception:
         return False
     return bool(clips) and all(
@@ -421,6 +443,18 @@ class StoryAtomEngine(ABC):
     def package(self, *, sandbox_root: Path, project_id: str) -> StoryAtomRunResult:
         pass
 
+    def current_authoring_revision(
+        self,
+        *,
+        sandbox_root: Path,
+        project_id: str,
+        scope: str = "",
+    ) -> str:
+        """Return Story Atom's deterministic current Store revision."""
+        raise StoryAtomRevisionError(
+            f"{type(self).__name__} does not expose a Story Atom authoring revision"
+        )
+
 
 class SubprocessStoryAtomEngine(StoryAtomEngine):
     def __init__(self, *, app_dir: Path | None = None, timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS) -> None:
@@ -479,6 +513,64 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
         if result.ok and wiki.is_file():
             result = replace(result, wiki_pdf=wiki)
         return result
+
+    def current_authoring_revision(
+        self,
+        *,
+        sandbox_root: Path,
+        project_id: str,
+        scope: str = "",
+    ) -> str:
+        args = ["revision", "--project", project_id]
+        if scope:
+            args += ["--scope", scope]
+        args.append("--json")
+        result = self._invoke(
+            args,
+            sandbox_root=sandbox_root,
+            project_id=project_id,
+            phases=("revision",),
+        )
+        if not result.ok:
+            raise StoryAtomRevisionError(
+                "Story Atom revision query failed: "
+                + (result.stderr_tail or result.stdout_tail or "no vendor detail")
+            )
+        for line in reversed(result.stdout_tail.splitlines()):
+            try:
+                payload = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(payload, dict):
+                continue
+            if str(payload.get("format") or "").strip() != AUTHORING_REVISION_FORMAT:
+                continue
+            revision = str(payload.get("authoring_revision") or "").strip()
+            if revision:
+                return revision
+        raise StoryAtomRevisionError(
+            "Story Atom revision query returned no "
+            f"{AUTHORING_REVISION_FORMAT} authoring_revision"
+        )
+
+
+def current_authoring_revision(
+    project_dir: Path | str,
+    engine: StoryAtomEngine | None = None,
+) -> str:
+    """Read the current revision through Story Atom's Store-owned boundary."""
+    root = Path(project_dir).resolve()
+    config = read_onboarding_config(root)
+    selected = engine or SubprocessStoryAtomEngine()
+    revision = selected.current_authoring_revision(
+        sandbox_root=sandbox_root(root),
+        project_id=storyatom_project_id(root, config),
+        scope=project_scope(root, config),
+    )
+    value = str(revision or "").strip()
+    if not value:
+        raise StoryAtomRevisionError("Story Atom returned an empty authoring revision")
+    return value
 
 
 def select_intake_files(project_dir: Path | str) -> list[Path]:
@@ -625,7 +717,7 @@ def run_stage_video(project_dir: Path | str, engine: StoryAtomEngine | None = No
     except Exception:
         logger.warning("storyatom video rendered-frame context failed; continuing graph-only", exc_info=True)
 
-    if stage_video_complete(root):
+    if stage_video_complete(root, engine=engine):
         logger.info("storyatom video v2 clip packages already provider-ready; skipping waves 9-11 so clip render can run")
         return StoryAtomRunResult(ok=True, returncode=0, phases=(), sandbox_dir=sandbox_dir, project_id=project_id,
             stdout_tail="stage video already complete: provider-ready storyatom.video_generation.v2 clips exist; skipped waves 9-11")
@@ -643,7 +735,7 @@ def run_stage_video(project_dir: Path | str, engine: StoryAtomEngine | None = No
             raise
         except Exception as exc:
             raise StoryAtomStageError(f"story-atom canonical package after video v2 raised: {exc}") from exc
-        if not stage_video_complete(root):
+        if not stage_video_complete(root, engine=engine):
             raise StoryAtomStageError("Story Atom video waves completed but provider-ready storyatom.video_generation.v2 clip packages were not produced")
     return result
 
@@ -662,9 +754,10 @@ def package_wiki(project_dir: Path | str, engine: StoryAtomEngine | None = None)
 
 
 __all__ = [
-    "DEFAULT_TIMEOUT_SECONDS", "INTERNAL_SOURCE_NAMES", "ATOM_OUTLINE_PHASES", "ATOM_OUTLINE_WAVES",
+    "AUTHORING_REVISION_FORMAT", "DEFAULT_TIMEOUT_SECONDS", "INTERNAL_SOURCE_NAMES", "ATOM_OUTLINE_PHASES", "ATOM_OUTLINE_WAVES",
     "STAGE1_PHASES", "STAGE1_WAVES", "run_atom_outline", "STAGE3_PHASES", "STAGE3_WAVES",
     "SUPPORTED_SOURCE_SUFFIXES", "StoryAtomEngine", "StoryAtomError", "StoryAtomRunResult", "StoryAtomStageError",
+    "StoryAtomRevisionError", "current_authoring_revision",
     "StoryAtomUnavailableError", "SubprocessStoryAtomEngine", "WIRE_FREEDOM_TO_STORYATOM", "WIRE_SCOPE_TO_STORYATOM",
     "installed_story_atom_ref", "load_generation_packages", "intake_complete", "map_creative_freedom", "map_scope",
     "package_wiki", "project_frame_budget_int", "project_scope", "project_wiki_slug", "stage_phases", "stage_waves",

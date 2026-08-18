@@ -29,13 +29,19 @@ from pipeline.storyatom.packages.clip_runtime import (
     overlay_clip_plan_row,
 )
 from pipeline.storyatom.packages.instruction import enveloped_instruction
-from pipeline.storyatom.packages.planner import COMPLETE, READY_FOR_GENERATION, PlannedItem, plan_packages
-from pipeline.storyatom.packages.registry import PackageRegistry
+from pipeline.storyatom.packages.planner import COMPLETE, READY_FOR_GENERATION, STALE, PlannedItem, plan_packages
+from pipeline.storyatom.packages.reader import (
+    PackageCurrentRevisionError,
+    PackageLegacyRevisionError,
+    PackageReadError,
+)
+from pipeline.storyatom.packages.registry import LANE_VIDEO_V2_PACKAGE, PackageRegistry
 from pipeline.storyatom.packages.video_capabilities import default_video_capabilities
 from pipeline.storyatom.production_state import (
     ensure_production_style,
     load_production_state,
     save_production_state,
+    stamp_artifact,
     stamp_package_execution,
 )
 
@@ -56,6 +62,8 @@ class ExecutionReport:
     failed: list[str] = field(default_factory=list)
     planned: list[PlannedItem] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    authoring_revision: str = ""
+    execution_lane: str = ""
 
 
 def _resolved_paths(project_dir: Path, item: PlannedItem, role: str | None = None) -> list[Path]:
@@ -108,8 +116,11 @@ def _stamp(
         item.identity,
         package_id=item.identity,
         package_kind=item.kind,
+        input_authoring_revision=item.authoring_revision,
+        current_authoring_revision=item.current_authoring_revision,
         input_package_hash=item.package_hash,
         reference_binding_hash=item.bindings.digest,
+        execution_lane=item.execution_lane,
         status=status,
         artifact=artifact,
         video=video,
@@ -119,6 +130,43 @@ def _stamp(
             if row.get("path")
         ],
         stale_reason="" if status == COMPLETE else item.reason,
+        **(extra or {}),
+    )
+
+
+def _stamp_alias(
+    state: dict[str, Any],
+    item: PlannedItem,
+    alias: str,
+    *,
+    status: str,
+    artifact: str,
+    video: bool = False,
+    extra: dict[str, Any] | None = None,
+) -> None:
+    """Write a logical/UI lookup row that can never prove package freshness."""
+    key = str(alias or "").strip()
+    if not key or key == item.identity:
+        return
+    stamp_package_execution(
+        state,
+        key,
+        package_id=item.identity,
+        package_kind=item.kind,
+        input_authoring_revision=item.authoring_revision,
+        current_authoring_revision=item.current_authoring_revision,
+        input_package_hash=item.package_hash,
+        reference_binding_hash=item.bindings.digest,
+        execution_lane=item.execution_lane,
+        artifact_alias_of=item.identity,
+        status=status,
+        artifact=artifact,
+        video=video,
+        resolved_artifact_ids=[
+            str(row.get("cid") or row.get("parent_package_id") or row.get("path") or "")
+            for row in item.bindings.items
+            if row.get("path")
+        ],
         **(extra or {}),
     )
 
@@ -486,21 +534,46 @@ def _stamp_clip_aliases(
 ) -> None:
     payload = extra or {}
     _stamp(state, item, status=status, artifact=artifact, video=True, extra=payload)
+    aliases = [spec.clip_id]
     for frame_id in spec.frame_ids:
-        for alias in (f"video_{frame_id}", frame_id, f"clip_{frame_id}"):
-            stamp_package_execution(
+        aliases.extend((f"video_{frame_id}", frame_id, f"clip_{frame_id}"))
+    for alias in dict.fromkeys(aliases):
+        if alias == item.identity:
+            continue
+        if alias in spec.frame_ids:
+            # A frame CID owns its image package fingerprints. Clip lookup at
+            # that same CID augments the row with namespaced video evidence;
+            # it must not replace the frame's canonical package_id/hash/revision.
+            stamp_artifact(
                 state,
                 alias,
-                package_id=item.identity,
-                package_kind=item.kind,
-                input_package_hash=item.package_hash,
-                reference_binding_hash=item.bindings.digest,
-                status=status,
-                artifact=artifact,
-                video=True,
-                resolved_artifact_ids=list(spec.frame_ids),
-                **payload,
+                video_artifact_id=artifact,
+                video_alias_of=item.identity,
+                video_status=status,
+                video_input_authoring_revision=item.authoring_revision,
+                video_current_authoring_revision=item.current_authoring_revision,
+                video_input_package_hash=item.package_hash,
+                video_reference_binding_hash=item.bindings.digest,
+                video_execution_lane=item.execution_lane,
             )
+            continue
+        stamp_package_execution(
+            state,
+            alias,
+            package_id=item.identity,
+            package_kind=item.kind,
+            input_authoring_revision=item.authoring_revision,
+            current_authoring_revision=item.current_authoring_revision,
+            input_package_hash=item.package_hash,
+            reference_binding_hash=item.bindings.digest,
+            execution_lane=item.execution_lane,
+            artifact_alias_of=item.identity,
+            status=status,
+            artifact=artifact,
+            video=True,
+            resolved_artifact_ids=list(spec.frame_ids),
+            **payload,
+        )
 
 
 async def execute_planned_item(
@@ -529,6 +602,14 @@ async def execute_planned_item(
                 artifact=asset,
                 extra={"source_mode": "supplied"},
             )
+            _stamp_alias(
+                state,
+                item,
+                str(package.get("cast_id") or ""),
+                status=COMPLETE,
+                artifact=asset,
+                extra={"source_mode": "supplied"},
+            )
             return asset
         preset = ""
         if kind == "cast_variant" and package.get("variant_kind") == "age":
@@ -552,6 +633,19 @@ async def execute_planned_item(
         output = await generate("cast_image", payload)
         _copy_verified_output(root, getattr(output, "image_path", None), output_rel, kind=kind)
         _stamp(state, item, status=COMPLETE, artifact=output_rel)
+        logical_cast_id = str(
+            package.get("target_state_id")
+            or package.get("target_age_id")
+            or package.get("cast_id")
+            or ""
+        )
+        _stamp_alias(
+            state,
+            item,
+            logical_cast_id,
+            status=COMPLETE,
+            artifact=output_rel,
+        )
         return output_rel
 
     if kind == "frame":
@@ -569,6 +663,13 @@ async def execute_planned_item(
         rel = frame_image_path(frame_id)
         _copy_verified_output(root, getattr(output, "image_path", None), rel, kind=kind)
         _stamp(state, item, status=COMPLETE, artifact=rel)
+        _stamp_alias(
+            state,
+            item,
+            frame_id,
+            status=COMPLETE,
+            artifact=rel,
+        )
         return rel
 
     if kind == "comic_page":
@@ -583,9 +684,16 @@ async def execute_planned_item(
             reference_mode="page_panels",
         )
         output = await generate("frame", payload)
-        rel = f"pages/{page_id}.png"
+        rel = f"comic/pages/{page_id}.png"
         _copy_verified_output(root, getattr(output, "image_path", None), rel, kind=kind)
         _stamp(state, item, status=COMPLETE, artifact=rel)
+        _stamp_alias(
+            state,
+            item,
+            page_id,
+            status=COMPLETE,
+            artifact=rel,
+        )
         return rel
 
     if kind == "clip":
@@ -723,12 +831,39 @@ async def execute_packages(
     scope: str | None = None,
     force: bool = False,
     gate_required: bool = False,
+    expected_authoring_revision: str | None = None,
+    current_authoring_revision: str | None = None,
+    include_graph_references: bool = True,
 ) -> ExecutionReport:
     root = Path(project_dir)
-    registry = PackageRegistry.load(root, scope=scope)
+    expected = str(expected_authoring_revision or "").strip()
+    current = str(current_authoring_revision or "").strip()
+    if expected or current:
+        registry = PackageRegistry.load(
+            root,
+            scope=scope,
+            current_authoring_revision=current or None,
+            expected_authoring_revision=expected or None,
+            require_current=True,
+            allow_legacy=False,
+        )
+        expected = expected or registry.authoring_revision
+    else:
+        registry = PackageRegistry.load(root, scope=scope)
+        if registry.execution_lane == LANE_VIDEO_V2_PACKAGE:
+            raise PackageLegacyRevisionError(
+                "Video v2 package execution requires an authoring_revision; "
+                "re-run Story Atom packaging"
+            )
+        if registry.authoring_revision:
+            raise PackageCurrentRevisionError(
+                "revisioned package execution requires expected_authoring_revision"
+            )
     state = load_production_state(root)
     style, prefix = ensure_production_style(root, state)
     report = ExecutionReport(
+        authoring_revision=registry.authoring_revision,
+        execution_lane=registry.execution_lane,
         planned=plan_packages(
             root,
             registry,
@@ -744,12 +879,36 @@ async def execute_packages(
             report.skipped.append(item.identity)
             report.completed.append(item.identity)
             continue
-        if item.readiness != READY_FOR_GENERATION and not (
-            force and item.provider_ready and item.bindings.complete
-        ):
+        can_execute = item.readiness == READY_FOR_GENERATION or (
+            not gate_required and item.readiness == STALE
+        ) or (
+            force and not gate_required and item.readiness == COMPLETE
+        )
+        if not can_execute:
             report.blocked.append(item.why())
             report.blocked_ids.append(item.identity)
             continue
+        if registry.authoring_revision:
+            try:
+                PackageRegistry.load(
+                    root,
+                    scope=scope,
+                    current_authoring_revision=current or None,
+                    expected_authoring_revision=expected,
+                    require_current=True,
+                    allow_legacy=False,
+                )
+            except PackageReadError as exc:
+                report.blocked.append(
+                    f"{item.identity}: {exc.code} ({exc})"
+                )
+                report.blocked_ids.extend(
+                    remaining.identity
+                    for remaining in report.planned
+                    if remaining.identity not in report.completed
+                    and remaining.identity not in report.blocked_ids
+                )
+                break
         try:
             artifact = await execute_planned_item(
                 root,
@@ -761,7 +920,10 @@ async def execute_packages(
             )
             report.rendered.append(artifact)
             report.completed.append(item.identity)
+            save_production_state(root, state)
         except Exception as exc:
+            if bool(getattr(exc, "fatal_execution_fence", False)):
+                raise
             LOGGER.exception("package_execution_failed id=%s", item.identity)
             _stamp(
                 state,
@@ -770,11 +932,35 @@ async def execute_packages(
                 extra={"error": f"{type(exc).__name__}: {exc}"},
             )
             report.failed.append(item.identity)
+            save_production_state(root, state)
     save_production_state(root, state)
 
     requested = set(kinds or [])
     reference_operation = kinds is None or bool(requested & _CAST_KINDS)
-    if reference_operation:
+    if reference_operation and include_graph_references:
+        if gate_required:
+            report.blocked.append(
+                "graph_reference_operations: awaiting_user_gate "
+                "(force cannot bypass spend authorization)"
+            )
+            report.blocked_ids.append("graph_reference_operations")
+            return report
+        if registry.authoring_revision:
+            try:
+                PackageRegistry.load(
+                    root,
+                    scope=scope,
+                    current_authoring_revision=current or None,
+                    expected_authoring_revision=expected,
+                    require_current=True,
+                    allow_legacy=False,
+                )
+            except PackageReadError as exc:
+                report.blocked.append(
+                    f"graph_reference_operations: {exc.code} ({exc})"
+                )
+                report.blocked_ids.append("graph_reference_operations")
+                return report
         try:
             graph_report = await execute_graph_reference_operations(
                 root,

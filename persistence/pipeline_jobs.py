@@ -10,7 +10,17 @@ from persistence.graph_snapshots import GraphSnapshots
 from persistence.projects import USER_PROJECTS_TABLE
 
 MORPHEUSWIRE_PIPELINE_JOBS_TABLE = "morpheuswire_pipeline_jobs"
+MORPHEUSWIRE_PROJECT_EXECUTION_FENCES_TABLE = "morpheuswire_project_execution_fences"
 MORPHEUSWIRE_CLAIM_PIPELINE_JOB_RPC = "claim_morpheuswire_pipeline_job"
+MORPHEUSWIRE_HEARTBEAT_PIPELINE_JOB_RPC = "heartbeat_morpheuswire_pipeline_job"
+MORPHEUSWIRE_TRANSITION_PIPELINE_JOB_RPC = "transition_morpheuswire_pipeline_job"
+MORPHEUSWIRE_ACQUIRE_PRELAUNCH_FENCE_RPC = "acquire_morpheuswire_project_prelaunch_fence"
+MORPHEUSWIRE_RELEASE_PRELAUNCH_FENCE_RPC = "release_morpheuswire_project_prelaunch_fence"
+MORPHEUSWIRE_HEARTBEAT_PRELAUNCH_FENCE_RPC = "heartbeat_morpheuswire_project_prelaunch_fence"
+MORPHEUSWIRE_TRANSITION_PRELAUNCH_RPC = "transition_morpheuswire_project_prelaunch"
+MORPHEUSWIRE_REPLAN_PIPELINE_JOB_REVISION_RPC = "replan_morpheuswire_pipeline_job_revision"
+MORPHEUSWIRE_RECOVER_ORPHANED_PRELAUNCH_RPC = "recover_morpheuswire_orphaned_prelaunch"
+MORPHEUSWIRE_RECOVER_STALE_PIPELINE_CLAIM_RPC = "recover_morpheuswire_stale_pipeline_claim"
 
 # Git SHAs only. Railway deployment UUIDs contain hyphens (e.g. "43cbe151-cec")
 # and differ per service — stamping those as dispatch_revision makes jobs
@@ -125,6 +135,53 @@ _PIPELINE_PAYLOAD_PRESERVED_KEYS = (
     # any deploy that interrupted a job.
     "economy_hold_id",
     "economyHoldId",
+    # Story Atom revision binding. These values are authorization inputs, not
+    # progress metadata: a heartbeat/requeue must never silently replace or
+    # drop them or a retry planned against revision A can execute revision B.
+    "expected_authoring_revision",
+    "expectedAuthoringRevision",
+    "retry_scope_revision",
+    "retryScopeRevision",
+    "economy_hold_authoring_revision",
+    "economyHoldAuthoringRevision",
+    "authoringSpendBinding",
+    "authoring_spend_binding",
+    "mediaOnly",
+    "media_only",
+    "skipAuthoringOnce",
+    "skip_authoring_once",
+    "authoringRevisionTransition",
+    "authoring_revision_transition",
+    # Claimed-worker media-style mutation. The durable target is the recovery
+    # input after a crash/reclaim; commit evidence prevents an idempotent retry
+    # from needlessly repeating an already-published style switch. Progress
+    # heartbeats replace JSONB wholesale, so both forms must survive them.
+    "target_media_style",
+    "targetMediaStyle",
+    "media_style_mutation_state",
+    "mediaStyleMutationState",
+    "media_style_mutation_committed",
+    "mediaStyleMutationCommitted",
+    "committed_media_style",
+    "committedMediaStyle",
+    "media_style_mutation_mode",
+    "mediaStyleMutationMode",
+    "media_style_mutation_production_revision",
+    "mediaStyleMutationProductionRevision",
+    "media_style_mutation_started_at",
+    "mediaStyleMutationStartedAt",
+    "media_style_mutation_committed_at",
+    "mediaStyleMutationCommittedAt",
+    "media_style_mutation_id",
+    "mediaStyleMutationId",
+    "media_style_mutation_journal",
+    "mediaStyleMutationJournal",
+    "source_media_style",
+    "sourceMediaStyle",
+    "media_style_mutation_rollback",
+    "mediaStyleMutationRollback",
+    "media_style_mutation_rolled_back_at",
+    "mediaStyleMutationRolledBackAt",
 )
 
 _PIPELINE_DISPATCH_REVISION_KEYS = {
@@ -265,6 +322,174 @@ class PipelineJobs(GraphSnapshots):
         )
         return rows[0] if rows else None
 
+    async def get_project_execution_fence(self, project_id: str) -> dict[str, Any] | None:
+        """Return the durable project lease, including released audit state."""
+        rows = await self.select_rows(
+            MORPHEUSWIRE_PROJECT_EXECUTION_FENCES_TABLE,
+            filters={"project_id": f"eq.{project_id}", "limit": "1"},
+        )
+        return rows[0] if rows else None
+
+    async def acquire_project_prelaunch_fence(
+        self,
+        project_id: str,
+        job_key: str,
+        *,
+        owner_name: str,
+        ttl_seconds: int = 600,
+    ) -> dict[str, Any] | None:
+        response = await self.rpc(
+            MORPHEUSWIRE_ACQUIRE_PRELAUNCH_FENCE_RPC,
+            {
+                "p_project_id": project_id,
+                "p_job_key": job_key,
+                "p_owner_name": owner_name,
+                "p_ttl_seconds": max(30, min(int(ttl_seconds), 3600)),
+            },
+        )
+        return response if isinstance(response, dict) and response else None
+
+    async def release_project_prelaunch_fence(
+        self,
+        project_id: str,
+        job_key: str,
+        *,
+        lease_token: str,
+        fence_version: int,
+    ) -> bool:
+        response = await self.rpc(
+            MORPHEUSWIRE_RELEASE_PRELAUNCH_FENCE_RPC,
+            {
+                "p_project_id": project_id,
+                "p_job_key": job_key,
+                "p_lease_token": lease_token,
+                "p_fence_version": int(fence_version),
+            },
+        )
+        return bool(response)
+
+    async def heartbeat_project_prelaunch_fence(
+        self,
+        project_id: str,
+        job_key: str,
+        *,
+        lease_token: str,
+        fence_version: int,
+        ttl_seconds: int = 600,
+    ) -> bool:
+        response = await self.rpc(
+            MORPHEUSWIRE_HEARTBEAT_PRELAUNCH_FENCE_RPC,
+            {
+                "p_project_id": project_id,
+                "p_job_key": job_key,
+                "p_lease_token": lease_token,
+                "p_fence_version": int(fence_version),
+                "p_ttl_seconds": max(30, min(int(ttl_seconds), 3600)),
+            },
+        )
+        return bool(response)
+
+    async def transition_project_prelaunch_if_owned(
+        self,
+        project_id: str,
+        job_key: str,
+        *,
+        lease_token: str,
+        fence_version: int,
+        status: str,
+        progress: int,
+        message: str,
+        active_phase: int,
+        target_phase: int,
+        cancel_requested: bool,
+        payload: dict[str, Any],
+        attempt_count: int,
+        next_eligible_at: str | None,
+        expected_authoring_revision: str | None,
+        retry_scope_revision: str | None,
+    ) -> bool:
+        response = await self.rpc(
+            MORPHEUSWIRE_TRANSITION_PRELAUNCH_RPC,
+            {
+                "p_project_id": project_id,
+                "p_job_key": job_key,
+                "p_lease_token": lease_token,
+                "p_fence_version": int(fence_version),
+                "p_status": status,
+                "p_progress": int(progress),
+                "p_message": message,
+                "p_active_phase": int(active_phase),
+                "p_target_phase": int(target_phase),
+                "p_cancel_requested": bool(cancel_requested),
+                "p_payload": dict(payload),
+                "p_attempt_count": int(attempt_count),
+                "p_next_eligible_at": next_eligible_at,
+                "p_expected_authoring_revision": (
+                    str(expected_authoring_revision or "").strip() or None
+                ),
+                "p_retry_scope_revision": (
+                    str(retry_scope_revision or "").strip() or None
+                ),
+            },
+        )
+        return bool(response)
+
+    async def recover_orphaned_prelaunch(
+        self,
+        project_id: str,
+        job_key: str,
+        *,
+        stale_before: str,
+        message: str,
+        payload: dict[str, Any],
+    ) -> bool:
+        response = await self.rpc(
+            MORPHEUSWIRE_RECOVER_ORPHANED_PRELAUNCH_RPC,
+            {
+                "p_project_id": project_id,
+                "p_job_key": job_key,
+                "p_stale_before": stale_before,
+                "p_message": message,
+                "p_payload": dict(payload),
+            },
+        )
+        return bool(response)
+
+    async def recover_stale_pipeline_claim(
+        self,
+        *,
+        project_id: str,
+        job_key: str,
+        observed_lease_token: str | None,
+        observed_fence_version: int | None,
+        stale_before: str,
+        status: str,
+        progress: int,
+        message: str,
+        cancel_requested: bool,
+        payload: dict[str, Any],
+        result: dict[str, Any] | None = None,
+    ) -> bool:
+        response = await self.rpc(
+            MORPHEUSWIRE_RECOVER_STALE_PIPELINE_CLAIM_RPC,
+            {
+                "p_project_id": project_id,
+                "p_job_key": job_key,
+                "p_observed_lease_token": (
+                    str(observed_lease_token or "").strip() or None
+                ),
+                "p_observed_fence_version": observed_fence_version,
+                "p_stale_before": stale_before,
+                "p_status": status,
+                "p_progress": int(progress),
+                "p_message": message,
+                "p_cancel_requested": bool(cancel_requested),
+                "p_payload": dict(payload),
+                "p_result": result,
+            },
+        )
+        return bool(response)
+
     async def find_pipeline_job_by_key(self, job_key: str) -> dict[str, Any] | None:
         rows = await self.select_rows(
             MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
@@ -339,6 +564,8 @@ class PipelineJobs(GraphSnapshots):
         attempt_count: int | None = None,
         next_eligible_at: str | None | _Unset = _UNSET,
         payload_drop_keys: frozenset[str] | None = None,
+        expected_authoring_revision: str | None = None,
+        retry_scope_revision: str | None = None,
     ) -> dict[str, Any]:
         """Write a job row.
 
@@ -471,6 +698,12 @@ class PipelineJobs(GraphSnapshots):
             row["owner_user_id"] = owner_user_id_clean
         if owner_email_clean:
             row["owner_email"] = owner_email_clean
+        expected_revision_clean = str(expected_authoring_revision or "").strip()
+        retry_revision_clean = str(retry_scope_revision or "").strip()
+        if expected_revision_clean:
+            row["expected_authoring_revision"] = expected_revision_clean
+        if retry_revision_clean:
+            row["retry_scope_revision"] = retry_revision_clean
         rows = await self.upsert_rows(MORPHEUSWIRE_PIPELINE_JOBS_TABLE, row, on_conflict="project_id,job_key")
         return rows[0] if rows else row
 
@@ -486,6 +719,8 @@ class PipelineJobs(GraphSnapshots):
         active_phase: int | None = None,
         target_phase: int | None = None,
         payload: dict[str, Any] | None = None,
+        project_fence_token: str | None = None,
+        project_fence_version: int | None = None,
     ) -> bool:
         """Heartbeat-style update that only lands while ownership still holds.
 
@@ -518,6 +753,25 @@ class PipelineJobs(GraphSnapshots):
                 # Still strip the clear-marker so it never lands in the row.
                 payload_out.pop(_CLEAR_DISPATCH_REVISION_METADATA_KEY, None)
             row["payload"] = payload_out
+        token = str(project_fence_token or "").strip()
+        if token and project_fence_version is not None:
+            result = await self.rpc(
+                MORPHEUSWIRE_HEARTBEAT_PIPELINE_JOB_RPC,
+                {
+                    "p_project_id": project_id,
+                    "p_job_key": job_key,
+                    "p_worker_name": str(worker_name or ""),
+                    "p_lease_token": token,
+                    "p_fence_version": int(project_fence_version),
+                    "p_progress": int(progress) if progress is not None else None,
+                    "p_message": message,
+                    "p_active_phase": active_phase,
+                    "p_target_phase": target_phase,
+                    "p_payload": row.get("payload"),
+                },
+            )
+            return bool(result)
+
         filters = {
             "project_id": f"eq.{project_id}",
             "job_key": f"eq.{job_key}",
@@ -530,6 +784,161 @@ class PipelineJobs(GraphSnapshots):
             filters=filters,
         )
         return bool(rows)
+
+    async def transition_pipeline_job_if_owned(
+        self,
+        *,
+        project_id: str,
+        job_key: str,
+        worker_name: str,
+        project_fence_token: str | None,
+        project_fence_version: int | None,
+        status: str,
+        progress: int,
+        message: str,
+        active_phase: int | None = None,
+        target_phase: int | None = None,
+        cancel_requested: bool | None = None,
+        payload: dict[str, Any] | None = None,
+        result: dict[str, Any] | None = None,
+        attempt_count: int | None = None,
+        next_eligible_at: str | None | _Unset = _UNSET,
+        payload_drop_keys: frozenset[str] | None = None,
+        owner_user_id: str | None = None,
+        owner_email: str | None = None,
+        expected_authoring_revision: str | None = None,
+        retry_scope_revision: str | None = None,
+    ) -> bool:
+        """Atomically finish/requeue a claim and release its project lease.
+
+        A token/version pair is required for all newly claimed rows.  The
+        legacy fallback exists only for rows that predate the additive fence
+        migration; it preserves rolling-deploy recovery while those rows drain.
+        """
+        token = str(project_fence_token or "").strip()
+        if not token or project_fence_version is None:
+            await self.update_pipeline_job(
+                project_id=project_id,
+                job_key=job_key,
+                status=status,
+                progress=progress,
+                message=message,
+                active_phase=active_phase,
+                target_phase=target_phase,
+                cancel_requested=cancel_requested,
+                payload=payload,
+                result=result,
+                worker_name=None if status == "queued" else worker_name,
+                owner_user_id=owner_user_id,
+                owner_email=owner_email,
+                attempt_count=attempt_count,
+                next_eligible_at=next_eligible_at,
+                payload_drop_keys=payload_drop_keys,
+            )
+            return True
+
+        payload_out: dict[str, Any] | None = None
+        if payload is not None or status == "queued":
+            payload_out = dict(payload or {})
+            drop_keys = frozenset(payload_drop_keys or frozenset())
+            if status == "queued":
+                for key in _PIPELINE_QUEUED_CLEARED_KEYS:
+                    payload_out.pop(key, None)
+                clear_revision_pin = bool(
+                    payload_out.pop(_CLEAR_DISPATCH_REVISION_METADATA_KEY, False)
+                )
+                existing_payload = await self._read_pipeline_job_payload(project_id, job_key)
+                _preserve_pipeline_payload_metadata(
+                    existing_payload,
+                    payload_out,
+                    skip_keys=_PIPELINE_QUEUED_PRESERVE_SKIP_KEYS | drop_keys,
+                )
+                if clear_revision_pin:
+                    for key in _PIPELINE_DISPATCH_REVISION_KEYS:
+                        payload_out.pop(key, None)
+                else:
+                    dispatch_revision = _pipeline_payload_revision(payload_out)
+                    if dispatch_revision:
+                        payload_out.setdefault("dispatch_revision", dispatch_revision)
+                    else:
+                        payload_out["dispatch_revision"] = _current_service_build_revision()
+            else:
+                existing_payload = await self._read_pipeline_job_payload(project_id, job_key)
+                if isinstance(existing_payload, dict):
+                    _preserve_pipeline_payload_metadata(
+                        existing_payload, payload_out, skip_keys=drop_keys
+                    )
+                payload_out.pop(_CLEAR_DISPATCH_REVISION_METADATA_KEY, None)
+            for key in drop_keys:
+                payload_out.pop(key, None)
+
+        rpc_payload: dict[str, Any] = {
+            "p_project_id": project_id,
+            "p_job_key": job_key,
+            "p_worker_name": worker_name,
+            "p_lease_token": token,
+            "p_fence_version": int(project_fence_version),
+            "p_status": status,
+            "p_progress": int(progress),
+            "p_message": message,
+            "p_active_phase": active_phase,
+            "p_target_phase": target_phase,
+            "p_cancel_requested": cancel_requested,
+            "p_payload": payload_out,
+            "p_result": result,
+            "p_attempt_count": attempt_count,
+            "p_next_eligible_at": (
+                None if isinstance(next_eligible_at, _Unset) else next_eligible_at
+            ),
+            "p_set_next_eligible_at": not isinstance(next_eligible_at, _Unset),
+            "p_expected_authoring_revision": (
+                str(expected_authoring_revision or "").strip() or None
+            ),
+            "p_retry_scope_revision": (
+                str(retry_scope_revision or "").strip() or None
+            ),
+        }
+        response = await self.rpc(MORPHEUSWIRE_TRANSITION_PIPELINE_JOB_RPC, rpc_payload)
+        return bool(response)
+
+    async def replan_pipeline_job_revision_if_owned(
+        self,
+        *,
+        project_id: str,
+        job_key: str,
+        worker_name: str,
+        project_fence_token: str,
+        project_fence_version: int,
+        hold_id: str | None,
+        old_authoring_revision: str,
+        new_authoring_revision: str,
+        required_max_usd: float,
+        progress: int,
+        message: str,
+        active_phase: int,
+        target_phase: int,
+        payload: dict[str, Any],
+    ) -> bool:
+        response = await self.rpc(
+            MORPHEUSWIRE_REPLAN_PIPELINE_JOB_REVISION_RPC,
+            {
+                "p_project_id": project_id,
+                "p_job_key": job_key,
+                "p_worker_name": worker_name,
+                "p_lease_token": project_fence_token,
+                "p_fence_version": int(project_fence_version),
+                "p_hold_id": str(hold_id or "").strip() or None,
+                "p_old_authoring_revision": old_authoring_revision,
+                "p_new_authoring_revision": new_authoring_revision,
+                "p_required_max_usd": float(required_max_usd),
+                "p_progress": int(progress),
+                "p_message": message,
+                "p_active_phase": int(active_phase),
+                "p_target_phase": int(target_phase),
+                "p_payload": dict(payload),
+            },
+        )
+        return bool(response)
 
     _PROJECT_OWNER_CACHE_TTL_SECONDS = 300.0
 
@@ -570,7 +979,17 @@ class PipelineJobs(GraphSnapshots):
 __all__ = [
     "PipelineJobs",
     "MORPHEUSWIRE_PIPELINE_JOBS_TABLE",
+    "MORPHEUSWIRE_PROJECT_EXECUTION_FENCES_TABLE",
     "MORPHEUSWIRE_CLAIM_PIPELINE_JOB_RPC",
+    "MORPHEUSWIRE_HEARTBEAT_PIPELINE_JOB_RPC",
+    "MORPHEUSWIRE_TRANSITION_PIPELINE_JOB_RPC",
+    "MORPHEUSWIRE_ACQUIRE_PRELAUNCH_FENCE_RPC",
+    "MORPHEUSWIRE_RELEASE_PRELAUNCH_FENCE_RPC",
+    "MORPHEUSWIRE_HEARTBEAT_PRELAUNCH_FENCE_RPC",
+    "MORPHEUSWIRE_TRANSITION_PRELAUNCH_RPC",
+    "MORPHEUSWIRE_REPLAN_PIPELINE_JOB_REVISION_RPC",
+    "MORPHEUSWIRE_RECOVER_ORPHANED_PRELAUNCH_RPC",
+    "MORPHEUSWIRE_RECOVER_STALE_PIPELINE_CLAIM_RPC",
     "_UNSET",
     "_Unset",
     "_current_service_build_revision",

@@ -24,8 +24,14 @@ import { ProgressButton } from './ProgressButton';
 import { GateCostEstimate } from './GateCostEstimate';
 import { GateNotifyBell } from './GateNotifyBell';
 import { toast } from 'sonner';
-import { isStatusUnavailableWorker, workerStatusUnavailable } from './workerActivityState';
+import {
+  isRetryCurrentRevisionExecution,
+  isStatusUnavailableWorker,
+  workerStatusUnavailable,
+  workerWithRuntimeExecution,
+} from './workerActivityState';
 import { getEconomyBalance, type EconomyBalance } from '../lib/economyApi';
+import type { ExecutionState } from '../types';
 import type { AuthViewerState, UserProfile } from '../types/auth';
 import {
   gateLabelForScopes,
@@ -128,6 +134,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     selectedFrameId,
     reports,
     pipelineBlocked,
+    executionState,
     workers,
     setWorkers,
     openBilling,
@@ -159,29 +166,59 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
       ?.items?.length ||
     skeletonPlan?.scenes?.length ||
     0;
-  const hasInflightWorker = (workers || []).some((w) => {
+  const visibleWorkers = (workers || []).map(workerWithRuntimeExecution);
+  const workerExecution = visibleWorkers
+    .map((worker) => worker.execution)
+    .filter((value): value is ExecutionState => Boolean(value))
+    .sort((left, right) => {
+      const priority: Record<string, number> = {
+        replanning: 90,
+        failed: 80,
+        generating: 70,
+        queued: 60,
+        blocked: 50,
+        paused: 40,
+      };
+      return (priority[right.state] || 0) - (priority[left.state] || 0);
+    })[0];
+  const shellExecution = workerExecution || executionState;
+  const hasInflightWorker = visibleWorkers.some((w) => {
     const status = String(w?.status || '').toLowerCase();
     return status === 'running' || status === 'queued' || status === 'idle';
   });
   const projectStatus = String(currentProject?.status || '').toLowerCase();
-  const hasAuthoritativeStageArtifacts =
-    projectStatus === 'generating_video' && timelineFrames.some((frame) => Boolean(frame.videoUrl));
   // A failed `/workers` poll is a connectivity blip, not a failed pipeline
   // job: its synthetic id is not queueable, so RETRY could never succeed.
   // Skip it here so a transient 503 cannot turn the button red.
   const failedWorker =
-    (workers || []).find(
+    visibleWorkers.find(
       (w) =>
-        isPipelineFailureActionable(currentProject?.status || 'draft', w?.status, {
-          hasAuthoritativeStageArtifacts,
-        }) &&
+        (w.execution
+          ? w.execution.state === 'failed'
+          : isPipelineFailureActionable(currentProject?.status || 'draft', w?.status)) &&
         !isStatusUnavailableWorker(w),
     ) || null;
-  // Prefer recovery UI only when nothing is in flight (avoid flashing RETRY
-  // during healthy auto-heal). Pipeline should rarely land here.
+  const revisionRetryWorker =
+    visibleWorkers.find((worker) => isRetryCurrentRevisionExecution(worker.execution)) || null;
+  const revisionRetryExecution =
+    revisionRetryWorker?.execution ||
+    (isRetryCurrentRevisionExecution(shellExecution) ? shellExecution : null);
+  const revisionRetryWorkerId =
+    revisionRetryWorker?.id || revisionRetryExecution?.jobKey || null;
+  const hasRevisionRetryAction = Boolean(
+    revisionRetryExecution && revisionRetryWorkerId,
+  );
+  // An explicit revision fence is not a historical worker failure: the queued
+  // transport is exactly the attempt that cannot run against the new story.
+  // Its refresh-and-retry action therefore outranks raw queued/running rows.
+  // Generic failures keep the old no-inflight guard to avoid flashing RETRY
+  // during healthy auto-heal.
   const hasFailed =
-    !hasInflightWorker &&
-    (Boolean(failedWorker) || Boolean(pipelineBlocked));
+    hasRevisionRetryAction ||
+    (!hasInflightWorker &&
+      (Boolean(failedWorker) ||
+        Boolean(pipelineBlocked) ||
+        shellExecution?.state === 'failed'));
   // The queue stores the worker's raw failure text, and this went straight
   // into the retry button's tooltip and its screen-reader label. Seen live on
   // a finished comic: `Worker error: Supabase request failed: PUT
@@ -191,20 +228,28 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   // bar was the one place that didn't.
   const rawFailure = failedWorker?.message || failedWorker?.subProgress?.lastFailureMessage || null;
   const failureMessage =
-    (failedWorker
-      ? humanizeMissingMediaRetry(rawFailure, failedWorker.retryTargets)
-      : rawFailure
-        ? humanizeWorkerFailure(rawFailure)
-        : null) ||
+    (revisionRetryExecution?.displayMessage ||
+    (shellExecution?.state === 'failed'
+      ? shellExecution.displayMessage
+      : failedWorker?.execution?.displayMessage
+        ? failedWorker.execution.displayMessage
+        : failedWorker
+          ? humanizeMissingMediaRetry(rawFailure, failedWorker.retryTargets)
+          : rawFailure
+            ? humanizeWorkerFailure(rawFailure)
+            : null)) ||
     (pipelineBlocked
       ? `${pipelineBlocked.phaseLabel}: ${formatBlockedReason(pipelineBlocked.reason)}`
       : null);
-  const retryWorkerId = failedWorker?.id || null;
+  const retryWorkerId =
+    revisionRetryWorkerId ||
+    failedWorker?.id ||
+    null;
   // Frame stills + film render: ProgressButton play/pause transport.
   const isFrameOrVideoStage =
     projectStatus === 'generating_frames' || projectStatus === 'generating_video';
   const pausedWorker =
-    (workers || []).find((w) => {
+    visibleWorkers.find((w) => {
       const st = String(w?.status || '').toLowerCase();
       const kind = String(w?.subProgress?.kind || '').toLowerCase();
       return st === 'paused' || kind === 'paused';
@@ -212,7 +257,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const isStagePaused = isFrameOrVideoStage && Boolean(pausedWorker);
   const transportWorker =
     pausedWorker ||
-    (workers || []).find((w) => {
+    visibleWorkers.find((w) => {
       const st = String(w?.status || '').toLowerCase();
       return st === 'running' || st === 'queued' || st === 'idle';
     }) ||
@@ -534,6 +579,13 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     if (uploadsInFlight.length > 0 && gateOpen) {
       return;
     }
+    // A revision fence is an explicit API action, not a transport toggle.
+    // Keep it ahead of Pause/Cancel even while another raw row says queued.
+    // A creative review gate remains authoritative over historical recovery.
+    if (hasRevisionRetryAction && !gateOpen) {
+      void handleRetry();
+      return;
+    }
     // A non-blocking failure must not hijack an open gate. Retry still wins
     // when the gate is shut -- that is the genuine recovery path.
     if (hasFailed && !gateOpen) {
@@ -658,6 +710,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   status={currentProject.status}
                   projectProgress={currentProject.progress}
                   workers={workers}
+                  execution={shellExecution}
                   // `!hasFailed` used to be part of this. It made the control
                   // inert whenever any job row was in error -- including when
                   // the gate had legitimately opened and only a non-blocking
@@ -669,12 +722,14 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   canApprove={gateOpen}
                   uploadsPending={uploadsInFlight.length}
                   continueGate={continueGate}
-                  hasFailed={hasFailed && !isStagePaused}
+                  hasFailed={hasFailed && (!isStagePaused || hasRevisionRetryAction)}
                   failureMessage={failureMessage}
                   isBusy={isContinuing || isRetrying || isTransportBusy}
-                  isPaused={isStagePaused}
+                  isPaused={isStagePaused && !hasRevisionRetryAction}
                   disabled={
-                    hasFailed && !gateOpen && !isStagePaused
+                    hasRevisionRetryAction && !gateOpen
+                      ? isRetrying
+                      : hasFailed && !gateOpen && !isStagePaused
                       ? !retryWorkerId || isRetrying
                       : isFrameOrVideoStage && (isStagePaused || hasInflightWorker)
                         ? isTransportBusy
@@ -692,6 +747,8 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                     // generic lock copy cannot; ProgressButton prefers this.
                     uploadLockTitle
                       ? uploadLockTitle
+                      : hasRevisionRetryAction && !gateOpen
+                        ? failureMessage || 'Story changes were detected. Refresh the plan and try again.'
                       : hasFailed && !isStagePaused
                       ? failureMessage || 'Something stopped early. Click to try again.'
                       : isStagePaused

@@ -1,12 +1,13 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Loader2, Pause, Play } from 'lucide-react';
-import type { ProjectStatus, WorkerStatus } from '../types';
+import type { ExecutionState, ProjectStatus, WorkerStatus } from '../types';
 import {
   GENERATING_PROJECT_STATUSES,
   OUTLINE_WAIT_MINUTES,
   type ProgressWave,
   type ScriptWaitMinutes,
   type WorkflowGate,
+  executionStateLabel,
   isOutlineJobPending,
   outlineWaitLabel,
   progressButtonState,
@@ -46,6 +47,7 @@ export interface ProgressButtonProps {
    * progress text; click resumes (play).
    */
   isPaused?: boolean;
+  execution?: ExecutionState | null;
   /** Optional size signals for scripting wait copy (~10min vs ~30min). */
   castCount?: number | null;
   locationCount?: number | null;
@@ -84,6 +86,7 @@ export function ProgressButton({
   isExport = false,
   exportReady = false,
   isPaused = false,
+  execution = null,
   castCount = null,
   locationCount = null,
   propCount = null,
@@ -120,6 +123,14 @@ export function ProgressButton({
   // wins the rotation slot; the title/aria copy carries both.
   const detailLabel = detail.counter ?? detail.eta;
   const detailSummary = [detail.counter, detail.eta].filter(Boolean).join(' · ');
+  const executionLabel = executionStateLabel(execution);
+  const revisionRetryRequested = Boolean(
+    execution?.state === 'replanning' &&
+      execution.retryable &&
+      (execution.action === 'retry' ||
+        execution.resolutionAction === 'retry_current_revision' ||
+        execution.resolutionAction === 'replan_retry'),
+  );
 
   const state = progressButtonState({
     status,
@@ -128,7 +139,9 @@ export function ProgressButton({
     canApprove: canApprove && !isGenerating && !isPaused,
     isExport,
     exportReady,
-    hasFailed: hasFailed && !running.length && !isPaused,
+    // A raw queued sibling cannot make an explicit revision retry disappear:
+    // that queued attempt is fenced until the plan is refreshed.
+    hasFailed: hasFailed && (!running.length || revisionRetryRequested) && !isPaused,
     isPaused,
     hasActiveWorkers,
     // Disambiguates the ladder's two `generating_assets` points:
@@ -185,6 +198,10 @@ export function ProgressButton({
   // only — fillPct (the number we report in copy/aria) stays untouched.
   const fillWidth = fillPct > 0 ? `max(3px, ${fillPct}%)` : '0';
   const hasTransport = state.transport === 'playing' || state.transport === 'paused';
+  const isRevisionRetry = Boolean(
+    state.mode === 'retry' &&
+      revisionRetryRequested,
+  );
   const clickable =
     !disabled &&
     !isBusy &&
@@ -207,13 +224,19 @@ export function ProgressButton({
       ? state.mode === 'export'
         ? 'exporting'
         : state.mode === 'retry'
-          ? 'retrying'
+          ? isRevisionRetry
+            ? 'refreshing'
+            : 'retrying'
           : hasTransport
             ? state.transport === 'paused'
               ? 'resuming'
               : 'pausing'
             : 'approving'
-      : state.label;
+      : isRevisionRetry
+        ? 'refresh & retry'
+      : state.mode === 'progress' && execution && ['replanning', 'blocked'].includes(execution.state)
+        ? executionLabel || state.label
+        : state.label;
   const label =
     rotateWaitLabel && showWaitEstimate ? waitLabel : baseLabel;
   const isHollowProgress = state.mode === 'progress' && !isBusy;
@@ -282,6 +305,8 @@ export function ProgressButton({
       data-outline-wait={rotateOutlineWait ? OUTLINE_WAIT_MINUTES : undefined}
       data-script-wait-visible={rotateScriptWait && showWaitEstimate ? 'true' : undefined}
       data-outline-wait-visible={rotateOutlineWait && showWaitEstimate ? 'true' : undefined}
+      data-execution-state={execution?.state || undefined}
+      data-reason-code={execution?.reasonCode || undefined}
       data-uploads-pending={uploadLocked ? uploadsPending : undefined}
       disabled={!clickable}
       aria-busy={showBusyChrome || undefined}
@@ -290,6 +315,12 @@ export function ProgressButton({
       }
       aria-label={
         (uploadLocked ? uploadLockTitle : '') ||
+        (isRevisionRetry
+          ? `Refresh the plan and try again: ${execution?.displayMessage || 'Story changes were detected.'}`
+          : '') ||
+        (execution && ['replanning', 'blocked'].includes(execution.state)
+          ? `${executionLabel || 'Waiting'}: ${execution.displayMessage}`
+          : '') ||
         (state.mode === 'export'
           ? 'Export film'
           : state.mode === 'retry'
@@ -318,6 +349,10 @@ export function ProgressButton({
         // caller's own title still wins over the generic wording when it has
         // one, because it can name the entity being uploaded and this cannot.
         (uploadLocked ? title || uploadLockTitle : '') ||
+        (isRevisionRetry ? execution?.displayMessage || 'Refresh the plan and try again.' : '') ||
+        (execution && ['replanning', 'blocked'].includes(execution.state)
+          ? execution.displayMessage
+          : '') ||
         title ||
         transportTitle ||
         (state.mode === 'retry'

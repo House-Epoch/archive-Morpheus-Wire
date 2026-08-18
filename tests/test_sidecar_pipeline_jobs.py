@@ -29,12 +29,20 @@ def test_pipeline_job_labels_and_statuses() -> None:
     assert default_job_name("preproduction_build", 3) == "Spatial Scene Plan"
     assert default_job_name("script_generation", 5) == "Script Authoring"
     assert default_job_name("frame_generation", 5) == "Story Atom Frame Images"
+    assert default_job_name("media_style_change", 6) == "Media Style Change"
+    assert default_job_name("media_restyle", 6) == "Media Style Conversion"
     assert default_job_name("custom_job", 9) == "Custom Job"
     assert default_job_running_message("preproduction_build", 3, 2) == "Building the spatial scene plan..."
     assert default_job_running_message("script_generation", 5, 5) == "Authoring per-scene beats for script review..."
     assert default_job_running_message("video_generation", 6, 6) == "Rendering film clips from approved frames..."
     assert default_job_complete_message("reference_build", 4) == "Entity reference rendering completed"
     assert default_job_complete_message("script_generation", 5) == "Script authoring completed"
+    assert default_job_running_message("media_style_change", 6, 6) == (
+        "Applying the selected media style..."
+    )
+    assert default_job_complete_message("media_restyle", 6) == (
+        "Media style conversion completed"
+    )
 
 
 def test_atom_outline_phase_list_follows_the_scope_plan() -> None:
@@ -42,9 +50,9 @@ def test_atom_outline_phase_list_follows_the_scope_plan() -> None:
 
     # SA v1.5 stage-1 plans are wave ids (adapter._SCOPE_STAGE_WAVES). Trailer
     # and comic stop before wave 4 containers; film includes wave 4 (scenes).
-    assert atom_outline_phase_list(["trailer"]) == "1 → 2 → 2.5 → 3 → 3.2 → 3.5"
-    assert atom_outline_phase_list(["comic"]) == "1 → 2 → 2.5 → 3 → 3.2 → 3.5"
-    assert atom_outline_phase_list(["film"]) == "1 → 2 → 2.5 → 3 → 3.2 → 3.5 → 4"
+    assert atom_outline_phase_list(["trailer"]) == "1 → 2 → 2.2 → 2.5 → 2.7 → 3 → 3.2 → 3.4 → 3.5"
+    assert atom_outline_phase_list(["comic"]) == "1 → 2 → 2.2 → 2.5 → 2.7 → 3 → 3.2 → 3.4 → 3.5"
+    assert atom_outline_phase_list(["film"]) == "1 → 2 → 2.2 → 2.5 → 2.7 → 3 → 3.2 → 3.4 → 3.5 → 4"
 
 
 def test_atom_outline_message_stays_silent_when_the_scope_is_unknown() -> None:
@@ -58,7 +66,7 @@ def test_atom_outline_message_stays_silent_when_the_scope_is_unknown() -> None:
     assert default_job_running_message("atom_outline", 1, 1) == "Running Story Atom outline..."
     assert (
         default_job_running_message("atom_outline", 1, 1, ["trailer"])
-        == "Running Story Atom outline (1 → 2 → 2.5 → 3 → 3.2 → 3.5)..."
+        == "Running Story Atom outline (1 → 2 → 2.2 → 2.5 → 2.7 → 3 → 3.2 → 3.4 → 3.5)..."
     )
 
 
@@ -280,7 +288,126 @@ def test_pipeline_job_status_from_row_projects_cached_queue_row() -> None:
         "message": "Stopped",
         "payload": {"phaseNumbers": [6]},
         "cancel_requested": True,
+        "execution": {
+            "state": "paused",
+            "readiness": None,
+            "reasonCode": "job_cancelled",
+            "displayMessage": "Generation is paused.",
+            "action": "resume",
+            "retryable": True,
+            "lane": None,
+            "jobKey": None,
+            "packageId": None,
+            "revisions": {
+                "current": None,
+                "package": None,
+                "input": None,
+                "expected": None,
+                "retryScope": None,
+                "match": None,
+            },
+            "revisionState": None,
+            "replanRequired": False,
+            "resolutionAction": None,
+            "fence": None,
+            "updatedAt": "2026-05-01T00:00:00Z",
+        },
     }
+
+
+def test_pipeline_job_status_converts_authoring_revision_failure_to_replanning() -> None:
+    projected = pipeline_job_status_from_row(
+        {
+            "id": "row-1",
+            "job_key": "video_generation",
+            "status": "error",
+            "expected_authoring_revision": "rev-a",
+            "retry_scope_revision": "rev-a",
+            "payload": {
+                "failure_cause": "authoring_revision_mismatch",
+                "currentAuthoringRevision": "rev-b",
+                "input_authoring_revision": "rev-a",
+                "revisionState": "stale",
+                "replanRequired": True,
+                "resolutionAction": "retry_current_revision",
+                "execution_lane": "video_v2_package",
+            },
+        }
+    )
+
+    assert projected is not None
+    assert projected["execution"] == {
+        "state": "replanning",
+        "readiness": "stale",
+        "reasonCode": "authoring_revision_mismatch",
+        "displayMessage": "Story changes were detected. Refresh the plan and try this step again.",
+        "action": "retry",
+        "retryable": True,
+        "lane": "video_v2_package",
+        "jobKey": "video_generation",
+        "packageId": None,
+        "revisions": {
+            "current": "rev-b",
+            "package": None,
+            "input": "rev-a",
+            "expected": "rev-a",
+            "retryScope": "rev-a",
+            "match": False,
+        },
+        "revisionState": "stale",
+        "replanRequired": True,
+        "resolutionAction": "retry_current_revision",
+        "fence": None,
+        "updatedAt": None,
+    }
+
+
+def test_pipeline_job_status_keeps_automatic_revision_handoff_as_a_wait() -> None:
+    projected = pipeline_job_status_from_row(
+        {
+            "job_key": "video_generation",
+            "status": "queued",
+            "expected_authoring_revision": "rev-b",
+            "payload": {
+                "revisionState": "replanned",
+                "replanRequired": False,
+                "resolutionAction": "execute_current_revision",
+                "wait_reason": "revision_replanned",
+            },
+        }
+    )
+
+    assert projected is not None
+    assert projected["execution"]["state"] == "queued"
+    assert projected["execution"]["action"] == "wait"
+    assert projected["execution"]["resolutionAction"] == "execute_current_revision"
+
+
+def test_pipeline_job_status_converts_project_fence_without_exposing_token() -> None:
+    projected = pipeline_job_status_from_row(
+        {
+            "job_key": "frame_generation",
+            "status": "queued",
+            "project_fence_token": "secret-capability-token",
+            "project_fence_version": 3,
+            "project_fence_expires_at": "2026-08-17T02:00:00Z",
+            "payload": {
+                "wait_reason": "project_fence",
+                "blockedByJobKey": "video_generation",
+            },
+        }
+    )
+
+    assert projected is not None
+    execution = projected["execution"]
+    assert execution["state"] == "blocked"
+    assert execution["reasonCode"] == "project_execution_fence_busy"
+    assert execution["fence"] == {
+        "version": 3,
+        "expiresAt": "2026-08-17T02:00:00Z",
+        "blockedByJobKey": "video_generation",
+    }
+    assert "secret-capability-token" not in repr(execution)
 
 
 def test_stop_phase_and_approvals_for_target_phase() -> None:
@@ -297,6 +424,8 @@ def test_stop_phase_and_approvals_for_target_phase() -> None:
         5,
         ("scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
     )
+    assert stop_phase_and_approvals_for_target_phase(6, "media_style_change") is None
+    assert stop_phase_and_approvals_for_target_phase(6, "media_restyle") is None
 
 
 def test_parse_utc_datetime_normalizes_timezone() -> None:

@@ -1,21 +1,21 @@
 import { describe, expect, it } from 'vitest';
 
-import { isDeadLetteredJobError } from './api';
+import { ApiProblemError, isDeadLetteredJobError } from './api';
 
 describe('isDeadLetteredJobError', () => {
-  it('matches the sidecar 409 body the spawn guard raises', () => {
-    // Exactly what web/sidecar_app.py puts in detail.message, which fetchApi
-    // flattens into Error.message.
-    const err = new Error(
-      "Worker 'atom_outline' is dead-lettered. " +
-        'POST /api/projects/interknotted_123/workers/atom_outline/clear-failure ' +
-        'to clear the failure before re-queuing.',
-    );
+  it('matches the stable sidecar problem code', () => {
+    const err = new ApiProblemError({
+      status: 409,
+      code: 'job_dead_lettered',
+      detail: "Worker 'atom_outline' is dead-lettered.",
+      action: 'clear_failure',
+    });
     expect(isDeadLetteredJobError(err)).toBe(true);
   });
 
-  it('matches the raw error code if the message is not flattened', () => {
-    expect(isDeadLetteredJobError(new Error('job_dead_lettered'))).toBe(true);
+  it('does not classify prose as a contract code', () => {
+    expect(isDeadLetteredJobError(new Error('job_dead_lettered'))).toBe(false);
+    expect(isDeadLetteredJobError(new Error("Worker is dead-lettered; clear-failure"))).toBe(false);
   });
 
   it('does not swallow unrelated failures', () => {

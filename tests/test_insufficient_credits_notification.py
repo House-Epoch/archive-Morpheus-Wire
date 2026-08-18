@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -169,3 +170,106 @@ def test_a_hold_failure_is_not_reported_as_a_credit_shortfall(
     assert not _blocked_events(_denied_economy), "must not claim a credit shortfall"
     preflight = [r for r in _denied_economy if r.get("event") == PREFLIGHT_EVENT]
     assert preflight and "not a balance problem" in preflight[0]["message"]
+
+
+def test_concurrent_queue_job_releases_new_hold_before_return(
+    tmp_path: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project_dir = tmp_path / "project-a"
+    project_dir.mkdir()
+    events: list[str] = []
+
+    class QueuePersistence:
+        async def get_pipeline_job(self, _project_id: str, _job_name: str) -> None:
+            return None
+
+    active_reads = [
+        [],
+        [
+            {
+                "job_key": "preproduction_build",
+                "status": "queued",
+                "progress": 12,
+                "message": "Queued elsewhere",
+                "target_phase": 3,
+                "created_at": "2026-08-17T00:00:00+00:00",
+            }
+        ],
+    ]
+
+    async def active_queue_jobs(_project_id: str) -> list[dict[str, Any]]:
+        events.append(f"queue_read_{len(events)}")
+        return active_reads.pop(0)
+
+    monkeypatch.setattr(server, "_current_project_id", lambda: "project-a")
+    monkeypatch.setattr(server, "_assert_project", lambda _project_id: project_dir)
+    monkeypatch.setattr(server, "_queue_execution_enabled", lambda: True)
+    monkeypatch.setattr(server, "_active_queue_jobs", active_queue_jobs)
+    monkeypatch.setattr(
+        server,
+        "get_pipeline_jobs_persistence",
+        lambda _client: QueuePersistence(),
+    )
+    monkeypatch.setattr(
+        server,
+        "current_request_user_ctx",
+        lambda: {"id": "user-1", "email": "owner@example.test"},
+    )
+
+    import core.economy as economy
+    import core.economy_settlement as settlement
+    import core.quotas as quotas
+    import pipeline.storyatom.legacy_v5 as legacy_v5
+
+    async def resolve_team(_project_id: str) -> None:
+        return None
+
+    async def allow_quota(*_args: Any, **_kwargs: Any) -> Any:
+        return SimpleNamespace(allowed=True)
+
+    async def place_hold(*_args: Any, **_kwargs: Any) -> Any:
+        events.append("hold_created")
+        return SimpleNamespace(
+            allowed=True,
+            reason="hold_placed",
+            hold_id="hold-race",
+        )
+
+    released: list[tuple[str, str, dict[str, Any]]] = []
+
+    async def release_hold(
+        hold_id: str,
+        pipeline_job_id: str,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        events.append("hold_released")
+        released.append((hold_id, pipeline_job_id, kwargs))
+        return {"hold_id": hold_id}
+
+    monkeypatch.setattr(quotas, "resolve_team_id_for_project", resolve_team)
+    monkeypatch.setattr(quotas, "check_team_quota", allow_quota)
+    monkeypatch.setattr(
+        economy,
+        "job_preflight_cost_for_phases",
+        lambda *_args, **_kwargs: (1.0, 1),
+    )
+    monkeypatch.setattr(economy, "economy_preflight_gate", place_hold)
+    monkeypatch.setattr(settlement, "release_hold", release_hold)
+    monkeypatch.setattr(legacy_v5, "is_legacy_takeover_job", lambda *_args: False)
+
+    result = asyncio.run(
+        server._spawn_pipeline_phase_job("preproduction_build", 3)
+    )
+
+    assert result["status"] == "queued"
+    assert result["message"] == "Queued elsewhere"
+    assert released == [
+        ("hold-race", "project-a:preproduction_build", {}),
+    ]
+    assert events == [
+        "queue_read_0",
+        "hold_created",
+        "queue_read_2",
+        "hold_released",
+    ]

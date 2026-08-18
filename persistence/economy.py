@@ -36,7 +36,8 @@ TRANSACTION_COLUMNS = (
 )
 HOLD_COLUMNS = (
     "id,user_id,pipeline_job_id,hold_credits,status,estimated_cost_usd,"
-    "actual_cost_usd,settled_credits,tier_id,api_markup_rate,created_at,settled_at"
+    "actual_cost_usd,settled_credits,tier_id,api_markup_rate,authoring_revision,"
+    "created_at,settled_at"
 )
 SUBSCRIPTION_COLUMNS = (
     "id,user_id,tier_id,status,current_period_start,current_period_end,"
@@ -279,7 +280,9 @@ class Economy(Usage):
         estimated_cost_usd: float,
         tier_id: str,
         api_markup_rate: float,
+        authoring_revision: str | None = None,
     ) -> dict[str, Any]:
+        revision = str(authoring_revision or "").strip() or None
         rows = await self.upsert_rows(
             CREDIT_HOLDS_TABLE,
             {
@@ -289,6 +292,7 @@ class Economy(Usage):
                 "estimated_cost_usd": estimated_cost_usd,
                 "tier_id": tier_id,
                 "api_markup_rate": api_markup_rate,
+                "authoring_revision": revision,
                 "status": "held",
             },
             on_conflict="id",
@@ -303,14 +307,23 @@ class Economy(Usage):
         )
         return rows[0] if rows else None
 
-    async def get_active_hold_for_job(self, pipeline_job_id: str) -> dict[str, Any] | None:
+    async def get_active_hold_for_job(
+        self,
+        pipeline_job_id: str,
+        *,
+        authoring_revision: str | None = None,
+    ) -> dict[str, Any] | None:
+        filters = {
+            "pipeline_job_id": f"eq.{pipeline_job_id}",
+            "status": "eq.held",
+            "limit": "1",
+        }
+        revision = str(authoring_revision or "").strip()
+        if revision:
+            filters["authoring_revision"] = f"eq.{revision}"
         rows = await self.select_rows(
             CREDIT_HOLDS_TABLE,
-            filters={
-                "pipeline_job_id": f"eq.{pipeline_job_id}",
-                "status": "eq.held",
-                "limit": "1",
-            },
+            filters=filters,
             columns=HOLD_COLUMNS,
         )
         return rows[0] if rows else None

@@ -253,7 +253,8 @@ def test_required_and_built_never_disagree(
     completed: tuple[str, ...] = ()
     if package_state != "absent":
         kind_packages = {
-            "references": [_cast_package("cast_bowen")],
+                # The common base below is already the reference package.
+                "references": [],
             "frames": [
                 _frame_package(f"frame_scene_0001_{i:04d}", sequence=i) for i in (1, 2)
             ],
@@ -350,7 +351,7 @@ def test_references_keep_unpackaged_location_and_prop_items(tmp_path: Path) -> N
     )
     verdict = classify_stage_spend(None, "references", project_dir=project_dir)
     assert verdict.verdict == PRICE
-    assert verdict.source == "storyatom.packages"
+    assert verdict.source == "storyatom.reference_calls"
     joined = " ".join(verdict.items)
     assert "cast_base:" in joined
     assert "loc" in joined and "prop" in joined, verdict.items
@@ -377,7 +378,7 @@ def test_unpackaged_locations_survive_a_fully_rendered_cast(tmp_path: Path) -> N
 
     verdict = classify_stage_spend(None, "references", project_dir=project_dir)
     assert verdict.verdict == PRICE, "locations still owe a render"
-    assert verdict.source == "storyatom.graph"
+    assert verdict.source == "storyatom.reference_calls"
     joined = " ".join(verdict.items)
     assert "loc" in joined and "prop" in joined
     assert "cast_base:" not in joined, "a finished cast plate must not be re-priced"

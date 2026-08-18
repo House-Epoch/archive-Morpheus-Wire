@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import Awaitable, Callable
@@ -35,10 +36,102 @@ class ConceptRouteDependencies:
     # the request open for minutes of provider calls. Optional so existing
     # test harnesses that build these deps keep working.
     spawn_pipeline_job: Callable[..., Awaitable[dict[str, Any]]] | None = None
+    # Media-style mutation changes the inputs of every paid image/video lane.
+    # The route performs a fail-closed read before enqueue; the mutation target
+    # is persisted on the queue row and applied only by its claimed worker
+    # while that worker owns the durable project execution fence.
+    active_project_jobs: Callable[[str], Awaitable[list[dict[str, Any]] | None]] | None = None
 
 
 def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
     router = APIRouter()
+
+    async def _priced_style_quote(project_dir: Path, quote: Any) -> dict[str, Any]:
+        """Quote the same prospective restyle+clip plans spawn will authorize."""
+        from core.financials import job_credits_billed
+        from web.media_style_service import MODE_RESTYLE
+
+        payload = quote.to_json()
+        if quote.mode != MODE_RESTYLE:
+            payload.update(
+                {
+                    "totalCredits": 0,
+                    "clipCredits": 0,
+                    "jobCeilingUsd": 0.0,
+                    "requiredHoldCredits": 0,
+                    "affordabilityKnown": True,
+                }
+            )
+            return payload
+
+        def _price() -> tuple[int, int, float, int]:
+            from core.economy import (
+                job_preflight_cost_for_phases,
+                required_hold_credits_for_job,
+            )
+            from pipeline.storyatom.adapter import current_authoring_revision
+            from web.sidecar_queue_jobs import (
+                build_media_restyle_spend_plans,
+                combined_spend_plan_ceiling_usd,
+            )
+
+            revision = current_authoring_revision(project_dir)
+            plans = build_media_restyle_spend_plans(
+                project_dir,
+                expected_authoring_revision=revision,
+                target_media_style=quote.media_style,
+            )
+            combined_plan_usd = combined_spend_plan_ceiling_usd(plans)
+            phase_estimate, min_hold_credits = job_preflight_cost_for_phases(
+                "media_restyle", [6]
+            )
+            job_ceiling_usd = max(float(phase_estimate), combined_plan_usd)
+            required_hold_credits = required_hold_credits_for_job(
+                job_ceiling_usd,
+                min_hold_credits=min_hold_credits,
+            )
+            clip_usd = sum(
+                float(getattr(plan, "estimated_max_usd", 0.0) or 0.0)
+                for plan in plans
+                if str(getattr(plan, "stage", "") or "") == "clips"
+            )
+            clip_credits = job_credits_billed(clip_usd) if clip_usd > 0 else 0
+            return (
+                int(quote.restyle_credits + clip_credits),
+                int(clip_credits),
+                job_ceiling_usd,
+                required_hold_credits,
+            )
+
+        try:
+            (
+                total_credits,
+                clip_credits,
+                job_ceiling_usd,
+                required_hold_credits,
+            ) = await asyncio.to_thread(_price)
+        except Exception:  # noqa: BLE001 - uncertainty must be explicit to UI
+            payload.update(
+                {
+                    "totalCredits": None,
+                    "clipCredits": None,
+                    "jobCeilingUsd": None,
+                    "requiredHoldCredits": None,
+                    "affordabilityKnown": False,
+                    "affordabilityReason": "current_revision_plan_unavailable",
+                }
+            )
+        else:
+            payload.update(
+                {
+                    "totalCredits": total_credits,
+                    "clipCredits": clip_credits,
+                    "jobCeilingUsd": job_ceiling_usd,
+                    "requiredHoldCredits": required_hold_credits,
+                    "affordabilityKnown": True,
+                }
+            )
+        return payload
 
     @router.get("/api/projects/{project_id}/concept")
     async def get_project_concept(project_id: str) -> dict[str, Any]:
@@ -58,49 +151,130 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
 
         project_dir = deps.assert_project(project_id)
         try:
-            return quote_style_change(project_dir, style).to_json()
+            quote = quote_style_change(project_dir, style)
         except MediaStyleError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return await _priced_style_quote(project_dir, quote)
 
     @router.post("/api/projects/{project_id}/media-style")
     async def set_project_media_style(
         project_id: str, payload: dict[str, Any]
     ) -> dict[str, Any]:
-        """Apply a style change: archive, switch, and restore or restyle.
+        """Queue an owned style mutation and, when needed, its paid restyle.
 
-        Returns the same shape as the quote plus what was done. When
-        ``needsRestyleJob`` comes back true the caller enqueues the
-        ``media_restyle`` operation — the conversion itself is a worker job, so
-        a long run is not held open on this request.
+        The request is read/quote only. The exact target is durable on the job
+        row; the claimed worker archives, switches and restores/stales while it
+        owns the project lease, then continues to providers only after sync.
         """
-        from web.media_style_service import MediaStyleError, apply_style_change
+        from web.media_style_service import (
+            MODE_NOOP,
+            MODE_RESTYLE,
+            MediaStyleError,
+            quote_style_change,
+        )
 
         project_dir = deps.assert_project(project_id)
         style = str(payload.get("mediaStyle") or payload.get("media_style") or "").strip()
         try:
-            result = apply_style_change(project_dir, style)
+            quote = quote_style_change(project_dir, style)
         except MediaStyleError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        rel_onboarding = Path("source_files/onboarding_config.json")
-        deps.mark_project_file_change(project_dir, rel_onboarding, source="ui_media_style")
-        await deps.sync_project_asset_if_needed(project_dir, rel_onboarding)
-
-        payload_out = result.to_json()
-        if result.needs_restyle_job and deps.spawn_pipeline_job is not None:
-            # Phase 6: the conversion ends in a clip re-render, and that is the
-            # phase clips belong to. The restyle itself asserts no gate fact
-            # (workers._GATELESS_OPERATIONS) precisely because it advances no
-            # phase — it re-draws what the project already had.
-            job = await deps.spawn_pipeline_job(
-                "media_restyle",
-                6,
-                display_name="Media Style Conversion",
-                running_message=(
-                    f"Converting {result.quote.image_count} image(s) to "
-                    f"{result.quote.media_style}, then re-rendering video"
-                ),
+        if quote.mode == MODE_NOOP:
+            payload_out = await _priced_style_quote(project_dir, quote)
+            payload_out.update(
+                {
+                    "needsRestyleJob": False,
+                    "mutationPending": False,
+                    "targetMediaStyle": quote.media_style,
+                    "unchanged": True,
+                }
             )
-            payload_out["job"] = job
+            return payload_out
+        if deps.active_project_jobs is None or deps.spawn_pipeline_job is None:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "error": "project_mutation_fence_unavailable",
+                    "project_id": project_id,
+                    "message": "Media style cannot change safely right now. Retry shortly.",
+                },
+            )
+
+        # Give the caller an immediate typed conflict. Durable queue ownership
+        # closes the TOCTOU window: if a different claim wins after this read,
+        # this mutation stays parked until its worker owns the project.
+        active_jobs = await deps.active_project_jobs(project_id)
+        if active_jobs is None:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "error": "queue_state_unavailable",
+                    "project_id": project_id,
+                    "message": "Cannot verify project job ownership. Retry shortly.",
+                },
+            )
+        if active_jobs:
+            active = active_jobs[0]
+            active_job_key = str(active.get("job_key") or "").strip()
+            active_payload = (
+                active.get("payload")
+                if isinstance(active.get("payload"), dict)
+                else {}
+            )
+            active_target = str(
+                active_payload.get("target_media_style")
+                or active_payload.get("targetMediaStyle")
+                or ""
+            ).strip()
+            style_job = active_job_key in {"media_style_change", "media_restyle"}
+            if not style_job or active_target != style:
+                detail: dict[str, Any] = {
+                    "error": (
+                        "media_style_target_conflict"
+                        if style_job
+                        else "project_job_active"
+                    ),
+                    "project_id": project_id,
+                    "job_key": active_job_key or None,
+                    "status": str(active.get("status") or "active"),
+                    "message": (
+                        "A different media-style target is already queued."
+                        if style_job
+                        else "Finish or stop the active project job before changing media style."
+                    ),
+                }
+                if style_job:
+                    detail.update(
+                        {
+                            "requestedTargetMediaStyle": style,
+                            "activeTargetMediaStyle": active_target or None,
+                        }
+                    )
+                raise HTTPException(status_code=409, detail=detail)
+
+        restyle = quote.mode == MODE_RESTYLE
+        job = await deps.spawn_pipeline_job(
+            "media_restyle" if restyle else "media_style_change",
+            6,
+            display_name=(
+                "Media Style Conversion" if restyle else "Media Style Change"
+            ),
+            running_message=(
+                f"Converting {quote.image_count} image(s) to {quote.media_style}"
+                if restyle
+                else f"Switching media style to {quote.media_style}"
+            ),
+            target_media_style=quote.media_style,
+        )
+        payload_out = await _priced_style_quote(project_dir, quote)
+        payload_out.update(
+            {
+                "needsRestyleJob": restyle,
+                "mutationPending": True,
+                "targetMediaStyle": quote.media_style,
+                "job": job,
+            }
+        )
         return payload_out
 
     @router.post("/api/projects/{project_id}/concept/upload")

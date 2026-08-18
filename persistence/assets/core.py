@@ -1881,6 +1881,8 @@ class Assets(Economy):
         concurrency: int | None = None,
         heartbeat: Callable[[dict[str, int]], Awaitable[None]] | None = None,
         heartbeat_interval_seconds: float = 45.0,
+        exclude_rel_paths: set[str] | frozenset[str] | tuple[str, ...] | None = None,
+        _skip_ensure_project: bool = False,
     ) -> dict[str, int]:
         """Walk project_dir, push every persistable file to Supabase.
 
@@ -1911,10 +1913,16 @@ class Assets(Economy):
         reclaim window can't fire while the tree is draining.
         """
         story_atom_ready = _local_story_atom_ready(project_dir)
-        await self.ensure_project(
-            project_dir,
-            include_graph_snapshot=not story_atom_ready,
-        )
+        if not _skip_ensure_project:
+            await self.ensure_project(
+                project_dir,
+                include_graph_snapshot=not story_atom_ready,
+            )
+        excluded = {
+            _normalize_rel_path(rel)
+            for rel in (exclude_rel_paths or ())
+            if _normalize_rel_path(rel)
+        }
 
         if concurrency is None:
             # Default 8 (was 16): Supabase shared-pooler tiers (free,
@@ -1945,6 +1953,9 @@ class Assets(Economy):
             if not path.is_file():
                 continue
             rel = path.relative_to(project_dir).as_posix()
+            if rel in excluded:
+                stats["skipped"] += 1
+                continue
             if story_atom_ready and rel in _LEGACY_NARRATIVE_GRAPH_PATHS:
                 stats["skipped"] += 1
                 continue
@@ -2117,6 +2128,8 @@ class Assets(Economy):
         else:
             heartbeat_stop = asyncio.Event()
 
+            heartbeat_failure: list[BaseException] = []
+
             async def _heartbeat_loop() -> None:
                 while not heartbeat_stop.is_set():
                     try:
@@ -2137,21 +2150,26 @@ class Assets(Economy):
                     }
                     try:
                         await heartbeat(snapshot)
-                    except Exception as exc:
-                        log_event(
-                            LOGGER,
-                            logging.DEBUG,
-                            "sync_project_tree_heartbeat_failed",
-                            error=str(exc),
-                        )
+                    except BaseException as exc:  # propagate ownership loss
+                        heartbeat_failure.append(exc)
+                        for task in upload_tasks:
+                            task.cancel()
+                        return
 
             hb_task = asyncio.create_task(_heartbeat_loop())
             try:
-                await gather_task
+                try:
+                    await gather_task
+                except asyncio.CancelledError:
+                    if heartbeat_failure:
+                        raise heartbeat_failure[0]
+                    raise
             finally:
                 heartbeat_stop.set()
-                with suppress(Exception):
+                with suppress(BaseException):
                     await hb_task
+            if heartbeat_failure:
+                raise heartbeat_failure[0]
 
         # Asset uploads patch `storage_object_path` / `storage_bucket` onto
         # graph frame and entity nodes after the initial `tree_sync` graph
@@ -2163,7 +2181,9 @@ class Assets(Economy):
         # cloud snapshot that disagreed with the on-disk graph — the root
         # cause behind locations/props losing their `storage_object_path`
         # while cast composites kept theirs.
-        if not story_atom_ready:
+        if not story_atom_ready and not excluded.intersection(
+            _LEGACY_NARRATIVE_GRAPH_PATHS
+        ):
             await self.upsert_graph_snapshot(
                 project_dir,
                 reason="tree_sync_storage_pointers",
@@ -2178,6 +2198,8 @@ class Assets(Economy):
         from persistence.graph_snapshots import resolve_local_graph_path
 
         for rel in (() if story_atom_ready else _LEGACY_NARRATIVE_GRAPH_PATHS):
+            if rel in excluded:
+                continue
             graph_path = project_dir / rel
             if not (graph_path.exists() and graph_path.is_file()):
                 continue
@@ -2212,7 +2234,7 @@ class Assets(Economy):
                 except Exception:
                     pass
 
-        if story_atom_ready:
+        if story_atom_ready and "graph/production_state.json" not in excluded:
             # graph/production_state.json may have been uploaded before some
             # concurrent media tasks stamped their Storage pointers. Publish
             # the converged CID map last so a cold web pod and the completion

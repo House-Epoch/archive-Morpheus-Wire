@@ -338,6 +338,7 @@ export function WorkerOverlay() {
   const currentProject = useMorpheusStore((s) => s.currentProject);
   const workers = useMorpheusStore((s) => s.workers);
   const pipelineBlocked = useMorpheusStore((s) => s.pipelineBlocked);
+  const executionState = useMorpheusStore((s) => s.executionState);
   const [isVisible, setIsVisible] = useState(true);
   const [displayProgress, setDisplayProgress] = useState(0);
   const animationFrameRef = useRef<number | null>(null);
@@ -354,7 +355,7 @@ export function WorkerOverlay() {
     headline,
     supportingMessage,
     isQueuedOnly,
-  } = getWorkerDisplayState(currentProject, workers, pipelineBlocked);
+  } = getWorkerDisplayState(currentProject, workers, pipelineBlocked, executionState);
   const projectKey = currentProject?.id ?? 'no-project';
 
   useEffect(() => {

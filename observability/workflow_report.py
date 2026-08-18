@@ -28,7 +28,7 @@ from pipeline.kernel.workflow_ledger import (
     STAGE_DEFINITIONS,
 )
 
-REPORT_SCHEMA_VERSION = "morpheus.workflow_observability/v1"
+REPORT_SCHEMA_VERSION = "morpheus.workflow_observability/v2"
 _SEVERITY_ORDER = {"critical": 0, "warning": 1, "info": 2}
 _JSON_FIELDS = {
     "host_json": "host",
@@ -462,6 +462,289 @@ def _anomaly(
         "stageRunId": stage_run_id,
         "evidence": clean_evidence,
     }
+
+
+def _first_text(mapping: Mapping[str, Any], *keys: str) -> str:
+    for key in keys:
+        value = mapping.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
+def _storyatom_execution_audit(
+    project_dir: Path,
+    ledger: Mapping[str, Any],
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Read package decision/revision evidence without exposing provider data."""
+    production = _read_json(project_dir / "graph" / "production_state.json", {})
+    production = production if isinstance(production, Mapping) else {}
+    meta = production.get("meta") if isinstance(production.get("meta"), Mapping) else {}
+    current_revision = _first_text(
+        meta,
+        "current_authoring_revision",
+        "currentAuthoringRevision",
+        "authoring_revision",
+        "authoringRevision",
+    )
+
+    manifest_revisions: dict[str, str] = {}
+    story_root = project_dir / "story_atom"
+    manifest_paths = (
+        sorted(story_root.glob("**/graph/generation_packages*.json"))
+        if story_root.is_dir()
+        else []
+    )
+    for path in manifest_paths[:40]:
+        payload = _read_json(path, {})
+        if not isinstance(payload, Mapping):
+            continue
+        revision = _first_text(payload, "authoring_revision", "authoringRevision")
+        for package in payload.get("packages") or []:
+            if not isinstance(package, Mapping):
+                continue
+            package_id = _first_text(
+                package,
+                "package_id",
+                "clip_id",
+                "frame_id",
+                "page_id",
+                "cast_id",
+            )
+            if package_id and revision:
+                manifest_revisions[package_id] = revision
+
+    decisions: list[dict[str, Any]] = []
+    findings: list[dict[str, Any]] = []
+    artifacts = production.get("artifacts")
+    artifacts = artifacts if isinstance(artifacts, Mapping) else {}
+    if not current_revision:
+        current_revision = next(
+            (
+                _first_text(row, "current_authoring_revision", "currentAuthoringRevision")
+                for row in artifacts.values()
+                if isinstance(row, Mapping)
+                and _first_text(row, "current_authoring_revision", "currentAuthoringRevision")
+            ),
+            "",
+        )
+    for cid, raw in artifacts.items():
+        if not isinstance(raw, Mapping):
+            continue
+        package_id = _first_text(raw, "package_id", "packageId")
+        package_kind = _first_text(raw, "package_kind", "packageKind")
+        package_digest = _first_text(raw, "input_package_hash", "inputPackageHash")
+        if not (package_id or package_kind or package_digest):
+            continue
+        item_id = str(cid)
+        package_id = package_id or item_id
+        status = _first_text(raw, "status").lower() or "unknown"
+        input_revision = _first_text(
+            raw,
+            "input_authoring_revision",
+            "inputAuthoringRevision",
+        )
+        package_revision = manifest_revisions.get(package_id, "") or _first_text(
+            raw,
+            "package_authoring_revision",
+            "packageAuthoringRevision",
+        ) or input_revision
+        row_current_revision = _first_text(
+            raw,
+            "current_authoring_revision",
+            "currentAuthoringRevision",
+        ) or current_revision
+        expected_revision = _first_text(
+            raw,
+            "job_expected_authoring_revision",
+            "jobExpectedAuthoringRevision",
+            "expected_authoring_revision",
+            "expectedAuthoringRevision",
+        )
+        artifact_revision = _first_text(
+            raw,
+            "artifact_authoring_revision",
+            "artifactAuthoringRevision",
+            "authoring_revision",
+            "authoringRevision",
+        )
+        comparison_target = (
+            expected_revision or input_revision or package_revision or artifact_revision
+        )
+        revision_match = (
+            row_current_revision == comparison_target
+            if row_current_revision and comparison_target
+            else None
+        )
+        alias_of = _first_text(raw, "artifact_alias_of", "artifactAliasOf")
+        raw_decision_code = _first_text(
+            raw,
+            "decision_code",
+            "decisionCode",
+            "reason_code",
+            "reasonCode",
+            "stale_reason",
+        )
+        decision_code = (
+            raw_decision_code
+            if re.fullmatch(r"[a-z][a-z0-9_]{1,79}", raw_decision_code)
+            else "package_stale"
+            if raw_decision_code
+            else ""
+        )
+        if revision_match is False and not alias_of:
+            decision_code = decision_code or "authoring_revision_mismatch"
+        readiness = _first_text(raw, "readiness", "package_readiness", "packageReadiness")
+        if not readiness:
+            readiness = (
+                "stale"
+                if status in {"stale", "dirty", "invalidated"} or revision_match is False
+                else "complete"
+                if status in {"complete", "completed", "success", "succeeded"}
+                else "failed"
+                if status in {"failed", "error"}
+                else status
+            )
+        display_message = {
+            "stale": "Story changes require a refreshed generation plan.",
+            "failed": "This package stopped before it finished.",
+            "complete": "This package output is current.",
+            "queued": "This package is waiting in the queue.",
+            "generating": "This package is being generated.",
+        }.get(readiness, "This package is waiting for its next decision.")
+        decisions.append(
+            {
+                "itemId": item_id,
+                "packageId": package_id,
+                "packageKind": package_kind or None,
+                "status": status,
+                "readiness": readiness,
+                "reasonCode": decision_code or None,
+                "displayMessage": display_message,
+                "selectedLane": _first_text(
+                    raw,
+                    "selected_execution_lane",
+                    "selectedExecutionLane",
+                    "execution_lane",
+                    "executionLane",
+                )
+                or None,
+                "artifactAliasOf": alias_of or None,
+                "authoritative": not bool(alias_of),
+                "jobKey": _first_text(raw, "job_key", "jobKey") or None,
+                "runId": _first_text(raw, "run_id", "runId") or None,
+                "retryId": _first_text(raw, "retry_id", "retryId", "attempt_id", "attemptId")
+                or None,
+                "revisions": {
+                    "current": row_current_revision or None,
+                    "package": package_revision or None,
+                    "input": input_revision or None,
+                    "expected": expected_revision or None,
+                    "artifact": artifact_revision or None,
+                    "match": revision_match,
+                },
+                "fingerprints": {
+                    "package": package_digest or None,
+                    "references": _first_text(
+                        raw, "reference_binding_hash", "referenceBindingHash"
+                    )
+                    or None,
+                },
+                "timestamps": {
+                    "plannedAt": raw.get("planned_at") or raw.get("plannedAt"),
+                    "startedAt": raw.get("started_at") or raw.get("startedAt"),
+                    "completedAt": raw.get("completed_at") or raw.get("completedAt"),
+                    "decidedAt": raw.get("decision_at") or raw.get("decisionAt"),
+                },
+                "source": "production_state",
+            }
+        )
+        if revision_match is False:
+            findings.append(
+                _anomaly(
+                    "critical",
+                    "storyatom_authoring_revision_mismatch",
+                    "Package decision used an older story revision",
+                    f"{package_id} does not match the current Story Atom authoring revision.",
+                    evidence={
+                        "packageId": package_id,
+                        "currentRevision": row_current_revision,
+                        "packageRevision": package_revision or None,
+                        "inputRevision": input_revision or None,
+                        "expectedRevision": expected_revision or None,
+                        "artifactRevision": artifact_revision or None,
+                    },
+                )
+            )
+        if alias_of and status in {"complete", "completed", "success", "succeeded"}:
+            canonical = artifacts.get(alias_of)
+            canonical_status = (
+                _first_text(canonical, "status").lower()
+                if isinstance(canonical, Mapping)
+                else ""
+            )
+            if canonical_status not in {"complete", "completed", "success", "succeeded"}:
+                findings.append(
+                    _anomaly(
+                        "warning",
+                        "storyatom_alias_completion_not_authoritative",
+                        "Artifact alias is complete without a current canonical package row",
+                        f"{item_id} is a lookup-only alias and cannot certify {alias_of} complete.",
+                        evidence={
+                            "aliasId": item_id,
+                            "canonicalId": alias_of,
+                            "canonicalStatus": canonical_status or None,
+                        },
+                    )
+                )
+        if (
+            not alias_of
+            and status in {"complete", "completed", "success", "succeeded"}
+            and not package_digest
+        ):
+            findings.append(
+                _anomaly(
+                    "warning",
+                    "storyatom_package_fingerprint_missing",
+                    "Completed package has no input fingerprint",
+                    f"{package_id} is marked complete without a package hash.",
+                    evidence={"packageId": package_id, "itemId": item_id},
+                )
+            )
+
+    package_events: list[dict[str, Any]] = []
+    for event in ledger.get("events") or []:
+        if not isinstance(event, Mapping):
+            continue
+        event_name = _first_text(event, "eventType", "event", "kind").lower()
+        details = event.get("details") if isinstance(event.get("details"), Mapping) else {}
+        if "package" not in event_name and not any(
+            key in details for key in ("packageId", "package_id", "authoringRevision", "authoring_revision")
+        ):
+            continue
+        package_events.append(_deep_redact(dict(event)))
+
+    aligned = sum(
+        1 for item in decisions if (item.get("revisions") or {}).get("match") is True
+    )
+    mismatched = sum(
+        1 for item in decisions if (item.get("revisions") or {}).get("match") is False
+    )
+    unknown = len(decisions) - aligned - mismatched
+    return (
+        {
+            "currentAuthoringRevision": current_revision or None,
+            "summary": {
+                "decisions": len(decisions),
+                "aligned": aligned,
+                "mismatched": mismatched,
+                "unknown": unknown,
+            },
+            "decisions": decisions[:1000],
+            "events": package_events[:200],
+        },
+        findings,
+    )
 
 
 def _native_audit(project_dir: Path) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
@@ -967,11 +1250,12 @@ def build_workflow_report(
 
     telemetry = _read_jsonl(root / "logs" / "telemetry" / "events.jsonl", limit=400)
     native_report, native_findings = _native_audit(root)
+    storyatom_execution, storyatom_findings = _storyatom_execution_audit(root, ledger)
     anomalies = _integrity_anomalies(
         root,
         ledger,
         telemetry,
-        native_findings,
+        [*native_findings, *storyatom_findings],
         verify_hashes=verify_hashes,
     )
     selected_run_id = str((ledger.get("run") or {}).get("runId") or "")
@@ -1021,6 +1305,7 @@ def build_workflow_report(
             "telemetry": telemetry[-200:],
         },
         "native3d": native_report,
+        "storyAtomExecution": storyatom_execution,
     }
     report["analytics"] = _analytics(ledger, anomalies, telemetry)
     return _deep_redact(report)
@@ -1097,6 +1382,21 @@ def render_workflow_report_markdown(report: Mapping[str, Any]) -> str:
                 f"- Prompts with native previs: {prompts.get('with_native_previs', 0)}/{prompts.get('found', 0)}",
             ]
         )
+    storyatom = report.get("storyAtomExecution") or {}
+    storyatom_summary = storyatom.get("summary") or {}
+    if storyatom_summary:
+        lines.extend(
+            [
+                "",
+                "## Story Atom package decisions",
+                "",
+                f"- Current authoring revision: `{storyatom.get('currentAuthoringRevision') or 'unknown'}`",
+                f"- Decisions: {storyatom_summary.get('decisions', 0)}",
+                f"- Revision aligned: {storyatom_summary.get('aligned', 0)}",
+                f"- Revision mismatched: {storyatom_summary.get('mismatched', 0)}",
+                f"- Revision unknown: {storyatom_summary.get('unknown', 0)}",
+            ]
+        )
     lines.extend(["", "## Artifact inventory", "", "| Kind | Count | Bytes |", "|---|---:|---:|"])
     count_by_kind = (report.get("analytics") or {}).get("artifactCountByKind") or {}
     bytes_by_kind = (report.get("analytics") or {}).get("artifactBytesByKind") or {}
@@ -1158,6 +1458,12 @@ def load_workflow_report(project_dir: str | Path, *, refresh_if_missing: bool = 
         "artifacts": [],
         "events": {"ledger": [], "telemetry": []},
         "native3d": None,
+        "storyAtomExecution": {
+            "currentAuthoringRevision": None,
+            "summary": {"decisions": 0, "aligned": 0, "mismatched": 0, "unknown": 0},
+            "decisions": [],
+            "events": [],
+        },
         "analytics": {},
     }
 

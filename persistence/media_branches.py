@@ -33,9 +33,18 @@ import shutil
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Callable
 
 
 logger = logging.getLogger("persistence.media_branches")
+
+
+Checkpoint = Callable[[], None]
+
+
+def _checkpoint(callback: Checkpoint | None) -> None:
+    if callback is not None:
+        callback()
 
 
 MEDIA_BRANCHES_DIRNAME = "media_branches"
@@ -260,6 +269,7 @@ def archive_branch(
     graph_revision: int = 0,
     rel_paths: list[str] | None = None,
     now: datetime | None = None,
+    checkpoint: Checkpoint | None = None,
 ) -> BranchManifest:
     """Copy the project's rendered media into the branch for ``media_style``.
 
@@ -276,9 +286,16 @@ def archive_branch(
     target = branch_dir(root, media_style)
     paths = list(rel_paths) if rel_paths is not None else iter_media_rel_paths(root)
 
+    # The caller may couple this to a durable project lease. Check immediately
+    # before every filesystem mutation and after each potentially long copy so
+    # a lost owner cannot continue into the next branch entry.
+    _checkpoint(checkpoint)
     if target.exists():
         shutil.rmtree(target, ignore_errors=True)
+        _checkpoint(checkpoint)
+    _checkpoint(checkpoint)
     target.mkdir(parents=True, exist_ok=True)
+    _checkpoint(checkpoint)
 
     entries: list[BranchEntry] = []
     for rel in paths:
@@ -289,8 +306,11 @@ def archive_branch(
         if not source.is_file():
             continue
         destination = target / rel
+        _checkpoint(checkpoint)
         destination.parent.mkdir(parents=True, exist_ok=True)
+        _checkpoint(checkpoint)
         shutil.copy2(source, destination)
+        _checkpoint(checkpoint)
         entries.append(
             BranchEntry(
                 rel_path=rel,
@@ -308,9 +328,11 @@ def archive_branch(
         created_at=stamp,
         entries=entries,
     )
+    _checkpoint(checkpoint)
     (target / BRANCH_MANIFEST_NAME).write_text(
         json.dumps(manifest.to_json(), indent=2) + "\n", encoding="utf-8"
     )
+    _checkpoint(checkpoint)
     logger.info(
         "archived media branch style=%s stills=%d clips=%d",
         manifest.media_style,
@@ -333,7 +355,12 @@ class RestoreResult:
         return not self.missing
 
 
-def restore_branch(project_dir: Path | str, media_style: str) -> RestoreResult | None:
+def restore_branch(
+    project_dir: Path | str,
+    media_style: str,
+    *,
+    checkpoint: Checkpoint | None = None,
+) -> RestoreResult | None:
     """Copy a branch's files back over the project heads.
 
     Returns None when no branch exists for ``media_style`` — the caller then
@@ -348,6 +375,7 @@ def restore_branch(project_dir: Path | str, media_style: str) -> RestoreResult |
     manifest = read_branch(root, media_style)
     if manifest is None:
         return None
+    _checkpoint(checkpoint)
     source_root = branch_dir(root, media_style)
     result = RestoreResult(manifest=manifest)
     for entry in manifest.entries:
@@ -359,8 +387,11 @@ def restore_branch(project_dir: Path | str, media_style: str) -> RestoreResult |
             result.missing.append(entry.rel_path)
             continue
         destination = root / entry.rel_path
+        _checkpoint(checkpoint)
         destination.parent.mkdir(parents=True, exist_ok=True)
+        _checkpoint(checkpoint)
         shutil.copy2(source, destination)
+        _checkpoint(checkpoint)
         result.restored.append(entry.rel_path)
     logger.info(
         "restored media branch style=%s restored=%d missing=%d",

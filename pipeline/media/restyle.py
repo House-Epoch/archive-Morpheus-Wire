@@ -5,9 +5,139 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Sequence
 
+from pipeline.ensemble.spend import MediaSpendPlan, finalize_spend_plan
 from pipeline.handlers.models import RestyleImageInput
-from pipeline.media.workflow import MediaWorkflowError, WorkflowReport
-from pipeline.storyatom.graph_handle import open_story_atom_graph
+from pipeline.media_style import resolve_media_style_prefix
+from pipeline.media.workflow import (
+    AuthoringRevisionMismatchError,
+    MediaWorkflowError,
+    SpendGrant,
+    WorkflowReport,
+    _require_expected_authoring_revision,
+    _require_plan_authorization,
+)
+from pipeline.storyatom.graph_handle import StoryAtomGraph, open_story_atom_graph
+
+
+def _restyle_inventory(
+    sa: StoryAtomGraph,
+    only: Sequence[str] | None,
+    *,
+    authoring_hash: str,
+    target_media_style: str,
+    target_media_style_prefix: str,
+) -> tuple[dict[str, list[tuple[str, dict[str, Any]]]], tuple[str, ...]]:
+    wanted = {str(item).strip() for item in (only or []) if str(item).strip()}
+    by_path: dict[str, list[tuple[str, dict[str, Any]]]] = {}
+    for cid, row in (sa.production.get("artifacts") or {}).items():
+        if not isinstance(row, dict):
+            continue
+        rel = str(row.get("image_artifact_id") or "").strip()
+        if rel:
+            by_path.setdefault(rel, []).append((str(cid), row))
+    if wanted:
+        by_path = {
+            rel: records
+            for rel, records in by_path.items()
+            if any(cid in wanted for cid, _row in records)
+        }
+
+    def _record_is_current(row: dict[str, Any]) -> bool:
+        return (
+            str(row.get("status") or "").strip().lower()
+            in {"complete", "success", "succeeded"}
+            and str(row.get("media_style") or "").strip() == target_media_style
+            and str(row.get("media_style_prefix") or "").strip()
+            == target_media_style_prefix
+            and str(row.get("restyle_input_hash") or "").strip()
+            == authoring_hash
+        )
+
+    payable = tuple(
+        rel
+        for rel, records in sorted(by_path.items())
+        if (sa.project_dir / rel).is_file()
+        and not all(_record_is_current(row) for _cid, row in records)
+    )
+    return by_path, payable
+
+
+def _restyle_target(
+    sa: StoryAtomGraph,
+    target_media_style: str | None,
+) -> tuple[str, str, str]:
+    target_style = str(target_media_style or sa.media_style or "").strip()
+    target_prefix = (
+        resolve_media_style_prefix(None, target_style)
+        if target_media_style is not None
+        else sa.media_style_prefix
+    )
+    original_style = sa.media_style
+    original_prefix = sa.media_style_prefix
+    try:
+        sa.media_style = target_style
+        sa.media_style_prefix = target_prefix
+        authoring_hash = sa.authoring_hash("restyle")
+    finally:
+        sa.media_style = original_style
+        sa.media_style_prefix = original_prefix
+    return target_style, target_prefix, authoring_hash
+
+
+def _finalize_restyle_spend_plan(
+    sa: StoryAtomGraph,
+    payable_paths: Sequence[str],
+    *,
+    authoring_revision: str,
+    authoring_hash: str,
+) -> MediaSpendPlan:
+    return finalize_spend_plan(
+        project_id=sa.project_dir.name,
+        stage="restyle",
+        authoring_hash=authoring_hash,
+        authoring_revision=authoring_revision,
+        items=tuple(f"restyle:{rel}" for rel in payable_paths),
+    )
+
+
+def build_restyle_spend_plan(
+    project_dir: Path | str,
+    *,
+    only: Sequence[str] | None = None,
+    expected_authoring_revision: str | None = None,
+    target_media_style: str | None = None,
+) -> MediaSpendPlan:
+    """Seal the exact revision/path plan used by the native restyle executor.
+
+    The style-change endpoint uses this before queueing ``media_restyle`` so its
+    gate voucher, database authorization, and credit hold cover byte-for-byte
+    the same unit set the worker will enforce.
+    """
+    authoring_revision = _require_expected_authoring_revision(
+        project_dir, expected_authoring_revision
+    )
+    sa = open_story_atom_graph(project_dir)
+    if not sa.ready:
+        raise MediaWorkflowError(f"no Story Atom graph to restyle at {project_dir}")
+    target_style, target_prefix, authoring_hash = _restyle_target(
+        sa, target_media_style
+    )
+    _by_path, payable_paths = _restyle_inventory(
+        sa,
+        only,
+        authoring_hash=authoring_hash,
+        target_media_style=target_style,
+        target_media_style_prefix=target_prefix,
+    )
+    _require_expected_authoring_revision(
+        sa.project_dir, expected_authoring_revision
+    )
+    return _finalize_restyle_spend_plan(
+        sa,
+        payable_paths,
+        authoring_revision=authoring_revision,
+        authoring_hash=authoring_hash,
+    )
 
 
 async def run_media_restyle(
@@ -15,24 +145,61 @@ async def run_media_restyle(
     *,
     handler: Any,
     only: Sequence[str] | None = None,
+    require_spend: bool = True,
+    grant: SpendGrant | None = None,
+    expected_authoring_revision: str | None = None,
 ) -> WorkflowReport:
+    authoring_revision = _require_expected_authoring_revision(
+        project_dir, expected_authoring_revision
+    )
     sa = open_story_atom_graph(project_dir)
     if not sa.ready:
         raise MediaWorkflowError(f"no Story Atom graph to restyle at {project_dir}")
-    wanted = {str(item).strip() for item in (only or []) if str(item).strip()}
-    by_path: dict[str, list[tuple[str, dict[str, Any]]]] = {}
-    for cid, row in (sa.production.get("artifacts") or {}).items():
-        if not isinstance(row, dict) or (wanted and str(cid) not in wanted):
-            continue
-        rel = str(row.get("image_artifact_id") or "").strip()
-        if rel:
-            by_path.setdefault(rel, []).append((str(cid), row))
+    target_style, target_prefix, authoring_hash = _restyle_target(sa, None)
+    by_path, payable_paths = _restyle_inventory(
+        sa,
+        only,
+        authoring_hash=authoring_hash,
+        target_media_style=target_style,
+        target_media_style_prefix=target_prefix,
+    )
 
     report = WorkflowReport(kind="media_restyle", stage="restyle")
-    report.planned = list(by_path)
+    report.planned = list(payable_paths)
     if not by_path:
         report.notes.append("no production images are recorded for restyling")
         return report
+
+    for rel in sorted(by_path):
+        if rel in payable_paths:
+            continue
+        if (sa.project_dir / rel).is_file():
+            report.skipped.append(rel)
+        else:
+            report.fail(rel, "source image is not hydrated")
+    if not payable_paths:
+        report.notes.append("every hydrated production image already matches the target style")
+        return report
+
+    # Do not authorize a unit inventory assembled across an authoring
+    # revision transition.
+    _require_expected_authoring_revision(
+        sa.project_dir, expected_authoring_revision
+    )
+    plan = _finalize_restyle_spend_plan(
+        sa,
+        payable_paths,
+        authoring_revision=authoring_revision,
+        authoring_hash=authoring_hash,
+    )
+    plan = _require_plan_authorization(
+        sa.project_dir,
+        plan,
+        require_spend=require_spend,
+        grant=grant,
+    )
+    report.plan_hash = plan.plan_hash
+    report.estimated_max_usd = plan.estimated_max_usd
 
     pictures = {picture.cid: picture for picture in sa.pictures()}
     page_ids = {
@@ -42,12 +209,13 @@ async def run_media_restyle(
     }
 
     async with handler:
-        for rel, records in by_path.items():
+        for rel in payable_paths:
+            records = by_path[rel]
             source = sa.project_dir / rel
-            if not source.is_file():
-                report.fail(rel, "source image is not hydrated")
-                continue
             staged = source.with_name(f"{source.stem}.restyled{source.suffix}")
+            _require_expected_authoring_revision(
+                sa.project_dir, expected_authoring_revision
+            )
             try:
                 output = await handler.generate(
                     RestyleImageInput(
@@ -62,12 +230,16 @@ async def run_media_restyle(
                 produced = Path(output.image_path) if getattr(output, "image_path", None) else None
                 if produced is None or not produced.is_file():
                     raise MediaWorkflowError(getattr(output, "error", "restyle provider returned no image"))
+                _require_expected_authoring_revision(
+                    sa.project_dir, expected_authoring_revision
+                )
                 produced.replace(source)
                 report.rendered.append(rel)
                 for cid, row in records:
                     row["status"] = "complete"
                     row["media_style"] = sa.media_style
                     row["media_style_prefix"] = sa.media_style_prefix
+                    row["restyle_input_hash"] = plan.authoring_hash
                     if cid in pictures:
                         row["input_hash"] = sa.unit_input_hash(pictures[cid])
                     elif cid in page_ids:
@@ -77,6 +249,9 @@ async def run_media_restyle(
                         # task. Absence is safer than retaining a provably old
                         # hash that would silently authorize another paid draw.
                         row.pop("input_hash", None)
+            except AuthoringRevisionMismatchError:
+                staged.unlink(missing_ok=True)
+                raise
             except Exception as exc:  # noqa: BLE001 - preserve original on failure
                 staged.unlink(missing_ok=True)
                 report.fail(rel, f"{type(exc).__name__}: {exc}")
@@ -91,4 +266,4 @@ async def run_media_restyle(
     return report
 
 
-__all__ = ["run_media_restyle"]
+__all__ = ["build_restyle_spend_plan", "run_media_restyle"]

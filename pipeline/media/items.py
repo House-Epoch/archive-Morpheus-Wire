@@ -19,13 +19,9 @@ returned 409. The story was there; only the copy being priced was empty.
 
 from __future__ import annotations
 
-import logging
 from typing import Any, Sequence
 
-from media.paths import age_plate_is_base_alias
 from pipeline.storyatom.graph_handle import StoryAtomGraph
-
-LOGGER = logging.getLogger(__name__)
 
 #: Provisional frame slots get a small buffer so stage-4 multi-frame authoring
 #: cannot exceed the ceiling the gate approved. Mirrors the v5 planner: ~10%,
@@ -54,85 +50,34 @@ def _belongs_to(row: dict[str, Any]) -> list[str]:
 
 
 def _reference_items(sa: StoryAtomGraph, wanted: set[str] | None) -> tuple[str, ...]:
-    def keep(item_id: str) -> bool:
-        return wanted is None or item_id in wanted
+    # Lazy import keeps the graph/item module independent at import time while
+    # making the native executor's actual task builder the single authority.
+    from pipeline.media.reference_workflow import reference_provider_call_items
 
-    ages_by_cast: dict[str, list[dict[str, Any]]] = {}
-    for row in sa.nodes("age_"):
-        age_id = _text(row.get("cid"))
-        if not age_id:
-            continue
-        for parent in _belongs_to(row) or [_text(row.get("cast_id"))]:
-            if parent.startswith(("cast_", "xtr_")):
-                ages_by_cast.setdefault(parent, []).append(row)
-
-    states_by_cast: dict[str, list[dict[str, Any]]] = {}
-    for row in sa.nodes("state_"):
-        if not _text(row.get("cid")):
-            continue
-        cast_id = _text(row.get("cast_id"))
-        if not cast_id:
-            for parent in _belongs_to(row):
-                if parent.startswith(("cast_", "xtr_")):
-                    cast_id = parent
-                    break
-        if not cast_id:
-            # An unattached state is still real work if it is ever rendered.
-            # Say so rather than dropping it silently from the priced set.
-            LOGGER.info("spend_state_unattached state=%s", _text(row.get("cid")))
-            continue
-        states_by_cast.setdefault(cast_id, []).append(row)
-
-    priced: list[str] = []
-    # Featured cast and extras share the same cascade (base → ages → states).
-    # Crowds are one group plate — never invent a per-age tree for them.
-    for cast_row in [*sa.cast(), *sa.extras(), *sa.crowds()]:
-        cast_id = _text(cast_row.get("cid")) or _text(cast_row.get("id"))
-        if not cast_id or not keep(cast_id):
-            continue
-        priced.append(f"cast:{cast_id}:base")
-        if cast_id.startswith("crd_"):
-            continue
-        age_rows = ages_by_cast.get(cast_id, [])
-        for age_row in age_rows:
-            age_id = _text(age_row.get("cid"))
-            if age_plate_is_base_alias(cast_id, age_id, ages=age_rows):
-                continue
-            priced.append(f"cast:{cast_id}:{age_id}:age")
-        for state in states_by_cast.get(cast_id, []):
-            state_id = _text(state.get("cid"))
-            age_id = _text(state.get("age_id"))
-            priced.append(
-                f"cast:{cast_id}:{age_id}:{state_id}" if age_id else f"cast:{cast_id}:{state_id}"
-            )
-
-    props = [
-        f"prop:{_text(row.get('cid'))}"
-        for row in sa.props()
-        if _text(row.get("cid")) and keep(_text(row.get("cid")))
-    ]
-    locations = [
-        f"location:{_text(row.get('cid'))}"
-        for row in [*sa.locations(), *sa.sublocations()]
-        if _text(row.get("cid")) and keep(_text(row.get("cid")))
-    ]
-    # Order-stable and duplicate-free: a state reachable both by field and by
-    # edge must be priced once, not twice.
-    return tuple(dict.fromkeys([*priced, *props, *locations]))
+    return reference_provider_call_items(
+        sa,
+        only=tuple(sorted(wanted)) if wanted is not None else None,
+        # An explicit retry scope is authorization intent, including a force
+        # retry of a currently durable artifact.  Without this, gate pricing
+        # saw zero while `run_reference_generation(..., force=True)` called the
+        # provider for the same `only` set.
+        force=wanted is not None,
+    )
 
 
-def _package_clip_ids(sa: StoryAtomGraph, wanted: set[str] | None) -> tuple[str, ...] | None:
-    """Clip package identities when a generation handoff exists."""
-    try:
-        from pipeline.storyatom.packages import PackageRegistry, packages_available
-        from pipeline.storyatom.packages.planner import package_scope_aliases
+def _package_item_ids(
+    sa: StoryAtomGraph,
+    kind: str,
+    wanted: set[str] | None,
+) -> tuple[str, ...] | None:
+    """Current package identities, or ``None`` for an explicit legacy graph."""
+    from pipeline.storyatom.packages import resolve_package_authority
+    from pipeline.storyatom.packages.planner import package_scope_aliases
 
-        if not packages_available(sa.project_dir):
-            return None
-        records = PackageRegistry.load(sa.project_dir).of_kind("clip")
-    except Exception:
-        LOGGER.warning("package_clip_ids_unavailable", exc_info=True)
+    authority = resolve_package_authority(sa.project_dir)
+    if authority.registry is None:
         return None
+    records = authority.registry.of_kind(kind)
     if not records:
         return None
     ids: list[str] = []
@@ -164,6 +109,9 @@ def expected_items(
         return _reference_items(sa, wanted)
 
     if stage == "frames":
+        packaged = _package_item_ids(sa, "frame", wanted)
+        if packaged is not None:
+            return tuple(f"frame:{cid}" for cid in packaged)
         frames = [unit for unit in sa.frames() if keep(unit.cid)]
         if frames:
             return tuple(f"frame:{unit.cid}" for unit in frames)
@@ -179,6 +127,9 @@ def expected_items(
         return tuple([*beat_items, *(f"beat_frame_buffer:{i}" for i in range(buffer_n))])
 
     if stage == "pages":
+        packaged = _package_item_ids(sa, "comic_page", wanted)
+        if packaged is not None:
+            return tuple(f"page:{cid}" for cid in packaged)
         pages = [_text(row.get("cid")) for row in sa.pages()]
         if pages:
             # With no explicit scope, price what the normal page renderer will
@@ -202,7 +153,7 @@ def expected_items(
         return tuple(f"page:{unit.cid}" for unit in sa.panels() if keep(unit.cid))
 
     if stage == "clips":
-        packaged = _package_clip_ids(sa, wanted)
+        packaged = _package_item_ids(sa, "clip", wanted)
         if packaged is not None:
             return tuple(f"clip:{cid}" for cid in packaged)
         prompted = [
@@ -364,12 +315,14 @@ def paid_stage_scopes_for_job(
         registry = None
         package_plan = None
         try:
-            from pipeline.storyatom.packages import packages_available
+            from pipeline.storyatom.packages import (
+                packages_available,
+                resolve_package_authority,
+            )
             from pipeline.storyatom.packages.planner import plan_packages
-            from pipeline.storyatom.packages.registry import PackageRegistry
 
             if packages_available(project_dir):
-                registry = PackageRegistry.load(project_dir)
+                registry = resolve_package_authority(project_dir).registry
                 package_plan = plan_packages
         except Exception:
             LOGGER.warning(

@@ -213,3 +213,90 @@ def test_observability_routes_return_live_and_persisted_scan(tmp_path: Path) -> 
     scan = client.post(f"/api/projects/{project.name}/observability/scan?verify_hashes=true")
     assert scan.status_code == 200
     assert (project / "observability" / "workflow_report.json").is_file()
+
+
+def test_observability_surfaces_package_revision_alignment(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    _write_json(
+        project / "graph" / "production_state.json",
+        {
+            "schema": "morpheus.production_state/v1",
+            "revision": 4,
+            "meta": {"current_authoring_revision": "B"},
+            "artifacts": {
+                "clip_1": {
+                    "package_id": "clip_1",
+                    "package_kind": "clip",
+                    "status": "complete",
+                    "input_package_hash": "package-hash-a",
+                    "reference_binding_hash": "reference-hash-a",
+                    "input_authoring_revision": "A",
+                    "current_authoring_revision": "B",
+                    "execution_lane": "video_v2_package",
+                    "job_key": "video_generation",
+                    "stale_reason": "authoring_revision_changed",
+                }
+            },
+        },
+    )
+
+    report = build_workflow_report(project)
+
+    execution = report["storyAtomExecution"]
+    assert execution["currentAuthoringRevision"] == "B"
+    assert execution["summary"] == {
+        "decisions": 1,
+        "aligned": 0,
+        "mismatched": 1,
+        "unknown": 0,
+    }
+    decision = execution["decisions"][0]
+    assert decision["selectedLane"] == "video_v2_package"
+    assert decision["revisions"] == {
+        "current": "B",
+        "package": "A",
+        "input": "A",
+        "expected": None,
+        "artifact": None,
+        "match": False,
+    }
+    assert "storyatom_authoring_revision_mismatch" in {
+        item["code"] for item in report["anomalies"]
+    }
+
+
+def test_observability_marks_lookup_alias_as_non_authoritative(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    _write_json(
+        project / "graph" / "production_state.json",
+        {
+            "artifacts": {
+                "clip_1": {
+                    "package_id": "clip_1",
+                    "package_kind": "clip",
+                    "status": "stale",
+                    "input_package_hash": "hash-1",
+                },
+                "video_frame_1": {
+                    "package_id": "clip_1",
+                    "package_kind": "clip",
+                    "status": "complete",
+                    "input_package_hash": "hash-1",
+                    "artifact_alias_of": "clip_1",
+                },
+            }
+        },
+    )
+
+    report = build_workflow_report(project)
+    alias = next(
+        item
+        for item in report["storyAtomExecution"]["decisions"]
+        if item["itemId"] == "video_frame_1"
+    )
+
+    assert alias["artifactAliasOf"] == "clip_1"
+    assert alias["authoritative"] is False
+    assert "storyatom_alias_completion_not_authoritative" in {
+        item["code"] for item in report["anomalies"]
+    }

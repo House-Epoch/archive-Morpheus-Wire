@@ -25,6 +25,7 @@ import type {
   WorkerStatus,
 } from '../types';
 import { errorMessageFromUnknown } from '../lib/errorToast';
+import { humanizeWorkerFailure } from '../lib/pipelineDisplay';
 import { useMorpheusStore } from '../store';
 import { WorkerRetryButton } from './WorkerActivity';
 import { getWorkerDisplayState } from './workerActivityState';
@@ -101,7 +102,11 @@ function StageTimeline({ stages }: { stages: WorkflowObservabilityStage[] }) {
               <span>{stage.outputArtifactCount ?? 0} outputs</span>
               {stage.issues?.length ? <span className="is-error">{stage.issues.length} gate issue(s)</span> : null}
             </div>
-            {stage.errorMessage ? <p className="workflow-diag-inline-error">{stage.errorMessage}</p> : null}
+            {stage.errorMessage ? (
+              <p className="workflow-diag-inline-error">
+                {humanizeWorkerFailure(stage.errorMessage)}
+              </p>
+            ) : null}
           </div>
         </article>
       ))}
@@ -120,7 +125,7 @@ function Finding({ finding }: { finding: WorkflowObservabilityAnomaly }) {
           <strong>{finding.title}</strong>
           <code>{finding.code}</code>
         </div>
-        <p>{finding.message}</p>
+        <p>{humanizeWorkerFailure(finding.message)}</p>
         {finding.evidence && Object.keys(finding.evidence).length > 0 ? (
           <details>
             <summary>Evidence</summary>
@@ -181,6 +186,80 @@ function ArtifactTable({ artifacts, totalCount }: { artifacts: WorkflowObservabi
         <p className="workflow-diag-table-note">Showing {filtered.length} of {totalCount} recorded artifacts. Refine the filter to inspect a specific handoff.</p>
       ) : null}
     </div>
+  );
+}
+
+function StoryAtomDecisionTable({ report }: { report: WorkflowObservabilityReport }) {
+  const execution = report.storyAtomExecution;
+  if (!execution) return null;
+  const decisions = execution.decisions.slice(0, 200);
+  return (
+    <section className="workflow-diag-card workflow-diag-artifacts" data-testid="workflow-diag-storyatom">
+      <div className="workflow-diag-section-heading">
+        <div><GitBranch size={17} /><h3>Story revision alignment</h3></div>
+        <span>
+          {execution.summary.aligned} aligned · {execution.summary.mismatched} mismatched · {execution.summary.unknown} unknown
+        </span>
+      </div>
+      <p className="workflow-diag-table-note">
+        Current authoring revision: {execution.currentAuthoringRevision || 'not recorded'}.
+        Package readiness and queue transport are reported independently.
+      </p>
+      {decisions.length ? (
+        <div className="workflow-diag-table-wrap">
+          <table className="workflow-diag-table">
+            <thead>
+              <tr><th>Package</th><th>Readiness</th><th>Lane</th><th>Revision</th><th>Decision</th></tr>
+            </thead>
+            <tbody>
+              {decisions.map((decision) => {
+                const match = decision.revisions.match;
+                return (
+                  <tr key={`${decision.packageId}:${decision.itemId}`}>
+                    <td title={decision.itemId}>
+                      {decision.packageId}
+                      {decision.authoritative === false ? (
+                        <small>Lookup alias · not completion evidence</small>
+                      ) : null}
+                    </td>
+                    <td>{decision.readiness.replace(/_/g, ' ')}</td>
+                    <td>{decision.selectedLane || 'not recorded'}</td>
+                    <td>
+                      <span className={`workflow-diag-integrity ${match === false ? 'is-error' : match === true ? 'is-ok' : ''}`}>
+                        {match === false ? 'mismatch' : match === true ? 'aligned' : 'unknown'}
+                      </span>
+                    </td>
+                    <td>
+                      <span>{decision.displayMessage}</span>
+                      <details>
+                        <summary>Evidence</summary>
+                        <pre>{JSON.stringify({
+                          reasonCode: decision.reasonCode,
+                          artifactAliasOf: decision.artifactAliasOf,
+                          authoritative: decision.authoritative,
+                          revisions: decision.revisions,
+                          fingerprints: decision.fingerprints,
+                          jobKey: decision.jobKey,
+                          runId: decision.runId,
+                          retryId: decision.retryId,
+                          timestamps: decision.timestamps,
+                        }, null, 2)}</pre>
+                      </details>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="workflow-diag-empty">
+          <Activity size={20} />
+          <strong>No package decisions recorded</strong>
+          <span>Package revision evidence will appear after a package-native generation pass.</span>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -291,6 +370,8 @@ function WorkflowDiagnosticsModal({
               {!native ? <p>The graph has not been authored yet. This panel will begin checking camera, placement, construct, ActFrame, grounding, and prompt lineage after graphing.</p> : null}
             </section>
 
+            <StoryAtomDecisionTable report={report} />
+
             <div className="workflow-diag-columns">
               <section className="workflow-diag-card">
                 <div className="workflow-diag-section-heading"><div><GitBranch size={17} /><h3>Stage ledger</h3></div><span>{formatTimestamp(report.generatedAt)}</span></div>
@@ -325,7 +406,7 @@ function WorkflowDiagnosticsModal({
 }
 
 export function WorkflowDiagnosticsButton({ projectId }: WorkflowDiagnosticsButtonProps) {
-  const { currentProject, workers, pipelineBlocked } = useMorpheusStore();
+  const { currentProject, workers, pipelineBlocked, executionState } = useMorpheusStore();
   const [open, setOpen] = useState(false);
   const [report, setReport] = useState<WorkflowObservabilityReport | null>(null);
   const [loading, setLoading] = useState(false);
@@ -348,7 +429,12 @@ export function WorkflowDiagnosticsButton({ projectId }: WorkflowDiagnosticsButt
   // pipeline-block evidence correctly expose a retryable failure.
   const retryableFailure = useMemo(() => {
     if (!open || !reportHasTerminalFailure || currentProject?.id !== projectId) return null;
-    const { primaryWorker } = getWorkerDisplayState(currentProject, workers, pipelineBlocked);
+    const { primaryWorker } = getWorkerDisplayState(
+      currentProject,
+      workers,
+      pipelineBlocked,
+      executionState,
+    );
     if (
       primaryWorker?.status !== 'error'
       || primaryWorker.subProgress?.retryable === false
@@ -366,6 +452,7 @@ export function WorkflowDiagnosticsButton({ projectId }: WorkflowDiagnosticsButt
     currentProject,
     workers,
     pipelineBlocked,
+    executionState,
     projectId,
   ]);
 

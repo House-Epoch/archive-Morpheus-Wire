@@ -3,6 +3,7 @@ import { Check, Loader2, RotateCcw } from 'lucide-react';
 import {
   CreativeConceptAPI,
   MediaStyleAPI,
+  WorkersAPI,
   type MediaStyleQuote,
   type MediaStyleState,
 } from '../services/api';
@@ -28,6 +29,13 @@ interface OnboardingSummaryProps {
   projectId: string;
 }
 
+interface PendingStyleMutation {
+  jobId: string;
+  targetMediaStyle: string;
+  mode: MediaStyleQuote['mode'];
+  imageCount: number;
+}
+
 function scopeLabel(scope: string): string {
   const text = String(scope || '').replace(/_/g, ' ').trim();
   return text ? text.replace(/\b\w/g, (ch) => ch.toUpperCase()) : '';
@@ -47,6 +55,7 @@ export function OnboardingSummary({ projectId }: OnboardingSummaryProps) {
   const [pending, setPending] = useState<MediaStyleQuote | null>(null);
   const [balance, setBalance] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const [mutation, setMutation] = useState<PendingStyleMutation | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -72,16 +81,103 @@ export function OnboardingSummary({ projectId }: OnboardingSummaryProps) {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    if (!projectId) return undefined;
+    let cancelled = false;
+    void WorkersAPI.getStatus(projectId)
+      .then((workers) => {
+        if (cancelled) return;
+        const worker = workers.find(
+          (item) =>
+            (item.id === 'media_style_change' || item.id === 'media_restyle') &&
+            (item.status === 'queued' || item.status === 'running'),
+        );
+        if (!worker) return;
+        setMutation((current) =>
+          current || {
+            jobId: worker.id,
+            targetMediaStyle: worker.targetMediaStyle || '',
+            mode: worker.id === 'media_restyle' ? 'restyle' : 'free',
+            imageCount: 0,
+          },
+        );
+        setNotice(worker.message || 'A media-style change is already in progress.');
+      })
+      .catch(() => {
+        // WorkerActivity owns the global queue error surface. This read only
+        // reattaches the local style picker after navigation or refresh.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId]);
+
+  useEffect(() => {
+    if (!projectId || !mutation) return undefined;
+    let cancelled = false;
+    let timer: number | undefined;
+
+    const poll = async () => {
+      try {
+        const [workers, nextState] = await Promise.all([
+          WorkersAPI.getStatus(projectId),
+          MediaStyleAPI.get(projectId),
+        ]);
+        if (cancelled) return;
+        setState(nextState);
+        const worker = workers.find((item) => item.id === mutation.jobId);
+        if (worker?.status === 'complete') {
+          await load();
+          if (cancelled) return;
+          const completedTarget = mutation.targetMediaStyle || nextState.mediaStyle;
+          const styleName =
+            MEDIA_STYLES.find((item) => item.id === completedTarget)?.name ||
+            completedTarget ||
+            'The new style';
+          setMutation(null);
+          setNotice(
+            mutation.mode === 'restyle'
+              ? `${styleName} conversion is complete.`
+              : `${styleName} is now active.`,
+          );
+          return;
+        }
+        if (worker?.status === 'error' || worker?.status === 'paused') {
+          setMutation(null);
+          setNotice(null);
+          setError(
+            worker.execution?.displayMessage ||
+              worker.message ||
+              'The queued media-style change did not complete. Retry it when ready.',
+          );
+          return;
+        }
+        if (worker?.message) setNotice(worker.message);
+      } catch {
+        // A transient status read must not unlock a conflicting style choice.
+        // Keep polling the durable job until a matching terminal state arrives.
+      }
+      if (!cancelled) timer = window.setTimeout(() => void poll(), 1500);
+    };
+
+    void poll();
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [load, mutation, projectId]);
+
   // The style the project renders in TODAY. media-style reads the graph, which
   // is what the renderer reads; the concept payload is the onboarding record
   // and can lag it after a change.
   const activeStyle = state?.mediaStyle || concept?.mediaStyle || '';
   const activeStyleName =
     MEDIA_STYLES.find((item) => item.id === activeStyle)?.name || activeStyle || 'Not set';
+  const styleChangePending = busy || mutation != null;
 
   const pickStyle = useCallback(
     async (styleId: string) => {
-      if (!projectId || styleId === activeStyle || busy) return;
+      if (!projectId || styleId === activeStyle || styleChangePending) return;
       setError(null);
       setNotice(null);
       try {
@@ -101,7 +197,7 @@ export function OnboardingSummary({ projectId }: OnboardingSummaryProps) {
     },
     // applyStyle is defined below and stable for the life of the component.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [projectId, activeStyle, busy],
+    [projectId, activeStyle, styleChangePending],
   );
 
   async function applyStyle(styleId: string) {
@@ -110,16 +206,30 @@ export function OnboardingSummary({ projectId }: OnboardingSummaryProps) {
     try {
       const result = await MediaStyleAPI.set(projectId, styleId);
       setPending(null);
-      if (result.mode === 'restore') {
+      if (result.unchanged || result.mode === 'noop') {
+        setNotice(`${result.mediaStyle} is already the active media style.`);
+      } else if (result.mutationPending && result.job?.id) {
+        setMutation({
+          jobId: result.job.id,
+          targetMediaStyle: result.targetMediaStyle || result.mediaStyle,
+          mode: result.mode,
+          imageCount: result.imageCount,
+        });
         setNotice(
-          `Restored ${result.restoredCount} image(s) from your earlier ${result.mediaStyle} render.`,
+          result.mode === 'restyle'
+            ? `Queued ${result.imageCount} image(s) for ${result.mediaStyle}; dependent clips follow the converted frames.`
+            : `Queued the switch to ${result.mediaStyle}. It will apply when the project worker owns the pipeline.`,
+        );
+      } else if (result.mode === 'restore') {
+        setNotice(
+          `Restored ${result.restoredCount ?? 0} image(s) from your earlier ${result.mediaStyle} render.`,
         );
       } else if (result.needsRestyleJob) {
         setNotice(
           `Converting ${result.imageCount} image(s) to ${result.mediaStyle}. Video re-renders from the new frames.`,
         );
       }
-      await load();
+      if (!result.mutationPending) await load();
     } catch (exc) {
       setError(exc instanceof Error ? exc.message : 'The style change did not apply.');
     } finally {
@@ -131,7 +241,11 @@ export function OnboardingSummary({ projectId }: OnboardingSummaryProps) {
 
   const scopes = (concept?.projectScopes || []).map(scopeLabel).filter(Boolean);
   const insufficient =
-    pending != null && balance != null && balance < pending.restyleCredits;
+    pending != null &&
+    balance != null &&
+    pending.affordabilityKnown === true &&
+    typeof (pending.requiredHoldCredits ?? pending.totalCredits) === 'number' &&
+    balance < (pending.requiredHoldCredits ?? pending.totalCredits ?? 0);
 
   return (
     <section className="outline-onboarding-summary" data-testid="onboarding-summary">
@@ -201,7 +315,7 @@ export function OnboardingSummary({ projectId }: OnboardingSummaryProps) {
                   type="button"
                   className={`outline-style-card${isActive ? ' is-active' : ''}`}
                   onClick={() => void pickStyle(style.id)}
-                  disabled={busy || isActive}
+                  disabled={styleChangePending || isActive}
                   title={style.description}
                   data-style-id={style.id}
                 >
@@ -220,7 +334,12 @@ export function OnboardingSummary({ projectId }: OnboardingSummaryProps) {
       ) : null}
 
       {notice ? (
-        <p className="outline-onboarding-notice" role="status">
+        <p
+          className="outline-onboarding-notice"
+          role="status"
+          aria-busy={mutation ? 'true' : undefined}
+        >
+          {mutation ? <Loader2 size={13} className="spin" aria-hidden="true" /> : null}{' '}
           {notice}
         </p>
       ) : null}
@@ -260,24 +379,51 @@ export function OnboardingSummary({ projectId }: OnboardingSummaryProps) {
                       because it is the expensive half and it is not included in
                       the credit figure above. */}
                   <span>{pending.clipCount} clip(s) re-rendered from the new frames</span>
-                  <strong>normal video rate</strong>
+                  <strong>
+                    {pending.affordabilityKnown && typeof pending.clipCredits === 'number'
+                      ? `${pending.clipCredits} CR`
+                      : 'checked when queued'}
+                  </strong>
+                </li>
+              ) : null}
+              {pending.affordabilityKnown && typeof pending.totalCredits === 'number' ? (
+                <li>
+                  <span>Estimated charge for this change</span>
+                  <strong data-testid="restyle-total-credits">{pending.totalCredits} CR</strong>
+                </li>
+              ) : null}
+              {pending.affordabilityKnown &&
+              typeof pending.requiredHoldCredits === 'number' ? (
+                <li>
+                  <span>Balance required to start (unused reserve is refunded)</span>
+                  <strong data-testid="restyle-required-hold">
+                    {pending.requiredHoldCredits} CR
+                  </strong>
                 </li>
               ) : null}
             </ul>
             {insufficient ? (
               <p className="outline-restyle-short" role="alert">
-                Your balance is {balance} CR — {pending.restyleCredits - (balance ?? 0)} short.
+                Your balance is {balance} CR —{' '}
+                {(pending.requiredHoldCredits ?? pending.totalCredits ?? 0) -
+                  (balance ?? 0)}{' '}
+                short.
+              </p>
+            ) : pending.affordabilityKnown === false ? (
+              <p className="outline-style-picker-note" role="status">
+                The current package plan is still settling. Your exact balance is checked before
+                anything is queued or charged.
               </p>
             ) : null}
             <div className="outline-restyle-actions">
-              <button type="button" onClick={() => setPending(null)} disabled={busy}>
+              <button type="button" onClick={() => setPending(null)} disabled={styleChangePending}>
                 Cancel
               </button>
               <button
                 type="button"
                 className="is-primary"
                 onClick={() => void applyStyle(pending.mediaStyle)}
-                disabled={busy || insufficient}
+                disabled={styleChangePending || insufficient}
               >
                 {busy ? <Loader2 size={13} className="spin" aria-hidden="true" /> : null}
                 {busy ? 'Starting…' : 'Restyle'}

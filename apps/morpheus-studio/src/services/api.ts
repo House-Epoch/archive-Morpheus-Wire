@@ -789,6 +789,67 @@ export const MEDIA_ENTITY_PREVIEW_TRANSFORM: MediaTransformOptions = {
 // HTTP Client
 // ============================================================================
 
+export interface ApiProblemDetails {
+  type?: string;
+  title?: string;
+  status: number;
+  detail?: string;
+  instance?: string;
+  code?: string;
+  state?: string;
+  action?: string;
+  retryable?: boolean;
+  reason?: string;
+  displayMessage?: string;
+  revisions?: Record<string, unknown>;
+  correlation_id?: string;
+  correlationId?: string;
+  [key: string]: unknown;
+}
+
+export class ApiProblemError extends Error {
+  readonly status: number;
+  readonly code: string | null;
+  readonly problem: ApiProblemDetails;
+
+  constructor(problem: ApiProblemDetails) {
+    super(problem.displayMessage || problem.detail || problem.title || `HTTP ${problem.status}`);
+    this.name = 'ApiProblemError';
+    this.status = problem.status;
+    this.code = typeof problem.code === 'string' && problem.code.trim()
+      ? problem.code.trim()
+      : null;
+    this.problem = problem;
+  }
+}
+
+function problemFromPayload(status: number, payload: unknown): ApiProblemDetails {
+  const body = payload && typeof payload === 'object'
+    ? payload as Record<string, unknown>
+    : {};
+  const nested = body.detail && typeof body.detail === 'object'
+    ? body.detail as Record<string, unknown>
+    : null;
+  const extensions = nested ? { ...body, ...nested } : body;
+  const detail = [
+    typeof body.detail === 'string' ? body.detail : null,
+    typeof extensions.message === 'string' ? extensions.message : null,
+    typeof extensions.reason === 'string' ? extensions.reason : null,
+    typeof body.error === 'string' ? body.error : null,
+  ].find((value) => value?.trim())?.trim();
+  const rawCode = extensions.code ?? extensions.error;
+  const code = typeof rawCode === 'string' && rawCode.trim() ? rawCode.trim() : undefined;
+  return {
+    ...extensions,
+    status,
+    detail,
+    code,
+    title: typeof body.title === 'string' ? body.title : undefined,
+    type: typeof body.type === 'string' ? body.type : undefined,
+    instance: typeof body.instance === 'string' ? body.instance : undefined,
+  };
+}
+
 function generateIdempotencyKey(): string {
   // OBJ-018: stable per-logical-operation UUID. Mutated into
   // options.headers so fetchApi's internal rebind retry (see line
@@ -910,44 +971,32 @@ async function fetchApi<T>(
       return fetchApi<T>(endpoint, options, false);
     }
     const raw = await response.text().catch(() => '');
-    let errorMessage = `HTTP ${response.status}`;
+    let parsedPayload: unknown = null;
     if (raw.trim()) {
       try {
-        const parsed = JSON.parse(raw) as {
-          detail?: unknown;
-          error?: unknown;
-          message?: unknown;
-        };
-        if (typeof parsed.detail === 'string' && parsed.detail.trim()) {
-          errorMessage = parsed.detail;
-        } else if (typeof parsed.message === 'string' && parsed.message.trim()) {
-          errorMessage = parsed.message;
-        } else if (typeof parsed.error === 'string' && parsed.error.trim()) {
-          errorMessage = parsed.error;
-        } else if (parsed.detail && typeof parsed.detail === 'object' && 'message' in parsed.detail) {
-          const nested = (parsed.detail as { message?: unknown }).message;
-          if (typeof nested === 'string' && nested.trim()) {
-            errorMessage = nested;
-          }
-        } else if (parsed.detail && typeof parsed.detail === 'object' && 'error' in parsed.detail) {
-          // Economy gate errors: {detail: {error, reason, economy}} (402
-          // insufficient_credits / team_quota_exceeded from the sidecar).
-          const detail = parsed.detail as { error?: unknown; reason?: unknown; economy?: unknown };
-          if (typeof detail.error === 'string' && detail.error.trim()) {
-            errorMessage = detail.error;
-            if (response.status === 402 && detail.error === 'insufficient_credits') {
-              errorMessage = 'Not enough credits to run this step.';
-              window.dispatchEvent(
-                new CustomEvent('morpheus:insufficient-credits', { detail: detail.economy ?? null }),
-              );
-            }
-          }
-        }
+        parsedPayload = JSON.parse(raw);
       } catch {
-        errorMessage = raw.trim();
+        // HTML/proxy/provider bodies are operator diagnostics, not member
+        // copy. Fail closed when the response is not a convertible problem.
+        parsedPayload = {
+          title: 'Request failed',
+          detail: 'The request could not be completed. Try again.',
+          code: 'unstructured_error_response',
+        };
       }
     }
-    throw new Error(errorMessage);
+    const problem = problemFromPayload(response.status, parsedPayload);
+    if (response.status === 402 && problem.code === 'insufficient_credits') {
+      problem.detail = 'Not enough credits to run this step.';
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('morpheus:insufficient-credits', {
+            detail: problem.economy ?? null,
+          }),
+        );
+      }
+    }
+    throw new ApiProblemError(problem);
   }
 
   if (response.status === 204) {
@@ -1591,14 +1640,21 @@ export const CreativeConceptAPI = {
 export interface MediaStyleQuote {
   mediaStyle: string;
   mediaStylePrefix: string;
-  /** 'free' (nothing rendered) | 'restore' (branch exists) | 'restyle' (paid) */
-  mode: 'free' | 'restore' | 'restyle';
+  /** 'noop' (already active) | 'free' | 'restore' | 'restyle' (paid) */
+  mode: 'noop' | 'free' | 'restore' | 'restyle';
   imageCount: number;
   restyleCredits: number;
   clipCount: number;
   branchAvailable: boolean;
   currentMediaStyle: string;
   creditsPerImage: number;
+  /** Exact still + dependent-clip hold when the current plan is provable. */
+  totalCredits?: number | null;
+  clipCredits?: number | null;
+  /** Buffered/floored wallet reservation required to enqueue; unused credits refund. */
+  requiredHoldCredits?: number | null;
+  affordabilityKnown?: boolean;
+  affordabilityReason?: string | null;
 }
 
 export interface MediaStyleBranch {
@@ -1618,11 +1674,23 @@ export interface MediaStyleState {
 }
 
 export interface MediaStyleChangeResult extends MediaStyleQuote {
-  archivedBranch: string;
-  restoredBranch: string;
-  restoredCount: number;
-  missingCount: number;
+  archivedBranch?: string;
+  restoredBranch?: string;
+  restoredCount?: number;
+  missingCount?: number;
   needsRestyleJob: boolean;
+  /** Style writes happen only after this durable job owns the project fence. */
+  mutationPending: boolean;
+  targetMediaStyle: string;
+  unchanged?: boolean;
+  job?: {
+    id: string;
+    name?: string;
+    status?: string;
+    progress?: number;
+    message?: string;
+    targetPhase?: number;
+  } | null;
 }
 
 export const MediaStyleAPI = {
@@ -2373,14 +2441,11 @@ export interface PipelineEventsResponse {
 /**
  * True for the 409 the spawn guard raises when a job is dead-lettered.
  *
- * `fetchApi` flattens FastAPI's `detail` object down to its `message`, so the
- * error code is only recoverable from the text. Both the code and the human
- * sentence are matched so a copy edit on either side cannot silently disable
- * the recovery path.
+ * Problem extensions survive `fetchApi`, so recovery branches on the stable
+ * code and is unaffected by user-facing copy edits.
  */
 export function isDeadLetteredJobError(err: unknown): boolean {
-  const message = err instanceof Error ? err.message : String(err ?? '');
-  return /job_dead_lettered|is dead-lettered|clear-failure/i.test(message);
+  return err instanceof ApiProblemError && err.code === 'job_dead_lettered';
 }
 
 export const WorkersAPI = {

@@ -16,14 +16,19 @@ import {
 import { useMorpheusStore } from '../store';
 import {
   getWorkerDisplayState,
+  isRetryCurrentRevisionExecution,
   isStatusUnavailableWorker,
   workerStatusUnavailable,
 } from './workerActivityState';
 import type { WorkerStatus } from '../types';
 import API from '../services/api';
 import { bridgeService } from '../services/bridge';
-import { errorMessageFromUnknown, showFullErrorToast } from '../lib/errorToast';
-import { pipelineOperationCopy, subProgressKindLabel } from '../lib/pipelineDisplay';
+import { showFullErrorToast } from '../lib/errorToast';
+import {
+  humanizeWorkerFailure,
+  pipelineOperationCopy,
+  subProgressKindLabel,
+} from '../lib/pipelineDisplay';
 
 function getWorkerIcon(worker: WorkerStatus, size = 14) {
   // Running → always show a spinner so the nav strip reads as "work in
@@ -164,7 +169,7 @@ function useNow(intervalMs = STALENESS_TICK_MS): number {
 }
 
 export function WorkerNavStrip() {
-  const { currentProject, workers, pipelineBlocked } = useMorpheusStore();
+  const { currentProject, workers, pipelineBlocked, executionState } = useMorpheusStore();
   const now = useNow();
   const {
     displayWorkers,
@@ -174,13 +179,12 @@ export function WorkerNavStrip() {
     headline,
     supportingMessage,
     showAsActive,
-  } = getWorkerDisplayState(currentProject, workers, pipelineBlocked);
+  } = getWorkerDisplayState(currentProject, workers, pipelineBlocked, executionState);
 
   // Prefer the live activity line over the static "supportingMessage" so the
   // strip reflects what's happening *right now* (e.g. "calling replicate for
   // cast_lyron") instead of a stale per-phase summary. Fall back through
   // substage \u2192 message \u2192 headline so we always have something to show.
-  const activity = primaryWorker?.currentActivity ?? null;
   const subStage = primaryWorker?.subStage ?? null;
   // Prefer the user-facing substage label over the raw per-asset
   // activity line. The activity line used to surface here directly
@@ -188,11 +192,11 @@ export function WorkerNavStrip() {
   // slugs. The substage already names what's happening and the
   // sub-counter shows how far, so the activity adds noise.
   const formattedSubStage = pipelineOperationCopy(subStage?.label);
-  const lineCopy = formattedSubStage || (
-    activity
-      ? `${activity.action.replace(/[_-]+/g, ' ')} ${activity.id || activity.kind || 'asset'}`.trim()
-      : (supportingMessage || headline)
-  );
+  const lineCopy =
+    primaryWorker?.execution?.displayMessage ||
+    formattedSubStage ||
+    supportingMessage ||
+    headline;
 
   // Stale-review-gate override — if the last worker status update is
   // >60 s old AND the project is parked at a *_review gate, the frozen
@@ -229,21 +233,27 @@ export function WorkerNavStrip() {
   const isPausedSentinel =
     subProgress?.kind === 'paused' ||
     primaryWorker?.status === 'paused' ||
-    /paus|cancel|stopp|user[- ]?stop/i.test(primaryWorker?.message || '');
+    primaryWorker?.execution?.state === 'paused';
   // The `/workers` poll failing is a connectivity problem — no pipeline job
   // failed, so it gets its own quiet notice instead of the red Failed state.
   const isStatusUnavailable = isStatusUnavailableWorker(primaryWorker);
+  const isRevisionRetrySentinel =
+    !isPausedSentinel &&
+    !isStatusUnavailable &&
+    isRetryCurrentRevisionExecution(primaryWorker?.execution);
   const isFailureSentinel =
     !isPausedSentinel &&
     !isStatusUnavailable &&
-    (subProgress?.kind === 'failure' || primaryWorker?.status === 'error');
+    (primaryWorker?.execution
+      ? primaryWorker.execution.state === 'failed'
+      : subProgress?.kind === 'failure' || primaryWorker?.status === 'error');
   const isStalledSentinel = subProgress?.kind === 'stalled';
   const failureMessage = isFailureSentinel
-    ? errorMessageFromUnknown(
+    ? primaryWorker?.execution?.displayMessage ||
+      humanizeWorkerFailure(
         subProgress?.kind === 'failure'
           ? subProgress.lastFailureMessage || primaryWorker?.message || lineCopy
           : primaryWorker?.message || lineCopy,
-        'Project failed',
       )
     : null;
   const failureToastId =
@@ -254,6 +264,7 @@ export function WorkerNavStrip() {
   const subCounterText =
     subProgress &&
     !isFailureSentinel &&
+    !isRevisionRetrySentinel &&
     !isPausedSentinel &&
     !isStalledSentinel &&
     !isStatusUnavailable
@@ -262,6 +273,7 @@ export function WorkerNavStrip() {
   const etaText =
     etaSeconds != null &&
     !isFailureSentinel &&
+    !isRevisionRetrySentinel &&
     !isPausedSentinel &&
     !isStalledSentinel &&
     !isStatusUnavailable
@@ -285,9 +297,8 @@ export function WorkerNavStrip() {
   // user did this on purpose.
   if (isPausedSentinel) {
     const pausedMessage =
-      (subProgress?.kind === 'paused' ? subProgress?.lastMessage : null) ||
-      primaryWorker?.message ||
-      'Paused';
+      primaryWorker?.execution?.displayMessage ||
+      'Generation is paused.';
     return (
       <div className="nav-worker-strip" data-testid="nav-worker-strip">
         <div className="nav-worker-strip-main">
@@ -296,13 +307,8 @@ export function WorkerNavStrip() {
           </div>
           <div className="nav-worker-strip-copy">
             <span className="nav-worker-strip-message">
-              {primaryWorker?.message || 'Paused'}
+              {pausedMessage}
             </span>
-            {pausedMessage && pausedMessage !== primaryWorker?.message ? (
-              <span className="nav-worker-strip-meta" data-testid="nav-worker-strip-meta">
-                {pausedMessage}
-              </span>
-            ) : null}
           </div>
         </div>
         <div className="nav-worker-strip-side">
@@ -337,18 +343,16 @@ export function WorkerNavStrip() {
             <span className="nav-worker-strip-message">
               Reconnecting to the pipeline queue...
             </span>
-            {subProgress?.lastFailureMessage ? (
-              <span className="nav-worker-strip-meta" data-testid="nav-worker-strip-meta">
-                {subProgress.lastFailureMessage}
-              </span>
-            ) : null}
+            <span className="nav-worker-strip-meta" data-testid="nav-worker-strip-meta">
+              Pipeline progress will return automatically when the connection recovers.
+            </span>
           </div>
         </div>
         <div className="nav-worker-strip-side">
           <span
             className="nav-worker-stale-banner"
             data-testid="nav-worker-status-unavailable"
-            title={subProgress?.lastFailureMessage || 'Pipeline queue status unavailable'}
+            title="Pipeline queue status unavailable"
           >
             Status unavailable
           </span>
@@ -357,10 +361,47 @@ export function WorkerNavStrip() {
     );
   }
 
+  // A revision mismatch is a safe planning transition, not a provider crash.
+  // When the backend marks it retryable, expose the exact recovery action in
+  // amber and keep it out of the red failure/toast path.
+  if (isRevisionRetrySentinel) {
+    const revisionMessage =
+      primaryWorker?.execution?.displayMessage ||
+      'Story changes were detected. Refresh the plan and try this step again.';
+    return (
+      <div className="nav-worker-strip" data-testid="nav-worker-strip">
+        <div className="nav-worker-strip-main">
+          <div className="worker-icon-wrap">
+            <RefreshCw size={12} />
+          </div>
+          <div className="nav-worker-strip-copy">
+            <span className="nav-worker-strip-message">{revisionMessage}</span>
+          </div>
+        </div>
+        <div className="nav-worker-strip-side">
+          <span
+            className="worker-events-badge is-warning"
+            data-testid="nav-worker-revision-badge"
+            title={revisionMessage}
+          >
+            Story changed
+          </span>
+          <WorkerRetryButton
+            workerId={primaryWorker?.id ?? primaryWorker?.execution?.jobKey ?? null}
+            failureMessage={revisionMessage}
+            revisionRefresh
+            testId="nav-worker-revision-retry-btn"
+          />
+        </div>
+      </div>
+    );
+  }
+
   // Failure state — `screenwire_pipeline_jobs.status === 'error'`. The
   // backend usually sets `subProgress.kind = "failure"`, but older rows
   // can arrive with status='error' only. Treat either shape as a hard
-  // failure and surface the full message in the inline copy + toast.
+  // failure and surface the typed member-safe message in the inline copy +
+  // toast. Raw worker exception prose is diagnostics-only.
   if (isFailureSentinel) {
     return (
       <div className="nav-worker-strip" data-testid="nav-worker-strip">
@@ -370,13 +411,8 @@ export function WorkerNavStrip() {
           </div>
           <div className="nav-worker-strip-copy">
             <span className="nav-worker-strip-message">
-              {primaryWorker?.message || 'Project failed'}
+              {failureMessage || 'Project failed'}
             </span>
-            {failureMessage && failureMessage !== primaryWorker?.message ? (
-              <span className="nav-worker-strip-meta" data-testid="nav-worker-strip-meta">
-                {failureMessage}
-              </span>
-            ) : null}
           </div>
         </div>
         <div className="nav-worker-strip-side">
@@ -538,11 +574,13 @@ export function WorkerRetryButton({
   failureMessage,
   onRetrySuccess,
   testId = 'nav-worker-retry-btn',
+  revisionRefresh = false,
 }: {
   workerId: string | null;
   failureMessage: string | null;
   onRetrySuccess?: () => void | Promise<void>;
   testId?: string;
+  revisionRefresh?: boolean;
 }) {
   const { currentProject, hydrateWorkspace, setWorkers } = useMorpheusStore();
   const [isRetrying, setIsRetrying] = useState(false);
@@ -560,8 +598,10 @@ export function WorkerRetryButton({
       retrySucceeded = true;
     } catch (error) {
       console.error('Worker retry failed:', error);
-      showFullErrorToast('Could not retry project', error, {
-        fallback: 'The failed project could not be re-queued.',
+      showFullErrorToast(revisionRefresh ? 'Could not refresh the plan' : 'Could not retry project', error, {
+        fallback: revisionRefresh
+          ? 'The current story revision could not be re-queued.'
+          : 'The failed project could not be re-queued.',
         id: `worker-retry:${projectId}:${workerId}`,
       });
     } finally {
@@ -599,11 +639,35 @@ export function WorkerRetryButton({
       disabled={isRetrying}
       data-testid={testId}
       data-worker-id={workerId}
-      aria-label={failureMessage ? `Retry failed project: ${failureMessage}` : 'Retry failed project'}
-      title={failureMessage ? `Retry: ${failureMessage}` : 'Retry failed project'}
+      aria-label={
+        revisionRefresh
+          ? failureMessage
+            ? `Refresh the plan and try again: ${failureMessage}`
+            : 'Refresh the plan and try again'
+          : failureMessage
+            ? `Retry failed project: ${failureMessage}`
+            : 'Retry failed project'
+      }
+      title={
+        revisionRefresh
+          ? failureMessage
+            ? `Refresh and retry: ${failureMessage}`
+            : 'Refresh the plan and try again'
+          : failureMessage
+            ? `Retry: ${failureMessage}`
+            : 'Retry failed project'
+      }
     >
       <RefreshCw size={11} />
-      <span>{isRetrying ? 'Retrying...' : 'Retry'}</span>
+      <span>
+        {isRetrying
+          ? revisionRefresh
+            ? 'Refreshing...'
+            : 'Retrying...'
+          : revisionRefresh
+            ? 'Refresh & retry'
+            : 'Retry'}
+      </span>
     </button>
   );
 }

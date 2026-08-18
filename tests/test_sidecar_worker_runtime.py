@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from web.sidecar_pipeline_jobs import pipeline_job_status_from_row
 from web.sidecar_worker_runtime import SidecarWorkerRuntime
 
 
@@ -48,7 +49,7 @@ def _runtime(
         queue_job_matches_current_worker_origin=lambda _job: True,
         current_worker_queue_capacity=lambda _persistence: asyncio.sleep(0, result=4),
         default_job_name=lambda job_name, _target_phase: job_name.replace("_", " ").title(),
-        pipeline_job_status_from_row=lambda row: {"status": row["status"]} if row else None,
+        pipeline_job_status_from_row=pipeline_job_status_from_row,
         job_sub_progress=lambda *_args, **_kwargs: None,
         log_exception=lambda *_args, **_kwargs: None,
         pipeline_jobs_table="morpheuswire_pipeline_jobs",
@@ -151,9 +152,29 @@ def test_worker_runtime_prefers_operator_wait_reason_over_slot_copy() -> None:
     )
 
     assert payload["status"] == "queued"
-    assert payload["message"] == reason
-    assert payload["waitReason"] == "stale_revision"
+    assert payload["message"] == "Waiting for an updated worker to become available."
+    assert payload["waitReason"] == "worker_build_revision_mismatch"
+    assert payload["execution"]["state"] == "blocked"
+    assert payload["execution"]["reasonCode"] == "worker_build_revision_mismatch"
     assert "slot is available" not in payload["message"]
+
+
+def test_worker_runtime_does_not_copy_backend_failure_prose_into_member_payload() -> None:
+    payload = _runtime(Path("/tmp/project")).supabase_job_to_worker_payload(
+        {
+            "job_key": "video_generation",
+            "status": "error",
+            "progress": 80,
+            "target_phase": 6,
+            "message": "Traceback: provider_sdk.InternalError /private/path token=abc",
+            "payload": {"failure_cause": "provider_failure"},
+        }
+    )
+
+    assert payload["execution"]["state"] == "failed"
+    assert payload["execution"]["reasonCode"] == "provider_failure"
+    assert payload["message"] == "This step stopped before it finished."
+    assert "provider_sdk" not in repr(payload)
 
 
 @pytest.mark.asyncio
@@ -323,6 +344,47 @@ async def test_worker_runtime_keeps_error_without_later_covering_completion(tmp_
         "skeleton_generation",
     ]
     assert workers[0]["status"] == "error"
+
+
+@pytest.mark.asyncio
+async def test_worker_runtime_preserves_canonical_revision_resolution_action(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pipeline.storyatom import adapter
+
+    monkeypatch.setattr(adapter, "current_authoring_revision", lambda _project_dir: "rev-b")
+    persistence = FakePipelineJobsPersistence(tmp_path)
+    persistence.rows = [
+        {
+            "id": "video-row",
+            "job_key": "video_generation",
+            "status": "error",
+            "progress": 80,
+            "target_phase": 6,
+            "expected_authoring_revision": "rev-a",
+            "payload": {
+                "failure_cause": "authoring_revision_mismatch",
+                "revisionState": "stale",
+                "replanRequired": True,
+                "resolutionAction": "retry_current_revision",
+            },
+        }
+    ]
+
+    workers = await _runtime(
+        tmp_path,
+        persistence=persistence,
+        queue_enabled=True,
+    ).project_workers_payload_async(
+        "project_1",
+        local_project_workers_payload=lambda: [],
+    )
+
+    assert workers[0]["currentAuthoringRevision"] == "rev-b"
+    assert workers[0]["revisionState"] == "stale"
+    assert workers[0]["resolutionAction"] == "retry_current_revision"
+    assert workers[0]["execution"]["action"] == "retry"
 
 
 @pytest.mark.asyncio
