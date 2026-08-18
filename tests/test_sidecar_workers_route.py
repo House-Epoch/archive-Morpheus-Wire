@@ -87,6 +87,7 @@ def _client_for(
     active_jobs: list[dict[str, Any]] | None = None,
     ui_jobs: dict[str, dict[str, Any]] | None = None,
     failed_job: dict[str, Any] | None = None,
+    completed_job_revision: str = "",
     heal_result: dict[str, Any] | None = None,
     catchup_last_run: dict[str, Any] | None = None,
     calls: list[tuple[str, Any]] | None = None,
@@ -129,8 +130,12 @@ def _client_for(
         _project_dir: Path,
         stage: str,
         only: tuple[str, ...] | None,
+        expected_revision: str = "",
     ) -> None:
         record("authorize_spend", (stage, only))
+
+    async def completed_revision(_project_id: str) -> str:
+        return completed_job_revision
 
     state = catchup_last_run if catchup_last_run is not None else {}
     app = FastAPI()
@@ -167,6 +172,9 @@ def _client_for(
                 spawn_pipeline_phase_job=spawn_pipeline_phase_job,
                 pipeline_spawn_kwargs=lambda job_name, phase: {"display_name": f"{job_name}:{phase}"},
                 authorize_paid_stage_spend=authorize_paid_stage_spend,
+                authoring_revision_from_completed_jobs=(
+                    completed_revision if completed_job_revision else None
+                ),
             )
         )
     )
@@ -559,6 +567,44 @@ def test_retry_binds_the_worker_observed_revision_not_a_stale_web_scaffold(
     assert kwargs["expected_authoring_revision"] == observed
     assert response.json()["expectedAuthoringRevision"] == observed
     assert response.json()["revisionState"] == "replanned"
+
+
+def test_retry_binds_completed_job_revision_over_web_pod_hash(
+    tmp_path: Path,
+) -> None:
+    """Frame retry must use the worker-stamped completed authoring fingerprint.
+
+    Live 2026-08-18: script completed at 2648…, /retry hashed the web pod at
+    ed58…, and frame_generation died on authoring_revision_mismatch with no
+    frames drawn.
+    """
+    inherited = "sha256:2648fdb685b425167098d099505799288327a5d7791ffe86708127d81e29e737"
+    stale = "sha256:ed58237dbdf7a09e11438d521dcc8a72fc9646c8bbf2efc24614ceeebb81747b"
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        failed_job={
+            "job_key": "frame_generation",
+            "target_phase": 5,
+            "expected_authoring_revision": stale,
+            "payload": {
+                "failure_cause": "authoring_revision_mismatch",
+                "expected_authoring_revision": stale,
+                "current_authoring_revision": stale,
+            },
+        },
+        completed_job_revision=inherited,
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/frame_generation/retry")
+
+    assert response.status_code == 200, response.json()
+    spawn_calls = [payload for name, payload in calls if name == "spawn"]
+    assert spawn_calls
+    _job_name, _phase, kwargs = spawn_calls[0]
+    assert kwargs["expected_authoring_revision"] == inherited
+    assert response.json()["expectedAuthoringRevision"] == inherited
 
 
 def test_retry_of_a_paid_worker_records_spend_consent_before_spawning(tmp_path: Path) -> None:
