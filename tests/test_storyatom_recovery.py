@@ -191,10 +191,11 @@ def test_recovery_uses_clip_packages_and_owned_dialogue_failures(tmp_path: Path)
 
     assert clips["expectedIds"] == ["clip_scene_0001_0001", "clip_scene_0001_0002"]
     assert clips["failed"] == ["clip_scene_0001_0001"]
-    assert clips["blocked"] == ["clip_scene_0001_0002"]
-    # One blocked sibling must not suppress the independent failed clip's
-    # exact recovery target.
-    assert clips["retryTargets"] == ["clip_scene_0001_0001"]
+    # Frame stills exist in object storage. That satisfies the required
+    # opening still, so the second clip is incomplete video work, not a
+    # missing-parent block.
+    assert clips["missing"] == ["clip_scene_0001_0002"]
+    assert clips["retryTargets"] == ["clip_scene_0001_0002", "clip_scene_0001_0001"]
 
 
 def test_recovery_reports_fulfilled_gates(tmp_path: Path) -> None:
@@ -562,7 +563,7 @@ def test_packaged_clip_alias_does_not_certify_current_completion(tmp_path: Path)
 
     assert clips["complete"] == 0
     assert clips["completeIds"] == []
-    assert clips["blocked"] == ["clip_scene_0001_0001"]
+    assert clips["missing"] == ["clip_scene_0001_0001"]
 
 
 def test_packaged_clip_revision_change_is_replanning_not_complete(tmp_path: Path) -> None:
@@ -586,6 +587,7 @@ def test_packaged_clip_revision_change_is_replanning_not_complete(tmp_path: Path
                         "frames_consumed": ["frame_scene_0001_0001"],
                         "duration_s": 4,
                         "provider_ready": True,
+                        "prompt": "Render the authored clip exactly.",
                     }
                 ],
             }

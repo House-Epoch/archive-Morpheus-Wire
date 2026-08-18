@@ -23,6 +23,31 @@ def package_hash(package: dict[str, Any]) -> str:
     return digest_text(canonical_dumps(package))
 
 
+def derived_handoff_revision(
+    *,
+    format: str,
+    scope: str,
+    packages: list[dict[str, Any]] | tuple[dict[str, Any], ...],
+    gaps: list[dict[str, Any]] | tuple[dict[str, Any], ...] = (),
+) -> str:
+    """Stable ``sha256:`` identity of one handoff's exact bytes.
+
+    Used when Story Atom emitted packages but no ``authoring_revision``. This
+    is a fingerprint of the packaged contract, not a creative repair.
+    """
+    digest = digest_text(
+        canonical_dumps(
+            {
+                "format": str(format or ""),
+                "scope": str(scope or ""),
+                "packages": list(packages),
+                "gaps": list(gaps),
+            }
+        )
+    )
+    return f"sha256:{digest}"
+
+
 def reference_binding_hash(resolved: dict[str, Any]) -> str:
     """Hash only the resolved dependency set (ids + artifact pointers/digests).
 

@@ -13,7 +13,11 @@ from typing import Any, Iterable
 from pipeline.storyatom.packages.hashes import package_hash
 from pipeline.storyatom.packages.registry import PackageRecord, PackageRegistry
 from pipeline.storyatom.packages.resolver import ResolvedBindings, resolve_bindings
-from pipeline.storyatom.production_state import get_artifact, load_production_state
+from pipeline.storyatom.production_state import (
+    durable_artifact_exists,
+    get_artifact,
+    load_production_state,
+)
 
 WAITING_FOR_STORY_ATOM = "waiting_for_story_atom"
 WAITING_FOR_REFERENCE = "waiting_for_reference"
@@ -66,6 +70,16 @@ def _cast_order(records: Iterable[PackageRecord]) -> list[PackageRecord]:
     return [*bases, *ages, *states, *other]
 
 
+def _reference_order(records: Iterable[PackageRecord]) -> list[PackageRecord]:
+    return sorted(
+        records,
+        key=lambda record: (
+            0 if record.kind.endswith("_base") and not record.parent_package_id else 1,
+            2 if record.kind.endswith("_variant") else 0,
+        ),
+    )
+
+
 def plan_packages(
     project_dir: Path | str,
     registry: PackageRegistry,
@@ -89,8 +103,8 @@ def plan_packages(
             for record in records
             if scoped.intersection(package_scope_aliases(record))
         ]
-    if any(record.kind.startswith("cast") for record in records):
-        records = _cast_order(records)
+    if any(record.kind.endswith(("_base", "_variant")) for record in records):
+        records = _reference_order(_cast_order(records))
     elif records and all(record.kind in {"frame", "clip", "comic_page"} for record in records):
         manifest_position = {
             identity: index for index, identity in enumerate(registry.order)
@@ -206,6 +220,9 @@ def package_scope_aliases(record: PackageRecord) -> frozenset[str]:
             package.get("cast_id"),
             package.get("target_age_id"),
             package.get("target_state_id"),
+            package.get("variant_id"),
+            package.get("prop_id"),
+            package.get("location_id"),
         )
         if str(value or "").strip()
     }
@@ -308,15 +325,11 @@ def _readiness(
     artifact = str(
         existing.get("image_artifact_id") or existing.get("video_artifact_id") or ""
     )
-    revisioned = bool(registry.authoring_revision)
+    revisioned = bool(registry.manifest.authoring_revision)
     if revisioned and not registry.is_current:
         return WAITING_FOR_STORY_ATOM, "package_authoring_revision_not_verified"
-    durable = bool(artifact) and (
-        (root / artifact).is_file()
-        or bool(
-            str(existing.get("storage_bucket") or "").strip()
-            and str(existing.get("storage_object_path") or "").strip()
-        )
+    durable = bool(artifact) and durable_artifact_exists(
+        root, existing, rel=artifact
     )
     # Explicit legacy packages retain their historical pointer-based adoption
     # rule. Current revisioned packages never inherit it.
@@ -338,8 +351,37 @@ def _readiness(
         item.get("role") == "parent" and item.get("exists") for item in bindings.items
     ):
         if bindings.missing:
-            return WAITING_FOR_PARENT, "parent artifact is not available"
+            if record.kind == "cast_variant":
+                code = (
+                    "state_reference_parent_missing"
+                    if record.package.get("variant_kind") == "state"
+                    else "age_reference_parent_missing"
+                )
+                return WAITING_FOR_PARENT, code
+            return WAITING_FOR_PARENT, "reference_parent_missing"
     if bindings.missing:
+        if (
+            record.kind.endswith("_base")
+            and str(record.package.get("source_mode") or "") == "supplied"
+            and any(row.get("role") == "supplied_root" for row in bindings.missing)
+        ):
+            return WAITING_FOR_REFERENCE, "supplied_reference_asset_missing"
+        if record.kind == "frame":
+            cast_missing = next(
+                (row for row in bindings.missing if row.get("role") == "cast"),
+                None,
+            )
+            keys = cast_missing.get("keys") if isinstance(cast_missing, dict) else {}
+            if isinstance(keys, dict) and keys.get("state_id"):
+                expected = str(keys.get("state_id") or "")
+                return WAITING_FOR_REFERENCE, (
+                    "cast_state_reference_missing "
+                    f"frame_id={record.package.get('frame_id', '')} "
+                    f"cast_id={keys.get('cast_id', '')} age_id={keys.get('age_id', '')} "
+                    f"state_id={keys.get('state_id', '')} expected_artifact={expected} "
+                    f"package_id={record.identity} authoring_revision={registry.authoring_revision} "
+                    "retryable=true upstream_operation=reference_generation"
+                )
         missing = ", ".join(
             f"{row.get('role')}:{row.get('keys')}" for row in bindings.missing
         )
@@ -389,9 +431,23 @@ def _current_renderer_contract_error(record: PackageRecord) -> str:
     """
     package = record.package
     id_fields: tuple[str, ...]
-    if record.kind == "cast_base":
+    if record.kind in {"cast_base", "prop_base", "location_base"}:
         id_fields = ("package_id", "cast_id")
-    elif record.kind == "cast_variant":
+        if record.kind != "cast_base":
+            id_fields = ("package_id", f"{record.kind.removesuffix('_base')}_id")
+    elif record.kind in {"cast_variant", "prop_variant", "location_variant"}:
+        if record.kind != "cast_variant":
+            id_fields = (
+                "package_id", f"{record.kind.removesuffix('_variant')}_id",
+                "parent_package_id", "variant_id",
+            )
+            for key in id_fields:
+                value = package.get(key)
+                if not isinstance(value, str) or not value.strip() or value != value.strip():
+                    return f"{record.kind}_authored_{key}_missing_or_invalid"
+            if not isinstance(package.get("description"), str) or not package["description"].strip():
+                return f"{record.kind}_authored_description_missing_or_invalid"
+            return ""
         id_fields = ("package_id", "cast_id", "parent_package_id", "target_age_id")
         variant_kind = package.get("variant_kind")
         if variant_kind == "state":
@@ -413,10 +469,19 @@ def _current_renderer_contract_error(record: PackageRecord) -> str:
         ):
             return f"{record.kind}_authored_{key}_missing_or_invalid"
     if (
-        record.kind == "cast_base"
+        record.kind in {"cast_base", "prop_base", "location_base"}
         and str(package.get("source_mode") or "") == "supplied"
     ):
         return ""
+    if (
+        isinstance(package.get("reference_contract"), dict)
+        and record.kind in {"cast_base", "prop_base", "location_base"}
+        and (
+        not isinstance(package.get("description"), str)
+        or not package["description"].strip()
+        )
+    ):
+        return f"{record.kind}_authored_description_missing_or_invalid"
     try:
         if record.kind == "clip":
             from pipeline.storyatom.packages.clip_runtime import clip_runtime_spec

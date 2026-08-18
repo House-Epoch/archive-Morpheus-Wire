@@ -7,11 +7,12 @@ It replaces the prior accumulated notes with the current rebuild contract.
 
 1. `../morpheus_wire_v0.2.1.md` — controlling product/pipeline truth
 2. `../Architecture/GRAPH_V5_ENSEMBLE_PIPELINE.md` — implemented runtime map
-3. `../Architecture/NATIVE_3D_ENGINE.md` — native renderer guidance
-4. `../Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`
-5. `../Architecture/PRODUCTION_OPERATIONS.md`
-6. `TERMINAL_PIPELINE_TESTBED.md`
-7. `FINANCIAL_RECONCILIATION.md`
+3. `../storyatom_consumption_and_progression.md` — Story Atom adapter and progression authority
+4. `../Architecture/NATIVE_3D_ENGINE.md` — native renderer guidance
+5. `../Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`
+6. `../Architecture/PRODUCTION_OPERATIONS.md`
+7. `TERMINAL_PIPELINE_TESTBED.md`
+8. `FINANCIAL_RECONCILIATION.md`
 
 Historical rebuild notes are not active runtime authority. Do not use legacy
 manifest/node-REP orchestration where it conflicts with v0.2.1.
@@ -20,6 +21,7 @@ manifest/node-REP orchestration where it conflicts with v0.2.1.
 
 - Product and pipeline: `docs/morpheus_wire_v0.2.1.md`
 - Implemented direct runtime: `docs/Architecture/GRAPH_V5_ENSEMBLE_PIPELINE.md`
+- Story Atom consumption and progression: `docs/storyatom_consumption_and_progression.md`
 - Native spatial runtime: `docs/Architecture/NATIVE_3D_ENGINE.md`
 - Workflow ledger and integrity runtime:
   `docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`

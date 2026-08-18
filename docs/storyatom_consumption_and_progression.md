@@ -1,0 +1,141 @@
+# Story Atom Consumption and Studio Progression
+
+This is the runtime contract for the Story Atom → Morpheus boundary.
+
+Story Atom authors. Morpheus executes. Studio displays.
+
+There is one consumption path and one progression policy. Stage-specific
+patches that re-interpret Story Atom output are not allowed.
+
+## Layers
+
+```text
+Story Atom agents
+        ↓
+Canonical Store truth
+        ↓
+Mechanical graph / package compilation
+        ↓
+authoring_revision  (immutable contract)
+        ↓
+pipeline.storyatom.consumption   ← one adapter
+        ↓
+Morpheus control (schedule / gate / spend)
+        ↓
+Production runtime (providers)
+        ↓
+Durable project state (operations, artifacts, diagnostics)
+        ↓
+pipeline.storyatom.progression   ← one policy
+        ↓
+Studio (view + user commands)
+```
+
+| Layer | Answers |
+| --- | --- |
+| Story Atom | What should exist? |
+| Consumption | What is the exact packaged contract? |
+| Control | What should happen next? |
+| Runtime | How do we execute this work? |
+| Durable state | What actually happened? |
+| Progression | Which operation is current? |
+| Studio | What does the user see, approve, retry, or cancel? |
+
+## Authority hierarchy
+
+1. **Authored** — package `authoring_revision` and package identities
+2. **Production** — durable artifacts and completion facts
+3. **Execution** — *active* worker attempts only
+4. **Presentation** — workspace overlay and Studio
+
+A stale queue row cannot override a durable completion fact.
+
+A web pod must not recompute `storyatom revision` and rewrite a worker result.
+
+Studio is a projection. It is not a truth source.
+
+## One consumption path
+
+`pipeline.storyatom.consumption.consume_handoff()` is the only mechanical
+read of packaged Story Atom truth for Morpheus control, recovery, overlay,
+retry, and Studio.
+
+It:
+
+* reads clip identity, count, and order from the package list;
+* reads reference role, requiredness, optionality, and order exactly;
+* treats an opening-frame-only clip as valid;
+* never invents `N frames = N clips`;
+* never calls the vendor `revision` CLI.
+
+Reference execution enters through
+`pipeline.storyatom.consumption.consume_package_authority()` and consumes the
+same revisioned registry. Current Story Atom packages carry explicit
+`supplied_reference` and `gen_reference` branches for cast, props, and
+locations. The generated branch transports one complete agent-authored
+renderer description; Morpheus adds only mechanical provider/style
+constraints. A declared but missing supplied asset fails closed. Unversioned
+projects keep the isolated compatibility serializer, while malformed v1
+reference contracts never fall back to graph-field reconstruction.
+
+The packaged fingerprint *is* the authored revision. Workers that hydrate
+the Store may pass an explicit Store hash to fence execution. Web pods use
+the handoff.
+
+## Operations vs attempts
+
+```text
+Operation: reference_build   status = COMPLETE
+  Attempt #1 FAILED
+  Attempt #2 COMPLETE
+```
+
+The failed attempt remains observability. It does not make the operation
+failed after a later success.
+
+`classify_job()` maps a queue row onto:
+
+* `failed_blocking`
+* `failed_nonblocking`
+* `incomplete`
+* `waiting`
+* `degraded`
+* `cancelled`
+* `credit_stop`
+* `complete` / `generating` / `queued`
+
+Purple in Studio is a presentation of one of those classes.
+
+## Durable machine
+
+Retries live inside operations. They do not rename project progression.
+
+```text
+OUTLINE_RUNNING → OUTLINE_READY
+PREPRODUCTION_RUNNING → ENTITY_READY
+REFERENCES_RUNNING → REFERENCES_READY
+SCRIPT_RUNNING → SCRIPT_READY
+FRAMES_RUNNING → TIMELINE_READY
+VIDEO_RUNNING → VIDEO_READY
+EXPORTING → EXPORTED
+```
+
+Recovery asks: what is the earliest genuinely incomplete or actively failed
+operation for the current authoring revision?
+
+## Artifacts
+
+`pipeline.storyatom.production_state.durable_artifact_exists()` is the only
+existence test. Object storage plus the canonical record is existence.
+A missing local file is not absence.
+
+## Diagnostics
+
+`pipeline.storyatom.diagnostics.ExecutionDiagnostic` is the envelope Studio
+renders. `/workspace` must stay readable and attach this record when an
+operation is broken.
+
+## Tests
+
+`tests/test_storyatom_progression_contract.py` is the ladder matrix.
+Individual stage workarounds are not a substitute for that contract.

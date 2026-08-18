@@ -356,8 +356,8 @@ def _clips_from_packages(sa: StoryAtomGraph) -> ProductionSetStatus | None:
         try:
             spec = clip_runtime_spec(
                 record.package,
-                allow_legacy_aliases=(
-                    registry.execution_lane == "legacy_package"
+                allow_legacy_aliases=not bool(
+                    getattr(registry.manifest, "authoring_revision", "")
                 ),
             )
         except Exception:

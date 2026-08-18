@@ -49,7 +49,7 @@ def package_export_entries(
         cid = record.identity
         item = planned.get(record.identity)
         row = item.production if item is not None else {}
-        if authority.authoring_revision and (
+        if registry.file_authoring_revision and (
             item is None or item.readiness != COMPLETE
         ):
             raise RuntimeError(

@@ -34,6 +34,9 @@ function Import-DotEnv([string]$Path) {
 
 Import-DotEnv (Join-Path $repo '.env')
 Import-DotEnv (Join-Path $repo '.env.local')
+if ([string]::IsNullOrWhiteSpace($env:DEEPSEEK_API) -and -not [string]::IsNullOrWhiteSpace($env:DEEPSEEK_API_KEY)) {
+    $env:DEEPSEEK_API = $env:DEEPSEEK_API_KEY
+}
 
 # Spatial is an opt-in product path while its quality is being evaluated.
 # Keep explicit dotenv values, but default every local service to the

@@ -106,6 +106,10 @@ _UPLOAD_IDENTITY_LOCK = (
     "for who or what this is. Do not rewrite face, build, genotype, physiology, "
     "or species from prose."
 )
+_PACKAGE_REFERENCE_KINDS = frozenset({
+    "cast_base", "cast_variant", "prop_base", "prop_variant",
+    "location_base", "location_variant",
+})
 
 
 def _artifact_record(sa: StoryAtomGraph, cid: str) -> dict[str, Any]:
@@ -1063,15 +1067,17 @@ def _package_cast_plan(
     its ``cast_base``/``cast_variant`` payloads even when every package is
     blocked. Raw graph cast prompts must never become a fallback permission.
     """
-    from pipeline.storyatom.packages import LANE_LEGACY_GRAPH, resolve_package_authority
+    from pipeline.storyatom.consumption import consume_package_authority
+    from pipeline.storyatom.packages import LANE_LEGACY_GRAPH
     from pipeline.storyatom.packages.planner import (
         COMPLETE,
         READY_FOR_GENERATION,
         STALE,
+        WAITING_FOR_PARENT,
         plan_packages,
     )
 
-    authority = resolve_package_authority(sa.project_dir)
+    authority = consume_package_authority(sa.project_dir)
     if authority.lane == LANE_LEGACY_GRAPH:
         return None, [], []
     if authority.registry is None:
@@ -1081,7 +1087,7 @@ def _package_cast_plan(
     planned = plan_packages(
         sa.project_dir,
         authority.registry,
-        kinds={"cast_base", "cast_variant"},
+        kinds=_PACKAGE_REFERENCE_KINDS,
         only=only,
     )
     executable = [
@@ -1091,6 +1097,18 @@ def _package_cast_plan(
             force and item.readiness == COMPLETE
         )
     ]
+    ready_ids = {item.identity for item in executable}
+    added = True
+    while added:
+        added = False
+        for item in planned:
+            if item.identity in ready_ids:
+                continue
+            parent = str(item.package.get("parent_package_id") or "")
+            if item.readiness == WAITING_FOR_PARENT and parent in ready_ids:
+                executable.append(item)
+                ready_ids.add(item.identity)
+                added = True
     return authority, planned, executable
 
 
@@ -1107,22 +1125,22 @@ def _select_reference_tasks(
     runtime merely because one side rebuilt the task list independently.
     """
     wanted = {_text(item) for item in (only or []) if _text(item)}
-    package_authority, _package_planned, _package_executable = _package_cast_plan(
+    package_authority, package_planned, _package_executable = _package_cast_plan(
         sa,
         only=only,
         force=force,
     )
     strict_agent_authority = bool(
         package_authority is not None
-        and _text(getattr(package_authority, "authoring_revision", ""))
+        and _text(getattr(package_authority, "file_authoring_revision", ""))
     )
+    package_kinds = {item.kind for item in package_planned}
     scheduled = _tasks(
         sa,
         include_prop_modes=strict_agent_authority,
         include_featured_cast=not strict_agent_authority,
         strict_agent_authority=strict_agent_authority,
     )
-    graph_native = _graph_native_reference_ids(sa)
     if wanted:
         parents = {
             (
@@ -1144,14 +1162,20 @@ def _select_reference_tasks(
             raise MediaWorkflowError(
                 f"{task.cid} has no agent-authored location tour family"
             )
-        if (
-            package_authority is not None
-            and task.cid not in graph_native
-            and task.role in {"cast", "cast_age", "cast_state"}
-        ):
-            # Package authority owns featured-cast payload semantics, prompt,
-            # bindings, output identity and freshness. Never execute the same
-            # unit through the raw graph task, even when its package is blocked.
+        package_owns_task = (
+            task.role in {"cast", "cast_age", "cast_state"}
+            and bool(package_kinds & {"cast_base", "cast_variant"})
+        ) or (
+            task.role in {"prop", "prop_mode"}
+            and bool(package_kinds & {"prop_base", "prop_variant"})
+        ) or (
+            task.role in {"location", "location_tour"}
+            and bool(package_kinds & {"location_base", "location_variant"})
+        )
+        if package_authority is not None and package_owns_task:
+            # Revisioned package authority owns all named entity reference
+            # semantics. Never let a malformed package fall through to graph
+            # reconstruction.
             skipped.append(task.cid)
             continue
         record = get_artifact(sa.production, task.cid)
@@ -1230,8 +1254,14 @@ def reference_provider_call_items(
             # performs no provider call, so it is execution work but not a paid
             # call item.
             if not (
-                item.kind == "cast_base"
-                and _text(item.package.get("source_mode")) == "supplied"
+                item.kind.endswith("_base")
+                and (
+                    _text(item.package.get("source_mode")) == "supplied"
+                    or any(
+                        row.get("role") == "supplied_root" and row.get("exists")
+                        for row in item.bindings.items
+                    )
+                )
             )
         )
     for task in selected:
@@ -1280,7 +1310,7 @@ async def run_reference_generation(
     )
     strict_agent_authority = bool(
         package_authority is not None
-        and _text(getattr(package_authority, "authoring_revision", ""))
+        and _text(getattr(package_authority, "file_authoring_revision", ""))
     )
     report.skipped.extend(skipped)
     report.planned = [
@@ -1294,6 +1324,8 @@ async def run_reference_generation(
                 continue
             if item.readiness == "complete":
                 report.skipped.append(item.identity)
+            elif item.readiness == "waiting_for_parent":
+                report.notes.append(item.why())
             else:
                 report.fail(item.identity, item.why())
     if not pending and not package_executable:
@@ -1372,7 +1404,7 @@ async def run_reference_generation(
                 family = await execute_packages(
                     sa.project_dir,
                     generate=_package_generate,
-                    kinds=["cast_base", "cast_variant"],
+                    kinds=sorted(_PACKAGE_REFERENCE_KINDS),
                     only=[item.identity for item in package_executable],
                     force=effective_force,
                     expected_authoring_revision=execution_revision or None,

@@ -23,6 +23,7 @@ from pipeline.storyatom.packages.reader import (
     load_manifest,
     load_project_manifest,
     packages_available,
+    pricing_failure_detail,
 )
 from pipeline.storyatom.packages.registry import (
     FRESHNESS_CURRENT,
@@ -68,6 +69,7 @@ __all__ = [
     "load_project_manifest",
     "packages_available",
     "package_hash",
+    "pricing_failure_detail",
     "plan_packages",
     "reference_binding_hash",
     "resolve_bindings",

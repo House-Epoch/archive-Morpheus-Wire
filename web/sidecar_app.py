@@ -1387,11 +1387,25 @@ def _pipeline_spawn_kwargs(job_name: str, target_phase: int) -> dict[str, Any]:
     if job_name == "script_generation":
         return {}
     if job_name == "frame_generation" or target_phase == 5:
+        try:
+            from pipeline.storyatom.progression import uses_legacy_prelaunch
+
+            if not uses_legacy_prelaunch(PROJECT_DIR):
+                return {}
+        except Exception:
+            pass
         return {
             "prelaunch": _finalize_review_and_resume_phase4,
             "prelaunch_message": "Applying review updates before frame generation...",
         }
     if job_name == "video_generation" or target_phase == 6:
+        try:
+            from pipeline.storyatom.progression import uses_legacy_prelaunch
+
+            if not uses_legacy_prelaunch(PROJECT_DIR):
+                return {}
+        except Exception:
+            pass
         return {
             "prelaunch": _finalize_entity_edits_before_phase5,
             "prelaunch_message": "Rebuilding prompts before clip generation...",
@@ -2702,16 +2716,19 @@ async def _authorize_paid_stage_spend(
         except SpendAuthorizationError:
             raise
         except Exception as exc:  # noqa: BLE001 - active projects must fail closed
+            from pipeline.storyatom.packages import pricing_failure_detail
+
             logging.getLogger("SpendGate").warning(
-                "storyatom_gate_pricing_failed project=%s stage=%s",
+                "storyatom_gate_pricing_failed project=%s stage=%s error=%s",
                 project_dir.name,
                 stage_name,
+                type(exc).__name__,
                 exc_info=True,
             )
-            raise SpendAuthorizationError(
-                f"{stage_name} cannot be priced from the Story Atom graph "
-                f"({type(exc).__name__})"
-            ) from exc
+            payload = pricing_failure_detail(stage_name, exc)
+            error = SpendAuthorizationError(payload["displayMessage"])
+            error.payload = payload
+            raise error from exc
     # The timeline gate only requests clips spend when a video-render
     # scope is active (_video_render_scope_active) and pages spend when
     # the comic scope is active, so an empty selection here is a real
@@ -2779,7 +2796,11 @@ async def _authorize_paid_stage_spend(
             defer_authoring_binding=defer_authoring_binding,
         )
     except SpendAuthorizationError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+        payload = getattr(exc, "payload", None)
+        raise HTTPException(
+            status_code=409,
+            detail=payload if isinstance(payload, dict) and payload else str(exc),
+        ) from exc
     except (OSError, ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -3490,31 +3511,36 @@ async def _spawn_pipeline_phase_job(
     # whose vendor cannot name a revision fails closed before any hold is placed.
     resolved_authoring_revision = str(expected_authoring_revision or "").strip()
     if expected_authoring_revision is None:
-        local_revision = ""
-        revision_exc: Exception | None = None
-        try:
-            from pipeline.storyatom.adapter import current_authoring_revision
-
-            local_revision = str(
-                current_authoring_revision(project_dir) or ""
-            ).strip()
-        except Exception as exc:  # noqa: BLE001 - completed jobs may still bind
-            revision_exc = exc
         inherited = await _authoring_revision_from_completed_jobs(project_id)
-        # A stale web-pod tree can hash the previous fingerprint successfully.
-        # Prefer a worker-stamped completed-job revision over that local hash.
-        if inherited and (not local_revision or local_revision != inherited):
-            resolved_authoring_revision = inherited
-        else:
-            resolved_authoring_revision = local_revision
-        if not resolved_authoring_revision and revision_exc is not None:
-            try:
-                from pipeline.storyatom.graph_handle import open_story_atom_graph
+        package_revision = ""
+        try:
+            from pipeline.storyatom.consumption import resolve_presentation_revision
 
-                story_atom_active = bool(open_story_atom_graph(project_dir).ready)
-            except Exception:  # noqa: BLE001
-                story_atom_active = False
-            if story_atom_active:
+            package_revision, _source, _available = resolve_presentation_revision(
+                project_dir,
+                completed_job_revision=inherited or None,
+            )
+        except Exception:  # noqa: BLE001 - authoring jobs may predate a handoff
+            package_revision = ""
+        resolved_authoring_revision = str(package_revision or inherited or "").strip()
+        # Paid media is fenced to a packaged fingerprint. Outline/entity/script
+        # authoring creates that package and may start with no revision yet.
+        # Never recompute a web-pod CLI hash here.
+        paid_media = job_name in {
+            "reference_build",
+            "frame_generation",
+            "video_generation",
+            "export",
+        }
+        if paid_media and not resolved_authoring_revision:
+            packaged = False
+            try:
+                from pipeline.storyatom.packages.reader import packages_available
+
+                packaged = bool(packages_available(project_dir))
+            except Exception:
+                packaged = False
+            if packaged:
                 raise HTTPException(
                     status_code=409,
                     detail={
@@ -3526,7 +3552,7 @@ async def _spawn_pipeline_phase_job(
                             "so no work or credit hold was started."
                         ),
                     },
-                ) from revision_exc
+                )
     resolved_retry_revision = str(retry_scope_revision or "").strip()
     if retry_targets and not resolved_retry_revision:
         resolved_retry_revision = resolved_authoring_revision
@@ -3966,21 +3992,30 @@ async def _spawn_pipeline_phase_job(
                             _media_estimate = _ceiling
                             _priced_from_storyatom = True
                     except SpendAuthorizationError as exc:
+                        payload = getattr(exc, "payload", None)
                         raise HTTPException(
                             status_code=409,
-                            detail=f"Cannot price the complete {job_name} plan: {exc}",
+                            detail=(
+                                payload
+                                if isinstance(payload, dict) and payload
+                                else f"Cannot price the complete {job_name} plan: {exc}"
+                            ),
                         ) from exc
                     except Exception as exc:  # noqa: BLE001 - active projects fail closed
+                        from pipeline.storyatom.packages import pricing_failure_detail
+
                         logging.getLogger("SpendGate").warning(
-                            "storyatom_job_ceiling_failed project=%s job=%s",
+                            "storyatom_job_ceiling_failed project=%s job=%s error=%s",
                             project_id,
                             job_name,
+                            type(exc).__name__,
                             exc_info=True,
                         )
                         if _storyatom_active:
+                            payload = pricing_failure_detail(job_name, exc)
                             raise HTTPException(
                                 status_code=409,
-                                detail=f"Cannot price the complete {job_name} plan from Story Atom",
+                                detail=payload,
                             ) from exc
                 if not _priced_from_storyatom and not _storyatom_active and _graph_path.is_file() and job_name in {
                     "reference_build",

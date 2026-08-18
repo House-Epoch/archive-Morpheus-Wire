@@ -370,9 +370,9 @@ def overlay_project_worker_revisions(
             revision_available=True,
         )
     try:
-        from pipeline.storyatom.adapter import current_authoring_revision
+        from pipeline.storyatom.consumption import resolve_presentation_revision
 
-        current = str(current_authoring_revision(project_dir) or "").strip()
+        current, _source, available = resolve_presentation_revision(project_dir)
     except Exception as exc:  # noqa: BLE001 - status becomes typed unavailable
         LOGGER.warning(
             "workspace_worker_revision_unavailable error_type=%s",
@@ -383,11 +383,26 @@ def overlay_project_worker_revisions(
             current_revision=None,
             revision_available=False,
         )
-    return apply_worker_revision_overlay(
+    overlaid = apply_worker_revision_overlay(
         workers,
-        current_revision=current,
-        revision_available=True,
+        current_revision=current or None,
+        revision_available=available,
     )
+    try:
+        from pipeline.storyatom.progression import (
+            apply_classifications_to_workers,
+            evaluate_progression,
+        )
+
+        snapshot = evaluate_progression(project_dir, jobs=overlaid)
+        return apply_classifications_to_workers(overlaid, snapshot)
+    except Exception:  # noqa: BLE001 - revision overlay is still valid
+        LOGGER.warning(
+            "workspace_worker_progression_overlay_failed dir=%s",
+            project_dir,
+            exc_info=True,
+        )
+        return overlaid
 
 
 def _safe_failure_code(value: Any) -> str:

@@ -932,7 +932,12 @@ async def run_image_generation(
             grant=grant,
             publish=publish,
         )
-    if authority.registry is not None and authority.registry.authoring_revision:
+    file_revision = ""
+    if authority.registry is not None:
+        file_revision = str(
+            getattr(authority.registry.manifest, "authoring_revision", "") or ""
+        ).strip()
+    if file_revision:
         report = WorkflowReport(kind="image_generation", stage="frames")
         report.fail("packages", "waiting_for_story_atom: current handoff has no frame packages")
         return report
@@ -1180,7 +1185,12 @@ async def run_page_generation(
             grant=grant,
             publish=publish,
         )
-    if authority.registry is not None and authority.registry.authoring_revision:
+    page_file_revision = ""
+    if authority.registry is not None:
+        page_file_revision = str(
+            getattr(authority.registry.manifest, "authoring_revision", "") or ""
+        ).strip()
+    if page_file_revision:
         report = WorkflowReport(kind="page_generation", stage="pages")
         report.fail("packages", "waiting_for_story_atom: current handoff has no comic-page packages")
         return report

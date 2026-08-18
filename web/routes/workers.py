@@ -298,9 +298,27 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                 inherited = str(await getter(project_id) or "").strip()
             except Exception:
                 inherited = ""
+        try:
+            from pipeline.storyatom.consumption import consume_handoff
+
+            consumed = consume_handoff(
+                project_dir,
+                completed_job_revision=inherited or None,
+            )
+            if consumed.authoring_revision:
+                return consumed.authoring_revision, consumed.revision_source
+        except Exception:
+            logging.getLogger(__name__).warning(
+                "retry_revision_consumption_failed project=%s",
+                project_id,
+                exc_info=True,
+            )
         if inherited:
             return inherited, "inherited"
-        return _current_retry_authoring_revision(project_dir, failed_job), "local"
+        observed = _observed_authoring_revision(failed_job)
+        if observed:
+            return observed, "observed"
+        return "", "unavailable"
 
     def _current_retry_authoring_revision(
         project_dir: Path,
@@ -310,16 +328,17 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
     ) -> str:
         observed = _observed_authoring_revision(failed_job)
         if prefer_observed and observed:
-            # The worker that failed the fence already hashed the hydrated
-            # project tree. A multi-pod web sidecar can still be sitting on a
-            # stale scaffold, so prefer that observed current over a local
-            # `storyatom revision` read that would re-stamp the stale digest
-            # and fail the same way again.
             return observed
         try:
-            from pipeline.storyatom.adapter import current_authoring_revision
+            from pipeline.storyatom.consumption import resolve_presentation_revision
 
-            return str(current_authoring_revision(project_dir) or "").strip()
+            revision, _source, available = resolve_presentation_revision(project_dir)
+            if revision:
+                return revision
+            if observed:
+                return observed
+            if available:
+                return revision
         except Exception as exc:  # noqa: BLE001 - paid retry fails closed
             if observed:
                 return observed
@@ -341,6 +360,7 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                     },
                 ) from exc
             return ""
+        return observed
 
     async def _release_stale_retry_hold(
         project_id: str,
