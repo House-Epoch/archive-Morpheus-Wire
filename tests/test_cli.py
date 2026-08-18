@@ -535,6 +535,14 @@ class RunDiagnosticsTest(_SandboxCase):
     def _detail(self) -> dict:
         return self.project.read_json(P.RUN_REPORT)
 
+    def test_retry_clears_the_prior_error_from_running_status(self) -> None:
+        self.project.update_status(status="failed", error="old failure")
+
+        self._run(["1"])
+
+        status = self.project.read_json(P.STATUS)
+        self.assertEqual(status.get("error"), "")
+
     def test_the_status_count_agrees_with_the_detail_it_points_at(self) -> None:
         self._run(["1"])
 

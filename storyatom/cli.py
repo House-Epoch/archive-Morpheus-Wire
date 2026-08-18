@@ -474,7 +474,11 @@ async def run_waves(
             # run nobody scoped a directory named after an answer nobody gave.
             declared_scope=scope,
         )
-        project.update_status(status="running", run=run_id, waves=list(waves))
+        # A retry is a new attempt. Keep the prior failure in durable run/event
+        # history, but do not present it as the error of the currently running
+        # attempt. Previously status="running" retained status.json.error, so a
+        # healthy retry displayed yesterday's traceback until it completed.
+        project.update_status(status="running", error="", run=run_id, waves=list(waves))
         try:
             report = await runner.run(waves)
         except BaseException as exc:
