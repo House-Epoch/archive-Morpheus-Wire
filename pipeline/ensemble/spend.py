@@ -878,7 +878,13 @@ def _story_atom_verdict(
             if sandbox is not None and (Path(sandbox) / "store.db").is_file():
                 from pipeline.storyatom.adapter import current_authoring_revision
 
-                authoring_revision = current_authoring_revision(project_dir)
+                try:
+                    authoring_revision = current_authoring_revision(project_dir)
+                except Exception:
+                    # The web pod may not have the vendor `revision` CLI or a
+                    # current package handoff. Price the graph call list
+                    # anyway; spawn binds the worker-observed revision.
+                    authoring_revision = ""
         if graph_items:
             return StageSpendVerdict(
                 PRICE,
