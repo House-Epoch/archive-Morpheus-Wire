@@ -81,3 +81,21 @@ def test_redaction_keeps_the_surrounding_diagnosis() -> None:
 def test_ordinary_text_is_left_alone() -> None:
     line = "RuntimeError: clip_scene_0001_0001 consumed 3 frames but 2 were durable"
     assert worker._redact_secrets(line) == line
+
+
+def test_windows_max_path_failure_is_classified_actionably() -> None:
+    path = "C:\\mw\\" + "p" * 250
+    stderr = [
+        "FileNotFoundError: [Errno 2] No such file or directory: " + repr(path)
+    ]
+
+    assert worker._classify_failure_cause(stderr, 1, []) == "project_path_too_long"
+
+
+def test_short_missing_path_remains_a_missing_project_file() -> None:
+    stderr = [
+        "FileNotFoundError: [Errno 2] No such file or directory: "
+        "'C:\\mw\\project\\graph.json'"
+    ]
+
+    assert worker._classify_failure_cause(stderr, 1, []) == "project_files_missing"

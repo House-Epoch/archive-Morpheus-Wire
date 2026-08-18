@@ -362,6 +362,51 @@ def test_pipeline_job_status_converts_authoring_revision_failure_to_replanning()
     }
 
 
+def test_pipeline_job_status_surfaces_safe_file_hydration_failure() -> None:
+    projected = pipeline_job_status_from_row(
+        {
+            "job_key": "atom_outline",
+            "status": "error",
+            "message": (
+                "Pipeline job failed (exit 1, unknown): FileNotFoundError: "
+                "[Errno 2] No such file or directory: "
+                "'C:\\private\\member\\project'"
+            ),
+            "payload": {"failure_cause": "unknown"},
+        }
+    )
+
+    assert projected is not None
+    execution = projected["execution"]
+    assert execution["state"] == "failed"
+    assert execution["reasonCode"] == "project_files_missing"
+    assert execution["failureClass"] == "FileNotFoundError"
+    assert execution["displayMessage"] == (
+        "This operation could not find a required project file. Verify the "
+        "project's durable data, then retry."
+    )
+    assert "C:\\private" not in repr(execution)
+
+
+def test_pipeline_job_status_explains_classified_windows_path_limit() -> None:
+    projected = pipeline_job_status_from_row(
+        {
+            "job_key": "atom_outline",
+            "status": "error",
+            "message": "Pipeline job failed (exit 1, project_path_too_long)",
+            "payload": {"failure_cause": "project_path_too_long"},
+        }
+    )
+
+    assert projected is not None
+    execution = projected["execution"]
+    assert execution["reasonCode"] == "project_path_too_long"
+    assert execution["displayMessage"] == (
+        "A generated project path exceeded the local Windows path limit. "
+        "Restart local development with a shorter data directory, then retry."
+    )
+
+
 def test_pipeline_job_status_keeps_automatic_revision_handoff_as_a_wait() -> None:
     projected = pipeline_job_status_from_row(
         {

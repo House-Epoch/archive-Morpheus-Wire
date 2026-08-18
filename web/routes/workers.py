@@ -27,6 +27,11 @@ _CLEAR_FAILURE_DROP_KEYS: frozenset[str] = frozenset(
         "dead_lettered_at",
         "dead_lettered_by",
         "failure_cause",
+        "failure_detail",
+        "stderr_excerpt",
+        "failed_items_summary",
+        "output_fingerprints",
+        "repeated_failure_alert",
         "attempt_count",
         "last_claim_at",
         # Drop build-revision pins so a web-service retry after a worker
@@ -461,7 +466,7 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
     async def _clear_circuit_breaker_for_retry(
         project_id: str, worker_id: str, row: dict[str, Any]
     ) -> bool:
-        """Drop the circuit-breaker gate so an operator retry can actually run.
+        """Retire prior-attempt diagnostics before an operator retry runs.
 
         Retry IS an explicit operator reset, exactly like /clear-failure, and it
         has to clear the same gate. It did not: the breaker stayed in the
@@ -476,13 +481,25 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
         placed a fresh 9-credit hold for a job that never ran (16 holds / 226
         credits on that project alone).
 
-        Forensics are preserved as `prior_circuit_breaker`, matching
-        /clear-failure.
+        Forensics are preserved as `prior_circuit_breaker` and
+        `prior_failure_cause`, matching /clear-failure. Attempt-specific tails
+        and fingerprints must not describe the newly running attempt.
         """
         payload_raw = row.get("payload")
         payload = dict(payload_raw) if isinstance(payload_raw, dict) else {}
         breaker = payload.get("circuit_breaker")
-        if not isinstance(breaker, dict) or not breaker:
+        prior_failure_cause = str(payload.get("failure_cause") or "").strip()
+        attempt_diagnostics = {
+            "failure_cause",
+            "failure_detail",
+            "stderr_excerpt",
+            "failed_items_summary",
+            "output_fingerprints",
+            "repeated_failure_alert",
+        }
+        if (not isinstance(breaker, dict) or not breaker) and not any(
+            key in payload for key in attempt_diagnostics
+        ):
             return False
         persistence = deps.get_pipeline_jobs_persistence()
         if persistence is None:
@@ -491,7 +508,12 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
         if update_pipeline_job is None:
             return False
         payload.pop("circuit_breaker", None)
-        payload["prior_circuit_breaker"] = breaker
+        if isinstance(breaker, dict) and breaker:
+            payload["prior_circuit_breaker"] = breaker
+        for key in attempt_diagnostics:
+            payload.pop(key, None)
+        if prior_failure_cause:
+            payload["prior_failure_cause"] = prior_failure_cause
         payload["circuit_breaker_cleared_at"] = datetime.now(timezone.utc).isoformat()
         await update_pipeline_job(
             project_id=project_id,
@@ -508,7 +530,7 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             # back in and the next claim re-quarantines. Measured live
             # 2026-07-28: retry on the deploy carrying this fix still died in
             # 0.46s with the breaker intact and no `prior_circuit_breaker`.
-            payload_drop_keys=frozenset({"circuit_breaker"}),
+            payload_drop_keys=frozenset({"circuit_breaker"}) | attempt_diagnostics,
         )
         return True
 
