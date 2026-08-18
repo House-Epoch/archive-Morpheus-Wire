@@ -2743,6 +2743,11 @@ async def _authorize_paid_stage_spend(
             )
         captured_revision = str(expected_authoring_revision or "").strip()
         plan_revision = str(getattr(plan, "authoring_revision", "") or "").strip()
+        if captured_revision and not plan_revision:
+            from dataclasses import replace as _replace_plan
+
+            plan = _replace_plan(plan, authoring_revision=captured_revision)
+            plan_revision = captured_revision
         if captured_revision and plan_revision != captured_revision:
             raise SpendAuthorizationError(
                 f"authoring_revision_mismatch: expected={captured_revision} "
@@ -3472,36 +3477,43 @@ async def _spawn_pipeline_phase_job(
     # whose vendor cannot name a revision fails closed before any hold is placed.
     resolved_authoring_revision = str(expected_authoring_revision or "").strip()
     if expected_authoring_revision is None:
+        local_revision = ""
+        revision_exc: Exception | None = None
         try:
             from pipeline.storyatom.adapter import current_authoring_revision
 
-            resolved_authoring_revision = str(
+            local_revision = str(
                 current_authoring_revision(project_dir) or ""
             ).strip()
-        except Exception as revision_exc:  # noqa: BLE001 - try completed-job evidence
-            inherited = await _authoring_revision_from_completed_jobs(project_id)
-            if inherited:
-                resolved_authoring_revision = inherited
-            else:
-                try:
-                    from pipeline.storyatom.graph_handle import open_story_atom_graph
+        except Exception as exc:  # noqa: BLE001 - completed jobs may still bind
+            revision_exc = exc
+        inherited = await _authoring_revision_from_completed_jobs(project_id)
+        # A stale web-pod tree can hash the previous fingerprint successfully.
+        # Prefer a worker-stamped completed-job revision over that local hash.
+        if inherited and (not local_revision or local_revision != inherited):
+            resolved_authoring_revision = inherited
+        else:
+            resolved_authoring_revision = local_revision
+        if not resolved_authoring_revision and revision_exc is not None:
+            try:
+                from pipeline.storyatom.graph_handle import open_story_atom_graph
 
-                    story_atom_active = bool(open_story_atom_graph(project_dir).ready)
-                except Exception:  # noqa: BLE001
-                    story_atom_active = False
-                if story_atom_active:
-                    raise HTTPException(
-                        status_code=409,
-                        detail={
-                            "error": "authoring_revision_unavailable",
-                            "projectId": project_id,
-                            "jobKey": job_name,
-                            "message": (
-                                "Story Atom could not provide a stable authored revision, "
-                                "so no work or credit hold was started."
-                            ),
-                        },
-                    ) from revision_exc
+                story_atom_active = bool(open_story_atom_graph(project_dir).ready)
+            except Exception:  # noqa: BLE001
+                story_atom_active = False
+            if story_atom_active:
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "error": "authoring_revision_unavailable",
+                        "projectId": project_id,
+                        "jobKey": job_name,
+                        "message": (
+                            "Story Atom could not provide a stable authored revision, "
+                            "so no work or credit hold was started."
+                        ),
+                    },
+                ) from revision_exc
     resolved_retry_revision = str(retry_scope_revision or "").strip()
     if retry_targets and not resolved_retry_revision:
         resolved_retry_revision = resolved_authoring_revision
