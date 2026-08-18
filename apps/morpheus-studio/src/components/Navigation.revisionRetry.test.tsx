@@ -141,4 +141,31 @@ describe('Navigation revision recovery precedence', () => {
       expect(bridgeService.cancelProjectJobsViaBridge).not.toHaveBeenCalled();
     },
   );
+
+  it('retries the fenced job even when entity review is already open', async () => {
+    const preproductionWorker: WorkerStatus = {
+      ...revisionWorker,
+      id: 'preproduction_build',
+      name: 'Spatial scene plan',
+      execution: {
+        ...revisionWorker.execution!,
+        jobKey: 'preproduction_build',
+      },
+    };
+    useMorpheusStore.setState({
+      currentProject: { ...project, status: 'entity_review', progress: 42 },
+      workers: [preproductionWorker],
+      executionState: preproductionWorker.execution ?? null,
+    });
+    vi.mocked(API.workers.getStatus).mockResolvedValue([preproductionWorker]);
+    render(<Navigation />);
+
+    const button = screen.getByTestId('workflow-continue-button') as HTMLButtonElement;
+    expect(button.textContent).toContain('refresh & retry');
+    fireEvent.click(button);
+
+    await waitFor(() => {
+      expect(API.workers.retry).toHaveBeenCalledWith('project_1', 'preproduction_build');
+    });
+  });
 });

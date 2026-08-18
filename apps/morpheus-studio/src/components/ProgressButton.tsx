@@ -36,6 +36,8 @@ export interface ProgressButtonProps {
   continueGate?: WorkflowGate | null;
   /** Pipeline blocked or a worker is in error — surfaces red RETRY. */
   hasFailed?: boolean;
+  /** Authored-revision fence — retry outranks an open review gate. */
+  forceRetry?: boolean;
   failureMessage?: string | null;
   isBusy?: boolean;
   disabled?: boolean;
@@ -80,6 +82,7 @@ export function ProgressButton({
   uploadsPending = 0,
   continueGate = null,
   hasFailed = false,
+  forceRetry = false,
   failureMessage = null,
   isBusy = false,
   disabled = false,
@@ -142,6 +145,7 @@ export function ProgressButton({
     // A raw queued sibling cannot make an explicit revision retry disappear:
     // that queued attempt is fenced until the plan is refreshed.
     hasFailed: hasFailed && (!running.length || revisionRetryRequested) && !isPaused,
+    forceRetry: forceRetry || revisionRetryRequested,
     isPaused,
     hasActiveWorkers,
     // Disambiguates the ladder's two `generating_assets` points:

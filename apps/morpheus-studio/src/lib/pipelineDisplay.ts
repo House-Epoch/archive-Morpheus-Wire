@@ -757,6 +757,12 @@ export function progressButtonState(input: {
   /** Pipeline worker error or blocked ledger — surfaces RETRY. */
   hasFailed?: boolean;
   /**
+   * An explicit authored-revision fence. This outranks an open review gate:
+   * leftover artifacts can open entity_review while preproduction still
+   * failed the fence, and Approve would start the next paid stage stale.
+   */
+  forceRetry?: boolean;
+  /**
    * User-paused frame/video job. Only applied on generating_frames /
    * generating_video so earlier waves stay non-interactive progress.
    */
@@ -828,7 +834,7 @@ export function progressButtonState(input: {
   // gate is open, approve wins and the failure is surfaced in the label copy;
   // per-job retry stays available in the worker strip.
   const gateOpen = isReviewStatus(status) || Boolean(input.canApprove);
-  if (input.hasFailed && !gateOpen) {
+  if (input.forceRetry || (input.hasFailed && !gateOpen)) {
     return {
       wave,
       mode: 'retry',

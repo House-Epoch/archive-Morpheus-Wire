@@ -166,6 +166,8 @@ def test_a_hold_failure_is_not_reported_as_a_credit_shortfall(
     assert excinfo.value.detail["error"] == "economy_preflight_blocked"
     # No shortfall is quoted, because there is no shortfall.
     assert excinfo.value.detail["shortCredits"] == 0
+    assert "not a balance problem" in excinfo.value.detail["message"]
+    assert excinfo.value.detail["displayMessage"] == excinfo.value.detail["message"]
 
     assert not _blocked_events(_denied_economy), "must not claim a credit shortfall"
     preflight = [r for r in _denied_economy if r.get("event") == PREFLIGHT_EVENT]

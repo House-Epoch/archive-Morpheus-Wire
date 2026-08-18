@@ -581,8 +581,10 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     }
     // A revision fence is an explicit API action, not a transport toggle.
     // Keep it ahead of Pause/Cancel even while another raw row says queued.
-    // A creative review gate remains authoritative over historical recovery.
-    if (hasRevisionRetryAction && !gateOpen) {
+    // It also outranks an open review gate: entity_review can open from
+    // leftover artifacts while preproduction still failed the fence, and
+    // approving then starts the next paid stage against a stale graph.
+    if (hasRevisionRetryAction) {
       void handleRetry();
       return;
     }
@@ -719,15 +721,16 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   // the real precondition (it is derived from a *_review
                   // status), and `continueDisabled` above already guards the
                   // click handler without consulting hasFailed.
-                  canApprove={gateOpen}
+                  canApprove={gateOpen && !hasRevisionRetryAction}
                   uploadsPending={uploadsInFlight.length}
                   continueGate={continueGate}
                   hasFailed={hasFailed && (!isStagePaused || hasRevisionRetryAction)}
+                  forceRetry={hasRevisionRetryAction}
                   failureMessage={failureMessage}
                   isBusy={isContinuing || isRetrying || isTransportBusy}
                   isPaused={isStagePaused && !hasRevisionRetryAction}
                   disabled={
-                    hasRevisionRetryAction && !gateOpen
+                    hasRevisionRetryAction
                       ? isRetrying
                       : hasFailed && !gateOpen && !isStagePaused
                       ? !retryWorkerId || isRetrying
@@ -747,7 +750,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                     // generic lock copy cannot; ProgressButton prefers this.
                     uploadLockTitle
                       ? uploadLockTitle
-                      : hasRevisionRetryAction && !gateOpen
+                      : hasRevisionRetryAction
                         ? failureMessage || 'Story changes were detected. Refresh the plan and try again.'
                       : hasFailed && !isStagePaused
                       ? failureMessage || 'Something stopped early. Click to try again.'
