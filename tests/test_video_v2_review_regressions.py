@@ -72,7 +72,10 @@ def test_comic_page_uses_panels_as_video_pictures(tmp_path) -> None:
 
 def _seed_scene(store: Store, scope: str | None = None) -> str:
     frame_id = "frame_scene_0001_0001"
-    _write(store, "scene_0001", wave="4", author="scene_agent", scope=scope)
+    _write(
+        store, "scene_0001", wave="4", author="scene_agent",
+        fields={"number": 1}, scope=scope,
+    )
     _write(
         store,
         frame_id,
@@ -180,6 +183,14 @@ def _seed_two_dialogue_acting(store: Store, frame_id: str) -> tuple[str, dict]:
                     "frames": [
                         {"frame_id": frame_id, "role": "opening_anchor", "order": 1}
                     ],
+                    "references": {
+                        "required": [{
+                            "reference_id": frame_id,
+                            "role": "opening_anchor",
+                            "required": True,
+                        }],
+                        "optional": [],
+                    },
                     "primary_duration_s": 6,
                     "extension_budget_s": 0,
                 }
@@ -298,6 +309,14 @@ class _PlannerClient:
                                                 "order": 1,
                                             }
                                         ],
+                                        "references": {
+                                            "required": [{
+                                                "reference_id": self.frame_id,
+                                                "role": "opening_anchor",
+                                                "required": True,
+                                            }],
+                                            "optional": [],
+                                        },
                                         "primary_duration_s": 4,
                                         "extension_budget_s": 0,
                                     }

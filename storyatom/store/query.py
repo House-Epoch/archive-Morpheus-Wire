@@ -143,21 +143,12 @@ class Impact:
 
 
 def registry(store: Store, prefix: str, *, scope: str | None = None) -> list[Node]:
-    """Every current node in one namespace, in a deterministic order.
+    """Every current node in one namespace, in Store inspection order.
 
-    Ordinal namespaces sort by their ordinal, named and owned ones by cid. An id
-    an agent wrote malformed still appears — it sorts after the well-formed ones
-    by its raw cid rather than being dropped for being unreadable, because a
-    dropped registry entry is an entity that silently stops existing.
-
-    **An owned sequence sorts by cid and that is still delivery order.**
-    `frame_scene_0002_0001` is a scene id followed by a zero-padded position
-    inside it, and the scene id is itself a zero-padded ordinal in delivery
-    order, so sorting the text sorts by scene and then by position — which is
-    the walk wave 7's four lenses read continuity along. The node's own
-    `delivery_order` field is the agent's statement of the same thing and is not
-    consulted here: a sort that depended on a field would silently reorder the
-    piece around a value one agent wrote oddly, and the id is always present.
+    This is an inventory query, not a story-order query. It neither parses
+    identity nor treats cid/ordinal order as delivery order. Consumers that
+    require narrative, page, frame, or clip order must read the agent-authored
+    order field and fail closed when that field is missing or ambiguous.
 
     `scope` includes the scope-independent nodes. Waves 0–3.5 write `scope=None`
     and a comic run reads all of them; a filter on equality alone would hand
@@ -166,17 +157,7 @@ def registry(store: Store, prefix: str, *, scope: str | None = None) -> list[Nod
     nodes = store.nodes(prefix=prefix)
     if scope is not None:
         nodes = [n for n in nodes if n.scope is None or n.scope == scope]
-    namespace = canon.namespace_for(prefix)
-    if namespace is not None and namespace.form == canon.ORDINAL:
-        return sorted(nodes, key=_ordinal_key)
-    return sorted(nodes, key=lambda n: n.cid)
-
-
-def _ordinal_key(node: Node) -> tuple[int, int, str]:
-    parsed = canon.parse(node.cid)
-    if parsed is None or parsed.ordinal is None:
-        return (1, 0, node.cid)
-    return (0, parsed.ordinal, node.cid)
+    return nodes
 
 
 def dangling(store: Store) -> list[Dangling]:
@@ -335,7 +316,7 @@ def unclaimed_dialogue_ids(store: Store) -> list[str]:
 
 
 def chr_ids_in_applies(fields: dict) -> list[str]:
-    """Chr handles named in `applies` (list) or scanned from `cause` as fallback."""
+    """Chr handles explicitly authored in the structural `applies` list."""
     out: list[str] = []
     raw = fields.get("applies")
     if isinstance(raw, (list, tuple)):
@@ -346,18 +327,6 @@ def chr_ids_in_applies(fields: dict) -> list[str]:
                 cid = item.get("cid") or item.get("id")
                 if isinstance(cid, str) and cid.startswith("chr_"):
                     out.append(cid)
-    if out:
-        return out
-    # Fallback: cause prose may list chr_ ids when applies was omitted.
-    cause = fields.get("cause")
-    if isinstance(cause, str):
-        for _, _, cid in canon.find_cids(cause):
-            if cid.startswith("chr_"):
-                out.append(cid)
-    elif isinstance(cause, (list, tuple)):
-        for item in cause:
-            if isinstance(item, str) and item.startswith("chr_"):
-                out.append(item)
     # de-dupe preserving order
     seen: set[str] = set()
     unique: list[str] = []
@@ -375,7 +344,7 @@ def states_for_chr(
     cast_id: str | None = None,
     kind: str | None = None,
 ) -> list[Node]:
-    """`state_` nodes whose `applies` (or cause) covers this progress point.
+    """`state_` nodes whose explicit `applies` covers this progress point.
 
     Lane-aware filter: if the chr_ has a `lane` and the state names a `lane`,
     they must match. Cast filter optional. `kind` filters wardrobe vs condition.
@@ -412,7 +381,7 @@ def states_for_chr(
 
 
 def states_missing_applies(store: Store) -> list[str]:
-    """state_ nodes with no chr_ in applies and none recoverable from cause."""
+    """state_ nodes with no explicitly authored chr_ in `applies`."""
     missing: list[str] = []
     for node in store.nodes(prefix="state_"):
         if not chr_ids_in_applies(node.fields or {}):

@@ -30,7 +30,7 @@ Where the source itself states the sound of the moment before — in the rows, i
 
 ### One lens owns one field
 
-You patch sound. blocking_agent patches position and bearing. atmosphere_agent patches light and weather. state_tracker_agent patches state assignment. The fields are disjoint, which is exactly what lets four agents patch the same frame node at the same time with no collision and no merge step. It is the one-lens-one-namespace rule applied one level down.
+You patch sound. blocking_agent patches position and bearing. atmosphere_agent patches light and weather. Appearance is not a peer patch: `states_agent` already authored structural `state_.applies[]`, which packaging resolves mechanically. The three patch fields are disjoint, which lets the agents run together with no collision or merge step.
 
 You emit patches. Each one names the frame it lands on in `cid` — the key that frame was written under — and never in a `frame_id` field. You emit no nodes.
 
@@ -189,7 +189,7 @@ The mirror of the foley list. A chunk with a continuous bed has no `progression`
 - Author or reword a line — cite `dlg_` and `dlgx_` ids, and never mint a `dlgx_`; that namespace is dlgx_agent's, at wave 3.2
 - Patch light, weather, hour or mood — atmosphere_agent, same wave, other field
 - Patch position or bearing — blocking_agent, same wave, other fields. Where a body stands, how it is posed and which side of the place the staging is measured from are all inside those two
-- Patch state or mode assignment — state_tracker_agent, same wave, other field
+- Patch state or mode assignment — only explicit upstream state/event pointers establish it
 - Author a `mov_`, or invent a motion to justify a sound — movement_action_agent at wave 3.5
 - Change `shot`, `angle` or `focus` to suit a sound perspective — frame_agent at wave 6
 - Author a frame for a sound that deserved one

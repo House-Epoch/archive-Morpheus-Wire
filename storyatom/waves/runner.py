@@ -1248,12 +1248,7 @@ class WaveRunner:
                 page_id = str(node.fields.get("page_id") or "")
                 if page_id == chunk.cid or chunk.cid in _ids_in(node):
                     pictures.append(node)
-                else:
-                    # Owner-scoped id embeds the page: panel_page_0001_0002
-                    parsed = canon.parse(node.cid)
-                    if parsed is not None and getattr(parsed, "owner_cid", None) == chunk.cid:
-                        pictures.append(node)
-            return pictures
+            return sorted(pictures, key=_authored_picture_order)
 
         units = _ids_in(chunk)
         held = self.policy.scope.wave5_container
@@ -1262,12 +1257,13 @@ class WaveRunner:
                 if chunk.cid in _ids_in(node):
                     units |= _ids_in(node)
 
-        return [
+        pictures = [
             node
             for prefix in targets
             for node in registry(self.store, prefix, scope=scope)
             if str(node.fields.get(FRAME_UNIT_FIELD, "")) in units
         ]
+        return sorted(pictures, key=_authored_picture_order)
 
     def _chunk_frame_lines(self, frames: list[Any]) -> list[str]:
         """The chunk's frames, in delivery order — segment 9, and only segment 9.
@@ -2242,3 +2238,10 @@ def _sandbox(store: Any) -> Path | None:
         return sandbox_of(store)
     except (AttributeError, ValueError):
         return None
+
+
+def _authored_picture_order(node: Any) -> tuple[bool, int, str]:
+    """Stable display key; gates reject missing/duplicate authored order."""
+    raw = (node.fields or {}).get("delivery_order")
+    value = raw if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0 else None
+    return (value is None, value or 0, node.cid)

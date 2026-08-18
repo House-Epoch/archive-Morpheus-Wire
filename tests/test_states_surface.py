@@ -67,15 +67,117 @@ class StatesSurfaceCase(unittest.TestCase):
             },
         )
 
-    def test_chr_ids_from_applies_and_cause(self) -> None:
+    def test_chr_ids_come_only_from_explicit_applies(self) -> None:
         self.assertEqual(
             chr_ids_in_applies({"applies": ["chr_0001", "chr_0002"]}),
             ["chr_0001", "chr_0002"],
         )
         self.assertEqual(
             chr_ids_in_applies({"cause": "rain on chr_0003 and chr_0004"}),
-            ["chr_0003", "chr_0004"],
+            [],
         )
+
+    def test_cause_prose_cannot_make_a_state_apply(self) -> None:
+        self._chr("chr_0001")
+        self.store.write_node(
+            cid="state_prose_only",
+            type="state",
+            wave="3.5",
+            authored_by="states_agent",
+            run="r1",
+            scope="short-film",
+            fields={
+                "cast_id": "cast_lila",
+                "kind": "wardrobe",
+                "cause": "rain begins at chr_0001",
+                "wardrobe": {"top": "coat"},
+            },
+        )
+        self.assertEqual(states_for_chr(self.store, "chr_0001"), [])
+        self.assertIn("state_prose_only", states_missing_applies(self.store))
+
+    def test_picture_prose_cannot_create_surface_membership(self) -> None:
+        self._chr("chr_0001")
+        self._state(
+            "state_explicit",
+            cast_id="cast_lila",
+            applies=["chr_0001"],
+        )
+        self.store.write_node(
+            cid="frame_scene_0001_0001",
+            type="frame",
+            wave="6",
+            authored_by="frame_agent",
+            run="r1",
+            scope="short-film",
+            fields={"composition": "A sign happens to read chr_0001."},
+        )
+        surface = surface_for_roots(self.store, ["frame_scene_0001_0001"])
+        picture = surface["by_picture"]["frame_scene_0001_0001"]
+        self.assertEqual(picture["chr_ids"], [])
+        self.assertEqual(picture["wardrobe"], [])
+
+    def test_identifier_owner_cannot_create_surface_membership(self) -> None:
+        """An evt cid spelling a beat is identity, not an authored pointer."""
+        self._chr("chr_0001")
+        self._state("state_explicit", cast_id="cast_lila", applies=["chr_0001"])
+        self.store.write_node(
+            cid="beat_scene_0001_0001",
+            type="beat",
+            wave="5",
+            authored_by="beat_agent",
+            run="r1",
+            scope="short-film",
+            fields={"source_events": ["chr_0001"]},
+        )
+        self.store.write_node(
+            cid="evt_beat_scene_0001_0001_0001",
+            type="evt",
+            wave="5",
+            authored_by="beat_agent",
+            run="r1",
+            scope="short-film",
+            fields={"description": "the authored instant"},
+        )
+        self.store.write_node(
+            cid="frame_scene_0001_0001",
+            type="frame",
+            wave="6",
+            authored_by="frame_agent",
+            run="r1",
+            scope="short-film",
+            fields={"evt_id": "evt_beat_scene_0001_0001_0001"},
+        )
+        surface = surface_for_roots(self.store, ["frame_scene_0001_0001"])
+        picture = surface["by_picture"]["frame_scene_0001_0001"]
+        self.assertEqual(picture["chr_ids"], [])
+        self.assertEqual(picture["wardrobe"], [])
+
+    def test_explicit_event_pointer_routes_surface(self) -> None:
+        self._chr("chr_0001")
+        self._state("state_explicit", cast_id="cast_lila", applies=["chr_0001"])
+        self.store.write_node(
+            cid="evt_0001",
+            type="evt",
+            wave="5",
+            authored_by="beat_agent",
+            run="r1",
+            scope="short-film",
+            fields={"source_events": ["chr_0001"]},
+        )
+        self.store.write_node(
+            cid="frame_scene_0001_0001",
+            type="frame",
+            wave="6",
+            authored_by="frame_agent",
+            run="r1",
+            scope="short-film",
+            fields={"evt_id": "evt_0001"},
+        )
+        surface = surface_for_roots(self.store, ["frame_scene_0001_0001"])
+        picture = surface["by_picture"]["frame_scene_0001_0001"]
+        self.assertEqual(picture["chr_ids"], ["chr_0001"])
+        self.assertEqual([row["cid"] for row in picture["wardrobe"]], ["state_explicit"])
 
     def test_states_for_chr_respects_lane(self) -> None:
         self._chr("chr_0001", "lane_1", 1)

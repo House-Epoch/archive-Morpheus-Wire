@@ -5,13 +5,9 @@
           -> events in order
           -> frames in order, several per event
 
-**Order is read off the id.** An id minted inside a fan-out is owner-scoped and
-zero-padded — `frame_scene_0002_0001` — so the text sorts by scene and then by
-position, and sorting the text sorts the piece. `delivery_order` is consulted
-only where the id cannot answer: it is the agent's own statement of the same
-thing, and a sort that preferred it would silently reorder the piece around a
-value one call wrote oddly, on a run where the id was always present and always
-right. Where the two disagree the id wins here and `report.ordering` says so.
+**Order is read only from agent-authored fields.** Container agents own
+``number``/``order`` and unit agents own ``delivery_order``. A cid is identity;
+its spelling never supplies a missing position or silently overrides a field.
 
 **The shape of the tree is read out of the canon, not memorised here.** A
 container is an ordinal namespace delivered in delivery order; a level below it
@@ -40,7 +36,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from storyatom import canon
-from storyatom.graph.resolve import NodeIndex, in_scope, strings_in
+from storyatom.graph.resolve import NodeIndex, in_scope
 from storyatom.store.db import Node, Store
 
 __all__ = [
@@ -59,7 +55,7 @@ __all__ = [
 ]
 
 #: Where a unit's place in the sequence was read from.
-BY_ID = "id"                          # the ordinal inside the id — the canon's answer
+BY_ID = "id"                          # legacy report vocabulary; never an order source
 BY_DELIVERY_ORDER = "delivery_order"  # the field, where the id could not answer
 BY_CID = "cid"                        # neither answered; the raw text is the only order
 
@@ -219,25 +215,16 @@ def scopes_with_containers(store: Store) -> list[str | None]:
 # Ordering
 # --------------------------------------------------------------------------- #
 
-def _position(node: Node) -> tuple[int | None, str]:
+def _position(node: Node, prefix: str) -> tuple[int | None, str]:
     """This node's place among its siblings, and where that was read from.
 
-    The id first. Every namespace in the tree is either a zero-padded ordinal or
-    an owned sequence ending in a zero-padded position, so `canon.parse` answers
-    for a well-formed id and returns None for one that is not — which is the case
-    `delivery_order` exists to cover here, not to override.
+    No value is coerced and no position is recovered from identity. Missing or
+    malformed authored order remains ``None`` so report/gates can block it.
     """
-    parsed = canon.parse(node.cid)
-    if parsed is not None and parsed.ordinal is not None:
-        return (parsed.ordinal, BY_ID)
-    declared = node.fields.get(canon.DELIVERY_ORDER_FIELD)
-    if isinstance(declared, bool):
-        return (None, BY_CID)
-    if isinstance(declared, int):
-        return (declared, BY_DELIVERY_ORDER)
-    if isinstance(declared, str) and declared.strip().isdigit():
-        # Written as text. Read as the number it is; the field keeps its string.
-        return (int(declared.strip()), BY_DELIVERY_ORDER)
+    field = "number" if prefix in {"scene_", "page_"} else "order" if prefix == "cut_" else canon.DELIVERY_ORDER_FIELD
+    declared = node.fields.get(field)
+    if isinstance(declared, int) and not isinstance(declared, bool) and declared > 0:
+        return (declared, field)
     return (None, BY_CID)
 
 
@@ -253,37 +240,33 @@ def _order_key(unit: Unit) -> tuple[int, int, str]:
 # Attachment
 # --------------------------------------------------------------------------- #
 
-def _owner_from_id(cid: str) -> str | None:
-    """The parent named inside the id itself — the strongest answer there is.
+_PARENT_FIELDS: dict[str, tuple[str, ...]] = {
+    "beat_": ("scene_id",),
+    "panel_": ("page_id",),
+    "evt_": ("beat_id",),
+    "frame_": ("evt_id",),
+}
+_CHILD_FIELDS: dict[str, tuple[str, ...]] = {
+    "beat_": ("events",),
+}
 
-    An owned sequence carries its parent whole, so `beat_scene_0004_0005` names
-    `scene_0004` structurally and no field has to be trusted for it.
-    """
-    parsed = canon.parse(cid)
-    return None if parsed is None else parsed.owner_cid
 
-
-def _field_pointers(node: Node) -> list[tuple[str, str]]:
-    """`(field, cid)` for every id this node names in a field value, in field order.
-
-    Values only, and never a key. The field NAME is the trap: `scene_id`,
-    `page_id` and `evt_id` all read as ids to `find_cids`, and none of them is
-    one anybody wrote. Reading keys here would attach every frame in the piece
-    to whatever `evt_` happened to be declared at the id `evt_id`.
-    """
+def _field_pointers(node: Node, names: tuple[str, ...]) -> list[tuple[str, str]]:
+    """Exact ids in declared structural pointer fields, in authored list order."""
     found: list[tuple[str, str]] = []
     seen: set[tuple[str, str]] = set()
-    for name, value in node.fields.items():
-        for text in strings_in(value):
-            for _, _, cid in canon.find_cids(text):
-                if cid == node.cid or (name, cid) in seen:
-                    continue
-                seen.add((name, cid))
-                found.append((name, cid))
+    for name in names:
+        value = node.fields.get(name)
+        values = value if isinstance(value, (list, tuple)) else (value,)
+        for cid in values:
+            if not isinstance(cid, str) or cid == node.cid or (name, cid) in seen:
+                continue
+            seen.add((name, cid))
+            found.append((name, cid))
     return found
 
 
-def _claims(units: dict[str, "Unit"]) -> dict[str, tuple[str, str]]:
+def _claims(units: dict[str, "Unit"]) -> dict[str, list[tuple[str, str]]]:
     """`child_cid -> (parent_cid, field)` for every child one of these units lists.
 
     The other direction of the same join, and it is not redundant: `beat_agent`
@@ -291,14 +274,13 @@ def _claims(units: dict[str, "Unit"]) -> dict[str, tuple[str, str]]:
     the node *does* exist that list is a pointer the agent made. A child the
     parent claims is placed by the claim.
 
-    First claim wins, in delivery order, so a child two parents both list stays
-    where the earlier one put it. That is not a decision about which parent is
-    right — `report` names the duplicate — it is a decision to be stable.
+    Every claim is retained. The caller attaches only a uniquely claimed child;
+    conflicting parents remain an unresolved authored contradiction.
     """
-    claimed: dict[str, tuple[str, str]] = {}
+    claimed: dict[str, list[tuple[str, str]]] = {}
     for parent in units.values():
-        for name, cid in _field_pointers(parent.node):
-            claimed.setdefault(cid, (parent.cid, name))
+        for name, cid in _field_pointers(parent.node, _CHILD_FIELDS.get(parent.prefix, ())):
+            claimed.setdefault(cid, []).append((parent.cid, name))
     return claimed
 
 
@@ -313,33 +295,27 @@ def _attach(
     goes under the event, because the event is what it is a picture of and the
     scene is where the event sits — most specific first, always.
 
-    Three readings, in the order they are trusted:
-
-    1. the id's own owner segment, which is structural and cannot drift;
-    2. a field on this node naming a placed parent, which is the pointer the
-       agent declared;
-    3. a `belongs_to` edge the agent wrote.
+    Only exact structural fields and authored ``belongs_to`` edges participate;
+    ids in prose and owner-shaped cid segments do not.
 
     A parent that claims the child is the fourth reading and it lives in the
     caller, because it is read off the parents rather than off this node.
     """
     named: list[str] = []
-    owner = _owner_from_id(node.cid)
-    pointers = _field_pointers(node)
+    prefix = canon.namespace_for(node.cid)
+    names = () if prefix is None else _PARENT_FIELDS.get(prefix.prefix, ())
+    pointers = _field_pointers(node, names)
+    declared = [(cid, f"field:{name}") for name, cid in pointers]
+    declared.extend((target, "edge:belongs_to") for target in belongs_to.get(node.cid, ()))
+    named = list(dict.fromkeys(cid for cid, _how in declared))
+    if len(named) != 1:
+        return (None, "", tuple(named))
+    target = named[0]
     for candidates in tiers:
-        if owner is not None:
-            named.append(owner)
-            if owner in candidates:
-                return (owner, f"{BY_ID}:owner", tuple(dict.fromkeys(named)))
-        for name, cid in pointers:
-            if cid in candidates:
-                named.append(cid)
-                return (cid, f"field:{name}", tuple(dict.fromkeys(named)))
-        for target in belongs_to.get(node.cid, ()):
-            if target in candidates:
-                named.append(target)
-                return (target, "edge:belongs_to", tuple(dict.fromkeys(named)))
-    return (None, "", tuple(dict.fromkeys(named)))
+        if target in candidates:
+            how = next(how for cid, how in declared if cid == target)
+            return (target, how, tuple(named))
+    return (None, "", tuple(named))
 
 
 def _belongs_to_index(store: Store) -> dict[str, list[str]]:
@@ -383,7 +359,7 @@ def spine(store: Store, *, scope: str | None = None, index: NodeIndex | None = N
     containers: list[Unit] = []
     for prefix in CONTAINER_PREFIXES:
         for node in idx.by_prefix(prefix):
-            position, ordered_by = _position(node)
+            position, ordered_by = _position(node, prefix)
             containers.append(Unit(node.cid, node, prefix, position, ordered_by, ""))
     containers.sort(key=_order_key)
 
@@ -398,14 +374,16 @@ def spine(store: Store, *, scope: str | None = None, index: NodeIndex | None = N
         landed: dict[str, Unit] = {}
         for node in idx.by_prefix(prefix):
             parent, how, named = _attach(node, tiers, belongs_to)
-            if parent is None:
-                for claimed in claims:
-                    if node.cid in claimed:
-                        parent, field = claimed[node.cid]
+            if parent is None and not named:
+                matching_claims = [claim for claimed in claims for claim in claimed.get(node.cid, ())]
+                unique_claims = list(dict.fromkeys(matching_claims))
+                if len({cid for cid, _field in unique_claims}) == 1:
+                    for parent, field in unique_claims[:1]:
                         how = f"claimed_by:{field}"
                         named = (*named, parent)
-                        break
-            position, ordered_by = _position(node)
+                elif unique_claims:
+                    named = (*named, *(cid for cid, _field in unique_claims))
+            position, ordered_by = _position(node, prefix)
             if parent is None:
                 unattached.append(
                     Unattached(node.cid, prefix, node.scope, named, _why(node, named, idx, elsewhere))

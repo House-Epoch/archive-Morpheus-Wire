@@ -55,13 +55,44 @@ def _ids(value: Any, *prefixes: str) -> list[str]:
 def _order(row: dict[str, Any]) -> int | None:
     value = row.get("delivery_order")
     if value is None: value = row.get("number")
-    try: return int(value) if value is not None else None
-    except (TypeError, ValueError): return None
+    if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+        return None
+    return value
 
 
 def _rows(store: Any, prefix: str) -> list[dict[str, Any]]:
     rows = [{"cid": node.cid, **(node.fields or {})} for node in store.nodes(prefix=prefix)]
     rows.sort(key=lambda row: (_order(row) is None, _order(row) or 0, str(row.get("cid", ""))))
+    return rows
+
+
+def _frame_rows(store: Any) -> list[dict[str, Any]]:
+    """Frames ordered only by authored container and local positions.
+
+    Cid is a stable final tie-break for inspectability when authored order is
+    malformed.  Readiness checks below block that case, so lexical order never
+    becomes an executable replacement.
+    """
+    rows = [{"cid": node.cid, **(node.fields or {})} for node in store.nodes(prefix="frame_")]
+
+    def key(row: dict[str, Any]) -> tuple[bool, int, bool, int, str]:
+        container_id = row.get("container_id")
+        container = _fields(store, container_id) if isinstance(container_id, str) else {}
+        container_order = container.get("delivery_order")
+        if container_order is None:
+            container_order = container.get("number")
+        if not isinstance(container_order, int) or isinstance(container_order, bool):
+            container_order = None
+        local_order = row.get("delivery_order")
+        if not isinstance(local_order, int) or isinstance(local_order, bool):
+            local_order = None
+        return (
+            container_order is None, container_order or 0,
+            local_order is None, local_order or 0,
+            str(row.get("cid") or ""),
+        )
+
+    rows.sort(key=key)
     return rows
 
 
@@ -233,7 +264,6 @@ def _frame_groups(store: Any) -> dict[str, list[Any]]:
 
 
 def _compile_clips(store: Any, out: PackageResult) -> None:
-    sequence = 0
     for container_id, frames in _frame_groups(store).items():
         plan, intake = agent_clip_plan(store, container_id, frames=frames)
         if plan is None:
@@ -244,10 +274,47 @@ def _compile_clips(store: Any, out: PackageResult) -> None:
         rows = plan.get("clips")
         if not isinstance(rows, list):
             out.gaps.append(Gap("clip_rows_missing",container_id,"video_prompt_plan.clips must be a list")); continue
+        authored_sequences = [row.get("sequence") for row in rows if isinstance(row, dict)]
+        sequence_ready = (
+            len(authored_sequences) == len(rows)
+            and all(isinstance(value, int) and not isinstance(value, bool) for value in authored_sequences)
+            and authored_sequences == list(range(1, len(rows) + 1))
+        )
+        if not sequence_ready:
+            out.gaps.append(Gap(
+                "clip_sequence_order", container_id,
+                "clips[] must already be in agent-authored contiguous sequence 1..N; packaging will not renumber or reorder them",
+            ))
         for index,row in enumerate(rows,start=1):
             if not isinstance(row,dict):
                 out.gaps.append(Gap("clip_row_invalid",container_id,f"clips[{index-1}] is not an object")); continue
-            clip_id = str(row.get("clip_id") or f"{container_id}:{index}")
+            clip_id = str(row.get("clip_id") or "").strip()
+            if not clip_id:
+                out.gaps.append(Gap(
+                    "clip_id_missing", container_id,
+                    f"clips[{index-1}] has no agent-authored clip_id; packaging will not mint one from position",
+                ))
+                continue
+            sequence = row.get("sequence")
+            if not isinstance(sequence, int) or isinstance(sequence, bool) or sequence <= 0:
+                out.gaps.append(Gap(
+                    "clip_sequence_missing", clip_id,
+                    "clip has no agent-authored positive integer sequence",
+                ))
+                continue
+            authored_container = row.get("container_id")
+            if not isinstance(authored_container, str) or not authored_container.strip():
+                out.gaps.append(Gap(
+                    "clip_container_missing", clip_id,
+                    "clip has no agent-authored container_id",
+                ))
+                continue
+            if authored_container.strip() != container_id:
+                out.gaps.append(Gap(
+                    "clip_container_mismatch", clip_id,
+                    f"clip declares {authored_container!r} but its authored frames belong to {container_id}",
+                ))
+                continue
             frame_ids=[str(v) for v in _as_list(row.get("frame_ids") or row.get("frames_consumed")) if isinstance(v,str)]
             if not frame_ids:
                 out.gaps.append(Gap("clip_consumes_no_frame",clip_id,"authored clip owns no frame")); continue
@@ -272,34 +339,41 @@ def _compile_clips(store: Any, out: PackageResult) -> None:
                 binding=next((item for item in bindings["cast"] if item.get("cast_id")==speaker),None)
                 age_id=voice_age.get(speaker) or (str(binding.get("age_id") or "") if binding else "")
                 voices[speaker]=_voice_for(store,speaker,age_id)
-            sequence += 1
-            package_row=dict(row); package_row["clip_id"] = clip_id
-            package_row.setdefault("container_id",container_id); package_row.setdefault("frame_ids",frame_ids); package_row["reference_bindings"]=bindings
+            package_row=dict(row); package_row["reference_bindings"]=bindings
             found=clip_package(package_row,sequence=sequence,authored_prompt=authored,extension_prompt=extension,
                                dialogue=dialogue,dialogue_speakers=dialogue_speakers,voices=voices,
                                audio_fx=_clip_audio_fx(store,row,opener))
-            if validation or len(extension_rows)>1 or not bindings_ready:
+            if validation or not sequence_ready or len(extension_rows)>1 or not bindings_ready:
                 for package in found.packages:
                     package["provider_ready"]=False; package["prompt"]=None; package["extension_prompt"]=None
             out.packages.extend(found.packages); out.gaps.extend(found.gaps)
 
 
 def _panel_prompt(panel: dict[str, Any]) -> str:
-    visual=dict(panel)
-    if panel.get("description") and not visual.get("composition"): visual["composition"]=panel["description"]
-    visual.pop("shot",None); visual.pop("angle",None); visual.pop("focus",None)
-    return frame_prompt(visual)
+    """Return Panel's one canonical renderer field without reinterpretation."""
+    value = panel.get("description")
+    return value if isinstance(value, str) else ""
 
 
 def _lettering(store: Any, panel: dict[str, Any], out: PackageResult) -> tuple[list[dict[str,Any]],bool]:
     resolved=[]; ready=True; panel_id=str(panel.get("cid") or "")
     for index,item in enumerate(_as_list(panel.get("dialogue"))):
-        if isinstance(item,str): cid=item; style="balloon"
-        elif isinstance(item,dict): cid=str(item.get("id") or item.get("dialogue_id") or ""); style=str(item.get("lettering") or "balloon")
+        if isinstance(item,str):
+            ready=False; out.gaps.append(Gap(
+                "comic_dialogue_structure_missing", panel_id,
+                f"dialogue[{index}] is a bare id; Panel must author id and lettering explicitly",
+            )); continue
+        elif isinstance(item,dict):
+            cid=str(item.get("id") or ""); style=str(item.get("lettering") or "")
         else:
             ready=False; out.gaps.append(Gap("comic_dialogue_invalid",panel_id,f"dialogue[{index}] is not a string/object")); continue
         if not cid:
             ready=False; out.gaps.append(Gap("comic_dialogue_id_missing",panel_id,f"dialogue[{index}] has no id")); continue
+        if not style:
+            ready=False; out.gaps.append(Gap(
+                "comic_dialogue_lettering_missing", panel_id,
+                f"dialogue[{index}] has no agent-authored lettering mode",
+            )); continue
         text,speaker=_dialogue(store,cid)
         if not text: ready=False; out.gaps.append(Gap("comic_dialogue_missing",panel_id,f"{cid} resolves to no canonical text"))
         if not speaker: ready=False; out.gaps.append(Gap("comic_speaker_missing",panel_id,f"{cid} resolves to no canonical speaker"))
@@ -311,37 +385,76 @@ def _panel_entry(store: Any, panel: dict[str, Any], out: PackageResult) -> tuple
     enriched=_picture(store,panel); dialogue,ready=_lettering(store,enriched,out); prompt=_panel_prompt(enriched)
     if not prompt.strip(): ready=False; out.gaps.append(Gap("panel_prompt_empty",str(panel.get("cid") or ""),"panel has no renderer-facing visual prompt"))
     bindings=picture_reference_bindings(enriched); ready=_surface_gaps(enriched,bindings,out,kind="panel") and ready
+    renderer_fields = {
+        key: enriched[key]
+        for key in ("description", "composition", "shot", "angle", "focus", "position", "blocking")
+        if key in enriched
+    }
     return ({"panel_id":enriched.get("cid",""),"page_id":enriched.get("page_id",""),"delivery_order":enriched.get("delivery_order"),
              "size":enriched.get("size"),"shape":enriched.get("shape"),
              "source_events":list(_as_list(enriched.get("source_events") or enriched.get("events"))),
              "location":enriched.get("location",""),"reference_bindings":bindings,
              "movements":list(_as_list(enriched.get("movements") or enriched.get("movement"))),
              "motion_phase":enriched.get("motion_phase",""),"active_arc":list(_as_list(enriched.get("active_arc") or enriched.get("arc_ids"))),
-             "gutter_jump":enriched.get("gutter_jump",""),"visual_prompt":prompt if prompt.strip() else None,
+             "gutter_jump":enriched.get("gutter_jump",""),"renderer_fields":renderer_fields,
+             "visual_prompt":prompt if prompt.strip() else None,
              "dialogue":dialogue,"sfx_lettering":list(_as_list(enriched.get("sfx_lettering")))},ready)
 
 
 def _compile_comic(store: Any, frames: list[dict[str,Any]], out: PackageResult) -> None:
-    pages=_rows(store,"page_"); page_ids={str(p.get("cid") or "") for p in pages}; panels_by_page: dict[str,list[dict[str,Any]]]={}
+    pages=[{"cid": node.cid, **(node.fields or {})} for node in store.nodes(prefix="page_")]
+    pages.sort(key=lambda page: (
+        not isinstance(page.get("number"), int) or isinstance(page.get("number"), bool),
+        page.get("number") if isinstance(page.get("number"), int) and not isinstance(page.get("number"), bool) else 0,
+        str(page.get("cid") or ""),
+    ))
+    page_ids={str(p.get("cid") or "") for p in pages}; panels_by_page: dict[str,list[dict[str,Any]]]={}
+    page_numbers=[page.get("number") for page in pages if isinstance(page.get("number"), int) and not isinstance(page.get("number"), bool) and page.get("number") > 0]
+    page_number_counts={number: page_numbers.count(number) for number in set(page_numbers)}
+    page_context_ready: dict[str,bool]={str(page.get("cid") or ""): True for page in pages}
+    previous: dict[str,Any] | None=None
+    for page in pages:
+        page_id=str(page.get("cid") or ""); number=page.get("number"); side=page.get("recto_verso")
+        if isinstance(number, int) and not isinstance(number, bool) and number > 0:
+            if page_number_counts.get(number,0)>1:
+                page_context_ready[page_id]=False; out.gaps.append(Gap("page_number_duplicate",page_id,f"page number {number} is duplicated"))
+            expected_side="recto" if number % 2 else "verso"
+            if side in {"recto","verso"} and side != expected_side:
+                page_context_ready[page_id]=False; out.gaps.append(Gap("page_side_disagrees_with_number",page_id,f"page {number} must be {expected_side}; agent authored {side}"))
+            if previous is not None:
+                previous_number=previous.get("number")
+                expected=previous_number + (2 if previous.get("spread") is True else 1)
+                if number != expected:
+                    page_context_ready[page_id]=False; out.gaps.append(Gap("page_number_sequence",page_id,f"page number {number} does not follow authored page {previous_number}; expected {expected}"))
+            previous=page
     for panel in _rows(store,"panel_"):
         page_id=str(panel.get("page_id") or "")
         if not page_id: out.gaps.append(Gap("panel_page_missing",str(panel.get("cid") or ""),"panel has no page_id")); continue
         if page_id not in page_ids: out.gaps.append(Gap("panel_page_orphan",str(panel.get("cid") or ""),f"{page_id} does not resolve to a page")); continue
         panels_by_page.setdefault(page_id,[]).append(panel)
     for page in pages:
-        page_id=str(page.get("cid") or ""); panels=panels_by_page.get(page_id,[]); order_ready=True; seen:set[int]=set()
+        page_id=str(page.get("cid") or ""); panels=panels_by_page.get(page_id,[]); order_ready=True
+        valid_orders = [_order(panel) for panel in panels if _order(panel) is not None]
+        order_counts = {order: valid_orders.count(order) for order in set(valid_orders)}
         for panel in panels:
             order=_order(panel)
             if order is None: order_ready=False; out.gaps.append(Gap("panel_delivery_order_missing",str(panel.get("cid") or ""),"panel has no authored delivery_order"))
-            elif order in seen: order_ready=False; out.gaps.append(Gap("panel_delivery_order_duplicate",page_id,f"delivery_order {order} is duplicated"))
-            else: seen.add(order)
-        ordered=sorted([panel for panel in panels if _order(panel) is not None],key=lambda panel:_order(panel) or 0)
+            elif order_counts.get(order, 0) > 1:
+                order_ready=False; out.gaps.append(Gap("panel_delivery_order_duplicate",str(panel.get("cid") or ""),f"delivery_order {order} is duplicated"))
+        if len(valid_orders) == len(panels) and sorted(valid_orders) != list(range(1, len(panels) + 1)):
+            order_ready=False; out.gaps.append(Gap("panel_delivery_order_sequence",page_id,"panel delivery_order must be the authored contiguous sequence 1..N"))
+        ordered=sorted(panels,key=lambda panel:(_order(panel) is None,_order(panel) or 0,str(panel.get("cid") or "")))
         enriched=[_picture(store,panel) for panel in ordered]
-        legacy=[frame for frame in frames if str(frame.get("cid","")).startswith(f"frame_{page_id}_")]
+        # A legacy frame may participate only when it explicitly names this
+        # page.  Its cid is identity, never an implicit ownership pointer.
+        legacy=[
+            frame for frame in frames
+            if str(frame.get("container_id") or frame.get("page_id") or "") == page_id
+        ]
         pictures=comic_pictures(enriched,legacy); out.gaps.extend(pictures.gaps)
         found=comic_page_package(page,pictures.packages); out.gaps.extend(found.gaps)
         if not found.packages: continue
-        package=found.packages[0]; entries=[]; ready=bool(package.get("provider_ready")) and order_ready and not pictures.gaps
+        package=found.packages[0]; entries=[]; ready=bool(package.get("provider_ready")) and order_ready and page_context_ready.get(page_id,False) and not pictures.gaps
         for panel in ordered:
             entry,entry_ready=_panel_entry(store,panel,out); entries.append(entry); ready=ready and entry_ready
         package.update({"panel_budget":page.get("panel_budget"),"balloon_budget":page.get("balloon_budget"),
@@ -357,15 +470,88 @@ def compile_packages(store: Any, *, scope: str | None = None, families: set[str]
     selected=set(_FAMILIES if families is None else families); unknown=selected-_FAMILIES
     if unknown: raise ValueError("unknown package families: "+", ".join(sorted(unknown)))
     view=_view(store,scope); out=PackageResult()
-    raw_frames=_rows(view,"frame_") if ({"frame","comic"} & selected) else []
+    raw_frames=_frame_rows(view) if ({"frame","comic"} & selected) else []
     frames=[_picture(view,frame) for frame in raw_frames]
     if "frame" in selected and frames:
         found=frame_package(frames)
+        local_rows: dict[str, list[dict[str, Any]]] = {}
+        for picture in frames:
+            container_id = picture.get("container_id")
+            if isinstance(container_id, str) and container_id.strip():
+                local_rows.setdefault(container_id, []).append(picture)
+        local_counts: dict[str, dict[int, int]] = {}
+        malformed_local_sequence: set[str] = set()
+        for container_id, pictures in local_rows.items():
+            orders = [picture.get("delivery_order") for picture in pictures]
+            valid = [
+                value for value in orders
+                if isinstance(value, int) and not isinstance(value, bool) and value > 0
+            ]
+            local_counts[container_id] = {
+                order: valid.count(order) for order in set(valid)
+            }
+            if len(valid) != len(pictures) or sorted(valid) != list(range(1, len(pictures) + 1)):
+                malformed_local_sequence.add(container_id)
+
+        container_order_by_id: dict[str, int | None] = {}
+        containers_by_order: dict[int, list[str]] = {}
+        for container_id in local_rows:
+            container = _fields(view, container_id)
+            value = container.get("delivery_order")
+            if value is None:
+                value = container.get("number")
+            order = value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
+            container_order_by_id[container_id] = order
+            if order is not None:
+                containers_by_order.setdefault(order, []).append(container_id)
         # Primitive package checks prompt/age; the compiler additionally owns
         # deterministic state-resolution completeness.
         for package, picture in zip(found.packages, frames):
+            frame_id = str(picture.get("cid") or "")
+            container_id = picture.get("container_id")
+            local_order = picture.get("delivery_order")
+            order_ready = True
+            if not isinstance(container_id, str) or not container_id.strip():
+                order_ready = False
+                out.gaps.append(Gap(
+                    "frame_container_missing", frame_id,
+                    "Frame has no agent-authored container_id",
+                ))
+            if not isinstance(local_order, int) or isinstance(local_order, bool) or local_order <= 0:
+                order_ready = False
+                out.gaps.append(Gap(
+                    "frame_delivery_order_missing", frame_id,
+                    "Frame has no agent-authored positive integer delivery_order",
+                ))
+            elif isinstance(container_id, str):
+                if local_counts.get(container_id, {}).get(local_order, 0) > 1:
+                    order_ready = False
+                    out.gaps.append(Gap(
+                        "frame_delivery_order_duplicate", frame_id,
+                        f"delivery_order {local_order} is duplicated inside {container_id}",
+                    ))
+                if container_id in malformed_local_sequence:
+                    order_ready = False
+                    out.gaps.append(Gap(
+                        "frame_delivery_order_sequence", frame_id,
+                        f"{container_id} Frame delivery_order must be the authored contiguous sequence 1..N",
+                    ))
+            container_order = container_order_by_id.get(container_id) if isinstance(container_id, str) else None
+            if container_order is None:
+                order_ready = False
+                out.gaps.append(Gap(
+                    "frame_container_order_missing", frame_id,
+                    f"{container_id or '(no container)'} has no authored positive delivery_order/number",
+                ))
+            elif len(containers_by_order.get(container_order, [])) > 1:
+                order_ready = False
+                out.gaps.append(Gap(
+                    "frame_container_order_duplicate", frame_id,
+                    f"container order {container_order} is also authored by "
+                    + ", ".join(cid for cid in containers_by_order[container_order] if cid != container_id),
+                ))
             bindings=package.get("reference_bindings") or {}
-            if not _surface_gaps(picture,bindings,out,kind="frame"):
+            if not order_ready or not _surface_gaps(picture,bindings,out,kind="frame"):
                 package["provider_ready"]=False; package["prompt"]=None
         out.packages.extend(found.packages); out.gaps.extend(found.gaps)
     if "cast" in selected: _compile_cast(view,out)

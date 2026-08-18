@@ -1569,7 +1569,12 @@ def _resolve_place(
 def _surface_for_casts(
     store: Store, picture: Node, cast_ids: list[str]
 ) -> dict[str, Any]:
-    """Wardrobe/condition per cast on this picture (for image prompt)."""
+    """Wardrobe/condition per cast on this picture (for image prompt).
+
+    Only explicitly linked progress points may route a state here.  Looking for
+    the first state anywhere in the project merely because its ``cast_id``
+    matches would choose a story lane the picture never named.
+    """
     from storyatom.package.surface import surface_for_chr
 
     base = _base(store)
@@ -1595,15 +1600,6 @@ def _surface_for_casts(
             if surface.get("wardrobe") or surface.get("conditions"):
                 best = surface
                 break
-        # If no chr bag, still try all chr that have state for this cast
-        if not best.get("wardrobe") and not best.get("conditions"):
-            for chr_node in base.nodes(prefix="chr_"):
-                surface = surface_for_chr(base, chr_node.cid, cast_id=cast_id)
-                if surface.get("wardrobe") or surface.get("conditions"):
-                    # keep first match only as soft fallback — may be wrong lane
-                    best = surface
-                    best["soft_match"] = True
-                    break
         by_cast[cast_id] = best
     return by_cast
 
@@ -1621,7 +1617,7 @@ def _happening_chain(
 
     if picture_kind == "panel":
         chain["panel"] = picture.cid
-        page_id = (fields.get("page_id") or _owner_from_cid(picture.cid) or "")
+        page_id = fields.get("page_id")
         if page_id:
             chain["page"] = page_id
         for key in ("source_events", "events", "chr_events"):
@@ -1646,15 +1642,19 @@ def _happening_chain(
         evt = store.node(evt_id)
         if evt is not None:
             chain["evt_description"] = (evt.fields or {}).get("description")
-            # beat from id owner or field
-            beat_id = (evt.fields or {}).get("beat_id") or _owner_from_cid(evt_id)
+            # A beat is reachable only through an exact authored field/edge.
+            beat_id = _authored_parent(
+                store, evt, field="beat_id", prefix="beat_"
+            )
             if beat_id and str(beat_id).startswith("beat_"):
                 chain["beat"] = beat_id
                 beat = store.node(str(beat_id))
                 if beat is not None:
                     bf = beat.fields or {}
                     chain["beat_intent"] = bf.get("intent")
-                    scene_id = bf.get("scene_id") or _owner_from_cid(str(beat_id))
+                    scene_id = _authored_parent(
+                        store, beat, field="scene_id", prefix="scene_"
+                    )
                     if scene_id and str(scene_id).startswith("scene_"):
                         chain["scene"] = scene_id
                     # Wave-5 beat bags: source_events = chr_, movements = mov_
@@ -1696,14 +1696,33 @@ def _happening_chain(
     return chain
 
 
-def _owner_from_cid(cid: str) -> str | None:
-    """Best-effort owner segment for owned ids (`frame_scene_0001_0001` → scene)."""
-    from storyatom import canon
+def _authored_parent(
+    store: Store,
+    node: Node,
+    *,
+    field: str,
+    prefix: str,
+) -> str:
+    """Return one agreeing agent-authored parent pointer, otherwise no answer.
 
-    parsed = canon.parse(cid)
-    if parsed is not None and getattr(parsed, "owner_cid", None):
-        return parsed.owner_cid
-    return None
+    A field and a ``belongs_to`` edge are both authored graph facts. Packaging
+    may dereference either, but it must not choose between conflicting facts or
+    reconstruct a missing parent from the child's cid.
+    """
+    candidates: list[str] = []
+    declared = (node.fields or {}).get(field)
+    if declared not in (None, ""):
+        if not isinstance(declared, str) or not declared.startswith(prefix):
+            return ""
+        candidates.append(declared)
+    for edge in store.edges_from(node.cid):
+        if edge.type != "belongs_to":
+            continue
+        if not edge.to_cid.startswith(prefix):
+            return ""
+        candidates.append(edge.to_cid)
+    unique = list(dict.fromkeys(candidates))
+    return unique[0] if len(unique) == 1 else ""
 
 
 def _movements_for_chain(

@@ -215,16 +215,12 @@ POINTERS: tuple[Pointer, ...] = (
     Pointer("scene_", "props_present", "appears_in", ("prop_",), reverse=True),
     Pointer("frame_", "props", "appears_in", ("prop_",), reverse=True),
     Pointer("state_", "carried", "appears_in", ("prop_",), reverse=True),
-    # Appearance covers progress points. `applies` is the routing field; cause
-    # also contributes when it names chr_ ids. Continuity is per lane (lane_seq),
-    # not global source order — see Appearance States / states_agent role.
+    # Appearance covers progress points. `applies` is the sole routing field;
+    # `cause` remains prose/trace and never manufactures a graph relationship.
+    # Continuity is per lane (lane_seq), not global source order.
     Pointer(
         "state_", "applies", "applies_over", ("chr_",),
         note="routing key: chr_ coverage on one timeline lane",
-    ),
-    Pointer(
-        "state_", "cause", "applies_over", ("chr_",),
-        note="chr_ ids named in cause also link; prefer explicit applies[]",
     ),
     Pointer("state_trigger_", "on", "cites", ("chr_",)),
     Pointer("state_trigger_", "from", "cites", ("state_",)),

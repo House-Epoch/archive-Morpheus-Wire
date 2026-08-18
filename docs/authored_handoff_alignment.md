@@ -33,6 +33,12 @@ THEMATIC (2.7)      CHOREOGRAPHY (2.7)
 
 Semantic/artistic authority belongs to agents. Runtime may enforce structural integrity, exact pointer resolution, ordering, scope isolation and fail-closed readiness. It may not invent story truth.
 
+That boundary applies to the graph and every handoff:
+
+- agents author meaning, emitted fields, node identity, membership, and order;
+- graph projection is read-only and mechanical;
+- packaging may validate, dereference explicitly named canonical ids, serialize, and hash authored truth, but it may not fill creative fields, choose defaults, rank references, or manufacture identity/order/requiredness.
+
 ## Early non-cast identity
 
 `cast_agent` completes featured `cast_` / `age_` at Wave 2. `body_roster_agent` then runs at Wave 2.2 so its `cast_` exclusion set is a real dependency rather than same-wave table order.
@@ -143,7 +149,7 @@ No semantic wave or second compiler exists for this checkpoint.
 
 `storyatom.package.handoff` writes the service-contract artifacts consumed by Morpheuse Wire. Scope values are validated before path construction and JSON is staged then atomically replaced.
 
-The production Wave-8 `write_graph` entrypoint routes through this mandatory handoff after optional graph/media views. Handoff compiler/filesystem failure therefore propagates instead of silently disappearing inside an optional-media exception.
+The production Wave-8 `write_graph` entrypoint is read-only against the Store and routes through this mandatory handoff after optional graph/media views. Explicit Wave-8 `assemble` is the packaging operation that may mint package leaves; rendering a graph never does so. Handoff compiler/filesystem failure therefore propagates instead of silently disappearing inside an optional-media exception.
 
 ## Completion standard
 

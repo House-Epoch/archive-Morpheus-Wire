@@ -432,20 +432,11 @@ def _sequence(owner: str, siblings: tuple[Unit, ...]) -> list[Finding]:
 
 
 def _disagreement(unit: Unit) -> list[Finding]:
-    """The id and `delivery_order` naming two different positions for one node.
-
-    Only where the id answered — where it did not, `delivery_order` *is* the
-    order and there is nothing to disagree with. The id wins in the tree, because
-    a fan-out call can mint its own id correctly and cannot know the piece-wide
-    number; this says the field disagrees so the disagreement is visible rather
-    than silently resolved.
-    """
-    if unit.ordered_by != BY_ID:
+    """Report conflicting authored identity/order facts without choosing identity."""
+    parsed = canon.parse(unit.cid)
+    if parsed is None or parsed.ordinal is None or unit.position is None:
         return []
-    declared = unit.node.fields.get(canon.DELIVERY_ORDER_FIELD)
-    if isinstance(declared, bool) or not isinstance(declared, int):
-        return []
-    if declared == unit.position:
+    if parsed.ordinal == unit.position:
         return []
     return [
         Finding(
@@ -453,13 +444,12 @@ def _disagreement(unit: Unit) -> list[Finding]:
             unit.cid,
             unit.node.scope,
             (
-                f"{unit.cid} sits at position {unit.position} by its id and declares "
-                f"{canon.DELIVERY_ORDER_FIELD} {declared}. The id is what the tree is "
-                f"ordered by and the field is left exactly as written; both are reported "
-                f"so the one that is wrong can be found."
+                f"{unit.cid} spells ordinal {parsed.ordinal} but its authored "
+                f"{unit.ordered_by} is {unit.position}. The graph preserves the authored "
+                f"field as order and reports the conflicting identity without repairing either."
             ),
             (unit.cid,),
-            {"by_id": unit.position, BY_DELIVERY_ORDER: declared},
+            {"by_id": parsed.ordinal, unit.ordered_by: unit.position},
         )
     ]
 

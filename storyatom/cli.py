@@ -272,7 +272,7 @@ def _parser() -> argparse.ArgumentParser:
 
     p_revision = sub.add_parser(
         "revision",
-        help="Print the current deterministic generation-handoff revision. No writes",
+        help="Print the current deterministic generation-package fingerprint. No writes",
     )
     _project_arg(p_revision)
     p_revision.add_argument("--scope", default=None, choices=list(SCOPE_CHOICES))
@@ -1211,6 +1211,7 @@ def cmd_package(cfg: Config, args: Any) -> int:
 
 
 def cmd_revision(cfg: Config, args: Any) -> int:
+    """Print a read-only fingerprint of the exact compiled package contract."""
     """Read current authored truth and print its generation contract identity."""
     from storyatom.package.handoff import current_authoring_revision
 
@@ -1222,10 +1223,10 @@ def cmd_revision(cfg: Config, args: Any) -> int:
     finally:
         store.close()
     payload = {
-        "format": "storyatom.authoring_revision.v1",
+        "format": "storyatom.package_fingerprint.v1",
         "project_id": project.project_id,
         "scope": scope,
-        "authoring_revision": revision,
+        "package_fingerprint": revision,
     }
     if getattr(args, "json", False):
         print(json.dumps(payload, ensure_ascii=False, sort_keys=True))
@@ -1255,6 +1256,7 @@ def _package(
         write_report,
         write_wiki,
     )
+    from storyatom.package.media import assemble
     from storyatom.package.scoped import scoped
 
     targets: list[str | None] = []
@@ -1268,6 +1270,11 @@ def _package(
 
     for target in targets:
         view = scoped(store, target)
+        # Package leaves are deterministic delivery artifacts and the explicit
+        # Wave-8 exception to authoring-store writes.  Keep this mutation at the
+        # package command boundary; ``write_graph`` itself is a read-only graph
+        # projection and must never make a render change authored truth.
+        assemble(view)
         graph = write_graph(view, project.root, scope=target)
         pages = write_map(view, project.root, scope=target)
         try:

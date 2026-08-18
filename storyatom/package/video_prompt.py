@@ -29,18 +29,24 @@ __all__ = [
 
 def frames_for_container(store: Store, container_id: str) -> list[Node]:
     found: list[Node] = []
-    prefix = f"frame_{container_id}_"
     for node in store.nodes(prefix="frame_"):
         fields = node.fields or {}
-        if str(fields.get("container_id") or "") == container_id or node.cid.startswith(prefix):
+        if str(fields.get("container_id") or "") == container_id:
             found.append(node)
-    found.sort(key=lambda node: (_delivery_order(node), node.cid))
+    found.sort(key=_delivery_order)
     return found
 
 
-def _delivery_order(node: Node) -> int:
-    try: return int((node.fields or {}).get("delivery_order") or 0)
-    except (TypeError, ValueError): return 0
+def _delivery_order(node: Node) -> tuple[bool, int, str]:
+    """Stable inspection order whose semantic value must be authored.
+
+    Missing/malformed values sort last only so findings are reproducible; Video
+    preflight/compiler validation blocks them rather than treating cid order as
+    a replacement delivery decision.
+    """
+    raw = (node.fields or {}).get("delivery_order")
+    value = raw if isinstance(raw, int) and not isinstance(raw, bool) else None
+    return (value is None, value or 0, node.cid)
 
 
 def _video_node(store: Store, frame_id: str) -> Node | None:
@@ -336,9 +342,7 @@ def _containers_with_frames(store: Store) -> list[str]:
     found: set[str] = set()
     for node in store.nodes(prefix="frame_"):
         fields = node.fields or {}; declared = fields.get("container_id")
-        if isinstance(declared, str) and declared: found.add(declared); continue
-        body = node.cid[len("frame_"):]
-        if "_" in body: found.add(body.rsplit("_", 1)[0])
+        if isinstance(declared, str) and declared: found.add(declared)
     return sorted(found)
 
 

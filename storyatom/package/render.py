@@ -97,7 +97,9 @@ def scoped_path(rel: str, scope: str | None) -> str:
 def write_graph(store: Store, out: Path, *, scope: str | None = None) -> Path:
     """`graph/project_graph.json` — the whole store as one document. Returns its path.
 
-    Also writes package projections (views, never store writes):
+    Also writes package projections.  Every operation is read-only against the
+    authoritative Store: agents author nodes/fields, graph rendering projects
+    them mechanically, and package output is a separate compiled view.
 
     - `graph/surface_by_chr.json` — lane-aware wardrobe/condition resolve
     - `graph/media_by_frame.json` — each picture → media → image / sound / video
@@ -128,23 +130,9 @@ def write_graph(store: Store, out: Path, *, scope: str | None = None) -> Path:
         # Surface index is a view; never fail wave 8 if resolve faults.
         pass
     try:
-        from storyatom.package.media import assemble, package_all_media
+        from storyatom.package.media import package_all_media
 
-        # Assemble mints media_/image_/sound_/video_ nodes into the store.
-        # Then write the same tree as JSON for tools that read files only.
-        run = "package"
-        status_path = _resolve(out, "status.json", make_parent=False)
-        if status_path.is_file():
-            try:
-                status = json.loads(status_path.read_text(encoding="utf-8"))
-                if isinstance(status, dict) and status.get("run"):
-                    run = str(status["run"])
-            except Exception:
-                pass
-        try:
-            assembled = assemble(store, run=run)
-        except Exception:
-            assembled = package_all_media(store)
+        assembled = package_all_media(store)
         # Wave 9: render the clips the Video agent authored. A container it has
         # not planned yields a finding and no prompt — this path never invents a
         # partition, because a runtime-authored plan stored as production truth
@@ -152,7 +140,7 @@ def write_graph(store: Store, out: Path, *, scope: str | None = None) -> Path:
         try:
             from storyatom.package.video_prompt import attach_container_clip_prompts
 
-            vp = attach_container_clip_prompts(store, run=run, author="package_agent")
+            vp = attach_container_clip_prompts(store)
             vp_rel = "graph/video_prompts.json"
             if scope is not None:
                 vp_rel = f"graph/video_prompts.{scope}.json"
@@ -160,24 +148,6 @@ def write_graph(store: Store, out: Path, *, scope: str | None = None) -> Path:
                 json.dumps(vp, ensure_ascii=False, indent=2, sort_keys=False) + "\n",
                 encoding="utf-8",
             )
-            # Refresh media index so video_prompt fields appear on leaves
-            try:
-                assembled = package_all_media(store)
-                # Merge video_prompt from store nodes into assembled tree
-                for pic_id, pack in (assembled.get("by_picture") or {}).items():
-                    media = pack.get("media") if isinstance(pack, dict) else None
-                    if not isinstance(media, dict):
-                        continue
-                    video = media.get("video")
-                    if not isinstance(video, dict):
-                        continue
-                    vnode = store.node(f"video_{pic_id}")
-                    if vnode is not None and (vnode.fields or {}).get("video_prompt"):
-                        fields = dict(video.get("fields") or {})
-                        fields["video_prompt"] = (vnode.fields or {}).get("video_prompt")
-                        video["fields"] = fields
-            except Exception:
-                pass
         except Exception:
             pass
         media_rel = "graph/media_by_frame.json"

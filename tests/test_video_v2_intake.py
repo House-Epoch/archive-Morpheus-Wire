@@ -58,7 +58,7 @@ class VideoV2IntakeTests(unittest.TestCase):
         for index, frame_id in enumerate(self.frames, start=1):
             self.store.write_node(
                 cid=frame_id, type="frame", wave="6", authored_by="frame_agent", run="r",
-                fields={"delivery_order": index},
+                fields={"container_id": "scene_0001", "delivery_order": index},
             )
             self.store.write_node(
                 cid=f"video_{frame_id}", type="video", wave="8", authored_by="package_agent", run="r",
@@ -80,6 +80,13 @@ class VideoV2IntakeTests(unittest.TestCase):
                     {"frame_id": self.frames[0], "role": "opening_anchor", "order": 1},
                     {"frame_id": self.frames[1], "role": "terminal_anchor", "order": 2},
                 ],
+                "references": {
+                    "required": [
+                        {"reference_id": self.frames[0], "role": "opening_anchor", "required": True},
+                        {"reference_id": self.frames[1], "role": "terminal_anchor", "required": True},
+                    ],
+                    "optional": [],
+                },
                 "primary_duration_s": 6,
                 "extension_budget_s": 0,
             }],

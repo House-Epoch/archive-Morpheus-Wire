@@ -6,7 +6,7 @@ This branch contains the executable layered Video v2 architecture described in P
 
 Story Atom owns every semantic video decision: clip partition, frame ownership/roles, dialogue ownership/timing/delivery, canonical voices, entity/state appearances, Motion, continuation intent, and the final self-contained generation package.
 
-**Layered Video agent output is treated as high-confidence authored truth.** Deterministic Story Atom code may validate structure/invariants, dereference canonical graph facts explicitly named by agent IDs, and serialize the resulting package. It must never repair, coerce, renumber, regroup, substitute, infer, synthesize, or "improve" agent-authored decisions. A malformed or contradictory authored value becomes a finding and fails closed; it is not silently corrected.
+**Layered Video agent output is treated as high-confidence authored truth.** Packaging mechanics may validate structure/invariants, dereference canonical graph facts explicitly named by agent IDs, serialize the resulting package, and fingerprint its exact bytes. They must never repair, coerce, renumber, regroup, substitute, infer, synthesize, or "improve" agent-authored decisions. A malformed or contradictory authored value becomes a finding and fails closed; it is not silently corrected.
 
 The role prompts therefore show **example output shapes**, not schemas that code repairs responses toward. Every semantic value in those shapes is authored by the responsible agent.
 
@@ -24,17 +24,17 @@ Morpheus is not another directing layer. The only Morpheus data admitted back in
   - Clip Planner receives current scene-frame renders to decide continuous clip spans and anchor roles.
   - Acting is graph/metadata-only and receives no rendered pixels.
   - Motion receives the same current renders after Planner, labeled by canonical frame ID/order and Planner-authored anchor role.
-- Manifest order is never trusted as semantic order. Story Atom matches by canonical `frame_id` and reorders by its own container frame sequence; foreign/stale/mismatched rows are ignored or withheld.
+- Rendered-context manifest rows are matched by canonical `frame_id`; their attachment position never creates order. The model sees the Frame agent's explicit `delivery_order`, and missing/duplicate order blocks rather than falling back to cid or manifest position.
 - Deterministic `storyatom.video_generation.v2` compiler is validation/dereference/serialization only; it does not repair agent output.
 - Missing clip IDs/sequences are never synthesized, numeric strings are never coerced into authored durations, and speaker mismatches are reported without replacing the agent-authored `speaker_id`.
 - Cross-layer joins validated: Acting and Motion may reference only Planner-emitted clip IDs; duplicate/missing Motion rows and invalid clip partitions fail closed.
 - Exact-once dialogue ownership validation, canonical dialogue text dereferencing, primary/extension separation, timestamp budget checks.
-- Motion dialogue firewall: exact canonical spoken text cannot independently appear in the corresponding Motion authority.
+- Packaging never scans Motion prose to infer dialogue reuse or create a second semantic verdict. Acting remains the dialogue ledger authority; malformed cross-layer ids/timing are validated structurally.
 - Clip-level entities preserve ordered per-anchor appearances, including cast age/state/condition state and prop mode at each owned frame.
 - Speaking featured cast receive canonical Story Atom voice cards in the v2 package; missing/ambiguous cast voice baselines fail closed. Speaking extras are not silently promoted into featured cast merely to obtain a voice card.
-- Every chronological frame anchor is an explicit required reference; canonical cast-state references and optional prop/location references remain typed separately.
+- Clip Planner authors the full ordered reference plan. `references.required[0]` is the opening-anchor provider primary; every owned frame appears exactly once in required with its matching anchor role, followed by any other required and optional references in exact authored transport order. Packaging adds no rank/priority/default.
 - Self-contained v2 packages include every execution fact Morpheus needs, so v2 requires no graph overlay/recovery.
-- Mixed handoff support remains for legacy containers, but v2 is authoritative wherever the layered plan exists.
+- Mixed handoff support remains for legacy containers, but presence of any v2 field on any picture leaf makes v2 authoritative. Malformed/non-opener/partial v2 intent suppresses legacy rows and emits blockers rather than silently downgrading.
 - Regressions cover layer routing, zero-token predecessor blocking, pixel routing, canonical frame matching, no-repair serialization, exact dialogue ownership, cross-layer clip IDs, voice packaging, and Motion dialogue leakage.
 
 ## Validation note

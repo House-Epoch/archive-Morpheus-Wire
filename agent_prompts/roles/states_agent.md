@@ -336,7 +336,7 @@ You will find an appearance the story clearly puts someone in. **Mint it** — c
 - author or edit a faction attire — `faction_agent` owns `fac_`
 - dress a state off a `dlgx_` and call it `stated` — a line `dlgx_agent` authored at wave 3.2 is not the page speaking, and `stated` means the page said it
 - author an event to justify a cause — `chrono_agent` owns `chr_`
-- decide which state a given frame uses — `state_tracker_agent` assigns at wave 7
+- invent a frame-local state choice — your explicit `state_.applies[]` relationships are the authority, and packaging only joins them through the frame's authored event pointer
 - say what a change of appearance *means* — `arc_agent` points at these via `states_crossed[]`
 - read `arc_agent`, `viewer_agent` or `movement_action_agent` — they are running now
 - put weather or light into a state — `atmosphere_agent` overlays those at wave 7

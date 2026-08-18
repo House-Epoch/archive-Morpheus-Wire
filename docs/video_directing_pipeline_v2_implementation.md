@@ -352,9 +352,9 @@ Story Atom must still run without rendered images. When images are unavailable, 
 
 Every logical clip must expose the entities visually represented in it and the canonical states/modes that appear during it.
 
-The agent does not invent these bindings.
+The agent does not invent canonical entity/state truth. Packaging may mechanically resolve these binding records from the clip's explicitly owned frames and their authored graph pointers.
 
-Derive them deterministically from the clip's owned frames and canonical graph references.
+The provider reference plan is different: Clip Planner explicitly authors `references.required[]` and `references.optional[]`, including membership, role, requiredness, and exact list order. Packaging validates ids against the mechanically resolved binding set but never derives or ranks the reference plan.
 
 Minimum representation:
 
