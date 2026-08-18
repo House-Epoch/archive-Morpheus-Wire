@@ -685,10 +685,11 @@ def test_run_stage_video_skips_when_v2_clip_packages_are_ready(
                 "package_count": 1,
                 "gaps": [],
                 "packages": [
-                    {
-                        "schema": "storyatom.video_generation.v2",
-                        "package_kind": "clip",
-                        "clip_id": "clip_scene_0001_0001",
+                        {
+                            "schema": "storyatom.video_generation.v2",
+                            "package_kind": "clip",
+                            "package_id": "clip_scene_0001_0001",
+                            "clip_id": "clip_scene_0001_0001",
                         "frames_consumed": ["frame_0001"],
                         "duration_s": 4,
                         "provider_ready": True,
@@ -722,8 +723,8 @@ def test_current_authoring_revision_uses_vendor_revision_contract(
     recorder = _RunRecorder(
         stdout=json.dumps(
             {
-                "format": "storyatom.authoring_revision.v1",
-                "authoring_revision": revision,
+                "format": "storyatom.package_fingerprint.v1",
+                "package_fingerprint": revision,
             }
         )
         + "\n"

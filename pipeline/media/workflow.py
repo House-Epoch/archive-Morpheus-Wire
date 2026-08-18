@@ -164,9 +164,11 @@ def _require_expected_authoring_revision(
     project_dir: Path | str,
     expected_authoring_revision: str | None,
 ) -> str:
-    """Return the exact current revision, or fail before paid provider work.
+    """Return the exact current agent-truth package fingerprint, or fail.
 
-    An empty expectation is the explicit legacy/direct-call compatibility
+    ``authoring_revision`` is the compatibility wire name for a deterministic
+    fingerprint of agent-emitted truth, not deterministic authoring. An empty
+    expectation is the explicit legacy/direct-call compatibility
     lane. Queue-owned current Story Atom work always supplies an expectation;
     those calls query Store authority at each provider boundary so a revision
     that moves after planning cannot spend against the old authorization.
@@ -970,6 +972,7 @@ async def _run_package_family(
     """Plan, authorize, and execute one authoritative package family."""
     from pipeline.storyatom.packages.clip_runtime import clip_runtime_spec
     from pipeline.storyatom.packages.execute import execute_packages
+    from pipeline.storyatom.packages.registry import LANE_LEGACY_PACKAGE
     from pipeline.storyatom.packages.planner import (
         COMPLETE,
         GENERATING,
@@ -1022,7 +1025,12 @@ async def _run_package_family(
         valid_payable = []
         for item in payable:
             try:
-                spec = clip_runtime_spec(item.package)
+                spec = clip_runtime_spec(
+                    item.package,
+                    allow_legacy_aliases=(
+                        item.execution_lane == LANE_LEGACY_PACKAGE
+                    ),
+                )
             except Exception as exc:
                 report.fail(item.identity, f"{type(exc).__name__}: {exc}")
                 continue

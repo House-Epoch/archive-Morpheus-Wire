@@ -17,13 +17,10 @@ _VOICE_FIELDS = ("pitch", "timbre", "tone", "delivery")
 _VOICE_MARKERS = ("speaker voice details", "audio fx")
 _V2_ANCHOR_ROLES = frozenset({"opening_anchor", "intermediate_anchor", "terminal_anchor"})
 
-VIDEO_V2_PROVIDER_PRESET = """[VIDEO CONDITIONING INSTRUCTION]
-Generate one continuous video clip.
-Treat the first authored reference image as the exact visual condition at the first moment of the clip.
-Treat later authored anchor images as ordered chronological visual destinations. Progress naturally toward their composition, subject state, blocking, framing, and visual relationships through continuous motion. Do not interpret later anchors as simultaneous reference images and do not restart the scene merely because another anchor is present.
-Identity and state reference images establish canonical appearance only. They are not additional chronological moments in the clip.
-Preserve character identity, wardrobe/state, props, location continuity, and authored spatial relationships.
-Follow the supplied Story Atom Motion direction and Acting timeline as one coherent performance. Do not add, duplicate, paraphrase, or reassign dialogue."""
+VIDEO_V2_PROVIDER_PRESET = """[STORY ATOM VIDEO PACKAGE]
+Render one continuous clip from the supplied package.
+Apply the authored reference plan, Acting, Motion, dialogue, and timing exactly as labeled.
+Do not add, remove, reorder, paraphrase, or reassign package content."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,7 +29,6 @@ class ClipRuntimeSpec:
     frame_ids: tuple[str, ...]
     duration_s: int
     owned_dialogue: str
-    extension_required: bool
     extension_duration_s: int
     extension_prompt: str
     speakers: tuple[str, ...]
@@ -49,6 +45,16 @@ class ClipRuntimeSpec:
     @property
     def is_v2(self) -> bool:
         return self.schema == VIDEO_V2_SCHEMA
+
+    @property
+    def extension_required(self) -> bool:
+        """Compatibility view over the exact authored extension duration.
+
+        Current v2 packages do not carry or require a manufactured
+        ``extension.required`` semantic. A non-zero agent-authored budget is
+        the complete mechanical scheduling instruction.
+        """
+        return self.extension_duration_s > 0
 
 
 def is_video_v2(package: dict[str, Any]) -> bool:
@@ -327,24 +333,47 @@ def speaker_voice_block(package: dict[str, Any]) -> str:
 
 
 def v2_reference_order_block(package: dict[str, Any]) -> str:
-    """Format Story Atom's authored frame-role list into anonymous provider slots."""
+    """Serialize Story Atom's exact required-then-optional reference plan."""
     if not is_video_v2(package):
         return ""
-    frames = _v2_list(package.get("frames"), "frames")
-    if not frames:
-        raise RuntimeError("v2 frames must not be empty")
-    lines = ["[REFERENCE IMAGE ORDER — STORY ATOM AUTHORITY]"]
-    for index, row in enumerate(frames, start=1):
+    # The reference plan cannot substitute for the authored frame contract.
+    # Validate each frame role here too because this serializer is callable
+    # independently of clip_runtime_spec.
+    for index, row in enumerate(_v2_list(package.get("frames"), "frames")):
         if not isinstance(row, dict):
-            raise RuntimeError(f"v2 frames[{index - 1}] is not an authored object")
-        frame_id = _v2_text(row.get("frame_id"), f"frames[{index - 1}].frame_id")
-        role = _v2_text(row.get("role"), f"frames[{index - 1}].role")
+            raise RuntimeError(f"v2 frames[{index}] is not an authored object")
+        _v2_text(row.get("frame_id"), f"frames[{index}].frame_id")
+        role = _v2_text(row.get("role"), f"frames[{index}].role")
         if role not in _V2_ANCHOR_ROLES:
-            raise RuntimeError(f"v2 frames[{index - 1}].role {role!r} is not a Story Atom anchor role")
-        lines.append(f"Reference image {index} = {role.upper()} `{frame_id}`.")
-    lines.append(
-        "Any provider reference images after these authored anchors are identity/state/prop/location conditioning only; they are not additional chronological moments."
-    )
+            raise RuntimeError(f"v2 frames[{index}].role {role!r} is not valid")
+    references = _v2_dict(package.get("references"), "references")
+    lines = ["[REFERENCE PLAN — STORY ATOM AUTHORITY]"]
+    position = 0
+    for bucket, required in (("required", True), ("optional", False)):
+        rows = _v2_list(references.get(bucket), f"references.{bucket}")
+        for index, row in enumerate(rows):
+            if not isinstance(row, dict):
+                raise RuntimeError(
+                    f"v2 references.{bucket}[{index}] is not an authored object"
+                )
+            reference_id = _v2_text(
+                row.get("reference_id"),
+                f"references.{bucket}[{index}].reference_id",
+            )
+            role = _v2_text(
+                row.get("role"), f"references.{bucket}[{index}].role"
+            )
+            if row.get("required") is not required:
+                raise RuntimeError(
+                    f"v2 references.{bucket}[{index}].required must be {str(required).lower()}"
+                )
+            position += 1
+            slot = "primary image" if position == 1 else f"reference image {position}"
+            lines.append(
+                f"{bucket}[{index}] -> {slot}: role={role}; reference_id={reference_id}."
+            )
+    if position == 0:
+        raise RuntimeError("v2 references plan must not be empty")
     return "\n".join(lines)
 
 
@@ -372,11 +401,15 @@ def _v2_motion_prompt(package: dict[str, Any]) -> str:
 
 def _v2_extension_prompt(package: dict[str, Any]) -> str:
     extension = _v2_dict(package.get("extension"), "extension")
-    required = extension.get("required")
-    if not isinstance(required, bool):
-        raise RuntimeError("v2 extension.required must be the authored boolean from Story Atom")
-    if not required:
+    budget = extension.get("budget_s")
+    if budget == 0:
         return ""
+    _int_in_window(
+        budget,
+        minimum=2,
+        maximum=15,
+        label="clip extension budget_s",
+    )
     direction = _v2_text(extension.get("motion_direction"), "extension.motion_direction")
     timeline = _motion_timeline_block(
         extension.get("timeline"),
@@ -439,9 +472,29 @@ def _filter_authored_voice(block: str, speakers: set[str]) -> str:
     return "\n".join(line for line in kept if line.strip()).strip()
 
 
-def clip_owned_prompt(package: dict[str, Any]) -> str:
+def clip_owned_prompt(
+    package: dict[str, Any],
+    *,
+    allow_legacy_reconstruction: bool = True,
+) -> str:
+    """Return the provider prompt owned by one clip package.
+
+    Revisioned Story Atom handoffs are closed authoring contracts.  Their
+    ``prompt`` is already the agent-authored/package-compiled provider text;
+    Morpheus must not parse it, remove lines, rehydrate dialogue, or recover
+    voice cards from another graph read.  The reconstruction branch remains
+    available only to explicitly unversioned compatibility packages.
+    """
     if is_video_v2(package):
         return _v2_motion_prompt(package)
+
+    if not allow_legacy_reconstruction:
+        prompt = package.get("prompt")
+        if not isinstance(prompt, str) or not prompt.strip():
+            raise RuntimeError(
+                "revisioned clip package must carry the exact authored prompt"
+            )
+        return prompt
 
     body = _legacy_text(package.get("prompt") or package.get("authored_prompt"))
     owned = {
@@ -534,23 +587,16 @@ def _v2_runtime_spec(package: dict[str, Any]) -> ClipRuntimeSpec:
         package.get("duration_s"), minimum=2, maximum=10, label="clip duration_s"
     )
     extension = _v2_dict(package.get("extension"), "extension")
-    extension_required = extension.get("required")
-    if not isinstance(extension_required, bool):
-        raise RuntimeError("v2 extension.required must be an authored boolean")
-    extension_duration_s = 0
-    if extension_required:
+    budget = extension.get("budget_s")
+    if budget == 0:
+        extension_duration_s = 0
+    else:
         extension_duration_s = _int_in_window(
-            extension.get("budget_s"),
+            budget,
             minimum=2,
             maximum=15,
-            label="clip extension duration_s",
+            label="clip extension budget_s",
         )
-    else:
-        budget = extension.get("budget_s")
-        if budget != 0:
-            raise RuntimeError(
-                "v2 extension.budget_s must be authored 0 when extension.required is false"
-            )
 
     records = _dialogue_records(package)
     speakers = tuple(dict.fromkeys(_record_speaker(row, v2=True) for row in records))
@@ -568,13 +614,12 @@ def _v2_runtime_spec(package: dict[str, Any]) -> ClipRuntimeSpec:
 
     primary_dialogue = primary_dialogue_from_package(package)
     extension_dialogue = extension_dialogue_from_package(package)
-    extension_prompt = _v2_extension_prompt(package) if extension_required else ""
+    extension_prompt = _v2_extension_prompt(package) if extension_duration_s else ""
     return ClipRuntimeSpec(
         clip_id=clip_id,
         frame_ids=tuple(frame_ids),
         duration_s=duration_s,
         owned_dialogue=owned_dialogue_from_package(package),
-        extension_required=extension_required,
         extension_duration_s=extension_duration_s,
         extension_prompt=extension_prompt,
         speakers=speakers,
@@ -586,17 +631,50 @@ def _v2_runtime_spec(package: dict[str, Any]) -> ClipRuntimeSpec:
     )
 
 
-def clip_runtime_spec(package: dict[str, Any]) -> ClipRuntimeSpec:
+def clip_runtime_spec(
+    package: dict[str, Any],
+    *,
+    allow_legacy_aliases: bool = True,
+) -> ClipRuntimeSpec:
+    if (
+        not allow_legacy_aliases
+        and "schema" in package
+        and package.get("schema") != VIDEO_V2_SCHEMA
+    ):
+        raise RuntimeError(
+            f"revisioned clip package has unsupported schema {package.get('schema')!r}"
+        )
     if is_video_v2(package):
         return _v2_runtime_spec(package)
 
-    clip_id = _legacy_text(package.get("clip_id") or package.get("package_id"))
+    if allow_legacy_aliases:
+        clip_id = _legacy_text(package.get("clip_id") or package.get("package_id"))
+        frame_source = package.get("frames_consumed") or package.get("frame_ids") or []
+    else:
+        raw_clip_id = package.get("clip_id")
+        if not isinstance(raw_clip_id, str) or not raw_clip_id.strip():
+            raise RuntimeError(
+                "revisioned clip package must carry its authored clip_id"
+            )
+        raw_frames = package.get("frames_consumed")
+        if not isinstance(raw_frames, list) or not raw_frames:
+            raise RuntimeError(
+                "revisioned clip package must carry authored frames_consumed[]"
+            )
+        if any(not isinstance(value, str) or not value.strip() for value in raw_frames):
+            raise RuntimeError(
+                "revisioned clip package frames_consumed[] must contain authored ids"
+            )
+        clip_id = raw_clip_id.strip()
+        frame_source = raw_frames
+        # Validate the exact provider prompt before a spend plan can be sealed.
+        clip_owned_prompt(package, allow_legacy_reconstruction=False)
     if not clip_id:
         raise RuntimeError("clip package is missing clip_id")
     frames = tuple(
         dict.fromkeys(
             _legacy_text(item)
-            for item in (package.get("frames_consumed") or package.get("frame_ids") or [])
+            for item in frame_source
             if _legacy_text(item)
         )
     )
@@ -626,7 +704,6 @@ def clip_runtime_spec(package: dict[str, Any]) -> ClipRuntimeSpec:
         frame_ids=frames,
         duration_s=duration_s,
         owned_dialogue=owned_dialogue_from_package(package),
-        extension_required=extension_required,
         extension_duration_s=extension_duration_s,
         extension_prompt=extension_prompt,
         speakers=speakers,

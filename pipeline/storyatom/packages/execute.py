@@ -18,7 +18,11 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from media.paths import cast_age_identity_path, cast_composite_path, cast_state_variant_rel, frame_image_path
-from pipeline.ensemble.edit_presets import age_change_prompt, age_of_life_label, outfit_change_prompt
+from pipeline.ensemble.edit_presets import (
+    age_change_prompt,
+    age_of_life_label,
+    outfit_change_prompt,
+)
 from pipeline.handlers.models import CastImageInput, FrameInput, VideoClipInput
 from pipeline.storyatom.graph_operations import execute_graph_reference_operations
 from pipeline.storyatom.packages.clip_runtime import (
@@ -28,14 +32,21 @@ from pipeline.storyatom.packages.clip_runtime import (
     is_video_v2,
     overlay_clip_plan_row,
 )
-from pipeline.storyatom.packages.instruction import enveloped_instruction
+from pipeline.storyatom.packages.instruction import (
+    enveloped_instruction,
+    package_instruction,
+)
 from pipeline.storyatom.packages.planner import COMPLETE, READY_FOR_GENERATION, STALE, PlannedItem, plan_packages
 from pipeline.storyatom.packages.reader import (
     PackageCurrentRevisionError,
     PackageLegacyRevisionError,
     PackageReadError,
 )
-from pipeline.storyatom.packages.registry import LANE_VIDEO_V2_PACKAGE, PackageRegistry
+from pipeline.storyatom.packages.registry import (
+    LANE_LEGACY_PACKAGE,
+    LANE_VIDEO_V2_PACKAGE,
+    PackageRegistry,
+)
 from pipeline.storyatom.packages.video_capabilities import default_video_capabilities
 from pipeline.storyatom.production_state import (
     ensure_production_style,
@@ -100,6 +111,18 @@ def _cast_output_rel(package: dict[str, Any]) -> str:
         state_id=str(package.get("target_state_id") or ""),
         age_id=str(package.get("target_age_id") or ""),
     )
+
+
+def _exact_authored_text(
+    package: dict[str, Any], key: str, *, package_kind: str
+) -> str:
+    """Return one exact package-authored identifier or fail closed."""
+    value = package.get(key)
+    if not isinstance(value, str) or not value.strip() or value != value.strip():
+        raise RuntimeError(
+            f"current {package_kind} package has no exact authored {key}"
+        )
+    return value
 
 
 def _stamp(
@@ -188,9 +211,20 @@ def _primary_clip_duration(package: dict[str, Any]) -> int:
     return clip_runtime_spec(package).duration_s
 
 
-def _enrich_clip_package(root: Path, package: dict[str, Any]) -> dict[str, Any]:
-    """Legacy-only graph overlay. A v2 package is a closed execution contract."""
-    if is_video_v2(package):
+def _enrich_clip_package(
+    root: Path,
+    package: dict[str, Any],
+    *,
+    allow_legacy_graph: bool,
+) -> dict[str, Any]:
+    """Compatibility-only graph overlay.
+
+    A revisioned package of any schema is a closed authoring contract.  Raw
+    graph recovery is permitted solely for an explicitly unversioned legacy
+    package lane; a missing package field in current work is a visible Story
+    Atom/package failure, never permission for Morpheus to reconstruct it.
+    """
+    if is_video_v2(package) or not allow_legacy_graph:
         return package
     clip_id = str(package.get("clip_id") or package.get("package_id") or "").strip()
     if not clip_id:
@@ -211,23 +245,11 @@ def _enrich_clip_package(root: Path, package: dict[str, Any]) -> dict[str, Any]:
 
 
 def _clip_reference_images(root: Path, item: PlannedItem) -> list[Path]:
-    """Non-chronological plates, deterministically ordered for provider packing."""
+    """Non-chronological plates in the package's authored order."""
     if is_video_v2(item.package):
-        priority = {
-            "cast_state": 10,
-            "cast_identity": 20,
-            "extra_identity": 25,
-            "prop_reference": 30,
-            "location_reference": 40,
-            "": 90,
-        }
-        rows = sorted(
-            item.bindings.items,
-            key=lambda row: priority.get(str(row.get("reference_role") or ""), 80),
-        )
         seen: set[Path] = set()
         out: list[Path] = []
-        for row in rows:
+        for row in item.bindings.items:
             if str(row.get("role") or "") == "frame":
                 continue
             path = _binding_path(root, row)
@@ -269,17 +291,40 @@ def _v2_ordered_frame_paths(root: Path, item: PlannedItem) -> list[Path]:
     return [by_id[frame_id] for frame_id in wanted if frame_id in by_id]
 
 
-def _v2_reference_inputs(frames: list[Path], plates: list[Path]) -> tuple[list[Path], list[Path]]:
-    """Return handler refs + owned anchors with chronological anchors first."""
-    if len(frames) > _XAI_R2V_MAX_IMAGES:
+def _v2_ordered_reference_paths(root: Path, item: PlannedItem) -> list[Path]:
+    """Resolved references in exact required-then-optional package order."""
+    ordered: list[Path] = []
+    for row in item.bindings.items:
+        path = _binding_path(root, row)
+        if path is not None:
+            ordered.append(path)
+    return ordered
+
+
+def _v2_reference_inputs(
+    frames: list[Path],
+    ordered_references: list[Path],
+) -> tuple[list[Path], list[Path]]:
+    """Move only the authored opening anchor into the provider primary slot.
+
+    Every remaining image stays in the reference plan's exact authored order.
+    In particular, Morpheus does not rank chronological anchors ahead of
+    cast/prop/location plates. Required-capacity validation happens in the
+    binding resolver before this transport helper can run.
+    """
+    if not frames:
+        raise RuntimeError("Story Atom v2 clip has no resolved opening anchor")
+    opening = frames[0]
+    remaining = list(ordered_references)
+    try:
+        remaining.remove(opening)
+    except ValueError as exc:
         raise RuntimeError(
-            f"Story Atom v2 clip owns {len(frames)} chronological anchors but the "
-            f"current video adapter can condition on at most {_XAI_R2V_MAX_IMAGES}. "
-            "Morpheus refuses to silently drop an authored anchor."
-        )
-    later = list(dict.fromkeys(frames[1:]))
-    optional = [path for path in plates if path not in later and path != frames[0]]
-    return [*later, *optional], later
+            "Story Atom v2 reference plan does not contain its opening anchor"
+        ) from exc
+    later_frames = set(frames[1:])
+    owned_later = [path for path in remaining if path in later_frames]
+    return remaining, owned_later
 
 
 def _number(value: Any, label: str) -> float:
@@ -588,8 +633,43 @@ async def execute_planned_item(
     root = Path(project_dir)
     package = item.package
     kind = item.kind
+    legacy_compat = item.execution_lane == LANE_LEGACY_PACKAGE
 
     if kind in _CAST_KINDS:
+        if legacy_compat:
+            cast_id = str(package.get("cast_id") or item.identity)
+            logical_cast_id = str(
+                package.get("target_state_id")
+                or package.get("target_age_id")
+                or package.get("cast_id")
+                or ""
+            )
+        else:
+            _exact_authored_text(package, "package_id", package_kind=kind)
+            cast_id = _exact_authored_text(package, "cast_id", package_kind=kind)
+            logical_cast_id = cast_id
+            if kind == "cast_variant":
+                _exact_authored_text(
+                    package, "parent_package_id", package_kind=kind
+                )
+                variant_kind = _exact_authored_text(
+                    package, "variant_kind", package_kind=kind
+                )
+                _exact_authored_text(
+                    package, "target_age_id", package_kind=kind
+                )
+                if variant_kind == "age":
+                    logical_cast_id = _exact_authored_text(
+                        package, "target_age_id", package_kind=kind
+                    )
+                elif variant_kind == "state":
+                    logical_cast_id = _exact_authored_text(
+                        package, "target_state_id", package_kind=kind
+                    )
+                else:
+                    raise RuntimeError(
+                        "current cast_variant package has invalid authored variant_kind"
+                    )
         if kind == "cast_base" and str(package.get("source_mode") or "") == "supplied":
             asset = str((package.get("reference_assets") or [""])[0] or "")
             supplied = root / asset if asset and not Path(asset).is_absolute() else Path(asset)
@@ -605,24 +685,42 @@ async def execute_planned_item(
             _stamp_alias(
                 state,
                 item,
-                str(package.get("cast_id") or ""),
+                cast_id,
                 status=COMPLETE,
                 artifact=asset,
                 extra={"source_mode": "supplied"},
             )
             return asset
-        preset = ""
-        if kind == "cast_variant" and package.get("variant_kind") == "age":
-            preset = age_change_prompt(
-                age_of_life=age_of_life_label(str(package.get("target_age_id") or ""))
+        if legacy_compat:
+            preset = ""
+            if kind == "cast_variant" and package.get("variant_kind") == "age":
+                preset = age_change_prompt(
+                    age_of_life=age_of_life_label(
+                        str(package.get("target_age_id") or "")
+                    )
+                )
+            elif kind == "cast_variant":
+                preset = outfit_change_prompt()
+            prompt = enveloped_instruction(
+                package,
+                style=style_prefix or style,
+                preset=preset,
             )
-        elif kind == "cast_variant":
-            preset = outfit_change_prompt()
-        prompt = enveloped_instruction(package, style=style_prefix or style, preset=preset)
+        else:
+            # ``delta`` / ``construction`` is already the package-owned
+            # renderer instruction. Do not turn an age id into prose or prepend
+            # a generic age/outfit edit story: that would make Morpheus a
+            # second author.
+            authored_instruction = package_instruction(package)
+            if not authored_instruction.strip():
+                raise RuntimeError(
+                    f"{kind} package has no authored renderer instruction"
+                )
+            prompt = enveloped_instruction(package, style=style_prefix or style)
         output_rel = _cast_output_rel(package)
         parents = _resolved_paths(root, item, "parent")
         payload = CastImageInput(
-            cast_id=str(package.get("cast_id") or item.identity),
+            cast_id=cast_id,
             prompt=prompt,
             media_style=style,
             media_style_prefix=style_prefix,
@@ -633,12 +731,6 @@ async def execute_planned_item(
         output = await generate("cast_image", payload)
         _copy_verified_output(root, getattr(output, "image_path", None), output_rel, kind=kind)
         _stamp(state, item, status=COMPLETE, artifact=output_rel)
-        logical_cast_id = str(
-            package.get("target_state_id")
-            or package.get("target_age_id")
-            or package.get("cast_id")
-            or ""
-        )
         _stamp_alias(
             state,
             item,
@@ -649,9 +741,18 @@ async def execute_planned_item(
         return output_rel
 
     if kind == "frame":
+        if (
+            item.execution_lane != LANE_LEGACY_PACKAGE
+            and not package_instruction(package).strip()
+        ):
+            raise RuntimeError("frame package has no authored renderer instruction")
         prompt = enveloped_instruction(package, style=style_prefix or style)
         refs = _resolved_paths(root, item)
-        frame_id = str(package.get("frame_id") or item.identity)
+        frame_id = (
+            str(package.get("frame_id") or item.identity)
+            if legacy_compat
+            else _exact_authored_text(package, "frame_id", package_kind=kind)
+        )
         payload = FrameInput(
             frame_id=frame_id,
             prompt=prompt,
@@ -673,9 +774,20 @@ async def execute_planned_item(
         return rel
 
     if kind == "comic_page":
+        if (
+            item.execution_lane != LANE_LEGACY_PACKAGE
+            and not package_instruction(package).strip()
+        ):
+            raise RuntimeError(
+                "comic_page package has no authored renderer instruction"
+            )
         prompt = enveloped_instruction(package, style=style_prefix or style)
         refs = _resolved_paths(root, item)
-        page_id = str(package.get("page_id") or item.identity)
+        page_id = (
+            str(package.get("page_id") or item.identity)
+            if legacy_compat
+            else _exact_authored_text(package, "page_id", package_kind=kind)
+        )
         payload = FrameInput(
             frame_id=page_id,
             prompt=prompt,
@@ -697,8 +809,15 @@ async def execute_planned_item(
         return rel
 
     if kind == "clip":
-        package = _enrich_clip_package(root, package)
-        spec = clip_runtime_spec(package)
+        package = _enrich_clip_package(
+            root,
+            package,
+            allow_legacy_graph=legacy_compat,
+        )
+        spec = clip_runtime_spec(
+            package,
+            allow_legacy_aliases=legacy_compat,
+        )
         frames = (
             _v2_ordered_frame_paths(root, item)
             if spec.is_v2
@@ -712,12 +831,18 @@ async def execute_planned_item(
                 "v2 refuses partial chronological conditioning"
             )
         sanitized = dict(package)
-        sanitized["prompt"] = clip_owned_prompt(package)
+        sanitized["prompt"] = clip_owned_prompt(
+            package,
+            allow_legacy_reconstruction=legacy_compat,
+        )
         prompt = enveloped_instruction(sanitized, style=style_prefix or style)
-        plates = _clip_reference_images(root, item)
         if spec.is_v2:
-            refs, owned_later = _v2_reference_inputs(frames, plates)
+            refs, owned_later = _v2_reference_inputs(
+                frames,
+                _v2_ordered_reference_paths(root, item),
+            )
         else:
+            plates = _clip_reference_images(root, item)
             refs, owned_later = plates, frames[1:]
         payload = VideoClipInput(
             frame_id=spec.primary_frame_id,
@@ -726,6 +851,7 @@ async def execute_planned_item(
             frame_image_path=frames[0],
             reference_images=refs,
             owned_frame_images=owned_later,
+            authoritative_reference_plan=spec.is_v2,
             suggested_duration=spec.duration_s,
             output_dir=root,
         )
@@ -736,7 +862,7 @@ async def execute_planned_item(
 
         extension_prompts: tuple[str, ...] = ()
         extension_durations: tuple[float, ...] = ()
-        if spec.extension_required:
+        if spec.extension_duration_s:
             if spec.is_v2:
                 extension_prompts, extension_durations = _v2_extension_transport(
                     package, spec.extension_duration_s
@@ -758,7 +884,6 @@ async def execute_planned_item(
             "frame_ids": list(spec.frame_ids),
             "video_schema": spec.schema or "legacy",
             "primary_clip_duration_sec": spec.duration_s,
-            "extension_required": spec.extension_required,
             "extension_duration_sec": spec.extension_duration_s or None,
             "provider_preset": VIDEO_V2_PROVIDER_PRESET if spec.is_v2 else None,
             "storyatom_motion": package.get("motion") if spec.is_v2 else None,
@@ -770,7 +895,7 @@ async def execute_planned_item(
             "submitted_motion_prompt": prompt,
         }
         status = COMPLETE
-        if spec.owned_dialogue or spec.extension_required:
+        if spec.owned_dialogue or spec.extension_duration_s:
             from pipeline.ensemble.clip_dialogue import complete_clip_dialogue
 
             outcome = await asyncio.to_thread(
@@ -937,7 +1062,11 @@ async def execute_packages(
 
     requested = set(kinds or [])
     reference_operation = kinds is None or bool(requested & _CAST_KINDS)
-    if reference_operation and include_graph_references:
+    # The generic graph bridge is compatibility-only. Revisioned cast packages
+    # are closed, package-native semantics; current non-cast graph references
+    # run through reference_workflow's exact-field adapter instead of hitching
+    # a raw graph pass onto cast execution.
+    if reference_operation and include_graph_references and not registry.authoring_revision:
         if gate_required:
             report.blocked.append(
                 "graph_reference_operations: awaiting_user_gate "
@@ -945,22 +1074,6 @@ async def execute_packages(
             )
             report.blocked_ids.append("graph_reference_operations")
             return report
-        if registry.authoring_revision:
-            try:
-                PackageRegistry.load(
-                    root,
-                    scope=scope,
-                    current_authoring_revision=current or None,
-                    expected_authoring_revision=expected,
-                    require_current=True,
-                    allow_legacy=False,
-                )
-            except PackageReadError as exc:
-                report.blocked.append(
-                    f"graph_reference_operations: {exc.code} ({exc})"
-                )
-                report.blocked_ids.append("graph_reference_operations")
-                return report
         try:
             graph_report = await execute_graph_reference_operations(
                 root,

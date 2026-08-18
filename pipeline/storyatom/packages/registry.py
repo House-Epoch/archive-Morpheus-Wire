@@ -121,22 +121,46 @@ class PackageRegistry:
             execution_lane=lane,
         )
         for item in manifest.packages:
-            identity = package_identity(item)
+            revisioned = bool(manifest.authoring_revision)
+            identity = package_identity(
+                item,
+                allow_legacy_fallback=not revisioned,
+            )
             if identity in registry.records:
                 raise PackageCorruptError(
                     f"duplicate package identity {identity!r} in {manifest.path}"
                 )
             sequence = item.get("sequence")
-            try:
-                seq = int(sequence) if sequence is not None else None
-            except (TypeError, ValueError):
-                seq = None
+            if revisioned:
+                if sequence is not None and (
+                    isinstance(sequence, bool) or not isinstance(sequence, int)
+                ):
+                    raise PackageCorruptError(
+                        f"{identity} sequence must be an authored JSON integer"
+                    )
+                if isinstance(sequence, int) and sequence <= 0:
+                    raise PackageCorruptError(
+                        f"{identity} sequence must be a positive authored integer"
+                    )
+                seq = sequence
+                raw_ready = item.get("provider_ready")
+                if not isinstance(raw_ready, bool):
+                    raise PackageCorruptError(
+                        f"{identity} provider_ready must be an authored JSON boolean"
+                    )
+                provider_ready = raw_ready
+            else:
+                try:
+                    seq = int(sequence) if sequence is not None else None
+                except (TypeError, ValueError):
+                    seq = None
+                provider_ready = bool(item.get("provider_ready"))
             record = PackageRecord(
                 identity=identity,
                 kind=str(item.get("package_kind") or ""),
                 package=dict(item),
                 package_hash=package_hash(item),
-                provider_ready=bool(item.get("provider_ready")),
+                provider_ready=provider_ready,
                 sequence=seq,
                 parent_package_id=str(item.get("parent_package_id") or ""),
             )
@@ -202,28 +226,16 @@ class PackageRegistry:
         return [self.records[key] for key in self.order if self.records[key].kind in wanted]
 
     def clips_in_order(self) -> list[PackageRecord]:
-        """Clip packages in Story Atom's declared order.
+        """Clip packages in authoritative manifest order.
 
-        A cut IS an ordering: clip N follows clip N-1, and `sequence` is where
-        Story Atom records that. :meth:`of_kind` returns manifest array order
-        instead, which is only incidentally the same — nothing in the handoff
-        contract promises the array is sorted, and a merged manifest
-        (``merge_manifests`` unions by identity, later files winning) can
-        reorder it outright.
-
-        Records without a sequence sort last in manifest order rather than
-        being dropped or forced to the front, so a partially-sequenced handoff
-        degrades predictably instead of silently reshuffling the cut.
+        ``sequence`` belongs to the agent-authored container-local cut and may
+        legitimately restart in another container.  Story Atom packaging
+        mechanically places each container and its local clips into the final
+        manifest.  Re-sorting those rows globally would manufacture a new cut
+        and interleave unrelated containers, so Morpheus consumes list order
+        exactly as emitted.
         """
-        clips = self.of_kind("clip")
-        return sorted(
-            clips,
-            key=lambda record: (
-                record.sequence is None,
-                record.sequence if record.sequence is not None else 0,
-                self.order.index(record.identity),
-            ),
-        )
+        return self.of_kind("clip")
 
     def children_of(self, parent_id: str) -> list[PackageRecord]:
         return [

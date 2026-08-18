@@ -586,6 +586,7 @@ class VideoClipInput(BaseModel):
     frame_image_path: Path  # Composed frame image to animate
     reference_images: list[Path] = Field(default_factory=list)  # Cast/place/prop plates after frame slot
     owned_frame_images: list[Path] = Field(default_factory=list)  # Extra stills this clip owns, never prior shots
+    authoritative_reference_plan: bool = False  # Exact package order; do not path-classify/re-rank
     prompt_sheet_video_text: str = ""  # Rendered as final R2V reference slot
     suggested_duration: int = 5  # Seconds, clamped 1-10
     output_dir: Path

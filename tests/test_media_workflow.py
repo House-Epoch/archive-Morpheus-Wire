@@ -237,7 +237,13 @@ def test_reference_gate_and_queued_runtime_share_package_native_plan_hash(
         tmp_path,
         [
             {"cid": "cast_lira", "fields": {"name": "Raw graph Lira"}},
-            {"cid": "prop_key", "fields": {"name": "brass key"}},
+            {
+                "cid": "prop_key",
+                "fields": {
+                    "name": "brass key",
+                    "description": "A complete agent-authored brass key renderer description.",
+                },
+            },
         ],
     )
     _write_cast_handoff(project)

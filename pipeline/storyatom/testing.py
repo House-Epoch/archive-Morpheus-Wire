@@ -464,7 +464,7 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
                     {
                         "schema": "storyatom.video_generation.v2",
                         "package_kind": "clip",
-                        "package_id": f"pkg_{clip_id}",
+                        "package_id": clip_id,
                         "clip_id": clip_id,
                         "sequence": index,
                         "frames": [
@@ -483,7 +483,6 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
                             "timeline": [],
                         },
                         "extension": {
-                            "required": False,
                             "budget_s": 0,
                             "dialogue": [],
                             "motion_direction": "",
@@ -494,7 +493,6 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
                                 {
                                     "reference_id": frame_id,
                                     "role": "opening_anchor",
-                                    "frame_id": frame_id,
                                     "required": True,
                                 }
                             ],

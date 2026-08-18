@@ -93,8 +93,8 @@ def test_hydrate_puts_sublocations_and_degree_views_on_the_graph(tmp_path: Path)
 def test_spend_prices_sublocations(tmp_path: Path) -> None:
     sa = StoryAtomGraph.open(_sa_project(tmp_path, _place_nodes()))
     items = expected_items(sa, "references")
-    assert "location:loc_residence" in items
-    assert "location:subloc_first_courtyard" in items
+    assert "reference:location:loc_residence" in items
+    assert "reference:location_tour:subloc_first_courtyard:interior" in items
 
 
 def test_location_has_multiview_from_bags_or_wrap() -> None:
@@ -102,14 +102,8 @@ def test_location_has_multiview_from_bags_or_wrap() -> None:
     assert location_has_multiview({"wrap": "six radial slices"})
     assert location_has_multiview({"wrap": "six orbital slices"})
     assert not location_has_multiview({"name": "Hall", "description": "no wrap"})
-    assert [key for key, _ in view_cells_for_row({"wrap": "six radial slices"})] == [
-        "rad_000",
-        "rad_060",
-        "rad_120",
-        "rad_180",
-        "rad_240",
-        "rad_300",
-    ]
+    # The wrap selects a desired renderer shape; it does not author six views.
+    assert view_cells_for_row({"wrap": "six radial slices"}) == []
 
 
 def test_primary_family_prefers_radial_for_interior() -> None:

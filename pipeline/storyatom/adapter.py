@@ -161,6 +161,9 @@ _STDIO_TAIL_LIMIT = 4000
 _STREAM_TAIL_LINES = 200
 DEFAULT_TIMEOUT_SECONDS = 3600.0
 _WINDOWS_SAFE_PATH_LIMIT = 240
+# Preferred vendor CLI terminology. Handoff/worker payloads retain the old
+# ``authoring_revision`` field strictly as a compatibility wire name.
+PACKAGE_FINGERPRINT_FORMAT = "storyatom.package_fingerprint.v1"
 AUTHORING_REVISION_FORMAT = "storyatom.authoring_revision.v1"
 
 
@@ -177,7 +180,7 @@ class StoryAtomStageError(StoryAtomError):
 
 
 class StoryAtomRevisionError(StoryAtomError):
-    """Story Atom could not name its current canonical authored revision."""
+    """Story Atom could not fingerprint its current agent-authored truth."""
 
 
 def map_scope(wire_scope: str) -> str:
@@ -450,9 +453,14 @@ class StoryAtomEngine(ABC):
         project_id: str,
         scope: str = "",
     ) -> str:
-        """Return Story Atom's deterministic current Store revision."""
+        """Return the package fingerprint of current agent-authored Store truth.
+
+        ``authoring_revision`` is retained as the wire/API field name for
+        compatibility. Determinism applies only to fingerprint packaging, not
+        to any creative field, node, relationship, order, or decision.
+        """
         raise StoryAtomRevisionError(
-            f"{type(self).__name__} does not expose a Story Atom authoring revision"
+            f"{type(self).__name__} does not expose a Story Atom package fingerprint"
         )
 
 
@@ -533,7 +541,7 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
         )
         if not result.ok:
             raise StoryAtomRevisionError(
-                "Story Atom revision query failed: "
+                "Story Atom package-fingerprint query failed: "
                 + (result.stderr_tail or result.stdout_tail or "no vendor detail")
             )
         for line in reversed(result.stdout_tail.splitlines()):
@@ -543,14 +551,18 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
                 continue
             if not isinstance(payload, dict):
                 continue
-            if str(payload.get("format") or "").strip() != AUTHORING_REVISION_FORMAT:
+            format_name = str(payload.get("format") or "").strip()
+            if format_name == PACKAGE_FINGERPRINT_FORMAT:
+                revision = str(payload.get("package_fingerprint") or "").strip()
+            elif format_name == AUTHORING_REVISION_FORMAT:
+                revision = str(payload.get("authoring_revision") or "").strip()
+            else:
                 continue
-            revision = str(payload.get("authoring_revision") or "").strip()
             if revision:
                 return revision
         raise StoryAtomRevisionError(
             "Story Atom revision query returned no "
-            f"{AUTHORING_REVISION_FORMAT} authoring_revision"
+            f"{PACKAGE_FINGERPRINT_FORMAT} package_fingerprint"
         )
 
 
@@ -558,7 +570,12 @@ def current_authoring_revision(
     project_dir: Path | str,
     engine: StoryAtomEngine | None = None,
 ) -> str:
-    """Read the current revision through Story Atom's Store-owned boundary."""
+    """Read the current agent-truth package fingerprint through Store authority.
+
+    The returned wire field is still named ``authoring_revision``. It fences a
+    package/worker attempt to the exact facts agents emitted; it never claims
+    that authoring itself was calculated or deterministic.
+    """
     root = Path(project_dir).resolve()
     config = read_onboarding_config(root)
     selected = engine or SubprocessStoryAtomEngine()
@@ -569,7 +586,7 @@ def current_authoring_revision(
     )
     value = str(revision or "").strip()
     if not value:
-        raise StoryAtomRevisionError("Story Atom returned an empty authoring revision")
+        raise StoryAtomRevisionError("Story Atom returned an empty package fingerprint")
     return value
 
 
@@ -754,7 +771,7 @@ def package_wiki(project_dir: Path | str, engine: StoryAtomEngine | None = None)
 
 
 __all__ = [
-    "AUTHORING_REVISION_FORMAT", "DEFAULT_TIMEOUT_SECONDS", "INTERNAL_SOURCE_NAMES", "ATOM_OUTLINE_PHASES", "ATOM_OUTLINE_WAVES",
+    "AUTHORING_REVISION_FORMAT", "PACKAGE_FINGERPRINT_FORMAT", "DEFAULT_TIMEOUT_SECONDS", "INTERNAL_SOURCE_NAMES", "ATOM_OUTLINE_PHASES", "ATOM_OUTLINE_WAVES",
     "STAGE1_PHASES", "STAGE1_WAVES", "run_atom_outline", "STAGE3_PHASES", "STAGE3_WAVES",
     "SUPPORTED_SOURCE_SUFFIXES", "StoryAtomEngine", "StoryAtomError", "StoryAtomRunResult", "StoryAtomStageError",
     "StoryAtomRevisionError", "current_authoring_revision",

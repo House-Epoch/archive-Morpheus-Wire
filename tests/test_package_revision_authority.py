@@ -84,7 +84,19 @@ def _v2_clip() -> dict:
         "frames_consumed": ["frame_0001"],
         "duration_s": 4,
         "provider_ready": True,
-        "references": {"required": [], "optional": []},
+        "frames": [
+            {"frame_id": "frame_0001", "role": "opening_anchor", "order": 1}
+        ],
+        "references": {
+            "required": [
+                {
+                    "reference_id": "frame_0001",
+                    "role": "opening_anchor",
+                    "required": True,
+                }
+            ],
+            "optional": [],
+        },
     }
 
 
@@ -258,7 +270,7 @@ def test_alias_row_is_lookup_only_for_current_package_completion(tmp_path: Path)
         package_kind="clip",
         input_authoring_revision=REV_A,
         current_authoring_revision=REV_A,
-        input_package_hash=registry.get("pkg_frame_0001").package_hash,
+        input_package_hash=registry.get("frame_0001").package_hash,
         reference_binding_hash="not-the-frame-bindings",
         execution_lane=registry.execution_lane,
         artifact_alias_of="pkg_other_clip",
@@ -417,7 +429,7 @@ def test_waiting_package_does_not_reach_spend_authorization(
         )
     )
 
-    assert report.failed[0]["id"] == "pkg_frame_0001"
+    assert report.failed[0]["id"] == "frame_0001"
     assert "waiting_for_reference" in report.failed[0]["error"]
     assert report.plan_hash == ""
 

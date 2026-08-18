@@ -6,7 +6,7 @@ This document is the implementation northstar for fixing the remaining Story Ato
 
 PR #467 implements the contract together with upstream Story Atom PR #60:
 
-- Story Atom owns a deterministic scoped `sha256:` authoring revision and writes it through one canonical handoff compiler; Morpheus pins that vendor commit and asks the vendor for the current revision.
+- Story Atom packaging owns a deterministic scoped `sha256:` fingerprint of the canonical generation handoff; the wire field remains `authoring_revision`, but the digest identifies packaged agent-authored truth and does not deterministically author, infer, or complete story content.
 - `resolve_package_authority()` is the only execution-lane classifier. Revisioned frame, comic-page, and clip work is package-native and fails closed on missing, corrupt, stale, ambiguous, or unversioned-v2 handoffs.
 - Planner completion requires the logical package, durable artifact, package hash, reference-binding hash, and exact current/job/package authoring revision. Aliases are lookup evidence only.
 - Planning and the user/spend gate precede every provider call. Force is limited to explicitly safe retry states and cannot cross dependency, gate, active-owner, or revision boundaries.
@@ -14,6 +14,23 @@ PR #467 implements the contract together with upstream Story Atom PR #60:
 - An authoring A→B transition stops before paid media, revision-binds the unspent approved reservation, and atomically requeues a media-only B claim. Revision-bound retries do not adopt B silently.
 - Recovery and queue APIs expose structured execution/readiness/revision state through Problem Details; Studio preserves that state and maps it to review, wait, replan, retry, and diagnostics UX without parsing raw prose.
 - Production stamps and workflow observability retain package/lane/revision/decision evidence so stale-alias, missing-fingerprint, and revision-mismatch anomalies remain auditable.
+
+## Agent-authority invariant
+
+Agents are the only creative authority. They emit the fields, nodes, choices,
+relationships, timings, and renderer-facing meaning that become Story Atom
+truth. The Store preserves those emits. Graph construction may mechanically
+index an explicitly declared CID or pointer and may report a missing or dangling
+declaration, but it must not infer a relationship, calculate a creative fact,
+choose a default interpretation, repair an omission, or synthesize a node.
+
+Packaging is the sole deterministic programmatic boundary. It may validate
+authored shapes, resolve explicitly named CIDs, serialize declared fields in a
+stable order, enumerate gaps, and hash the resulting handoff. It remains
+non-authoring: a missing agent field becomes a gap/blocker, never a calculated
+answer. The `authoring_revision` name is retained for wire compatibility; its
+value is a package fingerprint over agent-authored truth, not a programmatic
+Story Atom authoring algorithm.
 
 ## Core diagnosis
 
@@ -118,15 +135,19 @@ Add a project-scoped execution/authoring fence so two distinct jobs cannot concu
 
 ## Northstar contract
 
-Introduce one deterministic **Story Atom Authoring Revision**.
+Introduce one deterministic **generation-package fingerprint**, carried in the
+existing `authoring_revision` wire field.
 
 Conceptually:
 
 ```text
-storyatom_authoring_revision = H(current canonical authored checkpoint)
+storyatom_authoring_revision = H(canonical package(agent-authored truth))
 ```
 
-The exact implementation may be a Store content hash, canonical checkpoint revision, monotonic authored generation id, or another deterministic Story Atom-owned identity. It must change whenever authored truth relevant to package generation changes and remain stable when it does not.
+The fingerprint is computed only by the package compiler over its final scoped
+consumer contract. It must change when the agent-authored package inputs change
+and remain stable when they do not. Store row ids, database bytes, mtimes, run
+ids, and programmatically inferred story facts are forbidden inputs.
 
 Every Story Atom package handoff must carry this revision.
 
@@ -169,9 +190,9 @@ Artifact existence alone is never sufficient.
 
 ## Required implementation slices
 
-### Slice 1 — Define and expose Story Atom authored revision
+### Slice 1 — Define and expose the Story Atom package fingerprint
 
-- Add or consume a deterministic Story Atom checkpoint/Store revision.
+- Add a deterministic fingerprint of the canonical scoped generation handoff; do not add deterministic story-authoring logic.
 - Make it available through the Morpheus vendor boundary without interpreting story semantics.
 - Ensure the revision changes when canonical authored Story Atom truth changes.
 - Ensure repeated packaging of unchanged authored truth keeps the same revision.
@@ -375,7 +396,7 @@ At minimum inspect and update as needed:
 
 ## Implementation checklist
 
-- [x] Define deterministic Story Atom `authoring_revision` / checkpoint identity.
+- [x] Define the deterministic package fingerprint carried as `authoring_revision`, without deterministic story authoring.
 - [x] Add the revision to current Story Atom generation-package handoffs.
 - [x] Parse/expose it through Morpheus `PackageReader` / `PackageRegistry`.
 - [x] Reject/classify stale package revisions before media planning.

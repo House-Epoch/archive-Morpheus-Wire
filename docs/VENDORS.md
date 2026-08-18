@@ -110,19 +110,19 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Branch pin: **`fix/morpheus-authoring-revision`** @ `bef29d4e0aef32d5cdfdb8fc76f32d8ead34e3ef` (**#60 deterministic authoring revision contract** — scoped generation handoffs carry the Store-owned revision consumed by Morpheus; includes #58 layered video directing v2)
-  (*wave-9 fan-out* — `video_prompt_agent` writes the scene timed brief onto
-  every `video_{frame}` leaf under the container so package export / MW handoff
-  share one prompt; includes the prior cut-agent / beat-slot / state-provenance
-  line). Bump only via deliberate submodule update + MW translate tests. Must
+- Branch pin: **`fix/morpheus-authoring-revision`** @ `2bb43147f2593ba53826a07c468670b6853e5c19` (**#60 agent-authoritative package contract** — scoped generation handoffs carry a package fingerprint over exact agent-emitted truth; includes #58 layered video directing v2).
+  Graph projection follows explicit fields and edges mechanically; it does not
+  infer owners, prompts, required references, semantic order, or creative
+  defaults. Missing or malformed authored facts become package gaps. Bump only
+  via deliberate submodule update + MW translate tests. Must
   match `STORY_ATOM_REF` in `Dockerfile`, `STORY_ATOM_PINNED_REF` in
   `core/vendor_pins.py`, and the default in `scripts/restore_story_atom.sh`.
   All four move together — `core.vendor_pins` compares the installed stamp
   against `STORY_ATOM_PINNED_REF` at runtime, so a bump that misses that
   constant fails phase 1 on `vendor lineage` rather than on anything that
   points at the real cause.
-- What this pin adds over `d17dcce` (4 commits). **`policy.py` did change this
-  time** — the previous two bumps left it alone — but only by *deleting* the
+- This pin also retains the changes introduced after `d17dcce`. **`policy.py`
+  did change in that earlier line** — the previous two bumps left it alone — but only by *deleting* the
   comic page budget. `PHASE_ORDER` and both `phase_plan`s below are byte-for-byte
   what they were, so the phases MW sends are still the phases the vendor knows
   and the file contract is unchanged:
@@ -199,7 +199,7 @@ Rolling back is the same flow with an older `<sha>` in step 2.
   is also the only sequencing with no mismatch window — the `ARG` on `main` is
   correct both before and after a bump merges, whereas a variable is wrong on
   one side of the merge whichever order you choose. Failing that, set both to
-  `bef29d4e0aef32d5cdfdb8fc76f32d8ead34e3ef` when this merges:
+  `2bb43147f2593ba53826a07c468670b6853e5c19` when this merges:
 
   Syntax below is Railway CLI 4.x, which took `variables set` / `variables
   delete` subcommands. There is no `--unset` flag, and the top-level `--set`
@@ -213,9 +213,9 @@ Rolling back is the same flow with an older `<sha>` in step 2.
   railway variables delete STORY_ATOM_REF --service worker --environment production
 
   # or, keeping the override, move it with this bump
-  railway variables set STORY_ATOM_REF=bef29d4e0aef32d5cdfdb8fc76f32d8ead34e3ef \
+  railway variables set STORY_ATOM_REF=2bb43147f2593ba53826a07c468670b6853e5c19 \
     --service web    --environment production --skip-deploys
-  railway variables set STORY_ATOM_REF=bef29d4e0aef32d5cdfdb8fc76f32d8ead34e3ef \
+  railway variables set STORY_ATOM_REF=2bb43147f2593ba53826a07c468670b6853e5c19 \
     --service worker --environment production --skip-deploys
   ```
 

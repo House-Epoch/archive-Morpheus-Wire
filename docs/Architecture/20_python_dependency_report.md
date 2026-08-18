@@ -1,11 +1,11 @@
 # Python Dependency Report
 
-- Generated at: `2026-08-18T02:17:32.505333+00:00`
+- Generated at: `2026-08-18T03:58:14.765329+00:00`
 - Repo root: `REPO_ROOT`
-- Python modules indexed: `1273`
-- Internal dependency edges: `3329`
-- Standard-library modules referenced: `68`
-- Third-party packages referenced: `32`
+- Python modules indexed: `1120`
+- Internal dependency edges: `3344`
+- Standard-library modules referenced: `67`
+- Third-party packages referenced: `31`
 
 ## Mermaid Graph
 
@@ -15,15 +15,15 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 - `web.sidecar_app` -> `93` internal imports
 - `pipeline.orchestrator` -> `58` internal imports
-- `pipeline.ensemble.media_runtime` -> `43` internal imports
+- `pipeline.ensemble.media_runtime` -> `44` internal imports
 - `workers.supabase_pipeline_worker` -> `39` internal imports
 - `pipeline.llm.project_tools` -> `32` internal imports
 - `pipeline.ensemble.runner` -> `31` internal imports
 - `web.routes.media_tools` -> `30` internal imports
 - `pipeline.phases.phase_6_video` -> `28` internal imports
 - `pipeline.spatial.worldform.worldform` -> `26` internal imports
-- `web.workspace_api` -> `22` internal imports
 - `pipeline.phases.phase_3_graph` -> `22` internal imports
+- `web.workspace_api` -> `22` internal imports
 - `web.workspace_snapshot` -> `21` internal imports
 - `pipeline.phases.phase_5_frames` -> `20` internal imports
 - `tests.test_media_tools_review_regressions` -> `19` internal imports
@@ -31,8 +31,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.handlers.location_grid` -> `18` internal imports
 - `pipeline.graph.phase2_node_rep` -> `17` internal imports
 - `pipeline.phases.phase_1_outline` -> `17` internal imports
-- `pipeline.quality_gates` -> `16` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `16` internal imports
+- `pipeline.quality_gates` -> `16` internal imports
 
 ## Highest Fan-In Modules
 
@@ -43,55 +43,54 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.graph.store` <- `49` internal dependents
 - `persistence` <- `47` internal dependents
 - `pipeline` <- `43` internal dependents
+- `pipeline.storyatom.adapter` <- `42` internal dependents
 - `pipeline.ensemble.spec` <- `42` internal dependents
-- `pipeline.storyatom.adapter` <- `41` internal dependents
 - `pipeline.project_runtime_config` <- `39` internal dependents
 - `web.workspace_graph_v5` <- `38` internal dependents
+- `pipeline.ensemble.media_runtime` <- `37` internal dependents
+- `pipeline.storyatom.v15_graph` <- `37` internal dependents
 - `pipeline.storyatom.production_state` <- `37` internal dependents
 - `pipeline.graph.schema_support` <- `37` internal dependents
-- `pipeline.storyatom.v15_graph` <- `37` internal dependents
-- `pipeline.ensemble.media_runtime` <- `37` internal dependents
 - `core.usage_tracking` <- `36` internal dependents
 - `pipeline.handlers.models` <- `34` internal dependents
 - `pipeline.llm.xai_client` <- `30` internal dependents
 - `web.workspace_state` <- `29` internal dependents
-- `pipeline.media_style` <- `28` internal dependents
+- `pipeline.ensemble.spend` <- `28` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `1169` time(s)
-- `pathlib` referenced `772` time(s)
-- `typing` referenced `638` time(s)
-- `json` referenced `450` time(s)
-- `dataclasses` referenced `264` time(s)
-- `os` referenced `244` time(s)
-- `asyncio` referenced `231` time(s)
-- `logging` referenced `175` time(s)
-- `re` referenced `156` time(s)
-- `datetime` referenced `152` time(s)
-- `collections` referenced `139` time(s)
-- `sys` referenced `134` time(s)
-- `hashlib` referenced `105` time(s)
-- `time` referenced `91` time(s)
-- `types` referenced `86` time(s)
-- `tempfile` referenced `73` time(s)
-- `shutil` referenced `66` time(s)
-- `subprocess` referenced `64` time(s)
-- `argparse` referenced `60` time(s)
-- `unittest` referenced `51` time(s)
-- `math` referenced `49` time(s)
-- `contextlib` referenced `31` time(s)
+- `__future__` referenced `1035` time(s)
+- `pathlib` referenced `678` time(s)
+- `typing` referenced `586` time(s)
+- `json` referenced `400` time(s)
+- `os` referenced `232` time(s)
+- `asyncio` referenced `219` time(s)
+- `dataclasses` referenced `208` time(s)
+- `logging` referenced `173` time(s)
+- `datetime` referenced `146` time(s)
+- `re` referenced `128` time(s)
+- `collections` referenced `110` time(s)
+- `hashlib` referenced `99` time(s)
+- `sys` referenced `99` time(s)
+- `time` referenced `88` time(s)
+- `types` referenced `85` time(s)
+- `subprocess` referenced `56` time(s)
+- `argparse` referenced `55` time(s)
+- `math` referenced `48` time(s)
+- `shutil` referenced `45` time(s)
+- `tempfile` referenced `36` time(s)
+- `contextlib` referenced `29` time(s)
 - `urllib` referenced `27` time(s)
-- `uuid` referenced `26` time(s)
-- `io` referenced `23` time(s)
-- `threading` referenced `21` time(s)
-- `sqlite3` referenced `19` time(s)
-- `importlib` referenced `18` time(s)
-- `base64` referenced `17` time(s)
+- `uuid` referenced `25` time(s)
+- `threading` referenced `19` time(s)
+- `io` referenced `18` time(s)
+- `importlib` referenced `17` time(s)
+- `base64` referenced `15` time(s)
 - `copy` referenced `14` time(s)
 - `contextvars` referenced `14` time(s)
-- `mimetypes` referenced `12` time(s)
-- `ast` referenced `12` time(s)
+- `sqlite3` referenced `12` time(s)
+- `mimetypes` referenced `11` time(s)
+- `ast` referenced `11` time(s)
 - `inspect` referenced `7` time(s)
 - `functools` referenced `6` time(s)
 - `enum` referenced `6` time(s)
@@ -99,41 +98,41 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `socket` referenced `6` time(s)
 - `random` referenced `5` time(s)
 - `concurrent` referenced `5` time(s)
+- `zipfile` referenced `4` time(s)
 
 ## Third-Party Packages
 
-- `storyatom` referenced `635` time(s)
-- `pytest` referenced `217` time(s)
-- `fastapi` referenced `177` time(s)
+- `pytest` referenced `218` time(s)
+- `fastapi` referenced `174` time(s)
 - `PIL` referenced `100` time(s)
 - `web` referenced `94` time(s)
 - `pydantic` referenced `54` time(s)
-- `httpx` referenced `53` time(s)
-- `reportlab` referenced `25` time(s)
-- `dotenv` referenced `12` time(s)
-- `pypdf` referenced `12` time(s)
+- `httpx` referenced `51` time(s)
+- `reportlab` referenced `14` time(s)
+- `dotenv` referenced `11` time(s)
+- `pypdf` referenced `11` time(s)
 - `starlette` referenced `9` time(s)
 - `numpy` referenced `9` time(s)
 - `watchdog` referenced `8` time(s)
 - `opentelemetry` referenced `7` time(s)
 - `fpdf` referenced `6` time(s)
-- `jsonschema` referenced `6` time(s)
+- `jsonschema` referenced `5` time(s)
 - `openpyxl` referenced `5` time(s)
 - `workers` referenced `4` time(s)
 - `cairosvg` referenced `3` time(s)
 - `openai` referenced `3` time(s)
-- `docx` referenced `3` time(s)
-- `scripts` referenced `3` time(s)
 - `stripe` referenced `2` time(s)
 - `tenacity` referenced `2` time(s)
 - `fitz` referenced `2` time(s)
+- `docx` referenced `2` time(s)
 - `mapcog_delivery` referenced `2` time(s)
 - `matplotlib` referenced `2` time(s)
 - `playwright` referenced `2` time(s)
-- `uvicorn` referenced `2` time(s)
+- `scripts` referenced `2` time(s)
 - `json_repair` referenced `1` time(s)
 - `worldloom` referenced `1` time(s)
-- `jinja2` referenced `1` time(s)
+- `storyatom` referenced `1` time(s)
+- `uvicorn` referenced `1` time(s)
 
 ## Module Inventory
 
@@ -1057,6 +1056,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_story_atom_vendor_pin` -> `tests/test_story_atom_vendor_pin.py`
 - `tests.test_story_graph_edit` -> `tests/test_story_graph_edit.py`
 - `tests.test_storyatom_adapter` -> `tests/test_storyatom_adapter.py`
+- `tests.test_storyatom_agent_authority_boundary` -> `tests/test_storyatom_agent_authority_boundary.py`
 - `tests.test_storyatom_billing_bridge` -> `tests/test_storyatom_billing_bridge.py`
 - `tests.test_storyatom_cast_age_state_contract` -> `tests/test_storyatom_cast_age_state_contract.py`
 - `tests.test_storyatom_dialogue_fidelity` -> `tests/test_storyatom_dialogue_fidelity.py`
@@ -1138,160 +1138,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_workspace_frame_context` -> `tests/test_workspace_frame_context.py`
 - `tests.test_workspace_frame_dialogue` -> `tests/test_workspace_frame_dialogue.py`
 - `tests.test_workspace_phase_status` -> `tests/test_workspace_phase_status.py`
-- `vendor_work.story_atom.scripts._eval_align_run` -> `vendor_work/story_atom/scripts/_eval_align_run.py`
-- `vendor_work.story_atom.scripts._eval_live_run` -> `vendor_work/story_atom/scripts/_eval_live_run.py`
-- `vendor_work.story_atom.scripts._fix_open_items` -> `vendor_work/story_atom/scripts/_fix_open_items.py`
-- `vendor_work.story_atom.scripts._fix_vault_gens` -> `vendor_work/story_atom/scripts/_fix_vault_gens.py`
-- `vendor_work.story_atom.scripts._patch_states_impl` -> `vendor_work/story_atom/scripts/_patch_states_impl.py`
-- `vendor_work.story_atom.scripts._peek_shots` -> `vendor_work/story_atom/scripts/_peek_shots.py`
-- `vendor_work.story_atom.scripts._peek_states` -> `vendor_work/story_atom/scripts/_peek_states.py`
-- `vendor_work.story_atom.scripts._restore_cast_xtr` -> `vendor_work/story_atom/scripts/_restore_cast_xtr.py`
-- `vendor_work.story_atom.scripts.audit_prompt_cache` -> `vendor_work/story_atom/scripts/audit_prompt_cache.py`
-- `vendor_work.story_atom.scripts.check_scope_collisions` -> `vendor_work/story_atom/scripts/check_scope_collisions.py`
-- `vendor_work.story_atom.scripts.doctor` -> `vendor_work/story_atom/scripts/doctor.py`
-- `vendor_work.story_atom.scripts.mmap_paths` -> `vendor_work/story_atom/scripts/mmap_paths.py`
-- `vendor_work.story_atom.scripts.run_scopes` -> `vendor_work/story_atom/scripts/run_scopes.py`
-- `vendor_work.story_atom.scripts.vault.build_graph_note` -> `vendor_work/story_atom/scripts/vault/build_graph_note.py`
-- `vendor_work.story_atom.scripts.vault.build_index` -> `vendor_work/story_atom/scripts/vault/build_index.py`
-- `vendor_work.story_atom.scripts.vault.build_notes` -> `vendor_work/story_atom/scripts/vault/build_notes.py`
-- `vendor_work.story_atom.scripts.vault.build_notes_dlgx_35` -> `vendor_work/story_atom/scripts/vault/build_notes_dlgx_35.py`
-- `vendor_work.story_atom.scripts.vault.build_payload` -> `vendor_work/story_atom/scripts/vault/build_payload.py`
-- `vendor_work.story_atom.scripts.vault.build_payload_note` -> `vendor_work/story_atom/scripts/vault/build_payload_note.py`
-- `vendor_work.story_atom.scripts.vault.build_w7_notes` -> `vendor_work/story_atom/scripts/vault/build_w7_notes.py`
-- `vendor_work.story_atom.scripts.vault.build_wave12_notes` -> `vendor_work/story_atom/scripts/vault/build_wave12_notes.py`
-- `vendor_work.story_atom.scripts.vault.build_wave45_notes` -> `vendor_work/story_atom/scripts/vault/build_wave45_notes.py`
-- `vendor_work.story_atom.scripts.vault.build_wave89_notes` -> `vendor_work/story_atom/scripts/vault/build_wave89_notes.py`
-- `vendor_work.story_atom.scripts.vault.link_notes_to_prompts` -> `vendor_work/story_atom/scripts/vault/link_notes_to_prompts.py`
-- `vendor_work.story_atom.storyatom` -> `vendor_work/story_atom/storyatom/__init__.py`
-- `vendor_work.story_atom.storyatom.__main__` -> `vendor_work/story_atom/storyatom/__main__.py`
-- `vendor_work.story_atom.storyatom.agents` -> `vendor_work/story_atom/storyatom/agents/__init__.py`
-- `vendor_work.story_atom.storyatom.agents.roles` -> `vendor_work/story_atom/storyatom/agents/roles.py`
-- `vendor_work.story_atom.storyatom.agents.runner` -> `vendor_work/story_atom/storyatom/agents/runner.py`
-- `vendor_work.story_atom.storyatom.assistant` -> `vendor_work/story_atom/storyatom/assistant/__init__.py`
-- `vendor_work.story_atom.storyatom.assistant.gate_report` -> `vendor_work/story_atom/storyatom/assistant/gate_report.py`
-- `vendor_work.story_atom.storyatom.assistant.sdk` -> `vendor_work/story_atom/storyatom/assistant/sdk.py`
-- `vendor_work.story_atom.storyatom.budget` -> `vendor_work/story_atom/storyatom/budget.py`
-- `vendor_work.story_atom.storyatom.canon` -> `vendor_work/story_atom/storyatom/canon.py`
-- `vendor_work.story_atom.storyatom.cli` -> `vendor_work/story_atom/storyatom/cli.py`
-- `vendor_work.story_atom.storyatom.config` -> `vendor_work/story_atom/storyatom/config.py`
-- `vendor_work.story_atom.storyatom.context` -> `vendor_work/story_atom/storyatom/context/__init__.py`
-- `vendor_work.story_atom.storyatom.context.assembly` -> `vendor_work/story_atom/storyatom/context/assembly.py`
-- `vendor_work.story_atom.storyatom.context.registries` -> `vendor_work/story_atom/storyatom/context/registries.py`
-- `vendor_work.story_atom.storyatom.context.standing` -> `vendor_work/story_atom/storyatom/context/standing.py`
-- `vendor_work.story_atom.storyatom.context.working_set` -> `vendor_work/story_atom/storyatom/context/working_set.py`
-- `vendor_work.story_atom.storyatom.diagnose` -> `vendor_work/story_atom/storyatom/diagnose/__init__.py`
-- `vendor_work.story_atom.storyatom.diagnose.checks` -> `vendor_work/story_atom/storyatom/diagnose/checks.py`
-- `vendor_work.story_atom.storyatom.diagnose.landing` -> `vendor_work/story_atom/storyatom/diagnose/landing.py`
-- `vendor_work.story_atom.storyatom.diagnose.record` -> `vendor_work/story_atom/storyatom/diagnose/record.py`
-- `vendor_work.story_atom.storyatom.diagnose.report` -> `vendor_work/story_atom/storyatom/diagnose/report.py`
-- `vendor_work.story_atom.storyatom.dialogue_sweep` -> `vendor_work/story_atom/storyatom/dialogue_sweep.py`
-- `vendor_work.story_atom.storyatom.graph` -> `vendor_work/story_atom/storyatom/graph/__init__.py`
-- `vendor_work.story_atom.storyatom.graph.cut` -> `vendor_work/story_atom/storyatom/graph/cut.py`
-- `vendor_work.story_atom.storyatom.graph.derive` -> `vendor_work/story_atom/storyatom/graph/derive.py`
-- `vendor_work.story_atom.storyatom.graph.navigate` -> `vendor_work/story_atom/storyatom/graph/navigate.py`
-- `vendor_work.story_atom.storyatom.graph.report` -> `vendor_work/story_atom/storyatom/graph/report.py`
-- `vendor_work.story_atom.storyatom.graph.resolve` -> `vendor_work/story_atom/storyatom/graph/resolve.py`
-- `vendor_work.story_atom.storyatom.graph.spine` -> `vendor_work/story_atom/storyatom/graph/spine.py`
-- `vendor_work.story_atom.storyatom.intake` -> `vendor_work/story_atom/storyatom/intake/__init__.py`
-- `vendor_work.story_atom.storyatom.intake.docx_mod` -> `vendor_work/story_atom/storyatom/intake/docx_mod.py`
-- `vendor_work.story_atom.storyatom.intake.grid` -> `vendor_work/story_atom/storyatom/intake/grid.py`
-- `vendor_work.story_atom.storyatom.intake.image` -> `vendor_work/story_atom/storyatom/intake/image.py`
-- `vendor_work.story_atom.storyatom.intake.multi` -> `vendor_work/story_atom/storyatom/intake/multi.py`
-- `vendor_work.story_atom.storyatom.intake.normalize` -> `vendor_work/story_atom/storyatom/intake/normalize.py`
-- `vendor_work.story_atom.storyatom.intake.pdf` -> `vendor_work/story_atom/storyatom/intake/pdf.py`
-- `vendor_work.story_atom.storyatom.intake.span` -> `vendor_work/story_atom/storyatom/intake/span.py`
-- `vendor_work.story_atom.storyatom.intake.text` -> `vendor_work/story_atom/storyatom/intake/text.py`
-- `vendor_work.story_atom.storyatom.llm` -> `vendor_work/story_atom/storyatom/llm/__init__.py`
-- `vendor_work.story_atom.storyatom.llm.client` -> `vendor_work/story_atom/storyatom/llm/client.py`
-- `vendor_work.story_atom.storyatom.llm.xai_client` -> `vendor_work/story_atom/storyatom/llm/xai_client.py`
-- `vendor_work.story_atom.storyatom.ops` -> `vendor_work/story_atom/storyatom/ops.py`
-- `vendor_work.story_atom.storyatom.package` -> `vendor_work/story_atom/storyatom/package/__init__.py`
-- `vendor_work.story_atom.storyatom.package.clip` -> `vendor_work/story_atom/storyatom/package/clip.py`
-- `vendor_work.story_atom.storyatom.package.comic_page` -> `vendor_work/story_atom/storyatom/package/comic_page.py`
-- `vendor_work.story_atom.storyatom.package.compiler` -> `vendor_work/story_atom/storyatom/package/compiler.py`
-- `vendor_work.story_atom.storyatom.package.contracts` -> `vendor_work/story_atom/storyatom/package/contracts.py`
-- `vendor_work.story_atom.storyatom.package.handoff` -> `vendor_work/story_atom/storyatom/package/handoff.py`
-- `vendor_work.story_atom.storyatom.package.media` -> `vendor_work/story_atom/storyatom/package/media.py`
-- `vendor_work.story_atom.storyatom.package.rehydrate` -> `vendor_work/story_atom/storyatom/package/rehydrate.py`
-- `vendor_work.story_atom.storyatom.package.render` -> `vendor_work/story_atom/storyatom/package/render.py`
-- `vendor_work.story_atom.storyatom.package.scoped` -> `vendor_work/story_atom/storyatom/package/scoped.py`
-- `vendor_work.story_atom.storyatom.package.surface` -> `vendor_work/story_atom/storyatom/package/surface.py`
-- `vendor_work.story_atom.storyatom.package.video_contract` -> `vendor_work/story_atom/storyatom/package/video_contract.py`
-- `vendor_work.story_atom.storyatom.package.video_prompt` -> `vendor_work/story_atom/storyatom/package/video_prompt.py`
-- `vendor_work.story_atom.storyatom.package.video_v2` -> `vendor_work/story_atom/storyatom/package/video_v2.py`
-- `vendor_work.story_atom.storyatom.policy` -> `vendor_work/story_atom/storyatom/policy.py`
-- `vendor_work.story_atom.storyatom.protocol_alignment` -> `vendor_work/story_atom/storyatom/protocol_alignment.py`
-- `vendor_work.story_atom.storyatom.sandbox` -> `vendor_work/story_atom/storyatom/sandbox/__init__.py`
-- `vendor_work.story_atom.storyatom.sandbox.artifacts` -> `vendor_work/story_atom/storyatom/sandbox/artifacts.py`
-- `vendor_work.story_atom.storyatom.sandbox.paths` -> `vendor_work/story_atom/storyatom/sandbox/paths.py`
-- `vendor_work.story_atom.storyatom.sandbox.project` -> `vendor_work/story_atom/storyatom/sandbox/project.py`
-- `vendor_work.story_atom.storyatom.serve` -> `vendor_work/story_atom/storyatom/serve.py`
-- `vendor_work.story_atom.storyatom.store` -> `vendor_work/story_atom/storyatom/store/__init__.py`
-- `vendor_work.story_atom.storyatom.store.db` -> `vendor_work/story_atom/storyatom/store/db.py`
-- `vendor_work.story_atom.storyatom.store.projection` -> `vendor_work/story_atom/storyatom/store/projection.py`
-- `vendor_work.story_atom.storyatom.store.query` -> `vendor_work/story_atom/storyatom/store/query.py`
-- `vendor_work.story_atom.storyatom.store.refs` -> `vendor_work/story_atom/storyatom/store/refs.py`
-- `vendor_work.story_atom.storyatom.store.stale` -> `vendor_work/story_atom/storyatom/store/stale.py`
-- `vendor_work.story_atom.storyatom.usage` -> `vendor_work/story_atom/storyatom/usage/__init__.py`
-- `vendor_work.story_atom.storyatom.usage.calculator` -> `vendor_work/story_atom/storyatom/usage/calculator.py`
-- `vendor_work.story_atom.storyatom.usage.pricing` -> `vendor_work/story_atom/storyatom/usage/pricing.py`
-- `vendor_work.story_atom.storyatom.waves` -> `vendor_work/story_atom/storyatom/waves/__init__.py`
-- `vendor_work.story_atom.storyatom.waves.gates` -> `vendor_work/story_atom/storyatom/waves/gates.py`
-- `vendor_work.story_atom.storyatom.waves.runner` -> `vendor_work/story_atom/storyatom/waves/runner.py`
-- `vendor_work.story_atom.storyatom.waves.spec` -> `vendor_work/story_atom/storyatom/waves/spec.py`
-- `vendor_work.story_atom.storyatom.wiki` -> `vendor_work/story_atom/storyatom/wiki/__init__.py`
-- `vendor_work.story_atom.storyatom.wiki.model` -> `vendor_work/story_atom/storyatom/wiki/model.py`
-- `vendor_work.story_atom.storyatom.wiki.pdf_render` -> `vendor_work/story_atom/storyatom/wiki/pdf_render.py`
-- `vendor_work.story_atom.tests.test_arc_progression` -> `vendor_work/story_atom/tests/test_arc_progression.py`
-- `vendor_work.story_atom.tests.test_assistant` -> `vendor_work/story_atom/tests/test_assistant.py`
-- `vendor_work.story_atom.tests.test_authored_handoff_alignment` -> `vendor_work/story_atom/tests/test_authored_handoff_alignment.py`
-- `vendor_work.story_atom.tests.test_beat_allowance` -> `vendor_work/story_atom/tests/test_beat_allowance.py`
-- `vendor_work.story_atom.tests.test_budget` -> `vendor_work/story_atom/tests/test_budget.py`
-- `vendor_work.story_atom.tests.test_canon` -> `vendor_work/story_atom/tests/test_canon.py`
-- `vendor_work.story_atom.tests.test_choreography_movement_contract` -> `vendor_work/story_atom/tests/test_choreography_movement_contract.py`
-- `vendor_work.story_atom.tests.test_cli` -> `vendor_work/story_atom/tests/test_cli.py`
-- `vendor_work.story_atom.tests.test_clip_ownership` -> `vendor_work/story_atom/tests/test_clip_ownership.py`
-- `vendor_work.story_atom.tests.test_clip_prompt_locality` -> `vendor_work/story_atom/tests/test_clip_prompt_locality.py`
-- `vendor_work.story_atom.tests.test_comic_page_package` -> `vendor_work/story_atom/tests/test_comic_page_package.py`
-- `vendor_work.story_atom.tests.test_config` -> `vendor_work/story_atom/tests/test_config.py`
-- `vendor_work.story_atom.tests.test_context` -> `vendor_work/story_atom/tests/test_context.py`
-- `vendor_work.story_atom.tests.test_creative_story_authoring` -> `vendor_work/story_atom/tests/test_creative_story_authoring.py`
-- `vendor_work.story_atom.tests.test_diagnose_checks` -> `vendor_work/story_atom/tests/test_diagnose_checks.py`
-- `vendor_work.story_atom.tests.test_diagnose_record` -> `vendor_work/story_atom/tests/test_diagnose_record.py`
-- `vendor_work.story_atom.tests.test_diagnose_report` -> `vendor_work/story_atom/tests/test_diagnose_report.py`
-- `vendor_work.story_atom.tests.test_dialogue_claims` -> `vendor_work/story_atom/tests/test_dialogue_claims.py`
-- `vendor_work.story_atom.tests.test_dialogue_sweep` -> `vendor_work/story_atom/tests/test_dialogue_sweep.py`
-- `vendor_work.story_atom.tests.test_end_to_end` -> `vendor_work/story_atom/tests/test_end_to_end.py`
-- `vendor_work.story_atom.tests.test_frame_budget` -> `vendor_work/story_atom/tests/test_frame_budget.py`
-- `vendor_work.story_atom.tests.test_frame_presence` -> `vendor_work/story_atom/tests/test_frame_presence.py`
-- `vendor_work.story_atom.tests.test_generation_packages` -> `vendor_work/story_atom/tests/test_generation_packages.py`
-- `vendor_work.story_atom.tests.test_graph` -> `vendor_work/story_atom/tests/test_graph.py`
-- `vendor_work.story_atom.tests.test_intake` -> `vendor_work/story_atom/tests/test_intake.py`
-- `vendor_work.story_atom.tests.test_llm_client` -> `vendor_work/story_atom/tests/test_llm_client.py`
-- `vendor_work.story_atom.tests.test_mandates` -> `vendor_work/story_atom/tests/test_mandates.py`
-- `vendor_work.story_atom.tests.test_ops` -> `vendor_work/story_atom/tests/test_ops.py`
-- `vendor_work.story_atom.tests.test_package` -> `vendor_work/story_atom/tests/test_package.py`
-- `vendor_work.story_atom.tests.test_package_media` -> `vendor_work/story_atom/tests/test_package_media.py`
-- `vendor_work.story_atom.tests.test_policy` -> `vendor_work/story_atom/tests/test_policy.py`
-- `vendor_work.story_atom.tests.test_pr56_review_fixes` -> `vendor_work/story_atom/tests/test_pr56_review_fixes.py`
-- `vendor_work.story_atom.tests.test_prefix_stability` -> `vendor_work/story_atom/tests/test_prefix_stability.py`
-- `vendor_work.story_atom.tests.test_prompt_alignment` -> `vendor_work/story_atom/tests/test_prompt_alignment.py`
-- `vendor_work.story_atom.tests.test_provider_failover` -> `vendor_work/story_atom/tests/test_provider_failover.py`
-- `vendor_work.story_atom.tests.test_scope_artifacts` -> `vendor_work/story_atom/tests/test_scope_artifacts.py`
-- `vendor_work.story_atom.tests.test_scope_identity` -> `vendor_work/story_atom/tests/test_scope_identity.py`
-- `vendor_work.story_atom.tests.test_states_surface` -> `vendor_work/story_atom/tests/test_states_surface.py`
-- `vendor_work.story_atom.tests.test_store` -> `vendor_work/story_atom/tests/test_store.py`
-- `vendor_work.story_atom.tests.test_thematic_merge` -> `vendor_work/story_atom/tests/test_thematic_merge.py`
-- `vendor_work.story_atom.tests.test_usage_cost` -> `vendor_work/story_atom/tests/test_usage_cost.py`
-- `vendor_work.story_atom.tests.test_video_v2` -> `vendor_work/story_atom/tests/test_video_v2.py`
-- `vendor_work.story_atom.tests.test_video_v2_intake` -> `vendor_work/story_atom/tests/test_video_v2_intake.py`
-- `vendor_work.story_atom.tests.test_video_v2_no_repair` -> `vendor_work/story_atom/tests/test_video_v2_no_repair.py`
-- `vendor_work.story_atom.tests.test_video_v2_preflight` -> `vendor_work/story_atom/tests/test_video_v2_preflight.py`
-- `vendor_work.story_atom.tests.test_video_v2_review_regressions` -> `vendor_work/story_atom/tests/test_video_v2_review_regressions.py`
-- `vendor_work.story_atom.tests.test_wave_runner` -> `vendor_work/story_atom/tests/test_wave_runner.py`
-- `vendor_work.story_atom.tests.test_wave_spec` -> `vendor_work/story_atom/tests/test_wave_spec.py`
-- `vendor_work.story_atom.tests.test_wiki_model` -> `vendor_work/story_atom/tests/test_wiki_model.py`
-- `vendor_work.story_atom.tests.test_wiki_render` -> `vendor_work/story_atom/tests/test_wiki_render.py`
 - `web.error_responses` -> `web/error_responses.py`
 - `web.media_style_service` -> `web/media_style_service.py`
 - `web.media_tools_service` -> `web/media_tools_service.py`
@@ -1696,6 +1542,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.ensemble.media_runtime` -> `pipeline.storyatom.packages.clip_runtime`
 - `pipeline.ensemble.media_runtime` -> `pipeline.storyatom.packages.execute`
 - `pipeline.ensemble.media_runtime` -> `pipeline.storyatom.packages.planner`
+- `pipeline.ensemble.media_runtime` -> `pipeline.storyatom.packages.registry`
 - `pipeline.ensemble.media_runtime` -> `pipeline.storyatom.reuse`
 - `pipeline.ensemble.media_runtime` -> `pipeline.storyatom.sa_video_prompt`
 - `pipeline.ensemble.media_runtime` -> `pipeline.storyatom.translate`
@@ -2170,6 +2017,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.media.workflow` -> `pipeline.storyatom.packages.clip_runtime`
 - `pipeline.media.workflow` -> `pipeline.storyatom.packages.execute`
 - `pipeline.media.workflow` -> `pipeline.storyatom.packages.planner`
+- `pipeline.media.workflow` -> `pipeline.storyatom.packages.registry`
 - `pipeline.media.workflow` -> `pipeline.whisper_check`
 - `pipeline.node_declaration_checks` -> `pipeline.graph.schema_support`
 - `pipeline.orchestrator` -> `core.morpheuswire_contracts`
@@ -2758,7 +2606,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.storyatom.packages.export` -> `pipeline.storyatom.production_state`
 - `pipeline.storyatom.packages.instruction` -> `pipeline.media_style`
 - `pipeline.storyatom.packages.planner` -> `pipeline.storyatom.packages.authority`
+- `pipeline.storyatom.packages.planner` -> `pipeline.storyatom.packages.clip_runtime`
 - `pipeline.storyatom.packages.planner` -> `pipeline.storyatom.packages.hashes`
+- `pipeline.storyatom.packages.planner` -> `pipeline.storyatom.packages.instruction`
 - `pipeline.storyatom.packages.planner` -> `pipeline.storyatom.packages.registry`
 - `pipeline.storyatom.packages.planner` -> `pipeline.storyatom.packages.resolver`
 - `pipeline.storyatom.packages.planner` -> `pipeline.storyatom.production_state`
@@ -4027,6 +3877,19 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_storyatom_adapter` -> `pipeline.storyatom.packages.reader`
 - `tests.test_storyatom_adapter` -> `pipeline.storyatom.testing`
 - `tests.test_storyatom_adapter` -> `pipeline.storyatom.v15_graph`
+- `tests.test_storyatom_agent_authority_boundary` -> `pipeline.media`
+- `tests.test_storyatom_agent_authority_boundary` -> `pipeline.media.reference_workflow`
+- `tests.test_storyatom_agent_authority_boundary` -> `pipeline.storyatom`
+- `tests.test_storyatom_agent_authority_boundary` -> `pipeline.storyatom.adapter`
+- `tests.test_storyatom_agent_authority_boundary` -> `pipeline.storyatom.location_degree_views`
+- `tests.test_storyatom_agent_authority_boundary` -> `pipeline.storyatom.packages`
+- `tests.test_storyatom_agent_authority_boundary` -> `pipeline.storyatom.packages.clip_runtime`
+- `tests.test_storyatom_agent_authority_boundary` -> `pipeline.storyatom.packages.execute`
+- `tests.test_storyatom_agent_authority_boundary` -> `pipeline.storyatom.packages.export`
+- `tests.test_storyatom_agent_authority_boundary` -> `pipeline.storyatom.packages.planner`
+- `tests.test_storyatom_agent_authority_boundary` -> `pipeline.storyatom.packages.reader`
+- `tests.test_storyatom_agent_authority_boundary` -> `pipeline.storyatom.packages.registry`
+- `tests.test_storyatom_agent_authority_boundary` -> `pipeline.storyatom.packages.resolver`
 - `tests.test_storyatom_billing_bridge` -> `core.usage_tracking`
 - `tests.test_storyatom_billing_bridge` -> `pipeline.storyatom`
 - `tests.test_storyatom_billing_bridge` -> `pipeline.storyatom.observability`
@@ -4253,8 +4116,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_workspace_frame_dialogue` -> `web.workspace_dialogue`
 - `tests.test_workspace_phase_status` -> `web.workspace_api`
 - `tests.test_workspace_phase_status` -> `web.workspace_phase_status`
-- `vendor_work.story_atom.tests.test_beat_allowance` -> `tests`
-- `vendor_work.story_atom.tests.test_frame_presence` -> `tests`
 - `web.error_responses` -> `pipeline.graph.api`
 - `web.media_style_service` -> `core.financials`
 - `web.media_style_service` -> `persistence.media_branches`

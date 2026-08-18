@@ -69,7 +69,7 @@ def test_rendered_frame_manifest_preserves_canonical_ids_and_local_order(monkeyp
     assert payload["frames"][1]["artifact_path"] == str(second.resolve())
 
 
-def test_frame_owner_is_recovered_from_canonical_id_when_projection_omits_container(monkeypatch, tmp_path) -> None:
+def test_frame_owner_is_not_inferred_from_canonical_id_when_package_omits_container(monkeypatch, tmp_path) -> None:
     project = tmp_path / "project"
     sandbox = project / "story_atom" / "project_id"
     render = project / "frames" / "one.png"
@@ -98,14 +98,7 @@ def test_frame_owner_is_recovered_from_canonical_id_when_projection_omits_contai
     path = video_context.write_rendered_frame_context(project, scope="feature-length")
     assert path is not None
     payload = json.loads(path.read_text(encoding="utf-8"))
-    assert payload["frames"] == [{
-        "container_id": "scene_0042",
-        "frame_id": "frame_scene_0042_0003",
-        "order": 1,
-        "artifact_path": str(render.resolve()),
-        "mime": "image/png",
-        "available": True,
-    }]
+    assert payload["frames"] == []
 
 
 def test_stale_frame_file_is_reported_but_not_sent_as_current_pixel(monkeypatch, tmp_path) -> None:

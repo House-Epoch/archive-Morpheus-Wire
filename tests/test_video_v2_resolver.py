@@ -12,10 +12,15 @@ def test_v2_reference_roles_do_not_collapse_chronology_into_identity_refs() -> N
     package = {
         "schema": "storyatom.video_generation.v2",
         "package_kind": "clip",
+        "frames": [
+            {"frame_id": "frame_001", "role": "opening_anchor"},
+            {"frame_id": "frame_002", "role": "intermediate_anchor"},
+            {"frame_id": "frame_003", "role": "terminal_anchor"},
+        ],
         "references": {
             "required": [
                 {"reference_id": "frame_001", "role": "opening_anchor", "frame_id": "frame_001", "required": True},
-                {"reference_id": "frame_002", "role": "intermediate_anchor", "frame_id": "frame_002", "required": False},
+                {"reference_id": "frame_002", "role": "intermediate_anchor", "frame_id": "poisoned_alias", "required": True},
                 {"reference_id": "frame_003", "role": "terminal_anchor", "frame_id": "frame_003", "required": True},
                 {"reference_id": "state_lyra_uniform", "role": "cast_state", "entity_id": "cast_lyra", "state_id": "state_lyra_uniform", "required": True},
             ],
@@ -33,14 +38,15 @@ def test_v2_reference_roles_do_not_collapse_chronology_into_identity_refs() -> N
         ("frame", "terminal_anchor"),
     ]
     assert reqs[0].required is True
-    assert reqs[1].required is True  # collection authority wins over contradictory row flag
+    assert reqs[1].required is True
+    assert reqs[1].keys["frame_id"] == "frame_002"
     assert reqs[2].required is True
 
     cast = reqs[3]
     assert cast.role == "cast"
     assert cast.keys["reference_role"] == "cast_state"
-    assert cast.keys["cast_id"] == "cast_lyra"
-    assert cast.keys["state_id"] == "state_lyra_uniform"
+    assert cast.keys["reference_id"] == "state_lyra_uniform"
+    assert cast.keys["cid"] == "state_lyra_uniform"
     assert cast.required is True
 
     assert reqs[4].role == "prop"
@@ -49,6 +55,95 @@ def test_v2_reference_roles_do_not_collapse_chronology_into_identity_refs() -> N
     assert reqs[5].role == "place"
     assert reqs[5].keys["reference_role"] == "location_reference"
     assert reqs[5].required is False
+
+
+def test_v2_reference_requiredness_must_exactly_match_authored_bucket() -> None:
+    package = {
+        "schema": "storyatom.video_generation.v2",
+        "package_kind": "clip",
+        "frames": [{"frame_id": "frame_001", "role": "opening_anchor"}],
+        "references": {
+            "required": [
+                {
+                    "reference_id": "frame_001",
+                    "role": "opening_anchor",
+                    "required": False,
+                }
+            ],
+            "optional": [],
+        },
+    }
+
+    requirements = binding_requirements(package)
+
+    assert requirements
+    assert all(row.role == "invalid_v2_reference_plan" for row in requirements)
+    assert all(row.required is True for row in requirements)
+    assert any("must be true" in row.keys["detail"] for row in requirements)
+
+
+def test_v2_reference_resolution_uses_only_exact_reference_id() -> None:
+    package = {
+        "schema": "storyatom.video_generation.v2",
+        "package_kind": "clip",
+        "frames": [{"frame_id": "frame_001", "role": "opening_anchor"}],
+        "references": {
+            "required": [
+                {
+                    "reference_id": "frame_001",
+                    "role": "opening_anchor",
+                    "required": True,
+                },
+                {
+                    "reference_id": "mode_agent_authored",
+                    "role": "prop_reference",
+                    "required": True,
+                    "entity_id": "prop_poisoned_alias",
+                    "mode_id": "mode_poisoned_alias",
+                }
+            ],
+            "optional": [],
+        },
+    }
+
+    requirement = binding_requirements(package)[1]
+
+    assert requirement.role == "prop"
+    assert requirement.keys["reference_id"] == "mode_agent_authored"
+    assert requirement.keys["cid"] == "mode_agent_authored"
+    assert "prop_id" not in requirement.keys
+    assert "mode_id" not in requirement.keys
+
+
+def test_v2_opening_anchor_must_be_first_required_reference() -> None:
+    package = {
+        "schema": "storyatom.video_generation.v2",
+        "package_kind": "clip",
+        "frames": [{"frame_id": "frame_001", "role": "opening_anchor"}],
+        "references": {
+            "required": [
+                {
+                    "reference_id": "state_hero",
+                    "role": "cast_state",
+                    "required": True,
+                },
+                {
+                    "reference_id": "frame_001",
+                    "role": "opening_anchor",
+                    "required": True,
+                },
+            ],
+            "optional": [],
+        },
+    }
+
+    requirements = binding_requirements(package)
+
+    assert any(
+        row.role == "invalid_v2_reference_plan"
+        and "required[0]" in row.keys.get("detail", "")
+        for row in requirements
+    )
 
 
 def _resolved_item(index: int, *, required: bool) -> dict:

@@ -74,6 +74,16 @@ or snapshotted through `graph/narrative_graph.v5.json`. Morpheus-owned
 production state records media, exports, approvals, and render verification by
 Story Atom CID and is durably mirrored through Postgres/Object Storage.
 
+**Agents are the authority for every creative fact.** They emit the fields,
+nodes, explicit pointers, timing, and renderer-facing meaning. Story Atom stores
+those emits without semantic correction. Graph construction may mechanically
+index a pointer an agent wrote and report unresolved declarations; it must not
+infer relationships, calculate missing story facts, select creative defaults,
+or synthesize content. Determinism belongs only to packaging: stable validation,
+serialization, ordering, gap reporting, and the package fingerprint carried on
+the wire as `authoring_revision`. That fingerprint identifies packaged
+agent-authored truth; it does not author the truth.
+
 Wave 9 writes frame-local primary and continuation video prompts with local
 timestamps and a ten-second maximum. Morpheus consumes those fields directly;
 Whisper-gated extensions use the matching Story Atom tail preprompt and cannot

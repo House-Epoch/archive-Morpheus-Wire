@@ -459,11 +459,17 @@ class EnsembleMediaRuntime:
             return preflight
         if "clip" in kinds:
             from pipeline.storyatom.packages.clip_runtime import clip_runtime_spec
+            from pipeline.storyatom.packages.registry import LANE_LEGACY_PACKAGE
 
             valid = []
             for item in chargeable:
                 try:
-                    clip_runtime_spec(item.package)
+                    clip_runtime_spec(
+                        item.package,
+                        allow_legacy_aliases=(
+                            item.execution_lane == LANE_LEGACY_PACKAGE
+                        ),
+                    )
                 except Exception as exc:
                     preflight.fail(
                         item.identity,

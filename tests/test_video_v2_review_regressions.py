@@ -40,7 +40,16 @@ def _package(*, extension_s: int = 11, extension_timeline: list[dict] | None = N
             "motion_direction": "Continue the authored extension from beginning to end.",
             "timeline": extension_timeline,
         },
-        "references": {"required": [], "optional": []},
+        "references": {
+            "required": [
+                {
+                    "reference_id": "frame_scene_0001_0001",
+                    "role": "opening_anchor",
+                    "required": True,
+                }
+            ],
+            "optional": [],
+        },
         "tail_state": {},
         "provider_ready": True,
     }
@@ -89,6 +98,11 @@ def test_required_extra_identity_becomes_a_required_binding() -> None:
     package["references"] = {
         "required": [
             {
+                "reference_id": "frame_scene_0001_0001",
+                "role": "opening_anchor",
+                "required": True,
+            },
+            {
                 "reference_id": "xtr_vendor_01",
                 "role": "extra_identity",
                 "entity_id": "xtr_vendor_01",
@@ -98,10 +112,10 @@ def test_required_extra_identity_becomes_a_required_binding() -> None:
         "optional": [],
     }
     requirements = binding_requirements(package)
-    assert len(requirements) == 1
-    assert requirements[0].role == "extra"
-    assert requirements[0].keys["cid"] == "xtr_vendor_01"
-    assert requirements[0].required is True
+    assert len(requirements) == 2
+    assert requirements[1].role == "extra"
+    assert requirements[1].keys["cid"] == "xtr_vendor_01"
+    assert requirements[1].required is True
 
 
 def test_v2_export_orders_logical_clips_by_package_sequence(monkeypatch, tmp_path) -> None:

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 HANDOFF_FORMAT = "storyatom.generation_packages.v1"
+VIDEO_V2_SCHEMA = "storyatom.video_generation.v2"
 SUPPORTED_KINDS = frozenset(
     {"cast_base", "cast_variant", "frame", "clip", "comic_page"}
 )
@@ -205,13 +206,11 @@ def load_manifest(path: Path | str) -> PackageManifest:
     declared = payload.get("package_count")
     count = len(typed)
     if declared is not None:
-        try:
-            declared_count = int(declared)
-        except (TypeError, ValueError) as exc:
+        if isinstance(declared, bool) or not isinstance(declared, int):
             raise PackageCorruptError(
-                f"package_count {declared!r} is not an integer in {file_path}"
-            ) from exc
-        if declared_count != count:
+                f"package_count {declared!r} is not an authored JSON integer in {file_path}"
+            )
+        if declared != count:
             raise PackageCorruptError(
                 f"package_count {declared} disagrees with packages[] length {count} in {file_path}"
             )
@@ -341,7 +340,13 @@ def load_project_manifest(
     ]
     if len(equally_ranked) > 1:
         identities = {
-            tuple(package_identity(item) for item in manifest.packages)
+            tuple(
+                package_identity(
+                    item,
+                    allow_legacy_fallback=not bool(manifest.authoring_revision),
+                )
+                for item in manifest.packages
+            )
             for manifest in equally_ranked
         }
         if len(identities) > 1:
@@ -374,7 +379,12 @@ def merge_manifests(manifests: Iterable[PackageManifest]) -> PackageManifest:
             if family not in families:
                 families.append(family)
         for item in manifest.packages:
-            rows[package_identity(item)] = dict(item)
+            rows[
+                package_identity(
+                    item,
+                    allow_legacy_fallback=not bool(manifest.authoring_revision),
+                )
+            ] = dict(item)
         gaps.extend(manifest.gaps)
     packages = tuple(rows.values())
     return PackageManifest(
@@ -389,8 +399,63 @@ def merge_manifests(manifests: Iterable[PackageManifest]) -> PackageManifest:
     )
 
 
-def package_identity(package: dict[str, Any]) -> str:
+def package_identity(
+    package: dict[str, Any],
+    *,
+    allow_legacy_fallback: bool = True,
+) -> str:
     """Stable id for one package item. Never invent a story id."""
+    if not allow_legacy_fallback:
+        kind = package.get("package_kind")
+        if kind in {"cast_base", "cast_variant"}:
+            key = "package_id"
+        elif kind == "frame":
+            key = "frame_id"
+        elif kind == "comic_page":
+            key = "page_id"
+        elif kind == "clip":
+            if "schema" in package and package.get("schema") != VIDEO_V2_SCHEMA:
+                raise PackageCorruptError(
+                    f"revisioned clip has unsupported schema {package.get('schema')!r}"
+                )
+            clip_id = package.get("clip_id")
+            if (
+                not isinstance(clip_id, str)
+                or not clip_id.strip()
+                or clip_id != clip_id.strip()
+            ):
+                raise PackageCorruptError(
+                    "revisioned clip package must carry an exact non-empty clip_id"
+                )
+            package_id = package.get("package_id")
+            if package.get("schema") == VIDEO_V2_SCHEMA:
+                if (
+                    not isinstance(package_id, str)
+                    or not package_id.strip()
+                    or package_id != package_id.strip()
+                ):
+                    raise PackageCorruptError(
+                        "revisioned Video v2 clip must carry an exact non-empty package_id"
+                    )
+                if package_id != clip_id:
+                    raise PackageCorruptError(
+                        "revisioned Video v2 package_id must exactly equal clip_id"
+                    )
+            elif package_id is not None and package_id != clip_id:
+                raise PackageCorruptError(
+                    "revisioned clip package_id must not disagree with clip_id"
+                )
+            return clip_id
+        else:  # load_manifest rejects this, but keep the helper fail-closed.
+            raise PackageCorruptError(
+                f"revisioned package item has unsupported package_kind {kind!r}"
+            )
+        value = package.get(key)
+        if not isinstance(value, str) or not value.strip() or value != value.strip():
+            raise PackageCorruptError(
+                f"revisioned {kind} package must carry an exact non-empty {key}"
+            )
+        return value
     for key in (
         "package_id",
         "clip_id",

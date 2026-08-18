@@ -33,13 +33,17 @@ def package_export_entries(
     entries: list[ArchiveEntry] = []
     index = 0
     records = [record for record in registry.iter_records() if record.kind in kinds]
-    records.sort(
-        key=lambda record: (
-            record.sequence is None,
-            record.sequence if record.sequence is not None else 0,
-            registry.order.index(record.identity),
+    if not records or not all(record.kind == "clip" for record in records):
+        records.sort(
+            key=lambda record: (
+                record.sequence is None,
+                record.sequence if record.sequence is not None else 0,
+                registry.order.index(record.identity),
+            )
         )
-    )
+    # Clip sequence is container-local and may restart. Story Atom's package
+    # manifest already places containers and their clips in authored order;
+    # preserve it rather than manufacturing a global sort for the archive.
     for record in records:
         index += 1
         cid = record.identity

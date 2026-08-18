@@ -16,6 +16,7 @@ from media.paths import (
     location_photo_grid_path,
     location_primary_path,
     location_variant_path,
+    prop_variant_path,
 )
 from pipeline.ensemble.edit_presets import (
     age_change_prompt,
@@ -39,6 +40,7 @@ from pipeline.media.workflow import (
 from pipeline.storyatom.graph_handle import StoryAtomGraph, open_story_atom_graph
 from pipeline.storyatom.location_degree_views import (
     degree_cell_prompt_clause,
+    degree_cells,
     location_has_multiview,
     primary_degree_family,
     view_cells_for_row,
@@ -331,6 +333,36 @@ def _prop_modes_line(sa: StoryAtomGraph, row: dict[str, Any]) -> str:
     return "; ".join(parts)
 
 
+def _explicit_prop_modes(
+    sa: StoryAtomGraph,
+    row: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Resolve only the prop's exact authored ``modes[]`` pointers."""
+    raw = row.get("modes")
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or any(
+        not isinstance(item, str) or not item.strip() for item in raw
+    ):
+        raise MediaWorkflowError(
+            f"{_text(row.get('cid')) or 'prop'} modes must be authored mode_ id strings"
+        )
+    mode_ids = [item.strip() for item in raw]
+    if len(mode_ids) != len(set(mode_ids)):
+        raise MediaWorkflowError(
+            f"{_text(row.get('cid')) or 'prop'} modes contains duplicate pointers"
+        )
+    resolved: list[dict[str, Any]] = []
+    for mode_id in mode_ids:
+        mode = sa.node(mode_id)
+        if not mode_id.startswith("mode_") or not isinstance(mode, dict):
+            raise MediaWorkflowError(
+                f"{_text(row.get('cid')) or 'prop'} names unresolved mode pointer {mode_id!r}"
+            )
+        resolved.append(mode)
+    return resolved
+
+
 def _detail_lines(row: dict[str, Any], keys: tuple[str, ...]) -> list[str]:
     lines: list[str] = []
     for key in keys:
@@ -403,6 +435,12 @@ def _parent_loc_id(sa: StoryAtomGraph, row: dict[str, Any]) -> str:
             if dest.startswith("loc_"):
                 return dest
     return ""
+
+
+def _explicit_parent_loc_id(row: dict[str, Any]) -> str:
+    """One exact authored ``belongs_to`` pointer, without alias recovery."""
+    parents = [item for item in _parents(row) if item.startswith("loc_")]
+    return parents[0] if len(parents) == 1 else ""
 
 
 def _absorb_operator_uploads(live: dict[str, Any], project_dir: Path) -> None:
@@ -544,8 +582,19 @@ def _location_has_multiview(row: dict[str, Any]) -> bool:
     return location_has_multiview(row)
 
 
-def _tour_jobs(row: dict[str, Any]) -> list[tuple[str, str]]:
+def _tour_jobs(
+    row: dict[str, Any],
+    *,
+    strict_agent_authority: bool = False,
+) -> list[tuple[str, str]]:
     """One (grid_role, template_type) per authored wrap."""
+    if strict_agent_authority:
+        jobs: list[tuple[str, str]] = []
+        if degree_cells(row, family="radial"):
+            jobs.append(("interior", "interior"))
+        if degree_cells(row, family="orbital"):
+            jobs.append(("exterior", "exterior"))
+        return jobs
     family = primary_degree_family(row)
     jobs: list[tuple[str, str]] = []
     if family == "radial" or view_cells_for_row(row, family="radial"):
@@ -560,9 +609,7 @@ def _tour_jobs(row: dict[str, Any]) -> list[tuple[str, str]]:
             continue
         seen.add(job[0])
         ordered.append(job)
-    if ordered:
-        return ordered
-    return [("", "spatial_tour_2x3")]
+    return ordered
 
 
 def _tour_family_for_job(row: dict[str, Any], grid_role: str) -> str:
@@ -571,9 +618,7 @@ def _tour_family_for_job(row: dict[str, Any], grid_role: str) -> str:
         return "orbital" if view_cells_for_row(row, family="orbital") else primary_degree_family(row)
     if role == "interior":
         return "radial" if view_cells_for_row(row, family="radial") else primary_degree_family(row)
-    return primary_degree_family(row) or (
-        "orbital" if view_cells_for_row(row, family="orbital") else "radial"
-    )
+    return primary_degree_family(row)
 
 
 def _degree_seed_cells(row: dict[str, Any], *, family: str = "") -> list[dict[str, str]]:
@@ -581,8 +626,42 @@ def _degree_seed_cells(row: dict[str, Any], *, family: str = "") -> list[dict[st
     return [{"key": key, "prose": prose} for key, prose in cells]
 
 
-def _tour_prompt_body(sa: StoryAtomGraph, row: dict[str, Any], *, family: str = "") -> str:
+def _tour_prompt_body(
+    sa: StoryAtomGraph,
+    row: dict[str, Any],
+    *,
+    family: str = "",
+    strict_agent_authority: bool = False,
+) -> str:
     cid = _text(row.get("cid"))
+    chosen = family or primary_degree_family(row)
+    cells = (
+        degree_cells(row, family=chosen) if chosen else []
+    ) if strict_agent_authority else (
+        view_cells_for_row(row, family=chosen) if chosen else view_cells_for_row(row)
+    )
+    if strict_agent_authority and (
+        not chosen
+        or len(cells) != 6
+        or any(not _text(prose) for _key, prose in cells)
+    ):
+        raise MediaWorkflowError(
+            f"{cid or 'location'} has no complete agent-authored degree-view cells"
+        )
+    if not chosen:
+        chosen = "orbital" if "orbital" in _text(row.get("wrap")).lower() else "radial"
+    wrap = "orbital (from outside looking in)" if chosen == "orbital" else "radial (from the centre looking out)"
+    tour = (
+        f"Tour this place as the authored Story Atom {wrap} degree views "
+        "on a 21:9 2x3 grid. Segment and label each cell. "
+        + degree_cell_prompt_clause(cells)
+        + ". Preserve layout identity across the cells. No people."
+    )
+    if strict_agent_authority:
+        # The selected six view strings are the entire creative payload. Slot
+        # labels and grid constraints are a neutral transport envelope only.
+        return tour
+
     parts = _detail_lines(row, _PLACE_DETAIL_KEYS)
     parent_id = _parent_loc_id(sa, row)
     parent = sa.node(parent_id) if parent_id else None
@@ -593,36 +672,56 @@ def _tour_prompt_body(sa: StoryAtomGraph, row: dict[str, Any], *, family: str = 
         if parent_desc:
             lead = f"{lead} — {parent_desc}"
         parts.insert(0, lead)
-    chosen = family or primary_degree_family(row)
-    cells = view_cells_for_row(row, family=chosen) if chosen else view_cells_for_row(row)
-    if cells:
-        wrap = "orbital (from outside looking in)" if chosen == "orbital" else "radial (from the centre looking out)"
-        parts.append(
-            f"Tour this place as the authored Story Atom {wrap} degree views "
-            "on a 21:9 2x3 grid. Segment and label each cell. "
-            + degree_cell_prompt_clause(cells)
-            + ". Preserve layout identity across the cells. No people."
-        )
-    else:
-        parts.append(
-            "Tour this place on a 21:9 2x3 grid of six coherent views. "
-            "Segment and label each cell. "
-            "Preserve layout identity across the cells. No people."
-        )
-    return ". ".join(parts) or cid
+    parts.append(tour)
+    return ". ".join(parts)
 
 
 def _age_of_life_label(row: dict[str, Any]) -> str:
     return age_of_life_label(row)
 
 
-def _node_prompt(sa: StoryAtomGraph, row: dict[str, Any], *, role: str, tour_family: str = "") -> str:
+def _node_prompt(
+    sa: StoryAtomGraph,
+    row: dict[str, Any],
+    *,
+    role: str,
+    tour_family: str = "",
+    strict_agent_authority: bool = False,
+) -> str:
     cid = _text(row.get("cid"))
     # Tours always take SA view text. An uploaded parent loc is the *input
     # image*, not a reason to drop the room description.
     if role == "location_tour":
-        return sa.style_led_prompt(_tour_prompt_body(sa, row, family=tour_family))
+        return sa.style_led_prompt(
+            _tour_prompt_body(
+                sa,
+                row,
+                family=tour_family,
+                strict_agent_authority=strict_agent_authority,
+            )
+        )
     uploaded = _row_is_uploaded(sa, row, role)
+    if strict_agent_authority and not uploaded and role in {
+        "cast",
+        "crowd",
+        "prop",
+        "prop_mode",
+        "location",
+    }:
+        field = "appearance" if role == "prop_mode" else "description"
+        exact = row.get(field)
+        if not isinstance(exact, str) or not exact.strip():
+            raise MediaWorkflowError(
+                f"{cid or role} has no exact agent-authored {field}"
+            )
+        constraint = {
+            "cast": "One full-body identity reference, head to toe, one neutral pose, plain background.",
+            "crowd": "One group identity reference, many bodies as a single visual mass, no named faces, no location.",
+            "prop": "One clear object identity reference, square composition, no people, plain background.",
+            "prop_mode": "One clear object-state identity reference, square composition, no people, plain background.",
+            "location": "One empty wide establishing identity reference, landscape 16:9, no people.",
+        }[role]
+        return sa.style_led_prompt(exact, lead_instruction=constraint)
     if uploaded and role == "cast":
         body = (
             f"{_text(row.get('name') or cid)} as pictured in the uploaded image. "
@@ -673,11 +772,10 @@ def _node_prompt(sa: StoryAtomGraph, row: dict[str, Any], *, role: str, tour_fam
         body = ". ".join(details) or cid
     elif role == "crowd":
         details = _detail_lines(row, ("name", "label", "description", "appearance", "how_many"))
-        species = _species_line(sa, row)
-        body = ". ".join(part for part in (*details, species) if part) or cid
+        body = ". ".join(details) or cid
     else:
         details = _detail_lines(row, _GENERATED_DETAIL_KEYS)
-        species = _species_line(sa, row, gender=_text(row.get("gender")))
+        species = _species_line(sa, row)
         color = _color_line(row)
         body = ". ".join(part for part in (*details, species, color) if part) or cid
     constraints = {
@@ -691,12 +789,29 @@ def _node_prompt(sa: StoryAtomGraph, row: dict[str, Any], *, role: str, tour_fam
     return sa.style_led_prompt(body, lead_instruction=constraints)
 
 
-def _input_hash(sa: StoryAtomGraph, row: dict[str, Any], role: str) -> str:
+def _input_hash(
+    sa: StoryAtomGraph,
+    row: dict[str, Any],
+    role: str,
+    *,
+    tour_family: str = "",
+    strict_agent_authority: bool = False,
+) -> str:
     payload = {
         "role": role,
-        "node": row,
+        **(
+            {"cid": _text(row.get("cid"))}
+            if strict_agent_authority
+            else {"node": row}
+        ),
         "mediaStylePrefix": sa.media_style_prefix,
-        "prompt": _node_prompt(sa, row, role=role),
+        "prompt": _node_prompt(
+            sa,
+            row,
+            role=role,
+            tour_family=tour_family,
+            strict_agent_authority=strict_agent_authority,
+        ),
     }
     return hashlib.sha256(
         json.dumps(payload, sort_keys=True, default=str, separators=(",", ":")).encode("utf-8")
@@ -714,10 +829,20 @@ class _ReferenceTask:
     grid_jobs: tuple[tuple[str, str], ...] = ()
 
 
-def _tasks(sa: StoryAtomGraph) -> list[_ReferenceTask]:
+def _tasks(
+    sa: StoryAtomGraph,
+    *,
+    include_prop_modes: bool = False,
+    include_featured_cast: bool = True,
+    strict_agent_authority: bool = False,
+) -> list[_ReferenceTask]:
     root = sa.project_dir
     tasks: list[_ReferenceTask] = []
-    ages_by_id = {_text(row.get("cid")): row for row in sa.nodes("age_")}
+    ages_by_id = (
+        {_text(row.get("cid")): row for row in sa.nodes("age_")}
+        if include_featured_cast
+        else {}
+    )
     cast_by_age: dict[str, str] = {}
     for age_id, row in ages_by_id.items():
         cast_by_age[age_id] = _text(row.get("cast_id")) or next(
@@ -726,7 +851,8 @@ def _tasks(sa: StoryAtomGraph) -> list[_ReferenceTask]:
 
     extras = sa.extras() if hasattr(sa, "extras") else []
     crowds = sa.crowds() if hasattr(sa, "crowds") else []
-    for row in [*sa.cast(), *extras]:
+    identity_rows = [*(sa.cast() if include_featured_cast else []), *extras]
+    for row in identity_rows:
         cid = _text(row.get("cid"))
         if cid:
             tasks.append(_ReferenceTask(cid, "cast", row, root / "cast" / "composites" / f"{cid}_ref.png", cid))
@@ -748,7 +874,7 @@ def _tasks(sa: StoryAtomGraph) -> list[_ReferenceTask]:
         if owner:
             ages_for_cast.setdefault(owner, []).append(row)
     skipped_ages: set[str] = set()
-    for row in sa.nodes("age_"):
+    for row in (sa.nodes("age_") if include_featured_cast else []):
         cid = _text(row.get("cid"))
         cast_id = cast_by_age.get(cid, "")
         if not cid or not cast_id:
@@ -764,7 +890,7 @@ def _tasks(sa: StoryAtomGraph) -> list[_ReferenceTask]:
                 root / "cast" / "composites" / f"{cast_id}_ref.png",
             )
         )
-    for row in sa.nodes("state_"):
+    for row in (sa.nodes("state_") if include_featured_cast else []):
         cid = _text(row.get("cid"))
         parents = _parents(row)
         age_id = _text(row.get("age_id")) or next(
@@ -792,6 +918,21 @@ def _tasks(sa: StoryAtomGraph) -> list[_ReferenceTask]:
         cid = _text(row.get("cid"))
         if cid:
             tasks.append(_ReferenceTask(cid, "prop", row, root / "props" / "grids" / f"{cid}.png", cid))
+            if include_prop_modes:
+                for mode in _explicit_prop_modes(sa, row):
+                    mode_id = _text(mode.get("cid"))
+                    if not mode_id:
+                        continue
+                    tasks.append(
+                        _ReferenceTask(
+                            mode_id,
+                            "prop_mode",
+                            mode,
+                            root / prop_variant_path(cid, mode_id),
+                            cid,
+                            base=root / "props" / "grids" / f"{cid}.png",
+                        )
+                    )
     for row in sa.locations():
         cid = _text(row.get("cid"))
         if not cid:
@@ -808,11 +949,41 @@ def _tasks(sa: StoryAtomGraph) -> list[_ReferenceTask]:
                 cid,
             )
         )
+    if strict_agent_authority:
+        for row in sa.sublocations():
+            cid = _text(row.get("cid"))
+            if not cid:
+                continue
+            parent_id = _explicit_parent_loc_id(row)
+            if not parent_id:
+                raise MediaWorkflowError(
+                    f"{cid} has no single explicit agent-authored belongs_to location pointer"
+                )
+            tasks.append(
+                _ReferenceTask(
+                    cid,
+                    "location",
+                    row,
+                    root / location_primary_path(cid),
+                    cid,
+                    base=root / location_primary_path(parent_id),
+                )
+            )
     for row in sa.locations():
         cid = _text(row.get("cid"))
-        if not cid or _location_has_children(sa, cid) or not _location_has_multiview(row):
+        if (
+            not cid
+            or (not strict_agent_authority and _location_has_children(sa, cid))
+            or not _location_has_multiview(row)
+        ):
             continue
-        jobs = tuple(_tour_jobs(row))
+        jobs = tuple(
+            _tour_jobs(row, strict_agent_authority=strict_agent_authority)
+        )
+        if strict_agent_authority and not jobs:
+            raise MediaWorkflowError(
+                f"{cid} requests a location tour without explicit radial/orbital view strings"
+            )
         for job in jobs:
             role, _template = job
             tasks.append(
@@ -830,9 +1001,27 @@ def _tasks(sa: StoryAtomGraph) -> list[_ReferenceTask]:
         cid = _text(row.get("cid"))
         if not cid or not _location_has_multiview(row):
             continue
-        jobs = tuple(_tour_jobs(row))
-        parent_id = _parent_loc_id(sa, row)
-        base = root / location_primary_path(parent_id) if parent_id else None
+        jobs = tuple(
+            _tour_jobs(row, strict_agent_authority=strict_agent_authority)
+        )
+        if strict_agent_authority and not jobs:
+            raise MediaWorkflowError(
+                f"{cid} requests a location tour without explicit radial/orbital view strings"
+            )
+        parent_id = (
+            _explicit_parent_loc_id(row)
+            if strict_agent_authority
+            else _parent_loc_id(sa, row)
+        )
+        if strict_agent_authority and not parent_id:
+            raise MediaWorkflowError(
+                f"{cid} has no single explicit agent-authored belongs_to location pointer"
+            )
+        base = (
+            root / location_primary_path(cid)
+            if strict_agent_authority
+            else root / location_primary_path(parent_id) if parent_id else None
+        )
         for job in jobs:
             role, _template = job
             tasks.append(
@@ -874,7 +1063,7 @@ def _package_cast_plan(
     its ``cast_base``/``cast_variant`` payloads even when every package is
     blocked. Raw graph cast prompts must never become a fallback permission.
     """
-    from pipeline.storyatom.packages import packages_available, resolve_package_authority
+    from pipeline.storyatom.packages import LANE_LEGACY_GRAPH, resolve_package_authority
     from pipeline.storyatom.packages.planner import (
         COMPLETE,
         READY_FOR_GENERATION,
@@ -882,11 +1071,13 @@ def _package_cast_plan(
         plan_packages,
     )
 
-    if not packages_available(sa.project_dir):
-        return None, [], []
     authority = resolve_package_authority(sa.project_dir)
-    if authority.registry is None:
+    if authority.lane == LANE_LEGACY_GRAPH:
         return None, [], []
+    if authority.registry is None:
+        raise MediaWorkflowError(
+            "current Story Atom package authority has no generation registry"
+        )
     planned = plan_packages(
         sa.project_dir,
         authority.registry,
@@ -916,18 +1107,31 @@ def _select_reference_tasks(
     runtime merely because one side rebuilt the task list independently.
     """
     wanted = {_text(item) for item in (only or []) if _text(item)}
-    scheduled = _tasks(sa)
-    graph_native = _graph_native_reference_ids(sa)
     package_authority, _package_planned, _package_executable = _package_cast_plan(
         sa,
         only=only,
         force=force,
     )
+    strict_agent_authority = bool(
+        package_authority is not None
+        and _text(getattr(package_authority, "authoring_revision", ""))
+    )
+    scheduled = _tasks(
+        sa,
+        include_prop_modes=strict_agent_authority,
+        include_featured_cast=not strict_agent_authority,
+        strict_agent_authority=strict_agent_authority,
+    )
+    graph_native = _graph_native_reference_ids(sa)
     if wanted:
         parents = {
-            _parent_loc_id(sa, task.row)
+            (
+                _explicit_parent_loc_id(task.row)
+                if strict_agent_authority
+                else _parent_loc_id(sa, task.row)
+            )
             for task in scheduled
-            if task.cid in wanted and task.role == "location_tour"
+            if task.cid in wanted and task.role in {"location", "location_tour"}
         }
         wanted |= {item for item in parents if item}
 
@@ -936,6 +1140,10 @@ def _select_reference_tasks(
     for task in scheduled:
         if wanted and task.cid not in wanted:
             continue
+        if task.role == "location_tour" and not task.grid_jobs:
+            raise MediaWorkflowError(
+                f"{task.cid} has no agent-authored location tour family"
+            )
         if (
             package_authority is not None
             and task.cid not in graph_native
@@ -950,10 +1158,24 @@ def _select_reference_tasks(
         if _skip_existing_upload(sa, task):
             skipped.append(_text(record.get("image_artifact_id")) or task.cid)
             continue
-        current_hash = _input_hash(sa, task.row, task.role)
+        current_family = (
+            _tour_family_for_job(
+                task.row,
+                task.grid_jobs[0][0],
+            )
+            if task.role == "location_tour"
+            else ""
+        )
+        current_hash = _input_hash(
+            sa,
+            task.row,
+            task.role,
+            tour_family=current_family,
+            strict_agent_authority=strict_agent_authority,
+        )
         if task.role == "location_tour":
             family = _tour_family_for_job(
-                task.row, (task.grid_jobs or (("", ""),))[0][0]
+                task.row, task.grid_jobs[0][0]
             )
             tour_hashes = record.get("tour_input_hashes")
             current_tour_hash = (
@@ -1016,7 +1238,11 @@ def reference_provider_call_items(
         if task.role != "location_tour":
             items.append(f"reference:{task.role}:{task.cid}")
             continue
-        for grid_role, template_type in task.grid_jobs or (("", "spatial_tour_2x3"),):
+        if not task.grid_jobs:
+            raise MediaWorkflowError(
+                f"{task.cid} has no agent-authored location tour family"
+            )
+        for grid_role, template_type in task.grid_jobs:
             call_role = _text(grid_role) or _text(template_type) or "default"
             items.append(f"reference:location_tour:{task.cid}:{call_role}")
     return tuple(dict.fromkeys(items))
@@ -1051,6 +1277,10 @@ async def run_reference_generation(
         sa,
         only=only,
         force=effective_force,
+    )
+    strict_agent_authority = bool(
+        package_authority is not None
+        and _text(getattr(package_authority, "authoring_revision", ""))
     )
     report.skipped.extend(skipped)
     report.planned = [
@@ -1186,15 +1416,23 @@ async def run_reference_generation(
                         sa,
                         task,
                         expected_authoring_revision=execution_revision or None,
+                        strict_agent_authority=strict_agent_authority,
                     )
                 else:
                     base_image = None
-                    if task.role in {"cast_age", "cast_state"}:
+                    if task.role in {"cast_age", "cast_state", "prop_mode"}:
                         base_image = _resolve_required_base(task)
                         if base_image is None:
                             raise MediaWorkflowError(
                                 "missing base image; refused to generate a "
                                 f"{task.role} from prose alone"
+                            )
+                    elif task.role == "location" and task.base is not None:
+                        base_image = _resolve_required_base(task)
+                        if base_image is None:
+                            raise MediaWorkflowError(
+                                "missing explicit location parent still; refused "
+                                "to generate a sublocation from prose alone"
                             )
                     elif task.base is not None and task.base.is_file():
                         base_image = task.base
@@ -1207,14 +1445,21 @@ async def run_reference_generation(
                         output = await active_handler.generate(
                             CastImageInput(
                                 cast_id=task.cast_id,
-                                prompt=_node_prompt(sa, task.row, role=task.role),
+                                prompt=_node_prompt(
+                                    sa,
+                                    task.row,
+                                    role=task.role,
+                                    strict_agent_authority=strict_agent_authority,
+                                ),
                                 media_style=sa.media_style,
                                 media_style_prefix=sa.media_style_prefix,
                                 output_dir=sa.project_dir,
                                 output_path=staged,
                                 base_image=base_image,
                                 aspect_ratio="16:9" if task.role == "location" else (
-                                    PROP_REFERENCE_ASPECT_RATIO if task.role == "prop" else ""
+                                    PROP_REFERENCE_ASPECT_RATIO
+                                    if task.role in {"prop", "prop_mode"}
+                                    else ""
                                 ),
                             )
                         )
@@ -1236,20 +1481,44 @@ async def run_reference_generation(
                     sa.project_dir, execution_revision or None
                 )
                 rel = produced.relative_to(sa.project_dir).as_posix()
-                prompt = _node_prompt(sa, task.row, role=task.role)
+                prompt_family = (
+                    _tour_family_for_job(
+                        task.row,
+                        task.grid_jobs[0][0],
+                    )
+                    if task.role == "location_tour"
+                    else ""
+                )
+                prompt = _node_prompt(
+                    sa,
+                    task.row,
+                    role=task.role,
+                    tour_family=prompt_family,
+                    strict_agent_authority=strict_agent_authority,
+                )
                 if task.role == "location_tour":
                     _stamp_location_tour(
-                        sa, task, grid_rel=rel, prompt=prompt, segments=segments
+                        sa,
+                        task,
+                        grid_rel=rel,
+                        prompt=prompt,
+                        segments=segments,
+                        strict_agent_authority=strict_agent_authority,
                     )
                 else:
                     sa.stamp_image(
                         task.cid,
                         image_artifact_id=rel,
                         prompt=prompt,
-                        input_hash=_input_hash(sa, task.row, task.role),
+                        input_hash=_input_hash(
+                            sa,
+                            task.row,
+                            task.role,
+                            strict_agent_authority=strict_agent_authority,
+                        ),
                         kind=task.role,
                     )
-                if task.role == "prop":
+                if task.role == "prop" and not strict_agent_authority:
                     for mode in sa.prop_modes(task.cid):
                         mode_id = _text(mode.get("cid"))
                         if mode_id:
@@ -1326,6 +1595,7 @@ def _stamp_location_tour(
     grid_rel: str,
     prompt: str,
     segments: dict[str, str] | None = None,
+    strict_agent_authority: bool = False,
 ) -> None:
     """Keep the 16:9 still as the loc primary; assign each crop to its view."""
     record = get_artifact(sa.production, task.cid)
@@ -1339,7 +1609,11 @@ def _stamp_location_tour(
     ]
     if grid_rel and grid_rel not in grids:
         grids.append(grid_rel)
-    family = _tour_family_for_job(task.row, (task.grid_jobs or (("", ""),))[0][0])
+    if not task.grid_jobs:
+        raise MediaWorkflowError(
+            f"{task.cid} has no agent-authored location tour family"
+        )
+    family = _tour_family_for_job(task.row, task.grid_jobs[0][0])
     variants: dict[str, dict[str, str]] = {}
     existing = record.get("direction_variants")
     if isinstance(existing, dict):
@@ -1378,7 +1652,7 @@ def _stamp_location_tour(
                 "location_id": task.cid,
                 "asset_path": assigned,
                 "untagged_asset_path": grid_rel,
-                "label": prose or view_id,
+                "label": prose,
                 "role": family or ("radial" if view_id.startswith("rad_") else "orbital"),
             }
         )
@@ -1388,7 +1662,11 @@ def _stamp_location_tour(
         else {}
     )
     tour_input_hashes[family or "default"] = _input_hash(
-        sa, task.row, "location_tour"
+        sa,
+        task.row,
+        "location_tour",
+        tour_family=family,
+        strict_agent_authority=strict_agent_authority,
     )
     stamp_artifact(
         sa.production,
@@ -1440,8 +1718,13 @@ async def _render_location_tour(
     task: _ReferenceTask,
     *,
     expected_authoring_revision: str | None = None,
+    strict_agent_authority: bool = False,
 ) -> tuple[Path, dict[str, str]]:
-    jobs = task.grid_jobs or (("", "spatial_tour_2x3"),)
+    jobs = task.grid_jobs
+    if not jobs:
+        raise MediaWorkflowError(
+            f"{task.cid} has no agent-authored location tour family"
+        )
     parent = _resolve_required_base(task)
     if parent is None:
         raise MediaWorkflowError(
@@ -1455,7 +1738,30 @@ async def _render_location_tour(
             sa.project_dir, expected_authoring_revision
         )
         family = _tour_family_for_job(task.row, grid_role)
-        prompt = _node_prompt(sa, task.row, role="location_tour", tour_family=family)
+        prompt = _node_prompt(
+            sa,
+            task.row,
+            role="location_tour",
+            tour_family=family,
+            strict_agent_authority=strict_agent_authority,
+        )
+        location_seed = {
+            "degree_cells": [
+                {"key": key, "prose": prose}
+                for key, prose in (
+                    degree_cells(task.row, family=family)
+                    if strict_agent_authority
+                    else view_cells_for_row(task.row, family=family)
+                )
+            ]
+        }
+        if not strict_agent_authority:
+            location_seed.update(
+                {
+                    "name": _text(task.row.get("name")),
+                    "description": _text(task.row.get("description")),
+                }
+            )
         payload = LocationGridInput(
             location_id=task.cid,
             prompt=prompt,
@@ -1463,11 +1769,7 @@ async def _render_location_tour(
             grid_role=grid_role,
             media_style=sa.media_style_prefix,
             output_dir=sa.project_dir,
-            location_seed={
-                "name": _text(task.row.get("name") or task.cid),
-                "description": _text(task.row.get("description")),
-                "degree_cells": _degree_seed_cells(task.row, family=family),
-            },
+            location_seed=location_seed,
             base_image=parent,
         )
         expected = sa.project_dir / location_photo_grid_path(task.cid, view_class=grid_role)
