@@ -15,7 +15,10 @@ from typing import Any, Iterable
 HANDOFF_FORMAT = "storyatom.generation_packages.v1"
 VIDEO_V2_SCHEMA = "storyatom.video_generation.v2"
 SUPPORTED_KINDS = frozenset(
-    {"cast_base", "cast_variant", "frame", "clip", "comic_page"}
+    {
+        "cast_base", "cast_variant", "prop_base", "prop_variant",
+        "location_base", "location_variant", "frame", "clip", "comic_page",
+    }
 )
 FAMILY_KINDS = {
     "cast": frozenset({"cast_base", "cast_variant"}),
@@ -484,7 +487,10 @@ def package_identity(
     """Stable id for one package item. Never invent a story id."""
     if not allow_legacy_fallback:
         kind = package.get("package_kind")
-        if kind in {"cast_base", "cast_variant"}:
+        if kind in {
+            "cast_base", "cast_variant", "prop_base", "prop_variant",
+            "location_base", "location_variant",
+        }:
             key = "package_id"
         elif kind == "frame":
             key = "frame_id"

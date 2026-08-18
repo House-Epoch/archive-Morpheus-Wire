@@ -396,6 +396,8 @@ graph TD
     pipeline_storyatom_agent_edit["pipeline.storyatom.agent_edit"]
     pipeline_storyatom_authored["pipeline.storyatom.authored"]
     pipeline_storyatom_cli["pipeline.storyatom.cli"]
+    pipeline_storyatom_consumption["pipeline.storyatom.consumption"]
+    pipeline_storyatom_diagnostics["pipeline.storyatom.diagnostics"]
     pipeline_storyatom_entity_hydrate["pipeline.storyatom.entity_hydrate"]
     pipeline_storyatom_frame_prompt["pipeline.storyatom.frame_prompt"]
     pipeline_storyatom_graph_edit["pipeline.storyatom.graph_edit"]
@@ -420,6 +422,7 @@ graph TD
     pipeline_storyatom_packages_spend["pipeline.storyatom.packages.spend"]
     pipeline_storyatom_packages_video_capabilities["pipeline.storyatom.packages.video_capabilities"]
     pipeline_storyatom_production_state["pipeline.storyatom.production_state"]
+    pipeline_storyatom_progression["pipeline.storyatom.progression"]
     pipeline_storyatom_recovery["pipeline.storyatom.recovery"]
     pipeline_storyatom_reuse["pipeline.storyatom.reuse"]
     pipeline_storyatom_sa_video_prompt["pipeline.storyatom.sa_video_prompt"]
@@ -477,6 +480,7 @@ graph TD
     scripts_run_local_canary_gateway["scripts.run_local_canary_gateway"]
     scripts_sync_projects_to_supabase["scripts.sync_projects_to_supabase"]
     scripts_sync_spatial_vendor["scripts.sync_spatial_vendor"]
+    scripts_test_harness["scripts.test_harness"]
     scripts_train_agent["scripts.train_agent"]
     scripts_validate_warmth_tiers["scripts.validate_warmth_tiers"]
     scripts_validation_repair_location_cast_mapping["scripts.validation.repair_location_cast_mapping"]
@@ -932,6 +936,7 @@ graph TD
     tests_test_storyatom_orchid_florist_smoke["tests.test_storyatom_orchid_florist_smoke"]
     tests_test_storyatom_packages["tests.test_storyatom_packages"]
     tests_test_storyatom_panel_dialogue["tests.test_storyatom_panel_dialogue"]
+    tests_test_storyatom_progression_contract["tests.test_storyatom_progression_contract"]
     tests_test_storyatom_recovery["tests.test_storyatom_recovery"]
     tests_test_storyatom_rehydration_merge["tests.test_storyatom_rehydration_merge"]
     tests_test_storyatom_runner_switch["tests.test_storyatom_runner_switch"]
@@ -1000,10 +1005,71 @@ graph TD
     tests_test_workspace_execution_state["tests.test_workspace_execution_state"]
     tests_test_workspace_frame_context["tests.test_workspace_frame_context"]
     tests_test_workspace_frame_dialogue["tests.test_workspace_frame_dialogue"]
+    tests_test_workspace_graph["tests.test_workspace_graph"]
+    tests_test_workspace_graph_data["tests.test_workspace_graph_data"]
+    tests_test_workspace_graph_direct_v5_crud["tests.test_workspace_graph_direct_v5_crud"]
+    tests_test_workspace_graph_v5["tests.test_workspace_graph_v5"]
+    tests_test_workspace_media["tests.test_workspace_media"]
+    tests_test_workspace_outline["tests.test_workspace_outline"]
+    tests_test_workspace_output["tests.test_workspace_output"]
     tests_test_workspace_phase_status["tests.test_workspace_phase_status"]
+    tests_test_workspace_progress_v5["tests.test_workspace_progress_v5"]
+    tests_test_workspace_progress_v5_stage_progress["tests.test_workspace_progress_v5_stage_progress"]
+    tests_test_workspace_project_summary["tests.test_workspace_project_summary"]
+    tests_test_workspace_schema["tests.test_workspace_schema"]
+    tests_test_workspace_schema_video_update["tests.test_workspace_schema_video_update"]
+    tests_test_workspace_snapshot["tests.test_workspace_snapshot"]
+    tests_test_workspace_sockets_batch["tests.test_workspace_sockets_batch"]
+    tests_test_workspace_sources["tests.test_workspace_sources"]
+    tests_test_workspace_state["tests.test_workspace_state"]
+    tests_test_workspace_timeline["tests.test_workspace_timeline"]
+    tests_test_workspace_timeline_video_pushes["tests.test_workspace_timeline_video_pushes"]
+    tests_test_workspace_ui_artifact_counters["tests.test_workspace_ui_artifact_counters"]
+    tests_test_workspace_ui_report["tests.test_workspace_ui_report"]
+    tests_test_workspace_utils["tests.test_workspace_utils"]
+    tests_test_workspace_workers["tests.test_workspace_workers"]
+    tests_test_xai_client_json_parse["tests.test_xai_client_json_parse"]
+    tests_test_xai_client_structured_outputs["tests.test_xai_client_structured_outputs"]
+    tests_test_xai_image_handler["tests.test_xai_image_handler"]
+    tests_test_xai_native_video_pricing["tests.test_xai_native_video_pricing"]
+    tests_test_xai_native_video_route["tests.test_xai_native_video_route"]
+    web["web"]
+    web_admin_console["web.admin_console"]
+    web_admin_console_allowances["web.admin_console.allowances"]
+    web_admin_console_api["web.admin_console.api"]
+    web_admin_console_auth["web.admin_console.auth"]
+    web_admin_console_content["web.admin_console.content"]
+    web_admin_console_diagnostics["web.admin_console.diagnostics"]
+    web_admin_console_finance["web.admin_console.finance"]
+    web_admin_console_infra["web.admin_console.infra"]
+    web_admin_console_ledger["web.admin_console.ledger"]
+    web_admin_console_members["web.admin_console.members"]
+    web_admin_console_news_posts["web.admin_console.news_posts"]
+    web_admin_console_ops["web.admin_console.ops"]
+    web_admin_console_postgrest["web.admin_console.postgrest"]
+    web_admin_console_project_debug["web.admin_console.project_debug"]
+    web_admin_console_projects["web.admin_console.projects"]
+    web_admin_console_rates["web.admin_console.rates"]
+    web_admin_console_state["web.admin_console.state"]
+    web_admin_console_structural_health["web.admin_console.structural_health"]
+    web_admin_console_trials["web.admin_console.trials"]
+    web_admin_console_api["web.admin_console_api"]
+    web_admin_console_mechanics["web.admin_console_mechanics"]
+    web_auth_middleware["web.auth_middleware"]
+    web_body_limit["web.body_limit"]
+    web_demo_manifest_service["web.demo_manifest_service"]
+    web_economy_api["web.economy_api"]
     web_error_responses["web.error_responses"]
+    web_featured_demo_service["web.featured_demo_service"]
+    web_gateway["web.gateway"]
+    web_gateway_app["web.gateway_app"]
+    web_gateway_project_summary["web.gateway_project_summary"]
+    web_gateway_write_leases["web.gateway_write_leases"]
     web_media_style_service["web.media_style_service"]
     web_media_tools_service["web.media_tools_service"]
+    web_project_debug_persistence["web.project_debug_persistence"]
+    web_project_share_links["web.project_share_links"]
+    web_proxy["web.proxy"]
     web_routes["web.routes"]
     web_routes_agents["web.routes.agents"]
     web_routes_chat["web.routes.chat"]
@@ -1046,6 +1112,8 @@ graph TD
     web_routes_transactional_runs["web.routes.transactional_runs"]
     web_routes_workers["web.routes.workers"]
     web_routes_workspace["web.routes.workspace"]
+    web_security_headers["web.security_headers"]
+    web_sidecar["web.sidecar"]
     web_sidecar_agent_process["web.sidecar_agent_process"]
     web_sidecar_app["web.sidecar_app"]
     web_sidecar_approval_gates["web.sidecar_approval_gates"]
@@ -1118,6 +1186,7 @@ graph TD
     web_workspace_ui_report["web.workspace_ui_report"]
     web_workspace_utils["web.workspace_utils"]
     web_workspace_workers["web.workspace_workers"]
+    web_ws["web.ws"]
     workers_supabase_pipeline_worker["workers.supabase_pipeline_worker"]
     core_charge_rates --> core_financials
     core_circuit_breaker --> core_alerts
@@ -1166,6 +1235,7 @@ graph TD
     observability_api_call_logger --> core_logging
     observability_api_call_logger --> persistence
     observability_api_call_logger --> pipeline_graph_api
+    observability_audit_log --> web_admin_console_api
     observability_infra_cost_tracker --> persistence
     observability_workflow_report --> observability_pii_redactor
     observability_workflow_report --> pipeline_kernel_workflow_ledger
@@ -1852,6 +1922,7 @@ graph TD
     pipeline_media_reference_workflow --> pipeline_handlers_models
     pipeline_media_reference_workflow --> pipeline_media_operator_lock
     pipeline_media_reference_workflow --> pipeline_media_workflow
+    pipeline_media_reference_workflow --> pipeline_storyatom_consumption
     pipeline_media_reference_workflow --> pipeline_storyatom_graph_handle
     pipeline_media_reference_workflow --> pipeline_storyatom_location_degree_views
     pipeline_media_reference_workflow --> pipeline_storyatom_packages
@@ -2398,6 +2469,7 @@ graph TD
     pipeline_storyatom___main__ --> pipeline_storyatom_cli
     pipeline_storyatom_adapter --> core_vendor_pins
     pipeline_storyatom_adapter --> pipeline_project_runtime_config
+    pipeline_storyatom_adapter --> pipeline_storyatom_consumption
     pipeline_storyatom_adapter --> pipeline_storyatom_packages
     pipeline_storyatom_adapter --> pipeline_storyatom_v15_graph
     pipeline_storyatom_adapter --> pipeline_storyatom_video_context
@@ -2409,6 +2481,10 @@ graph TD
     pipeline_storyatom_cli --> pipeline_storyatom_observability
     pipeline_storyatom_cli --> pipeline_storyatom_testing
     pipeline_storyatom_cli --> pipeline_storyatom_video_plan_migration
+    pipeline_storyatom_consumption --> pipeline_storyatom_diagnostics
+    pipeline_storyatom_consumption --> pipeline_storyatom_packages_authority
+    pipeline_storyatom_consumption --> pipeline_storyatom_packages_reader
+    pipeline_storyatom_consumption --> pipeline_storyatom_packages_registry
     pipeline_storyatom_entity_hydrate --> pipeline_graph_v5_models
     pipeline_storyatom_entity_hydrate --> pipeline_storyatom_location_degree_views
     pipeline_storyatom_entity_hydrate --> pipeline_storyatom_v15_graph
@@ -2420,6 +2496,7 @@ graph TD
     pipeline_storyatom_graph_handle --> pipeline_media_style
     pipeline_storyatom_graph_handle --> pipeline_project_runtime_config
     pipeline_storyatom_graph_handle --> pipeline_storyatom_adapter
+    pipeline_storyatom_graph_handle --> pipeline_storyatom_consumption
     pipeline_storyatom_graph_handle --> pipeline_storyatom_legacy_v5
     pipeline_storyatom_graph_handle --> pipeline_storyatom_production_state
     pipeline_storyatom_graph_handle --> pipeline_storyatom_v15_graph
@@ -2444,6 +2521,7 @@ graph TD
     pipeline_storyatom_packages --> pipeline_storyatom_packages_registry
     pipeline_storyatom_packages --> pipeline_storyatom_packages_resolver
     pipeline_storyatom_packages_authority --> pipeline_project_runtime_config
+    pipeline_storyatom_packages_authority --> pipeline_storyatom_adapter
     pipeline_storyatom_packages_authority --> pipeline_storyatom_packages_reader
     pipeline_storyatom_packages_authority --> pipeline_storyatom_packages_registry
     pipeline_storyatom_packages_authority --> pipeline_storyatom_v15_graph
@@ -2472,6 +2550,7 @@ graph TD
     pipeline_storyatom_packages_planner --> pipeline_storyatom_packages_registry
     pipeline_storyatom_packages_planner --> pipeline_storyatom_packages_resolver
     pipeline_storyatom_packages_planner --> pipeline_storyatom_production_state
+    pipeline_storyatom_packages_reader --> pipeline_storyatom_packages_hashes
     pipeline_storyatom_packages_reader --> pipeline_storyatom_v15_graph
     pipeline_storyatom_packages_registry --> pipeline_project_runtime_config
     pipeline_storyatom_packages_registry --> pipeline_storyatom_adapter
@@ -2488,6 +2567,13 @@ graph TD
     pipeline_storyatom_production_state --> pipeline_media_style
     pipeline_storyatom_production_state --> pipeline_project_runtime_config
     pipeline_storyatom_production_state --> pipeline_storyatom_v15_graph
+    pipeline_storyatom_progression --> pipeline_project_runtime_config
+    pipeline_storyatom_progression --> pipeline_storyatom_adapter
+    pipeline_storyatom_progression --> pipeline_storyatom_agent_edit
+    pipeline_storyatom_progression --> pipeline_storyatom_consumption
+    pipeline_storyatom_progression --> pipeline_storyatom_diagnostics
+    pipeline_storyatom_progression --> pipeline_storyatom_graph_handle
+    pipeline_storyatom_progression --> pipeline_storyatom_recovery
     pipeline_storyatom_recovery --> media_paths
     pipeline_storyatom_recovery --> pipeline_project_runtime_config
     pipeline_storyatom_recovery --> pipeline_storyatom_graph_handle
@@ -2589,6 +2675,7 @@ graph TD
     scripts_pipeline_testbed --> pipeline_testbed_cli
     scripts_reconcile_provider_billing --> core_provider_billing
     scripts_retry_proof_jobs --> scripts_inventory_story_sources
+    scripts_run_local_canary_gateway --> web_gateway
     scripts_sync_projects_to_supabase --> core_project_paths
     scripts_sync_projects_to_supabase --> persistence
     scripts_sync_spatial_vendor --> core_vendor_pins
@@ -2620,12 +2707,36 @@ graph TD
     scripts_write_media_prompt_review --> pipeline_video_clip_plan
     tests_conftest --> scripts_generate_test_report
     tests_conftest --> scripts_mechanical_directional_report
+    tests_conftest --> web
     tests_conftest --> web_routes
     tests_conftest --> web_routes_gateway_bridge_covers
     tests_conftest --> web_routes_gateway_bridge_media
     tests_conftest --> web_routes_project_ws
     tests_conftest --> web_sidecar_worker_payloads
     tests_test_access_tiers --> access_tiers
+    tests_test_admin_charge_rates --> web_admin_console
+    tests_test_admin_charge_rates --> web_admin_console_rates
+    tests_test_admin_console_mechanics --> web_admin_console_mechanics
+    tests_test_admin_console_ops --> web_admin_console
+    tests_test_admin_console_ops --> web_admin_console_ops
+    tests_test_admin_console_project_debug_cost --> web_admin_console_project_debug
+    tests_test_admin_console_project_mirror --> web_gateway_app
+    tests_test_admin_console_split --> web
+    tests_test_admin_console_split --> web_admin_console
+    tests_test_admin_console_split --> web_admin_console_api
+    tests_test_admin_console_split --> web_admin_console_auth
+    tests_test_admin_console_split --> web_admin_console_content
+    tests_test_admin_console_split --> web_admin_console_infra
+    tests_test_admin_console_split --> web_admin_console_members
+    tests_test_admin_console_split --> web_admin_console_news_posts
+    tests_test_admin_console_split --> web_admin_console_ops
+    tests_test_admin_console_split --> web_admin_console_postgrest
+    tests_test_admin_console_split --> web_admin_console_projects
+    tests_test_admin_console_split --> web_admin_console_rates
+    tests_test_admin_console_split --> web_admin_console_state
+    tests_test_admin_console_split --> web_admin_console_trials
+    tests_test_admin_console_split --> web_admin_console_api
+    tests_test_admin_console_structural_health --> web_admin_console_structural_health
     tests_test_agent_edit_scaffolding --> pipeline_agent_operations_edit_ledger
     tests_test_agent_edit_scaffolding --> pipeline_agent_operations_transaction
     tests_test_agent_local --> pipeline_llm_agent_local
@@ -2644,6 +2755,8 @@ graph TD
     tests_test_agent_writes_become_injects --> pipeline_llm_project_tools
     tests_test_agreement_form --> pipeline_llm_agreement_form
     tests_test_agreement_form --> pipeline_llm_morpheus_agent
+    tests_test_allowed_origins --> web
+    tests_test_allowed_origins --> web_gateway_app
     tests_test_allowed_origins --> web_sidecar_app
     tests_test_alpha_gating_access_routes --> alpha_gating_routes_access
     tests_test_alpha_gating_feedback_routes --> alpha_gating_routes_feedback
@@ -2764,8 +2877,15 @@ graph TD
     tests_test_creative_freedom_warmth --> pipeline_graph_phase2_node_rep
     tests_test_creative_freedom_warmth --> pipeline_manifest_language
     tests_test_credit_stops --> core_credit_stops
+    tests_test_diagnostic_links --> web
+    tests_test_diagnostic_links --> web_admin_console
+    tests_test_diagnostic_links --> web_admin_console_diagnostics
+    tests_test_diagnostic_links --> web_admin_console_api
     tests_test_diagnostic_links --> web_routes
     tests_test_diagnostic_links --> web_routes_gateway_diagnostics
+    tests_test_diagnostic_links_live --> web_admin_console
+    tests_test_diagnostic_links_live --> web_admin_console_diagnostics
+    tests_test_diagnostic_links_live --> web_admin_console_postgrest
     tests_test_diagnostic_links_live --> web_routes
     tests_test_diagnostic_links_live --> web_routes_gateway_diagnostics
     tests_test_dialogue_dedupe --> web_workspace_dialogue
@@ -2972,7 +3092,10 @@ graph TD
     tests_test_gate_edit_scope_hints --> web_sidecar_chat_runtime
     tests_test_gate_edits_have_no_plan_ceremony --> pipeline_llm_project_tools
     tests_test_gate_reminders --> core_gate_reminders
+    tests_test_gateway_auth_middleware --> web_auth_middleware
+    tests_test_gateway_auth_routes --> web_auth_middleware
     tests_test_gateway_auth_routes --> web_routes_gateway_auth
+    tests_test_gateway_backend_owner_env --> web_gateway_app
     tests_test_gateway_bridge_covers --> web_routes
     tests_test_gateway_bridge_covers --> web_routes_gateway_bridge_covers
     tests_test_gateway_bridge_covers --> web_routes_gateway_bridge_projects
@@ -2986,11 +3109,19 @@ graph TD
     tests_test_gateway_bridge_project_routes --> web_workspace_progress_storyatom
     tests_test_gateway_bridge_project_routes --> web_workspace_snapshot
     tests_test_gateway_bridge_state_routes --> web_routes_gateway_bridge_state
+    tests_test_gateway_entrypoint --> web_gateway
+    tests_test_gateway_entrypoint --> web_gateway_app
     tests_test_gateway_gate_overlay --> web_routes_gateway_bridge_projects
     tests_test_gateway_health_routes --> web_routes_gateway_health
     tests_test_gateway_privacy_routes --> web_routes_gateway_privacy
+    tests_test_gateway_project_open_load_control --> web_gateway_app
+    tests_test_gateway_proxy_split --> web_proxy
     tests_test_gateway_public_routes --> web_routes_gateway_public
+    tests_test_gateway_sidecar_launch --> web_gateway_app
     tests_test_gateway_static_routes --> web_routes_gateway_static
+    tests_test_gateway_write_leases --> web
+    tests_test_gateway_write_leases --> web_gateway_app
+    tests_test_gateway_write_leases --> web_gateway_write_leases
     tests_test_generate_test_report --> observability_pipeline_intake
     tests_test_generate_test_report --> scripts_generate_test_report
     tests_test_graph_audit_fixes --> pipeline_graph_context_packs
@@ -3054,6 +3185,8 @@ graph TD
     tests_test_handler_prediction_lifecycle --> pipeline_handlers_frame
     tests_test_health_score_signals --> core_circuit_breaker
     tests_test_health_score_signals --> observability_health_score
+    tests_test_health_score_signals --> web
+    tests_test_health_score_signals --> web_admin_console_api
     tests_test_hydrate_force_refresh --> persistence_runtime
     tests_test_identity_projection --> pipeline_agent_graph_sdk
     tests_test_identity_projection --> pipeline_ensemble_spec
@@ -3067,6 +3200,7 @@ graph TD
     tests_test_inject_edit_normalizes_appearance_keys --> pipeline_llm_project_tools
     tests_test_inject_edit_normalizes_appearance_keys --> web_workspace_graph_v5
     tests_test_inject_resolution_failure --> pipeline_ensemble_spec
+    tests_test_inject_resolution_failure --> web
     tests_test_inject_resolution_failure --> web_workspace_graph_v5
     tests_test_injects_resolve_on_read --> pipeline_ensemble_spec
     tests_test_injects_resolve_on_read --> web_workspace_graph_v5
@@ -3087,6 +3221,7 @@ graph TD
     tests_test_live_pipeline_probe --> scripts_live_pipeline_probe
     tests_test_llm_cost_is_billed_for_every_stage --> core_financials
     tests_test_llm_cost_is_billed_for_every_stage --> persistence_economy
+    tests_test_local_dev_auth --> web_auth_middleware
     tests_test_location_grid_floorplan_conditioning --> pipeline_graph_directional_bridge
     tests_test_location_grid_floorplan_conditioning --> pipeline_graph_schema_support
     tests_test_location_grid_floorplan_conditioning --> pipeline_handlers_location_grid
@@ -3129,6 +3264,8 @@ graph TD
     tests_test_media_content_types --> media_mirror
     tests_test_media_content_types --> media_paths
     tests_test_media_content_types --> persistence
+    tests_test_media_content_types --> web_gateway_app
+    tests_test_media_content_types --> web_security_headers
     tests_test_media_cost_attribution --> core
     tests_test_media_cost_attribution --> core_cost_tracking
     tests_test_media_cost_attribution --> core_usage_tracking
@@ -3164,6 +3301,7 @@ graph TD
     tests_test_media_spend --> pipeline_ensemble_spend
     tests_test_media_spend --> pipeline_graph_v5_invalidation
     tests_test_media_spend --> pipeline_graph_v5_models
+    tests_test_media_spend --> pipeline_media_items
     tests_test_media_spend --> pipeline_storyatom_packages_reader
     tests_test_media_spend --> tests_test_ensemble_media_runtime
     tests_test_media_spend --> web_routes_media_spend
@@ -3310,9 +3448,12 @@ graph TD
     tests_test_package_revision_authority --> pipeline_ensemble_spend
     tests_test_package_revision_authority --> pipeline_media
     tests_test_package_revision_authority --> pipeline_media_workflow
+    tests_test_package_revision_authority --> pipeline_storyatom_adapter
+    tests_test_package_revision_authority --> pipeline_storyatom_consumption
     tests_test_package_revision_authority --> pipeline_storyatom_packages
     tests_test_package_revision_authority --> pipeline_storyatom_packages_execute
     tests_test_package_revision_authority --> pipeline_storyatom_packages_planner
+    tests_test_package_revision_authority --> pipeline_storyatom_packages_reader
     tests_test_package_revision_authority --> pipeline_storyatom_production_state
     tests_test_page_setting_references_use_grid --> pipeline_ensemble_media_runtime
     tests_test_pages_appear_as_they_are_drawn --> pipeline_ensemble_media_runtime
@@ -3451,12 +3592,15 @@ graph TD
     tests_test_previs_validation --> pipeline_graph_prompt_assembler_core
     tests_test_previs_validation --> pipeline_graph_schema_support
     tests_test_project_accounting_integrity --> persistence_economy
+    tests_test_project_accounting_integrity --> web
+    tests_test_project_accounting_integrity --> web_economy_api
     tests_test_project_cover_generation --> pipeline
     tests_test_project_cover_generation --> pipeline_ensemble
     tests_test_project_cover_generation --> pipeline_ensemble_media_runtime
     tests_test_project_cover_generation --> pipeline_ensemble_runner
     tests_test_project_cover_generation --> pipeline_project_cover
     tests_test_project_cover_generation --> tests_test_ensemble_pipeline_v31
+    tests_test_project_cover_generation --> web_gateway_app
     tests_test_project_cover_generation --> web_sidecar_app
     tests_test_project_cover_generation --> web_workspace_api
     tests_test_project_paths_owner --> core_project_paths
@@ -3466,11 +3610,16 @@ graph TD
     tests_test_project_scope_vocabulary --> pipeline_media_style
     tests_test_project_scope_vocabulary --> pipeline_project_runtime_config
     tests_test_project_scopes --> pipeline_project_runtime_config
-    tests_test_project_scopes --> tests
+    tests_test_project_scopes --> tests_test_workspace_progress_v5
+    tests_test_project_scopes --> web
+    tests_test_project_scopes --> web_gateway_project_summary
     tests_test_project_scopes --> web_routes_gateway_bridge_projects
     tests_test_project_scopes --> web_routes_gateway_share_links
     tests_test_project_scopes --> web_workspace_progress_v5
     tests_test_project_scopes --> web_workspace_project_summary
+    tests_test_project_share_links --> web
+    tests_test_project_share_links --> web_project_share_links
+    tests_test_project_share_links --> web_proxy
     tests_test_project_share_links --> web_routes
     tests_test_project_share_links --> web_routes_gateway_share_links
     tests_test_propagate_resolves_the_entity_id --> pipeline_ensemble_spec
@@ -3614,10 +3763,13 @@ graph TD
     tests_test_sidecar_dirty_markers --> web_workspace_graph_v5
     tests_test_sidecar_entities_route --> media_paths
     tests_test_sidecar_entities_route --> web_routes_entities
+    tests_test_sidecar_entrypoint --> web
+    tests_test_sidecar_entrypoint --> web_sidecar
     tests_test_sidecar_entrypoint --> web_sidecar_app
     tests_test_sidecar_frame_review_route --> web_routes_frame_review
     tests_test_sidecar_graph_route --> web_routes_graph
     tests_test_sidecar_health_route --> web_routes_health
+    tests_test_sidecar_identity_context --> web
     tests_test_sidecar_identity_context --> web_sidecar_identity_context
     tests_test_sidecar_image_routes --> web_routes_images
     tests_test_sidecar_image_tagging --> web_sidecar_image_tagging
@@ -3648,6 +3800,7 @@ graph TD
     tests_test_sidecar_r2v_helpers --> web_sidecar_r2v_helpers
     tests_test_sidecar_r2v_route --> web_routes_r2v
     tests_test_sidecar_replicate --> web_sidecar_replicate
+    tests_test_sidecar_replicate_runtime --> web
     tests_test_sidecar_replicate_runtime --> web_sidecar_replicate_runtime
     tests_test_sidecar_report_routes --> web_routes_reports
     tests_test_sidecar_review_finalization --> web_sidecar_review_finalization
@@ -3810,6 +3963,11 @@ graph TD
     tests_test_storyatom_packages --> pipeline_storyatom_testing
     tests_test_storyatom_panel_dialogue --> pipeline_graph_v5_models
     tests_test_storyatom_panel_dialogue --> pipeline_storyatom_translate
+    tests_test_storyatom_progression_contract --> pipeline_storyatom_consumption
+    tests_test_storyatom_progression_contract --> pipeline_storyatom_packages_reader
+    tests_test_storyatom_progression_contract --> pipeline_storyatom_packages_resolver
+    tests_test_storyatom_progression_contract --> pipeline_storyatom_production_state
+    tests_test_storyatom_progression_contract --> pipeline_storyatom_progression
     tests_test_storyatom_recovery --> persistence
     tests_test_storyatom_recovery --> pipeline_storyatom_graph_handle
     tests_test_storyatom_recovery --> pipeline_storyatom_packages_reader
@@ -3864,6 +4022,7 @@ graph TD
     tests_test_supabase_pipeline_worker_ops --> pipeline_rep_health_coordinator
     tests_test_supabase_pipeline_worker_ops --> pipeline_storyatom
     tests_test_supabase_pipeline_worker_ops --> pipeline_storyatom_adapter
+    tests_test_supabase_pipeline_worker_ops --> web
     tests_test_supabase_pipeline_worker_ops --> web_media_style_service
     tests_test_supabase_pipeline_worker_ops --> workers_supabase_pipeline_worker
     tests_test_sync_projects_to_supabase --> scripts_sync_projects_to_supabase
@@ -3890,6 +4049,7 @@ graph TD
     tests_test_usage_flush_on_cli_exit --> pipeline_ensemble
     tests_test_usage_flush_on_cli_exit --> pipeline_ensemble_cli
     tests_test_usage_job_cost_attribution --> core_usage_tracking
+    tests_test_usage_job_cost_attribution --> web
     tests_test_usage_job_cost_attribution --> web_sidecar_internal_generation
     tests_test_v5_dialogue_reaches_the_workspace --> web_workspace_dialogue
     tests_test_v5_dialogue_reaches_the_workspace --> web_workspace_graph_data
@@ -3908,7 +4068,7 @@ graph TD
     tests_test_video_clip_handler --> pipeline_handlers_video_clip
     tests_test_video_clip_plan --> pipeline_graph_v5_models
     tests_test_video_clip_plan --> pipeline_video_clip_plan
-    tests_test_video_gate --> tests
+    tests_test_video_gate --> tests_test_workspace_progress_v5
     tests_test_video_gate --> web_workspace_progress_v5
     tests_test_video_request_duration --> pipeline_handlers_video_clip
     tests_test_video_request_duration --> pipeline_video_clip_plan
@@ -3966,6 +4126,7 @@ graph TD
     tests_test_workspace_dialogue_coverage_report --> web_workspace_snapshot
     tests_test_workspace_dialogue_coverage_report --> web_workspace_state
     tests_test_workspace_direct_read_model --> web_workspace_graph_v5
+    tests_test_workspace_entities --> web
     tests_test_workspace_entities --> web_workspace_api
     tests_test_workspace_entities --> web_workspace_entities
     tests_test_workspace_entities --> web_workspace_entity_sockets
@@ -3974,9 +4135,257 @@ graph TD
     tests_test_workspace_frame_context --> web_workspace_frame_context
     tests_test_workspace_frame_dialogue --> web_workspace_api
     tests_test_workspace_frame_dialogue --> web_workspace_dialogue
+    tests_test_workspace_graph --> web_workspace_api
+    tests_test_workspace_graph --> web_workspace_graph
+    tests_test_workspace_graph_data --> web
+    tests_test_workspace_graph_data --> web_workspace_api
+    tests_test_workspace_graph_data --> web_workspace_graph_data
+    tests_test_workspace_graph_direct_v5_crud --> persistence_runtime
+    tests_test_workspace_graph_direct_v5_crud --> pipeline_ensemble_spec
+    tests_test_workspace_graph_direct_v5_crud --> pipeline_graph_v5_models
+    tests_test_workspace_graph_direct_v5_crud --> web_workspace_graph
+    tests_test_workspace_graph_v5 --> persistence_runtime
+    tests_test_workspace_graph_v5 --> pipeline_ensemble_spec
+    tests_test_workspace_graph_v5 --> pipeline_graph_schema
+    tests_test_workspace_graph_v5 --> pipeline_graph_store
+    tests_test_workspace_graph_v5 --> pipeline_graph_v5_models
+    tests_test_workspace_graph_v5 --> web_workspace_entities
+    tests_test_workspace_graph_v5 --> web_workspace_graph_data
+    tests_test_workspace_graph_v5 --> web_workspace_graph_v5
+    tests_test_workspace_graph_v5 --> web_workspace_outline
+    tests_test_workspace_graph_v5 --> web_workspace_timeline
+    tests_test_workspace_media --> web
+    tests_test_workspace_media --> web_workspace_api
+    tests_test_workspace_media --> web_workspace_media
+    tests_test_workspace_outline --> web
+    tests_test_workspace_outline --> web_workspace_api
+    tests_test_workspace_outline --> web_workspace_outline
+    tests_test_workspace_output --> pipeline_graph_v5_models
+    tests_test_workspace_output --> pipeline_storyatom_production_state
+    tests_test_workspace_output --> tests_test_ensemble_story_order
+    tests_test_workspace_output --> web_routes_output
+    tests_test_workspace_output --> web_workspace_output
+    tests_test_workspace_output --> web_workspace_snapshot
+    tests_test_workspace_phase_status --> web
     tests_test_workspace_phase_status --> web_workspace_api
     tests_test_workspace_phase_status --> web_workspace_phase_status
+    tests_test_workspace_progress_v5 --> web_workspace_progress_v5
+    tests_test_workspace_progress_v5_stage_progress --> web_workspace_progress_v5
+    tests_test_workspace_project_summary --> web
+    tests_test_workspace_project_summary --> web_workspace_api
+    tests_test_workspace_project_summary --> web_workspace_project_summary
+    tests_test_workspace_schema --> web_workspace_api
+    tests_test_workspace_schema --> web_workspace_schema
+    tests_test_workspace_schema_video_update --> pipeline_storyatom_video_plan_migration
+    tests_test_workspace_schema_video_update --> web_workspace_schema
+    tests_test_workspace_snapshot --> pipeline_storyatom_production_state
+    tests_test_workspace_snapshot --> web
+    tests_test_workspace_snapshot --> web_workspace_api
+    tests_test_workspace_snapshot --> web_workspace_snapshot
+    tests_test_workspace_snapshot --> web_workspace_state
+    tests_test_workspace_sockets_batch --> web
+    tests_test_workspace_sockets_batch --> web_workspace_sockets
+    tests_test_workspace_sources --> web_workspace_api
+    tests_test_workspace_sources --> web_workspace_sources
+    tests_test_workspace_state --> web_workspace_state
+    tests_test_workspace_timeline --> pipeline_storyatom_production_state
+    tests_test_workspace_timeline --> web
+    tests_test_workspace_timeline --> web_workspace_api
+    tests_test_workspace_timeline --> web_workspace_sockets
+    tests_test_workspace_timeline --> web_workspace_timeline
+    tests_test_workspace_timeline_video_pushes --> web_workspace_api
+    tests_test_workspace_ui_artifact_counters --> web_workspace_ui_report
+    tests_test_workspace_ui_report --> web
+    tests_test_workspace_ui_report --> web_workspace_api
+    tests_test_workspace_ui_report --> web_workspace_ui_report
+    tests_test_workspace_utils --> web_workspace_api
+    tests_test_workspace_utils --> web_workspace_utils
+    tests_test_workspace_workers --> persistence
+    tests_test_workspace_workers --> web_workspace_workers
+    tests_test_xai_client_json_parse --> pipeline_llm_xai_client
+    tests_test_xai_client_structured_outputs --> pipeline_llm_xai_client
+    tests_test_xai_image_handler --> pipeline_handlers
+    tests_test_xai_image_handler --> web_sidecar_app
+    tests_test_xai_native_video_pricing --> core_financials
+    tests_test_xai_native_video_pricing --> core_usage_tracking
+    tests_test_xai_native_video_pricing --> pipeline_handlers_base
+    tests_test_xai_native_video_route --> pipeline_ensemble_spend
+    tests_test_xai_native_video_route --> pipeline_handlers_base
+    tests_test_xai_native_video_route --> pipeline_handlers_models
+    tests_test_xai_native_video_route --> pipeline_handlers_video_clip
+    web_admin_console_allowances --> web_admin_console_api
+    web_admin_console_allowances --> web_admin_console_auth
+    web_admin_console_allowances --> web_admin_console_postgrest
+    web_admin_console_allowances --> web_admin_console_state
+    web_admin_console_auth --> web_admin_console_state
+    web_admin_console_auth --> web_gateway_app
+    web_admin_console_content --> web_admin_console_state
+    web_admin_console_diagnostics --> web_admin_console_content
+    web_admin_console_diagnostics --> web_admin_console_state
+    web_admin_console_finance --> web_admin_console_api
+    web_admin_console_finance --> web_admin_console_auth
+    web_admin_console_finance --> web_admin_console_postgrest
+    web_admin_console_finance --> web_admin_console_state
+    web_admin_console_infra --> web_admin_console_api
+    web_admin_console_infra --> web_admin_console_auth
+    web_admin_console_infra --> web_admin_console_postgrest
+    web_admin_console_ledger --> web_admin_console_api
+    web_admin_console_ledger --> web_admin_console_auth
+    web_admin_console_ledger --> web_admin_console_postgrest
+    web_admin_console_ledger --> web_admin_console_state
+    web_admin_console_members --> web_admin_console_api
+    web_admin_console_members --> web_admin_console_auth
+    web_admin_console_members --> web_admin_console_postgrest
+    web_admin_console_members --> web_admin_console_state
+    web_admin_console_members --> web_gateway_app
+    web_admin_console_news_posts --> web_admin_console_api
+    web_admin_console_news_posts --> web_admin_console_auth
+    web_admin_console_news_posts --> web_admin_console_content
+    web_admin_console_news_posts --> web_admin_console_postgrest
+    web_admin_console_ops --> core_feature_flags
+    web_admin_console_ops --> web_admin_console_api
+    web_admin_console_ops --> web_admin_console_auth
+    web_admin_console_ops --> web_admin_console_diagnostics
+    web_admin_console_ops --> web_admin_console_postgrest
+    web_admin_console_ops --> web_gateway_app
+    web_admin_console_postgrest --> web_admin_console_state
+    web_admin_console_postgrest --> web_gateway_app
+    web_admin_console_project_debug --> core_pdf_report
+    web_admin_console_project_debug --> pipeline_contracts_registry
+    web_admin_console_project_debug --> web_admin_console_api
+    web_admin_console_project_debug --> web_admin_console_auth
+    web_admin_console_project_debug --> web_admin_console_postgrest
+    web_admin_console_project_debug --> web_admin_console_state
+    web_admin_console_project_debug --> web_project_debug_persistence
+    web_admin_console_projects --> core_project_paths
+    web_admin_console_projects --> core_ulid
+    web_admin_console_projects --> web_admin_console_api
+    web_admin_console_projects --> web_admin_console_auth
+    web_admin_console_projects --> web_admin_console_postgrest
+    web_admin_console_projects --> web_admin_console_state
+    web_admin_console_projects --> web_demo_manifest_service
+    web_admin_console_projects --> web_featured_demo_service
+    web_admin_console_projects --> web_gateway_app
+    web_admin_console_rates --> core_charge_rates
+    web_admin_console_rates --> web_admin_console_api
+    web_admin_console_rates --> web_admin_console_auth
+    web_admin_console_rates --> web_admin_console_postgrest
+    web_admin_console_rates --> web_admin_console_state
+    web_admin_console_trials --> web_admin_console_api
+    web_admin_console_trials --> web_admin_console_auth
+    web_admin_console_trials --> web_admin_console_content
+    web_admin_console_trials --> web_admin_console_postgrest
+    web_admin_console_trials --> web_admin_console_state
+    web_admin_console_trials --> web_gateway_app
+    web_admin_console_api --> core
+    web_admin_console_api --> core_circuit_breaker
+    web_admin_console_api --> core_financials
+    web_admin_console_api --> core_gateway_metrics
+    web_admin_console_api --> core_project_paths
+    web_admin_console_api --> observability_anomaly_detector
+    web_admin_console_api --> observability_audit_log
+    web_admin_console_api --> observability_health_score
+    web_admin_console_api --> persistence
+    web_admin_console_api --> persistence_usage
+    web_admin_console_api --> web_admin_console
+    web_admin_console_api --> web_admin_console_allowances
+    web_admin_console_api --> web_admin_console_api
+    web_admin_console_api --> web_admin_console_auth
+    web_admin_console_api --> web_admin_console_content
+    web_admin_console_api --> web_admin_console_diagnostics
+    web_admin_console_api --> web_admin_console_finance
+    web_admin_console_api --> web_admin_console_infra
+    web_admin_console_api --> web_admin_console_ledger
+    web_admin_console_api --> web_admin_console_members
+    web_admin_console_api --> web_admin_console_news_posts
+    web_admin_console_api --> web_admin_console_ops
+    web_admin_console_api --> web_admin_console_postgrest
+    web_admin_console_api --> web_admin_console_project_debug
+    web_admin_console_api --> web_admin_console_projects
+    web_admin_console_api --> web_admin_console_rates
+    web_admin_console_api --> web_admin_console_state
+    web_admin_console_api --> web_admin_console_structural_health
+    web_admin_console_api --> web_admin_console_trials
+    web_admin_console_api --> web_admin_console_mechanics
+    web_admin_console_api --> web_gateway_app
+    web_admin_console_mechanics --> core_project_paths
+    web_auth_middleware --> core_project_paths
+    web_demo_manifest_service --> core_project_paths
+    web_demo_manifest_service --> persistence_client
+    web_demo_manifest_service --> web_workspace_timeline
+    web_economy_api --> core
+    web_economy_api --> core_economy
+    web_economy_api --> core_economy_orders
+    web_economy_api --> core_economy_subscriptions
+    web_economy_api --> core_financials
+    web_economy_api --> core_payments
+    web_economy_api --> persistence
+    web_economy_api --> web_gateway_app
     web_error_responses --> pipeline_graph_api
+    web_featured_demo_service --> web_demo_manifest_service
+    web_gateway --> core_service_ports
+    web_gateway --> web_gateway_app
+    web_gateway_app --> access_tiers
+    web_gateway_app --> alpha_gating_routes
+    web_gateway_app --> alpha_gating_routes_access
+    web_gateway_app --> alpha_gating_routes_feedback
+    web_gateway_app --> core_alerts
+    web_gateway_app --> core_circuit_breaker
+    web_gateway_app --> core_gateway_metrics
+    web_gateway_app --> core_idempotency
+    web_gateway_app --> core_logging
+    web_gateway_app --> core_project_paths
+    web_gateway_app --> core_telemetry
+    web_gateway_app --> core_usage_tracking
+    web_gateway_app --> media_mirror
+    web_gateway_app --> observability_infra_cost_tracker
+    web_gateway_app --> observability_otel_setup
+    web_gateway_app --> persistence
+    web_gateway_app --> persistence_outbox_publisher
+    web_gateway_app --> persistence_pipeline_events
+    web_gateway_app --> persistence_pipeline_jobs
+    web_gateway_app --> persistence_runtime
+    web_gateway_app --> persistence_supabase_cache
+    web_gateway_app --> pipeline
+    web_gateway_app --> pipeline_agent_operations_media_tools_sidecar
+    web_gateway_app --> pipeline_graph_api
+    web_gateway_app --> pipeline_project_cover
+    web_gateway_app --> web
+    web_gateway_app --> web_admin_console_api
+    web_gateway_app --> web_auth_middleware
+    web_gateway_app --> web_body_limit
+    web_gateway_app --> web_economy_api
+    web_gateway_app --> web_error_responses
+    web_gateway_app --> web_gateway_project_summary
+    web_gateway_app --> web_gateway_write_leases
+    web_gateway_app --> web_project_share_links
+    web_gateway_app --> web_proxy
+    web_gateway_app --> web_routes
+    web_gateway_app --> web_routes_gateway_auth
+    web_gateway_app --> web_routes_gateway_bridge_covers
+    web_gateway_app --> web_routes_gateway_bridge_jobs
+    web_gateway_app --> web_routes_gateway_bridge_leases
+    web_gateway_app --> web_routes_gateway_bridge_media
+    web_gateway_app --> web_routes_gateway_bridge_projects
+    web_gateway_app --> web_routes_gateway_bridge_state
+    web_gateway_app --> web_routes_gateway_diagnostics
+    web_gateway_app --> web_routes_gateway_health
+    web_gateway_app --> web_routes_gateway_privacy
+    web_gateway_app --> web_routes_gateway_profile
+    web_gateway_app --> web_routes_gateway_public
+    web_gateway_app --> web_routes_gateway_share_links
+    web_gateway_app --> web_routes_gateway_static
+    web_gateway_app --> web_routes_media_tools
+    web_gateway_app --> web_security_headers
+    web_gateway_app --> web_workspace_api
+    web_gateway_app --> web_workspace_workers
+    web_gateway_app --> web_ws
+    web_gateway_project_summary --> core_storage_policy
+    web_gateway_project_summary --> pipeline_project_runtime_config
+    web_gateway_project_summary --> web_workspace_api
+    web_gateway_project_summary --> web_workspace_graph_v5
+    web_gateway_project_summary --> web_workspace_progress_storyatom
+    web_gateway_project_summary --> web_workspace_progress_v5
     web_media_style_service --> core_financials
     web_media_style_service --> persistence_media_branches
     web_media_style_service --> pipeline_media_style
@@ -3984,6 +4393,8 @@ graph TD
     web_media_style_service --> pipeline_storyatom_production_state
     web_media_tools_service --> persistence
     web_media_tools_service --> persistence_media_revisions_audit
+    web_project_debug_persistence --> persistence
+    web_proxy --> web_project_share_links
     web_routes_concept --> core_economy
     web_routes_concept --> core_financials
     web_routes_concept --> core_morpheuswire_contracts
@@ -4004,6 +4415,7 @@ graph TD
     web_routes_frame_review --> pipeline_storyatom_production_state
     web_routes_frame_review --> web_workspace_graph_v5
     web_routes_gateway_auth --> core_economy
+    web_routes_gateway_auth --> web_auth_middleware
     web_routes_gateway_bridge_covers --> pipeline_storyatom_packages
     web_routes_gateway_bridge_covers --> web_sidecar_upload_helpers
     web_routes_gateway_bridge_media --> media_paths
@@ -4017,9 +4429,16 @@ graph TD
     web_routes_gateway_bridge_projects --> web_workspace_progress_storyatom
     web_routes_gateway_bridge_projects --> web_workspace_snapshot
     web_routes_gateway_bridge_projects --> web_workspace_workers
+    web_routes_gateway_diagnostics --> web_admin_console_diagnostics
+    web_routes_gateway_diagnostics --> web_admin_console_postgrest
+    web_routes_gateway_diagnostics --> web_admin_console_state
     web_routes_gateway_health --> core_gateway_metrics
     web_routes_gateway_health --> core_vendor_pins
     web_routes_gateway_health --> observability_pii_redactor
+    web_routes_gateway_profile --> web_admin_console_postgrest
+    web_routes_gateway_public --> web_demo_manifest_service
+    web_routes_gateway_share_links --> web_admin_console_content
+    web_routes_gateway_share_links --> web_project_share_links
     web_routes_media_spend --> pipeline_ensemble_spend
     web_routes_media_spend --> pipeline_graph_v5_invalidation
     web_routes_media_spend --> pipeline_graph_v5_models
@@ -4049,6 +4468,7 @@ graph TD
     web_routes_media_tools --> pipeline_storyatom_agent_edit
     web_routes_media_tools --> pipeline_storyatom_graph_handle
     web_routes_media_tools --> pipeline_storyatom_production_state
+    web_routes_media_tools --> web_gateway_app
     web_routes_media_tools --> web_media_tools_service
     web_routes_media_tools --> web_workspace_assets
     web_routes_media_tools --> web_workspace_graph
@@ -4062,11 +4482,12 @@ graph TD
     web_routes_workers --> core_economy_settlement
     web_routes_workers --> persistence
     web_routes_workers --> pipeline_media_items
-    web_routes_workers --> pipeline_storyatom_adapter
+    web_routes_workers --> pipeline_storyatom_consumption
     web_routes_workers --> pipeline_storyatom_graph_handle
     web_routes_workers --> pipeline_storyatom_recovery
     web_routes_workers --> web_sidecar_pipeline_jobs
     web_routes_workers --> web_sidecar_worker_payloads
+    web_sidecar --> web_sidecar_app
     web_sidecar_agent_process --> pipeline_runtime_processes
     web_sidecar_app --> core_economy
     web_sidecar_app --> core_economy_settlement
@@ -4095,8 +4516,13 @@ graph TD
     web_sidecar_app --> pipeline_project_runtime_config
     web_sidecar_app --> pipeline_runtime_processes
     web_sidecar_app --> pipeline_storyatom_adapter
+    web_sidecar_app --> pipeline_storyatom_consumption
     web_sidecar_app --> pipeline_storyatom_graph_handle
     web_sidecar_app --> pipeline_storyatom_legacy_v5
+    web_sidecar_app --> pipeline_storyatom_packages
+    web_sidecar_app --> pipeline_storyatom_packages_reader
+    web_sidecar_app --> pipeline_storyatom_progression
+    web_sidecar_app --> web
     web_sidecar_app --> web_routes_agents
     web_sidecar_app --> web_routes_chat
     web_sidecar_app --> web_routes_concept
@@ -4162,6 +4588,7 @@ graph TD
     web_sidecar_app --> web_workspace_snapshot
     web_sidecar_app --> web_workspace_sources
     web_sidecar_approval_gates --> pipeline_ensemble_spec
+    web_sidecar_approval_runtime --> web
     web_sidecar_approval_runtime --> web_sidecar_approval_gates
     web_sidecar_asset_events --> media_paths
     web_sidecar_asset_overlay --> core_logging
@@ -4173,11 +4600,13 @@ graph TD
     web_sidecar_asset_overlay --> pipeline_storyatom_v15_graph
     web_sidecar_asset_overlay --> web_workspace_graph_v5
     web_sidecar_asset_overlay --> web_workspace_sockets
+    web_sidecar_asset_runtime --> web
     web_sidecar_asset_runtime --> web_sidecar_project_files
     web_sidecar_asset_runtime --> web_sidecar_upload_helpers
     web_sidecar_asset_runtime --> web_workspace_assets
     web_sidecar_chat_runtime --> pipeline_llm_morpheus_agent
     web_sidecar_chat_runtime --> pipeline_storyatom_agent_edit
+    web_sidecar_chat_runtime --> web
     web_sidecar_chat_runtime --> web_sidecar_chat_context
     web_sidecar_chat_runtime --> web_workspace_graph_v5
     web_sidecar_dirty_markers --> pipeline_graph_v5_invalidation
@@ -4201,6 +4630,7 @@ graph TD
     web_sidecar_internal_generation --> pipeline_video_api_audit
     web_sidecar_internal_generation --> web_sidecar_generation_helpers
     web_sidecar_pipeline_gates --> pipeline_project_runtime_config
+    web_sidecar_pipeline_gates --> pipeline_storyatom_progression
     web_sidecar_pipeline_gates --> web_workspace_graph_v5
     web_sidecar_pipeline_gates --> web_workspace_progress_storyatom
     web_sidecar_pipeline_gates --> web_workspace_progress_v5
@@ -4219,18 +4649,21 @@ graph TD
     web_sidecar_queue_jobs --> pipeline_storyatom_graph_handle
     web_sidecar_queue_jobs --> pipeline_storyatom_packages
     web_sidecar_queue_jobs --> pipeline_storyatom_packages_planner
+    web_sidecar_queue_jobs --> web
     web_sidecar_queue_jobs --> web_sidecar_pipeline_jobs
     web_sidecar_r2v_helpers --> media_downsample
     web_sidecar_replicate --> core_cost_tracking
     web_sidecar_replicate --> core_media_safety
     web_sidecar_replicate --> core_usage_tracking
     web_sidecar_replicate --> observability_api_call_logger
+    web_sidecar_replicate_runtime --> web
     web_sidecar_replicate_runtime --> web_sidecar_replicate
     web_sidecar_review_finalization --> pipeline_storyatom_agent_edit
     web_sidecar_review_finalization --> web_workspace_graph_v5
     web_sidecar_review_runtime --> pipeline_graph_reference_collector
     web_sidecar_review_runtime --> pipeline_graph_runtime_state
     web_sidecar_review_runtime --> pipeline_graph_store
+    web_sidecar_review_runtime --> web
     web_sidecar_review_runtime --> web_sidecar_project_scripts
     web_sidecar_review_runtime --> web_sidecar_review_finalization
     web_sidecar_sentinel --> media_image_tagger
@@ -4238,6 +4671,7 @@ graph TD
     web_sidecar_state_runtime --> web_sidecar_chat_coordination
     web_sidecar_state_runtime --> web_sidecar_chat_state
     web_sidecar_state_runtime --> web_workspace_state
+    web_sidecar_timeline_runtime --> web
     web_sidecar_timeline_runtime --> web_sidecar_timeline_helpers
     web_sidecar_timeline_runtime --> web_workspace_state
     web_sidecar_ui_jobs --> pipeline_runtime_processes
@@ -4250,6 +4684,7 @@ graph TD
     web_sidecar_video_preflight --> web_workspace_graph_v5
     web_sidecar_worker_payloads --> persistence_pipeline_jobs
     web_sidecar_worker_payloads --> web_sidecar_pipeline_jobs
+    web_sidecar_worker_runtime --> web
     web_sidecar_worker_runtime --> web_sidecar_job_sync
     web_sidecar_worker_runtime --> web_sidecar_worker_payloads
     web_sidecar_worker_runtime --> web_workspace_workers
@@ -4364,7 +4799,9 @@ graph TD
     web_workspace_phase_status --> web_workspace_utils
     web_workspace_progress_storyatom --> pipeline_project_runtime_config
     web_workspace_progress_storyatom --> pipeline_storyatom_adapter
+    web_workspace_progress_storyatom --> pipeline_storyatom_consumption
     web_workspace_progress_storyatom --> pipeline_storyatom_graph_handle
+    web_workspace_progress_storyatom --> pipeline_storyatom_progression
     web_workspace_progress_storyatom --> pipeline_storyatom_recovery
     web_workspace_progress_v5 --> pipeline_ensemble_media_plan
     web_workspace_progress_v5 --> pipeline_ensemble_spec
@@ -4384,6 +4821,7 @@ graph TD
     web_workspace_schema --> pipeline_storyatom_video_plan_migration
     web_workspace_snapshot --> pipeline_storyatom_graph_handle
     web_workspace_snapshot --> pipeline_storyatom_legacy_v5
+    web_workspace_snapshot --> pipeline_storyatom_progression
     web_workspace_snapshot --> pipeline_storyatom_recovery
     web_workspace_snapshot --> pipeline_storyatom_v15_graph
     web_workspace_snapshot --> web_workspace_assets
@@ -4421,7 +4859,8 @@ graph TD
     web_workspace_ui_report --> web_workspace_state
     web_workspace_ui_report --> web_workspace_utils
     web_workspace_workers --> persistence
-    web_workspace_workers --> pipeline_storyatom_adapter
+    web_workspace_workers --> pipeline_storyatom_consumption
+    web_workspace_workers --> pipeline_storyatom_progression
     web_workspace_workers --> web_sidecar_pipeline_jobs
     web_workspace_workers --> web_sidecar_worker_payloads
     workers_supabase_pipeline_worker --> core

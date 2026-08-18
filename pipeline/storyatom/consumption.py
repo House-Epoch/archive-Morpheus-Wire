@@ -341,6 +341,28 @@ def consume_handoff(
         page_ids=page_ids,
         reference_package_ids=reference_package_ids,
         clips=tuple(clips),
+        extra={"registry": registry},
+    )
+
+
+def consume_package_authority(
+    project_dir: Path | str,
+    *,
+    scope: str | None = None,
+    expected_authoring_revision: str | None = None,
+) -> Any:
+    """Canonical execution-authority entrypoint for downstream consumers.
+
+    The authority resolver remains the sole strict/legacy dispatcher; placing
+    this facade in the consumption layer keeps reference, frame, and video
+    callers on one public Story Atom boundary.
+    """
+    from pipeline.storyatom.packages.authority import resolve_package_authority
+
+    return resolve_package_authority(
+        project_dir,
+        scope=scope,
+        expected_authoring_revision=expected_authoring_revision,
     )
 
 

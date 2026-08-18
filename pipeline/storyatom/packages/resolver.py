@@ -243,12 +243,15 @@ def binding_requirements(package: dict[str, Any]) -> list[BindingRequirement]:
     kind = str(package.get("package_kind") or "")
     if kind == "clip" and str(package.get("schema") or "") == VIDEO_V2_SCHEMA: return _v2_requirements(package)
     reqs: list[BindingRequirement] = []
-    if kind == "cast_base":
+    if kind in {"cast_base", "prop_base", "location_base"}:
         if str(package.get("source_mode") or "") == "supplied":
             assets = package.get("reference_assets") or []
             reqs.append(BindingRequirement(role="supplied_root", keys={"asset": str(assets[0]) if assets else ""}, required=True))
+        parent_id = str(package.get("parent_package_id") or "")
+        if parent_id:
+            reqs.append(BindingRequirement(role="parent", keys={"parent_package_id": parent_id}, required=True))
         return reqs
-    if kind == "cast_variant":
+    if kind in {"cast_variant", "prop_variant", "location_variant"}:
         reqs.append(BindingRequirement(role="parent", keys={"parent_package_id": str(package.get("parent_package_id") or "")}, required=True)); return reqs
     bindings = package.get("reference_bindings") if isinstance(package.get("reference_bindings"), dict) else {}
     for row in bindings.get("cast") or []:
@@ -258,7 +261,15 @@ def binding_requirements(package: dict[str, Any]) -> list[BindingRequirement]:
     for row in bindings.get("props") or []:
         if isinstance(row, dict) and row.get("prop_id"):
             reqs.append(BindingRequirement("prop", {"prop_id": str(row.get("prop_id") or ""), "mode_id": str(row.get("mode_id") or "")}, True))
-    for cid in bindings.get("places") or []: reqs.append(BindingRequirement("place", {"cid": str(cid)}, True))
+    place_views = bindings.get("place_views") or []
+    if place_views:
+        for row in place_views:
+            if isinstance(row, dict) and row.get("location_id") and row.get("view_id"):
+                reqs.append(BindingRequirement(
+                    "place", {"cid": str(row["location_id"]), "view_id": str(row["view_id"])}, True
+                ))
+    else:
+        for cid in bindings.get("places") or []: reqs.append(BindingRequirement("place", {"cid": str(cid)}, True))
     if kind == "clip":
         reqs = [BindingRequirement(req.role, req.keys, False) for req in reqs]
         for frame_id in package.get("frames_consumed") or []:
@@ -305,6 +316,24 @@ def resolve_bindings(project_dir: Path | str, package: dict[str, Any], *, state:
                      package_artifacts: dict[str, str] | None = None) -> ResolvedBindings:
     root = Path(project_dir); production = state if state is not None else load_production_state(root)
     package_artifacts = package_artifacts or {}; resolved = ResolvedBindings()
+    kind = str(package.get("package_kind") or "")
+    if kind.endswith("_base") and isinstance(package.get("reference_contract"), dict):
+        entity_id = str(
+            package.get("entity_id") or package.get("cast_id")
+            or package.get("prop_id") or package.get("location_id") or ""
+        )
+        row = get_artifact(production, entity_id)
+        marker = str(row.get("modified_by") or row.get("source") or "").lower()
+        operator_supplied = row.get("user_uploaded") is True or marker in {
+            "user_uploaded", "user-upload", "uploaded", "ui_upload", "user_upload",
+        }
+        if operator_supplied:
+            found = _artifact_pointer(root, production, entity_id)
+            if found.get("exists") and found.get("path"):
+                resolved.items.append({
+                    "role": "supplied_root", "asset": found["path"],
+                    **found, "binding_required": True,
+                })
     for req in binding_requirements(package):
         pointer: dict[str, Any]
         if req.role == "parent":
@@ -325,7 +354,8 @@ def resolve_bindings(project_dir: Path | str, package: dict[str, Any], *, state:
         elif req.role == "prop":
             cid = str(req.keys.get("cid") or req.keys.get("mode_id") or req.keys.get("prop_id") or ""); found = _artifact_pointer(root, production, cid); pointer = {"role": "prop", **req.keys, **found}
         elif req.role == "place":
-            found = _artifact_pointer(root, production, req.keys.get("cid") or ""); pointer = {"role": "place", **req.keys, **found}
+            target = req.keys.get("view_id") or req.keys.get("cid") or ""
+            found = _artifact_pointer(root, production, target); pointer = {"role": "place", **req.keys, **found}
         elif req.role == "presence":
             found = _artifact_pointer(root, production, req.keys["cid"]); pointer = {"role": "presence", **req.keys, **found}
         elif req.role == "frame":

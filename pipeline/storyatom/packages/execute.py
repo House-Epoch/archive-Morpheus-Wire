@@ -17,7 +17,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
-from media.paths import cast_age_identity_path, cast_composite_path, cast_state_variant_rel, frame_image_path
+from media.paths import (
+    cast_age_identity_path, cast_composite_path, cast_state_variant_rel,
+    frame_image_path, location_primary_path, location_variant_path,
+    prop_image_path, prop_variant_path,
+)
 from pipeline.ensemble.edit_presets import (
     age_change_prompt,
     age_of_life_label,
@@ -58,7 +62,10 @@ from pipeline.storyatom.production_state import (
 
 LOGGER = logging.getLogger(__name__)
 GenerateFn = Callable[[str, Any], Awaitable[Any]]
-_CAST_KINDS = frozenset({"cast_base", "cast_variant"})
+_REFERENCE_KINDS = frozenset({
+    "cast_base", "cast_variant", "prop_base", "prop_variant",
+    "location_base", "location_variant",
+})
 _XAI_R2V_MAX_IMAGES = default_video_capabilities().max_reference_images
 _MIN_CONTINUATION_S = 2.0
 
@@ -111,6 +118,62 @@ def _cast_output_rel(package: dict[str, Any]) -> str:
         state_id=str(package.get("target_state_id") or ""),
         age_id=str(package.get("target_age_id") or ""),
     )
+
+
+def _reference_output_rel(package: dict[str, Any]) -> str:
+    kind = str(package.get("package_kind") or "")
+    if kind.startswith("cast_"):
+        return _cast_output_rel(package)
+    if kind == "prop_base":
+        return prop_image_path(str(package.get("prop_id") or ""))
+    if kind == "prop_variant":
+        return prop_variant_path(
+            str(package.get("prop_id") or ""), str(package.get("variant_id") or "")
+        )
+    if kind == "location_base":
+        return location_primary_path(str(package.get("location_id") or ""))
+    if kind == "location_variant":
+        return location_variant_path(
+            str(package.get("location_id") or ""),
+            str(package.get("variant_id") or ""),
+        )
+    raise RuntimeError(f"unsupported reference package kind {kind!r}")
+
+
+def _reference_lineage(item: PlannedItem, *, prompt: str = "", parent: str = "", output: Any = None) -> dict[str, Any]:
+    package = item.package
+    provider_result = None
+    if output is not None:
+        if hasattr(output, "model_dump"):
+            provider_result = output.model_dump(mode="json")
+        else:
+            provider_result = {
+                key: str(getattr(output, key))
+                for key in ("image_path", "error", "status")
+                if getattr(output, key, None) is not None
+            }
+    return {
+        "entity_id": str(package.get("entity_id") or package.get("cast_id") or package.get("prop_id") or package.get("location_id") or ""),
+        "entity_kind": str(package.get("entity_kind") or item.kind.split("_", 1)[0]),
+        "reference_contract_type": str(package.get("reference_contract_type") or package.get("selected_branch") or "gen_reference"),
+        "source_package_id": item.identity,
+        "authoring_revision": item.authoring_revision,
+        "parent_artifact_id": parent,
+        "age_id": str(package.get("target_age_id") or package.get("primary_age_id") or ""),
+        "state_id": str(package.get("target_state_id") or ""),
+        "mode_id": str(package.get("variant_id") or "") if item.kind == "prop_variant" else "",
+        "view_id": str(package.get("variant_id") or "") if item.kind == "location_variant" else "",
+        "source_asset_id": str((package.get("reference_assets") or [""])[0] or ""),
+        "exact_provider_prompt": prompt,
+        "reference_images_supplied": [parent] if parent else [],
+        "provider": str(getattr(output, "provider", "") or "") if output is not None else "",
+        "provider_request_id": str(getattr(output, "request_id", "") or getattr(output, "provider_request_id", "") or "") if output is not None else "",
+        "provider_cost": getattr(output, "cost_usd", None) if output is not None else None,
+        "provider_result": provider_result,
+        "story_atom_package": package,
+        "selected_branch": str(package.get("selected_branch") or package.get("reference_contract_type") or ""),
+        "input_hash": item.package_hash,
+    }
 
 
 def _exact_authored_text(
@@ -635,7 +698,7 @@ async def execute_planned_item(
     kind = item.kind
     legacy_compat = item.execution_lane == LANE_LEGACY_PACKAGE
 
-    if kind in _CAST_KINDS:
+    if kind in _REFERENCE_KINDS:
         if legacy_compat:
             cast_id = str(package.get("cast_id") or item.identity)
             logical_cast_id = str(
@@ -644,7 +707,7 @@ async def execute_planned_item(
                 or package.get("cast_id")
                 or ""
             )
-        else:
+        elif kind.startswith("cast_"):
             _exact_authored_text(package, "package_id", package_kind=kind)
             cast_id = _exact_authored_text(package, "cast_id", package_kind=kind)
             logical_cast_id = cast_id
@@ -670,27 +733,52 @@ async def execute_planned_item(
                     raise RuntimeError(
                         "current cast_variant package has invalid authored variant_kind"
                     )
-        if kind == "cast_base" and str(package.get("source_mode") or "") == "supplied":
-            asset = str((package.get("reference_assets") or [""])[0] or "")
+        else:
+            entity_kind = kind.split("_", 1)[0]
+            _exact_authored_text(package, "package_id", package_kind=kind)
+            cast_id = _exact_authored_text(package, f"{entity_kind}_id", package_kind=kind)
+            logical_cast_id = cast_id
+            if kind.endswith("_variant"):
+                _exact_authored_text(package, "parent_package_id", package_kind=kind)
+                logical_cast_id = _exact_authored_text(package, "variant_id", package_kind=kind)
+        supplied_bindings = _resolved_paths(root, item, "supplied_root")
+        if kind.endswith("_base") and (
+            str(package.get("source_mode") or "") == "supplied" or supplied_bindings
+        ):
+            asset = (
+                str(supplied_bindings[0].relative_to(root).as_posix())
+                if supplied_bindings
+                else str((package.get("reference_assets") or [""])[0] or "")
+            )
             supplied = root / asset if asset and not Path(asset).is_absolute() else Path(asset)
             if not asset or not supplied.is_file() or supplied.stat().st_size <= 0:
-                raise RuntimeError("supplied cast root has no materialized reference asset")
+                raise RuntimeError("supplied_reference_asset_missing")
+            package_native_contract = isinstance(package.get("reference_contract"), dict)
+            canonical_rel = _reference_output_rel(package) if package_native_contract else asset
+            if package_native_contract:
+                _copy_verified_output(root, supplied, canonical_rel, kind=kind)
+            lineage = _reference_lineage(item)
+            lineage.update({
+                "source_asset_id": asset,
+                "reference_contract_type": "supplied_reference",
+                "selected_branch": "supplied_reference",
+            })
             _stamp(
                 state,
                 item,
                 status=COMPLETE,
-                artifact=asset,
-                extra={"source_mode": "supplied"},
+                artifact=canonical_rel,
+                extra={"source_mode": "supplied", **lineage},
             )
             _stamp_alias(
                 state,
                 item,
                 cast_id,
                 status=COMPLETE,
-                artifact=asset,
-                extra={"source_mode": "supplied"},
+                artifact=canonical_rel,
+                extra={"source_mode": "supplied", **lineage},
             )
-            return asset
+            return canonical_rel
         if legacy_compat:
             preset = ""
             if kind == "cast_variant" and package.get("variant_kind") == "age":
@@ -717,7 +805,7 @@ async def execute_planned_item(
                     f"{kind} package has no authored renderer instruction"
                 )
             prompt = enveloped_instruction(package, style=style_prefix or style)
-        output_rel = _cast_output_rel(package)
+        output_rel = _reference_output_rel(package)
         parents = _resolved_paths(root, item, "parent")
         payload = CastImageInput(
             cast_id=cast_id,
@@ -727,16 +815,24 @@ async def execute_planned_item(
             output_dir=root,
             base_image=parents[0] if parents else None,
             output_path=root / output_rel,
+            aspect_ratio=(
+                "16:9" if kind.startswith("location_")
+                else "1:1" if kind.startswith("prop_")
+                else ""
+            ),
         )
         output = await generate("cast_image", payload)
         _copy_verified_output(root, getattr(output, "image_path", None), output_rel, kind=kind)
-        _stamp(state, item, status=COMPLETE, artifact=output_rel)
+        parent_rel = str(parents[0].relative_to(root).as_posix()) if parents else ""
+        lineage = _reference_lineage(item, prompt=prompt, parent=parent_rel, output=output)
+        _stamp(state, item, status=COMPLETE, artifact=output_rel, extra=lineage)
         _stamp_alias(
             state,
             item,
             logical_cast_id,
             status=COMPLETE,
             artifact=output_rel,
+            extra=lineage,
         )
         return output_rel
 
@@ -980,7 +1076,7 @@ async def execute_packages(
                 "Video v2 package execution requires an authoring_revision; "
                 "re-run Story Atom packaging"
             )
-        if registry.authoring_revision:
+        if registry.file_authoring_revision or registry.execution_lane == LANE_VIDEO_V2_PACKAGE:
             raise PackageCurrentRevisionError(
                 "revisioned package execution requires expected_authoring_revision"
             )
@@ -1116,7 +1212,7 @@ async def execute_packages(
     save_production_state(root, state)
 
     requested = set(kinds or [])
-    reference_operation = kinds is None or bool(requested & _CAST_KINDS)
+    reference_operation = kinds is None or bool(requested & _REFERENCE_KINDS)
     # The generic graph bridge is compatibility-only. Revisioned cast packages
     # are closed, package-native semantics; current non-cast graph references
     # run through reference_workflow's exact-field adapter instead of hitching

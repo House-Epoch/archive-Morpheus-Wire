@@ -68,6 +68,16 @@ It:
 * never invents `N frames = N clips`;
 * never calls the vendor `revision` CLI.
 
+Reference execution enters through
+`pipeline.storyatom.consumption.consume_package_authority()` and consumes the
+same revisioned registry. Current Story Atom packages carry explicit
+`supplied_reference` and `gen_reference` branches for cast, props, and
+locations. The generated branch transports one complete agent-authored
+renderer description; Morpheus adds only mechanical provider/style
+constraints. A declared but missing supplied asset fails closed. Unversioned
+projects keep the isolated compatibility serializer, while malformed v1
+reference contracts never fall back to graph-field reconstruction.
+
 The packaged fingerprint *is* the authored revision. Workers that hydrate
 the Store may pass an explicit Store hash to fence execution. Web pods use
 the handoff.

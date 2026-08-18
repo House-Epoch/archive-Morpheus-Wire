@@ -38,11 +38,18 @@ def package_instruction(package: dict[str, Any]) -> str:
         return str(package.get("prompt") or "")
     if kind == "clip":
         return str(package.get("prompt") or package.get("authored_prompt") or "")
-    if kind == "cast_base":
+    if kind in {"cast_base", "prop_base", "location_base"}:
         if str(package.get("source_mode") or "") == "supplied":
             return ""
+        description = str(package.get("description") or "")
+        if description:
+            return description
+        # Unversioned package compatibility only. Current package validation
+        # requires ``description`` before this serializer is called.
         return _dict_lines(package.get("construction") if isinstance(package.get("construction"), dict) else {})
-    if kind == "cast_variant":
+    if kind in {"cast_variant", "prop_variant", "location_variant"}:
+        if isinstance(package.get("description"), str):
+            return str(package["description"])
         return _dict_lines(package.get("delta") if isinstance(package.get("delta"), dict) else {})
     if kind == "comic_page":
         panels = package.get("panels") if isinstance(package.get("panels"), list) else []
