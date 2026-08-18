@@ -110,6 +110,10 @@ EXCLUDED_RELATIVE_PREFIXES = (
     "reports/",
     "storyboard/",
     "supabase/.temp/",
+    # Captured Story Atom graph/package payloads are deterministic test data,
+    # not representative source text. Keep them in git without duplicating
+    # multi-megabyte runtime captures into the architecture snapshot.
+    "tests/fixtures/storyatom_package_smoke/",
     "tests/projects/",
     "video/assembled/",
     f"{video_clips_dir()}/",

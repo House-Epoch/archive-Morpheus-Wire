@@ -1,0 +1,2976 @@
+{
+  "format": "storyatom.generation_packages.v1",
+  "families": [
+    "cast",
+    "clip",
+    "comic",
+    "frame"
+  ],
+  "package_count": 149,
+  "packages": [
+    {
+      "package_kind": "prop_base",
+      "package_id": "pkg_prop_carriage",
+      "prop_id": "prop_carriage",
+      "entity_id": "prop_carriage",
+      "entity_kind": "prop",
+      "reference_contract": {
+        "schema": "storyatom.reference_contract.v1",
+        "supplied_reference": {
+          "entity_id": "prop_carriage",
+          "entity_kind": "prop",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "modes": [
+              "mode_carriage_closed",
+              "mode_carriage_curtain_parted"
+            ]
+          },
+          "asset_binding": null,
+          "identity_authority": "supplied_image"
+        },
+        "gen_reference": {
+          "entity_id": "prop_carriage",
+          "entity_kind": "prop",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "modes": [
+              "mode_carriage_closed",
+              "mode_carriage_curtain_parted"
+            ]
+          },
+          "visual_identity": "A closed carriage with curtained windows, used by Min Zhu after the bidding.",
+          "generation": {
+            "role": "prop_identity",
+            "description": "A closed carriage with curtained windows, used by Min Zhu after the bidding."
+          }
+        },
+        "fallback_policy": "generated_when_no_supplied_binding"
+      },
+      "selected_branch": "gen_reference",
+      "reference_contract_type": "gen_reference",
+      "source_mode": "generated",
+      "reference_assets": [],
+      "description": "A closed carriage with curtained windows, used by Min Zhu after the bidding.",
+      "primary_age_id": null,
+      "provider_ready": true
+    },
+    {
+      "package_kind": "prop_variant",
+      "package_id": "pkg_prop_carriage_mode_carriage_closed",
+      "prop_id": "prop_carriage",
+      "entity_id": "prop_carriage",
+      "entity_kind": "prop",
+      "variant_kind": "mode",
+      "variant_id": "mode_carriage_closed",
+      "parent_package_id": "pkg_prop_carriage",
+      "target_age_id": null,
+      "view_family": null,
+      "description": "Dark enclosed carriage with drawn curtains; lantern light visible from below at the corner stop.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "prop_variant",
+      "package_id": "pkg_prop_carriage_mode_carriage_curtain_parted",
+      "prop_id": "prop_carriage",
+      "entity_id": "prop_carriage",
+      "entity_kind": "prop",
+      "variant_kind": "mode",
+      "variant_id": "mode_carriage_curtain_parted",
+      "parent_package_id": "pkg_prop_carriage",
+      "target_age_id": null,
+      "view_family": null,
+      "description": "Curtain drawn aside from the outside; Min Zhu's face lit from below by the carriage lantern.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "prop_base",
+      "package_id": "pkg_prop_folding_fan",
+      "prop_id": "prop_folding_fan",
+      "entity_id": "prop_folding_fan",
+      "entity_kind": "prop",
+      "reference_contract": {
+        "schema": "storyatom.reference_contract.v1",
+        "supplied_reference": {
+          "entity_id": "prop_folding_fan",
+          "entity_kind": "prop",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "modes": [
+              "mode_folding_fan_closed"
+            ]
+          },
+          "asset_binding": null,
+          "identity_authority": "supplied_image"
+        },
+        "gen_reference": {
+          "entity_id": "prop_folding_fan",
+          "entity_kind": "prop",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "modes": [
+              "mode_folding_fan_closed"
+            ]
+          },
+          "visual_identity": "A small folded fan of dark lacquered wood and silk, carried by Madame Chou; the edge is used to tap Mei's wrist during lessons.",
+          "generation": {
+            "role": "prop_identity",
+            "description": "A small folded fan of dark lacquered wood and silk, carried by Madame Chou; the edge is used to tap Mei's wrist during lessons."
+          }
+        },
+        "fallback_policy": "generated_when_no_supplied_binding"
+      },
+      "selected_branch": "gen_reference",
+      "reference_contract_type": "gen_reference",
+      "source_mode": "generated",
+      "reference_assets": [],
+      "description": "A small folded fan of dark lacquered wood and silk, carried by Madame Chou; the edge is used to tap Mei's wrist during lessons.",
+      "primary_age_id": null,
+      "provider_ready": true
+    },
+    {
+      "package_kind": "prop_variant",
+      "package_id": "pkg_prop_folding_fan_mode_folding_fan_closed",
+      "prop_id": "prop_folding_fan",
+      "entity_id": "prop_folding_fan",
+      "entity_kind": "prop",
+      "variant_kind": "mode",
+      "variant_id": "mode_folding_fan_closed",
+      "parent_package_id": "pkg_prop_folding_fan",
+      "target_age_id": null,
+      "view_family": null,
+      "description": "Dark lacquered wood spine with folded silk panels; the edge is a hard, narrow line used for tapping.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "prop_base",
+      "package_id": "pkg_prop_go_board",
+      "prop_id": "prop_go_board",
+      "entity_id": "prop_go_board",
+      "entity_kind": "prop",
+      "reference_contract": {
+        "schema": "storyatom.reference_contract.v1",
+        "supplied_reference": {
+          "entity_id": "prop_go_board",
+          "entity_kind": "prop",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "modes": [
+              "mode_go_board_set",
+              "mode_go_board_play"
+            ]
+          },
+          "asset_binding": null,
+          "identity_authority": "supplied_image"
+        },
+        "gen_reference": {
+          "entity_id": "prop_go_board",
+          "entity_kind": "prop",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "modes": [
+              "mode_go_board_set",
+              "mode_go_board_play"
+            ]
+          },
+          "visual_identity": "A paulownia-wood go board with two bowls of slate and clamshell stones whose edges have been worn smooth by many hands; carried in a lacquered case by Min Zhu.",
+          "generation": {
+            "role": "prop_identity",
+            "description": "A paulownia-wood go board with two bowls of slate and clamshell stones whose edges have been worn smooth by many hands; carried in a lacquered case by Min Zhu."
+          }
+        },
+        "fallback_policy": "generated_when_no_supplied_binding"
+      },
+      "selected_branch": "gen_reference",
+      "reference_contract_type": "gen_reference",
+      "source_mode": "generated",
+      "reference_assets": [],
+      "description": "A paulownia-wood go board with two bowls of slate and clamshell stones whose edges have been worn smooth by many hands; carried in a lacquered case by Min Zhu.",
+      "primary_age_id": null,
+      "provider_ready": true
+    },
+    {
+      "package_kind": "prop_variant",
+      "package_id": "pkg_prop_go_board_mode_go_board_set",
+      "prop_id": "prop_go_board",
+      "entity_id": "prop_go_board",
+      "entity_kind": "prop",
+      "variant_kind": "mode",
+      "variant_id": "mode_go_board_set",
+      "parent_package_id": "pkg_prop_go_board",
+      "target_age_id": null,
+      "view_family": null,
+      "description": "Empty paulownia surface with two full bowls of stones at either side; the board is clean and ready.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "prop_variant",
+      "package_id": "pkg_prop_go_board_mode_go_board_play",
+      "prop_id": "prop_go_board",
+      "entity_id": "prop_go_board",
+      "entity_kind": "prop",
+      "variant_kind": "mode",
+      "variant_id": "mode_go_board_play",
+      "parent_package_id": "pkg_prop_go_board",
+      "target_age_id": null,
+      "view_family": null,
+      "description": "Black and white stones forming walls and shapes across the paulownia surface; one white stone sits in the single connecting space that breaks the black wall.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "prop_base",
+      "package_id": "pkg_prop_jade_pin",
+      "prop_id": "prop_jade_pin",
+      "entity_id": "prop_jade_pin",
+      "entity_kind": "prop",
+      "reference_contract": {
+        "schema": "storyatom.reference_contract.v1",
+        "supplied_reference": {
+          "entity_id": "prop_jade_pin",
+          "entity_kind": "prop",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "modes": [
+              "mode_jade_pin_unused",
+              "mode_jade_pin_set"
+            ]
+          },
+          "asset_binding": null,
+          "identity_authority": "supplied_image"
+        },
+        "gen_reference": {
+          "entity_id": "prop_jade_pin",
+          "entity_kind": "prop",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "modes": [
+              "mode_jade_pin_unused",
+              "mode_jade_pin_set"
+            ]
+          },
+          "visual_identity": "A single long pin of carved white jade used to seal the high married knot during the shū lóng ceremony.",
+          "generation": {
+            "role": "prop_identity",
+            "description": "A single long pin of carved white jade used to seal the high married knot during the shū lóng ceremony."
+          }
+        },
+        "fallback_policy": "generated_when_no_supplied_binding"
+      },
+      "selected_branch": "gen_reference",
+      "reference_contract_type": "gen_reference",
+      "source_mode": "generated",
+      "reference_assets": [],
+      "description": "A single long pin of carved white jade used to seal the high married knot during the shū lóng ceremony.",
+      "primary_age_id": null,
+      "provider_ready": true
+    },
+    {
+      "package_kind": "prop_variant",
+      "package_id": "pkg_prop_jade_pin_mode_jade_pin_unused",
+      "prop_id": "prop_jade_pin",
+      "entity_id": "prop_jade_pin",
+      "entity_kind": "prop",
+      "variant_kind": "mode",
+      "variant_id": "mode_jade_pin_unused",
+      "parent_package_id": "pkg_prop_jade_pin",
+      "target_age_id": null,
+      "view_family": null,
+      "description": "Long, smooth white jade pin with carved detail; held on a tray before the ceremony.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "prop_variant",
+      "package_id": "pkg_prop_jade_pin_mode_jade_pin_set",
+      "prop_id": "prop_jade_pin",
+      "entity_id": "prop_jade_pin",
+      "entity_kind": "prop",
+      "variant_kind": "mode",
+      "variant_id": "mode_jade_pin_set",
+      "parent_package_id": "pkg_prop_jade_pin",
+      "target_age_id": null,
+      "view_family": null,
+      "description": "White jade pin seated in the high red knot of Mei's hair, catching lantern light.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "prop_base",
+      "package_id": "pkg_prop_lacquered_box",
+      "prop_id": "prop_lacquered_box",
+      "entity_id": "prop_lacquered_box",
+      "entity_kind": "prop",
+      "reference_contract": {
+        "schema": "storyatom.reference_contract.v1",
+        "supplied_reference": {
+          "entity_id": "prop_lacquered_box",
+          "entity_kind": "prop",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "modes": [
+              "mode_lacquered_box_closed",
+              "mode_lacquered_box_open"
+            ]
+          },
+          "asset_binding": null,
+          "identity_authority": "supplied_image"
+        },
+        "gen_reference": {
+          "entity_id": "prop_lacquered_box",
+          "entity_kind": "prop",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "modes": [
+              "mode_lacquered_box_closed",
+              "mode_lacquered_box_open"
+            ]
+          },
+          "visual_identity": "A small lacquered box the size of two fists, hidden under a floorboard; contains skimmed silver coins, ingots, gold leaf, and pearl earrings.",
+          "generation": {
+            "role": "prop_identity",
+            "description": "A small lacquered box the size of two fists, hidden under a floorboard; contains skimmed silver coins, ingots, gold leaf, and pearl earrings."
+          }
+        },
+        "fallback_policy": "generated_when_no_supplied_binding"
+      },
+      "selected_branch": "gen_reference",
+      "reference_contract_type": "gen_reference",
+      "source_mode": "generated",
+      "reference_assets": [],
+      "description": "A small lacquered box the size of two fists, hidden under a floorboard; contains skimmed silver coins, ingots, gold leaf, and pearl earrings.",
+      "primary_age_id": null,
+      "provider_ready": true
+    },
+    {
+      "package_kind": "prop_variant",
+      "package_id": "pkg_prop_lacquered_box_mode_lacquered_box_closed",
+      "prop_id": "prop_lacquered_box",
+      "entity_id": "prop_lacquered_box",
+      "entity_kind": "prop",
+      "variant_kind": "mode",
+      "variant_id": "mode_lacquered_box_closed",
+      "parent_package_id": "pkg_prop_lacquered_box",
+      "target_age_id": null,
+      "view_family": null,
+      "description": "Plain lacquered surface with no visible clasp; heavy enough to require two hands when full.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "prop_variant",
+      "package_id": "pkg_prop_lacquered_box_mode_lacquered_box_open",
+      "prop_id": "prop_lacquered_box",
+      "entity_id": "prop_lacquered_box",
+      "entity_kind": "prop",
+      "variant_kind": "mode",
+      "variant_id": "mode_lacquered_box_open",
+      "parent_package_id": "pkg_prop_lacquered_box",
+      "target_age_id": null,
+      "view_family": null,
+      "description": "Lid lifted to reveal coins, small ingots, gold leaf flakes, and pearl earrings inside.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "prop_base",
+      "package_id": "pkg_prop_letter",
+      "prop_id": "prop_letter",
+      "entity_id": "prop_letter",
+      "entity_kind": "prop",
+      "reference_contract": {
+        "schema": "storyatom.reference_contract.v1",
+        "supplied_reference": {
+          "entity_id": "prop_letter",
+          "entity_kind": "prop",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "modes": [
+              "mode_letter_folded",
+              "mode_letter_open"
+            ]
+          },
+          "asset_binding": null,
+          "identity_authority": "supplied_image"
+        },
+        "gen_reference": {
+          "entity_id": "prop_letter",
+          "entity_kind": "prop",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "modes": [
+              "mode_letter_folded",
+              "mode_letter_open"
+            ]
+          },
+          "visual_identity": "A single sheet of thin Xuancheng paper folded into a square the size of a palm, sealed with plain wax and no seal; written in Mei's childhood hand.",
+          "generation": {
+            "role": "prop_identity",
+            "description": "A single sheet of thin Xuancheng paper folded into a square the size of a palm, sealed with plain wax and no seal; written in Mei's childhood hand."
+          }
+        },
+        "fallback_policy": "generated_when_no_supplied_binding"
+      },
+      "selected_branch": "gen_reference",
+      "reference_contract_type": "gen_reference",
+      "source_mode": "generated",
+      "reference_assets": [],
+      "description": "A single sheet of thin Xuancheng paper folded into a square the size of a palm, sealed with plain wax and no seal; written in Mei's childhood hand.",
+      "primary_age_id": null,
+      "provider_ready": true
+    },
+    {
+      "package_kind": "prop_variant",
+      "package_id": "pkg_prop_letter_mode_letter_folded",
+      "prop_id": "prop_letter",
+      "entity_id": "prop_letter",
+      "entity_kind": "prop",
+      "variant_kind": "mode",
+      "variant_id": "mode_letter_folded",
+      "parent_package_id": "pkg_prop_letter",
+      "target_age_id": null,
+      "view_family": null,
+      "description": "Square of thin paper with a dab of plain wax holding the fold; no seal impression.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "prop_variant",
+      "package_id": "pkg_prop_letter_mode_letter_open",
+      "prop_id": "prop_letter",
+      "entity_id": "prop_letter",
+      "entity_kind": "prop",
+      "variant_kind": "mode",
+      "variant_id": "mode_letter_open",
+      "parent_package_id": "pkg_prop_letter",
+      "target_age_id": null,
+      "view_family": null,
+      "description": "Single sheet of thin Xuancheng paper with small, plain handwriting; folds softened from repeated opening.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "prop_base",
+      "package_id": "pkg_prop_orchid_pot",
+      "prop_id": "prop_orchid_pot",
+      "entity_id": "prop_orchid_pot",
+      "entity_kind": "prop",
+      "reference_contract": {
+        "schema": "storyatom.reference_contract.v1",
+        "supplied_reference": {
+          "entity_id": "prop_orchid_pot",
+          "entity_kind": "prop",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "modes": [
+              "mode_orchid_pot_moved",
+              "mode_orchid_pot_opening"
+            ]
+          },
+          "asset_binding": null,
+          "identity_authority": "supplied_image"
+        },
+        "gen_reference": {
+          "entity_id": "prop_orchid_pot",
+          "entity_kind": "prop",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "modes": [
+              "mode_orchid_pot_moved",
+              "mode_orchid_pot_opening"
+            ]
+          },
+          "visual_identity": "Clay pot containing an orchid, kept on the inner sill of Lin's shop; moved daily to follow the sun.",
+          "generation": {
+            "role": "prop_identity",
+            "description": "Clay pot containing an orchid, kept on the inner sill of Lin's shop; moved daily to follow the sun."
+          }
+        },
+        "fallback_policy": "generated_when_no_supplied_binding"
+      },
+      "selected_branch": "gen_reference",
+      "reference_contract_type": "gen_reference",
+      "source_mode": "generated",
+      "reference_assets": [],
+      "description": "Clay pot containing an orchid, kept on the inner sill of Lin's shop; moved daily to follow the sun.",
+      "primary_age_id": null,
+      "provider_ready": true
+    },
+    {
+      "package_kind": "prop_variant",
+      "package_id": "pkg_prop_orchid_pot_mode_orchid_pot_moved",
+      "prop_id": "prop_orchid_pot",
+      "entity_id": "prop_orchid_pot",
+      "entity_kind": "prop",
+      "variant_kind": "mode",
+      "variant_id": "mode_orchid_pot_moved",
+      "parent_package_id": "pkg_prop_orchid_pot",
+      "target_age_id": null,
+      "view_family": null,
+      "description": "Clay pot shifted a finger's width on the inner sill to catch the sun.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "prop_variant",
+      "package_id": "pkg_prop_orchid_pot_mode_orchid_pot_opening",
+      "prop_id": "prop_orchid_pot",
+      "entity_id": "prop_orchid_pot",
+      "entity_kind": "prop",
+      "variant_kind": "mode",
+      "variant_id": "mode_orchid_pot_opening",
+      "parent_package_id": "pkg_prop_orchid_pot",
+      "target_age_id": null,
+      "view_family": null,
+      "description": "Pale green seam cracked; first petal and curled lip beginning to part under the warm shop lamp.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "prop_base",
+      "package_id": "pkg_prop_safe_passage_letter",
+      "prop_id": "prop_safe_passage_letter",
+      "entity_id": "prop_safe_passage_letter",
+      "entity_kind": "prop",
+      "reference_contract": {
+        "schema": "storyatom.reference_contract.v1",
+        "supplied_reference": {
+          "entity_id": "prop_safe_passage_letter",
+          "entity_kind": "prop",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "modes": [
+              "mode_safe_passage_letter_folded"
+            ]
+          },
+          "asset_binding": null,
+          "identity_authority": "supplied_image"
+        },
+        "gen_reference": {
+          "entity_id": "prop_safe_passage_letter",
+          "entity_kind": "prop",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "modes": [
+              "mode_safe_passage_letter_folded"
+            ]
+          },
+          "visual_identity": "A small folded paper bearing Min Zhu's chop, given to Mei at the carriage door.",
+          "generation": {
+            "role": "prop_identity",
+            "description": "A small folded paper bearing Min Zhu's chop, given to Mei at the carriage door."
+          }
+        },
+        "fallback_policy": "generated_when_no_supplied_binding"
+      },
+      "selected_branch": "gen_reference",
+      "reference_contract_type": "gen_reference",
+      "source_mode": "generated",
+      "reference_assets": [],
+      "description": "A small folded paper bearing Min Zhu's chop, given to Mei at the carriage door.",
+      "primary_age_id": null,
+      "provider_ready": true
+    },
+    {
+      "package_kind": "prop_variant",
+      "package_id": "pkg_prop_safe_passage_letter_mode_safe_passage_letter_folded",
+      "prop_id": "prop_safe_passage_letter",
+      "entity_id": "prop_safe_passage_letter",
+      "entity_kind": "prop",
+      "variant_kind": "mode",
+      "variant_id": "mode_safe_passage_letter_folded",
+      "parent_package_id": "pkg_prop_safe_passage_letter",
+      "target_age_id": null,
+      "view_family": null,
+      "description": "Small square of paper with Min Zhu's chop visible on the outer fold.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "prop_base",
+      "package_id": "pkg_prop_sedan_chair",
+      "prop_id": "prop_sedan_chair",
+      "entity_id": "prop_sedan_chair",
+      "entity_kind": "prop",
+      "reference_contract": {
+        "schema": "storyatom.reference_contract.v1",
+        "supplied_reference": {
+          "entity_id": "prop_sedan_chair",
+          "entity_kind": "prop",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "modes": [
+              "mode_sedan_chair_closed"
+            ]
+          },
+          "asset_binding": null,
+          "identity_authority": "supplied_image"
+        },
+        "gen_reference": {
+          "entity_id": "prop_sedan_chair",
+          "entity_kind": "prop",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "modes": [
+              "mode_sedan_chair_closed"
+            ]
+          },
+          "visual_identity": "A closed sedan chair used to carry Mei to Commander Zhao's residence.",
+          "generation": {
+            "role": "prop_identity",
+            "description": "A closed sedan chair used to carry Mei to Commander Zhao's residence."
+          }
+        },
+        "fallback_policy": "generated_when_no_supplied_binding"
+      },
+      "selected_branch": "gen_reference",
+      "reference_contract_type": "gen_reference",
+      "source_mode": "generated",
+      "reference_assets": [],
+      "description": "A closed sedan chair used to carry Mei to Commander Zhao's residence.",
+      "primary_age_id": null,
+      "provider_ready": true
+    },
+    {
+      "package_kind": "prop_variant",
+      "package_id": "pkg_prop_sedan_chair_mode_sedan_chair_closed",
+      "prop_id": "prop_sedan_chair",
+      "entity_id": "prop_sedan_chair",
+      "entity_kind": "prop",
+      "variant_kind": "mode",
+      "variant_id": "mode_sedan_chair_closed",
+      "parent_package_id": "pkg_prop_sedan_chair",
+      "target_age_id": null,
+      "view_family": null,
+      "description": "Enclosed chair with curtains; carried by bearers through city streets.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_base",
+      "package_id": "pkg_loc_alley",
+      "location_id": "loc_alley",
+      "entity_id": "loc_alley",
+      "entity_kind": "location",
+      "reference_contract": {
+        "schema": "storyatom.reference_contract.v1",
+        "supplied_reference": {
+          "entity_id": "loc_alley",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "radial"
+            ]
+          },
+          "asset_binding": null,
+          "identity_authority": "supplied_image"
+        },
+        "gen_reference": {
+          "entity_id": "loc_alley",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "radial"
+            ]
+          },
+          "visual_identity": "The narrow alley off the lane where Xiao Hong is taken by the thick-necked client and returns counting copper.",
+          "generation": {
+            "role": "location_identity",
+            "description": "The narrow alley off the lane where Xiao Hong is taken by the thick-necked client and returns counting copper."
+          }
+        },
+        "fallback_policy": "generated_when_no_supplied_binding"
+      },
+      "selected_branch": "gen_reference",
+      "reference_contract_type": "gen_reference",
+      "source_mode": "generated",
+      "reference_assets": [],
+      "description": "The narrow alley off the lane where Xiao Hong is taken by the thick-necked client and returns counting copper.",
+      "primary_age_id": null,
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_alley_rad_000",
+      "location_id": "loc_alley",
+      "entity_id": "loc_alley",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_000",
+      "parent_package_id": "pkg_loc_alley",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The lane and the noodle stall entrance.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_alley_rad_060",
+      "location_id": "loc_alley",
+      "entity_id": "loc_alley",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_060",
+      "parent_package_id": "pkg_loc_alley",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The dye-shop wall and the dark passage.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_alley_rad_120",
+      "location_id": "loc_alley",
+      "entity_id": "loc_alley",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_120",
+      "parent_package_id": "pkg_loc_alley",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The far end opening onto Three Mountains Street.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_alley_rad_180",
+      "location_id": "loc_alley",
+      "entity_id": "loc_alley",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_180",
+      "parent_package_id": "pkg_loc_alley",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The lane again and the pavilion balcony visible above.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_alley_rad_240",
+      "location_id": "loc_alley",
+      "entity_id": "loc_alley",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_240",
+      "parent_package_id": "pkg_loc_alley",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The blank wall where Xiao Hong sits on the first day.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_alley_rad_300",
+      "location_id": "loc_alley",
+      "entity_id": "loc_alley",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_300",
+      "parent_package_id": "pkg_loc_alley",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The client standing at the mouth with his finger crooked.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_base",
+      "package_id": "pkg_loc_bridge",
+      "location_id": "loc_bridge",
+      "entity_id": "loc_bridge",
+      "entity_kind": "location",
+      "reference_contract": {
+        "schema": "storyatom.reference_contract.v1",
+        "supplied_reference": {
+          "entity_id": "loc_bridge",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "radial"
+            ]
+          },
+          "asset_binding": null,
+          "identity_authority": "supplied_image"
+        },
+        "gen_reference": {
+          "entity_id": "loc_bridge",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "radial"
+            ]
+          },
+          "visual_identity": "The bridge crossing the Qinhuai canal at the end of the lane, where travelers from the north first see the pavilion lanterns.",
+          "generation": {
+            "role": "location_identity",
+            "description": "The bridge crossing the Qinhuai canal at the end of the lane, where travelers from the north first see the pavilion lanterns."
+          }
+        },
+        "fallback_policy": "generated_when_no_supplied_binding"
+      },
+      "selected_branch": "gen_reference",
+      "reference_contract_type": "gen_reference",
+      "source_mode": "generated",
+      "reference_assets": [],
+      "description": "The bridge crossing the Qinhuai canal at the end of the lane, where travelers from the north first see the pavilion lanterns.",
+      "primary_age_id": null,
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_bridge_rad_000",
+      "location_id": "loc_bridge",
+      "entity_id": "loc_bridge",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_000",
+      "parent_package_id": "pkg_loc_bridge",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The lane mouth and the pavilion lanterns beyond.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_bridge_rad_060",
+      "location_id": "loc_bridge",
+      "entity_id": "loc_bridge",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_060",
+      "parent_package_id": "pkg_loc_bridge",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The canal surface and the willow on the far bank.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_bridge_rad_120",
+      "location_id": "loc_bridge",
+      "entity_id": "loc_bridge",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_120",
+      "parent_package_id": "pkg_loc_bridge",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The city wall and the southern gate in the distance.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_bridge_rad_180",
+      "location_id": "loc_bridge",
+      "entity_id": "loc_bridge",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_180",
+      "parent_package_id": "pkg_loc_bridge",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The lane running back toward the flower shop and the pavilion.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_bridge_rad_240",
+      "location_id": "loc_bridge",
+      "entity_id": "loc_bridge",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_240",
+      "parent_package_id": "pkg_loc_bridge",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The dark water and the reflection of the red lanterns.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_bridge_rad_300",
+      "location_id": "loc_bridge",
+      "entity_id": "loc_bridge",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_300",
+      "parent_package_id": "pkg_loc_bridge",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The Three Mountains Street turning and the wineshop lights.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_base",
+      "package_id": "pkg_loc_carriage",
+      "location_id": "loc_carriage",
+      "entity_id": "loc_carriage",
+      "entity_kind": "location",
+      "reference_contract": {
+        "schema": "storyatom.reference_contract.v1",
+        "supplied_reference": {
+          "entity_id": "loc_carriage",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "radial",
+              "orbital"
+            ]
+          },
+          "asset_binding": null,
+          "identity_authority": "supplied_image"
+        },
+        "gen_reference": {
+          "entity_id": "loc_carriage",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "radial",
+              "orbital"
+            ]
+          },
+          "visual_identity": "A closed sedan chair or carriage used to carry Mei through the city to the commander's residence and later from the pavilion to the corner of the lane. The vehicle has a curtained door for entry and exit, side walls, a small window, opposite seating, and a front curtain separating the passenger compartment from the driver. It is entered from the south door of the pavilion and from the commander's residence, and it stops at the corner of the lane where the flower shop stands.",
+          "generation": {
+            "role": "location_identity",
+            "description": "A closed sedan chair or carriage used to carry Mei through the city to the commander's residence and later from the pavilion to the corner of the lane. The vehicle has a curtained door for entry and exit, side walls, a small window, opposite seating, and a front curtain separating the passenger compartment from the driver. It is entered from the south door of the pavilion and from the commander's residence, and it stops at the corner of the lane where the flower shop stands."
+          }
+        },
+        "fallback_policy": "generated_when_no_supplied_binding"
+      },
+      "selected_branch": "gen_reference",
+      "reference_contract_type": "gen_reference",
+      "source_mode": "generated",
+      "reference_assets": [],
+      "description": "A closed sedan chair or carriage used to carry Mei through the city to the commander's residence and later from the pavilion to the corner of the lane. The vehicle has a curtained door for entry and exit, side walls, a small window, opposite seating, and a front curtain separating the passenger compartment from the driver. It is entered from the south door of the pavilion and from the commander's residence, and it stops at the corner of the lane where the flower shop stands.",
+      "primary_age_id": null,
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_carriage_rad_000",
+      "location_id": "loc_carriage",
+      "entity_id": "loc_carriage",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_000",
+      "parent_package_id": "pkg_loc_carriage",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The curtained door through which Mei steps out at the corner, with the small folded paper pressed into her hand at the threshold.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_carriage_rad_060",
+      "location_id": "loc_carriage",
+      "entity_id": "loc_carriage",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_060",
+      "parent_package_id": "pkg_loc_carriage",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The side wall of the passenger compartment running the length of the seat.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_carriage_rad_120",
+      "location_id": "loc_carriage",
+      "entity_id": "loc_carriage",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_120",
+      "parent_package_id": "pkg_loc_carriage",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The opposite seat where Sister Wan sits during the journey to the commander's residence.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_carriage_rad_180",
+      "location_id": "loc_carriage",
+      "entity_id": "loc_carriage",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_180",
+      "parent_package_id": "pkg_loc_carriage",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The front curtain separating the passenger compartment from the driver.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_carriage_rad_240",
+      "location_id": "loc_carriage",
+      "entity_id": "loc_carriage",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_240",
+      "parent_package_id": "pkg_loc_carriage",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The small window showing the lane passing outside during travel.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_carriage_rad_300",
+      "location_id": "loc_carriage",
+      "entity_id": "loc_carriage",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_300",
+      "parent_package_id": "pkg_loc_carriage",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The curtained door again, the point of entry and exit at both the pavilion and the corner stop.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_carriage_orb_000",
+      "location_id": "loc_carriage",
+      "entity_id": "loc_carriage",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "orb_000",
+      "parent_package_id": "pkg_loc_carriage",
+      "target_age_id": null,
+      "view_family": "orbital",
+      "description": "The south door of the pavilion and the lane running away from it, with the carriage positioned directly in front of the door.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_carriage_orb_060",
+      "location_id": "loc_carriage",
+      "entity_id": "loc_carriage",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "orb_060",
+      "parent_package_id": "pkg_loc_carriage",
+      "target_age_id": null,
+      "view_family": "orbital",
+      "description": "The side of the carriage visible from the lane, showing the curtain over the window opening.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_carriage_orb_120",
+      "location_id": "loc_carriage",
+      "entity_id": "loc_carriage",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "orb_120",
+      "parent_package_id": "pkg_loc_carriage",
+      "target_age_id": null,
+      "view_family": "orbital",
+      "description": "The rear of the carriage and the bridge visible beyond it along the lane.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_carriage_orb_180",
+      "location_id": "loc_carriage",
+      "entity_id": "loc_carriage",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "orb_180",
+      "parent_package_id": "pkg_loc_carriage",
+      "target_age_id": null,
+      "view_family": "orbital",
+      "description": "The flower shop at the corner where the carriage stops, with the shop's shutter and counter facing the lane.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_carriage_orb_240",
+      "location_id": "loc_carriage",
+      "entity_id": "loc_carriage",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "orb_240",
+      "parent_package_id": "pkg_loc_carriage",
+      "target_age_id": null,
+      "view_family": "orbital",
+      "description": "The dark lane continuing past the carriage and the mouth of the alley between the dye-shop and the noodle stall.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_carriage_orb_300",
+      "location_id": "loc_carriage",
+      "entity_id": "loc_carriage",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "orb_300",
+      "parent_package_id": "pkg_loc_carriage",
+      "target_age_id": null,
+      "view_family": "orbital",
+      "description": "The canal and the pavilion lanterns visible from the lane as the carriage moves away from the south door.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_base",
+      "package_id": "pkg_loc_commander_residence",
+      "location_id": "loc_commander_residence",
+      "entity_id": "loc_commander_residence",
+      "entity_kind": "location",
+      "reference_contract": {
+        "schema": "storyatom.reference_contract.v1",
+        "supplied_reference": {
+          "entity_id": "loc_commander_residence",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "orbital"
+            ]
+          },
+          "asset_binding": null,
+          "identity_authority": "supplied_image"
+        },
+        "gen_reference": {
+          "entity_id": "loc_commander_residence",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "orbital"
+            ]
+          },
+          "visual_identity": "A two-courtyard compound outside the southern gate. The first courtyard is an open training ground of packed earth where the commander's qīnbīng practice forms. The second courtyard is quieter, with eaves under which Zhao stands with Mei watching the forms over her shoulder. The compound wall encloses both, built of the same grey stone as the city wall, with the main gate opening onto the southern gate road.",
+          "generation": {
+            "role": "location_identity",
+            "description": "A two-courtyard compound outside the southern gate. The first courtyard is an open training ground of packed earth where the commander's qīnbīng practice forms. The second courtyard is quieter, with eaves under which Zhao stands with Mei watching the forms over her shoulder. The compound wall encloses both, built of the same grey stone as the city wall, with the main gate opening onto the southern gate road."
+          }
+        },
+        "fallback_policy": "generated_when_no_supplied_binding"
+      },
+      "selected_branch": "gen_reference",
+      "reference_contract_type": "gen_reference",
+      "source_mode": "generated",
+      "reference_assets": [],
+      "description": "A two-courtyard compound outside the southern gate. The first courtyard is an open training ground of packed earth where the commander's qīnbīng practice forms. The second courtyard is quieter, with eaves under which Zhao stands with Mei watching the forms over her shoulder. The compound wall encloses both, built of the same grey stone as the city wall, with the main gate opening onto the southern gate road.",
+      "primary_age_id": null,
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_commander_residence_orb_000",
+      "location_id": "loc_commander_residence",
+      "entity_id": "loc_commander_residence",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "orb_000",
+      "parent_package_id": "pkg_loc_commander_residence",
+      "target_age_id": null,
+      "view_family": "orbital",
+      "description": "The southern gate road and the compound wall with the main gate, the dressed grey stone showing the same tide-line wear as the harbour quay though no water reaches it here.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_commander_residence_orb_060",
+      "location_id": "loc_commander_residence",
+      "entity_id": "loc_commander_residence",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "orb_060",
+      "parent_package_id": "pkg_loc_commander_residence",
+      "target_age_id": null,
+      "view_family": "orbital",
+      "description": "The first courtyard, open packed earth where the qīnbīng in quilted training armor move through the seven-star pattern with dao points down, the measured weight of men used to real iron.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_commander_residence_orb_120",
+      "location_id": "loc_commander_residence",
+      "entity_id": "loc_commander_residence",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "orb_120",
+      "parent_package_id": "pkg_loc_commander_residence",
+      "target_age_id": null,
+      "view_family": "orbital",
+      "description": "The second courtyard under the eaves where Zhao stands with Mei, watching the forms over her shoulder, the space quieter than the training ground.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_commander_residence_orb_180",
+      "location_id": "loc_commander_residence",
+      "entity_id": "loc_commander_residence",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "orb_180",
+      "parent_package_id": "pkg_loc_commander_residence",
+      "target_age_id": null,
+      "view_family": "orbital",
+      "description": "The rear wall and the officers' quarters beyond it, low buildings of the same grey stone with shuttered windows.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_commander_residence_orb_240",
+      "location_id": "loc_commander_residence",
+      "entity_id": "loc_commander_residence",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "orb_240",
+      "parent_package_id": "pkg_loc_commander_residence",
+      "target_age_id": null,
+      "view_family": "orbital",
+      "description": "The west wall and the training ground visible over it, the same packed earth extending to the compound's edge.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_commander_residence_orb_300",
+      "location_id": "loc_commander_residence",
+      "entity_id": "loc_commander_residence",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "orb_300",
+      "parent_package_id": "pkg_loc_commander_residence",
+      "target_age_id": null,
+      "view_family": "orbital",
+      "description": "The canal and the city wall in the distance, the southern gate road running back toward the city.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_base",
+      "package_id": "pkg_loc_lin_flower_shop",
+      "location_id": "loc_lin_flower_shop",
+      "entity_id": "loc_lin_flower_shop",
+      "entity_kind": "location",
+      "reference_contract": {
+        "schema": "storyatom.reference_contract.v1",
+        "supplied_reference": {
+          "entity_id": "loc_lin_flower_shop",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "orbital"
+            ]
+          },
+          "asset_binding": null,
+          "identity_authority": "supplied_image"
+        },
+        "gen_reference": {
+          "entity_id": "loc_lin_flower_shop",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "orbital"
+            ]
+          },
+          "visual_identity": "A low tile-roofed shop with a wooden shutter that opens outward to make a counter. Inside, four orchid pots sit along the inner sill facing away from the lane; a shed stands behind where Lin lives.",
+          "generation": {
+            "role": "location_identity",
+            "description": "A low tile-roofed shop with a wooden shutter that opens outward to make a counter. Inside, four orchid pots sit along the inner sill facing away from the lane; a shed stands behind where Lin lives."
+          }
+        },
+        "fallback_policy": "generated_when_no_supplied_binding"
+      },
+      "selected_branch": "gen_reference",
+      "reference_contract_type": "gen_reference",
+      "source_mode": "generated",
+      "reference_assets": [],
+      "description": "A low tile-roofed shop with a wooden shutter that opens outward to make a counter. Inside, four orchid pots sit along the inner sill facing away from the lane; a shed stands behind where Lin lives.",
+      "primary_age_id": null,
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_lin_flower_shop_orb_000",
+      "location_id": "loc_lin_flower_shop",
+      "entity_id": "loc_lin_flower_shop",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "orb_000",
+      "parent_package_id": "pkg_loc_lin_flower_shop",
+      "target_age_id": null,
+      "view_family": "orbital",
+      "description": "The open shutter and the counter where copper coins are received with both hands.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_lin_flower_shop_orb_060",
+      "location_id": "loc_lin_flower_shop",
+      "entity_id": "loc_lin_flower_shop",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "orb_060",
+      "parent_package_id": "pkg_loc_lin_flower_shop",
+      "target_age_id": null,
+      "view_family": "orbital",
+      "description": "The east gable and the narrow passage to the shed.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_lin_flower_shop_orb_120",
+      "location_id": "loc_lin_flower_shop",
+      "entity_id": "loc_lin_flower_shop",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "orb_120",
+      "parent_package_id": "pkg_loc_lin_flower_shop",
+      "target_age_id": null,
+      "view_family": "orbital",
+      "description": "The rear wall and the shed door.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_lin_flower_shop_orb_180",
+      "location_id": "loc_lin_flower_shop",
+      "entity_id": "loc_lin_flower_shop",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "orb_180",
+      "parent_package_id": "pkg_loc_lin_flower_shop",
+      "target_age_id": null,
+      "view_family": "orbital",
+      "description": "The west gable and the lane running back toward the bridge.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_lin_flower_shop_orb_240",
+      "location_id": "loc_lin_flower_shop",
+      "entity_id": "loc_lin_flower_shop",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "orb_240",
+      "parent_package_id": "pkg_loc_lin_flower_shop",
+      "target_age_id": null,
+      "view_family": "orbital",
+      "description": "The inner sill visible through the half-open shutter where the orchids sit.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_lin_flower_shop_orb_300",
+      "location_id": "loc_lin_flower_shop",
+      "entity_id": "loc_lin_flower_shop",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "orb_300",
+      "parent_package_id": "pkg_loc_lin_flower_shop",
+      "target_age_id": null,
+      "view_family": "orbital",
+      "description": "The canal and the pavilion lanterns across the lane.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_base",
+      "package_id": "pkg_loc_lu_xian_pavilion",
+      "location_id": "loc_lu_xian_pavilion",
+      "entity_id": "loc_lu_xian_pavilion",
+      "entity_kind": "location",
+      "reference_contract": {
+        "schema": "storyatom.reference_contract.v1",
+        "supplied_reference": {
+          "entity_id": "loc_lu_xian_pavilion",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "orbital"
+            ]
+          },
+          "asset_binding": null,
+          "identity_authority": "supplied_image"
+        },
+        "gen_reference": {
+          "entity_id": "loc_lu_xian_pavilion",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "orbital"
+            ]
+          },
+          "visual_identity": "A three-storey house of lacquered wood and carved lattice on the south bank of the Qinhuai canal. The ground floor holds the main hall with its central square stage flanked on three sides by low tables and on the fourth by a staircase rising to a balcony of private booths separated by hanging silks. The second floor contains rehearsal rooms with a single mottled bronze mirror and private sitting rooms. The third floor holds the girls' rooms, one of which has a loose floorboard over a hidden lacquered box, and opens onto a narrow balcony with a railing of carved peony lattice that overlooks the lane and the flower shop across the road. All surfaces are hand-lacquered or worn smooth at hand height; lantern light pools against large areas of shadow; the only saturated red belongs to the lanterns, the stage cushion, and the bridal dress of the shū lóng.",
+          "generation": {
+            "role": "location_identity",
+            "description": "A three-storey house of lacquered wood and carved lattice on the south bank of the Qinhuai canal. The ground floor holds the main hall with its central square stage flanked on three sides by low tables and on the fourth by a staircase rising to a balcony of private booths separated by hanging silks. The second floor contains rehearsal rooms with a single mottled bronze mirror and private sitting rooms. The third floor holds the girls' rooms, one of which has a loose floorboard over a hidden lacquered box, and opens onto a narrow balcony with a railing of carved peony lattice that overlooks the lane and the flower shop across the road. All surfaces are hand-lacquered or worn smooth at hand height; lantern light pools against large areas of shadow; the only saturated red belongs to the lanterns, the stage cushion, and the bridal dress of the shū lóng."
+          }
+        },
+        "fallback_policy": "generated_when_no_supplied_binding"
+      },
+      "selected_branch": "gen_reference",
+      "reference_contract_type": "gen_reference",
+      "source_mode": "generated",
+      "reference_assets": [],
+      "description": "A three-storey house of lacquered wood and carved lattice on the south bank of the Qinhuai canal. The ground floor holds the main hall with its central square stage flanked on three sides by low tables and on the fourth by a staircase rising to a balcony of private booths separated by hanging silks. The second floor contains rehearsal rooms with a single mottled bronze mirror and private sitting rooms. The third floor holds the girls' rooms, one of which has a loose floorboard over a hidden lacquered box, and opens onto a narrow balcony with a railing of carved peony lattice that overlooks the lane and the flower shop across the road. All surfaces are hand-lacquered or worn smooth at hand height; lantern light pools against large areas of shadow; the only saturated red belongs to the lanterns, the stage cushion, and the bridal dress of the shū lóng.",
+      "primary_age_id": null,
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_lu_xian_pavilion_orb_000",
+      "location_id": "loc_lu_xian_pavilion",
+      "entity_id": "loc_lu_xian_pavilion",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "orb_000",
+      "parent_package_id": "pkg_loc_lu_xian_pavilion",
+      "target_age_id": null,
+      "view_family": "orbital",
+      "description": "The canal front with its lanterns burning deeper red than any other house along the water, the narrow balcony on the third floor visible above the surface, and the bridge approach where travelers first see the sign of the jewel.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_lu_xian_pavilion_orb_060",
+      "location_id": "loc_lu_xian_pavilion",
+      "entity_id": "loc_lu_xian_pavilion",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "orb_060",
+      "parent_package_id": "pkg_loc_lu_xian_pavilion",
+      "target_age_id": null,
+      "view_family": "orbital",
+      "description": "The east gable of lacquered wood rising sheer from the lane, the carved lattice of the upper windows catching the light from inside, and the lane running beside it toward the bridge.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_lu_xian_pavilion_orb_120",
+      "location_id": "loc_lu_xian_pavilion",
+      "entity_id": "loc_lu_xian_pavilion",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "orb_120",
+      "parent_package_id": "pkg_loc_lu_xian_pavilion",
+      "target_age_id": null,
+      "view_family": "orbital",
+      "description": "The rear wall of the same lacquered timber with the service door into the kitchen yard, the low roofs of the buildings behind the pavilion visible beyond it.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_lu_xian_pavilion_orb_180",
+      "location_id": "loc_lu_xian_pavilion",
+      "entity_id": "loc_lu_xian_pavilion",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "orb_180",
+      "parent_package_id": "pkg_loc_lu_xian_pavilion",
+      "target_age_id": null,
+      "view_family": "orbital",
+      "description": "The west gable and the low roofs of the buildings behind the pavilion, the lane turning away toward the flower shop.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_lu_xian_pavilion_orb_240",
+      "location_id": "loc_lu_xian_pavilion",
+      "entity_id": "loc_lu_xian_pavilion",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "orb_240",
+      "parent_package_id": "pkg_loc_lu_xian_pavilion",
+      "target_age_id": null,
+      "view_family": "orbital",
+      "description": "The lane again, this time looking back toward the low tile-roofed shop with the wooden shutter that opens outward and the plain board that reads Lín — fresh flowers.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_lu_xian_pavilion_orb_300",
+      "location_id": "loc_lu_xian_pavilion",
+      "entity_id": "loc_lu_xian_pavilion",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "orb_300",
+      "parent_package_id": "pkg_loc_lu_xian_pavilion",
+      "target_age_id": null,
+      "view_family": "orbital",
+      "description": "The canal surface reflecting the red lanterns and the dark mouth of the lane opposite, the willow on the canal visible from the third-floor balcony.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_base",
+      "package_id": "pkg_loc_qinhuai_lane",
+      "location_id": "loc_qinhuai_lane",
+      "entity_id": "loc_qinhuai_lane",
+      "entity_kind": "location",
+      "reference_contract": {
+        "schema": "storyatom.reference_contract.v1",
+        "supplied_reference": {
+          "entity_id": "loc_qinhuai_lane",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "radial"
+            ]
+          },
+          "asset_binding": null,
+          "identity_authority": "supplied_image"
+        },
+        "gen_reference": {
+          "entity_id": "loc_qinhuai_lane",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "radial"
+            ]
+          },
+          "visual_identity": "A narrow lane of worn stone running parallel to the Qinhuai canal on its south bank between the Lu Xian Pavilion and the low tile-roofed flower shop. The lane is bounded on the canal side by the water and a single willow tree, and on the opposite side by the pavilion wall rising three stories with a narrow balcony of carved peony lattice on the third floor. At the far end the lane meets the broader street where the dye-shop and noodle stall stand, with an alley between them. The ground is uneven stone, polished smooth by years of passage.",
+          "generation": {
+            "role": "location_identity",
+            "description": "A narrow lane of worn stone running parallel to the Qinhuai canal on its south bank between the Lu Xian Pavilion and the low tile-roofed flower shop. The lane is bounded on the canal side by the water and a single willow tree, and on the opposite side by the pavilion wall rising three stories with a narrow balcony of carved peony lattice on the third floor. At the far end the lane meets the broader street where the dye-shop and noodle stall stand, with an alley between them. The ground is uneven stone, polished smooth by years of passage."
+          }
+        },
+        "fallback_policy": "generated_when_no_supplied_binding"
+      },
+      "selected_branch": "gen_reference",
+      "reference_contract_type": "gen_reference",
+      "source_mode": "generated",
+      "reference_assets": [],
+      "description": "A narrow lane of worn stone running parallel to the Qinhuai canal on its south bank between the Lu Xian Pavilion and the low tile-roofed flower shop. The lane is bounded on the canal side by the water and a single willow tree, and on the opposite side by the pavilion wall rising three stories with a narrow balcony of carved peony lattice on the third floor. At the far end the lane meets the broader street where the dye-shop and noodle stall stand, with an alley between them. The ground is uneven stone, polished smooth by years of passage.",
+      "primary_age_id": null,
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_qinhuai_lane_rad_000",
+      "location_id": "loc_qinhuai_lane",
+      "entity_id": "loc_qinhuai_lane",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_000",
+      "parent_package_id": "pkg_loc_qinhuai_lane",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The bridge and the dark mouth of the lane leading back to the pavilion, with the pavilion wall rising on the right and the canal water visible beyond the bridge.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_qinhuai_lane_rad_060",
+      "location_id": "loc_qinhuai_lane",
+      "entity_id": "loc_qinhuai_lane",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_060",
+      "parent_package_id": "pkg_loc_qinhuai_lane",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The pavilion wall rising three stories on the right, the narrow balcony of carved peony lattice visible on the third floor above the lane, and the stone ground running forward under it.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_qinhuai_lane_rad_120",
+      "location_id": "loc_qinhuai_lane",
+      "entity_id": "loc_qinhuai_lane",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_120",
+      "parent_package_id": "pkg_loc_qinhuai_lane",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The canal surface on the left with the single willow tree on the far bank, the water reflecting the lane's edge and the stone ground meeting the water at the left margin.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_qinhuai_lane_rad_180",
+      "location_id": "loc_qinhuai_lane",
+      "entity_id": "loc_qinhuai_lane",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_180",
+      "parent_package_id": "pkg_loc_qinhuai_lane",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The flower shop shutter and the single oil lamp on its counter at the far end of the lane, the low tile-roofed building facing the lane with the wooden shutter open outward to form the counter.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_qinhuai_lane_rad_240",
+      "location_id": "loc_qinhuai_lane",
+      "entity_id": "loc_qinhuai_lane",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_240",
+      "parent_package_id": "pkg_loc_qinhuai_lane",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The alley between the dye-shop and the noodle stall on the right at the far end, the broader street visible beyond the alley mouth and the stone ground turning toward it.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_qinhuai_lane_rad_300",
+      "location_id": "loc_qinhuai_lane",
+      "entity_id": "loc_qinhuai_lane",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_300",
+      "parent_package_id": "pkg_loc_qinhuai_lane",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The wineshop on Three Mountains Street visible at the far end of the lane where it meets the broader street, the stone ground widening as the lane joins the larger way.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_base",
+      "package_id": "pkg_loc_three_mountains_street",
+      "location_id": "loc_three_mountains_street",
+      "entity_id": "loc_three_mountains_street",
+      "entity_kind": "location",
+      "reference_contract": {
+        "schema": "storyatom.reference_contract.v1",
+        "supplied_reference": {
+          "entity_id": "loc_three_mountains_street",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "radial"
+            ]
+          },
+          "asset_binding": null,
+          "identity_authority": "supplied_image"
+        },
+        "gen_reference": {
+          "entity_id": "loc_three_mountains_street",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "radial"
+            ]
+          },
+          "visual_identity": "A narrow city street of worn stone slabs running between low tile-roofed buildings whose gable ends face the lane. Doorways open directly onto the slabs; small wooden signs hang above the thresholds. At one turning the lane from the pavilion joins it; at the far end the canal bridge is visible. The wineshop stands among the buildings, its shuttered front and single oil lamp the only markers of its presence in the account given of it.",
+          "generation": {
+            "role": "location_identity",
+            "description": "A narrow city street of worn stone slabs running between low tile-roofed buildings whose gable ends face the lane. Doorways open directly onto the slabs; small wooden signs hang above the thresholds. At one turning the lane from the pavilion joins it; at the far end the canal bridge is visible. The wineshop stands among the buildings, its shuttered front and single oil lamp the only markers of its presence in the account given of it."
+          }
+        },
+        "fallback_policy": "generated_when_no_supplied_binding"
+      },
+      "selected_branch": "gen_reference",
+      "reference_contract_type": "gen_reference",
+      "source_mode": "generated",
+      "reference_assets": [],
+      "description": "A narrow city street of worn stone slabs running between low tile-roofed buildings whose gable ends face the lane. Doorways open directly onto the slabs; small wooden signs hang above the thresholds. At one turning the lane from the pavilion joins it; at the far end the canal bridge is visible. The wineshop stands among the buildings, its shuttered front and single oil lamp the only markers of its presence in the account given of it.",
+      "primary_age_id": null,
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_three_mountains_street_rad_000",
+      "location_id": "loc_three_mountains_street",
+      "entity_id": "loc_three_mountains_street",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_000",
+      "parent_package_id": "pkg_loc_three_mountains_street",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The lane mouth and the wineshop sign, a plain board above a shuttered counter set into the stone front of one low building.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_three_mountains_street_rad_060",
+      "location_id": "loc_three_mountains_street",
+      "entity_id": "loc_three_mountains_street",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_060",
+      "parent_package_id": "pkg_loc_three_mountains_street",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The street continuing past the wineshop toward further low buildings whose doors stand open or closed; the gambling houses lie among them.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_three_mountains_street_rad_120",
+      "location_id": "loc_three_mountains_street",
+      "entity_id": "loc_three_mountains_street",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_120",
+      "parent_package_id": "pkg_loc_three_mountains_street",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The city wall rising at the end of the street, the southern gate visible as a dark arch cut through the stone.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_three_mountains_street_rad_180",
+      "location_id": "loc_three_mountains_street",
+      "entity_id": "loc_three_mountains_street",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_180",
+      "parent_package_id": "pkg_loc_three_mountains_street",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The lane running back toward the pavilion, its mouth framed by the same tile roofs and worn slabs that line the street.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_three_mountains_street_rad_240",
+      "location_id": "loc_three_mountains_street",
+      "entity_id": "loc_three_mountains_street",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_240",
+      "parent_package_id": "pkg_loc_three_mountains_street",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The canal bridge visible at the far end, a low stone span carrying the street over the water and out of sight.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_loc_three_mountains_street_rad_300",
+      "location_id": "loc_three_mountains_street",
+      "entity_id": "loc_three_mountains_street",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_300",
+      "parent_package_id": "pkg_loc_three_mountains_street",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The dye-shop and noodle stall at the alley mouth, their fronts flush with the slabs and their signs hanging at the same height as the wineshop sign.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_base",
+      "package_id": "pkg_subloc_commander_residence_first_courtyard",
+      "location_id": "subloc_commander_residence_first_courtyard",
+      "entity_id": "subloc_commander_residence_first_courtyard",
+      "entity_kind": "location",
+      "reference_contract": {
+        "schema": "storyatom.reference_contract.v1",
+        "supplied_reference": {
+          "entity_id": "subloc_commander_residence_first_courtyard",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "radial"
+            ]
+          },
+          "asset_binding": null,
+          "identity_authority": "supplied_image"
+        },
+        "gen_reference": {
+          "entity_id": "subloc_commander_residence_first_courtyard",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "radial"
+            ]
+          },
+          "visual_identity": "An open training ground of packed earth inside the compound wall, where the commander's qīnbīng practice forms with dao. Six officers move through the qīxīng pattern in quilted training armor, the measured weight of men used to real iron visible in the way they plant and push from the back foot.",
+          "generation": {
+            "role": "location_identity",
+            "description": "An open training ground of packed earth inside the compound wall, where the commander's qīnbīng practice forms with dao. Six officers move through the qīxīng pattern in quilted training armor, the measured weight of men used to real iron visible in the way they plant and push from the back foot."
+          }
+        },
+        "fallback_policy": "generated_when_no_supplied_binding"
+      },
+      "selected_branch": "gen_reference",
+      "reference_contract_type": "gen_reference",
+      "source_mode": "generated",
+      "reference_assets": [],
+      "description": "An open training ground of packed earth inside the compound wall, where the commander's qīnbīng practice forms with dao. Six officers move through the qīxīng pattern in quilted training armor, the measured weight of men used to real iron visible in the way they plant and push from the back foot.",
+      "primary_age_id": null,
+      "provider_ready": true,
+      "parent_package_id": "pkg_loc_commander_residence"
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_commander_residence_first_courtyard_rad_000",
+      "location_id": "subloc_commander_residence_first_courtyard",
+      "entity_id": "subloc_commander_residence_first_courtyard",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_000",
+      "parent_package_id": "pkg_subloc_commander_residence_first_courtyard",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The main gate in the compound wall, the southern gate road beyond it, the dressed grey stone of the wall running to either side.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_commander_residence_first_courtyard_rad_060",
+      "location_id": "subloc_commander_residence_first_courtyard",
+      "entity_id": "subloc_commander_residence_first_courtyard",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_060",
+      "parent_package_id": "pkg_subloc_commander_residence_first_courtyard",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The packed earth of the training ground, six qīnbīng in quilted armor moving through the seven-star pattern with dao points down.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_commander_residence_first_courtyard_rad_120",
+      "location_id": "subloc_commander_residence_first_courtyard",
+      "entity_id": "subloc_commander_residence_first_courtyard",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_120",
+      "parent_package_id": "pkg_subloc_commander_residence_first_courtyard",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The passage into the second courtyard, an opening in the dividing wall under the eaves.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_commander_residence_first_courtyard_rad_180",
+      "location_id": "subloc_commander_residence_first_courtyard",
+      "entity_id": "subloc_commander_residence_first_courtyard",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_180",
+      "parent_package_id": "pkg_subloc_commander_residence_first_courtyard",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The rear wall of the first courtyard and the officers' quarters visible beyond it.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_commander_residence_first_courtyard_rad_240",
+      "location_id": "subloc_commander_residence_first_courtyard",
+      "entity_id": "subloc_commander_residence_first_courtyard",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_240",
+      "parent_package_id": "pkg_subloc_commander_residence_first_courtyard",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The west wall of the compound, the training ground extending to its base.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_commander_residence_first_courtyard_rad_300",
+      "location_id": "subloc_commander_residence_first_courtyard",
+      "entity_id": "subloc_commander_residence_first_courtyard",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_300",
+      "parent_package_id": "pkg_subloc_commander_residence_first_courtyard",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The compound wall on the east side, the canal and city wall visible above it in the distance.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_base",
+      "package_id": "pkg_subloc_commander_residence_second_courtyard",
+      "location_id": "subloc_commander_residence_second_courtyard",
+      "entity_id": "subloc_commander_residence_second_courtyard",
+      "entity_kind": "location",
+      "reference_contract": {
+        "schema": "storyatom.reference_contract.v1",
+        "supplied_reference": {
+          "entity_id": "subloc_commander_residence_second_courtyard",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "radial"
+            ]
+          },
+          "asset_binding": null,
+          "identity_authority": "supplied_image"
+        },
+        "gen_reference": {
+          "entity_id": "subloc_commander_residence_second_courtyard",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "radial"
+            ]
+          },
+          "visual_identity": "A quieter courtyard under the eaves where Zhao stands with Mei, watching the forms in the first courtyard over her shoulder. The space is smaller, with the dividing wall opening from the training ground.",
+          "generation": {
+            "role": "location_identity",
+            "description": "A quieter courtyard under the eaves where Zhao stands with Mei, watching the forms in the first courtyard over her shoulder. The space is smaller, with the dividing wall opening from the training ground."
+          }
+        },
+        "fallback_policy": "generated_when_no_supplied_binding"
+      },
+      "selected_branch": "gen_reference",
+      "reference_contract_type": "gen_reference",
+      "source_mode": "generated",
+      "reference_assets": [],
+      "description": "A quieter courtyard under the eaves where Zhao stands with Mei, watching the forms in the first courtyard over her shoulder. The space is smaller, with the dividing wall opening from the training ground.",
+      "primary_age_id": null,
+      "provider_ready": true,
+      "parent_package_id": "pkg_loc_commander_residence"
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_commander_residence_second_courtyard_rad_000",
+      "location_id": "subloc_commander_residence_second_courtyard",
+      "entity_id": "subloc_commander_residence_second_courtyard",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_000",
+      "parent_package_id": "pkg_subloc_commander_residence_second_courtyard",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The passage from the first courtyard, the training ground and practicing qīnbīng visible through it.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_commander_residence_second_courtyard_rad_060",
+      "location_id": "subloc_commander_residence_second_courtyard",
+      "entity_id": "subloc_commander_residence_second_courtyard",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_060",
+      "parent_package_id": "pkg_subloc_commander_residence_second_courtyard",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The eaves and the wall under them where Zhao stands with Mei, the space quieter than the training ground.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_commander_residence_second_courtyard_rad_120",
+      "location_id": "subloc_commander_residence_second_courtyard",
+      "entity_id": "subloc_commander_residence_second_courtyard",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_120",
+      "parent_package_id": "pkg_subloc_commander_residence_second_courtyard",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The rear of the second courtyard and the officers' quarters visible beyond it.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_commander_residence_second_courtyard_rad_180",
+      "location_id": "subloc_commander_residence_second_courtyard",
+      "entity_id": "subloc_commander_residence_second_courtyard",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_180",
+      "parent_package_id": "pkg_subloc_commander_residence_second_courtyard",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The dividing wall back toward the first courtyard, the sound of the forms carrying across it.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_commander_residence_second_courtyard_rad_240",
+      "location_id": "subloc_commander_residence_second_courtyard",
+      "entity_id": "subloc_commander_residence_second_courtyard",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_240",
+      "parent_package_id": "pkg_subloc_commander_residence_second_courtyard",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The west side of the courtyard, the compound wall beyond it.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_commander_residence_second_courtyard_rad_300",
+      "location_id": "subloc_commander_residence_second_courtyard",
+      "entity_id": "subloc_commander_residence_second_courtyard",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_300",
+      "parent_package_id": "pkg_subloc_commander_residence_second_courtyard",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The east side of the courtyard, the canal and city wall visible above the compound wall.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_base",
+      "package_id": "pkg_subloc_lin_flower_shop_counter",
+      "location_id": "subloc_lin_flower_shop_counter",
+      "entity_id": "subloc_lin_flower_shop_counter",
+      "entity_kind": "location",
+      "reference_contract": {
+        "schema": "storyatom.reference_contract.v1",
+        "supplied_reference": {
+          "entity_id": "subloc_lin_flower_shop_counter",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "radial"
+            ]
+          },
+          "asset_binding": null,
+          "identity_authority": "supplied_image"
+        },
+        "gen_reference": {
+          "entity_id": "subloc_lin_flower_shop_counter",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "radial"
+            ]
+          },
+          "visual_identity": "The front room of the shop, defined by the outward-opening wooden shutter that forms the counter. The inner sill runs along the back of this space, holding the orchid pots that face away from the lane.",
+          "generation": {
+            "role": "location_identity",
+            "description": "The front room of the shop, defined by the outward-opening wooden shutter that forms the counter. The inner sill runs along the back of this space, holding the orchid pots that face away from the lane."
+          }
+        },
+        "fallback_policy": "generated_when_no_supplied_binding"
+      },
+      "selected_branch": "gen_reference",
+      "reference_contract_type": "gen_reference",
+      "source_mode": "generated",
+      "reference_assets": [],
+      "description": "The front room of the shop, defined by the outward-opening wooden shutter that forms the counter. The inner sill runs along the back of this space, holding the orchid pots that face away from the lane.",
+      "primary_age_id": null,
+      "provider_ready": true,
+      "parent_package_id": "pkg_loc_lin_flower_shop"
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lin_flower_shop_counter_rad_000",
+      "location_id": "subloc_lin_flower_shop_counter",
+      "entity_id": "subloc_lin_flower_shop_counter",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_000",
+      "parent_package_id": "pkg_subloc_lin_flower_shop_counter",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The open shutter and counter surface, worn smooth at the edge where hands rest when receiving coins.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lin_flower_shop_counter_rad_060",
+      "location_id": "subloc_lin_flower_shop_counter",
+      "entity_id": "subloc_lin_flower_shop_counter",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_060",
+      "parent_package_id": "pkg_subloc_lin_flower_shop_counter",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The east wall of the front room, with the narrow passage leading toward the shed.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lin_flower_shop_counter_rad_120",
+      "location_id": "subloc_lin_flower_shop_counter",
+      "entity_id": "subloc_lin_flower_shop_counter",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_120",
+      "parent_package_id": "pkg_subloc_lin_flower_shop_counter",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The inner sill along the rear of the room, holding the four orchid pots.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lin_flower_shop_counter_rad_180",
+      "location_id": "subloc_lin_flower_shop_counter",
+      "entity_id": "subloc_lin_flower_shop_counter",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_180",
+      "parent_package_id": "pkg_subloc_lin_flower_shop_counter",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The back wall separating the front room from the shed.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lin_flower_shop_counter_rad_240",
+      "location_id": "subloc_lin_flower_shop_counter",
+      "entity_id": "subloc_lin_flower_shop_counter",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_240",
+      "parent_package_id": "pkg_subloc_lin_flower_shop_counter",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The west wall of the front room, plain and unadorned.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lin_flower_shop_counter_rad_300",
+      "location_id": "subloc_lin_flower_shop_counter",
+      "entity_id": "subloc_lin_flower_shop_counter",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_300",
+      "parent_package_id": "pkg_subloc_lin_flower_shop_counter",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The lane side visible through the open shutter, with the pavilion across the way.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_base",
+      "package_id": "pkg_subloc_lin_flower_shop_shed",
+      "location_id": "subloc_lin_flower_shop_shed",
+      "entity_id": "subloc_lin_flower_shop_shed",
+      "entity_kind": "location",
+      "reference_contract": {
+        "schema": "storyatom.reference_contract.v1",
+        "supplied_reference": {
+          "entity_id": "subloc_lin_flower_shop_shed",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "radial"
+            ]
+          },
+          "asset_binding": null,
+          "identity_authority": "supplied_image"
+        },
+        "gen_reference": {
+          "entity_id": "subloc_lin_flower_shop_shed",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "radial"
+            ]
+          },
+          "visual_identity": "The simple living space behind the shop, reached through the rear door of the front room. It contains the personal effects and working materials of the man who tends the shop.",
+          "generation": {
+            "role": "location_identity",
+            "description": "The simple living space behind the shop, reached through the rear door of the front room. It contains the personal effects and working materials of the man who tends the shop."
+          }
+        },
+        "fallback_policy": "generated_when_no_supplied_binding"
+      },
+      "selected_branch": "gen_reference",
+      "reference_contract_type": "gen_reference",
+      "source_mode": "generated",
+      "reference_assets": [],
+      "description": "The simple living space behind the shop, reached through the rear door of the front room. It contains the personal effects and working materials of the man who tends the shop.",
+      "primary_age_id": null,
+      "provider_ready": true,
+      "parent_package_id": "pkg_loc_lin_flower_shop"
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lin_flower_shop_shed_rad_000",
+      "location_id": "subloc_lin_flower_shop_shed",
+      "entity_id": "subloc_lin_flower_shop_shed",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_000",
+      "parent_package_id": "pkg_subloc_lin_flower_shop_shed",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The door from the front room, the threshold worn by repeated passage.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lin_flower_shop_shed_rad_060",
+      "location_id": "subloc_lin_flower_shop_shed",
+      "entity_id": "subloc_lin_flower_shop_shed",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_060",
+      "parent_package_id": "pkg_subloc_lin_flower_shop_shed",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The east wall of the shed, with storage for tools and buckets.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lin_flower_shop_shed_rad_120",
+      "location_id": "subloc_lin_flower_shop_shed",
+      "entity_id": "subloc_lin_flower_shop_shed",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_120",
+      "parent_package_id": "pkg_subloc_lin_flower_shop_shed",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The rear wall of the shed, plain and unlit.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lin_flower_shop_shed_rad_180",
+      "location_id": "subloc_lin_flower_shop_shed",
+      "entity_id": "subloc_lin_flower_shop_shed",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_180",
+      "parent_package_id": "pkg_subloc_lin_flower_shop_shed",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The west wall, with a narrow cot or sleeping space against it.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lin_flower_shop_shed_rad_240",
+      "location_id": "subloc_lin_flower_shop_shed",
+      "entity_id": "subloc_lin_flower_shop_shed",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_240",
+      "parent_package_id": "pkg_subloc_lin_flower_shop_shed",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The open floor area where buckets and pruning tools rest when not in use.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lin_flower_shop_shed_rad_300",
+      "location_id": "subloc_lin_flower_shop_shed",
+      "entity_id": "subloc_lin_flower_shop_shed",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_300",
+      "parent_package_id": "pkg_subloc_lin_flower_shop_shed",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The door back to the front room and the inner sill visible beyond it.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_base",
+      "package_id": "pkg_subloc_lu_xian_pavilion_balcony",
+      "location_id": "subloc_lu_xian_pavilion_balcony",
+      "entity_id": "subloc_lu_xian_pavilion_balcony",
+      "entity_kind": "location",
+      "reference_contract": {
+        "schema": "storyatom.reference_contract.v1",
+        "supplied_reference": {
+          "entity_id": "subloc_lu_xian_pavilion_balcony",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "radial"
+            ]
+          },
+          "asset_binding": null,
+          "identity_authority": "supplied_image"
+        },
+        "gen_reference": {
+          "entity_id": "subloc_lu_xian_pavilion_balcony",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "radial"
+            ]
+          },
+          "visual_identity": "A narrow sash-wide balcony on the third floor with a railing of carved peony lattice. From it the willow on the canal and the flower shop across the lane are visible.",
+          "generation": {
+            "role": "location_identity",
+            "description": "A narrow sash-wide balcony on the third floor with a railing of carved peony lattice. From it the willow on the canal and the flower shop across the lane are visible."
+          }
+        },
+        "fallback_policy": "generated_when_no_supplied_binding"
+      },
+      "selected_branch": "gen_reference",
+      "reference_contract_type": "gen_reference",
+      "source_mode": "generated",
+      "reference_assets": [],
+      "description": "A narrow sash-wide balcony on the third floor with a railing of carved peony lattice. From it the willow on the canal and the flower shop across the lane are visible.",
+      "primary_age_id": null,
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_balcony_rad_000",
+      "location_id": "subloc_lu_xian_pavilion_balcony",
+      "entity_id": "subloc_lu_xian_pavilion_balcony",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_000",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_balcony",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The door back into Mei's room and the lattice railing directly ahead.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_balcony_rad_060",
+      "location_id": "subloc_lu_xian_pavilion_balcony",
+      "entity_id": "subloc_lu_xian_pavilion_balcony",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_060",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_balcony",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The lane below and the flower shop shutter across the road.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_balcony_rad_120",
+      "location_id": "subloc_lu_xian_pavilion_balcony",
+      "entity_id": "subloc_lu_xian_pavilion_balcony",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_120",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_balcony",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The canal surface and the willow on the far bank.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_balcony_rad_180",
+      "location_id": "subloc_lu_xian_pavilion_balcony",
+      "entity_id": "subloc_lu_xian_pavilion_balcony",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_180",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_balcony",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The long view down the lane toward the bridge.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_balcony_rad_240",
+      "location_id": "subloc_lu_xian_pavilion_balcony",
+      "entity_id": "subloc_lu_xian_pavilion_balcony",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_240",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_balcony",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The dark mouth of the lane and the dim lamp in Lin's shed.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_balcony_rad_300",
+      "location_id": "subloc_lu_xian_pavilion_balcony",
+      "entity_id": "subloc_lu_xian_pavilion_balcony",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_300",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_balcony",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The west gable of the pavilion and the roofs beyond.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_base",
+      "package_id": "pkg_subloc_lu_xian_pavilion_main_hall",
+      "location_id": "subloc_lu_xian_pavilion_main_hall",
+      "entity_id": "subloc_lu_xian_pavilion_main_hall",
+      "entity_kind": "location",
+      "reference_contract": {
+        "schema": "storyatom.reference_contract.v1",
+        "supplied_reference": {
+          "entity_id": "subloc_lu_xian_pavilion_main_hall",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "radial"
+            ]
+          },
+          "asset_binding": null,
+          "identity_authority": "supplied_image"
+        },
+        "gen_reference": {
+          "entity_id": "subloc_lu_xian_pavilion_main_hall",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "radial"
+            ]
+          },
+          "visual_identity": "A square hall with a central stage flanked by low tables on three sides and a staircase rising to a balcony of private booths separated by hanging silks on the fourth. The floor is cleared for the flowering.",
+          "generation": {
+            "role": "location_identity",
+            "description": "A square hall with a central stage flanked by low tables on three sides and a staircase rising to a balcony of private booths separated by hanging silks on the fourth. The floor is cleared for the flowering."
+          }
+        },
+        "fallback_policy": "generated_when_no_supplied_binding"
+      },
+      "selected_branch": "gen_reference",
+      "reference_contract_type": "gen_reference",
+      "source_mode": "generated",
+      "reference_assets": [],
+      "description": "A square hall with a central stage flanked by low tables on three sides and a staircase rising to a balcony of private booths separated by hanging silks on the fourth. The floor is cleared for the flowering.",
+      "primary_age_id": null,
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_main_hall_rad_000",
+      "location_id": "subloc_lu_xian_pavilion_main_hall",
+      "entity_id": "subloc_lu_xian_pavilion_main_hall",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_000",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_main_hall",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The main doors and the low tables where ordinary patrons sit.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_main_hall_rad_060",
+      "location_id": "subloc_lu_xian_pavilion_main_hall",
+      "entity_id": "subloc_lu_xian_pavilion_main_hall",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_060",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_main_hall",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The central stage with the red brocade cushion for the flowering.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_main_hall_rad_120",
+      "location_id": "subloc_lu_xian_pavilion_main_hall",
+      "entity_id": "subloc_lu_xian_pavilion_main_hall",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_120",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_main_hall",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The staircase rising to the private booths.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_main_hall_rad_180",
+      "location_id": "subloc_lu_xian_pavilion_main_hall",
+      "entity_id": "subloc_lu_xian_pavilion_main_hall",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_180",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_main_hall",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The iron-grey and green-silk booths behind their curtains.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_main_hall_rad_240",
+      "location_id": "subloc_lu_xian_pavilion_main_hall",
+      "entity_id": "subloc_lu_xian_pavilion_main_hall",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_240",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_main_hall",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The musicians' corner and the kitchen door.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_main_hall_rad_300",
+      "location_id": "subloc_lu_xian_pavilion_main_hall",
+      "entity_id": "subloc_lu_xian_pavilion_main_hall",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_300",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_main_hall",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The back wall and the service passage to the kitchen.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_base",
+      "package_id": "pkg_subloc_lu_xian_pavilion_mei_room",
+      "location_id": "subloc_lu_xian_pavilion_mei_room",
+      "entity_id": "subloc_lu_xian_pavilion_mei_room",
+      "entity_kind": "location",
+      "reference_contract": {
+        "schema": "storyatom.reference_contract.v1",
+        "supplied_reference": {
+          "entity_id": "subloc_lu_xian_pavilion_mei_room",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "radial"
+            ]
+          },
+          "asset_binding": null,
+          "identity_authority": "supplied_image"
+        },
+        "gen_reference": {
+          "entity_id": "subloc_lu_xian_pavilion_mei_room",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "radial"
+            ]
+          },
+          "visual_identity": "A small upper room with a third board from the wall that lifts to reveal a hollow scraped out with a hairpin. A low table for writing, a bronze mirror at the dressing table, and the floorboard hiding place under the bed.",
+          "generation": {
+            "role": "location_identity",
+            "description": "A small upper room with a third board from the wall that lifts to reveal a hollow scraped out with a hairpin. A low table for writing, a bronze mirror at the dressing table, and the floorboard hiding place under the bed."
+          }
+        },
+        "fallback_policy": "generated_when_no_supplied_binding"
+      },
+      "selected_branch": "gen_reference",
+      "reference_contract_type": "gen_reference",
+      "source_mode": "generated",
+      "reference_assets": [],
+      "description": "A small upper room with a third board from the wall that lifts to reveal a hollow scraped out with a hairpin. A low table for writing, a bronze mirror at the dressing table, and the floorboard hiding place under the bed.",
+      "primary_age_id": null,
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_mei_room_rad_000",
+      "location_id": "subloc_lu_xian_pavilion_mei_room",
+      "entity_id": "subloc_lu_xian_pavilion_mei_room",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_000",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_mei_room",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The corridor door and the lacquered chest against the wall.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_mei_room_rad_060",
+      "location_id": "subloc_lu_xian_pavilion_mei_room",
+      "entity_id": "subloc_lu_xian_pavilion_mei_room",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_060",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_mei_room",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The window overlooking the lane and the flower shop beyond.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_mei_room_rad_120",
+      "location_id": "subloc_lu_xian_pavilion_mei_room",
+      "entity_id": "subloc_lu_xian_pavilion_mei_room",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_120",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_mei_room",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The bed and the third board from the wall that conceals the lacquered box.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_mei_room_rad_180",
+      "location_id": "subloc_lu_xian_pavilion_mei_room",
+      "entity_id": "subloc_lu_xian_pavilion_mei_room",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_180",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_mei_room",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The dressing table with the bronze mirror mottled at the edges.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_mei_room_rad_240",
+      "location_id": "subloc_lu_xian_pavilion_mei_room",
+      "entity_id": "subloc_lu_xian_pavilion_mei_room",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_240",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_mei_room",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The writing desk where she copies the Nüjiè and later writes the letter.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_mei_room_rad_300",
+      "location_id": "subloc_lu_xian_pavilion_mei_room",
+      "entity_id": "subloc_lu_xian_pavilion_mei_room",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_300",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_mei_room",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The plain wall and the single oil lamp bracket.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_base",
+      "package_id": "pkg_subloc_lu_xian_pavilion_rehearsal_room",
+      "location_id": "subloc_lu_xian_pavilion_rehearsal_room",
+      "entity_id": "subloc_lu_xian_pavilion_rehearsal_room",
+      "entity_kind": "location",
+      "reference_contract": {
+        "schema": "storyatom.reference_contract.v1",
+        "supplied_reference": {
+          "entity_id": "subloc_lu_xian_pavilion_rehearsal_room",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "radial"
+            ]
+          },
+          "asset_binding": null,
+          "identity_authority": "supplied_image"
+        },
+        "gen_reference": {
+          "entity_id": "subloc_lu_xian_pavilion_rehearsal_room",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "radial"
+            ]
+          },
+          "visual_identity": "A bare room with a single polished-bronze mirror mottled at the edges and a low stool for Madame Chou. The floor is worn smooth from repeated turns and drops.",
+          "generation": {
+            "role": "location_identity",
+            "description": "A bare room with a single polished-bronze mirror mottled at the edges and a low stool for Madame Chou. The floor is worn smooth from repeated turns and drops."
+          }
+        },
+        "fallback_policy": "generated_when_no_supplied_binding"
+      },
+      "selected_branch": "gen_reference",
+      "reference_contract_type": "gen_reference",
+      "source_mode": "generated",
+      "reference_assets": [],
+      "description": "A bare room with a single polished-bronze mirror mottled at the edges and a low stool for Madame Chou. The floor is worn smooth from repeated turns and drops.",
+      "primary_age_id": null,
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_rehearsal_room_rad_000",
+      "location_id": "subloc_lu_xian_pavilion_rehearsal_room",
+      "entity_id": "subloc_lu_xian_pavilion_rehearsal_room",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_000",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_rehearsal_room",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The corridor door and the rack of practice sleeves.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_rehearsal_room_rad_060",
+      "location_id": "subloc_lu_xian_pavilion_rehearsal_room",
+      "entity_id": "subloc_lu_xian_pavilion_rehearsal_room",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_060",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_rehearsal_room",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The mottled bronze mirror on the side wall.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_rehearsal_room_rad_120",
+      "location_id": "subloc_lu_xian_pavilion_rehearsal_room",
+      "entity_id": "subloc_lu_xian_pavilion_rehearsal_room",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_120",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_rehearsal_room",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The far wall with the single high window.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_rehearsal_room_rad_180",
+      "location_id": "subloc_lu_xian_pavilion_rehearsal_room",
+      "entity_id": "subloc_lu_xian_pavilion_rehearsal_room",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_180",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_rehearsal_room",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The stool where Madame Chou sits with the bamboo switch across her knees.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_rehearsal_room_rad_240",
+      "location_id": "subloc_lu_xian_pavilion_rehearsal_room",
+      "entity_id": "subloc_lu_xian_pavilion_rehearsal_room",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_240",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_rehearsal_room",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The open floor space where the four turns and the slow drop are rehearsed.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_rehearsal_room_rad_300",
+      "location_id": "subloc_lu_xian_pavilion_rehearsal_room",
+      "entity_id": "subloc_lu_xian_pavilion_rehearsal_room",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_300",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_rehearsal_room",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The plain wall and the door back into the corridor.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_base",
+      "package_id": "pkg_subloc_lu_xian_pavilion_sitting_room",
+      "location_id": "subloc_lu_xian_pavilion_sitting_room",
+      "entity_id": "subloc_lu_xian_pavilion_sitting_room",
+      "entity_kind": "location",
+      "reference_contract": {
+        "schema": "storyatom.reference_contract.v1",
+        "supplied_reference": {
+          "entity_id": "subloc_lu_xian_pavilion_sitting_room",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "radial"
+            ]
+          },
+          "asset_binding": null,
+          "identity_authority": "supplied_image"
+        },
+        "gen_reference": {
+          "entity_id": "subloc_lu_xian_pavilion_sitting_room",
+          "entity_kind": "location",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "views": [
+              "radial"
+            ]
+          },
+          "visual_identity": "A second-floor private room with a low table for the go board and a single brazier in the corner. The window looks onto the lane.",
+          "generation": {
+            "role": "location_identity",
+            "description": "A second-floor private room with a low table for the go board and a single brazier in the corner. The window looks onto the lane."
+          }
+        },
+        "fallback_policy": "generated_when_no_supplied_binding"
+      },
+      "selected_branch": "gen_reference",
+      "reference_contract_type": "gen_reference",
+      "source_mode": "generated",
+      "reference_assets": [],
+      "description": "A second-floor private room with a low table for the go board and a single brazier in the corner. The window looks onto the lane.",
+      "primary_age_id": null,
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_sitting_room_rad_000",
+      "location_id": "subloc_lu_xian_pavilion_sitting_room",
+      "entity_id": "subloc_lu_xian_pavilion_sitting_room",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_000",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_sitting_room",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The corridor door and the lacquered go case on the shelf.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_sitting_room_rad_060",
+      "location_id": "subloc_lu_xian_pavilion_sitting_room",
+      "entity_id": "subloc_lu_xian_pavilion_sitting_room",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_060",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_sitting_room",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The low table where the stones are placed.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_sitting_room_rad_120",
+      "location_id": "subloc_lu_xian_pavilion_sitting_room",
+      "entity_id": "subloc_lu_xian_pavilion_sitting_room",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_120",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_sitting_room",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The window overlooking the lane and the flower shop.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_sitting_room_rad_180",
+      "location_id": "subloc_lu_xian_pavilion_sitting_room",
+      "entity_id": "subloc_lu_xian_pavilion_sitting_room",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_180",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_sitting_room",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The brazier and the folded red satin bedding against the north wall.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_sitting_room_rad_240",
+      "location_id": "subloc_lu_xian_pavilion_sitting_room",
+      "entity_id": "subloc_lu_xian_pavilion_sitting_room",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_240",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_sitting_room",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The cushion where Mei kneels to pour tea.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "location_variant",
+      "package_id": "pkg_subloc_lu_xian_pavilion_sitting_room_rad_300",
+      "location_id": "subloc_lu_xian_pavilion_sitting_room",
+      "entity_id": "subloc_lu_xian_pavilion_sitting_room",
+      "entity_kind": "location",
+      "variant_kind": "view",
+      "variant_id": "rad_300",
+      "parent_package_id": "pkg_subloc_lu_xian_pavilion_sitting_room",
+      "target_age_id": null,
+      "view_family": "radial",
+      "description": "The plain wall and the single jade toggle on the door frame.",
+      "provider_ready": true
+    }
+  ],
+  "gaps": [
+    {
+      "kind": "state_cast_missing",
+      "where": "state_a_qiao_servant",
+      "detail": "cast_a_qiao is named by this state but no cast_ node exists"
+    },
+    {
+      "kind": "state_cast_missing",
+      "where": "state_commander_zhao_military",
+      "detail": "cast_commander_zhao is named by this state but no cast_ node exists"
+    },
+    {
+      "kind": "state_cast_missing",
+      "where": "state_lin_working",
+      "detail": "cast_lin is named by this state but no cast_ node exists"
+    },
+    {
+      "kind": "state_cast_missing",
+      "where": "state_madame_chou_mistress",
+      "detail": "cast_madame_chou is named by this state but no cast_ node exists"
+    },
+    {
+      "kind": "state_cast_missing",
+      "where": "state_mei_after_release",
+      "detail": "cast_mei is named by this state but no cast_ node exists"
+    },
+    {
+      "kind": "state_cast_missing",
+      "where": "state_mei_bridal_red",
+      "detail": "cast_mei is named by this state but no cast_ node exists"
+    },
+    {
+      "kind": "state_cast_missing",
+      "where": "state_mei_rehearsal_week",
+      "detail": "cast_mei is named by this state but no cast_ node exists"
+    },
+    {
+      "kind": "state_cast_missing",
+      "where": "state_min_zhu_first_meetings",
+      "detail": "cast_min_zhu is named by this state but no cast_ node exists"
+    },
+    {
+      "kind": "state_cast_missing",
+      "where": "state_min_zhu_wager_night",
+      "detail": "cast_min_zhu is named by this state but no cast_ node exists"
+    },
+    {
+      "kind": "state_cast_missing",
+      "where": "state_sister_wan_chaperone",
+      "detail": "cast_sister_wan is named by this state but no cast_ node exists"
+    }
+  ],
+  "scope": "feature-length",
+  "authoring_revision": "sha256:ae53902b32fc3a37356c54986df8c0a63cc143986d5c88d6181ef16e65f40f48"
+}
