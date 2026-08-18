@@ -19,9 +19,12 @@ returned 409. The story was there; only the copy being priced was empty.
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Sequence
 
 from pipeline.storyatom.graph_handle import StoryAtomGraph
+
+LOGGER = logging.getLogger(__name__)
 
 #: Provisional frame slots get a small buffer so stage-4 multi-frame authoring
 #: cannot exceed the ceiling the gate approved. Mirrors the v5 planner: ~10%,
@@ -76,9 +79,10 @@ def _package_item_ids(
 
     try:
         authority = resolve_package_authority(sa.project_dir)
-    except PackageReadError:
-        # A stale web-pod handoff must not hide the graph units this gate
-        # still has to price. Callers fall back to frames/beats/pages.
+    except Exception:
+        # Package authority is optional for pricing enumeration. A stale or
+        # unreadable handoff must not hide the graph units the gate still
+        # has to charge for. Callers fall back to frames/beats/pages/clips.
         return None
     if authority.registry is None:
         return None
@@ -98,12 +102,17 @@ def expected_items(
     stage: str,
     *,
     only: Sequence[str] | None = None,
+    use_packages: bool = True,
 ) -> tuple[str, ...]:
     """The payable units ``stage`` will render for this project.
 
     ``only`` narrows to a scoped re-render's execution set, keyed per stage on
     its natural unit — entities for references, pictures for frames and clips,
     pages for pages — so a scoped run is charged for its own work and no more.
+
+    ``use_packages`` is the package-native census when the handoff is current.
+    Spend and catch-up pass ``False`` when that census cannot be classified so
+    the graph units still get a price instead of a 409.
     """
     wanted = None if only is None else {_text(item) for item in only if _text(item)}
 
@@ -114,7 +123,7 @@ def expected_items(
         return _reference_items(sa, wanted)
 
     if stage == "frames":
-        packaged = _package_item_ids(sa, "frame", wanted)
+        packaged = _package_item_ids(sa, "frame", wanted) if use_packages else None
         if packaged is not None:
             return tuple(f"frame:{cid}" for cid in packaged)
         frames = [unit for unit in sa.frames() if keep(unit.cid)]
@@ -132,7 +141,7 @@ def expected_items(
         return tuple([*beat_items, *(f"beat_frame_buffer:{i}" for i in range(buffer_n))])
 
     if stage == "pages":
-        packaged = _package_item_ids(sa, "comic_page", wanted)
+        packaged = _package_item_ids(sa, "comic_page", wanted) if use_packages else None
         if packaged is not None:
             return tuple(f"page:{cid}" for cid in packaged)
         pages = [_text(row.get("cid")) for row in sa.pages()]
@@ -158,7 +167,7 @@ def expected_items(
         return tuple(f"page:{unit.cid}" for unit in sa.panels() if keep(unit.cid))
 
     if stage == "clips":
-        packaged = _package_item_ids(sa, "clip", wanted)
+        packaged = _package_item_ids(sa, "clip", wanted) if use_packages else None
         if packaged is not None:
             return tuple(f"clip:{cid}" for cid in packaged)
         prompted = [
@@ -393,7 +402,12 @@ def job_ceiling_usd(
                 project_dir=project_dir,
                 only=stage_only,
             )
-        except SpendAuthorizationError:
+        except Exception as exc:
+            from pipeline.ensemble.spend import _price
+            from pipeline.storyatom.packages import PackageReadError
+
+            if not isinstance(exc, (SpendAuthorizationError, PackageReadError)):
+                raise
             # An unscoped comic page plan legitimately becomes empty after all
             # authored pages are durable/current. Keep that completion local to
             # this stage: carrying one shared boolean into a later failed stage
@@ -402,7 +416,14 @@ def job_ceiling_usd(
             # The same is true of a scoped recovery prerequisite: a one-frame
             # retry may list already-rendered cast/prop/place bindings. Those
             # stages have nothing left to pay and must not reject the frame.
-            stage_complete = not expected_items(sa, stage, only=stage_only) and (
+            floor = expected_items(
+                sa, stage, only=stage_only, use_packages=False
+            )
+            if floor:
+                total += round(float(_price(stage)) * len(floor), 6)
+                priced_any = True
+                continue
+            stage_complete = not floor and (
                 stage_only is not None
                 or (
                     stage == "pages"

@@ -676,6 +676,74 @@ def test_frames_price_from_graph_when_package_handoff_is_stale(
     assert plan.estimated_max_usd > 0
 
 
+def test_job_ceiling_prices_frames_when_package_handoff_is_stale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from pipeline.media.items import job_ceiling_usd
+    from pipeline.storyatom.packages.reader import HANDOFF_FORMAT
+
+    project = tmp_path / "e2e_verify"
+    source = project / "source_files"
+    source.mkdir(parents=True)
+    (source / "onboarding_config.json").write_text(
+        json.dumps({"projectScope": "short_story", "projectScopes": ["short_story"]}),
+        encoding="utf-8",
+    )
+    graph = project / "story_atom" / "handoff" / "graph"
+    graph.mkdir(parents=True)
+    (graph / "generation_packages.short-film.json").write_text(
+        json.dumps(
+            {
+                "format": HANDOFF_FORMAT,
+                "authoring_revision": (
+                    "sha256:2648fdb685b425167098d099505799288327a5d7791ffe86708127d81e29e737"
+                ),
+                "families": ["frame"],
+                "package_count": 1,
+                "gaps": [],
+                "packages": [
+                    {
+                        "package_kind": "frame",
+                        "frame_id": "frame_scene_0001_0001",
+                        "provider_ready": True,
+                        "prompt": "The courier waits.",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    class Graph:
+        ready = True
+        project_dir = project
+
+        def authoring_hash(self, _stage: str) -> str:
+            return "a" * 64
+
+        def frames(self):
+            return [SimpleNamespace(cid="frame_scene_0001_0001", video_prompt="")]
+
+        def beats(self):
+            return [{"cid": "beat_0001"}]
+
+        def pages(self):
+            return []
+
+    monkeypatch.setattr(
+        "pipeline.storyatom.adapter.current_authoring_revision",
+        lambda *_args, **_kwargs: (
+            "sha256:ed58237dbdf7a09e11438d521dcc8a72fc9646c8bbf2efc24614ceeebb81747b"
+        ),
+    )
+
+    ceiling = job_ceiling_usd(Graph(), project, "frame_generation")
+    assert ceiling is not None
+    assert ceiling > 0
+
+
 # --- durable spend records (live incident 2026-07-27) ------------------------
 #
 # frame_generation failed four times with SpendAuthorizationError on three
