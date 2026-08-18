@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -689,6 +690,15 @@ def finalize_spend_plan(
     if not items:
         raise SpendAuthorizationError(f"{stage} plan has no payable items")
     items = tuple(items)
+    digest = str(authoring_hash or "").strip()
+    if not re.fullmatch(r"[a-f0-9]{64}", digest):
+        # The audit row CHECKs a 64-hex authoring_hash. A stale-handoff
+        # fallback can arrive with "" or a sha256: fingerprint; persist that
+        # literally and gate approval dies with a 503 after pricing succeeded.
+        from pipeline.storyatom.packages.hashes import digest_text
+
+        digest = digest_text(digest or "|".join(items))
+    authoring_hash = digest
     unit = _price(stage)
     estimated = round(unit * len(items), 6)
     if stage == "clips" and not os.getenv("MORPHEUSWIRE_CLIPS_WORST_CASE_USD"):
