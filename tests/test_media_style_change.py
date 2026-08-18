@@ -35,9 +35,11 @@ from pipeline.handlers.models import MODEL_ROUTES, RESOLUTION_SPECS
 from pipeline.media_style import MEDIA_STYLE_PREFIX, restyle_prompt
 from web.media_style_service import (
     MODE_FREE,
+    MODE_NOOP,
     MODE_RESTORE,
     MODE_RESTYLE,
     MediaStyleError,
+    apply_style_change,
     quote_style_change,
 )
 
@@ -204,11 +206,18 @@ def test_restyle_is_a_render_operation() -> None:
     assert hasattr(EnsembleMediaRuntime, "restyle_media")
 
 
-def test_the_restyle_job_re_renders_clips_along_the_same_dag() -> None:
+def test_the_restyle_job_re_renders_clips_along_the_same_dag(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Stage 2 is a dirty-scoped clip render, not a full one."""
     import argparse
 
     from pipeline.ensemble.worker_bridge import build_command_plan
+
+    monkeypatch.setattr(
+        "pipeline.ensemble.spend.stage_spend_required",
+        lambda *_args, **_kwargs: True,
+    )
 
     plan = build_command_plan(
         argparse.Namespace(
@@ -231,6 +240,46 @@ def test_the_restyle_job_re_renders_clips_along_the_same_dag() -> None:
     # ledger or compatibility flag to keep the rerender scoped.
     assert clip_command[1:3] == ["-m", "pipeline.media.cli"]
     assert "--dirty-only" not in clip_command
+
+
+def test_comic_only_restyle_stops_after_stills(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import argparse
+
+    from pipeline.ensemble.worker_bridge import build_command_plan
+
+    monkeypatch.setattr(
+        "pipeline.ensemble.spend.stage_spend_required",
+        lambda *_args, **_kwargs: False,
+    )
+    args = argparse.Namespace(
+        project_dir="comic",
+        project_id="pid",
+        target_phase=6,
+        operation="media_restyle",
+    )
+
+    assert [label for label, _command in build_command_plan(args)] == [
+        "Native_media_restyle"
+    ]
+
+
+def test_bridge_accepts_legacy_namespace_without_only() -> None:
+    import argparse
+
+    from pipeline.ensemble.worker_bridge import build_command_plan
+
+    plan = build_command_plan(
+        argparse.Namespace(
+            project_dir="p",
+            project_id="pid",
+            target_phase=1,
+            operation="atom_outline",
+        )
+    )
+
+    assert plan and plan[0][0] == "Story_Atom_authoring_stage_1"
 
 
 def test_a_gateless_operation_is_not_graded_on_its_phase_fact() -> None:
@@ -293,6 +342,90 @@ def test_an_unknown_style_is_refused(tmp_path: Path) -> None:
     _project_with_style(tmp_path, "live_clear")
     with pytest.raises(MediaStyleError):
         quote_style_change(tmp_path, "vaporwave")
+
+
+def test_selecting_the_current_style_is_an_explicit_noop(tmp_path: Path) -> None:
+    _project_with_style(tmp_path, "live_clear")
+    _rendered_project(tmp_path)
+    before = (tmp_path / "frames/composed/f_001_gen.png").read_bytes()
+
+    quote = quote_style_change(tmp_path, "live_clear")
+    result = apply_style_change(tmp_path, "live_clear")
+
+    assert quote.mode == MODE_NOOP
+    assert result.quote.mode == MODE_NOOP
+    assert result.needs_restyle_job is False
+    assert not (tmp_path / "media_branches/live_clear").exists()
+    assert (tmp_path / "frames/composed/f_001_gen.png").read_bytes() == before
+
+
+def test_split_style_authorities_are_not_reported_as_a_noop(tmp_path: Path) -> None:
+    from pipeline.storyatom.production_state import empty_state, save_production_state
+
+    _project_with_style(tmp_path, "live_clear")
+    state = empty_state()
+    state["media_style"] = "new_digital_anime"
+    state["media_style_prefix"] = MEDIA_STYLE_PREFIX["new_digital_anime"]
+    save_production_state(tmp_path, state)
+
+    quote = quote_style_change(tmp_path, "new_digital_anime")
+
+    # The claimed-worker replay still has to synchronize onboarding before
+    # this target can be considered committed/idempotent.
+    assert quote.mode == MODE_FREE
+
+
+def test_style_change_checkpoint_stops_before_next_filesystem_mutation(
+    tmp_path: Path,
+) -> None:
+    _project_with_style(tmp_path, "live_clear")
+    _rendered_project(tmp_path)
+    before_config = (
+        tmp_path / "source_files/onboarding_config.json"
+    ).read_bytes()
+
+    class LeaseLost(RuntimeError):
+        pass
+
+    calls = 0
+
+    def checkpoint() -> None:
+        nonlocal calls
+        calls += 1
+        # Service + archive checkpoints reach this after branch setup but
+        # before its first copy. The callback's exact exception must escape.
+        if calls == 8:
+            raise LeaseLost("lease lost")
+
+    with pytest.raises(LeaseLost, match="lease lost"):
+        apply_style_change(
+            tmp_path,
+            "new_digital_anime",
+            checkpoint=checkpoint,
+        )
+
+    assert calls == 8
+    assert (tmp_path / "source_files/onboarding_config.json").read_bytes() == before_config
+    assert (tmp_path / "frames/composed/f_001_gen.png").read_bytes() == b"frame-live"
+
+
+def test_claimed_replay_finishes_restore_when_style_files_already_match(
+    tmp_path: Path,
+) -> None:
+    _project_with_style(tmp_path, "live_clear")
+    _rendered_project(tmp_path)
+    archive_branch(tmp_path, "live_clear")
+    # Model a crashed prior claim: authorities reached the target but one of
+    # the branch heads did not. A normal user selection is a no-op; the durable
+    # claimed replay must still finish the promised restore.
+    _project_with_style(tmp_path, "live_clear")
+    _write(tmp_path, "frames/composed/f_001_gen.png", b"partial-old-style")
+
+    result = apply_style_change(tmp_path, "live_clear", replay=True)
+
+    assert result.quote.mode == MODE_RESTORE
+    assert result.restored_paths
+    assert (tmp_path / "frames/composed/f_001_gen.png").read_bytes() == b"frame-live"
 
 
 # ── crowds ───────────────────────────────────────────────────────────

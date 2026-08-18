@@ -159,6 +159,31 @@ def _is_video_conditioning_reference(path: Path) -> bool:
     )
 
 
+def _authoritative_reference_input_error(inp: VideoClipInput) -> str:
+    """Validate exact package paths without weakening filesystem confinement."""
+    if not inp.authoritative_reference_plan:
+        return ""
+    root = inp.output_dir.resolve()
+    candidates = [
+        inp.frame_image_path,
+        *inp.reference_images,
+        *inp.owned_frame_images,
+    ]
+    for path in dict.fromkeys(candidates):
+        try:
+            resolved = path.resolve(strict=True)
+            resolved.relative_to(root)
+        except (OSError, ValueError):
+            return f"authoritative reference escapes project or is not a file: {path}"
+        try:
+            valid = resolved.is_file() and resolved.stat().st_size > 0
+        except OSError:
+            valid = False
+        if not valid:
+            return f"authoritative reference is not a non-empty file: {path}"
+    return ""
+
+
 def _slim_motion_prompt(prompt: str, *, drop_dialogue: bool = False) -> str:
     """Drop sections already rendered onto prompt_sheet_video.png.
 
@@ -518,6 +543,15 @@ class VideoClipHandler(BaseHandler):
         route = MODEL_ROUTES[self.handler_name]
         model = route.primary
 
+        confinement_error = _authoritative_reference_input_error(inp)
+        if confinement_error:
+            return VideoClipOutput(
+                success=False,
+                frame_id=inp.frame_id,
+                error=confinement_error,
+                elapsed_s=time.monotonic() - t0,
+            )
+
         # Build output path
         output_path = inp.output_dir / frame_video_path(inp.frame_id)
         output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -616,9 +650,24 @@ class VideoClipHandler(BaseHandler):
         for path in list(inp.reference_images) + list(inp.owned_frame_images):
             if not path.exists() or path in seen_refs:
                 continue
-            if path in inp.owned_frame_images or _is_video_conditioning_reference(path):
+            if (
+                inp.authoritative_reference_plan
+                or path in inp.owned_frame_images
+                or _is_video_conditioning_reference(path)
+            ):
                 seen_refs.add(path)
                 conditioning_refs.append(path)
+        if (
+            inp.authoritative_reference_plan
+            and prompt_sheet_path is not None
+            and len(conditioning_refs) >= R2V_REFERENCE_IMAGE_LIMIT - 1
+        ):
+            # The opening image plus six authored references fill every
+            # provider slot. A Morpheus-rendered prompt sheet is packaging
+            # metadata, never authority to displace an agent-required image.
+            with suppress(OSError):
+                prompt_sheet_path.unlink()
+            prompt_sheet_path = None
         middle_limit = R2V_REFERENCE_IMAGE_LIMIT - 1 - (1 if prompt_sheet_path else 0)
         for idx, ref_path in enumerate(conditioning_refs[:max(0, middle_limit)]):
             normalized = self._normalize_reference_to_16x9(

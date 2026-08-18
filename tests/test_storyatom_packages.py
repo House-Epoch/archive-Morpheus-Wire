@@ -23,7 +23,7 @@ from pipeline.storyatom.packages.execute import execute_packages
 from pipeline.storyatom.packages.instruction import package_instruction
 from pipeline.storyatom.production_state import empty_state, save_production_state, stamp_package_execution
 
-PIN = "97213227351884cafb511969070b3a7a04d780e9"
+PIN = "2bb43147f2593ba53826a07c468670b6853e5c19"
 
 CAST_BASE = {
     "package_kind": "cast_base",
@@ -600,22 +600,75 @@ def test_pre_package_complete_artifact_is_not_rebilled_when_bindings_are_absent(
     assert planned[0].readiness == "complete"
 
 
-def test_package_spend_prices_a_blocked_retry_target(tmp_path: Path) -> None:
-    from pipeline.storyatom.packages.spend import package_spend_items
+def test_package_spend_keeps_blocked_retry_target_out_of_authorization(
+    tmp_path: Path,
+) -> None:
+    from pipeline.storyatom.packages.spend import package_spend_census
 
     project = _project_with_handoff(tmp_path, _manifest(FRAME))
-    items = package_spend_items(project, kinds={"frame"})
+    census = package_spend_census(project, kinds={"frame"})
 
-    assert [(item["kind"], item["id"], item["readiness"]) for item in items] == [
-        ("frame", "frame_scene_0001_0001", "waiting_for_reference")
-    ]
+    assert census.authored == 1
+    assert census.payable == ()
 
 
-def test_package_spend_scopes_retry_to_failed_target(tmp_path: Path) -> None:
+def test_stage_spend_classifier_does_not_reprice_blocked_package_from_graph(
+    tmp_path: Path,
+) -> None:
+    from pipeline.ensemble.spend import SKIP, classify_stage_spend
+
+    project = _project_with_handoff(
+        tmp_path,
+        _manifest(FRAME),
+        scope="feature-length",
+    )
+    graph = project / "story_atom" / "handoff" / "graph" / "project_graph.json"
+    graph.write_text(
+        json.dumps(
+            {
+                "schema": "storyatom.graph/v1.5",
+                "nodes": [
+                    {"cid": "frame_scene_0001_0001", "fields": {"composition": "Ren"}},
+                    {
+                        "cid": "image_frame_scene_0001_0001",
+                        "fields": {
+                            "of": "frame_scene_0001_0001",
+                            "prompt": "Ren over the ledger",
+                        },
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    config = project / "source_files" / "onboarding_config.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(
+        json.dumps({"projectScope": "film", "projectScopes": ["film"]}),
+        encoding="utf-8",
+    )
+
+    verdict = classify_stage_spend(None, "frames", project_dir=project)
+
+    assert verdict.verdict == SKIP
+    assert verdict.source == "storyatom.packages"
+    assert verdict.reason == "no authored frames package is currently executable"
+
+
+def test_package_spend_scopes_retry_to_ready_target(tmp_path: Path) -> None:
     from pipeline.storyatom.packages.spend import package_spend_items
 
-    second = FRAME | {"sequence": 2, "frame_id": "frame_scene_0001_0002"}
-    project = _project_with_handoff(tmp_path, _manifest(FRAME, second))
+    ready = FRAME | {
+        "reference_bindings": {
+            "cast": [],
+            "presence": [],
+            "props": [],
+            "places": [],
+            "carried": [],
+        }
+    }
+    second = ready | {"sequence": 2, "frame_id": "frame_scene_0001_0002"}
+    project = _project_with_handoff(tmp_path, _manifest(ready, second))
 
     items = package_spend_items(
         project,
@@ -628,23 +681,24 @@ def test_package_spend_scopes_retry_to_failed_target(tmp_path: Path) -> None:
     ]
 
 
-def test_package_spend_matches_cast_state_retry_alias(tmp_path: Path) -> None:
-    from pipeline.storyatom.packages.spend import package_spend_items
+def test_package_spend_alias_selects_blocked_cast_state_without_charging(
+    tmp_path: Path,
+) -> None:
+    from pipeline.storyatom.packages.spend import package_spend_census
 
     project = _project_with_handoff(
         tmp_path,
         _manifest(CAST_BASE, CAST_AGE, CAST_STATE),
     )
 
-    items = package_spend_items(
+    census = package_spend_census(
         project,
         kinds={"cast_base", "cast_variant"},
         only=("state_ren_oilskin",),
     )
 
-    assert [(item["kind"], item["id"]) for item in items] == [
-        ("cast_variant", "pkg_cast_ren_state_ren_oilskin")
-    ]
+    assert census.authored == 1
+    assert census.payable == ()
 
 
 def test_package_recovery_reports_only_missing_media_dependencies(tmp_path: Path) -> None:
@@ -763,7 +817,11 @@ def test_mixed_video_retry_does_not_price_the_unrelated_primary_lane(
     from pipeline.media.items import paid_stage_scopes_for_job
 
     second = FRAME | {"sequence": 2, "frame_id": "frame_scene_0001_0002"}
-    project = _project_with_handoff(tmp_path, _manifest(FRAME, second, CLIP, PAGE))
+    project = _project_with_handoff(
+        tmp_path,
+        _manifest(FRAME, second, CLIP, PAGE),
+        scope="feature-length",
+    )
     config = project / "source_files" / "onboarding_config.json"
     config.parent.mkdir(parents=True)
     config.write_text(

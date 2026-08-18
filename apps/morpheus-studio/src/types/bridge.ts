@@ -1,3 +1,5 @@
+import type { ExecutionState } from './index';
+
 export interface BridgeProjectSummary {
   id: string;
   name: string;
@@ -19,6 +21,7 @@ export interface BridgeProjectSummary {
     message?: string | null;
     cancelRequested?: boolean;
     updatedAt?: string | null;
+    execution?: ExecutionState | null;
   } | null;
   coverImageUrl?: string | null;
   coverSummary?: string | null;

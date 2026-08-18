@@ -305,6 +305,42 @@ def test_real_runtime_never_constructs_provider_without_authorization(
     assert called is False
 
 
+def test_legacy_restyle_runtime_never_constructs_provider_without_authorization(
+    built_pipeline, monkeypatch
+) -> None:
+    import pipeline.ensemble.media_runtime as media_runtime
+
+    still = Path(built_pipeline.project_dir) / "frames" / "composed" / "restyle_guard.png"
+    still.parent.mkdir(parents=True, exist_ok=True)
+    still.write_bytes(b"before")
+    called = False
+
+    def forbidden_handler(*_args, **_kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("restyle provider handler must not be constructed")
+
+    monkeypatch.setenv("MORPHEUSWIRE_REQUIRE_MEDIA_SPEND_AUTHORIZATION", "1")
+    monkeypatch.setattr(media_runtime, "get_handler", forbidden_handler)
+    runtime = EnsembleMediaRuntime(built_pipeline)
+
+    with pytest.raises(SpendAuthorizationError, match="awaits explicit"):
+        asyncio.run(runtime.restyle_media())
+
+    assert called is False
+
+
+def test_generic_v5_spend_planner_never_prices_clips_as_restyle(
+    built_pipeline,
+) -> None:
+    """Restyle inventory belongs to the package-native production overlay."""
+    graph = built_pipeline._graph()
+    assert graph.beats, "fixture must contain clips for the fallthrough guard"
+
+    with pytest.raises(SpendAuthorizationError, match="restyle plan has no payable items"):
+        build_spend_plan(graph, "restyle")
+
+
 async def _stub_upload(_project_dir: Path, rel: str | Path) -> dict[str, object]:
     """Stands in for a successful publish; the route requires a publisher."""
     return {"storage_object_path": str(rel)}

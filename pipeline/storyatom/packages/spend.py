@@ -7,7 +7,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from pipeline.storyatom.packages.planner import COMPLETE, GENERATING, QUEUED, plan_packages
+from pipeline.storyatom.packages.planner import (
+    READY_FOR_GENERATION,
+    STALE,
+    plan_packages,
+)
 from pipeline.storyatom.packages.registry import PackageRegistry
 
 
@@ -19,11 +23,12 @@ _SLOT = {
     "clip": "video_clip",
 }
 
-# Packages in these states owe no *new* money: COMPLETE is already rendered and
-# paid, QUEUED/GENERATING are in flight under an authorization that already
-# exists. Everything else (waiting, awaiting gate, ready, failed, stale) is work
-# the upcoming job can still reach and must therefore be priced.
-_SETTLED = {COMPLETE, QUEUED, GENERATING}
+# A package may enter a new authorization only when the executor could make the
+# provider call now. Waiting-for-parent/reference/Story-Atom/gate states are
+# evidence for the planner and UI, not payable work. COMPLETE force retries are
+# priced explicitly by the executing workflow after the caller supplies force;
+# this census has no such authorization context.
+_CHARGEABLE = {READY_FOR_GENERATION, STALE}
 
 
 @dataclass(frozen=True)
@@ -38,13 +43,16 @@ class PackageSpendCensus:
       At the script gate that is the *normal* state, because wave 8 writes frame
       packages inside ``frame_generation`` — the job the gate has to authorize.
       The graph enumeration is the correct price here.
-    * ``authored > 0 and not payable`` — every authored unit is complete or in
-      flight. The correct price is zero. Falling back to the graph here would
-      re-charge for media that already rendered.
+    * ``authored > 0 and not payable`` — every authored unit is complete, in
+      flight, or blocked on a prerequisite/user gate. The correct price *now*
+      is zero. Falling back to the graph would either re-charge rendered media
+      or authorize a provider call the executor must refuse.
     """
 
     authored: int
     payable: tuple[dict[str, Any], ...]
+    authoring_revision: str = ""
+    execution_lane: str = ""
 
     @property
     def has_packages(self) -> bool:
@@ -60,20 +68,18 @@ def package_spend_census(
     kinds: set[str] | None = None,
     scope: str | None = None,
     only: Sequence[str] | None = None,
+    registry: PackageRegistry | None = None,
 ) -> PackageSpendCensus:
-    """How many packages of ``kinds`` exist, and which of them still owe money."""
-    registry = PackageRegistry.load(project_dir, scope=scope)
+    """How many packages exist, and which can enter a provider authorization now."""
+    registry = registry or PackageRegistry.load(project_dir, scope=scope)
     payable: list[dict[str, Any]] = []
     authored = 0
     for planned in plan_packages(project_dir, registry, kinds=kinds, only=only):
         authored += 1
-        # A gate prices the work the upcoming job can reach, not only packages
-        # that happen to be executable before that job starts.  Frame packages
-        # commonly wait for Story Atom leaves or references at Script approval;
-        # failed packages are exactly what Retry must re-price.  Excluding those
-        # states made a 55/56 frame recovery answer "no payable items" and kept
-        # the Retry request from ever reaching the atomic server endpoint.
-        if planned.readiness in _SETTLED:
+        # A hold/authorization must describe work the corresponding executor can
+        # actually perform. Dependencies are separate ordered paid scopes; force
+        # never turns their waiting states into provider authority.
+        if planned.readiness not in _CHARGEABLE:
             continue
         payable.append(
             {
@@ -82,9 +88,16 @@ def package_spend_census(
                 "slot": _SLOT.get(planned.kind, planned.kind),
                 "readiness": planned.readiness,
                 "package_hash": planned.package_hash,
+                "authoring_revision": planned.authoring_revision,
+                "execution_lane": planned.execution_lane,
             }
         )
-    return PackageSpendCensus(authored=authored, payable=tuple(payable))
+    return PackageSpendCensus(
+        authored=authored,
+        payable=tuple(payable),
+        authoring_revision=registry.authoring_revision,
+        execution_lane=registry.execution_lane,
+    )
 
 
 def package_spend_items(

@@ -75,6 +75,8 @@ def test_workspace_worker_overlay_identifies_legacy_missing_media(
             "kind": "media",
             "status": "failed",
             "errorType": "render failed",
+            "reasonCode": "execution_failed",
+            "displayMessage": "This media item did not finish.",
         }
     ]
     assert workers[0]["failedCount"] == 1
@@ -104,6 +106,7 @@ def _deps(
     run_directory_jobs_inline=True,
     schedule_background=None,
     project_workers_payload=None,
+    gateway_log=None,
 ) -> gateway_bridge_projects.GatewayBridgeProjectDependencies:
     async def default_require_authenticated_user(_request):
         return {"id": "owner_1", "email": "owner@example.com"}
@@ -187,7 +190,7 @@ def _deps(
         delete_user_project_row=delete_user_project_row or default_delete_user_project_row,
         normalize_email=lambda value: str(value or "").strip().lower(),
         super_admin_emails={"admin@example.com"},
-        gateway_log=lambda *_args, **_kwargs: None,
+        gateway_log=gateway_log or (lambda *_args, **_kwargs: None),
         run_directory_jobs_inline=run_directory_jobs_inline,
         schedule_background=schedule_background or (lambda coro: coro),
         project_workers_payload=project_workers_payload or default_project_workers_payload,
@@ -267,6 +270,38 @@ def test_bridge_create_project_accepts_comic_and_forwards_scopes(tmp_path: Path)
     assert "--project-scope" not in argv
 
 
+def test_bridge_create_project_sanitizes_subprocess_failure(tmp_path: Path) -> None:
+    script = tmp_path / "scripts" / "create_project.py"
+    script.parent.mkdir(parents=True)
+    script.write_text(
+        "import sys\n"
+        "sys.stderr.write('Traceback /private/owner/project token=super-secret')\n"
+        "raise SystemExit(1)\n",
+        encoding="utf-8",
+    )
+    deps = _deps(tmp_path, {})
+
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(
+            gateway_bridge_projects.bridge_create_project(
+                gateway_bridge_projects.BridgeCreateProjectRequest(name="Private failure"),
+                object(),
+                deps=deps,
+            )
+        )
+
+    assert exc_info.value.status_code == 500
+    assert exc_info.value.detail == {
+        "code": "project_creation_failed",
+        "message": "Project creation could not be completed.",
+        "state": "failed",
+        "action": "retry",
+        "retryable": True,
+    }
+    assert "super-secret" not in repr(exc_info.value.detail)
+    assert "/private/owner" not in repr(exc_info.value.detail)
+
+
 def test_bridge_update_project_patches_allowed_name(tmp_path: Path) -> None:
     calls: dict[str, Any] = {}
 
@@ -308,6 +343,42 @@ def test_bridge_update_project_patches_allowed_name(tmp_path: Path) -> None:
         "project_id": "project_1",
         "patch": {"name": "Renamed Project"},
     }
+
+
+def test_bridge_update_project_sanitizes_persistence_failure(tmp_path: Path) -> None:
+    class Request:
+        async def json(self) -> dict[str, Any]:
+            return {"name": "Renamed Project"}
+
+    class Persistence:
+        async def update_project_listing_fields(self, _project_id: str, _patch: dict[str, Any]) -> None:
+            raise RuntimeError("Traceback /private/owner/project token=super-secret")
+
+    deps = _deps(
+        tmp_path,
+        {},
+        get_projects_persistence=lambda _client: Persistence(),
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(
+            gateway_bridge_projects.bridge_update_project(
+                "project_1",
+                Request(),
+                deps=deps,
+            )
+        )
+
+    assert exc_info.value.status_code == 502
+    assert exc_info.value.detail == {
+        "code": "project_update_failed",
+        "message": "Project changes could not be saved.",
+        "state": "failed",
+        "action": "retry",
+        "retryable": True,
+    }
+    assert "super-secret" not in repr(exc_info.value.detail)
+    assert "/private/owner" not in repr(exc_info.value.detail)
 
 
 def test_summary_from_row_does_not_fabricate_missing_cover_url(tmp_path: Path) -> None:
@@ -741,7 +812,7 @@ def test_bridge_list_projects_includes_latest_pipeline_job_health(tmp_path: Path
                 "job_key": "frame_generation:5:new",
                 "status": "error",
                 "progress": 62,
-                "message": "Frame rendering stopped.",
+                "message": "Traceback /private/owner/project token=super-secret",
                 "cancel_requested": False,
                 "updated_at": "2026-07-30T12:00:00+00:00",
             },
@@ -769,9 +840,33 @@ def test_bridge_list_projects_includes_latest_pipeline_job_health(tmp_path: Path
         "key": "frame_generation:5:new",
         "status": "error",
         "progress": 62,
-        "message": "Frame rendering stopped.",
+        "message": "This step stopped before it finished.",
         "cancelRequested": False,
         "updatedAt": "2026-07-30T12:00:00+00:00",
+        "execution": {
+            "state": "failed",
+            "readiness": None,
+            "reasonCode": "execution_failed",
+            "displayMessage": "This step stopped before it finished.",
+            "action": "retry",
+            "retryable": True,
+            "lane": None,
+            "jobKey": "frame_generation:5:new",
+            "packageId": None,
+            "revisions": {
+                "current": None,
+                "package": None,
+                "input": None,
+                "expected": None,
+                "retryScope": None,
+                "match": None,
+            },
+            "revisionState": None,
+            "replanRequired": False,
+            "resolutionAction": None,
+            "fence": None,
+            "updatedAt": "2026-07-30T12:00:00+00:00",
+        },
     }
 
 
@@ -959,6 +1054,163 @@ def test_bridge_project_workspace_attaches_queue_workers(tmp_path: Path, monkeyp
     assert result["workers"][0]["id"] == "frame_generation"
     assert result["workers"][0]["status"] == "error"
     assert "0004_0011" in result["workers"][0]["message"]
+
+
+def test_bridge_project_workspace_exposes_typed_queue_status_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: dict[str, Any] = {}
+    logs: list[tuple[str, dict[str, Any]]] = []
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+
+    import web.workspace_snapshot as workspace_snapshot
+
+    monkeypatch.setattr(
+        workspace_snapshot,
+        "build_workspace_snapshot",
+        lambda project_id, _project_dir: {
+            "project": {
+                "id": project_id,
+                "status": "generating_video",
+                "progress": 80,
+            },
+            "workers": [],
+        },
+    )
+
+    async def unavailable_workers(_project_id: str):
+        raise RuntimeError("Traceback /private/project token=super-secret")
+
+    def capture_log(_level: int, event: str, **fields: Any) -> None:
+        logs.append((event, fields))
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        project_workers_payload=unavailable_workers,
+        gateway_log=capture_log,
+    )
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_project_workspace(
+            "project_1",
+            object(),
+            deps=deps,
+        )
+    )
+
+    assert [worker["id"] for worker in result["workers"]] == [
+        "pipeline-queue-status"
+    ]
+    assert result["workers"][0]["execution"]["reasonCode"] == (
+        "pipeline_queue_status_unavailable"
+    )
+    assert result["workers"][0]["execution"]["action"] == "wait"
+    assert result["executionState"]["state"] == "blocked"
+    assert result["executionState"]["source"] == "pipeline_job"
+    assert logs == [
+        (
+            "workspace_workers_attach_failed",
+            {"project_id": "project_1", "error_type": "RuntimeError"},
+        )
+    ]
+    assert "super-secret" not in repr(result)
+    assert "/private/project" not in repr(result)
+    assert "super-secret" not in repr(logs)
+
+
+def test_bridge_project_workspace_overlays_current_revision_before_execution_summary(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: dict[str, Any] = {}
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+
+    import web.workspace_snapshot as workspace_snapshot
+    from pipeline.storyatom import adapter
+
+    monkeypatch.setattr(
+        workspace_snapshot,
+        "build_workspace_snapshot",
+        lambda project_id, _project_dir: {
+            "project": {
+                "id": project_id,
+                "status": "generating_video",
+                "progress": 80,
+            },
+            "workers": [],
+        },
+    )
+    monkeypatch.setattr(
+        adapter,
+        "current_authoring_revision",
+        lambda _project_dir: "revision-b",
+    )
+
+    async def queued_stale_worker(_project_id: str):
+        return [
+            {
+                "id": "video_generation",
+                "name": "Film render",
+                "status": "queued",
+                "progress": 0,
+                "message": "Waiting in queue",
+                "expectedAuthoringRevision": "revision-a",
+                # This is a private lease capability and must never cross the
+                # gateway member boundary even if an adapter includes it.
+                "projectFenceToken": "secret-lease-capability",
+                "execution": {
+                    "state": "queued",
+                    "readiness": None,
+                    "reasonCode": "already_queued",
+                    "displayMessage": "Waiting in the generation queue.",
+                    "action": "wait",
+                    "retryable": False,
+                    "jobKey": "video_generation",
+                    "revisions": {"expected": "revision-a"},
+                    "fence": {
+                        "version": 7,
+                        "token": "nested-secret-lease-capability",
+                    },
+                },
+            }
+        ]
+
+    deps = _deps(tmp_path, calls, project_workers_payload=queued_stale_worker)
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_project_workspace(
+            "project_1",
+            object(),
+            deps=deps,
+        )
+    )
+
+    worker = result["workers"][0]
+    assert worker["currentAuthoringRevision"] == "revision-b"
+    assert worker["revisionState"] == "stale"
+    assert worker["replanRequired"] is True
+    assert worker["resolutionAction"] == "retry_current_revision"
+    assert worker["execution"]["state"] == "replanning"
+    assert worker["execution"]["action"] == "retry"
+    assert worker["execution"]["retryable"] is True
+    assert worker["execution"]["resolutionAction"] == "retry_current_revision"
+    assert worker["execution"]["fence"] == {"version": 7}
+    assert worker["execution"]["revisions"] == {
+        "expected": "revision-a",
+        "current": "revision-b",
+        "match": False,
+    }
+    assert "projectFenceToken" not in worker
+    assert "secret-lease-capability" not in repr(result)
+    assert "nested-secret-lease-capability" not in repr(result)
+    assert "failedItems" not in worker
+    assert result["executionState"]["state"] == "replanning"
+    assert result["executionState"]["action"] == "retry"
+    assert result["executionState"]["source"] == "pipeline_job"
 
 
 def test_bridge_project_workspace_overlays_durable_approvals_before_retry(

@@ -346,7 +346,7 @@ def _active_phase_detail(
     contract in `docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`:
 
     * ``status == "error"`` → progress pinned at end-of-active-phase,
-      message set to ``payload.failure_cause`` (or ``"Build failed"``),
+      message set to the structured execution contract's safe display copy,
       and a structured ``{"kind": "failure", "retryable": True,
       "lastFailureMessage": <message>}`` sentinel so the workspace can
       swap the frozen progress bar for a red failure badge + Retry CTA.
@@ -364,7 +364,12 @@ def _active_phase_detail(
     if status_hint is not None:
         status_value = str(status_hint.get("status") or "").strip().lower()
         cancel_flag = bool(status_hint.get("cancel_requested"))
-        message = str(status_hint.get("message") or "").strip()
+        execution = (
+            status_hint.get("execution")
+            if isinstance(status_hint.get("execution"), dict)
+            else {}
+        )
+        safe_message = str(execution.get("displayMessage") or "").strip()
         # Pause-vs-fail split. A user cancel can land on the row in two
         # shapes:
         #   1. status="cancel_requested" (mid-flight — worker hasn't
@@ -376,24 +381,22 @@ def _active_phase_detail(
         if status_value == "cancel_requested" or (status_value == "error" and cancel_flag):
             return (
                 _phase_progress_value(active_phase, 1.0),
-                message or "Paused by user",
+                safe_message or "Generation is paused.",
                 {
                     "kind": "paused",
                     "retryable": True,
-                    "lastMessage": message,
+                    "lastMessage": safe_message or "Generation is paused.",
                 },
             )
         if status_value == "error":
-            payload = status_hint.get("payload")
-            payload = payload if isinstance(payload, dict) else {}
-            failure_cause = str(payload.get("failure_cause") or "").strip() or "Build failed"
+            failure_message = safe_message or "This step stopped before it finished."
             return (
                 _phase_progress_value(active_phase, 1.0),
-                failure_cause,
+                failure_message,
                 {
                     "kind": "failure",
-                    "retryable": True,
-                    "lastFailureMessage": message,
+                    "retryable": bool(execution.get("retryable", True)),
+                    "lastFailureMessage": failure_message,
                 },
             )
 
@@ -1183,6 +1186,23 @@ _PIPELINE_BLOCKED_PHASE_LABELS = {
 }
 
 
+def _blocked_reason_code(value: Any) -> str:
+    text = str(value or "").strip().lower()
+    return text if re.fullmatch(r"[a-z][a-z0-9_]{1,79}", text) else "pipeline_blocked"
+
+
+def _blocked_execution(reason: str, *, retryable: bool = True) -> dict[str, Any]:
+    reason_code = _blocked_reason_code(reason)
+    return {
+        "state": "blocked",
+        "readiness": None,
+        "reasonCode": reason_code,
+        "displayMessage": "This step is waiting for required output before it can continue.",
+        "action": "retry" if retryable else "wait",
+        "retryable": retryable,
+    }
+
+
 def derive_pipeline_blocked(
     manifest: dict[str, Any],
     artifact_progress: dict[str, Any] | None = None,
@@ -1233,13 +1253,15 @@ def derive_pipeline_blocked(
         details = phase.get("blockedDetails")
         if not isinstance(details, dict):
             details = None
+        reason = _blocked_reason_code(phase.get("blockedReason"))
         return {
             "phase": phase_number,
             "phaseLabel": _PIPELINE_BLOCKED_PHASE_LABELS.get(phase_number, f"Phase {phase_number}"),
-            "reason": str(phase.get("blockedReason") or "").strip() or "unknown",
+            "reason": reason,
             "blockedAt": phase.get("blockedAt") or None,
             "details": details,
             "source": "manifest",
+            "execution": _blocked_execution(reason),
         }
 
     # 2. Implicit block — phase says complete, artifacts say not.
@@ -1268,6 +1290,7 @@ def derive_pipeline_blocked(
                 "produced_clips": clip_count,
             },
             "source": "inferred_from_artifacts",
+            "execution": _blocked_execution("video_clips_incomplete"),
         }
     # Phase 5 inferred: frame phase claims complete, no composed frames on disk.
     if _phase_complete(5) and not artifact_progress.get("allComposedFramesReady"):
@@ -1282,5 +1305,6 @@ def derive_pipeline_blocked(
                 "produced_frames": composed,
             },
             "source": "inferred_from_artifacts",
+            "execution": _blocked_execution("composed_frames_incomplete"),
         }
     return None

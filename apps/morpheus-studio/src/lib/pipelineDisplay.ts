@@ -1,4 +1,4 @@
-import type { ProjectStatus, WorkerSubProgress } from '../types';
+import type { ExecutionState, ProjectStatus, WorkerSubProgress } from '../types';
 
 export type WorkflowGate = 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video';
 
@@ -132,6 +132,26 @@ export const PIPELINE_WORKER_NAMES = {
   videoGeneration: 'Video render',
   exportAssembly: 'Final package',
 } as const;
+
+/** Short labels for the typed execution axis; never inferred from prose. */
+export function executionStateLabel(execution?: ExecutionState | null): string | null {
+  switch (execution?.state) {
+    case 'awaiting_user_gate': return 'Ready for review';
+    case 'replanning': return 'Refreshing changes';
+    case 'blocked':
+      if (execution.reasonCode === 'project_execution_fence_busy') return 'Waiting for project';
+      if (execution.reasonCode === 'worker_build_revision_mismatch') return 'Waiting for worker';
+      if (execution.reasonCode === 'required_reference_missing') return 'Waiting for references';
+      return 'Waiting';
+    case 'queued': return 'Waiting in queue';
+    case 'generating': return 'In progress';
+    case 'failed': return 'Needs attention';
+    case 'paused': return 'Paused';
+    case 'complete': return 'Complete';
+    case 'idle': return 'Ready to generate';
+    default: return null;
+  }
+}
 
 /**
  * Queued jobs can outlive a deploy, so their persisted status text may still
@@ -364,6 +384,9 @@ export function humanizeWorkerFailure(message?: string | null): string {
   // Unknown failure: keep it short and non-technical rather than leaking a
   // traceback line. `exit 1` style text tells a customer nothing actionable.
   if (/Traceback|Error:|exit \d+/i.test(raw)) return 'Something went wrong. Try again.';
+  if (/\b(?:Replicate|Supabase|Railway|FastAPI|PostgREST|boto3|httpx)\b/i.test(raw)) {
+    return 'Something went wrong. Try again.';
+  }
   // Anything still carrying machine debris — a JSON body, an HTTP verb and
   // status, a storage path, a URL — is not a sentence anyone can act on.
   // Seen live in the top bar: `Worker error: Supabase request failed: PUT
@@ -371,7 +394,9 @@ export function humanizeWorkerFailure(message?: string | null): string {
   // The known shapes above get real answers; this is the backstop for the
   // rest, and it fails closed rather than pasting the wire format onto the
   // page.
-  if (/\{"|https?:\/\/|\s->\s|\/storage\/v1\/|\/rest\/v1\/|\b[A-Z]{3,6}\s+\//.test(raw)) {
+  if (
+    /\{"|https?:\/\/|\s->\s|\/storage\/v1\/|\/rest\/v1\/|<project>[\\/]|\/private\/|[A-Za-z]:\\|\b[A-Z]{3,6}\s+\//.test(raw)
+  ) {
     return 'Something went wrong. Try again.';
   }
   return raw;
@@ -396,6 +421,7 @@ export interface PhaseJobRow {
   status?: string | null;
   message?: string | null;
   subProgress?: WorkerSubProgress | null;
+  execution?: ExecutionState | null;
 }
 
 /**
@@ -449,19 +475,31 @@ export function phasePanelState(input: {
       owned.has(String(worker?.id || '').toLowerCase()),
   );
   const inFlight = rows.some((worker) => {
+    if (
+      worker.execution &&
+      ['queued', 'generating', 'replanning', 'blocked', 'awaiting_user_gate'].includes(
+        worker.execution.state,
+      )
+    ) {
+      return true;
+    }
     const s = String(worker.status || '').toLowerCase();
     return s === 'running' || s === 'queued' || s === 'idle';
   });
-  const failed = rows.find((worker) => String(worker.status || '').toLowerCase() === 'error');
+  const failed = rows.find((worker) =>
+    worker.execution
+      ? worker.execution.state === 'failed'
+      : String(worker.status || '').toLowerCase() === 'error',
+  );
 
   // Prefer recovery copy only once nothing is in flight, so an auto-healing
   // retry does not flash a failure at the user mid-run.
   if (failed && !inFlight) {
     return {
       kind: 'failed',
-      reason: humanizeWorkerFailure(
-        failed.message || failed.subProgress?.lastFailureMessage || null,
-      ),
+      reason:
+        failed.execution?.displayMessage ||
+        humanizeWorkerFailure(failed.message || failed.subProgress?.lastFailureMessage || null),
     };
   }
   if (inFlight || isOutlineJobPending(input.status)) return { kind: 'pending', reason: null };

@@ -132,6 +132,42 @@ def test_manifest_phase_helpers() -> None:
     assert phases_complete_through(missing_phase0, 5, phase_complete=_phase_complete(set()))
 
 
+def test_video_approval_gate_returns_convertible_problem_states() -> None:
+    missing_gate = video_approval_readiness_error(
+        _manifest_with_complete_phases(6),
+        {},
+        phase_complete=_phase_complete({6}),
+    )
+    assert missing_gate == {
+        "code": "gate_prerequisite_missing",
+        "message": "Approve the timeline before approving the final video.",
+        "state": "awaiting_user_gate",
+        "readiness": "awaiting_user_gate",
+        "action": "review_gate",
+        "retryable": False,
+        "gate": "timeline",
+    }
+
+    incomplete = video_approval_readiness_error(
+        _manifest_with_complete_phases(6),
+        {"timelineApprovedAt": "now"},
+        phase_complete=_phase_complete(set()),
+    )
+    assert incomplete is not None
+    assert incomplete["code"] == "video_clips_incomplete"
+    assert incomplete["state"] == "blocked"
+    assert incomplete["action"] == "retry"
+
+    assert (
+        video_approval_readiness_error(
+            _manifest_with_complete_phases(6),
+            {"timelineApprovedAt": "now"},
+            phase_complete=_phase_complete({6}),
+        )
+        is None
+    )
+
+
 def test_next_pipeline_target_respects_blocked_phase(tmp_path: Path) -> None:
     manifest = {"phases": {"phase_2": {"status": "blocked"}}}
 

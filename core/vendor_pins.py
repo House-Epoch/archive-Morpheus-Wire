@@ -39,7 +39,7 @@ STORY_SUBMODULE = "story_atom"
 # `pages` job died on an argparse usage string while the repo, the submodule and
 # the Dockerfile all agreed on a vendor that had them. Keep this equal to the
 # submodule pin and to Dockerfile ARG STORY_ATOM_REF; tests enforce all three.
-STORY_ATOM_PINNED_REF = "97213227351884cafb511969070b3a7a04d780e9"
+STORY_ATOM_PINNED_REF = "2bb43147f2593ba53826a07c468670b6853e5c19"
 
 # Written by scripts/restore_story_atom.sh, which strips .git from the runtime
 # image; in a container it is the only record of what was installed.

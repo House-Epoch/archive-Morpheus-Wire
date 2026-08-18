@@ -36,6 +36,12 @@ describe('humanizeWorkerFailure', () => {
     expect(copy).toBe('Something went wrong. Try again.');
   });
 
+  it('does not expose a provider brand from otherwise plain prose', () => {
+    expect(humanizeWorkerFailure('Replicate rejected every frame')).toBe(
+      'Something went wrong. Try again.',
+    );
+  });
+
   it('never pastes a raw Supabase failure onto the page', () => {
     // Seen live in the top bar on a finished comic — the retry button's
     // tooltip and its screen-reader label were the whole wire response.
@@ -100,6 +106,47 @@ describe('phasePanelState', () => {
     });
     expect(state.kind).toBe('pending');
     expect(state.reason).toBeNull();
+  });
+
+  it('treats an authoring revision refresh as pending, not as a failed phase', () => {
+    const state = outline({
+      status: 'generating_assets',
+      workers: [{
+        ...failedOutlineWorker,
+        execution: {
+          state: 'replanning',
+          readiness: 'stale',
+          reasonCode: 'authoring_revision_mismatch',
+          displayMessage: 'Story changes were detected. The generation plan is being refreshed.',
+          action: 'replan',
+          retryable: true,
+        },
+      }],
+      hasContent: false,
+    });
+    expect(state).toEqual({ kind: 'pending', reason: null });
+  });
+
+  it('uses the typed safe failure copy without parsing provider prose', () => {
+    const state = outline({
+      status: 'generating_assets',
+      workers: [{
+        ...failedOutlineWorker,
+        message: 'provider_sdk.InternalFailure: secret path',
+        execution: {
+          state: 'failed',
+          reasonCode: 'execution_failed',
+          displayMessage: 'This step stopped before it finished.',
+          action: 'retry',
+          retryable: true,
+        },
+      }],
+      hasContent: false,
+    });
+    expect(state).toEqual({
+      kind: 'failed',
+      reason: 'This step stopped before it finished.',
+    });
   });
 
   it('does not flash failure while a retry of the same job is in flight', () => {

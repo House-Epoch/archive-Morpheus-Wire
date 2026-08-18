@@ -90,7 +90,7 @@ def test_materialized_frames_are_the_delivery_denominator_not_planning_alternate
     assert progress["allComposedFramesReady"] is True
 
 
-def test_phase6_progress_counts_clips_before_transitions(tmp_path):
+def test_phase6_progress_ignores_retired_legacy_transition_manifests(tmp_path):
     manifest = {
         "frames": [
             {"frameId": "f_001", "videoPath": "video/clips/f_001.mp4"},
@@ -114,8 +114,8 @@ def test_phase6_progress_counts_clips_before_transitions(tmp_path):
 
     progress, message, sub = workspace_phase_status._compute_active_phase_detail(tmp_path, manifest, 6)
 
-    assert message == "Rendering clip transitions (1 of 1)..."
-    assert sub == {"kind": "clip_transitions_rendered", "done": 1, "expected": 1}
+    assert message == "Rendering video clips (2 of 2)..."
+    assert sub == {"kind": "clips_rendered", "done": 2, "expected": 2}
 
 
 def test_phase_status_resolvers_and_blocked_inference():
@@ -203,6 +203,14 @@ def test_phase_status_resolvers_and_blocked_inference():
         "blockedAt": None,
         "details": {"expected_clips": 2, "produced_clips": 1},
         "source": "inferred_from_artifacts",
+        "execution": {
+            "state": "blocked",
+            "readiness": None,
+            "reasonCode": "video_clips_incomplete",
+            "displayMessage": "This step is waiting for required output before it can continue.",
+            "action": "retry",
+            "retryable": True,
+        },
     }
 
 

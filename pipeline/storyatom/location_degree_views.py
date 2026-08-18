@@ -102,7 +102,7 @@ def _wrap_family(row: dict[str, Any]) -> str:
 
 def location_has_multiview(row: dict[str, Any]) -> bool:
     """True when this place authored a 2×3 wrap (bags, wrap option, or views)."""
-    return bool(view_cells_for_row(row))
+    return bool(view_cells_for_row(row) or _wrap_family(row))
 
 
 def _camera_view_cells(row: dict[str, Any], *, family: str = "") -> list[tuple[str, str]]:
@@ -117,32 +117,27 @@ def _camera_view_cells(row: dict[str, Any], *, family: str = "") -> list[tuple[s
         else:
             key = _text(getattr(view, "view_id", ""))
             prose = _text(getattr(view, "label", ""))
-        if not is_degree_key(key):
+        if not is_degree_key(key) or not prose:
             continue
         if family == "radial" and not key.startswith("rad_"):
             continue
         if family == "orbital" and not key.startswith("orb_"):
             continue
-        recovered.append((key, prose or key))
+        recovered.append((key, prose))
     return recovered[:6]
 
 
 def view_cells_for_row(row: dict[str, Any], *, family: str = "") -> list[tuple[str, str]]:
     """Degree cells to generate, split, and assign.
 
-    Prefer authored radial/orbital bags. A wrap option without bags still
-    means six views (rad_000… or orb_000…). Camera views already on the
-    row recover the same keys after hydrate.
+    Only explicit authored radial/orbital prose or explicit camera-view rows
+    are eligible. A ``wrap`` option names a desired shape but does not author
+    six visual descriptions; manufacturing empty degree cells here would make
+    Morpheus the location agent.
     """
     cells = degree_cells(row, family=family)
     if cells:
         return cells
-    implied = primary_degree_family(row) or _wrap_family(row)
-    if family and implied and family != implied:
-        return []
-    chosen = family or implied
-    if chosen in {"radial", "orbital"} and implied:
-        return [(view_id_for(chosen, bearing), "") for bearing in DEGREE_BEARINGS]
     return _camera_view_cells(row, family=family)
 
 
@@ -289,12 +284,16 @@ def cells_from_camera_views(location: Any) -> list[tuple[str, str]]:
         view = by_bearing.get(bearing)
         if view is None:
             continue
-        cells.append((str(view.view_id), str(getattr(view, "label", "") or view.view_id)))
+        label = str(getattr(view, "label", "") or "").strip()
+        if not label:
+            continue
+        cells.append((str(view.view_id), label))
     if cells:
         return cells
     return [
-        (str(view.view_id), str(getattr(view, "label", "") or view.view_id))
+        (str(view.view_id), str(getattr(view, "label", "")).strip())
         for view in chosen[:6]
+        if str(getattr(view, "label", "") or "").strip()
     ]
 
 

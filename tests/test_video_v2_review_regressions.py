@@ -40,7 +40,16 @@ def _package(*, extension_s: int = 11, extension_timeline: list[dict] | None = N
             "motion_direction": "Continue the authored extension from beginning to end.",
             "timeline": extension_timeline,
         },
-        "references": {"required": [], "optional": []},
+        "references": {
+            "required": [
+                {
+                    "reference_id": "frame_scene_0001_0001",
+                    "role": "opening_anchor",
+                    "required": True,
+                }
+            ],
+            "optional": [],
+        },
         "tail_state": {},
         "provider_ready": True,
     }
@@ -89,6 +98,11 @@ def test_required_extra_identity_becomes_a_required_binding() -> None:
     package["references"] = {
         "required": [
             {
+                "reference_id": "frame_scene_0001_0001",
+                "role": "opening_anchor",
+                "required": True,
+            },
+            {
                 "reference_id": "xtr_vendor_01",
                 "role": "extra_identity",
                 "entity_id": "xtr_vendor_01",
@@ -98,10 +112,10 @@ def test_required_extra_identity_becomes_a_required_binding() -> None:
         "optional": [],
     }
     requirements = binding_requirements(package)
-    assert len(requirements) == 1
-    assert requirements[0].role == "extra"
-    assert requirements[0].keys["cid"] == "xtr_vendor_01"
-    assert requirements[0].required is True
+    assert len(requirements) == 2
+    assert requirements[1].role == "extra"
+    assert requirements[1].keys["cid"] == "xtr_vendor_01"
+    assert requirements[1].required is True
 
 
 def test_v2_export_orders_logical_clips_by_package_sequence(monkeypatch, tmp_path) -> None:
@@ -119,16 +133,80 @@ def test_v2_export_orders_logical_clips_by_package_sequence(monkeypatch, tmp_pat
     ]
 
     class Registry:
-        def of_kind(self, *_kinds):
-            return list(records)
+        def clips_in_order(self):
+            return sorted(records, key=lambda record: record.sequence)
 
-    monkeypatch.setattr(media_export.PackageRegistry, "load", lambda *_args, **_kwargs: Registry())
     monkeypatch.setattr(
         media_export,
-        "artifact_rel",
-        lambda _production, cid, _field: {"clip_a": "video/a.mp4", "clip_b": "video/b.mp4"}.get(cid, ""),
+        "resolve_package_authority",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            lane="video_v2_package",
+            registry=Registry(),
+        ),
+    )
+    monkeypatch.setattr(
+        media_export,
+        "plan_packages",
+        lambda *_args, **_kwargs: [
+            SimpleNamespace(
+                identity="clip_a",
+                readiness="complete",
+                production={"video_artifact_id": "video/a.mp4"},
+            ),
+            SimpleNamespace(
+                identity="clip_b",
+                readiness="complete",
+                production={"video_artifact_id": "video/b.mp4"},
+            ),
+        ],
     )
     sa = SimpleNamespace(project_dir=tmp_path, production={})
     ids, rels = media_export._v2_export_rows(sa, "film")
     assert ids == ["clip_a", "clip_b"]
     assert rels == ["video/a.mp4", "video/b.mp4"]
+
+
+def test_v2_export_rejects_stale_alias_and_threads_expected_revision(
+    monkeypatch, tmp_path
+) -> None:
+    record = SimpleNamespace(
+        identity="pkg_clip_a",
+        sequence=1,
+        package={"schema": VIDEO_V2_SCHEMA, "clip_id": "clip_a"},
+    )
+    seen: dict[str, object] = {}
+
+    class Registry:
+        def clips_in_order(self):
+            return [record]
+
+    def authority(*_args, **kwargs):
+        seen.update(kwargs)
+        return SimpleNamespace(lane="video_v2_package", registry=Registry())
+
+    monkeypatch.setattr(media_export, "resolve_package_authority", authority)
+    monkeypatch.setattr(
+        media_export,
+        "plan_packages",
+        lambda *_args, **_kwargs: [
+            SimpleNamespace(
+                identity="pkg_clip_a",
+                readiness="stale",
+                production={
+                    "video_artifact_id": "video/old.mp4",
+                    "artifact_alias_of": "pkg_old_clip",
+                },
+            )
+        ],
+    )
+    sa = SimpleNamespace(project_dir=tmp_path, production={})
+
+    ids, rels = media_export._v2_export_rows(
+        sa,
+        "film",
+        expected_authoring_revision="sha256:current",
+    )
+
+    assert seen["expected_authoring_revision"] == "sha256:current"
+    assert ids == ["pkg_clip_a"]
+    assert rels == [""]

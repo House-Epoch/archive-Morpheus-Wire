@@ -1,0 +1,149 @@
+"""One explicit dispatch decision for Story Atom package execution.
+
+Package/read errors are never a signal to change semantic lanes.  Callers use
+this module before opening a legacy graph, so an authoritative but stale or
+corrupt handoff fails closed instead of becoming permission to re-plan media.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from pipeline.storyatom.packages.reader import (
+    PackageLegacyRevisionError,
+    PackageMissingError,
+    PackageReadError,
+    PackageStaleError,
+    discover_project_handoff_paths,
+    load_manifest,
+    packages_available,
+)
+from pipeline.storyatom.packages.registry import (
+    LANE_LEGACY_GRAPH,
+    LANE_LEGACY_PACKAGE,
+    LANE_VIDEO_V2_PACKAGE,
+    PackageRegistry,
+)
+
+
+@dataclass(frozen=True)
+class PackageAuthority:
+    lane: str
+    registry: PackageRegistry | None = None
+    current_authoring_revision: str = ""
+
+    @property
+    def authoring_revision(self) -> str:
+        return self.registry.authoring_revision if self.registry is not None else ""
+
+    @property
+    def package_native(self) -> bool:
+        return self.registry is not None
+
+
+def _has_store(project_dir: Path | str) -> bool:
+    try:
+        from pipeline.storyatom.v15_graph import find_sandbox_dir
+
+        sandbox = find_sandbox_dir(project_dir)
+    except Exception:
+        return False
+    return bool(sandbox is not None and (Path(sandbox) / "store.db").is_file())
+
+
+def _explicit_legacy_project(project_dir: Path | str) -> bool:
+    """Whether compatibility (including unversioned packages) is intentional."""
+    try:
+        from pipeline.project_runtime_config import (
+            STORY_ENGINE_ENSEMBLE,
+            read_story_engine,
+        )
+
+        if read_story_engine(project_dir) == STORY_ENGINE_ENSEMBLE:
+            return True
+    except Exception:
+        pass
+    # Pre-Store projects and isolated package fixtures predate the revision
+    # contract. They may keep executing their declared package lane, but an
+    # unversioned Video-v2 package still never falls back to a per-frame cut.
+    return not _has_store(project_dir)
+
+
+def resolve_package_authority(
+    project_dir: Path | str,
+    *,
+    scope: str | None = None,
+    expected_authoring_revision: str | None = None,
+    current_authoring_revision: str | None = None,
+) -> PackageAuthority:
+    """Resolve current package authority or an explicit legacy lane."""
+    root = Path(project_dir)
+    expected = str(expected_authoring_revision or "").strip()
+    current = str(current_authoring_revision or "").strip()
+    if not packages_available(root, scope=scope):
+        if _explicit_legacy_project(root):
+            if expected:
+                raise PackageStaleError(
+                    f"job expects Story Atom revision {expected!r}, but project has no package handoff"
+                )
+            return PackageAuthority(lane=LANE_LEGACY_GRAPH)
+        raise PackageMissingError(
+            "current Story Atom project has no generation-package handoff; re-run packaging"
+        )
+
+    manifests = []
+    first_error = None
+    for path in discover_project_handoff_paths(root, scope=scope):
+        try:
+            manifests.append(load_manifest(path))
+        except PackageReadError as exc:
+            first_error = first_error or exc
+    if not manifests and first_error is not None:
+        raise first_error
+    requested_scope = str(scope or "").strip()
+    relevant = [
+        manifest
+        for manifest in manifests
+        if not requested_scope or manifest.scope in {"", requested_scope}
+    ] or manifests
+    if any(manifest.authoring_revision for manifest in relevant):
+        registry = PackageRegistry.load(
+            root,
+            scope=scope,
+            current_authoring_revision=current or None,
+            expected_authoring_revision=expected or None,
+            require_current=True,
+            allow_legacy=False,
+        )
+        return PackageAuthority(
+            lane=registry.execution_lane,
+            registry=registry,
+            current_authoring_revision=registry.current_authoring_revision,
+        )
+
+    inspected = PackageRegistry.load(root, scope=scope, allow_legacy=True)
+    if not inspected.authoring_revision:
+        if inspected.execution_lane == LANE_VIDEO_V2_PACKAGE:
+            raise PackageLegacyRevisionError(
+                "Video v2 handoff has no authoring_revision; "
+                "re-run Story Atom packaging"
+            )
+        if expected:
+            raise PackageStaleError(
+                f"job expects Story Atom revision {expected!r}, but handoff is unversioned"
+            )
+        if not _explicit_legacy_project(root):
+            raise PackageLegacyRevisionError(
+                "current Story Atom handoff has no authoring_revision; "
+                "re-run Story Atom packaging"
+            )
+        return PackageAuthority(
+            lane=LANE_LEGACY_PACKAGE,
+            registry=inspected,
+        )
+
+    raise PackageLegacyRevisionError("package authority could not classify handoff revision")
+
+
+__all__ = ["PackageAuthority", "resolve_package_authority"]

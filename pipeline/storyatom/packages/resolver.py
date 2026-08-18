@@ -55,38 +55,200 @@ def _artifact_pointer(project_dir: Path, state: dict[str, Any], cid: str, *, fie
 
 
 def _pick_cast_cid(binding: dict[str, Any]) -> str:
-    return str(binding.get("state_id") or binding.get("age_id") or binding.get("cast_id") or "").strip()
+    return str(
+        binding.get("cid")
+        or binding.get("reference_id")
+        or binding.get("state_id")
+        or binding.get("age_id")
+        or binding.get("cast_id")
+        or ""
+    ).strip()
+
+
+def _invalid_v2_reference(
+    detail: str,
+    *,
+    bucket: str = "",
+    index: int | None = None,
+) -> BindingRequirement:
+    keys = {"detail": detail}
+    if bucket:
+        keys["bucket"] = bucket
+    if index is not None:
+        keys["index"] = str(index)
+    return BindingRequirement("invalid_v2_reference_plan", keys, required=True)
 
 
 def _v2_requirements(package: dict[str, Any]) -> list[BindingRequirement]:
-    refs = package.get("references") if isinstance(package.get("references"), dict) else {}
+    refs = package.get("references")
+    if not isinstance(refs, dict):
+        return [_invalid_v2_reference("references must be an authored object")]
+
     reqs: list[BindingRequirement] = []
-    for required, source in ((True, refs.get("required")), (False, refs.get("optional"))):
-        for row in source or []:
-            if not isinstance(row, dict): continue
-            role = str(row.get("role") or "").strip(); keys = {"reference_role": role}
-            declared_required = required or bool(row.get("required"))
+    seen: set[str] = set()
+    for bucket, required in (("required", True), ("optional", False)):
+        source = refs.get(bucket)
+        if not isinstance(source, list):
+            reqs.append(
+                _invalid_v2_reference(
+                    f"references.{bucket} must be an authored list",
+                    bucket=bucket,
+                )
+            )
+            continue
+        for index, row in enumerate(source):
+            if not isinstance(row, dict):
+                reqs.append(
+                    _invalid_v2_reference(
+                        f"references.{bucket}[{index}] must be an object",
+                        bucket=bucket,
+                        index=index,
+                    )
+                )
+                continue
+            reference_id = row.get("reference_id")
+            role_value = row.get("role")
+            role = role_value.strip() if isinstance(role_value, str) else ""
+            reference_id = (
+                reference_id.strip() if isinstance(reference_id, str) else ""
+            )
+            if not reference_id or not role:
+                reqs.append(
+                    _invalid_v2_reference(
+                        f"references.{bucket}[{index}] must carry authored string reference_id and role",
+                        bucket=bucket,
+                        index=index,
+                    )
+                )
+                continue
+            if row.get("required") is not required:
+                reqs.append(
+                    _invalid_v2_reference(
+                        f"references.{bucket}[{index}].required must be {str(required).lower()}",
+                        bucket=bucket,
+                        index=index,
+                    )
+                )
+                continue
+            if reference_id in seen:
+                reqs.append(
+                    _invalid_v2_reference(
+                        f"reference_id {reference_id!r} appears more than once",
+                        bucket=bucket,
+                        index=index,
+                    )
+                )
+                continue
+            seen.add(reference_id)
+            # ``reference_id`` is the complete, agent-authored artifact
+            # pointer.  Role selects only the mechanical transport slot; no
+            # entity/state/frame alias is consulted or ranked here.
+            keys = {
+                "reference_role": role,
+                "reference_id": reference_id,
+                "cid": reference_id,
+            }
             if role in {"opening_anchor", "intermediate_anchor", "terminal_anchor"}:
-                keys["frame_id"] = str(row.get("frame_id") or row.get("reference_id") or "")
-                reqs.append(BindingRequirement("frame", keys, required=declared_required))
+                keys["frame_id"] = reference_id
+                reqs.append(BindingRequirement("frame", keys, required=required))
             elif role in {"cast_state", "cast_identity"}:
-                keys.update({
-                    "cast_id": str(row.get("entity_id") or row.get("cast_id") or ""),
-                    "age_id": str(row.get("age_id") or ""),
-                    "state_id": str(row.get("state_id") or row.get("reference_id") or "") if role == "cast_state" else "",
-                })
-                reqs.append(BindingRequirement("cast", keys, required=declared_required))
+                reqs.append(BindingRequirement("cast", keys, required=required))
             elif role == "extra_identity":
-                keys["cid"] = str(row.get("entity_id") or row.get("reference_id") or "")
-                reqs.append(BindingRequirement("extra", keys, required=declared_required))
+                reqs.append(BindingRequirement("extra", keys, required=required))
             elif role == "prop_reference":
-                keys.update({"prop_id": str(row.get("entity_id") or row.get("reference_id") or ""), "mode_id": str(row.get("mode_id") or "")})
-                reqs.append(BindingRequirement("prop", keys, required=declared_required))
+                reqs.append(BindingRequirement("prop", keys, required=required))
             elif role == "location_reference":
-                keys["cid"] = str(row.get("entity_id") or row.get("reference_id") or "")
-                reqs.append(BindingRequirement("place", keys, required=declared_required))
-            elif declared_required:
-                reqs.append(BindingRequirement("unsupported_v2_reference", {**keys, "cid": str(row.get("reference_id") or "")}, required=True))
+                reqs.append(BindingRequirement("place", keys, required=required))
+            else:
+                reqs.append(
+                    _invalid_v2_reference(
+                        f"references.{bucket}[{index}] has unsupported role {role!r}",
+                        bucket=bucket,
+                        index=index,
+                    )
+                )
+
+    authored_frames = package.get("frames")
+    if not isinstance(authored_frames, list) or not authored_frames:
+        reqs.append(
+            _invalid_v2_reference(
+                "v2 package frames must be a non-empty authored list"
+            )
+        )
+        return reqs
+    expected_anchors: list[tuple[str, str]] = []
+    for index, row in enumerate(authored_frames):
+        if not isinstance(row, dict):
+            reqs.append(
+                _invalid_v2_reference(
+                    f"frames[{index}] must be an authored object"
+                )
+            )
+            continue
+        frame_id = row.get("frame_id")
+        frame_role = row.get("role")
+        if (
+            not isinstance(frame_id, str)
+            or not frame_id.strip()
+            or not isinstance(frame_role, str)
+            or frame_role.strip() not in {
+                "opening_anchor",
+                "intermediate_anchor",
+                "terminal_anchor",
+            }
+        ):
+            reqs.append(
+                _invalid_v2_reference(
+                    f"frames[{index}] must carry an authored frame_id and anchor role"
+                )
+            )
+            continue
+        expected_anchors.append((frame_id.strip(), frame_role.strip()))
+
+    required_rows = refs.get("required")
+    first_required = (
+        required_rows[0]
+        if isinstance(required_rows, list) and required_rows
+        else None
+    )
+    if (
+        not expected_anchors
+        or not isinstance(first_required, dict)
+        or str(first_required.get("reference_id") or "").strip()
+        != expected_anchors[0][0]
+        or str(first_required.get("role") or "").strip() != "opening_anchor"
+        or first_required.get("required") is not True
+    ):
+        reqs.append(
+            _invalid_v2_reference(
+                "references.required[0] must be the first owned frame as opening_anchor"
+            )
+        )
+    actual_anchors = [
+        (
+            str(row.get("reference_id") or "").strip(),
+            str(row.get("role") or "").strip(),
+        )
+        for row in (required_rows if isinstance(required_rows, list) else [])
+        if isinstance(row, dict)
+        and str(row.get("role") or "").strip()
+        in {"opening_anchor", "intermediate_anchor", "terminal_anchor"}
+    ]
+    optional_rows = refs.get("optional")
+    optional_anchors = [
+        str(row.get("reference_id") or "").strip()
+        for row in (optional_rows if isinstance(optional_rows, list) else [])
+        if isinstance(row, dict)
+        and str(row.get("role") or "").strip()
+        in {"opening_anchor", "intermediate_anchor", "terminal_anchor"}
+    ]
+    if actual_anchors != expected_anchors or optional_anchors:
+        reqs.append(
+            _invalid_v2_reference(
+                "every owned frame must appear exactly once in references.required "
+                "with its exact authored anchor role and order"
+            )
+        )
     return reqs
 
 
@@ -172,7 +334,7 @@ def resolve_bindings(project_dir: Path | str, package: dict[str, Any], *, state:
         elif req.role == "extra":
             found = _artifact_pointer(root, production, req.keys.get("cid") or ""); pointer = {"role": "extra", **req.keys, **found}
         elif req.role == "prop":
-            cid = str(req.keys.get("mode_id") or req.keys.get("prop_id") or ""); found = _artifact_pointer(root, production, cid); pointer = {"role": "prop", **req.keys, **found}
+            cid = str(req.keys.get("cid") or req.keys.get("mode_id") or req.keys.get("prop_id") or ""); found = _artifact_pointer(root, production, cid); pointer = {"role": "prop", **req.keys, **found}
         elif req.role == "place":
             found = _artifact_pointer(root, production, req.keys.get("cid") or ""); pointer = {"role": "place", **req.keys, **found}
         elif req.role == "presence":

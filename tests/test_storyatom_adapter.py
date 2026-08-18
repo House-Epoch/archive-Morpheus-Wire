@@ -385,7 +385,11 @@ def test_run_stage_video_invokes_all_layered_video_waves(
     # readiness checks surrounding the mocked wave/package invocations: not ready
     # before authoring, provider-ready after packaging.
     readiness = iter((False, True))
-    monkeypatch.setattr(sa_adapter, "stage_video_complete", lambda _root: next(readiness, True))
+    monkeypatch.setattr(
+        sa_adapter,
+        "stage_video_complete",
+        lambda _root, **_kwargs: next(readiness, True),
+    )
 
     result = run_stage_video(project, SubprocessStoryAtomEngine())
     assert result.ok is True
@@ -555,6 +559,19 @@ def test_fixture_engine_supports_both_stages_without_subprocess(
     assert stage4.ok is True
     assert (stage4.sandbox_dir / "graph" / "frames.json").is_file()
 
+    video = run_stage_video(project, engine)
+    assert video.ok is True
+    handoff = json.loads(
+        (video.sandbox_dir / "graph" / "generation_packages.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert handoff["authoring_revision"]
+    assert any(
+        item.get("schema") == "storyatom.video_generation.v2"
+        for item in handoff["packages"]
+    )
+
     packaged = package_wiki(project, engine)
     assert packaged.ok is True
     assert packaged.wiki_pdf is not None and packaged.wiki_pdf.is_file()
@@ -657,18 +674,22 @@ def test_run_stage_video_skips_when_v2_clip_packages_are_ready(
         sandbox,
         ["beat_0001", "frame_0001", "image_frame_0001", "video_frame_0001"],
     )
-    (sandbox / "graph" / "generation_packages.short-film.json").write_text(
+    revision = "sha256:video-ready"
+    (sandbox / "graph" / "generation_packages.feature-length.json").write_text(
         json.dumps(
             {
                 "format": HANDOFF_FORMAT,
+                "scope": "feature-length",
+                "authoring_revision": revision,
                 "families": ["clip"],
                 "package_count": 1,
                 "gaps": [],
                 "packages": [
-                    {
-                        "schema": "storyatom.video_generation.v2",
-                        "package_kind": "clip",
-                        "clip_id": "clip_scene_0001_0001",
+                        {
+                            "schema": "storyatom.video_generation.v2",
+                            "package_kind": "clip",
+                            "package_id": "clip_scene_0001_0001",
+                            "clip_id": "clip_scene_0001_0001",
                         "frames_consumed": ["frame_0001"],
                         "duration_s": 4,
                         "provider_ready": True,
@@ -680,6 +701,11 @@ def test_run_stage_video_skips_when_v2_clip_packages_are_ready(
     )
     recorder = _RunRecorder()
     monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
+    monkeypatch.setattr(
+        SubprocessStoryAtomEngine,
+        "current_authoring_revision",
+        lambda self, **kwargs: revision,
+    )
 
     result = run_stage_video(project, SubprocessStoryAtomEngine())
 
@@ -687,6 +713,36 @@ def test_run_stage_video_skips_when_v2_clip_packages_are_ready(
     assert result.phases == ()
     assert "already complete" in result.stdout_tail
     assert recorder.calls == [], "a complete video stage must not spawn the vendor"
+
+
+def test_current_authoring_revision_uses_vendor_revision_contract(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path, scope="short_story")
+    revision = "sha256:store-revision"
+    recorder = _RunRecorder(
+        stdout=json.dumps(
+            {
+                "format": "storyatom.package_fingerprint.v1",
+                "package_fingerprint": revision,
+            }
+        )
+        + "\n"
+    )
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
+
+    assert sa_adapter.current_authoring_revision(
+        project, engine=SubprocessStoryAtomEngine()
+    ) == revision
+    command = recorder.calls[0]["command"]
+    assert command[3:] == [
+        "revision",
+        "--project",
+        "blue_door_001",
+        "--scope",
+        "short-film",
+        "--json",
+    ]
 
 
 def test_run_stage4_skips_waves_when_the_pictures_are_already_authored(

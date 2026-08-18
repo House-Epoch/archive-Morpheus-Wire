@@ -6,6 +6,7 @@ in any operation's command plan.
 """
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import pipeline.ensemble.worker_bridge as worker_bridge
@@ -20,6 +21,8 @@ def _args(
     comic_pages: bool = False,
     project_dir: Path | None = None,
     only: tuple[str, ...] = (),
+    expected_revision: str = "",
+    media_only: bool = False,
 ):
     argv = [
         "--project-dir",
@@ -37,6 +40,10 @@ def _args(
         argv.append("--comic-pages")
     for target in only:
         argv.extend(["--only", target])
+    if expected_revision:
+        argv.extend(["--expected-authoring-revision", expected_revision])
+    if media_only:
+        argv.append("--media-only")
     return parse_args(argv)
 
 
@@ -44,7 +51,16 @@ def _flag_value(command: list[str], flag: str) -> str:
     return command[command.index(flag) + 1]
 
 
-def test_no_operation_ever_invokes_the_legacy_orchestrator() -> None:
+def test_no_operation_ever_invokes_the_legacy_orchestrator(
+    monkeypatch,
+) -> None:
+    # This is a structural command-boundary assertion.  Restyle's optional
+    # clip child is selected from the hydrated project plan and the synthetic
+    # /projects/project_1 fixture deliberately has no project to price.
+    monkeypatch.setattr(
+        "pipeline.ensemble.spend.stage_spend_required",
+        lambda *_args, **_kwargs: False,
+    )
     for operation in worker_bridge.DIRECT_PHASE_BY_OPERATION:
         for _, command in build_command_plan(_args(operation, target_phase=6)):
             assert "orchestrator.py" not in " ".join(command)
@@ -295,3 +311,87 @@ def test_export_is_its_own_operation_not_a_phase_six_child() -> None:
     assert [label for label, _ in plan] == ["Native_media_render_export"]
     assert _flag_value(plan[0][1], "--render") == "export"
     assert plan[0][1][1:3] == ["-m", "pipeline.media.cli"]
+
+
+def test_normal_authoring_always_splits_before_provider_when_revision_is_unchanged(
+    tmp_path: Path,
+    monkeypatch,
+    capsys,
+) -> None:
+    """A -> A still needs the transactional unbound-voucher/hold binding."""
+    from pipeline.storyatom import adapter
+
+    monkeypatch.setattr(adapter, "current_authoring_revision", lambda *_args: "rev-a")
+    children: list[list[str]] = []
+
+    async def run_child(command, _active):
+        children.append(command)
+        return 0
+
+    monkeypatch.setattr(worker_bridge, "_run_child", run_child)
+    result = asyncio.run(
+        worker_bridge._main_async(
+            _args(
+                "frame_generation",
+                project_dir=tmp_path,
+                expected_revision="rev-a",
+            )
+        )
+    )
+
+    assert result == 75
+    assert [command[1:3] for command in children] == [["-m", "pipeline.storyatom"]]
+    assert "AUTHORING_REVISION_TRANSITION old=rev-a new=rev-a" in capsys.readouterr().out
+
+
+def test_normal_authoring_revision_change_stops_before_provider(
+    tmp_path: Path,
+    monkeypatch,
+    capsys,
+) -> None:
+    from pipeline.storyatom import adapter
+
+    revisions = iter(("rev-a", "rev-b"))
+    monkeypatch.setattr(
+        adapter,
+        "current_authoring_revision",
+        lambda *_args: next(revisions),
+    )
+    children: list[list[str]] = []
+
+    async def run_child(command, _active):
+        children.append(command)
+        return 0
+
+    monkeypatch.setattr(worker_bridge, "_run_child", run_child)
+    result = asyncio.run(
+        worker_bridge._main_async(
+            _args(
+                "video_generation",
+                target_phase=6,
+                project_dir=tmp_path,
+                expected_revision="rev-a",
+            )
+        )
+    )
+
+    assert result == 75
+    assert [command[1:3] for command in children] == [["-m", "pipeline.storyatom"]]
+    assert "AUTHORING_REVISION_TRANSITION old=rev-a new=rev-b" in capsys.readouterr().out
+
+
+def test_media_only_claim_is_exact_revision_bound_and_skips_authoring(
+    tmp_path: Path,
+) -> None:
+    plan = build_command_plan(
+        _args(
+            "frame_generation",
+            project_dir=tmp_path,
+            expected_revision="rev-b",
+            media_only=True,
+        )
+    )
+
+    assert [label for label, _command in plan] == ["Native_media_render_frames"]
+    command = plan[0][1]
+    assert _flag_value(command, "--expected-authoring-revision") == "rev-b"

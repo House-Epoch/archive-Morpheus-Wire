@@ -40,6 +40,8 @@ class _GenerateAdapter:
     def __init__(self, generate: GenerateFn) -> None:
         self._generate = generate
 
+    supports_location_grid = True
+
     async def __aenter__(self) -> "_GenerateAdapter":
         return self
 

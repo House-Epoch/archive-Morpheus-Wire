@@ -54,8 +54,13 @@ PRESERVED_ARCHITECTURE_FILES = {
     "run_architecture_reports.bat",
 }
 EXCLUDED_TOP_LEVEL_DIR_NAMES = {
+    ".architecture_check",
     "experimenting",
     "output",
+    # Local integration staging for the Story Atom gitlink is not part of the
+    # Morpheus repository. In materialized workspaces without git metadata,
+    # scanning it would duplicate the entire upstream repository.
+    "vendor_work",
 }
 EXCLUDED_DIR_NAMES = {
     ".codex-runtime",

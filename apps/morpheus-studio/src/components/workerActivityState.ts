@@ -1,5 +1,10 @@
-import type { PipelineBlockedRecord, Project, WorkerStatus } from '../types';
-import { GENERATING_PROJECT_STATUSES, PIPELINE_WORKER_NAMES } from '../lib/pipelineDisplay';
+import type { ExecutionState, PipelineBlockedRecord, Project, WorkerStatus } from '../types';
+import {
+  GENERATING_PROJECT_STATUSES,
+  PIPELINE_WORKER_NAMES,
+  executionStateLabel,
+  humanizeWorkerFailure,
+} from '../lib/pipelineDisplay';
 import { isPipelineFailureActionable } from '../lib/projectPipelineState';
 
 function clampProgress(value: number): number {
@@ -74,10 +79,8 @@ export const STATUS_UNAVAILABLE_WORKER_ID = 'pipeline-queue-status';
  * instead of flipping the ProgressButton to a red RETRY for a job id that
  * does not exist.
  */
-export function workerStatusUnavailable(error: unknown): WorkerStatus[] {
-  const detail = error instanceof Error && error.message.trim()
-    ? error.message.trim()
-    : 'Pipeline queue status is unavailable.';
+export function workerStatusUnavailable(_error: unknown): WorkerStatus[] {
+  const detail = 'Pipeline queue status is temporarily unavailable. Reconnecting…';
   return [
     {
       id: STATUS_UNAVAILABLE_WORKER_ID,
@@ -109,6 +112,116 @@ export function isStatusUnavailableWorker(
   );
 }
 
+/** A stale Story Atom fence that requires an explicit retry, not a passive wait. */
+export function isRetryCurrentRevisionExecution(
+  execution: ExecutionState | null | undefined,
+): boolean {
+  return Boolean(
+    execution?.state === 'replanning' &&
+      execution.retryable &&
+      (execution.action === 'retry' ||
+        execution.resolutionAction === 'retry_current_revision' ||
+        execution.resolutionAction === 'replan_retry'),
+  );
+}
+
+/** Fold runtime-added fence/revision evidence back into the typed DTO.
+ *
+ * The sidecar runtime verifies the current Story Atom revision and project
+ * fence after the durable row has been converted. Keeping this adapter at the
+ * client boundary means those orthogonal facts cannot fall back to parsing a
+ * later copy-edited `message` field.
+ */
+export function workerWithRuntimeExecution(worker: WorkerStatus): WorkerStatus {
+  const base = worker.execution;
+  const current = worker.currentAuthoringRevision || base?.revisions?.current || null;
+  const expected = worker.expectedAuthoringRevision || base?.revisions?.expected || null;
+  const revisions = {
+    ...(base?.revisions || {}),
+    current,
+    expected,
+    match: current && expected ? current === expected : base?.revisions?.match ?? null,
+  };
+  const revisionState = worker.revisionState || base?.revisionState || null;
+  const resolutionAction = worker.resolutionAction || base?.resolutionAction || null;
+  const isProjectFenceWait = Boolean(
+    worker.waitReason === 'project_fence' ||
+      worker.waitReason === 'project_execution_fence_busy' ||
+      worker.blockedByJobKey,
+  );
+
+  if (!isProjectFenceWait && (worker.replanRequired || revisionState === 'stale')) {
+    const retryCurrentRevision = Boolean(
+      base?.action === 'retry' ||
+        resolutionAction === 'retry_current_revision' ||
+        resolutionAction === 'replan_retry',
+    );
+    return {
+      ...worker,
+      execution: {
+        ...(base || {}),
+        state: 'replanning',
+        readiness: 'stale',
+        reasonCode: 'authoring_revision_mismatch',
+        displayMessage: retryCurrentRevision
+          ? 'Story changes were detected. Refresh the plan and try this step again.'
+          : 'Story changes were detected. The generation plan is being refreshed.',
+        action: retryCurrentRevision ? 'retry' : 'replan',
+        retryable: true,
+        revisions,
+        revisionState,
+        replanRequired: true,
+        resolutionAction,
+      },
+    };
+  }
+
+  if (isProjectFenceWait) {
+    return {
+      ...worker,
+      execution: {
+        ...(base || {}),
+        state: 'blocked',
+        reasonCode: 'project_execution_fence_busy',
+        displayMessage: 'Waiting for another task in this project to finish.',
+        action: 'wait',
+        retryable: false,
+        revisions,
+        revisionState,
+        fence: {
+          ...(base?.fence || {}),
+          expiresAt: worker.projectFenceExpiresAt || base?.fence?.expiresAt || null,
+          blockedByJobKey: worker.blockedByJobKey || base?.fence?.blockedByJobKey || null,
+        },
+      },
+    };
+  }
+
+  if (expected && (revisionState === 'missing' || revisionState === 'unavailable')) {
+    return {
+      ...worker,
+      execution: {
+        ...(base || {}),
+        state: 'blocked',
+        reasonCode: 'authoring_revision_unavailable',
+        displayMessage: 'Checking the current story revision before generation starts.',
+        action: 'wait',
+        retryable: false,
+        revisions,
+        revisionState,
+      },
+    };
+  }
+
+  if (base && (current || expected || revisionState)) {
+    return {
+      ...worker,
+      execution: { ...base, revisions, revisionState },
+    };
+  }
+  return worker;
+}
+
 function blockedWorker(
   blocked: PipelineBlockedRecord,
   progress: number,
@@ -127,11 +240,16 @@ function blockedWorker(
             ? ['video_generation', 6, PIPELINE_WORKER_NAMES.videoGeneration]
             : ['export', 7, PIPELINE_WORKER_NAMES.exportAssembly];
   const detailMessage =
-    blocked.details && typeof blocked.details.message === 'string'
-      ? blocked.details.message.trim()
-      : '';
+    blocked.execution?.displayMessage || '';
   const reason = blocked.reason.replace(/_/g, ' ').replace(/\b\w/g, (value) => value.toUpperCase());
   const message = detailMessage || `${blocked.phaseLabel} blocked — ${reason}`;
+  const execution: ExecutionState = blocked.execution || {
+    state: 'blocked',
+    reasonCode: blocked.reason || 'pipeline_blocked',
+    displayMessage: 'This step is waiting for required output before it can continue.',
+    action: 'retry',
+    retryable: true,
+  };
 
   return {
     id,
@@ -139,6 +257,7 @@ function blockedWorker(
     status: 'error',
     progress: clampProgress(progress),
     message,
+    execution,
     targetPhase,
     activePhase: phase,
     cancellable: false,
@@ -151,11 +270,46 @@ function blockedWorker(
   };
 }
 
+function executionWorker(execution: ExecutionState, progress: number): WorkerStatus {
+  const status: WorkerStatus['status'] =
+    execution.state === 'failed'
+      ? 'error'
+      : execution.state === 'paused'
+        ? 'paused'
+        : execution.state === 'generating'
+          ? 'running'
+          : execution.state === 'queued' || execution.state === 'replanning' || execution.state === 'blocked'
+            ? 'queued'
+            : execution.state === 'complete'
+              ? 'complete'
+              : 'idle';
+  return {
+    id: execution.jobKey || `execution-${execution.lane || execution.state}`,
+    name: execution.lane ? execution.lane.replace(/_/g, ' ') : 'Pipeline',
+    status,
+    progress: clampProgress(progress),
+    message: execution.displayMessage,
+    execution,
+    waitReason: execution.reasonCode || null,
+    retryTargets: execution.retryTargets || null,
+    cancellable: false,
+    subProgress: execution.state === 'failed'
+      ? {
+          kind: 'failure',
+          retryable: execution.retryable,
+          lastFailureMessage: execution.displayMessage,
+        }
+      : null,
+  };
+}
+
 export function getWorkerDisplayState(
   currentProject: Project | null,
   workers: WorkerStatus[],
   pipelineBlocked: PipelineBlockedRecord | null = null,
+  executionState: ExecutionState | null = null,
 ) {
+  const normalizedWorkers = workers.map(workerWithRuntimeExecution);
   // Review/complete checkpoints are derived from durable Story Atom approvals
   // and production artifacts. Queue rows remain useful execution history, but
   // an older failed attempt must not keep the live operator strip red after
@@ -197,7 +351,7 @@ export function getWorkerDisplayState(
     generating_export: 7,
   };
   const statusPhaseFrontier = generatingPhaseFrontier[currentProject?.status ?? ''] ?? 0;
-  const inFlightWorkers = workers.filter(
+  const inFlightWorkers = normalizedWorkers.filter(
     (worker) =>
       worker.status === 'running' || worker.status === 'queued' || worker.status === 'idle',
   );
@@ -212,7 +366,7 @@ export function getWorkerDisplayState(
       return failedPhase <= 0 || (activePhase > 0 && activePhase >= failedPhase);
     });
   };
-  const liveWorkers = workers.filter(
+  const liveWorkers = normalizedWorkers.filter(
     (worker) =>
       isStatusUnavailableWorker(worker) ||
       worker.status !== 'error' ||
@@ -231,6 +385,8 @@ export function getWorkerDisplayState(
     ? liveWorkers
     : liveBlocked
       ? [blockedWorker(liveBlocked, currentProject?.progress ?? 0)]
+      : executionState && !['idle', 'complete', 'awaiting_user_gate'].includes(executionState.state)
+        ? [executionWorker(executionState, currentProject?.progress ?? 0)]
       : fallbackWorkers(currentProject?.status, currentProject?.progress ?? 0);
   // activeWorkers surfaces anything ticking toward completion — including
   // queued rows, so the overlay keeps rendering while we wait for the
@@ -282,18 +438,11 @@ export function getWorkerDisplayState(
     return clampProgress(primaryWorker.progress);
   })();
 
-  // Prefer the backend's structured waitReason; the message regex is a
-  // fallback for older rows that predate the field. Matching against the
-  // combined text means backend copy edits can't silently break the
-  // "Waiting (revision)" / "Waiting (preflight)" labels when a structured
-  // reason is present.
-  const waitReasonText = `${primaryWorker?.waitReason || ''} ${primaryWorker?.message || ''}`.trim();
+  // State and copy are selected exclusively from the typed contract. A
+  // backend message remains legacy display data, never a state discriminator.
+  const execution = primaryWorker?.execution ?? executionState;
   const hasOperatorWaitReason = Boolean(
-    primaryWorker?.waitReason ||
-      (primaryWorker?.message &&
-        /not a free-slot|build revision|sidecar preflight|preflight|requeued|waiting for/i.test(
-          primaryWorker.message,
-        )),
+    execution && ['blocked', 'replanning', 'awaiting_user_gate'].includes(execution.state),
   );
 
   const statusLabel =
@@ -301,17 +450,13 @@ export function getWorkerDisplayState(
       ? 'Complete'
       : isStatusUnavailableWorker(primaryWorker)
         ? 'Reconnecting'
+        : executionStateLabel(execution)
+          ? executionStateLabel(execution)
           : primaryWorker?.status === 'running'
-            ? hasOperatorWaitReason && /preflight/i.test(waitReasonText)
-              ? 'Waiting (preflight)'
-              : 'In progress'
+            ? 'In progress'
             : primaryWorker?.status === 'queued'
               ? hasOperatorWaitReason
-                ? /revision/i.test(waitReasonText)
-                  ? 'Waiting (revision)'
-                  : /preflight/i.test(waitReasonText)
-                    ? 'Waiting (preflight)'
-                    : 'Waiting'
+                ? 'Waiting'
                 : (primaryWorker.queuePosition ?? null) !== null && (primaryWorker.queuePosition ?? 0) <= 0
                   ? 'Starting shortly'
                   : 'Waiting in queue'
@@ -333,8 +478,8 @@ export function getWorkerDisplayState(
   // "slot available" copy — that string hid multi-minute thrash.
   let supportingMessage: string;
   if (primaryWorker?.status === 'queued' || primaryWorker?.status === 'running') {
-    if (hasOperatorWaitReason && primaryWorker?.message) {
-      supportingMessage = primaryWorker.message;
+    if (hasOperatorWaitReason && execution?.displayMessage) {
+      supportingMessage = execution.displayMessage;
     } else if (primaryWorker?.status === 'queued') {
       const pos = primaryWorker.queuePosition ?? null;
       if (pos !== null && pos <= 0) {
@@ -356,7 +501,8 @@ export function getWorkerDisplayState(
     }
   } else {
     supportingMessage =
-      primaryWorker?.message ||
+      execution?.displayMessage ||
+      (primaryWorker?.status === 'error' ? humanizeWorkerFailure(primaryWorker.message) : primaryWorker?.message) ||
       (allComplete
         ? 'Pipeline pass finished successfully.'
         : `${activeWorkers.length} worker${activeWorkers.length === 1 ? '' : 's'} active`);

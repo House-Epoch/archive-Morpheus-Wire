@@ -16,6 +16,7 @@ import shutil
 import signal
 import sys
 import time
+import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -1087,6 +1088,28 @@ def _workspace_snapshot(project_id: str, workers: list[dict[str, Any]] | None = 
         )
         snapshot["project"] = project
 
+    # `build_workspace_snapshot` derives execution before sidecar workers are
+    # attached. Recompute after both the live worker list and the active-phase
+    # project overlay so sidecar and gateway choose the same gate/replan/
+    # failure precedence from the same typed DTOs.
+    try:
+        from web.workspace_snapshot import derive_workspace_execution_state
+
+        snapshot["executionState"] = derive_workspace_execution_state(
+            snapshot.get("project") if isinstance(snapshot.get("project"), dict) else None,
+            snapshot.get("recovery") if isinstance(snapshot.get("recovery"), dict) else None,
+            snapshot.get("pipelineBlocked")
+            if isinstance(snapshot.get("pipelineBlocked"), dict)
+            else None,
+            workers,
+        )
+    except Exception:  # noqa: BLE001 - state decoration must not hide workspace
+        LOGGER.warning(
+            "workspace_execution_state_attach_failed project_id=%s",
+            project_id,
+            exc_info=True,
+        )
+
     return snapshot
 
 
@@ -1687,6 +1710,28 @@ async def _active_queue_jobs(project_id: str) -> list[dict[str, Any]] | None:
         queue_job_matches_current_worker_origin=_queue_job_matches_current_worker_origin,
         log_exception=log_exception_with_context,
     )
+
+
+async def _active_project_jobs_for_mutation(
+    project_id: str,
+) -> list[dict[str, Any]] | None:
+    """All active project jobs, independent of this deployment's worker origin."""
+    persistence = get_pipeline_jobs_persistence(supabase_http_client)
+    if persistence is None:
+        return None
+    try:
+        return await persistence.list_pipeline_jobs(
+            project_id, include_terminal=False
+        )
+    except Exception as exc:  # noqa: BLE001 - caller must fail closed
+        log_exception_with_context(
+            "SupabasePersistence",
+            "project_mutation_queue_lookup_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+        )
+        return None
 
 
 async def _failed_queue_job(project_id: str, job_key: str) -> dict[str, Any] | None:
@@ -2499,6 +2544,14 @@ _CANONICAL_APPROVAL_GATE_BY_KEY = {
 }
 
 
+_stage_allows_deferred_authoring_spend = (
+    _sidecar_queue_jobs.stage_allows_deferred_authoring_spend
+)
+_job_allows_deferred_authoring_spend = (
+    _sidecar_queue_jobs.job_allows_deferred_authoring_spend
+)
+
+
 def _record_checkpoint_approval_revocations(
     project_id: str,
     source_gate: str,
@@ -2526,6 +2579,9 @@ async def _authorize_paid_stage_spend(
     *,
     gate_name: str,
     only: Sequence[str] | None = None,
+    expected_authoring_revision: str | None = None,
+    defer_authoring_binding: bool = False,
+    spend_plan: Any | None = None,
 ) -> None:
     """Step approval *is* the spend approval for the next paid media stage.
 
@@ -2608,7 +2664,7 @@ async def _authorize_paid_stage_spend(
         # hard-fail the approval ladder.
         import json as _json
 
-        plan = _storyatom_plan(stage)
+        plan = spend_plan if spend_plan is not None else _storyatom_plan(stage)
         if plan is None:
             if not graph_path.is_file():
                 raise SpendAuthorizationError(
@@ -2624,6 +2680,27 @@ async def _authorize_paid_stage_spend(
             graph = NarrativeGraphV5.model_validate(payload)
             scoped = {"project_dir": project_dir} if stage in {"clips", "pages"} else {}
             plan = build_spend_plan(graph, stage, only=only, **scoped)
+        if str(getattr(plan, "stage", "") or "").strip() != str(stage).strip():
+            raise SpendAuthorizationError(
+                f"spend plan stage mismatch: expected={stage} "
+                f"actual={getattr(plan, 'stage', '') or 'missing'}"
+            )
+        if defer_authoring_binding:
+            # A gate may request deferred binding because this operation
+            # normally authors before rendering. Existing/current package
+            # families are reruns, however, and remain exact-revision bound.
+            defer_authoring_binding = _stage_allows_deferred_authoring_spend(
+                project_dir,
+                stage,
+                only=only,
+            )
+        captured_revision = str(expected_authoring_revision or "").strip()
+        plan_revision = str(getattr(plan, "authoring_revision", "") or "").strip()
+        if captured_revision and plan_revision != captured_revision:
+            raise SpendAuthorizationError(
+                f"authoring_revision_mismatch: expected={captured_revision} "
+                f"current={plan_revision or 'missing'}"
+            )
         actor_id = str(current_request_user_ctx().get("id") or "").strip()
         if not actor_id:
             raise HTTPException(
@@ -2635,6 +2712,7 @@ async def _authorize_paid_stage_spend(
             plan,
             actor_id=actor_id,
             gate=gate_name,
+            defer_authoring_binding=defer_authoring_binding,
         )
     except SpendAuthorizationError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -2644,10 +2722,10 @@ async def _authorize_paid_stage_spend(
     # Fatal on failure: approving the gate and then spawning a job whose
     # spend record never reached Storage is the exact state that burned
     # minutes of authoring before dying on SpendAuthorizationError.
-    for rel in (
-        gate_approval_rel_path(stage),
-        spend_authorization_rel_path(stage, plan.plan_hash),
-    ):
+    durable_records = [gate_approval_rel_path(stage)]
+    if not defer_authoring_binding:
+        durable_records.append(spend_authorization_rel_path(stage, plan.plan_hash))
+    for rel in durable_records:
         try:
             published = await _sync_project_asset_if_needed(project_dir, rel)
         except Exception as exc:  # noqa: BLE001 - surfaced as a retryable 503
@@ -2671,7 +2749,7 @@ async def _authorize_paid_stage_spend(
     # The runtime consumes the Storage copy, while finance/audit consumes this
     # central row. Both must exist before the approval can start provider work.
     bundle = get_persistence_bundle(supabase_http_client)
-    if bundle is not None:
+    if bundle is not None and not defer_authoring_binding:
         try:
             await bundle.client.upsert_rows(
                 "morpheuswire_media_spend_authorizations",
@@ -2693,6 +2771,45 @@ async def _authorize_paid_stage_spend(
                         "no provider call was started"
                     ),
                 ) from exc
+
+
+async def _authorize_media_restyle_job_spend(
+    project_dir: Path,
+    *,
+    expected_authoring_revision: str,
+    target_media_style: str | None = None,
+) -> tuple[Any, ...]:
+    """Authorize both paid children of one revision-fenced restyle job."""
+    try:
+        plans = _sidecar_queue_jobs.build_media_restyle_spend_plans(
+            project_dir,
+            expected_authoring_revision=expected_authoring_revision,
+            target_media_style=target_media_style,
+        )
+    except Exception as exc:  # noqa: BLE001 - no inferred/legacy restyle plan
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "media_restyle_spend_unavailable",
+                "expectedAuthoringRevision": (
+                    str(expected_authoring_revision or "").strip() or None
+                ),
+                "message": (
+                    "The media-style change could not be priced against the "
+                    "current authored revision, so no provider work was queued."
+                ),
+            },
+        ) from exc
+    for plan in plans:
+        await _authorize_paid_stage_spend(
+            project_dir,
+            str(getattr(plan, "stage", "") or ""),
+            gate_name="media_style_change",
+            expected_authoring_revision=expected_authoring_revision,
+            defer_authoring_binding=False,
+            spend_plan=plan,
+        )
+    return plans
 
 
 async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
@@ -2793,14 +2910,30 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                         },
                     )
 
-    async def authorize_media_spend_for_gate(stage: str, *, gate_name: str) -> None:
-        await _authorize_paid_stage_spend(project_dir, stage, gate_name=gate_name)
+    async def authorize_media_spend_for_gate(
+        stage: str,
+        *,
+        gate_name: str,
+        defer_authoring_binding: bool = False,
+    ) -> None:
+        await _authorize_paid_stage_spend(
+            project_dir,
+            stage,
+            gate_name=gate_name,
+            defer_authoring_binding=defer_authoring_binding,
+        )
 
 
     # Back-compat alias used by older call sites / tests that still check for
     # a pre-existing plan-bound authorization rather than gate-step approve.
-    async def require_media_spend(stage: str) -> None:
-        await authorize_media_spend_for_gate(stage, gate_name=str(gate or "gate"))
+    async def require_media_spend(
+        stage: str, *, defer_authoring_binding: bool = False
+    ) -> None:
+        await authorize_media_spend_for_gate(
+            stage,
+            gate_name=str(gate or "gate"),
+            defer_authoring_binding=defer_authoring_binding,
+        )
 
     def _video_render_scope_active() -> bool:
         """Legacy projects (no v5 graph) always render video via phase 6."""
@@ -2871,12 +3004,12 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
     if normalized_gate == "timeline":
         renders_video = _video_render_scope_active()
         if renders_video:
-            await require_media_spend("clips")
+            await require_media_spend("clips", defer_authoring_binding=True)
         # Comic-active mixes render pages inside the same phase-6 job
         # (worker_bridge --comic-pages), so the spend must be authorized
         # before the job spawns or the render 409s on missing authorization.
         if _comic_render_scope_active():
-            await require_media_spend("pages")
+            await require_media_spend("pages", defer_authoring_binding=True)
         # Validate gate name explicitly (raises HTTPException on unknown gates).
         _approval_key(gate)
         approvals = _apply_gate_approval(state, gate)
@@ -2923,7 +3056,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         # approve that actually refuses. An ACTIVE frame-rendering scope with
         # nothing to price still 409s below.
         if _frame_render_scope_active():
-            await require_media_spend("frames")
+            await require_media_spend("frames", defer_authoring_binding=True)
         approvals = _apply_gate_approval(state, gate)
         await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
         await _spawn_pipeline_phase_job(
@@ -3193,6 +3326,62 @@ def _run_checkpoint_change_request(gate: str, feedback: str) -> Any:
     return result
 
 
+async def _release_unattached_spawn_hold(
+    hold_id: str | None,
+    *,
+    project_id: str,
+    job_name: str,
+    expected_authoring_revision: str | None = None,
+) -> None:
+    """Compensate a hold that lost the race to an existing queue job.
+
+    The first queue read happens before wallet debit, but a concurrent request
+    can publish the same job between that read and the post-preflight double
+    check. The losing request owns a brand-new hold which is not attached to
+    the existing row, so returning without this release strands credits
+    forever. A failed release is surfaced instead of pretending the duplicate
+    enqueue was harmless.
+    """
+    normalized_hold_id = str(hold_id or "").strip()
+    if not normalized_hold_id:
+        return
+    try:
+        released = await _sidecar_queue_jobs.release_unattached_spawn_hold(
+            normalized_hold_id,
+            project_id=project_id,
+            job_name=job_name,
+            expected_authoring_revision=expected_authoring_revision,
+        )
+    except Exception as exc:  # noqa: BLE001 - wallet compensation must be explicit
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": "duplicate_enqueue_hold_release_failed",
+                "project_id": project_id,
+                "job_key": job_name,
+                "hold_id": normalized_hold_id,
+                "message": (
+                    "Another request queued this worker, but the duplicate credit "
+                    "hold could not be released. No second job was queued."
+                ),
+            },
+        ) from exc
+    if not released:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": "duplicate_enqueue_hold_release_failed",
+                "project_id": project_id,
+                "job_key": job_name,
+                "hold_id": normalized_hold_id,
+                "message": (
+                    "Another request queued this worker, but the duplicate credit "
+                    "hold was not released. No second job was queued."
+                ),
+            },
+        )
+
+
 async def _spawn_pipeline_phase_job(
     job_name: str,
     phase_numbers: int | list[int],
@@ -3205,6 +3394,9 @@ async def _spawn_pipeline_phase_job(
     skeleton_only: bool = False,
     force_phase6_regeneration: bool = False,
     retry_targets: Sequence[str] | None = None,
+    expected_authoring_revision: str | None = None,
+    retry_scope_revision: str | None = None,
+    target_media_style: str | None = None,
 ) -> dict[str, Any]:
     retry_targets = tuple(
         dict.fromkeys(
@@ -3222,7 +3414,127 @@ async def _spawn_pipeline_phase_job(
     project_id = _current_project_id()
     project_dir = _assert_project(project_id)
     if target_phase == 5:
+        # Resolve the authored fence only after the cloud-first scaffold is
+        # current; otherwise the queue can bind a revision from a stale pod.
         await _refresh_project_scaffold(project_id, force=True)
+
+    # Bind queue, retry planning, spend reservation and worker execution to one
+    # authored Story Atom checkpoint. Legacy/non-Story-Atom projects have no
+    # revision and retain their existing behavior; an active Story Atom project
+    # whose vendor cannot name a revision fails closed before any hold is placed.
+    resolved_authoring_revision = str(expected_authoring_revision or "").strip()
+    if expected_authoring_revision is None:
+        try:
+            from pipeline.storyatom.adapter import current_authoring_revision
+
+            resolved_authoring_revision = str(
+                current_authoring_revision(project_dir) or ""
+            ).strip()
+        except Exception as revision_exc:  # noqa: BLE001 - active vendor fails closed below
+            try:
+                from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+                story_atom_active = bool(open_story_atom_graph(project_dir).ready)
+            except Exception:  # noqa: BLE001
+                story_atom_active = False
+            if story_atom_active:
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "error": "authoring_revision_unavailable",
+                        "projectId": project_id,
+                        "jobKey": job_name,
+                        "message": (
+                            "Story Atom could not provide a stable authored revision, "
+                            "so no work or credit hold was started."
+                        ),
+                    },
+                ) from revision_exc
+    resolved_retry_revision = str(retry_scope_revision or "").strip()
+    if retry_targets and not resolved_retry_revision:
+        resolved_retry_revision = resolved_authoring_revision
+    revision_payload: dict[str, Any] = {
+        # A normal enqueue may reuse a prior terminal row that was the
+        # media-only half of an A -> B handoff. Reset the one-claim execution
+        # mode explicitly so payload preservation cannot skip future authoring.
+        "mediaOnly": False,
+        "media_only": False,
+        "skipAuthoringOnce": False,
+        "skip_authoring_once": False,
+    }
+    normalized_target_media_style = str(target_media_style or "").strip()
+    if normalized_target_media_style:
+        media_style_mutation_id = str(uuid.uuid4())
+        revision_payload.update(
+            {
+                "target_media_style": normalized_target_media_style,
+                "targetMediaStyle": normalized_target_media_style,
+                "media_style_mutation_id": media_style_mutation_id,
+                "mediaStyleMutationId": media_style_mutation_id,
+                "media_style_mutation_committed": False,
+                "mediaStyleMutationCommitted": False,
+                "media_style_mutation_state": "pending",
+                "mediaStyleMutationState": "pending",
+                # A terminal row is reused by job key. Explicit nulls block
+                # payload preservation from carrying a historical journal or
+                # rollback target into this genuinely new mutation intent.
+                "media_style_mutation_journal": None,
+                "mediaStyleMutationJournal": None,
+                "source_media_style": None,
+                "sourceMediaStyle": None,
+                "media_style_mutation_mode": None,
+                "mediaStyleMutationMode": None,
+                "media_style_mutation_rollback": None,
+                "mediaStyleMutationRollback": None,
+                "media_style_mutation_rolled_back_at": None,
+                "mediaStyleMutationRolledBackAt": None,
+                "media_style_mutation_committed_at": None,
+                "mediaStyleMutationCommittedAt": None,
+            }
+        )
+
+    def _queued_media_style_target(row: dict[str, Any]) -> str:
+        payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+        return str(
+            payload.get("target_media_style")
+            or payload.get("targetMediaStyle")
+            or ""
+        ).strip()
+
+    def _raise_media_style_target_conflict(row: dict[str, Any]) -> None:
+        if not normalized_target_media_style:
+            return
+        queued_target = _queued_media_style_target(row)
+        if queued_target == normalized_target_media_style:
+            return
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "media_style_target_conflict",
+                "project_id": project_id,
+                "job_key": job_name,
+                "requestedTargetMediaStyle": normalized_target_media_style,
+                "activeTargetMediaStyle": queued_target or None,
+                "message": (
+                    "A media-style mutation with a different durable target "
+                    "already owns this job key. Wait for it to finish."
+                ),
+            },
+        )
+    if resolved_authoring_revision:
+        revision_payload.update(
+            {
+                "expected_authoring_revision": resolved_authoring_revision,
+                "expectedAuthoringRevision": resolved_authoring_revision,
+            }
+        )
+    if resolved_retry_revision:
+        revision_payload.update(
+            {
+                "retry_scope_revision": resolved_retry_revision,
+                "retryScopeRevision": resolved_retry_revision,
+            }
+        )
     manifest = load_json(project_dir / "project_manifest.json", {})
     if target_phase == 5:
         manifest = _heal_manifest_phase_complete_from_artifacts(
@@ -3269,6 +3581,58 @@ async def _spawn_pipeline_phase_job(
         completion_message = None
         prelaunch = None
         prelaunch_message = None
+    # A normal Story Atom operation whose package family does not exist yet
+    # cannot know which revision its first paid media plan will consume. Its
+    # gate voucher and wallet hold may stay unbound through that first
+    # authoring claim. An existing/current package family makes this a rerun:
+    # voucher and hold remain bound to input A, and an A -> B mutation requires
+    # explicit reapproval rather than silently financing new authored work.
+    _deferred_candidate = bool(
+        resolved_authoring_revision
+        and expected_authoring_revision is None
+        and not retry_targets
+        and job_name in {"frame_generation", "video_generation"}
+    )
+    _deferred_authoring_spend_binding = False
+    if _deferred_candidate:
+        try:
+            _deferred_authoring_spend_binding = (
+                _job_allows_deferred_authoring_spend(project_dir, job_name)
+            )
+        except Exception as exc:  # noqa: BLE001 - authority uncertainty fails closed
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "error": "authoring_spend_binding_unavailable",
+                    "project_id": project_id,
+                    "job_key": job_name,
+                    "expectedAuthoringRevision": resolved_authoring_revision,
+                    "message": (
+                        "The current package authority could not be classified, "
+                        "so no credit hold or provider work was started."
+                    ),
+                },
+            ) from exc
+    revision_payload.update(
+        {
+            "authoringSpendBinding": (
+                "deferred" if _deferred_authoring_spend_binding else "bound"
+            ),
+            "authoring_spend_binding": (
+                "deferred" if _deferred_authoring_spend_binding else "bound"
+            ),
+            "economy_hold_authoring_revision": (
+                None
+                if _deferred_authoring_spend_binding
+                else resolved_authoring_revision or None
+            ),
+            "economyHoldAuthoringRevision": (
+                None
+                if _deferred_authoring_spend_binding
+                else resolved_authoring_revision or None
+            ),
+        }
+    )
     prelaunch_completed = False
     # Owner attribution captured once at the top of the spawn so every
     # update_pipeline_job call below stamps the same identity. Reads
@@ -3322,6 +3686,7 @@ async def _spawn_pipeline_phase_job(
             None,
         )
         if _existing_active is not None:
+            _raise_media_style_target_conflict(_existing_active)
             return {
                 "id": str(_existing_active.get("job_key") or job_name),
                 "name": display_name or _default_job_name(job_name, target_phase),
@@ -3428,6 +3793,27 @@ async def _spawn_pipeline_phase_job(
     except Exception as _tg_exc:  # pragma: no cover - best-effort
         log("TierGuard", f"quota_check_failed: {_tg_exc}", project_id=project_id)
 
+    _restyle_spend_plans: tuple[Any, ...] = ()
+    if job_name == "media_restyle":
+        if not resolved_authoring_revision:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "error": "authoring_revision_unavailable",
+                    "project_id": project_id,
+                    "job_key": job_name,
+                    "message": (
+                        "Media restyle requires a stable authored revision; "
+                        "no authorization, hold, or provider work was started."
+                    ),
+                },
+            )
+        _restyle_spend_plans = await _authorize_media_restyle_job_spend(
+            project_dir,
+            expected_authoring_revision=resolved_authoring_revision,
+            target_media_style=normalized_target_media_style or None,
+        )
+
     # Economy credit gate: estimate cost, check wallet, place hold.
     # Legacy v5-only authoring (atom_outline/script_generation/sa_takeover) is
     # unbilled so Story Atom can populate a real graph. Media jobs still pay.
@@ -3437,16 +3823,21 @@ async def _spawn_pipeline_phase_job(
         _legacy_takeover = is_legacy_takeover_job(project_dir, job_name)
     except Exception:
         _legacy_takeover = False
-    if _legacy_takeover:
+    _prelaunch_only_unbilled = job_name == "media_style_change"
+    if _legacy_takeover or _prelaunch_only_unbilled:
         log_event(
             logging.getLogger('EconomyGate'),
             logging.INFO,
-            'legacy_takeover_unbilled',
+            (
+                'media_style_change_prelaunch_unbilled'
+                if _prelaunch_only_unbilled
+                else 'legacy_takeover_unbilled'
+            ),
             project_id=project_id,
             job_key=job_name,
             target_phase=target_phase,
         )
-    if not _legacy_takeover:
+    if not _legacy_takeover and not _prelaunch_only_unbilled:
         try:
             from core.economy import (
                 economy_preflight_gate,
@@ -3463,6 +3854,14 @@ async def _spawn_pipeline_phase_job(
                 _graph_path = project_dir / "graph" / "narrative_graph.v5.json"
                 _priced_from_storyatom = False
                 _storyatom_active = False
+                if _restyle_spend_plans:
+                    _media_estimate = (
+                        _sidecar_queue_jobs.combined_spend_plan_ceiling_usd(
+                            _restyle_spend_plans
+                        )
+                    )
+                    _priced_from_storyatom = True
+                    _storyatom_active = True
                 if job_name in {"reference_build", "frame_generation", "video_generation"}:
                     # Price the job's ceiling off Story Atom, which authored the
                     # work. The v5 fallback below stays until v5 is deleted, but it
@@ -3546,6 +3945,11 @@ async def _spawn_pipeline_phase_job(
                     estimated_base_cost_usd=_job_ceiling,
                     project_profile=None,
                     min_hold_credits=_min_hold_credits,
+                    authoring_revision=(
+                        None
+                        if _deferred_authoring_spend_binding
+                        else resolved_authoring_revision or None
+                    ),
                 )
                 if not _econ_result.allowed:
                     _econ_detail = _econ_result.as_dict()
@@ -3660,14 +4064,55 @@ async def _spawn_pipeline_phase_job(
     if _queue_execution_enabled():
         persistence = get_pipeline_jobs_persistence(supabase_http_client)
         if persistence is None:
+            await _release_unattached_spawn_hold(
+                _economy_hold_id,
+                project_id=project_id,
+                job_name=job_name,
+                expected_authoring_revision=(
+                    None
+                    if _deferred_authoring_spend_binding
+                    else resolved_authoring_revision or None
+                ),
+            )
             raise RuntimeError("Supabase persistence is required for queue execution mode.")
 
         existing_rows = await _active_queue_jobs(project_id)
+        if existing_rows is None:
+            await _release_unattached_spawn_hold(
+                _economy_hold_id,
+                project_id=project_id,
+                job_name=job_name,
+                expected_authoring_revision=(
+                    None
+                    if _deferred_authoring_spend_binding
+                    else resolved_authoring_revision or None
+                ),
+            )
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "error": "queue_state_unavailable",
+                    "job_key": job_name,
+                    "project_id": project_id,
+                    "message": "Cannot recheck the job queue right now. Retry shortly.",
+                },
+            )
         existing = next(
             (row for row in existing_rows if str(row.get("job_key") or "") == job_name),
             None,
         )
         if existing is not None:
+            await _release_unattached_spawn_hold(
+                _economy_hold_id,
+                project_id=project_id,
+                job_name=job_name,
+                expected_authoring_revision=(
+                    None
+                    if _deferred_authoring_spend_binding
+                    else resolved_authoring_revision or None
+                ),
+            )
+            _raise_media_style_target_conflict(existing)
             return {
                 "id": str(existing.get("job_key") or job_name),
                 "name": display_name or _default_job_name(job_name, target_phase),
@@ -3720,6 +4165,16 @@ async def _spawn_pipeline_phase_job(
             # /clear-failure, which applies the same worker-liveness test the
             # worker-side sweeper does.
             if existing_status == "cancel_requested":
+                await _release_unattached_spawn_hold(
+                    _economy_hold_id,
+                    project_id=project_id,
+                    job_name=job_name,
+                    expected_authoring_revision=(
+                        None
+                        if _deferred_authoring_spend_binding
+                        else resolved_authoring_revision or None
+                    ),
+                )
                 raise HTTPException(
                     status_code=409,
                     detail={
@@ -3735,6 +4190,16 @@ async def _spawn_pipeline_phase_job(
                     },
                 )
             if existing_payload.get("dead_lettered"):
+                await _release_unattached_spawn_hold(
+                    _economy_hold_id,
+                    project_id=project_id,
+                    job_name=job_name,
+                    expected_authoring_revision=(
+                        None
+                        if _deferred_authoring_spend_binding
+                        else resolved_authoring_revision or None
+                    ),
+                )
                 raise HTTPException(
                     status_code=409,
                     detail={
@@ -3784,6 +4249,8 @@ async def _spawn_pipeline_phase_job(
             "activePhase": active_phase,
             "targetPhase": target_phase,
             "startedAt": started_at.isoformat(),
+            "expectedAuthoringRevision": resolved_authoring_revision or None,
+            "retryScopeRevision": resolved_retry_revision or None,
         }
 
         dispatch_correlation_id = current_correlation_id()
@@ -3791,10 +4258,10 @@ async def _spawn_pipeline_phase_job(
             job["progress"] = max(int(job.get("progress") or 0), 10)
             job["message"] = prelaunch_message or f"Preparing {job['name'].lower()}..."
             queue_message = str(job["message"])
-            # Short initial hold: if the background prelaunch task below never runs
-            # (e.g. sidecar restart), the job self-recovers after this window
-            # instead of stranding for the full _PRELAUNCH_HOLD_SECONDS. The task
-            # extends this to the full hold as its first action (see below).
+            # Repair deadline for a background task lost to sidecar restart.
+            # The claim RPC independently excludes prelaunchPending rows, so
+            # expiry never makes the job executable without its mutations; the
+            # worker's durable orphan repair turns it into an explicit retry.
             hold_until = (
                 datetime.now(timezone.utc)
                 + timedelta(seconds=_PRELAUNCH_LOST_TASK_FALLBACK_SECONDS)
@@ -3811,6 +4278,7 @@ async def _spawn_pipeline_phase_job(
                 payload={
                     "phaseNumbers": phases,
                     **retry_payload,
+                    **revision_payload,
                     "cancelRequested": False,
                     "correlation_id": dispatch_correlation_id,
                     "skeletonOnly": bool(skeleton_only),
@@ -3832,58 +4300,160 @@ async def _spawn_pipeline_phase_job(
                 owner_email=_owner_email,
                 attempt_count=0,
                 next_eligible_at=hold_until,
+                expected_authoring_revision=resolved_authoring_revision or None,
+                retry_scope_revision=resolved_retry_revision or None,
             )
             job["correlationId"] = dispatch_correlation_id
 
             async def _run_queue_prelaunch() -> None:
+                prelaunch_fence: dict[str, Any] | None = None
+                prelaunch_heartbeat_task: asyncio.Task[Any] | None = None
+                prelaunch_work_task: asyncio.Task[Any] | None = None
+                prelaunch_published = False
+                _publish_prelaunch_transition: Any = None
                 try:
-                    # Extend the short enqueue hold to the full protection window
-                    # now that the prelaunch is actually running, so a worker can't
-                    # claim the row mid-prelaunch. If this task had never started,
-                    # the short hold would have let the job self-recover instead.
-                    try:
-                        await persistence.update_pipeline_job(
-                            project_id=project_id,
-                            job_key=job_name,
-                            status="queued",
-                            progress=int(job.get("progress") or 0),
-                            message=queue_message,
+                    acquire_fence = getattr(
+                        persistence, "acquire_project_prelaunch_fence", None
+                    )
+                    if not callable(acquire_fence):
+                        raise RuntimeError(
+                            "project execution fence is unavailable for queued prelaunch"
+                        )
+                    # A different operation may already own the project. Keep
+                    # this row queued and retry the durable acquisition; never
+                    # run review/entity mutations under a timestamp-only hold.
+                    while prelaunch_fence is None:
+                        current_row = await persistence.get_pipeline_job(
+                            project_id, job_name
+                        )
+                        if not isinstance(current_row, dict):
+                            return
+                        current_status = str(
+                            current_row.get("status") or ""
+                        ).strip().lower()
+                        if current_status != "queued" or bool(
+                            current_row.get("cancel_requested")
+                        ):
+                            return
+                        prelaunch_fence = await acquire_fence(
+                            project_id,
+                            job_name,
+                            owner_name=(
+                                f"{_resolve_worker_origin()}:{_service_build_revision()}"
+                            ),
+                            ttl_seconds=_PRELAUNCH_HOLD_SECONDS,
+                        )
+                        if prelaunch_fence is None:
+                            await asyncio.sleep(2)
+
+                    heartbeat_fence = getattr(
+                        persistence, "heartbeat_project_prelaunch_fence", None
+                    )
+                    if not callable(heartbeat_fence):
+                        raise RuntimeError(
+                            "prelaunch_fence_ownership_lost: heartbeat RPC unavailable"
+                        )
+                    lease_token = str(
+                        prelaunch_fence.get("lease_token") or ""
+                    )
+                    fence_version = int(
+                        prelaunch_fence.get("fence_version") or 0
+                    )
+                    transition_prelaunch = getattr(
+                        persistence, "transition_project_prelaunch_if_owned", None
+                    )
+                    if not callable(transition_prelaunch):
+                        raise RuntimeError(
+                            "prelaunch_fence_ownership_lost: transition RPC unavailable"
+                        )
+
+                    async def _publish_prelaunch_transition(
+                        *,
+                        status: str,
+                        progress: int,
+                        message: str,
+                        payload: dict[str, Any],
+                        next_eligible_at: str | None,
+                    ) -> None:
+                        nonlocal prelaunch_published
+                        transitioned = await transition_prelaunch(
+                            project_id,
+                            job_name,
+                            lease_token=lease_token,
+                            fence_version=fence_version,
+                            status=status,
+                            progress=progress,
+                            message=message,
                             active_phase=int(job.get("activePhase") or active_phase),
                             target_phase=target_phase,
                             cancel_requested=False,
-                            payload={
-                                "phaseNumbers": phases,
-                                **retry_payload,
-                                "cancelRequested": False,
-                                "correlation_id": dispatch_correlation_id,
-                                "skeletonOnly": bool(skeleton_only),
-                                "forcePhase6Regeneration": force_phase6_regeneration,
-                                "prelaunchPending": True,
-                                "prelaunch_pending": True,
-                                "worker_origin": _resolve_worker_origin(),
-                                "dispatch_revision": _service_build_revision(),
-                            },
-                            payload_drop_keys=retry_payload_drop_keys,
-                            worker_name="",
-                            owner_user_id=_owner_user_id,
-                            owner_email=_owner_email,
+                            payload=payload,
                             attempt_count=0,
-                            next_eligible_at=(
-                                datetime.now(timezone.utc)
-                                + timedelta(seconds=_PRELAUNCH_HOLD_SECONDS)
-                            ).isoformat(),
+                            next_eligible_at=next_eligible_at,
+                            expected_authoring_revision=(
+                                resolved_authoring_revision or None
+                            ),
+                            retry_scope_revision=resolved_retry_revision or None,
                         )
-                    except Exception:  # noqa: bare-except-ok
-                        # Best-effort hold extension; the short enqueue hold still
-                        # bounds worst-case starvation if this write fails.
-                        log_exception(
-                            LOGGER,
-                            "sidecar_prelaunch_hold_extend_failed",
-                            project_id=project_id,
-                            job_name=job_name,
+                        if not transitioned:
+                            raise RuntimeError(
+                                "prelaunch_fence_ownership_lost: conditional publication rejected"
+                            )
+                        prelaunch_published = True
+
+                    async def _prelaunch_fence_watch() -> None:
+                        while True:
+                            await asyncio.sleep(
+                                max(2.0, min(10.0, _PRELAUNCH_HOLD_SECONDS / 6))
+                            )
+                            renewed = await heartbeat_fence(
+                                project_id,
+                                job_name,
+                                lease_token=lease_token,
+                                fence_version=fence_version,
+                                ttl_seconds=_PRELAUNCH_HOLD_SECONDS,
+                            )
+                            if not renewed:
+                                raise RuntimeError(
+                                    "prelaunch_fence_ownership_lost: lease renewal rejected"
+                                )
+
+                    async def _prelaunch_sync_heartbeat(
+                        _snapshot: dict[str, int],
+                    ) -> None:
+                        renewed = await heartbeat_fence(
+                            project_id,
+                            job_name,
+                            lease_token=lease_token,
+                            fence_version=fence_version,
+                            ttl_seconds=_PRELAUNCH_HOLD_SECONDS,
                         )
-                    await prelaunch(job)
-                    sync_result = await persistence.sync_project_tree(project_dir)
+                        if not renewed:
+                            raise RuntimeError(
+                                "prelaunch_fence_ownership_lost: sync renewal rejected"
+                            )
+
+                    prelaunch_heartbeat_task = asyncio.create_task(
+                        _prelaunch_fence_watch()
+                    )
+
+                    prelaunch_work_task = asyncio.create_task(prelaunch(job))
+                    done, _pending = await asyncio.wait(
+                        {prelaunch_work_task, prelaunch_heartbeat_task},
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
+                    if prelaunch_heartbeat_task in done:
+                        prelaunch_work_task.cancel()
+                        with suppress(asyncio.CancelledError):
+                            await prelaunch_work_task
+                        prelaunch_heartbeat_task.result()
+                    await prelaunch_work_task
+                    if prelaunch_heartbeat_task.done():
+                        prelaunch_heartbeat_task.result()
+                    sync_result = await persistence.sync_project_tree(
+                        project_dir,
+                        heartbeat=_prelaunch_sync_heartbeat,
+                    )
                     log(
                         "Queue",
                         "Synced project tree after queued prelaunch",
@@ -3893,18 +4463,77 @@ async def _spawn_pipeline_phase_job(
                         synced=sync_result.get("synced", 0),
                         skipped=sync_result.get("skipped", 0),
                     )
-                    await persistence.update_pipeline_job(
-                        project_id=project_id,
-                        job_key=job_name,
+                    if resolved_authoring_revision:
+                        try:
+                            from pipeline.storyatom.adapter import current_authoring_revision
+
+                            post_prelaunch_revision = str(
+                                current_authoring_revision(project_dir) or ""
+                            ).strip()
+                        except Exception:
+                            post_prelaunch_revision = ""
+                        if post_prelaunch_revision != resolved_authoring_revision:
+                            changed_payload = {
+                                "phaseNumbers": phases,
+                                **retry_payload,
+                                **revision_payload,
+                                "cancelRequested": False,
+                                "correlation_id": dispatch_correlation_id,
+                                "prelaunchPending": False,
+                                "prelaunch_pending": False,
+                                "failure_cause": "authoring_revision_mismatch",
+                                "current_authoring_revision": (
+                                    post_prelaunch_revision or None
+                                ),
+                                "currentAuthoringRevision": (
+                                    post_prelaunch_revision or None
+                                ),
+                                "revisionState": (
+                                    "stale"
+                                    if post_prelaunch_revision
+                                    else "unavailable"
+                                ),
+                                "replanRequired": True,
+                                "resolutionAction": "retry_current_revision",
+                                "prelaunchRevisionChanged": True,
+                                "worker_origin": _resolve_worker_origin(),
+                                "dispatch_revision": _service_build_revision(),
+                                "economy_hold_id": _economy_hold_id,
+                                "legacy_takeover": bool(_legacy_takeover),
+                            }
+                            await _publish_prelaunch_transition(
+                                status="error",
+                                progress=100,
+                                message=(
+                                    "Review updates changed the authored revision; "
+                                    "retry to replan spend against the new revision."
+                                ),
+                                payload=changed_payload,
+                                next_eligible_at=None,
+                            )
+                            if _economy_hold_id:
+                                from core.economy_settlement import release_hold
+
+                                released = await release_hold(
+                                    _economy_hold_id,
+                                    f"{project_id}:{job_name}",
+                                    expected_authoring_revision=(
+                                        resolved_authoring_revision or None
+                                    ),
+                                )
+                                if not released:
+                                    raise RuntimeError(
+                                        "revision_changed_hold_release_failed"
+                                    )
+                            return
+                    await _publish_prelaunch_transition(
                         status="queued",
                         progress=int(job.get("progress") or 0),
                         message=f"Queued: {running_message or progress_message}",
-                        active_phase=int(job.get("activePhase") or active_phase),
-                        target_phase=target_phase,
-                        cancel_requested=False,
                         payload={
                             "phaseNumbers": phases,
                             **retry_payload,
+                            **revision_payload,
                             "cancelRequested": False,
                             "correlation_id": dispatch_correlation_id,
                             "skeletonOnly": bool(skeleton_only),
@@ -3914,31 +4543,55 @@ async def _spawn_pipeline_phase_job(
                             "worker_origin": _resolve_worker_origin(),
                             "dispatch_revision": _service_build_revision(),
                             "economy_hold_id": _economy_hold_id,
-                    "legacy_takeover": bool(_legacy_takeover),
+                            "legacy_takeover": bool(_legacy_takeover),
                         },
-                        payload_drop_keys=retry_payload_drop_keys,
-                        worker_name="",
-                        owner_user_id=_owner_user_id,
-                        owner_email=_owner_email,
-                        attempt_count=0,
                         next_eligible_at=None,
                     )
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:  # noqa: bare-except-ok
+                    if "prelaunch_fence_ownership_lost" in str(exc):
+                        log_exception(
+                            LOGGER,
+                            "sidecar_prelaunch_fence_ownership_lost",
+                            exc,
+                            project_id=project_id,
+                            job_name=job_name,
+                        )
+                        return
+                    if prelaunch_published:
+                        log_exception(
+                            LOGGER,
+                            "sidecar_prelaunch_post_transition_failed",
+                            exc,
+                            project_id=project_id,
+                            job_name=job_name,
+                        )
+                        return
                     prelaunch_detail = _sidecar_pipeline_jobs.prelaunch_failure_detail(exc)
-                    await persistence.update_pipeline_job(
-                        project_id=project_id,
-                        job_key=job_name,
+                    if prelaunch_fence is None or not callable(
+                        _publish_prelaunch_transition
+                    ):
+                        # Acquisition has not established write authority. The
+                        # durable orphan repair owns this row after restart or
+                        # repeated acquisition failure; do not publish a
+                        # timestamp-only error from this task.
+                        log_exception(
+                            LOGGER,
+                            "sidecar_prelaunch_failed_before_fence",
+                            exc,
+                            project_id=project_id,
+                            job_name=job_name,
+                        )
+                        return
+                    await _publish_prelaunch_transition(
                         status="error",
                         progress=100,
                         message=f"Prelaunch failed for {job['name']}: {prelaunch_detail}",
-                        active_phase=int(job.get("activePhase") or active_phase),
-                        target_phase=target_phase,
-                        cancel_requested=False,
                         payload={
                             "phaseNumbers": phases,
                             **retry_payload,
+                            **revision_payload,
                             "cancelRequested": False,
                             "correlation_id": dispatch_correlation_id,
                             "skeletonOnly": bool(skeleton_only),
@@ -3949,13 +4602,52 @@ async def _spawn_pipeline_phase_job(
                             "worker_origin": _resolve_worker_origin(),
                             "dispatch_revision": _service_build_revision(),
                             "economy_hold_id": _economy_hold_id,
-                    "legacy_takeover": bool(_legacy_takeover),
+                            "legacy_takeover": bool(_legacy_takeover),
                         },
-                        payload_drop_keys=retry_payload_drop_keys,
-                        worker_name="",
-                        owner_user_id=_owner_user_id,
-                        owner_email=_owner_email,
+                        next_eligible_at=None,
                     )
+                finally:
+                    for owned_task in (
+                        prelaunch_work_task,
+                        prelaunch_heartbeat_task,
+                    ):
+                        if owned_task is not None and not owned_task.done():
+                            owned_task.cancel()
+                    await asyncio.gather(
+                        *(
+                            owned_task
+                            for owned_task in (
+                                prelaunch_work_task,
+                                prelaunch_heartbeat_task,
+                            )
+                            if owned_task is not None
+                        ),
+                        return_exceptions=True,
+                    )
+                    if prelaunch_fence is not None:
+                        release_fence = getattr(
+                            persistence, "release_project_prelaunch_fence", None
+                        )
+                        if callable(release_fence):
+                            try:
+                                await release_fence(
+                                    project_id,
+                                    job_name,
+                                    lease_token=str(
+                                        prelaunch_fence.get("lease_token") or ""
+                                    ),
+                                    fence_version=int(
+                                        prelaunch_fence.get("fence_version") or 0
+                                    ),
+                                )
+                            except Exception as release_exc:  # noqa: BLE001
+                                log_exception(
+                                    LOGGER,
+                                    "sidecar_prelaunch_fence_release_failed",
+                                    release_exc,
+                                    project_id=project_id,
+                                    job_name=job_name,
+                                )
 
             task = asyncio.create_task(_run_queue_prelaunch())
             _queue_prelaunch_tasks.add(task)
@@ -4002,6 +4694,7 @@ async def _spawn_pipeline_phase_job(
                 payload={
                     "phaseNumbers": phases,
                     **retry_payload,
+                    **revision_payload,
                     "cancelRequested": False,
                     "correlation_id": dispatch_correlation_id,
                     "skeletonOnly": bool(skeleton_only),
@@ -4015,6 +4708,8 @@ async def _spawn_pipeline_phase_job(
                 worker_name="",
                 attempt_count=0,
                 next_eligible_at=None,
+                expected_authoring_revision=resolved_authoring_revision or None,
+                retry_scope_revision=resolved_retry_revision or None,
             )
             # Track the correlation_id on the in-memory job row so subsequent
             # _sync_job_state_to_supabase writes keep the same trace ID.
@@ -4225,12 +4920,19 @@ async def _spawn_pipeline_phase_job(
                 return
 
             job["process"] = None
-            if target_phase <= 3:
-                clear_pipeline_invalidations(PROJECT_DIR, 1, 2, 3, not_after=started_at)
-            elif target_phase == 4:
-                clear_pipeline_invalidations(PROJECT_DIR, 1, 2, 3, 4, not_after=started_at)
-            else:
-                clear_pipeline_invalidations(PROJECT_DIR, target_phase, not_after=started_at)
+            if not _sidecar_pipeline_jobs.is_style_maintenance_operation(job_name):
+                if target_phase <= 3:
+                    clear_pipeline_invalidations(
+                        PROJECT_DIR, 1, 2, 3, not_after=started_at
+                    )
+                elif target_phase == 4:
+                    clear_pipeline_invalidations(
+                        PROJECT_DIR, 1, 2, 3, 4, not_after=started_at
+                    )
+                else:
+                    clear_pipeline_invalidations(
+                        PROJECT_DIR, target_phase, not_after=started_at
+                    )
             job["status"] = "complete"
             job["progress"] = 100
             job["activePhase"] = target_phase
@@ -4382,6 +5084,7 @@ app.include_router(
             read_source_document_text=_read_source_document_text,
             project_file_url=_project_file_url,
             spawn_pipeline_job=_spawn_pipeline_phase_job,
+            active_project_jobs=_active_project_jobs_for_mutation,
         )
     )
 )
@@ -4588,8 +5291,12 @@ app.include_router(
             failed_queue_job=_failed_queue_job,
             spawn_pipeline_phase_job=_spawn_pipeline_phase_job,
             pipeline_spawn_kwargs=_pipeline_spawn_kwargs,
-            authorize_paid_stage_spend=lambda project_dir, stage, only: _authorize_paid_stage_spend(
-                project_dir, stage, gate_name="retry", only=only
+            authorize_paid_stage_spend=lambda project_dir, stage, only, expected_revision="": _authorize_paid_stage_spend(
+                project_dir,
+                stage,
+                gate_name="retry",
+                only=only,
+                expected_authoring_revision=expected_revision,
             ),
         )
     )

@@ -30,24 +30,14 @@ def _mime(path: Path) -> str:
 
 
 def _container_id(package: dict[str, Any]) -> str:
-    """Resolve a frame package's authored wave-4 owner without story inference.
+    """Return only the frame owner's explicit package field.
 
-    Story Atom frame ids are owner-scoped: ``frame_scene_0003_0002`` is frame 2
-    owned by ``scene_0003``. Older/current package projections may omit the
-    redundant ``container_id`` field, so retain the explicit field when present
-    and otherwise read the owner mechanically from the canonical id.
+    Canonical ids are identities, not a second schema.  Parsing a scene/cut
+    relationship out of a frame id would let Morpheus repair missing agent
+    truth and silently publish a relationship Story Atom did not emit.
     """
-    explicit = str(package.get("container_id") or package.get("scene_id") or "").strip()
-    if explicit:
-        return explicit
-    frame_id = str(package.get("frame_id") or "").strip()
-    if not frame_id.startswith("frame_"):
-        return ""
-    owner_with_order = frame_id[len("frame_"):]
-    owner, sep, ordinal = owner_with_order.rpartition("_")
-    if not sep or not ordinal.isdigit():
-        return ""
-    return owner if owner.startswith(("scene_", "cut_", "page_")) else ""
+    value = package.get("container_id")
+    return value.strip() if isinstance(value, str) else ""
 
 
 def _artifact_path(project_dir: Path, state: dict[str, Any], frame_id: str) -> Path | None:

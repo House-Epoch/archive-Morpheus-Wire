@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -83,6 +86,201 @@ def test_concept_route_returns_creative_concept_payload() -> None:
     assert response.status_code == 200
     assert response.json() == {"projectId": "demo", "sourceText": "Idea"}
     assert seen == ["demo"]
+
+
+def test_media_style_active_owner_rejects_before_mutation(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    config = project_dir / "source_files/onboarding_config.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(
+        json.dumps({"mediaStyle": "live_clear"}), encoding="utf-8"
+    )
+    before = config.read_bytes()
+
+    async def active(_project_id: str) -> list[dict[str, Any]]:
+        return [{"job_key": "video_generation", "status": "running"}]
+
+    async def unexpected_spawn(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        raise AssertionError("active ownership must reject before enqueue")
+
+    deps = replace(
+        _deps(project_dir),
+        active_project_jobs=active,
+        spawn_pipeline_job=unexpected_spawn,
+    )
+    response = _client_for(deps).post(
+        "/api/projects/project-a/media-style",
+        json={"mediaStyle": "new_digital_anime"},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["error"] == "project_job_active"
+    assert config.read_bytes() == before
+
+
+def test_media_style_enqueues_durable_target_without_mutating_request_thread(
+    tmp_path: Path,
+) -> None:
+    project_dir = tmp_path / "project-a"
+    config = project_dir / "source_files/onboarding_config.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(
+        json.dumps({"mediaStyle": "live_clear"}), encoding="utf-8"
+    )
+    still = project_dir / "frames/composed/frame_1.png"
+    still.parent.mkdir(parents=True)
+    still.write_bytes(b"old-style")
+    captured: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    async def active(_project_id: str) -> list[dict[str, Any]]:
+        return []
+
+    async def spawn(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        captured.append((args, kwargs))
+        return {"id": "media_restyle", "status": "queued"}
+
+    deps = replace(
+        _deps(project_dir),
+        active_project_jobs=active,
+        spawn_pipeline_job=spawn,
+    )
+    response = _client_for(deps).post(
+        "/api/projects/project-a/media-style",
+        json={"mediaStyle": "new_digital_anime"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["mutationPending"] is True
+    assert payload["targetMediaStyle"] == "new_digital_anime"
+    assert payload["job"] == {"id": "media_restyle", "status": "queued"}
+    assert captured[0][0][0] == "media_restyle"
+    assert captured[0][1]["target_media_style"] == "new_digital_anime"
+    assert "prelaunch" not in captured[0][1]
+    # Only the claimed queue worker may archive/write/stale this project.
+    assert json.loads(config.read_text(encoding="utf-8"))["mediaStyle"] == "live_clear"
+
+
+def test_media_style_conflicting_active_target_is_typed(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    config = project_dir / "source_files/onboarding_config.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(json.dumps({"mediaStyle": "live_clear"}), encoding="utf-8")
+
+    async def active(_project_id: str) -> list[dict[str, Any]]:
+        return [
+            {
+                "job_key": "media_restyle",
+                "status": "running",
+                "payload": {"target_media_style": "claymation"},
+            }
+        ]
+
+    async def unexpected_spawn(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        raise AssertionError("conflicting target must not reach spawn")
+
+    deps = replace(
+        _deps(project_dir),
+        active_project_jobs=active,
+        spawn_pipeline_job=unexpected_spawn,
+    )
+    response = _client_for(deps).post(
+        "/api/projects/project-a/media-style",
+        json={"mediaStyle": "new_digital_anime"},
+    )
+
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert detail["error"] == "media_style_target_conflict"
+    assert detail["activeTargetMediaStyle"] == "claymation"
+    assert detail["requestedTargetMediaStyle"] == "new_digital_anime"
+
+
+def test_media_style_current_target_returns_without_queue_dependencies(
+    tmp_path: Path,
+) -> None:
+    project_dir = tmp_path / "project-a"
+    config = project_dir / "source_files/onboarding_config.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(json.dumps({"mediaStyle": "live_clear"}), encoding="utf-8")
+
+    response = _client_for(_deps(project_dir)).post(
+        "/api/projects/project-a/media-style",
+        json={"mediaStyle": "live_clear"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "mediaStyle": "live_clear",
+        "mediaStylePrefix": response.json()["mediaStylePrefix"],
+        "mode": "noop",
+        "imageCount": 0,
+        "restyleCredits": 0,
+        "clipCount": 0,
+        "branchAvailable": False,
+        "currentMediaStyle": "live_clear",
+        "creditsPerImage": response.json()["creditsPerImage"],
+        "totalCredits": 0,
+        "clipCredits": 0,
+        "jobCeilingUsd": 0.0,
+        "requiredHoldCredits": 0,
+        "affordabilityKnown": True,
+        "needsRestyleJob": False,
+        "mutationPending": False,
+        "targetMediaStyle": "live_clear",
+        "unchanged": True,
+    }
+
+
+def test_media_style_quote_includes_dependent_clip_credits(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    from core.economy import (
+        job_preflight_cost_for_phases,
+        required_hold_credits_for_job,
+    )
+    from core.financials import job_credits_billed
+
+    project_dir = tmp_path / "project-a"
+    config = project_dir / "source_files/onboarding_config.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(json.dumps({"mediaStyle": "live_clear"}), encoding="utf-8")
+    still = project_dir / "frames/composed/frame_1.png"
+    clip = project_dir / "video/clips/clip_1.mp4"
+    still.parent.mkdir(parents=True)
+    clip.parent.mkdir(parents=True)
+    still.write_bytes(b"still")
+    clip.write_bytes(b"clip")
+    monkeypatch.setattr(
+        "pipeline.storyatom.adapter.current_authoring_revision",
+        lambda _project_dir: "rev-a",
+    )
+    monkeypatch.setattr(
+        "web.sidecar_queue_jobs.build_media_restyle_spend_plans",
+        lambda *_args, **_kwargs: (
+            SimpleNamespace(stage="restyle", estimated_max_usd=0.2),
+            SimpleNamespace(stage="clips", estimated_max_usd=2.5),
+        ),
+    )
+
+    response = _client_for(_deps(project_dir)).get(
+        "/api/projects/project-a/media-style/quote",
+        params={"style": "new_digital_anime"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["affordabilityKnown"] is True
+    assert payload["clipCredits"] == job_credits_billed(2.5)
+    assert payload["totalCredits"] == payload["restyleCredits"] + payload["clipCredits"]
+    phase_estimate, min_hold = job_preflight_cost_for_phases("media_restyle", [6])
+    expected_ceiling = max(phase_estimate, 2.7)
+    assert payload["jobCeilingUsd"] == pytest.approx(expected_ceiling)
+    assert payload["requiredHoldCredits"] == required_hold_credits_for_job(
+        expected_ceiling,
+        min_hold_credits=min_hold,
+    )
 
 
 def test_concept_update_accepts_comic_scope(tmp_path: Path) -> None:

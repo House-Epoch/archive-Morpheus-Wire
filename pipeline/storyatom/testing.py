@@ -22,11 +22,13 @@ from pipeline.storyatom.adapter import (
     STAGE3_WAVES,
     STAGE4_PHASES,
     STAGE4_WAVES,
+    STAGE_VIDEO_WAVES,
     StoryAtomEngine,
     StoryAtomRunResult,
     intake_complete,
     project_scope,
 )
+from pipeline.storyatom.packages.hashes import canonical_dumps, digest_text
 
 
 # Fixture still ships v1-shaped graph JSON; wave ids map onto those files so
@@ -86,11 +88,38 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _fixture_authoring_revision(payload: dict) -> str:
+    authored = dict(payload)
+    authored.pop("authoring_revision", None)
+    return "sha256:" + digest_text(canonical_dumps(authored))
+
+
 @dataclass
 class FixtureStoryAtomEngine(StoryAtomEngine):
     """Copy the fixture sandbox instead of spawning the vendor."""
 
     fixture_dir: Path = field(default_factory=default_fixture_sandbox)
+
+    def current_authoring_revision(
+        self,
+        *,
+        sandbox_root: Path,
+        project_id: str,
+        scope: str = "",
+    ) -> str:
+        graph = Path(sandbox_root).resolve() / project_id / "graph"
+        candidates = [
+            graph / f"generation_packages.{scope}.json" if scope else graph / "generation_packages.json",
+            graph / "generation_packages.json",
+        ]
+        for path in candidates:
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if isinstance(payload, dict):
+                return str(payload.get("authoring_revision") or "").strip() or _fixture_authoring_revision(payload)
+        raise RuntimeError("fixture Story Atom project has not written generation packages")
 
     def _copy(self, sandbox_dir: Path, relatives: Sequence[str]) -> None:
         for relative in relatives:
@@ -227,7 +256,7 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
             or wave_set == {"5"}  # film stage 3
             or wave_set >= {"6", "7", "8"}
             or wave_set >= {"7", "8"}
-            or wave_set == {"9"}
+            or wave_set >= set(STAGE_VIDEO_WAVES)
         )
         self._write_status(
             sandbox_dir,
@@ -358,12 +387,16 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
             frames = {}
         frame_rows = frames.get("frames") if isinstance(frames, dict) else []
         packages: list[dict] = []
+        used_frame_ids: set[str] = set()
         for index, frame in enumerate(frame_rows or [], start=1):
             if not isinstance(frame, dict):
                 continue
             frame_id = str(frame.get("event_id") or f"frame_scene_{index:04d}")
             if not frame_id.startswith("frame_"):
                 frame_id = f"frame_{frame_id}"
+            if frame_id in used_frame_ids:
+                frame_id = f"{frame_id}_{index:04d}"
+            used_frame_ids.add(frame_id)
             nodes.append({"cid": frame_id, "type": "frame"})
             prompt = str(frame.get("shot_description") or "").strip()
             packages.append(
@@ -399,6 +432,76 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
                     "reference_assets": [],
                 }
             )
+        video_authored = phase == STAGE_VIDEO_WAVES[-1]
+        if not video_authored:
+            try:
+                prior_handoff = json.loads(
+                    (graph_dir / "generation_packages.json").read_text(
+                        encoding="utf-8"
+                    )
+                )
+            except (OSError, json.JSONDecodeError):
+                prior_handoff = {}
+            video_authored = any(
+                isinstance(item, dict)
+                and item.get("schema") == "storyatom.video_generation.v2"
+                for item in (
+                    prior_handoff.get("packages", [])
+                    if isinstance(prior_handoff, dict)
+                    else []
+                )
+            )
+        if video_authored:
+            frame_packages = [
+                item for item in packages if item.get("package_kind") == "frame"
+            ]
+            for index, frame_package in enumerate(frame_packages, start=1):
+                frame_id = str(frame_package.get("frame_id") or "")
+                if not frame_id:
+                    continue
+                clip_id = frame_id.replace("frame_", "clip_", 1)
+                packages.append(
+                    {
+                        "schema": "storyatom.video_generation.v2",
+                        "package_kind": "clip",
+                        "package_id": clip_id,
+                        "clip_id": clip_id,
+                        "sequence": index,
+                        "frames": [
+                            {
+                                "frame_id": frame_id,
+                                "role": "opening_anchor",
+                                "order": 1,
+                            }
+                        ],
+                        "frames_consumed": [frame_id],
+                        "duration_s": 4,
+                        "voices": [],
+                        "acting": {"dialogue": []},
+                        "motion": {
+                            "direction": "Hold the fixture composition with natural motion.",
+                            "timeline": [],
+                        },
+                        "extension": {
+                            "budget_s": 0,
+                            "dialogue": [],
+                            "motion_direction": "",
+                            "timeline": [],
+                        },
+                        "references": {
+                            "required": [
+                                {
+                                    "reference_id": frame_id,
+                                    "role": "opening_anchor",
+                                    "required": True,
+                                }
+                            ],
+                            "optional": [],
+                        },
+                        "tail_state": {},
+                        "provider_ready": True,
+                    }
+                )
         graph_dir.mkdir(parents=True, exist_ok=True)
         (graph_dir / "project_graph.json").write_text(
             json.dumps({"format": "storyatom.graph/v1.5", "nodes": nodes}, indent=2)
@@ -406,17 +509,17 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
             encoding="utf-8",
         )
         if packages:
+            handoff = {
+                "format": "storyatom.generation_packages.v1",
+                "scope": scope,
+                "families": sorted({str(item.get("package_kind") or "").split("_")[0] for item in packages}),
+                "package_count": len(packages),
+                "packages": packages,
+                "gaps": [],
+            }
+            handoff["authoring_revision"] = _fixture_authoring_revision(handoff)
             (graph_dir / "generation_packages.json").write_text(
-                json.dumps(
-                    {
-                        "format": "storyatom.generation_packages.v1",
-                        "families": sorted({str(item.get("package_kind") or "").split("_")[0] for item in packages}),
-                        "package_count": len(packages),
-                        "packages": packages,
-                        "gaps": [],
-                    },
-                    indent=2,
-                )
+                json.dumps(handoff, indent=2)
                 + "\n",
                 encoding="utf-8",
             )

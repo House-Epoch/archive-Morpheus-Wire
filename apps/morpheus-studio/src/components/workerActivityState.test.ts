@@ -4,6 +4,7 @@ import {
   STATUS_UNAVAILABLE_WORKER_ID,
   fallbackWorkers,
   getWorkerDisplayState,
+  isRetryCurrentRevisionExecution,
   isStatusUnavailableWorker,
   workerStatusUnavailable,
 } from './workerActivityState';
@@ -18,8 +19,92 @@ describe('workerStatusUnavailable', () => {
     expect(row.id).toBe(STATUS_UNAVAILABLE_WORKER_ID);
     expect(row.subProgress?.kind).toBe('status_unavailable');
     expect(row.subProgress?.retryable).toBe(false);
-    expect(row.subProgress?.lastFailureMessage).toBe('503 queue lookup failed');
+    expect(row.subProgress?.lastFailureMessage).toBe(
+      'Pipeline queue status is temporarily unavailable. Reconnecting…',
+    );
     expect(isStatusUnavailableWorker(row)).toBe(true);
+  });
+
+  it('converts runtime revision evidence without inspecting worker prose', () => {
+    const row: WorkerStatus = {
+      id: 'video_generation',
+      name: 'Film Render',
+      status: 'error',
+      progress: 0,
+      message: 'arbitrary backend text that may change',
+      expectedAuthoringRevision: 'rev-old',
+      currentAuthoringRevision: 'rev-current',
+      revisionState: 'stale',
+      replanRequired: true,
+      resolutionAction: 'retry_current_revision',
+    };
+    const state = getWorkerDisplayState(project('generating_video'), [row]);
+    expect(state.primaryWorker?.execution).toMatchObject({
+      state: 'replanning',
+      reasonCode: 'authoring_revision_mismatch',
+      action: 'retry',
+      revisions: { current: 'rev-current', expected: 'rev-old', match: false },
+    });
+    expect(isRetryCurrentRevisionExecution(state.primaryWorker?.execution)).toBe(true);
+    expect(state.statusLabel).toBe('Refreshing changes');
+    expect(state.supportingMessage).not.toContain('arbitrary backend');
+  });
+
+  it('does not turn an automatic revision handoff into a retry action', () => {
+    const execution = {
+      state: 'queued' as const,
+      displayMessage: 'Waiting in the generation queue.',
+      action: 'wait' as const,
+      retryable: false,
+      revisionState: 'replanned',
+      resolutionAction: 'execute_current_revision',
+    };
+    expect(isRetryCurrentRevisionExecution(execution)).toBe(false);
+  });
+
+  it('converts the runtime project fence into a typed wait', () => {
+    const row: WorkerStatus = {
+      id: 'frame_generation',
+      name: 'Frame Images',
+      status: 'queued',
+      progress: 0,
+      message: 'Waiting for video_generation to finish',
+      waitReason: 'project_fence',
+      blockedByJobKey: 'video_generation',
+    };
+    const state = getWorkerDisplayState(project('generating_frames'), [row]);
+    expect(state.primaryWorker?.execution).toMatchObject({
+      state: 'blocked',
+      reasonCode: 'project_execution_fence_busy',
+      displayMessage: 'Waiting for another task in this project to finish.',
+    });
+    expect(state.statusLabel).toBe('Waiting for project');
+  });
+
+  it('keeps a fence-blocked sibling waiting even when its revision is now stale', () => {
+    const row: WorkerStatus = {
+      id: 'frame_generation',
+      name: 'Frame Images',
+      status: 'queued',
+      progress: 0,
+      message: 'opaque queue diagnostics',
+      expectedAuthoringRevision: 'rev-a',
+      currentAuthoringRevision: 'rev-b',
+      revisionState: 'stale',
+      replanRequired: true,
+      resolutionAction: 'retry_current_revision',
+      waitReason: 'project_fence',
+      blockedByJobKey: 'active_authoring_job',
+    };
+
+    const state = getWorkerDisplayState(project('generating_frames'), [row]);
+    expect(state.primaryWorker?.execution).toMatchObject({
+      state: 'blocked',
+      action: 'wait',
+      retryable: false,
+      reasonCode: 'project_execution_fence_busy',
+    });
+    expect(isRetryCurrentRevisionExecution(state.primaryWorker?.execution)).toBe(false);
   });
 
   it('does not match genuine pipeline failures', () => {
@@ -170,7 +255,7 @@ describe('getWorkerDisplayState with an unavailable status poll', () => {
     expect(state.primaryWorker?.id).toBe('frame_generation');
   });
 
-  it('still reports a blocked pipeline ledger as a failure', () => {
+  it('reports a blocked pipeline ledger as a typed wait', () => {
     const blocked: PipelineBlockedRecord = {
       phase: 5,
       phaseLabel: 'Phase 5',
@@ -180,7 +265,8 @@ describe('getWorkerDisplayState with an unavailable status poll', () => {
     const state = getWorkerDisplayState(project('generating_frames', 30), [], blocked);
     expect(state.statusUnavailable).toBe(false);
     expect(state.errorWorkers).toHaveLength(1);
-    expect(state.statusLabel).toBe('Issue');
+    expect(state.statusLabel).toBe('Waiting');
+    expect(state.primaryWorker?.execution?.state).toBe('blocked');
   });
 });
 
@@ -194,5 +280,77 @@ describe('tail pipeline worker fallback', () => {
         progress: 96,
       }),
     ]);
+  });
+});
+
+describe('typed execution/readiness semantics', () => {
+  it('renders stale authoring as replanning, not a red failure', () => {
+    const state = getWorkerDisplayState(
+      project('generating_video', 85),
+      [],
+      null,
+      {
+        state: 'replanning',
+        readiness: 'stale',
+        reasonCode: 'authoring_revision_mismatch',
+        displayMessage: 'Story changes were detected. The generation plan is being refreshed.',
+        action: 'replan',
+        retryable: false,
+        lane: 'clips',
+        revisions: { current: 'B', expected: 'A', match: false },
+      },
+    );
+
+    expect(state.statusLabel).toBe('Refreshing changes');
+    expect(state.supportingMessage).toContain('generation plan is being refreshed');
+    expect(state.errorWorkers).toHaveLength(0);
+    expect(state.primaryWorker?.execution?.readiness).toBe('stale');
+  });
+
+  it.each([
+    ['project_execution_fence_busy', 'Waiting for project'],
+    ['worker_build_revision_mismatch', 'Waiting for worker'],
+    ['required_reference_missing', 'Waiting for references'],
+  ])('maps %s without parsing a backend message', (reasonCode, expectedLabel) => {
+    const worker: WorkerStatus = {
+      id: 'video_generation',
+      name: 'Video render',
+      status: 'queued',
+      progress: 0,
+      message: 'opaque diagnostics that may change',
+      execution: {
+        state: 'blocked',
+        reasonCode,
+        displayMessage: 'Waiting safely.',
+        action: 'wait',
+        retryable: false,
+      },
+    };
+
+    expect(getWorkerDisplayState(project('generating_video'), [worker]).statusLabel)
+      .toBe(expectedLabel);
+  });
+
+  it('uses safe failed-state copy instead of a provider traceback', () => {
+    const worker: WorkerStatus = {
+      id: 'video_generation',
+      name: 'Video render',
+      status: 'error',
+      progress: 20,
+      targetPhase: 6,
+      message: 'Traceback: PUT /storage/v1/object/private -> 500',
+      execution: {
+        state: 'failed',
+        reasonCode: 'execution_failed',
+        displayMessage: 'This step stopped before it finished.',
+        action: 'retry',
+        retryable: true,
+      },
+    };
+
+    const state = getWorkerDisplayState(project('generating_video'), [worker]);
+    expect(state.statusLabel).toBe('Needs attention');
+    expect(state.supportingMessage).toBe('This step stopped before it finished.');
+    expect(state.supportingMessage).not.toContain('storage');
   });
 });

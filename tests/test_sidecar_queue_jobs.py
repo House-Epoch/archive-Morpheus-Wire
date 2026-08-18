@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -9,15 +10,19 @@ import pytest
 from web.sidecar_queue_jobs import (
     active_queue_jobs,
     any_paused_queue_job,
+    build_media_restyle_spend_plans,
     cancel_queue_job,
     clear_queue_invalidations_covered_by_completion,
+    combined_spend_plan_ceiling_usd,
     completed_queue_job_covers_dirty_state,
     failed_queue_job,
+    job_allows_deferred_authoring_spend,
     job_has_user_stop,
     paused_queue_job,
     queue_job_is_unclaimed,
     queue_job_is_user_paused,
     queue_job_stop_phase_and_approvals,
+    release_unattached_spawn_hold,
 )
 
 
@@ -46,6 +51,202 @@ class FakeAssetsPersistence:
 
     async def ensure_asset_synced(self, project_dir: Path, rel_path: str) -> None:
         self.synced.append((project_dir, rel_path))
+
+
+def test_deferred_authoring_spend_requires_package_family_absence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import pipeline.ensemble.spend as spend
+    import pipeline.media.items as media_items
+
+    sources = {"frames": "storyatom.graph"}
+
+    class Verdict:
+        def __init__(self, source: str) -> None:
+            self.source = source
+
+        def raise_if_unpriceable(self, _stage: str) -> None:
+            return None
+
+    monkeypatch.setattr(
+        media_items,
+        "paid_stage_scopes_for_job",
+        lambda *_args, **_kwargs: (("frames", None),),
+    )
+    monkeypatch.setattr(
+        spend,
+        "classify_stage_spend",
+        lambda _graph, stage, **_kwargs: Verdict(sources[stage]),
+    )
+
+    assert job_allows_deferred_authoring_spend(tmp_path, "frame_generation")
+
+    # A census-backed family remains authoritative even when all its rows are
+    # settled and the classifier says SKIP. This is a rerun, not a first run.
+    sources["frames"] = "storyatom.packages"
+    assert not job_allows_deferred_authoring_spend(tmp_path, "frame_generation")
+
+
+def test_deferred_authoring_spend_classifier_failure_is_not_absence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import pipeline.ensemble.spend as spend
+    import pipeline.media.items as media_items
+
+    monkeypatch.setattr(
+        media_items,
+        "paid_stage_scopes_for_job",
+        lambda *_args, **_kwargs: (("frames", None),),
+    )
+
+    def fail_classification(*_args: Any, **_kwargs: Any) -> Any:
+        raise RuntimeError("package authority unreadable")
+
+    monkeypatch.setattr(spend, "classify_stage_spend", fail_classification)
+
+    with pytest.raises(RuntimeError, match="package authority unreadable"):
+        job_allows_deferred_authoring_spend(tmp_path, "frame_generation")
+
+
+@pytest.mark.asyncio
+async def test_duplicate_enqueue_hold_release_is_exact_and_revision_bound() -> None:
+    calls: list[tuple[str, str, dict[str, Any]]] = []
+
+    async def release_hold(
+        hold_id: str,
+        pipeline_job_id: str,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        calls.append((hold_id, pipeline_job_id, kwargs))
+        return {"hold_id": hold_id}
+
+    assert await release_unattached_spawn_hold(
+        "hold-race",
+        project_id="project-a",
+        job_name="frame_generation",
+        expected_authoring_revision="revision-a",
+        release_hold=release_hold,
+    )
+    assert calls == [
+        (
+            "hold-race",
+            "project-a:frame_generation",
+            {"expected_authoring_revision": "revision-a"},
+        )
+    ]
+
+
+@pytest.mark.asyncio
+async def test_duplicate_enqueue_without_a_hold_needs_no_compensation() -> None:
+    async def unexpected(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("release must not run without a newly created hold")
+
+    assert await release_unattached_spawn_hold(
+        None,
+        project_id="project-a",
+        job_name="frame_generation",
+        release_hold=unexpected,
+    )
+
+
+def test_media_restyle_plans_cover_restyle_and_dependent_clips(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import pipeline.ensemble.spend as spend
+    import pipeline.media.restyle as restyle
+    import pipeline.storyatom.graph_handle as graph_handle
+
+    restyle_plan = SimpleNamespace(
+        stage="restyle",
+        authoring_revision="revision-a",
+        estimated_max_usd=1.25,
+    )
+    clip_plan = SimpleNamespace(
+        stage="clips",
+        authoring_revision="revision-a",
+        estimated_max_usd=2.5,
+    )
+    monkeypatch.setattr(
+        restyle,
+        "build_restyle_spend_plan",
+        lambda *_args, **_kwargs: restyle_plan,
+    )
+    monkeypatch.setattr(
+        spend,
+        "stage_spend_required",
+        lambda *_args, **_kwargs: True,
+    )
+    monkeypatch.setattr(
+        spend,
+        "build_spend_plan",
+        lambda *_args, **_kwargs: clip_plan,
+    )
+    monkeypatch.setattr(
+        graph_handle,
+        "open_story_atom_graph",
+        lambda _project_dir: SimpleNamespace(
+            ready=True,
+            production={
+                "artifacts": {
+                    "video_1": {"video_artifact_id": "video/clips/1.mp4"}
+                }
+            },
+        ),
+    )
+
+    plans = build_media_restyle_spend_plans(
+        tmp_path,
+        expected_authoring_revision="revision-a",
+    )
+
+    assert plans == (restyle_plan, clip_plan)
+    assert combined_spend_plan_ceiling_usd(plans) == 3.75
+
+
+def test_media_restyle_refuses_old_clips_that_were_not_invalidated(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pipeline.ensemble.spend import SpendAuthorizationError
+    import pipeline.ensemble.spend as spend
+    import pipeline.media.restyle as restyle
+    import pipeline.storyatom.graph_handle as graph_handle
+
+    monkeypatch.setattr(
+        restyle,
+        "build_restyle_spend_plan",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            stage="restyle",
+            authoring_revision="revision-a",
+            estimated_max_usd=1.25,
+        ),
+    )
+    monkeypatch.setattr(
+        spend,
+        "stage_spend_required",
+        lambda *_args, **_kwargs: False,
+    )
+    monkeypatch.setattr(
+        graph_handle,
+        "open_story_atom_graph",
+        lambda _project_dir: SimpleNamespace(
+            ready=True,
+            production={
+                "artifacts": {
+                    "video_1": {"video_artifact_id": "video/clips/1.mp4"}
+                }
+            },
+        ),
+    )
+
+    with pytest.raises(SpendAuthorizationError, match="not invalidated"):
+        build_media_restyle_spend_plans(
+            tmp_path,
+            expected_authoring_revision="revision-a",
+        )
 
 
 @pytest.mark.asyncio
@@ -453,3 +654,9 @@ def test_queue_job_stop_phase_and_approvals_preserves_phase_mapping() -> None:
         ("scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
     )
     assert queue_job_stop_phase_and_approvals({"target_phase": 4}) is None
+    assert queue_job_stop_phase_and_approvals(
+        {"target_phase": 6, "job_key": "media_style_change"}
+    ) is None
+    assert queue_job_stop_phase_and_approvals(
+        {"target_phase": 6, "job_key": "media_restyle"}
+    ) is None

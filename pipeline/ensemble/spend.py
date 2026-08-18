@@ -27,7 +27,7 @@ from pipeline.graph.v5.models import NarrativeGraphV5, content_hash_payload, sta
 from pipeline.project_runtime_config import active_project_scopes, read_onboarding_config
 
 
-MediaStage = Literal["references", "frames", "clips", "pages"]
+MediaStage = Literal["references", "frames", "clips", "pages", "restyle"]
 
 
 LOGGER = logging.getLogger(__name__)
@@ -49,6 +49,7 @@ class MediaSpendPlan:
     unit_max_usd: float
     estimated_max_usd: float
     plan_hash: str
+    authoring_revision: str = ""
 
 
 def _truthy(name: str, default: bool = False) -> bool:
@@ -95,6 +96,7 @@ _STAGE_ROUTE_KEYS: dict[str, str] = {
     # "frame" priced every page at the lite rate the call does not pay.
     "pages": "comic_page",
     "clips": "video_clip",
+    "restyle": "restyle_image",
 }
 
 # One retry of the primary model, for IMAGE lanes only. Derived from the
@@ -368,6 +370,12 @@ def _expected(
         # empty when comic is not an active scope.
         pages = comic_page_render_set(graph, scopes=_clip_scopes(graph, scopes, project_dir))
         return tuple(f"page:{page.page_id}" for page in pages if _in_scope(page.page_id))
+    if stage == "restyle":
+        # Restyle pays by hydrated production-image path, which graph-v5 does
+        # not own.  The canonical builder in pipeline.media.restyle supplies
+        # that inventory.  Never fall through to the historical default below:
+        # doing so would authorize clip ids at the image-edit rate.
+        return ()
     # Clips are priced from the scope-filtered render selection so spend
     # matches what media_runtime will actually render: empty for mixes with
     # no video deliverable, the trailer_cut subset for film-less trailers.
@@ -447,6 +455,12 @@ def dirty_only_scope(
             return None
         pages = comic_page_render_set(graph, scopes=_clip_scopes(graph, scopes, project_dir))
         return tuple(page.page_id for page in pages if page.page_id in records)
+    if stage == "restyle":
+        # Restyle dirtiness is the hydrated production-image inventory, not a
+        # graph-v5 dirty-target family.  Its canonical builder accepts ``only``
+        # directly, so this compatibility planner must not reinterpret clip
+        # dirtiness as restyle work.
+        return ()
     dirty_frames = dirty_targets(graph, "frame")
     dirty_clips = dirty_targets(graph, "clip")
     if not dirty_frames and not dirty_clips:
@@ -472,6 +486,7 @@ def stage_spend_required(
     multi_frame_r2v_verified: bool = False,
     scopes: Sequence[str] | None = None,
     project_dir: Path | str | None = None,
+    only: Sequence[str] | None = None,
 ) -> bool:
     """Whether the stage has payable items.
 
@@ -491,6 +506,7 @@ def stage_spend_required(
         multi_frame_r2v_verified=multi_frame_r2v_verified,
         scopes=scopes,
         project_dir=project_dir,
+        only=only,
     )
     verdict.raise_if_unpriceable(stage)
     return verdict.required
@@ -634,6 +650,7 @@ def build_spend_plan(
             project_id=Path(project_dir).name,  # type: ignore[arg-type]
             stage=stage,
             authoring_hash=verdict.authoring_hash,
+            authoring_revision=verdict.authoring_revision,
             items=verdict.items,
         )
     graph = stamp_content_hash(graph)  # type: ignore[arg-type]
@@ -651,6 +668,7 @@ def finalize_spend_plan(
     project_id: str,
     stage: MediaStage,
     authoring_hash: str,
+    authoring_revision: str = "",
     items: Sequence[str],
     clip_seconds: Mapping[str, float] | None = None,
 ) -> MediaSpendPlan:
@@ -688,7 +706,7 @@ def finalize_spend_plan(
             unit = round(per_second * max(durations), 6)
             estimated = round(per_second * sum(durations), 6)
     # Pages ride the frame handler chain, so they share the image bucket.
-    image_stage = stage in {"references", "frames", "pages"}
+    image_stage = stage in {"references", "frames", "pages", "restyle"}
     env_model = str(
         os.getenv("MORPHEUSWIRE_XAI_IMAGE_MODEL" if image_stage else "MORPHEUSWIRE_VIDEO_MODEL") or ""
     ).strip()
@@ -728,6 +746,8 @@ def finalize_spend_plan(
         "unitMaxUsd": unit,
         "estimatedMaxUsd": estimated,
     }
+    if authoring_revision:
+        unsigned["authoringRevision"] = authoring_revision
     plan_hash = hashlib.sha256(
         json.dumps(unsigned, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
@@ -742,6 +762,7 @@ def finalize_spend_plan(
         unit_max_usd=unit,
         estimated_max_usd=unsigned["estimatedMaxUsd"],
         plan_hash=plan_hash,
+        authoring_revision=authoring_revision,
     )
 
 
@@ -786,6 +807,7 @@ class StageSpendVerdict:
     verdict: str
     items: tuple[str, ...] = ()
     authoring_hash: str = ""
+    authoring_revision: str = ""
     source: str = ""
     reason: str = ""
 
@@ -821,7 +843,7 @@ def _story_atom_verdict(
         )
 
     from pipeline.media.items import expected_items
-    from pipeline.storyatom.packages import packages_available
+    from pipeline.storyatom.packages import PackageReadError, packages_available, resolve_package_authority
     from pipeline.storyatom.packages.hashes import digest_text
     from pipeline.storyatom.packages.spend import package_spend_census
 
@@ -829,8 +851,61 @@ def _story_atom_verdict(
     authoring_hash = sa.authoring_hash(stage)
     package_kinds = _PACKAGE_KINDS.get(stage, set())
 
+    if stage == "references":
+        # References are not one provider call per authored entity: a root
+        # location can produce a primary still plus independent interior and
+        # exterior tour grids.  `expected_items` delegates to the native
+        # executor's task/call enumerator, so use that exact list instead of
+        # replacing cast rows with package identities and collapsing every
+        # location back to one CID.
+        authoring_revision = ""
+        if packages_available(project_dir):
+            try:
+                authority = resolve_package_authority(project_dir)
+            except PackageReadError as exc:
+                raise SpendAuthorizationError(f"{exc.code}: {exc}") from exc
+            if authority.registry is not None:
+                authoring_revision = authority.registry.authoring_revision
+        else:
+            # A current Store can legitimately precede its first package
+            # handoff. Queue/gate authorization still has to bind that graph
+            # call plan to the same revision the worker will receive. Legacy
+            # graph fixtures have no Store and retain the explicit empty-rev
+            # compatibility contract.
+            from pipeline.storyatom.v15_graph import find_sandbox_dir
+
+            sandbox = find_sandbox_dir(project_dir)
+            if sandbox is not None and (Path(sandbox) / "store.db").is_file():
+                from pipeline.storyatom.adapter import current_authoring_revision
+
+                authoring_revision = current_authoring_revision(project_dir)
+        if graph_items:
+            return StageSpendVerdict(
+                PRICE,
+                items=graph_items,
+                authoring_hash=authoring_hash,
+                authoring_revision=authoring_revision,
+                source="storyatom.reference_calls",
+            )
+        return StageSpendVerdict(
+            SKIP,
+            authoring_hash=authoring_hash,
+            authoring_revision=authoring_revision,
+            source="storyatom.reference_calls",
+            reason="no reference provider calls are currently executable",
+        )
+
     if package_kinds and packages_available(project_dir):
-        census = package_spend_census(project_dir, kinds=package_kinds, only=only)
+        try:
+            authority = resolve_package_authority(project_dir)
+        except PackageReadError as exc:
+            raise SpendAuthorizationError(f"{exc.code}: {exc}") from exc
+        census = package_spend_census(
+            project_dir,
+            kinds=package_kinds,
+            only=only,
+            registry=authority.registry,
+        )
         # Location, prop and sub-location families have no package kind at all —
         # they live only on the graph. They must survive every packages branch,
         # including the settled one below, or a project whose cast plates are
@@ -850,26 +925,31 @@ def _story_atom_verdict(
             return StageSpendVerdict(
                 PRICE,
                 items=tuple(dict.fromkeys([*items, *unpackaged])),
-                authoring_hash=digest_text("|".join(row["package_hash"] for row in rows)),
+                authoring_hash=(
+                    census.authoring_revision
+                    or digest_text("|".join(row["package_hash"] for row in rows))
+                ),
+                authoring_revision=census.authoring_revision,
                 source="storyatom.packages",
             )
         if unpackaged:
             return StageSpendVerdict(
                 PRICE,
                 items=unpackaged,
-                authoring_hash=authoring_hash,
+                authoring_hash=census.authoring_revision or authoring_hash,
+                authoring_revision=census.authoring_revision,
                 source="storyatom.graph",
             )
         if census.has_packages:
-            # Authored and settled: complete, or in flight under an existing
-            # authorization. Pricing the graph here would re-charge rendered
-            # media — which is exactly what the old clips special case did,
-            # because `_package_clip_ids` returns every record unfiltered.
+            # Authored but not newly chargeable: complete/in flight, or blocked
+            # on a prerequisite/user gate. Pricing the graph here would either
+            # re-charge rendered media or authorize work the executor refuses.
             return StageSpendVerdict(
                 SKIP,
-                authoring_hash=authoring_hash,
+                authoring_hash=census.authoring_revision or authoring_hash,
+                authoring_revision=census.authoring_revision,
                 source="storyatom.packages",
-                reason=f"every authored {stage} package is complete or in flight",
+                reason=f"no authored {stage} package is currently executable",
             )
         # No packages of this kind written yet. This is the normal state at the
         # gate that authorizes the very job which writes them, so the graph is
@@ -1097,6 +1177,7 @@ def _plan_payload(plan: MediaSpendPlan) -> dict[str, Any]:
         "projectId": plan.project_id,
         "stage": plan.stage,
         "authoringHash": plan.authoring_hash,
+        "authoringRevision": plan.authoring_revision or None,
         "expectedItems": list(plan.expected_items),
         "provider": plan.provider,
         "model": plan.model,
@@ -1160,6 +1241,7 @@ def authorize_spend_plan(
         "stage": plan.stage,
         "planHash": plan.plan_hash,
         "authoringHash": plan.authoring_hash,
+        "authoringRevision": plan.authoring_revision or None,
         "approvedBy": actor_id.strip(),
         "approvedAt": datetime.now(timezone.utc).isoformat(),
         "currency": "USD",
@@ -1274,6 +1356,7 @@ def record_gate_spend_approval(
     max_usd: float,
     gate: str,
     plan: MediaSpendPlan | None = None,
+    defer_authoring_binding: bool = False,
 ) -> dict[str, Any]:
     """Persist that a human gate approval authorized spend for ``stage``.
 
@@ -1301,6 +1384,16 @@ def record_gate_spend_approval(
         ),
         "planHashAtApproval": plan.plan_hash if plan is not None else None,
         "authoringHashAtApproval": plan.authoring_hash if plan is not None else None,
+        # Normal authoring+media jobs approve the ceiling before Story Atom
+        # creates the package revision that will consume it.  Keep the input
+        # plan/hash as evidence but leave this one field unbound so the worker
+        # can bind the voucher exactly once after authoring and before any
+        # provider call. Targeted/media-only approvals use the default.
+        "authoringRevisionAtApproval": (
+            None
+            if defer_authoring_binding
+            else (plan.authoring_revision if plan is not None else None)
+        ),
         "status": "authorized",
     }
     target = _gate_approval_path(project_dir, stage)
@@ -1339,6 +1432,29 @@ def bind_spend_authorization_from_gate_approval(
     actor_id = str(voucher.get("approvedBy") or "").strip()
     gate = str(voucher.get("gate") or "gate").strip() or "gate"
     ceiling = float(voucher.get("authorizedMaxUsd") or 0)
+    voucher_revision = str(
+        voucher.get("authoringRevisionAtApproval") or ""
+    ).strip()
+    if plan.authoring_revision and voucher_revision:
+        if voucher_revision != plan.authoring_revision:
+            raise SpendAuthorizationError(
+                f"{plan.stage} approval belongs to Story Atom revision "
+                f"{voucher_revision!r}, not current revision {plan.authoring_revision!r}; "
+                "re-approve the current media plan"
+            )
+    elif plan.authoring_revision:
+        # A pre-authoring gate may bind exactly once to the package revision it
+        # produced. Persist that binding so the same voucher cannot finance a
+        # later authored revision merely because its dollar ceiling still fits.
+        voucher = record_gate_spend_approval(
+            project_dir,
+            stage=plan.stage,
+            actor_id=actor_id or "gate-revision-bind",
+            max_usd=ceiling,
+            gate=gate,
+            plan=plan,
+        )
+        actor_id = str(voucher.get("approvedBy") or actor_id).strip()
     if ceiling < plan.estimated_max_usd:
         if spend_ceiling_is_hard(plan.stage):
             raise SpendAuthorizationError(
@@ -1375,6 +1491,64 @@ def bind_spend_authorization_from_gate_approval(
     )
 
 
+def bind_spend_authorization_for_authoring_transition(
+    project_dir: Path | str,
+    plan: MediaSpendPlan,
+    *,
+    input_authoring_revision: str,
+    output_authoring_revision: str,
+) -> dict[str, Any]:
+    """Bind an unbound first-run gate voucher to authored output ``B``.
+
+    This is the narrow bridge between a non-provider Story Atom child and a
+    separately claimed paid-media job. It deliberately cannot roll an A-bound
+    approval forward: only the graph-floor voucher written before the package
+    family existed (empty ``authoringRevisionAtApproval``) may bind once. The
+    output plan must fit the already approved ceiling; the ordinary soft
+    ceiling growth behavior is not used for this cross-claim transition.
+    """
+    before = str(input_authoring_revision or "").strip()
+    after = str(output_authoring_revision or "").strip()
+    if not before or not after or before == after:
+        raise SpendAuthorizationError(
+            "authoring transition requires distinct nonempty input/output revisions"
+        )
+    if plan.authoring_revision != after:
+        raise SpendAuthorizationError(
+            "authoring transition output revision does not match the media plan"
+        )
+    from pipeline.storyatom.adapter import current_authoring_revision
+
+    current = str(current_authoring_revision(project_dir) or "").strip()
+    if current != after:
+        raise SpendAuthorizationError(
+            "authoring transition output is no longer the current Story Atom revision"
+        )
+    voucher = load_gate_spend_approval(project_dir, plan.stage)
+    if voucher is None:
+        raise SpendAuthorizationError(
+            f"{plan.stage} awaits an approved gate voucher for revision {after!r}"
+        )
+    bound = str(voucher.get("authoringRevisionAtApproval") or "").strip()
+    if bound and bound != after:
+        raise SpendAuthorizationError(
+            f"{plan.stage} gate voucher is already bound to Story Atom revision "
+            f"{bound!r}; re-approve before financing {after!r}"
+        )
+    ceiling = float(voucher.get("authorizedMaxUsd") or 0.0)
+    if ceiling < plan.estimated_max_usd:
+        raise SpendAuthorizationError(
+            f"{plan.stage} output-revision plan ${plan.estimated_max_usd:.2f} "
+            f"exceeds the ${ceiling:.2f} gate ceiling; re-approve before paid media"
+        )
+    if bound == after:
+        # A worker may crash after the local voucher write but before the DB
+        # hold/job transaction. Retrying the same A->B receipt is safe and must
+        # return the same immutable authorization rather than look like B->B.
+        return require_spend_authorization(project_dir, plan)
+    return bind_spend_authorization_from_gate_approval(project_dir, plan)
+
+
 def authorize_spend_for_gate_approval(
     project_dir: Path | str,
     plan: MediaSpendPlan,
@@ -1382,11 +1556,17 @@ def authorize_spend_for_gate_approval(
     actor_id: str,
     gate: str,
     buffer_multiplier: float | None = None,
+    defer_authoring_binding: bool = False,
 ) -> dict[str, Any]:
     """Approve a paid stage as part of a workflow gate click.
 
-    Writes the gate voucher (with optional Stage-2 buffer) and a plan-bound
-    authorization for the graph as it exists at approval time.
+    Writes the gate voucher (with optional Stage-2 buffer) and, by default, a
+    plan-bound authorization for the graph as it exists at approval time.
+
+    ``defer_authoring_binding`` is only for a normal authoring+media job. It
+    records an unbound voucher and returns ``authorization=None``. The worker
+    must stop before provider use, plan the output revision, and bind the
+    voucher through the ordinary or A-to-B transition binder.
     """
     mult = (
         float(buffer_multiplier)
@@ -1403,7 +1583,14 @@ def authorize_spend_for_gate_approval(
         max_usd=ceiling,
         gate=gate,
         plan=plan,
+        defer_authoring_binding=defer_authoring_binding,
     )
+    if defer_authoring_binding:
+        return {
+            "authorization": None,
+            "gateApproval": voucher,
+            "plan": _plan_payload(plan),
+        }
     gate_name = str(gate or "gate").strip().lower() or "gate"
     idem = f"gate-approve:{gate_name}:{voucher['approvedAt']}:{plan.plan_hash}"
     if len(idem) > 200:
@@ -1430,6 +1617,10 @@ def require_spend_authorization(project_dir: Path | str, plan: MediaSpendPlan) -
         if (
             record.get("planHash") == plan.plan_hash
             and record.get("authoringHash") == plan.authoring_hash
+            and (
+                not plan.authoring_revision
+                or record.get("authoringRevision") == plan.authoring_revision
+            )
             and record.get("status") == "authorized"
             and float(record.get("authorizedMaxUsd") or 0) >= plan.estimated_max_usd
         ):
@@ -1458,6 +1649,7 @@ def authorization_database_row(record: dict[str, Any]) -> dict[str, Any]:
         "stage": record["stage"],
         "plan_hash": record["planHash"],
         "authoring_hash": record["authoringHash"],
+        "authoring_revision": record.get("authoringRevision"),
         "actor_id": record["approvedBy"],
         "currency": record["currency"],
         "authorized_max_usd": record["authorizedMaxUsd"],
@@ -1476,6 +1668,7 @@ __all__ = [
     "authorize_spend_for_gate_approval",
     "authorize_spend_plan",
     "authorization_database_row",
+    "bind_spend_authorization_for_authoring_transition",
     "bind_spend_authorization_from_gate_approval",
     "build_spend_plan",
     "classify_stage_spend",

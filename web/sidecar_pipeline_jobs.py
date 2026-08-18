@@ -10,6 +10,21 @@ from typing import Any
 from pipeline.ensemble.spec import PIPELINE_OPERATIONS
 
 
+STYLE_MAINTENANCE_OPERATIONS = frozenset(
+    {"media_style_change", "media_restyle"}
+)
+
+
+def is_style_maintenance_operation(operation: str) -> bool:
+    """Return whether an operation changes style without advancing a phase.
+
+    Style maintenance currently runs in the phase-6 execution environment,
+    but it is not a film-render completion and must never inherit the phase-6
+    label or approval rewind solely from that scheduling detail.
+    """
+    return str(operation or "").strip() in STYLE_MAINTENANCE_OPERATIONS
+
+
 def pipeline_status_for_phase(phase_number: int, job_name: str = "") -> str:
     if job_name == "script_generation":
         return "generating_script"
@@ -49,6 +64,10 @@ def atom_outline_phase_list(scopes: Sequence[str] | None) -> str:
 
 
 def default_job_name(job_name: str, target_phase: int) -> str:
+    if job_name == "media_style_change":
+        return "Media Style Change"
+    if job_name == "media_restyle":
+        return "Media Style Conversion"
     if _is_atom_outline_job(job_name):
         return "Atom Outline"
     if job_name == "preproduction_build" or target_phase == 3:
@@ -70,6 +89,10 @@ def default_job_running_message(
     active_phase: int,
     scopes: Sequence[str] | None = None,
 ) -> str:
+    if job_name == "media_style_change":
+        return "Applying the selected media style..."
+    if job_name == "media_restyle":
+        return "Applying the selected style and regenerating affected media..."
     if _is_atom_outline_job(job_name):
         phases = atom_outline_phase_list(scopes)
         return (
@@ -97,6 +120,10 @@ def default_job_running_message(
 
 
 def default_job_complete_message(job_name: str, target_phase: int) -> str:
+    if job_name == "media_style_change":
+        return "Media style updated"
+    if job_name == "media_restyle":
+        return "Media style conversion completed"
     if _is_atom_outline_job(job_name):
         return "Atom outline completed (Story Atom stages 1–4)"
     if job_name == "preproduction_build" or target_phase == 3:
@@ -199,6 +226,8 @@ def stop_phase_and_approvals_for_target_phase(
     ``None`` means "stop it, but there is nothing to invalidate" — not "this
     cannot be stopped". See :func:`target_phase_is_user_stoppable`.
     """
+    if is_style_maintenance_operation(operation):
+        return None
     if operation == "script_generation":
         return 5, ("scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt")
     if target_phase >= 6:
@@ -302,6 +331,254 @@ def build_pipeline_job_command(
     return command
 
 
+_EXECUTION_STATES = {
+    "idle",
+    "awaiting_user_gate",
+    "queued",
+    "replanning",
+    "generating",
+    "blocked",
+    "failed",
+    "complete",
+    "paused",
+}
+
+_REASON_ALIASES = {
+    "stale_revision": "worker_build_revision_mismatch",
+    "stale_revision_cleared": "worker_build_revision_mismatch",
+    "worker_revision_mismatch": "worker_build_revision_mismatch",
+    "sidecar_preflight": "sidecar_preflight_wait",
+    "preflight": "sidecar_preflight_wait",
+    "next_eligible": "retry_backoff",
+    "backoff": "retry_backoff",
+    "revision_mismatch": "authoring_revision_mismatch",
+    "project_fence_busy": "project_execution_fence_busy",
+    "project_fence": "project_execution_fence_busy",
+}
+
+_REASON_COPY = {
+    "authoring_revision_mismatch": "Story changes were detected. The generation plan is being refreshed.",
+    "worker_build_revision_mismatch": "Waiting for an updated worker to become available.",
+    "project_execution_fence_busy": "Waiting for another task in this project to finish.",
+    "sidecar_preflight_wait": "Checking that generation is ready to start.",
+    "retry_backoff": "Waiting briefly before trying again.",
+    "gate_authorization_required": "Review and approve this step to continue.",
+    "required_reference_missing": "Waiting for required reference media.",
+    "parent_artifact_missing": "Waiting for an earlier generated item.",
+    "execution_failed": "This step stopped before it finished.",
+    "job_cancelled": "Generation is paused.",
+    "already_queued": "Waiting in the generation queue.",
+    "already_generating": "Generation is in progress.",
+    "complete": "This generation pass completed.",
+}
+
+
+def _payload_text(payload: dict[str, Any], *keys: str) -> str:
+    for key in keys:
+        value = payload.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
+def _row_payload_text(row: dict[str, Any], payload: dict[str, Any], *keys: str) -> str:
+    """Read a durable column first, then its payload compatibility mirror."""
+    value = _payload_text(row, *keys)
+    return value or _payload_text(payload, *keys)
+
+
+def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Project one queue row into a stable, user-safe execution DTO."""
+    if not isinstance(row, dict):
+        return None
+    status = str(row.get("status") or "").strip().lower()
+    if not status:
+        return None
+    payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    raw_reason = _row_payload_text(
+        row,
+        payload,
+        "reason_code",
+        "reasonCode",
+        "wait_reason",
+        "waitReason",
+        "failure_cause",
+        "failureCause",
+    ).lower()
+    reason_code = _REASON_ALIASES.get(raw_reason, raw_reason)
+    explicit_state = _payload_text(payload, "execution_state", "executionState").lower()
+    cancel_requested = bool(row.get("cancel_requested"))
+    revision_state = _row_payload_text(
+        row,
+        payload,
+        "revision_state",
+        "revisionState",
+    ).lower()
+    replan_required = bool(
+        payload.get("replanning")
+        or payload.get("replan_required")
+        or payload.get("replanRequired")
+    )
+
+    if cancel_requested or status in {"cancel_requested", "cancelled"}:
+        state, reason_code = "paused", reason_code or "job_cancelled"
+    elif reason_code == "authoring_revision_mismatch" or replan_required:
+        # Revision fences are a planning transition, even when the durable
+        # attempt row is terminal `error`. Calling this a provider failure
+        # gives Studio the wrong affordance (Retry instead of refresh/replan).
+        state, reason_code = "replanning", "authoring_revision_mismatch"
+    elif explicit_state in _EXECUTION_STATES:
+        state = explicit_state
+    elif status in {"error", "failed"}:
+        state, reason_code = "failed", reason_code or "execution_failed"
+    elif status in {"complete", "completed", "success", "succeeded"}:
+        state, reason_code = "complete", reason_code or "complete"
+    elif reason_code == "gate_authorization_required":
+        state = "awaiting_user_gate"
+    elif reason_code in {
+        "worker_build_revision_mismatch",
+        "project_execution_fence_busy",
+        "sidecar_preflight_wait",
+        "retry_backoff",
+        "required_reference_missing",
+        "parent_artifact_missing",
+    }:
+        state = "blocked"
+    elif status == "queued":
+        state, reason_code = "queued", reason_code or "already_queued"
+    elif status == "running":
+        state, reason_code = "generating", reason_code or "already_generating"
+    else:
+        state = "idle"
+
+    retryable = bool(
+        payload.get(
+            "retryable",
+            state in {"failed", "paused", "replanning"}
+            and not bool(payload.get("dead_lettered")),
+        )
+    )
+    resolution_action = _payload_text(
+        payload,
+        "resolution_action",
+        "resolutionAction",
+    )
+    revision_retry_required = bool(
+        state == "replanning"
+        and retryable
+        and resolution_action in {"retry_current_revision", "replan_retry"}
+    )
+    action = {
+        "awaiting_user_gate": "review_gate",
+        "replanning": "retry" if revision_retry_required else "replan",
+        "failed": "retry",
+        "paused": "resume",
+    }.get(state, "wait" if state in {"queued", "generating", "blocked"} else "none")
+    current_revision = _row_payload_text(
+        row,
+        payload,
+        "current_authoring_revision",
+        "currentAuthoringRevision",
+    )
+    input_revision = _row_payload_text(
+        row,
+        payload,
+        "input_authoring_revision",
+        "inputAuthoringRevision",
+    )
+    package_revision = _row_payload_text(
+        row,
+        payload,
+        "package_authoring_revision",
+        "packageAuthoringRevision",
+    )
+    expected_revision = _row_payload_text(
+        row,
+        payload,
+        "job_expected_authoring_revision",
+        "jobExpectedAuthoringRevision",
+        "expected_authoring_revision",
+        "expectedAuthoringRevision",
+        "authoring_revision",
+        "authoringRevision",
+    )
+    retry_scope_revision = _row_payload_text(
+        row,
+        payload,
+        "retry_scope_revision",
+        "retryScopeRevision",
+    )
+    comparison_revision = expected_revision or input_revision or package_revision
+    compared = bool(current_revision and comparison_revision)
+    revisions = {
+        "current": current_revision or None,
+        "package": package_revision or None,
+        "input": input_revision or None,
+        "expected": expected_revision or None,
+        "retryScope": retry_scope_revision or None,
+        "match": current_revision == comparison_revision if compared else None,
+    }
+    fence_version = row.get("project_fence_version")
+    fence_expires_at = _row_payload_text(
+        row,
+        payload,
+        "project_fence_expires_at",
+        "projectFenceExpiresAt",
+    )
+    blocked_by_job_key = _row_payload_text(
+        row,
+        payload,
+        "blocked_by_job_key",
+        "blockedByJobKey",
+    )
+    fence = (
+        {
+            "version": fence_version,
+            "expiresAt": fence_expires_at or None,
+            "blockedByJobKey": blocked_by_job_key or None,
+        }
+        if fence_version is not None or fence_expires_at or blocked_by_job_key
+        else None
+    )
+    return {
+        "state": state,
+        "readiness": _payload_text(payload, "package_readiness", "packageReadiness", "readiness")
+        or ("stale" if state == "replanning" else None),
+        "reasonCode": reason_code or None,
+        "displayMessage": (
+            "Story changes were detected. Refresh the plan and try this step again."
+            if revision_retry_required
+            else _REASON_COPY.get(reason_code)
+        )
+        or {
+            "queued": _REASON_COPY["already_queued"],
+            "generating": _REASON_COPY["already_generating"],
+            "complete": _REASON_COPY["complete"],
+            "failed": _REASON_COPY["execution_failed"],
+        }.get(state, "Waiting for the next pipeline step."),
+        "action": action,
+        "retryable": retryable,
+        "lane": _payload_text(
+            payload,
+            "selected_execution_lane",
+            "selectedExecutionLane",
+            "execution_lane",
+            "executionLane",
+            "lane",
+        )
+        or None,
+        "jobKey": str(row.get("job_key") or row.get("id") or "").strip() or None,
+        "packageId": _payload_text(payload, "package_id", "packageId") or None,
+        "revisions": revisions,
+        "revisionState": revision_state or None,
+        "replanRequired": replan_required,
+        "resolutionAction": resolution_action or None,
+        "fence": fence,
+        "updatedAt": str(row.get("updated_at") or row.get("updatedAt") or "").strip()
+        or None,
+    }
+
+
 def pipeline_job_status_from_row(row: dict[str, Any] | None) -> dict[str, Any] | None:
     if not isinstance(row, dict):
         return None
@@ -315,6 +592,7 @@ def pipeline_job_status_from_row(row: dict[str, Any] | None) -> dict[str, Any] |
         "message": str(row.get("message") or ""),
         "payload": payload,
         "cancel_requested": bool(row.get("cancel_requested")),
+        "execution": pipeline_execution_state_from_row(row),
     }
 
 

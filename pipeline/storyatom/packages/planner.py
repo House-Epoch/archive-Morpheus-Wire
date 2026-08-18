@@ -39,6 +39,9 @@ class PlannedItem:
     readiness: str
     reason: str
     bindings: ResolvedBindings
+    authoring_revision: str = ""
+    current_authoring_revision: str = ""
+    execution_lane: str = ""
     production: dict[str, Any] = field(default_factory=dict)
     gaps: list[dict[str, Any]] = field(default_factory=list)
 
@@ -88,11 +91,28 @@ def plan_packages(
         ]
     if any(record.kind.startswith("cast") for record in records):
         records = _cast_order(records)
+    elif records and all(record.kind in {"frame", "clip", "comic_page"} for record in records):
+        manifest_position = {
+            identity: index for index, identity in enumerate(registry.order)
+        }
+        kind_position = {"frame": 0, "comic_page": 1, "clip": 2}
+        # Manifest list order is the authored/package authority within a
+        # family. In particular, clip ``sequence`` is container-local and may
+        # restart; globally sorting it would invent a different cut. The kind
+        # rank is only an execution dependency (frames/pages before clips).
+        records.sort(
+            key=lambda record: (
+                kind_position.get(record.kind, 99),
+                manifest_position.get(record.identity, 0),
+            )
+        )
 
     planned: list[PlannedItem] = []
     produced: dict[str, str] = {}
     for record in records:
         existing = get_artifact(production, record.identity)
+        if existing.get("artifact_alias_of"):
+            existing = {}
         if not existing:
             # Frames/pages/clips are also keyed by their canonical cid.
             for alt in (
@@ -102,8 +122,20 @@ def plan_packages(
                 record.package.get("cast_id"),
             ):
                 if alt:
-                    existing = get_artifact(production, str(alt))
-                    if existing:
+                    candidate = get_artifact(production, str(alt))
+                    # Frame aliases are UI lookup conveniences. They can point
+                    # at a clip, but cannot prove the logical package current.
+                    if candidate.get("artifact_alias_of"):
+                        continue
+                    if (
+                        registry.authoring_revision
+                        and candidate
+                        and str(candidate.get("package_id") or "")
+                        not in {"", record.identity}
+                    ):
+                        continue
+                    existing = candidate
+                    if candidate:
                         break
         bindings = resolve_bindings(
             root,
@@ -127,8 +159,9 @@ def plan_packages(
             record,
             bindings,
             existing,
+            root=root,
+            registry=registry,
             gate_required=gate_required,
-            force=force,
         )
         planned.append(
             PlannedItem(
@@ -140,12 +173,15 @@ def plan_packages(
                 readiness=readiness,
                 reason=reason,
                 bindings=bindings,
+                authoring_revision=registry.authoring_revision,
+                current_authoring_revision=registry.current_authoring_revision,
+                execution_lane=registry.execution_lane,
                 production=existing,
                 gaps=item_gaps,
             )
         )
         rel = str(existing.get("image_artifact_id") or existing.get("video_artifact_id") or "")
-        if rel:
+        if rel and readiness == COMPLETE:
             produced[record.identity] = rel
     return planned
 
@@ -189,7 +225,12 @@ def _package_missing_binding_ids(
     roles: set[str],
     only: Iterable[str] | None = None,
 ) -> tuple[str, ...]:
-    registry = PackageRegistry.load(project_dir)
+    from pipeline.storyatom.packages.authority import resolve_package_authority
+
+    authority = resolve_package_authority(project_dir)
+    registry = authority.registry
+    if registry is None:
+        return ()
     planned = plan_packages(project_dir, registry, kinds=kinds, only=only)
     missing_ids: list[str] = []
     for item in planned:
@@ -203,8 +244,8 @@ def _package_missing_binding_ids(
             # Cast variants are independent reference units. Props render as a
             # single all-states grid, so prop_id precedes mode_id.
             key_order = {
-                "cast": ("state_id", "age_id", "cast_id"),
-                "prop": ("prop_id", "mode_id"),
+                "cast": ("reference_id", "cid", "state_id", "age_id", "cast_id"),
+                "prop": ("reference_id", "cid", "mode_id", "prop_id"),
                 "place": ("cid",),
                 "frame": ("frame_id",),
             }.get(role, ())
@@ -256,25 +297,43 @@ def _readiness(
     bindings: ResolvedBindings,
     existing: dict[str, Any],
     *,
+    root: Path,
+    registry: PackageRegistry,
     gate_required: bool,
-    force: bool,
 ) -> tuple[str, str]:
     status = str(existing.get("status") or "").strip().lower()
     prior_pkg = str(existing.get("input_package_hash") or "")
     prior_ref = str(existing.get("reference_binding_hash") or "")
+    prior_revision = str(existing.get("input_authoring_revision") or "")
     artifact = str(
         existing.get("image_artifact_id") or existing.get("video_artifact_id") or ""
     )
-    # Projects rendered before the package cutover have durable artifacts but
-    # no package/reference fingerprints.  Treating those records as blocked or
-    # stale re-prices and re-renders every already-finished item on the first
-    # retry after deploy.  This mirrors StoryAtomGraph.unit_is_current(): when
-    # the historical artifact is complete but predates fingerprints, preserve
-    # it rather than silently spending the operator's money again.
-    if artifact and status in {COMPLETE, "succeeded", "success"} and not prior_pkg and not prior_ref:
-        return COMPLETE, "complete artifact predates package fingerprints"
+    revisioned = bool(registry.authoring_revision)
+    if revisioned and not registry.is_current:
+        return WAITING_FOR_STORY_ATOM, "package_authoring_revision_not_verified"
+    durable = bool(artifact) and (
+        (root / artifact).is_file()
+        or bool(
+            str(existing.get("storage_bucket") or "").strip()
+            and str(existing.get("storage_object_path") or "").strip()
+        )
+    )
+    # Explicit legacy packages retain their historical pointer-based adoption
+    # rule. Current revisioned packages never inherit it.
+    if (
+        not revisioned
+        and artifact
+        and status in {COMPLETE, "succeeded", "success"}
+        and not prior_pkg
+        and not prior_ref
+    ):
+        return COMPLETE, "legacy_complete_artifact_predates_fingerprints"
     if not record.provider_ready:
         return WAITING_FOR_STORY_ATOM, "package is not provider_ready"
+    if revisioned:
+        contract_error = _current_renderer_contract_error(record)
+        if contract_error:
+            return WAITING_FOR_STORY_ATOM, contract_error
     if record.parent_package_id and not any(
         item.get("role") == "parent" and item.get("exists") for item in bindings.items
     ):
@@ -285,18 +344,89 @@ def _readiness(
             f"{row.get('role')}:{row.get('keys')}" for row in bindings.missing
         )
         return WAITING_FOR_REFERENCE, f"unresolved bindings: {missing}"
-    if status in _ACTIVE_STATUSES and not force:
-        return status, "already in flight"
+    if status in _ACTIVE_STATUSES:
+        if revisioned:
+            if prior_revision != registry.authoring_revision:
+                return STALE, "in_flight_authoring_revision_changed"
+            if prior_pkg != record.package_hash:
+                return STALE, "in_flight_package_hash_changed"
+            if prior_ref != bindings.digest:
+                return STALE, "in_flight_reference_binding_hash_changed"
+        return status, "already in flight with exact production fingerprints"
+    successful = status in {COMPLETE, "succeeded", "success"}
+    if revisioned and successful:
+        if prior_revision != registry.authoring_revision:
+            return STALE, "authoring_revision_changed"
+        if prior_pkg != record.package_hash:
+            return STALE, "package_hash_changed"
+        if prior_ref != bindings.digest:
+            return STALE, "reference_binding_hash_changed"
+        if not durable:
+            return STALE, "artifact_missing"
     current = (
-        bool(artifact)
-        and status in {COMPLETE, "succeeded", "success"}
+        (durable if revisioned else bool(artifact))
+        and successful
         and prior_pkg == record.package_hash
-        and (not prior_ref or prior_ref == bindings.digest)
+        and prior_ref == bindings.digest
+        and (not revisioned or prior_revision == registry.authoring_revision)
     )
-    if current and not force:
-        return COMPLETE, "package and reference hashes match a complete artifact"
-    if artifact and not current and not force:
-        return STALE, "package or reference binding hash changed"
+    if current:
+        return COMPLETE, "current_revision_package_bindings_and_artifact_match"
+    if artifact:
+        return STALE, "production_fingerprints_incomplete_or_changed"
     if gate_required:
         return AWAITING_USER_GATE, "spend/gate authorization required"
     return READY_FOR_GENERATION, "package valid, bindings resolved, no current artifact"
+
+
+def _current_renderer_contract_error(record: PackageRecord) -> str:
+    """Mechanical validation for a current agent/package execution payload.
+
+    This validates only that Story Atom emitted the exact fields the renderer
+    consumes.  It never fills, aliases, rewrites, or judges their creative
+    content.  Unversioned compatibility packages retain their isolated legacy
+    adapters and never call this helper.
+    """
+    package = record.package
+    id_fields: tuple[str, ...]
+    if record.kind == "cast_base":
+        id_fields = ("package_id", "cast_id")
+    elif record.kind == "cast_variant":
+        id_fields = ("package_id", "cast_id", "parent_package_id", "target_age_id")
+        variant_kind = package.get("variant_kind")
+        if variant_kind == "state":
+            id_fields += ("target_state_id",)
+        elif variant_kind != "age":
+            return "cast_variant_authored_variant_kind_invalid"
+    elif record.kind == "frame":
+        id_fields = ("frame_id",)
+    elif record.kind == "comic_page":
+        id_fields = ("page_id",)
+    else:
+        id_fields = ()
+    for key in id_fields:
+        value = package.get(key)
+        if (
+            not isinstance(value, str)
+            or not value.strip()
+            or value != value.strip()
+        ):
+            return f"{record.kind}_authored_{key}_missing_or_invalid"
+    if (
+        record.kind == "cast_base"
+        and str(package.get("source_mode") or "") == "supplied"
+    ):
+        return ""
+    try:
+        if record.kind == "clip":
+            from pipeline.storyatom.packages.clip_runtime import clip_runtime_spec
+
+            clip_runtime_spec(package, allow_legacy_aliases=False)
+            return ""
+        from pipeline.storyatom.packages.instruction import package_instruction
+
+        if not package_instruction(package).strip():
+            return f"{record.kind}_authored_renderer_instruction_missing"
+    except Exception as exc:
+        return f"{record.kind}_authored_renderer_contract_invalid: {exc}"
+    return ""

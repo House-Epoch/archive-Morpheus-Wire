@@ -139,6 +139,10 @@ async def _overlay_worker_recovery_targets(
         for worker in workers
         if isinstance(worker, dict)
         and str(worker.get("status") or "") == "error"
+        and (
+            not isinstance(worker.get("execution"), dict)
+            or worker["execution"].get("state") == "failed"
+        )
         and not worker.get("retryTargets")
         and str(worker.get("id") or "").strip() in lanes_by_worker
     ]
@@ -172,7 +176,12 @@ async def _overlay_worker_recovery_targets(
                 "id": target,
                 "kind": "media",
                 "status": "failed",
+                # Retain the legacy value for clients that still display this
+                # field, while new clients branch on the stable reason code
+                # and render only the safe display copy.
                 "errorType": "render failed",
+                "reasonCode": "execution_failed",
+                "displayMessage": "This media item did not finish.",
             }
             for target in targets
         ]
@@ -384,6 +393,30 @@ def _nullable_text(value: Any) -> str | None:
     return text or None
 
 
+def _safe_pipeline_job_message(
+    row: dict[str, Any],
+    execution: dict[str, Any] | None,
+) -> str | None:
+    """Return member-safe list-card copy without serializing queue prose."""
+    if isinstance(execution, dict):
+        display_message = _nullable_text(execution.get("displayMessage"))
+        if display_message:
+            return display_message
+    status = str(row.get("status") or "").strip().lower()
+    if bool(row.get("cancel_requested")) or status in {"cancel_requested", "cancelled"}:
+        return "Generation is paused."
+    return {
+        "queued": "Waiting in the generation queue.",
+        "running": "Generation is in progress.",
+        "complete": "This generation pass completed.",
+        "completed": "This generation pass completed.",
+        "success": "This generation pass completed.",
+        "succeeded": "This generation pass completed.",
+        "error": "This step stopped before it finished.",
+        "failed": "This step stopped before it finished.",
+    }.get(status)
+
+
 def _int_value(value: Any) -> int:
     try:
         return int(value or 0)
@@ -417,7 +450,9 @@ async def _latest_pipeline_jobs_for_projects(
                 params={
                     "project_id": "in.(" + ",".join(safe_ids) + ")",
                     "select": (
-                        "project_id,job_key,status,progress,message,cancel_requested,updated_at"
+                        "project_id,job_key,status,progress,message,cancel_requested,updated_at,"
+                        "expected_authoring_revision,retry_scope_revision,project_fence_version,"
+                        "project_fence_expires_at,payload"
                     ),
                     "order": "updated_at.desc",
                     "limit": str(max(200, len(safe_ids) * 20)),
@@ -667,8 +702,27 @@ async def bridge_create_project(
     if process.returncode != 0:
         # No refund branch: the balance check above moved nothing, so a failed
         # creation leaves the wallet exactly as it found it.
-        detail = stderr.decode("utf-8", errors="ignore").strip() or stdout.decode("utf-8", errors="ignore").strip()
-        raise HTTPException(status_code=500, detail=detail or "Project creation failed.")
+        # Subprocess streams can contain tracebacks, local paths, provider
+        # responses, and credentials. Keep them out of both the member response
+        # and structured log fields; operators can correlate the child process
+        # independently from this stable failure code.
+        deps.gateway_log(
+            logging.ERROR,
+            "bridge_project_create_failed",
+            project_id=project_id,
+            owner_user_id=owner_user_id,
+            return_code=process.returncode,
+        )
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "code": "project_creation_failed",
+                "message": "Project creation could not be completed.",
+                "state": "failed",
+                "action": "retry",
+                "retryable": True,
+            },
+        )
 
     project_dir = deps.user_project_dir(owner_user_id, project_id)
     if payload.description.strip():
@@ -927,13 +981,20 @@ async def bridge_list_projects(
             )
         latest_job = latest_pipeline_jobs.get(project_id)
         if latest_job:
+            try:
+                from web.sidecar_pipeline_jobs import pipeline_execution_state_from_row
+
+                execution = pipeline_execution_state_from_row(latest_job)
+            except Exception:  # noqa: BLE001 - list cards retain the legacy summary
+                execution = None
             summary["pipelineJob"] = {
                 "key": str(latest_job.get("job_key") or ""),
                 "status": str(latest_job.get("status") or ""),
                 "progress": _int_value(latest_job.get("progress")),
-                "message": _nullable_text(latest_job.get("message")),
+                "message": _safe_pipeline_job_message(latest_job, execution),
                 "cancelRequested": bool(latest_job.get("cancel_requested")),
                 "updatedAt": latest_job.get("updated_at"),
+                "execution": execution,
             }
         summaries.append(summary)
         if project_dir.exists() and project_dir.is_dir():
@@ -1022,9 +1083,18 @@ async def bridge_update_project(
             "bridge_project_update_failed",
             project_id=project_id,
             owner_user_id=owner_user_id,
-            error=str(exc)[:200],
+            error_type=type(exc).__name__,
         )
-        raise HTTPException(status_code=502, detail=f"Persistence update failed: {exc}")
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "code": "project_update_failed",
+                "message": "Project changes could not be saved.",
+                "state": "failed",
+                "action": "retry",
+                "retryable": True,
+            },
+        ) from None
 
     deps.gateway_log(
         logging.INFO,
@@ -1344,8 +1414,13 @@ async def bridge_project_workspace(
             logging.WARNING,
             "workspace_checkpoint_overlay_failed",
             project_id=project_id,
-            error=str(exc)[:300],
+            error_type=type(exc).__name__,
         )
+    from web.workspace_workers import (
+        overlay_project_worker_revisions,
+        workspace_status_unavailable_worker,
+    )
+
     try:
         workers = await deps.project_workers_payload(project_id)
     except Exception as exc:
@@ -1353,11 +1428,40 @@ async def bridge_project_workspace(
             logging.WARNING,
             "workspace_workers_attach_failed",
             project_id=project_id,
-            error=str(exc),
+            error_type=type(exc).__name__,
         )
-        workers = []
-    snapshot["workers"] = workers if isinstance(workers, list) else []
+        workers = [workspace_status_unavailable_worker()]
+    if not isinstance(workers, list):
+        deps.gateway_log(
+            logging.WARNING,
+            "workspace_workers_attach_invalid_response",
+            project_id=project_id,
+        )
+        workers = [workspace_status_unavailable_worker()]
+    snapshot["workers"] = workers
+    # Compare the row's expected Story Atom revision with the current Store
+    # authority before selecting the workspace execution summary.  Without
+    # this gateway parity step, a stale job could remain a raw queued transport
+    # here while the sidecar endpoint correctly exposed it as replanning.
+    overlay_project_worker_revisions(snapshot["workers"], project_dir)
     await _overlay_worker_recovery_targets(snapshot["workers"], project_dir)
+    try:
+        from web.workspace_snapshot import derive_workspace_execution_state
+
+        snapshot["executionState"] = derive_workspace_execution_state(
+            snapshot.get("project") if isinstance(snapshot.get("project"), dict) else None,
+            snapshot.get("recovery") if isinstance(snapshot.get("recovery"), dict) else None,
+            snapshot.get("pipelineBlocked")
+            if isinstance(snapshot.get("pipelineBlocked"), dict)
+            else None,
+            snapshot["workers"],
+        )
+    except Exception:  # noqa: BLE001 - state decoration must not hide workspace
+        deps.gateway_log(
+            logging.WARNING,
+            "workspace_execution_state_attach_failed",
+            project_id=project_id,
+        )
     return snapshot
 
 

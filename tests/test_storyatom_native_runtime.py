@@ -493,6 +493,8 @@ def test_style_change_updates_production_without_mutating_v5(tmp_path: Path) -> 
 
 
 class _ReferenceHandler:
+    supports_location_grid = True
+
     def __init__(self) -> None:
         self.calls: list[Any] = []
 
@@ -897,8 +899,12 @@ def test_generated_chain_base_then_state_when_there_is_one_age(tmp_path: Path) -
     base_call = next(
         call
         for call in handler.calls
-        if getattr(call, "output_path", None)
-        and Path(call.output_path).name == "cast_ren_ref.png"
+        # Provider writes are revision-staged until the post-call authority
+        # check succeeds, so the transient output filename is intentionally
+        # not the canonical project-head filename. Identify the semantic base
+        # operation by its unconditioned input instead.
+        if getattr(call, "cast_id", "") == "cast_ren"
+        and getattr(call, "base_image", None) is None
     )
     age_calls = [
         call
@@ -915,6 +921,7 @@ def test_generated_chain_base_then_state_when_there_is_one_age(tmp_path: Path) -
     )
     assert base_call.base_image is None
     assert age_calls == []
+    assert (project / "cast" / "composites" / "cast_ren_ref.png").is_file()
     assert Path(state_call.base_image) == project / "cast" / "composites" / "cast_ren_ref.png"
     assert "change the outfit of the entity" in state_call.prompt
     assert "different age of life" not in state_call.prompt
@@ -1026,7 +1033,13 @@ def test_native_restyle_keeps_still_current_and_invalidates_clip(tmp_path: Path)
             payload.output_path.write_bytes(b"after")
             return type("Output", (), {"image_path": payload.output_path, "error": None})()
 
-    report = asyncio.run(run_media_restyle(project, handler=RestyleHandler()))
+    report = asyncio.run(
+        run_media_restyle(
+            project,
+            handler=RestyleHandler(),
+            require_spend=False,
+        )
+    )
     after = open_story_atom_graph(project)
 
     assert report.failed == []

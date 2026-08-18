@@ -35,6 +35,85 @@ _BAD_STATUSES = {
 }
 
 
+_READINESS_REASON_CODES = {
+    "waiting_for_story_atom": "package_not_provider_ready",
+    "waiting_for_reference": "required_reference_missing",
+    "waiting_for_parent": "parent_artifact_missing",
+    "ready_for_generation": "artifact_missing",
+    "awaiting_user_gate": "gate_authorization_required",
+    "queued": "already_queued",
+    "generating": "already_generating",
+    "complete": "fingerprints_match",
+    "failed": "execution_failed",
+    "stale": "artifact_fingerprint_changed",
+}
+
+
+def _safe_execution_contract(
+    *,
+    lane: str,
+    readiness: str,
+    reason_code: str,
+    retryable: bool = False,
+) -> dict[str, Any]:
+    """Return the small, stable state vocabulary consumed by web clients.
+
+    Recovery rows intentionally keep package readiness separate from queue
+    transport. A stale package is not a provider failure, and a gate is not a
+    queue error; flattening those cases into one status string is what made
+    Studio depend on backend exception prose.
+    """
+    if readiness == "awaiting_user_gate":
+        state, action, message = (
+            "awaiting_user_gate",
+            "review_gate",
+            "Review and approve this step to continue.",
+        )
+    elif readiness == "stale":
+        state, action, message = (
+            "replanning",
+            "replan",
+            "Story changes were detected. The generation plan is being refreshed.",
+        )
+    elif readiness == "failed":
+        state, action, message = (
+            "failed",
+            "retry" if retryable else "wait",
+            "This step stopped before it finished.",
+        )
+    elif readiness in {"waiting_for_story_atom", "waiting_for_reference", "waiting_for_parent"}:
+        state, action, message = (
+            "blocked",
+            "wait",
+            {
+                "waiting_for_story_atom": "Waiting for the current story package.",
+                "waiting_for_reference": "Waiting for required reference media.",
+                "waiting_for_parent": "Waiting for an earlier generated item.",
+            }[readiness],
+        )
+    elif readiness == "queued":
+        state, action, message = "queued", "wait", "Waiting in the generation queue."
+    elif readiness == "generating":
+        state, action, message = "generating", "wait", "Generation is in progress."
+    elif readiness == "complete":
+        state, action, message = "complete", "none", "This output is current."
+    else:
+        state, action, message = (
+            "idle",
+            "none",
+            "This output is ready to generate.",
+        )
+    return {
+        "state": state,
+        "readiness": readiness,
+        "reasonCode": reason_code,
+        "displayMessage": message,
+        "action": action,
+        "retryable": bool(retryable),
+        "lane": lane,
+    }
+
+
 def _text(value: Any) -> str:
     return str(value or "").strip()
 
@@ -76,12 +155,19 @@ class ProductionSetStatus:
         )
 
     @property
+    def retryable_ids(self) -> tuple[str, ...]:
+        """Units that can run now, excluding dependency-blocked siblings."""
+        return tuple(
+            dict.fromkeys([*self.missing_ids, *self.failed_ids, *self.stale_ids])
+        )
+
+    @property
     def ready(self) -> bool:
         return bool(self.expected_ids) and not self.unresolved_ids and self.complete == self.expected
 
     @property
     def recoverable(self) -> bool:
-        return bool(self.unresolved_ids) and not self.blocked_ids
+        return bool(self.retryable_ids)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -97,7 +183,7 @@ class ProductionSetStatus:
             "inFlight": list(self.in_flight_ids),
             "ready": self.ready,
             "recoverable": self.recoverable,
-            "retryTargets": list(self.unresolved_ids if self.recoverable else ()),
+            "retryTargets": list(self.retryable_ids),
             "source": self.source,
             "contentHash": self.content_hash,
             "details": dict(self.details),
@@ -217,7 +303,11 @@ def _clip_record_status(sa: StoryAtomGraph, *keys: str) -> str:
 def _clips_from_packages(sa: StoryAtomGraph) -> ProductionSetStatus | None:
     """Expected clip set is the video package handoff when it exists."""
     try:
-        from pipeline.storyatom.packages import PackageRegistry, packages_available
+        from pipeline.storyatom.packages import (
+            PackageRegistry,
+            packages_available,
+            plan_packages,
+        )
         from pipeline.storyatom.packages.clip_runtime import clip_runtime_spec
     except Exception:
         return None
@@ -227,7 +317,29 @@ def _clips_from_packages(sa: StoryAtomGraph) -> ProductionSetStatus | None:
         # Story Atom's declared order, not manifest array order -- a cut IS an
         # ordering, and the lane's expected_ids are what Studio renders the
         # timeline from.
-        records = PackageRegistry.load(sa.project_dir).clips_in_order()
+        registry = PackageRegistry.load(sa.project_dir)
+        manifest_revision = _text(getattr(registry.manifest, "authoring_revision", ""))
+        if manifest_revision and not registry.is_current:
+            # Recovery is a read model, not an execution fence. The selected
+            # handoff is its package boundary; worker claims independently
+            # verify that revision against Story Atom Store before spending.
+            # Marking the registry current to its own manifest lets the shared
+            # planner compare production fingerprints/revisions instead of
+            # flattening every revisioned package into "unverified".
+            registry = PackageRegistry.from_manifest(
+                registry.manifest,
+                current_authoring_revision=manifest_revision,
+            )
+        records = registry.clips_in_order()
+        planned_by_identity = {
+            item.identity: item
+            for item in plan_packages(
+                sa.project_dir,
+                registry,
+                kinds={"clip"},
+                state=sa.production,
+            )
+        }
     except Exception:
         return None
     if not records:
@@ -236,10 +348,18 @@ def _clips_from_packages(sa: StoryAtomGraph) -> ProductionSetStatus | None:
     missing: list[str] = []
     failed: list[str] = []
     stale: list[str] = []
+    blocked: list[str] = []
+    in_flight: list[str] = []
+    decisions: list[dict[str, Any]] = []
     expected: list[str] = []
     for record in records:
         try:
-            spec = clip_runtime_spec(record.package)
+            spec = clip_runtime_spec(
+                record.package,
+                allow_legacy_aliases=(
+                    registry.execution_lane == "legacy_package"
+                ),
+            )
         except Exception:
             spec = None
         clip_id = _text(record.identity)
@@ -251,17 +371,95 @@ def _clips_from_packages(sa: StoryAtomGraph) -> ProductionSetStatus | None:
             for frame_id in spec.frame_ids:
                 lookup_keys.extend((f"video_{frame_id}", frame_id, f"clip_{frame_id}"))
         status = _clip_record_status(sa, *lookup_keys)
-        available = any(sa.video_available(key) for key in lookup_keys)
-        if not available:
-            available = any(sa._artifact_available(key, "video_artifact_id") for key in lookup_keys)
-        if status in {"failed", "error", *_DIALOGUE_FAIL_STATUSES} and (
-            not available or status in _DIALOGUE_FAIL_STATUSES
-        ):
+        item = planned_by_identity.get(record.identity)
+        readiness = str(
+            getattr(item, "readiness", "ready_for_generation")
+            or "ready_for_generation"
+        )
+        production = dict(getattr(item, "production", {}) or {})
+        alias_of = _text(production.get("artifact_alias_of"))
+        # Aliases remain useful failure evidence (dialogue audits historically
+        # stamped frame aliases), but existence is never completion evidence.
+        # Only the shared planner may say COMPLETE after comparing the current
+        # package and reference fingerprints.
+        if status in {"failed", "error", *_DIALOGUE_FAIL_STATUSES}:
             failed.append(clip_id)
-        elif available:
+            readiness = "failed"
+        elif alias_of and readiness == "complete":
+            # ``artifact_alias_of`` rows exist for lookup compatibility only.
+            # They can never certify the logical package complete, even when
+            # the aliased media pointer resolves successfully.
+            stale.append(clip_id)
+            readiness = "stale"
+        elif readiness == "complete":
             complete.append(clip_id)
+        elif readiness == "stale":
+            stale.append(clip_id)
+        elif readiness in {"queued", "generating"}:
+            in_flight.append(clip_id)
+        elif readiness in {
+            "waiting_for_story_atom",
+            "waiting_for_reference",
+            "waiting_for_parent",
+            "awaiting_user_gate",
+        }:
+            blocked.append(clip_id)
         else:
             missing.append(clip_id)
+        prior_package_hash = _text(production.get("input_package_hash"))
+        prior_reference_hash = _text(production.get("reference_binding_hash"))
+        package_digest = _text(getattr(item, "package_hash", ""))
+        binding_digest = _text(getattr(getattr(item, "bindings", None), "digest", ""))
+        package_revision = _text(getattr(item, "authoring_revision", "")) or _text(
+            getattr(registry.manifest, "authoring_revision", "")
+        )
+        current_revision = _text(production.get("current_authoring_revision")) or _text(
+            getattr(item, "current_authoring_revision", "")
+        ) or _text(getattr(registry, "current_authoring_revision", ""))
+        input_revision = _text(production.get("input_authoring_revision"))
+        expected_revision = _text(production.get("expected_authoring_revision"))
+        reason_code = _READINESS_REASON_CODES.get(readiness, "artifact_missing")
+        if (
+            readiness == "stale"
+            and input_revision
+            and package_revision
+            and input_revision != package_revision
+        ):
+            reason_code = "authoring_revision_mismatch"
+        elif alias_of and readiness == "stale":
+            reason_code = "artifact_alias_not_authoritative"
+        elif readiness == "stale":
+            if prior_package_hash and package_digest and prior_package_hash != package_digest:
+                reason_code = "package_hash_changed"
+            elif prior_reference_hash and binding_digest and prior_reference_hash != binding_digest:
+                reason_code = "reference_binding_hash_changed"
+        comparison_revision = expected_revision or input_revision or package_revision
+        decisions.append(
+            {
+                "packageId": record.identity,
+                "itemId": clip_id,
+                **_safe_execution_contract(
+                    lane="clips",
+                    readiness=readiness,
+                    reason_code=reason_code,
+                    retryable=readiness in {"failed", "stale"},
+                ),
+                "artifactAliasOf": alias_of or None,
+                "authoritative": not bool(alias_of),
+                "revisions": {
+                    "current": current_revision or None,
+                    "package": package_revision or None,
+                    "input": input_revision or None,
+                    "expected": expected_revision or None,
+                    "match": (
+                        current_revision == comparison_revision
+                        and (not package_revision or package_revision == comparison_revision)
+                        if current_revision and comparison_revision
+                        else None
+                    ),
+                },
+            }
+        )
     return ProductionSetStatus(
         lane="clips",
         expected_ids=tuple(expected),
@@ -269,7 +467,16 @@ def _clips_from_packages(sa: StoryAtomGraph) -> ProductionSetStatus | None:
         missing_ids=tuple(missing),
         failed_ids=tuple(failed),
         stale_ids=tuple(stale),
-        details={"source": "generation_packages"},
+        blocked_ids=tuple(blocked),
+        in_flight_ids=tuple(in_flight),
+        details={
+            "source": "generation_packages",
+            "packageAuthoringRevision": _text(
+                getattr(registry.manifest, "authoring_revision", "")
+            )
+            or None,
+            "decisions": decisions,
+        },
     )
 
 
@@ -520,20 +727,115 @@ def reconcile_storyatom_production(
 
 
 def compact_recovery(recovery: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """Workspace-sized recovery facts: counts, retry targets, fulfilled gates."""
+    """Workspace-sized, lossless recovery facts for Studio state conversion."""
     compact: dict[str, dict[str, Any]] = {}
     for lane, row in recovery.items():
         if not isinstance(row, dict):
             continue
+        missing = list(row.get("missing") or [])
+        failed = list(row.get("failed") or [])
+        stale = list(row.get("stale") or [])
+        blocked = list(row.get("blocked") or [])
+        in_flight = list(row.get("inFlight") or [])
+        ready = bool(row.get("ready"))
+        details = row.get("details")
+        decisions = (
+            [item for item in details.get("decisions", []) if isinstance(item, dict)]
+            if isinstance(details, dict) and isinstance(details.get("decisions"), list)
+            else []
+        )
+
+        def decision_reason(*readiness_values: str) -> str | None:
+            wanted = set(readiness_values)
+            return next(
+                (
+                    _text(item.get("reasonCode"))
+                    for item in decisions
+                    if _text(item.get("readiness")) in wanted
+                    and _text(item.get("reasonCode"))
+                ),
+                None,
+            )
+
+        if lane == "gates" and missing:
+            readiness, reason_code = "awaiting_user_gate", "gate_authorization_required"
+        elif stale:
+            readiness, reason_code = (
+                "stale",
+                decision_reason("stale") or "artifact_fingerprint_changed",
+            )
+        elif failed:
+            readiness, reason_code = (
+                "failed",
+                decision_reason("failed") or "execution_failed",
+            )
+        elif blocked:
+            readiness = next(
+                (
+                    candidate
+                    for candidate in (
+                        "awaiting_user_gate",
+                        "waiting_for_reference",
+                        "waiting_for_parent",
+                        "waiting_for_story_atom",
+                    )
+                    if any(_text(item.get("readiness")) == candidate for item in decisions)
+                ),
+                "waiting_for_parent",
+            )
+            reason_code = decision_reason(readiness) or _READINESS_REASON_CODES.get(
+                readiness, "dependency_missing"
+            )
+        elif in_flight:
+            readiness = (
+                "generating"
+                if any(_text(item.get("readiness")) == "generating" for item in decisions)
+                else "queued"
+            )
+            reason_code = decision_reason(readiness) or _READINESS_REASON_CODES[readiness]
+        elif ready:
+            readiness, reason_code = "complete", "fingerprints_match"
+        elif missing:
+            readiness, reason_code = "ready_for_generation", "artifact_missing"
+        else:
+            readiness, reason_code = "waiting_for_story_atom", "package_missing"
+        contract = _safe_execution_contract(
+            lane=lane,
+            readiness=readiness,
+            reason_code=reason_code,
+            retryable=bool(failed or stale),
+        )
         compact[lane] = {
             "expected": row.get("expected") or 0,
             "complete": row.get("complete") or 0,
-            "ready": bool(row.get("ready")),
+            "ready": ready,
             "recoverable": bool(row.get("recoverable")),
             "retryTargets": list(row.get("retryTargets") or []),
-            "missing": list(row.get("missing") or []),
-            "failed": list(row.get("failed") or []),
+            "missing": missing,
+            "failed": failed,
+            "stale": stale,
+            "blocked": blocked,
+            "inFlight": in_flight,
+            **contract,
         }
+        if isinstance(details, dict):
+            safe_details = {
+                key: value
+                for key, value in details.items()
+                if key
+                in {
+                    "source",
+                    "clipSetKnown",
+                    "packageAuthoringRevision",
+                    "decisions",
+                    "stage3Authored",
+                    "structuralReady",
+                    "substantive",
+                    "scope",
+                }
+            }
+            if safe_details:
+                compact[lane]["details"] = safe_details
         if lane == "gates":
             compact[lane]["fulfilled"] = list(row.get("completeIds") or [])
             compact[lane]["pending"] = list(row.get("missing") or [])

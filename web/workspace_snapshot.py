@@ -55,6 +55,118 @@ logger = logging.getLogger(__name__)
 
 _DIALOGUE_COVERAGE_REL = "reports/storyatom_dialogue_coverage.json"
 
+_STATUS_RECOVERY_LANE = {
+    "generating_references": "references",
+    "generating_script": "script",
+    "generating_frames": "frames",
+    "generating_video": "clips",
+    "generating_export": "exports",
+}
+
+_STATUS_GATE = {
+    "skeleton_review": "outline",
+    "entity_review": "entity",
+    "reference_review": "references",
+    "script_review": "script",
+    "timeline_review": "timeline",
+    "video_review": "video",
+}
+
+
+def derive_workspace_execution_state(
+    project: dict[str, Any] | None,
+    recovery: dict[str, Any] | None,
+    pipeline_blocked: dict[str, Any] | None,
+    workers: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Choose one safe execution summary while retaining orthogonal lanes."""
+    status = str((project or {}).get("status") or "").strip().lower()
+    gate = _STATUS_GATE.get(status)
+    if gate:
+        return {
+            "state": "awaiting_user_gate",
+            "readiness": "awaiting_user_gate",
+            "reasonCode": "gate_authorization_required",
+            "displayMessage": "Review and approve this step to continue.",
+            "action": "review_gate",
+            "retryable": False,
+            "gate": gate,
+            "source": "creative_checkpoint",
+        }
+
+    candidates = [
+        worker.get("execution")
+        for worker in workers or []
+        if (
+            isinstance(worker, dict)
+            and isinstance(worker.get("execution"), dict)
+            and str(worker["execution"].get("state") or "")
+            not in {"idle", "complete"}
+        )
+    ]
+    priority = {
+        "replanning": 90,
+        "failed": 80,
+        "generating": 70,
+        "queued": 60,
+        "blocked": 50,
+        "paused": 45,
+        "awaiting_user_gate": 40,
+        "complete": 20,
+        "idle": 10,
+    }
+    if candidates:
+        selected = max(
+            candidates,
+            key=lambda item: priority.get(str(item.get("state") or ""), 0),
+        )
+        return {**selected, "source": "pipeline_job"}
+
+    if isinstance(pipeline_blocked, dict):
+        execution = pipeline_blocked.get("execution")
+        if isinstance(execution, dict):
+            return {**execution, "source": "pipeline_blocked"}
+
+    lane = _STATUS_RECOVERY_LANE.get(status)
+    lane_state = (recovery or {}).get(lane) if lane else None
+    if isinstance(lane_state, dict):
+        return {
+            key: value
+            for key, value in {**lane_state, "lane": lane, "source": "storyatom_recovery"}.items()
+            if key
+            in {
+                "state",
+                "readiness",
+                "reasonCode",
+                "displayMessage",
+                "action",
+                "retryable",
+                "lane",
+                "retryTargets",
+                "source",
+            }
+        }
+
+    if status == "complete":
+        return {
+            "state": "complete",
+            "readiness": "complete",
+            "reasonCode": "complete",
+            "displayMessage": "All deliverables are current.",
+            "action": "none",
+            "retryable": False,
+            "source": "creative_checkpoint",
+        }
+    return {
+        "state": "idle",
+        "readiness": None,
+        "reasonCode": None,
+        "displayMessage": "Waiting for the next pipeline step.",
+        "action": "none",
+        "retryable": False,
+        "source": "workspace",
+    }
+
 
 def _compact_storyatom_recovery(
     project_dir: Path,
@@ -245,6 +357,13 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
         dialogue_coverage = _build_dialogue_coverage(project_dir)
         workspace_state = load_workspace_state(project_dir)
 
+        recovery = _compact_storyatom_recovery(
+            project_dir,
+            (workspace_state or {}).get("approvals")
+            if isinstance(workspace_state, dict)
+            else None,
+        )
+        pipeline_blocked = derive_pipeline_blocked(manifest, artifact_progress)
         return {
             "project": project,
             "creativeConcept": creative_concept,
@@ -273,18 +392,18 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             "workers": [],
             "messages": _build_chat_history(project_dir),
             "workflow": workspace_state,
-            "recovery": _compact_storyatom_recovery(
-                project_dir,
-                (workspace_state or {}).get("approvals")
-                if isinstance(workspace_state, dict)
-                else None,
-            ),
+            "recovery": recovery,
             # Surface manifest.phase_N.status='blocked' as a top-level field so
             # the UI can render an actionable "Phase X blocked: <reason>" banner
             # instead of parking on a stale RENDERING pill. Centralised in
             # derive_pipeline_blocked so the gateway, sidecar, and any future
             # consumer agree on the shape — see also CONCURRENCY_ROADMAP B3.
-            "pipelineBlocked": derive_pipeline_blocked(manifest, artifact_progress),
+            "pipelineBlocked": pipeline_blocked,
+            "executionState": derive_workspace_execution_state(
+                project,
+                recovery,
+                pipeline_blocked,
+            ),
             # AUDIT-2 follow-up: surface stale-schema notification so the
             # Morpheus chat / studio can render an "Update" callout. Empty
             # when the project is fully on-spec; carries counts + summary
@@ -334,6 +453,15 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             "workflow": None,
             "recovery": None,
             "pipelineBlocked": None,
+            "executionState": {
+                "state": "blocked",
+                "readiness": None,
+                "reasonCode": "workspace_unavailable",
+                "displayMessage": "The workspace is temporarily unavailable.",
+                "action": "wait",
+                "retryable": True,
+                "source": "workspace",
+            },
             "schemaUpdate": {"stale": False},
             "reports": {
                 "projectReport": None,

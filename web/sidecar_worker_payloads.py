@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -11,7 +12,10 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from web.sidecar_pipeline_jobs import target_phase_is_user_stoppable
+from web.sidecar_pipeline_jobs import (
+    is_style_maintenance_operation,
+    target_phase_is_user_stoppable,
+)
 
 
 DEPLOY_WORKER_ORIGIN_ALIASES = {"deploy", "deploy-hermetic-v2"}
@@ -236,11 +240,30 @@ def _queue_row_target_phase(row: dict[str, Any]) -> int:
         return 0
 
 
+def _queue_row_operation(row: dict[str, Any]) -> str:
+    payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    return str(
+        row.get("job_key")
+        or row.get("jobKey")
+        or row.get("operation")
+        or payload.get("job_key")
+        or payload.get("jobKey")
+        or payload.get("operation")
+        or ""
+    ).strip()
+
+
 def filter_superseded_pipeline_error_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Drop older failures covered by a later same-or-higher phase completion."""
     completions: list[tuple[int, datetime]] = []
     for row in rows:
         if str(row.get("status") or "").strip().lower() != "complete":
+            continue
+        # A style change shares the phase-6 worker/runtime for hydration and
+        # media access, but it does not prove that any earlier frame or video
+        # generation failure was repaired. Treating it as a phase completion
+        # hid the real failed job from Studio.
+        if is_style_maintenance_operation(_queue_row_operation(row)):
             continue
         completed_at = _queue_row_status_time(row)
         if completed_at is None:
@@ -326,24 +349,17 @@ def local_project_workers_payload(
     return workers
 
 
-def _is_operator_wait_reason(message: str) -> bool:
-    """True when the job row message is a specific wait reason (not generic queue copy)."""
-    text = str(message or "").strip().lower()
-    if not text:
-        return False
-    markers = (
-        "not a free-slot",
-        "build revision",
-        "worker revision",
-        "sidecar preflight",
-        "preflight",
-        "requeued",
-        "next_eligible",
-        "backoff",
-        "waiting for local sidecar",
-        "waiting for a worker on the job",
+def _has_operator_wait_state(execution: dict[str, Any] | None) -> bool:
+    """True only for an explicit typed wait/replan state.
+
+    Persisted messages are diagnostics, not an API. Copy edits must not change
+    whether Studio says queue, preflight, revision refresh, or project fence.
+    """
+    return bool(
+        isinstance(execution, dict)
+        and execution.get("state") in {"blocked", "replanning", "awaiting_user_gate"}
+        and execution.get("reasonCode")
     )
-    return any(marker in text for marker in markers)
 
 
 def supabase_job_to_worker_payload(
@@ -380,6 +396,13 @@ def supabase_job_to_worker_payload(
     current_activity = payload.get("currentActivity") if isinstance(payload, dict) else None
     last_completed = payload.get("lastCompleted") if isinstance(payload, dict) else None
     artifact_progress = payload.get("artifactProgress") if isinstance(payload, dict) else None
+    pipeline_job_status = pipeline_job_status_from_row(row)
+    execution = (
+        pipeline_job_status.get("execution")
+        if isinstance(pipeline_job_status, dict)
+        and isinstance(pipeline_job_status.get("execution"), dict)
+        else None
+    )
 
     if worker_status == "queued":
         progress_value = 0
@@ -390,8 +413,8 @@ def supabase_job_to_worker_payload(
         # pin, sidecar preflight, next_eligible backoff) over generic
         # "slot available" copy — that string was the main live-incident
         # UX lie when claims thrash or preflight stalls.
-        if _is_operator_wait_reason(original_message):
-            message = original_message
+        if _has_operator_wait_state(execution):
+            message = str(execution.get("displayMessage") or "Waiting to continue.")
         elif queue_position is not None and queue_position <= 0:
             message = "Starting shortly — a worker slot is available"
         elif queue_position is None or queue_position == 1:
@@ -402,14 +425,22 @@ def supabase_job_to_worker_payload(
                 f"Waiting in queue — {ahead} job"
                 f"{'s' if ahead != 1 else ''} ahead"
             )
+    elif execution and execution.get("state") in {
+        "awaiting_user_gate",
+        "replanning",
+        "blocked",
+        "failed",
+        "paused",
+    }:
+        progress_value = int(row.get("progress") or 0)
+        message = str(execution.get("displayMessage") or "Waiting to continue.")
     elif status == "cancel_requested":
         progress_value = int(row.get("progress") or 0)
-        message = original_message or "Stopping background execution..."
+        message = "Stopping generation..."
     else:
         progress_value = int(row.get("progress") or 0)
         message = original_message
 
-    pipeline_job_status = pipeline_job_status_from_row(row)
     try:
         if status in {"running", "idle"}:
             sub_progress = job_sub_progress(
@@ -425,6 +456,18 @@ def supabase_job_to_worker_payload(
             sub_progress = None
     except Exception:
         sub_progress = None
+    if (
+        status == "error"
+        and isinstance(sub_progress, dict)
+        and isinstance(execution, dict)
+        and execution.get("displayMessage")
+    ):
+        # Durable exception prose remains available to operator diagnostics;
+        # the member-facing worker DTO carries the typed safe copy.
+        sub_progress = {
+            **sub_progress,
+            "lastFailureMessage": str(execution["displayMessage"]),
+        }
 
     phase_started_at_raw = payload.get("phaseStartedAt") if isinstance(payload, dict) else None
     eta_seconds: int | None = None
@@ -450,6 +493,15 @@ def supabase_job_to_worker_payload(
         except Exception:
             eta_seconds = None
 
+    revisions = execution.get("revisions") if isinstance(execution, dict) else {}
+    retry_targets = payload.get("retryTargets") or payload.get("retry_targets")
+    target_media_style = str(
+        payload.get("target_media_style")
+        or payload.get("targetMediaStyle")
+        or ""
+    ).strip()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,63}", target_media_style):
+        target_media_style = ""
     return {
         "id": str(row.get("job_key") or row.get("id") or ""),
         "name": default_job_name(str(row.get("job_key") or "job"), target_phase),
@@ -494,11 +546,38 @@ def supabase_job_to_worker_payload(
         "queuePosition": queue_position,
         "workerName": worker_name,
         "workerOrigin": worker_origin,
-        "waitReason": (
-            str(payload.get("wait_reason") or payload.get("waitReason") or "").strip() or None
-        )
-        if isinstance(payload, dict)
-        else None,
+        "waitReason": execution.get("reasonCode") if execution else None,
+        "execution": execution,
+        "expectedAuthoringRevision": (
+            revisions.get("expected") if isinstance(revisions, dict) else None
+        ),
+        "retryTargetsRevision": (
+            revisions.get("retryScope") if isinstance(revisions, dict) else None
+        ),
+        "currentAuthoringRevision": (
+            revisions.get("current") if isinstance(revisions, dict) else None
+        ),
+        "revisionState": execution.get("revisionState") if execution else None,
+        "replanRequired": bool(execution.get("replanRequired")) if execution else False,
+        "resolutionAction": execution.get("resolutionAction") if execution else None,
+        "blockedByJobKey": (
+            (execution.get("fence") or {}).get("blockedByJobKey")
+            if execution and isinstance(execution.get("fence"), dict)
+            else None
+        ),
+        "projectFenceExpiresAt": (
+            (execution.get("fence") or {}).get("expiresAt")
+            if execution and isinstance(execution.get("fence"), dict)
+            else None
+        ),
+        # Intent only. Never project the mutation journal/id or project-fence
+        # token; Studio needs the target to reattach pending UX after refresh.
+        "targetMediaStyle": target_media_style or None,
+        "retryTargets": (
+            [str(item) for item in retry_targets if str(item).strip()]
+            if isinstance(retry_targets, list)
+            else None
+        ),
     }
 
 

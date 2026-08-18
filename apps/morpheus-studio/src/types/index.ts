@@ -43,6 +43,85 @@ export interface ComicPage {
 
 export type GenerationMode = 'guided' | 'assisted' | 'open';
 
+export type ExecutionTransportState =
+  | 'idle'
+  | 'awaiting_user_gate'
+  | 'queued'
+  | 'replanning'
+  | 'generating'
+  | 'blocked'
+  | 'failed'
+  | 'complete'
+  | 'paused';
+
+export type PackageReadiness =
+  | 'waiting_for_story_atom'
+  | 'waiting_for_reference'
+  | 'waiting_for_parent'
+  | 'ready_for_generation'
+  | 'awaiting_user_gate'
+  | 'queued'
+  | 'generating'
+  | 'complete'
+  | 'failed'
+  | 'stale';
+
+export type ExecutionAction = 'none' | 'wait' | 'review_gate' | 'replan' | 'retry' | 'resume';
+
+export interface RevisionAlignment {
+  current?: string | null;
+  package?: string | null;
+  input?: string | null;
+  expected?: string | null;
+  artifact?: string | null;
+  retryScope?: string | null;
+  match?: boolean | null;
+}
+
+/** Stable API state. `displayMessage` is safe for member-facing surfaces. */
+export interface ExecutionState {
+  state: ExecutionTransportState;
+  readiness?: PackageReadiness | string | null;
+  reasonCode?: string | null;
+  displayMessage: string;
+  action: ExecutionAction;
+  retryable: boolean;
+  lane?: string | null;
+  jobKey?: string | null;
+  packageId?: string | null;
+  gate?: string | null;
+  revisions?: RevisionAlignment | null;
+  revisionState?: 'current' | 'stale' | 'missing' | 'unavailable' | 'unbound' | string | null;
+  replanRequired?: boolean;
+  resolutionAction?: string | null;
+  fence?: {
+    version?: number | string | null;
+    expiresAt?: string | null;
+    blockedByJobKey?: string | null;
+  } | null;
+  retryTargets?: string[] | null;
+  updatedAt?: string | null;
+  source?: string | null;
+}
+
+export interface RecoveryLaneState extends ExecutionState {
+  expected: number;
+  complete: number;
+  ready: boolean;
+  recoverable: boolean;
+  retryTargets: string[];
+  missing: string[];
+  failed: string[];
+  stale: string[];
+  blocked: string[];
+  inFlight: string[];
+  fulfilled?: string[];
+  pending?: string[];
+  details?: Record<string, unknown>;
+}
+
+export type WorkspaceRecovery = Record<string, RecoveryLaneState>;
+
 export interface ProjectPipelineJobSummary {
   key: string;
   status: string;
@@ -50,6 +129,7 @@ export interface ProjectPipelineJobSummary {
   message?: string | null;
   cancelRequested?: boolean;
   updatedAt?: Date | null;
+  execution?: ExecutionState | null;
 }
 
 export type MediaView = 'prompt' | 'image' | 'video';
@@ -905,9 +985,29 @@ export interface WorkerStatus {
   // Operator wait reason from the worker (stale_revision, sidecar_preflight, …).
   // When set, the UI prefers message over generic "slot available" copy.
   waitReason?: string | null;
+  expectedAuthoringRevision?: string | null;
+  retryTargetsRevision?: string | null;
+  currentAuthoringRevision?: string | null;
+  revisionState?: 'current' | 'stale' | 'missing' | 'unavailable' | 'unbound' | string | null;
+  replanRequired?: boolean;
+  resolutionAction?: string | null;
+  /** Safe target slug for an owned media-style mutation; never a lease capability. */
+  targetMediaStyle?: string | null;
+  blockedByJobKey?: string | null;
+  projectFenceExpiresAt?: string | null;
+  /** Orthogonal typed transport/readiness state; preferred over message text. */
+  execution?: ExecutionState | null;
   /** Exact missing/failed media ids this retry can execute. */
   retryTargets?: string[] | null;
-  failedItems?: Array<{ id: string; kind?: string; status?: string; errorType?: string }> | null;
+  failedItems?: Array<{
+    id: string;
+    kind?: string;
+    status?: string;
+    errorType?: string;
+    /** Stable machine reason; primary UI must not branch on errorType prose. */
+    reasonCode?: string;
+    displayMessage?: string;
+  }> | null;
 }
 
 export interface CreativityLevelDefinition {
@@ -1017,6 +1117,7 @@ export interface PipelineBlockedRecord {
   // "inferred_from_artifacts" — phase=complete + artifacts missing; older
   // projects that pre-date the explicit guards.
   source?: 'manifest' | 'inferred_from_artifacts';
+  execution?: ExecutionState | null;
 }
 
 // AUDIT-2 follow-up: surfaces stale-schema state so the studio can render
@@ -1139,6 +1240,35 @@ export interface WorkflowObservabilityReport {
   anomalies: WorkflowObservabilityAnomaly[];
   artifacts: WorkflowObservabilityArtifact[];
   native3d?: Native3dHandoffAudit | null;
+  storyAtomExecution?: {
+    currentAuthoringRevision?: string | null;
+    summary: {
+      decisions: number;
+      aligned: number;
+      mismatched: number;
+      unknown: number;
+    };
+    decisions: Array<{
+      itemId: string;
+      packageId: string;
+      packageKind?: string | null;
+      status: string;
+      readiness: string;
+      reasonCode?: string | null;
+      displayMessage: string;
+      selectedLane?: string | null;
+      artifactAliasOf?: string | null;
+      authoritative?: boolean;
+      jobKey?: string | null;
+      runId?: string | null;
+      retryId?: string | null;
+      revisions: RevisionAlignment;
+      fingerprints?: { package?: string | null; references?: string | null };
+      timestamps?: Record<string, string | null | undefined>;
+      source?: string;
+    }>;
+    events?: Array<Record<string, unknown>>;
+  } | null;
   analytics?: Record<string, unknown>;
   events?: {
     ledger?: Array<Record<string, unknown>>;
@@ -1238,6 +1368,8 @@ export interface WorkspaceSnapshot {
   workers: WorkerStatus[];
   messages: AgentMessage[];
   workflow?: WorkflowState;
+  recovery?: WorkspaceRecovery | null;
+  executionState?: ExecutionState | null;
   pipelineBlocked?: PipelineBlockedRecord | null;
   schemaUpdate?: SchemaUpdateRecord | null;
   reports?: WorkspaceReports;

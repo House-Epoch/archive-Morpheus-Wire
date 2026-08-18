@@ -17,11 +17,25 @@ from typing import Any
 
 import pytest
 
-from pipeline.ensemble.spend import SpendAuthorizationError
+from media.paths import cast_composite_path, location_photo_grid_path
+from pipeline.ensemble.spend import (
+    SpendAuthorizationError,
+    authorize_spend_plan,
+    build_spend_plan,
+)
 from pipeline.ensemble.clip_dialogue import ClipDialogueOutcome
-from pipeline.media.workflow import run_clip_generation, run_image_generation, run_page_generation
+from pipeline.media.reference_workflow import run_reference_generation
+from pipeline.media.restyle import build_restyle_spend_plan, run_media_restyle
+from pipeline.media.workflow import (
+    AuthoringRevisionMismatchError,
+    run_clip_generation,
+    run_image_generation,
+    run_page_generation,
+)
 from pipeline.storyatom.graph_handle import open_story_atom_graph
 from pipeline.storyatom.production_state import empty_state, save_production_state
+from pipeline.storyatom.packages.reader import HANDOFF_FORMAT
+from web.media_style_service import apply_style_change
 
 
 class RecordingHandler:
@@ -65,6 +79,40 @@ def _project(tmp_path: Path, nodes: list[dict]) -> Path:
     return project
 
 
+def _write_cast_handoff(
+    project: Path,
+    *,
+    provider_ready: bool = True,
+    authoring_revision: str = "rev-a",
+) -> None:
+    graph_dir = project / "story_atom" / "sw_test" / "graph"
+    (graph_dir / "generation_packages.json").write_text(
+        json.dumps(
+            {
+                "format": HANDOFF_FORMAT,
+                "scope": "",
+                "authoring_revision": authoring_revision,
+                "families": ["cast"],
+                "package_count": 1,
+                "packages": [
+                    {
+                        "package_kind": "cast_base",
+                        "package_id": "pkg_cast_lira",
+                        "cast_id": "cast_lira",
+                        "source_mode": "generated",
+                        "primary_age_id": "",
+                        "construction": {"label": "Package-owned Lira"},
+                        "provider_ready": provider_ready,
+                        "reference_assets": [],
+                    }
+                ],
+                "gaps": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
 def _frame_nodes() -> list[dict]:
     return [
         {"cid": "cast_lira", "fields": {"name": "Lira"}},
@@ -101,6 +149,749 @@ def test_no_clip_renders_without_an_authorization(tmp_path: Path) -> None:
         asyncio.run(run_clip_generation(project, handler=handler, require_spend=True))
 
     assert handler.calls == [], "video provider was called without an authorized spend plan"
+
+
+class _ImageEditRecordingHandler:
+    supports_location_grid = True
+
+    def __init__(self) -> None:
+        self.calls: list[Any] = []
+        self.entered = 0
+        self.exited = 0
+
+    async def __aenter__(self) -> "_ImageEditRecordingHandler":
+        self.entered += 1
+        return self
+
+    async def __aexit__(self, *exc: object) -> bool:
+        self.exited += 1
+        return False
+
+    async def generate(self, payload: Any) -> Any:
+        self.calls.append(payload)
+        target_value = getattr(payload, "output_path", None)
+        if target_value is None:
+            from media.paths import location_photo_grid_path
+
+            target_value = Path(payload.output_dir) / location_photo_grid_path(
+                payload.location_id,
+                view_class=getattr(payload, "grid_role", "") or "",
+            )
+        target = Path(target_value)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"provider-output")
+        return type("Output", (), {"image_path": target, "error": None})()
+
+
+def _record_frame_stills(project: Path) -> list[Path]:
+    sa = open_story_atom_graph(project)
+    paths: list[Path] = []
+    for picture in sa.frames():
+        target = project / "frames" / "composed" / f"{picture.cid}.png"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"before")
+        sa.stamp_image(
+            picture.cid,
+            image_artifact_id=target.relative_to(project).as_posix(),
+            input_hash=sa.unit_input_hash(picture),
+        )
+        paths.append(target)
+    sa.save_production()
+    return paths
+
+
+def test_reference_workflow_builds_a_complete_authorized_plan_contract(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_REFERENCES_WORST_CASE_USD", "0.10")
+    project = _project(
+        tmp_path,
+        [{"cid": "cast_lira", "fields": {"name": "Lira"}}],
+    )
+    handler = _ImageEditRecordingHandler()
+
+    report = asyncio.run(
+        run_reference_generation(project, handler=handler, require_spend=False)
+    )
+
+    assert len(handler.calls) == 1
+    assert report.plan_hash
+    plan = json.loads(
+        (project / "reports/media_plans/references.json").read_text(encoding="utf-8")
+    )
+    assert plan["expectedItems"] == ["reference:cast:cast_lira"]
+    assert plan["authoringHash"]
+
+
+def test_reference_gate_and_queued_runtime_share_package_native_plan_hash(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_REQUIRE_MEDIA_SPEND_AUTHORIZATION", "1")
+    monkeypatch.setattr(
+        "pipeline.storyatom.adapter.current_authoring_revision",
+        lambda _project_dir: "rev-a",
+    )
+    project = _project(
+        tmp_path,
+        [
+            {"cid": "cast_lira", "fields": {"name": "Raw graph Lira"}},
+            {
+                "cid": "prop_key",
+                "fields": {
+                    "name": "brass key",
+                    "description": "A complete agent-authored brass key renderer description.",
+                },
+            },
+        ],
+    )
+    _write_cast_handoff(project)
+    gate_plan = build_spend_plan(None, "references", project_dir=project)
+    authorize_spend_plan(
+        project,
+        gate_plan,
+        actor_id="operator",
+        max_usd=gate_plan.estimated_max_usd,
+        idempotency_key="reference-gate-a",
+    )
+    handler = _ImageEditRecordingHandler()
+
+    report = asyncio.run(
+        run_reference_generation(
+            project,
+            handler=handler,
+            expected_authoring_revision="rev-a",
+        )
+    )
+
+    assert report.plan_hash == gate_plan.plan_hash
+    assert gate_plan.expected_items == (
+        "cast_base:pkg_cast_lira",
+        "reference:prop:prop_key",
+    )
+    assert len(handler.calls) == 2
+    assert (handler.entered, handler.exited) == (1, 1)
+    # The featured cast call is produced by the package executor and stamps
+    # the package identity/fingerprint; raw graph execution remains for props.
+    state = json.loads(
+        (project / "graph/production_state.json").read_text(encoding="utf-8")
+    )
+    assert state["artifacts"]["pkg_cast_lira"]["package_kind"] == "cast_base"
+    assert state["artifacts"]["pkg_cast_lira"]["input_authoring_revision"] == "rev-a"
+
+
+def test_blocked_cast_package_never_falls_back_to_raw_graph_provider(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "pipeline.storyatom.adapter.current_authoring_revision",
+        lambda _project_dir: "rev-a",
+    )
+    project = _project(
+        tmp_path,
+        [{"cid": "cast_lira", "fields": {"name": "Raw graph Lira"}}],
+    )
+    _write_cast_handoff(project, provider_ready=False)
+    handler = _ImageEditRecordingHandler()
+
+    report = asyncio.run(
+        run_reference_generation(
+            project,
+            handler=handler,
+            require_spend=False,
+            expected_authoring_revision="rev-a",
+        )
+    )
+
+    assert handler.calls == []
+    assert report.failed and report.failed[0]["id"] == "pkg_cast_lira"
+
+
+def test_scoped_reference_retry_redraws_a_current_artifact(
+    tmp_path: Path,
+) -> None:
+    project = _project(
+        tmp_path,
+        [{"cid": "cast_lira", "fields": {"name": "Lira"}}],
+    )
+    asyncio.run(
+        run_reference_generation(
+            project,
+            handler=_ImageEditRecordingHandler(),
+            require_spend=False,
+        )
+    )
+    retry = _ImageEditRecordingHandler()
+    gate_plan = build_spend_plan(
+        None,
+        "references",
+        project_dir=project,
+        only=["cast_lira"],
+    )
+
+    report = asyncio.run(
+        run_reference_generation(
+            project,
+            handler=retry,
+            only=["cast_lira"],
+            require_spend=False,
+        )
+    )
+
+    assert len(retry.calls) == 1
+    assert gate_plan.expected_items == ("reference:cast:cast_lira",)
+    assert report.plan_hash == gate_plan.plan_hash
+
+
+def test_reference_revision_drift_stops_before_the_next_provider_call(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {"cid": "cast_lira", "fields": {"name": "Lira"}},
+            {"cid": "cast_ren", "fields": {"name": "Ren"}},
+        ],
+    )
+    revisions = iter(("rev-a", "rev-a", "rev-a", "rev-a", "rev-b"))
+    monkeypatch.setattr(
+        "pipeline.storyatom.adapter.current_authoring_revision",
+        lambda _project_dir: next(revisions),
+    )
+    handler = _ImageEditRecordingHandler()
+
+    with pytest.raises(AuthoringRevisionMismatchError, match="rev-b"):
+        asyncio.run(
+            run_reference_generation(
+                project,
+                handler=handler,
+                require_spend=False,
+                expected_authoring_revision="rev-a",
+            )
+        )
+
+    assert len(handler.calls) == 1
+
+
+def test_reference_revision_drift_during_provider_never_commits_output(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project = _project(
+        tmp_path,
+        [{"cid": "cast_lira", "fields": {"name": "Lira"}}],
+    )
+    current = ["rev-a"]
+    monkeypatch.setattr(
+        "pipeline.storyatom.adapter.current_authoring_revision",
+        lambda _project_dir: current[0],
+    )
+
+    class DriftAfterCall(_ImageEditRecordingHandler):
+        async def generate(self, payload: Any) -> Any:
+            output = await super().generate(payload)
+            current[0] = "rev-b"
+            return output
+
+    with pytest.raises(AuthoringRevisionMismatchError, match="rev-b"):
+        asyncio.run(
+            run_reference_generation(
+                project,
+                handler=DriftAfterCall(),
+                require_spend=False,
+                expected_authoring_revision="rev-a",
+            )
+        )
+
+    canonical = project / cast_composite_path("cast_lira")
+    assert not canonical.exists()
+    assert not list(canonical.parent.glob("*.morpheus-revision-staged"))
+
+
+def test_package_cast_revision_drift_during_provider_never_commits_output(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project = _project(
+        tmp_path,
+        [{"cid": "cast_lira", "fields": {"name": "Raw graph Lira"}}],
+    )
+    _write_cast_handoff(project)
+    current = ["rev-a"]
+    monkeypatch.setattr(
+        "pipeline.storyatom.adapter.current_authoring_revision",
+        lambda _project_dir: current[0],
+    )
+
+    class DriftAfterCall(_ImageEditRecordingHandler):
+        async def generate(self, payload: Any) -> Any:
+            output = await super().generate(payload)
+            current[0] = "rev-b"
+            return output
+
+    with pytest.raises(AuthoringRevisionMismatchError, match="rev-b"):
+        asyncio.run(
+            run_reference_generation(
+                project,
+                handler=DriftAfterCall(),
+                require_spend=False,
+                expected_authoring_revision="rev-a",
+            )
+        )
+
+    canonical = project / cast_composite_path("cast_lira")
+    assert not canonical.exists()
+    state_path = project / "graph/production_state.json"
+    if state_path.exists():
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        assert "pkg_cast_lira" not in state.get("artifacts", {})
+
+
+def test_location_grid_revision_drift_during_provider_is_rolled_back(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pipeline.handlers.models import LocationGridInput
+
+    project = _project(
+        tmp_path,
+        [
+            {
+                "cid": "loc_ring",
+                "fields": {"name": "Ring", "radial": {"000": "door"}},
+            }
+        ],
+    )
+    current = ["rev-a"]
+    monkeypatch.setattr(
+        "pipeline.storyatom.adapter.current_authoring_revision",
+        lambda _project_dir: current[0],
+    )
+
+    class DriftAfterGrid(_ImageEditRecordingHandler):
+        async def generate(self, payload: Any) -> Any:
+            output = await super().generate(payload)
+            if isinstance(payload, LocationGridInput):
+                current[0] = "rev-b"
+            return output
+
+    with pytest.raises(AuthoringRevisionMismatchError, match="rev-b"):
+        asyncio.run(
+            run_reference_generation(
+                project,
+                handler=DriftAfterGrid(),
+                require_spend=False,
+                expected_authoring_revision="rev-a",
+            )
+        )
+
+    grid = project / location_photo_grid_path("loc_ring", view_class="interior")
+    assert not grid.exists()
+    assert not grid.with_name(f".{grid.name}.morpheus-revision-previous").exists()
+
+
+def test_reference_tour_rechecks_revision_before_each_grid_provider_call(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {
+                "cid": "loc_ring",
+                "fields": {
+                    "name": "Ring",
+                    "radial": {"000": "door", "180": "window"},
+                    "orbital": {"000": "north face", "180": "south face"},
+                },
+            }
+        ],
+    )
+    # Entry; base task boundary/provider; tour task boundary; first grid
+    # boundary/provider; then drift before the second grid provider.
+    # Entry/plan, primary pre/post/stamp, and the first grid's pre/post/stamp
+    # all remain A. The second grid is fenced immediately before its provider.
+    revisions = iter((*("rev-a" for _ in range(13)), "rev-b"))
+    monkeypatch.setattr(
+        "pipeline.storyatom.adapter.current_authoring_revision",
+        lambda _project_dir: next(revisions),
+    )
+    handler = _ImageEditRecordingHandler()
+
+    with pytest.raises(AuthoringRevisionMismatchError, match="rev-b"):
+        asyncio.run(
+            run_reference_generation(
+                project,
+                handler=handler,
+                require_spend=False,
+                expected_authoring_revision="rev-a",
+            )
+        )
+
+    assert len(handler.calls) == 2
+
+
+def test_location_tour_partial_retry_prices_only_the_missing_grid(
+    tmp_path: Path,
+) -> None:
+    from pipeline.handlers.models import LocationGridInput
+
+    project = _project(
+        tmp_path,
+        [
+            {
+                "cid": "loc_ring",
+                "fields": {
+                    "name": "Ring",
+                    "radial": {"000": "door", "180": "window"},
+                    "orbital": {"000": "north face", "180": "south face"},
+                },
+            }
+        ],
+    )
+
+    class PartialGridHandler(_ImageEditRecordingHandler):
+        async def generate(self, payload: Any) -> Any:
+            if (
+                isinstance(payload, LocationGridInput)
+                and getattr(payload, "grid_role", "") == "exterior"
+            ):
+                self.calls.append(payload)
+                return type(
+                    "Output", (), {"image_path": "", "error": "exterior failed"}
+                )()
+            return await super().generate(payload)
+
+    first = PartialGridHandler()
+    report = asyncio.run(
+        run_reference_generation(project, handler=first, require_spend=False)
+    )
+    assert len(first.calls) == 3
+    assert report.failed and report.failed[-1]["id"] == "loc_ring"
+    initial_plan = json.loads(
+        (project / "reports/media_plans/references.json").read_text(encoding="utf-8")
+    )
+    assert initial_plan["expectedItems"] == [
+        "reference:location:loc_ring",
+        "reference:location_tour:loc_ring:interior",
+        "reference:location_tour:loc_ring:exterior",
+    ]
+
+    retry = _ImageEditRecordingHandler()
+    retried = asyncio.run(
+        run_reference_generation(project, handler=retry, require_spend=False)
+    )
+    assert len(retry.calls) == 1
+    assert isinstance(retry.calls[0], LocationGridInput)
+    assert retry.calls[0].grid_role == "exterior"
+    saved_plan = json.loads(
+        (project / "reports/media_plans/references.json").read_text(encoding="utf-8")
+    )
+    assert saved_plan["expectedItems"] == [
+        "reference:location_tour:loc_ring:exterior"
+    ]
+    assert not retried.failed
+
+
+def test_grid_handler_factory_failure_happens_before_any_provider_call(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {
+                "cid": "loc_ring",
+                "fields": {"name": "Ring", "radial": {"000": "door"}},
+            }
+        ],
+    )
+
+    class MainHandler(_ImageEditRecordingHandler):
+        supports_location_grid = False
+
+    handler = MainHandler()
+    monkeypatch.setattr(
+        "pipeline.handlers.get_handler",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("no grid")),
+    )
+
+    with pytest.raises(Exception, match="location_grid_handler_unavailable"):
+        asyncio.run(
+            run_reference_generation(project, handler=handler, require_spend=False)
+        )
+    assert handler.calls == []
+
+
+def test_distinct_grid_handler_is_entered_and_closed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {
+                "cid": "loc_ring",
+                "fields": {"name": "Ring", "radial": {"000": "door"}},
+            }
+        ],
+    )
+
+    class LifecycleHandler(_ImageEditRecordingHandler):
+        supports_location_grid = False
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.entered = 0
+            self.exited = 0
+
+        async def __aenter__(self) -> "LifecycleHandler":
+            self.entered += 1
+            return self
+
+        async def __aexit__(self, *exc: object) -> bool:
+            self.exited += 1
+            return False
+
+    main = LifecycleHandler()
+    grid = LifecycleHandler()
+    grid.supports_location_grid = True
+    monkeypatch.setattr("pipeline.handlers.get_handler", lambda *_args, **_kwargs: grid)
+
+    report = asyncio.run(
+        run_reference_generation(project, handler=main, require_spend=False)
+    )
+
+    assert not report.failed
+    assert len(main.calls) == 1
+    assert len(grid.calls) == 1
+    assert (main.entered, main.exited) == (1, 1)
+    assert (grid.entered, grid.exited) == (1, 1)
+
+
+def test_restyle_never_calls_provider_before_spend_authorization(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_REQUIRE_MEDIA_SPEND_AUTHORIZATION", "1")
+    monkeypatch.setenv("MORPHEUSWIRE_RESTYLE_WORST_CASE_USD", "0.12")
+    project = _project(tmp_path, _frame_nodes())
+    _record_frame_stills(project)
+    handler = _ImageEditRecordingHandler()
+
+    with pytest.raises(SpendAuthorizationError, match="awaits explicit spend authorization"):
+        asyncio.run(run_media_restyle(project, handler=handler))
+
+    assert handler.calls == []
+
+
+def test_restyle_plan_uses_the_restyle_image_route(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from core.financials import MODEL_COSTS
+    from pipeline.handlers.models import MODEL_ROUTES
+
+    monkeypatch.delenv("MORPHEUSWIRE_RESTYLE_WORST_CASE_USD", raising=False)
+    project = _project(tmp_path, _frame_nodes())
+    _record_frame_stills(project)
+    approved = build_restyle_spend_plan(project)
+
+    report = asyncio.run(
+        run_media_restyle(
+            project,
+            handler=_ImageEditRecordingHandler(),
+            require_spend=False,
+        )
+    )
+
+    plan = json.loads(
+        (project / "reports/media_plans/restyle.json").read_text(encoding="utf-8")
+    )
+    # Image plans reserve one retry of the route primary. Restyle settlement's
+    # deliberate 1-credit/20-images product rate remains a separate cost rule.
+    assert report.estimated_max_usd == pytest.approx(
+        2 * MODEL_COSTS["prunaai/p-image-edit"]["usd"]
+    )
+    assert plan["provider"] == "replicate"
+    assert plan["model"] == MODEL_ROUTES["restyle_image"].primary
+    assert plan["expectedItems"] == ["restyle:frames/composed/frame_0001.png"]
+    assert report.plan_hash == approved.plan_hash
+
+
+def test_prospective_target_restyle_plan_matches_claimed_worker_plan(
+    tmp_path: Path,
+) -> None:
+    project = _project(tmp_path, _frame_nodes())
+    _record_frame_stills(project)
+
+    prospective = build_restyle_spend_plan(
+        project,
+        target_media_style="new_digital_anime",
+    )
+    apply_style_change(project, "new_digital_anime")
+    claimed = build_restyle_spend_plan(project)
+
+    assert claimed.plan_hash == prospective.plan_hash
+    assert claimed.expected_items == prospective.expected_items
+
+
+def test_restyle_revision_drift_stops_before_the_next_provider_call(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    nodes = _frame_nodes() + [
+        {
+            "cid": "frame_0002",
+            "fields": {"composition": "Ren at the window"},
+        },
+        {
+            "cid": "image_frame_0002",
+            "fields": {"prompt": "Ren at the window", "of": "frame_0002"},
+        },
+    ]
+    project = _project(tmp_path, nodes)
+    paths = _record_frame_stills(project)
+    revisions = iter(("rev-a", "rev-a", "rev-a", "rev-a", "rev-b"))
+    monkeypatch.setattr(
+        "pipeline.storyatom.adapter.current_authoring_revision",
+        lambda _project_dir: next(revisions),
+    )
+    handler = _ImageEditRecordingHandler()
+
+    with pytest.raises(AuthoringRevisionMismatchError, match="rev-b"):
+        asyncio.run(
+            run_media_restyle(
+                project,
+                handler=handler,
+                require_spend=False,
+                expected_authoring_revision="rev-a",
+            )
+        )
+
+    assert len(handler.calls) == 1
+    assert paths[0].read_bytes() == b"provider-output"
+    assert paths[1].read_bytes() == b"before"
+
+
+def test_restyle_revision_drift_during_provider_preserves_source(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project = _project(tmp_path, _frame_nodes())
+    source = _record_frame_stills(project)[0]
+    current = ["rev-a"]
+    monkeypatch.setattr(
+        "pipeline.storyatom.adapter.current_authoring_revision",
+        lambda _project_dir: current[0],
+    )
+
+    class DriftAfterCall(_ImageEditRecordingHandler):
+        async def generate(self, payload: Any) -> Any:
+            output = await super().generate(payload)
+            current[0] = "rev-b"
+            return output
+
+    with pytest.raises(AuthoringRevisionMismatchError, match="rev-b"):
+        asyncio.run(
+            run_media_restyle(
+                project,
+                handler=DriftAfterCall(),
+                require_spend=False,
+                expected_authoring_revision="rev-a",
+            )
+        )
+
+    assert source.read_bytes() == b"before"
+    assert not source.with_name(f"{source.stem}.restyled{source.suffix}").exists()
+
+
+def test_restyle_partial_retry_calls_provider_only_for_failed_path(
+    tmp_path: Path,
+) -> None:
+    nodes = _frame_nodes() + [
+        {"cid": "frame_0002", "fields": {"composition": "Ren at the window"}},
+        {
+            "cid": "image_frame_0002",
+            "fields": {"prompt": "Ren at the window", "of": "frame_0002"},
+        },
+    ]
+    project = _project(tmp_path, nodes)
+    paths = _record_frame_stills(project)
+
+    class FailSecond(_ImageEditRecordingHandler):
+        async def generate(self, payload: Any) -> Any:
+            if len(self.calls) == 1:
+                self.calls.append(payload)
+                return type(
+                    "Output", (), {"image_path": "", "error": "second failed"}
+                )()
+            return await super().generate(payload)
+
+    first = FailSecond()
+    initial = asyncio.run(
+        run_media_restyle(project, handler=first, require_spend=False)
+    )
+    assert len(first.calls) == 2
+    assert len(initial.failed) == 1
+
+    retry = _ImageEditRecordingHandler()
+    retried = asyncio.run(
+        run_media_restyle(project, handler=retry, require_spend=False)
+    )
+
+    assert len(retry.calls) == 1
+    assert Path(retry.calls[0].source_path) == paths[1]
+    assert retried.planned == [paths[1].relative_to(project).as_posix()]
+    assert not retried.failed
+
+
+@pytest.mark.parametrize("render", ["references", "restyle"])
+def test_media_cli_forwards_expected_revision_to_native_workflow(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    render: str,
+) -> None:
+    import argparse
+
+    import persistence
+    import pipeline.handlers
+    import pipeline.media.reference_workflow as reference_workflow
+    import pipeline.media.restyle as restyle_workflow
+    from pipeline.media.cli import _run
+
+    captured: dict[str, Any] = {}
+
+    async def fake_operation(_project_dir: Path, **kwargs: Any) -> Any:
+        captured.update(kwargs)
+        return type("Report", (), {"to_dict": lambda self: {"ok": True}})()
+
+    if render == "references":
+        monkeypatch.setattr(
+            reference_workflow, "run_reference_generation", fake_operation
+        )
+    else:
+        monkeypatch.setattr(restyle_workflow, "run_media_restyle", fake_operation)
+    monkeypatch.setattr(pipeline.handlers, "get_handler", lambda *_args, **_kwargs: object())
+    monkeypatch.setattr(persistence, "get_assets_persistence", lambda: None)
+
+    result = asyncio.run(
+        _run(
+            argparse.Namespace(
+                project_dir=tmp_path,
+                render=render,
+                only=[],
+                force=False,
+                expected_authoring_revision="rev-current",
+            )
+        )
+    )
+
+    assert result == {"ok": True}
+    assert captured["expected_authoring_revision"] == "rev-current"
 
 
 def test_image_renders_and_records_production_state(tmp_path: Path) -> None:

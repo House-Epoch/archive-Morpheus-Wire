@@ -372,6 +372,31 @@ def test_release_lost_flip_skips_the_refund(monkeypatch):
     assert persistence.credits == []
 
 
+def test_release_hold_acknowledges_an_already_released_reservation(monkeypatch):
+    from core import economy_settlement
+
+    persistence = FakeSettlementPersistence(
+        hold_credits=9,
+        actual_cost=0.0,
+        loss_cost=0.0,
+    )
+    persistence.hold["status"] = "released"
+    monkeypatch.setenv("MORPHEUSWIRE_ECONOMY_ENABLED", "true")
+    monkeypatch.setattr(
+        economy_settlement,
+        "get_economy_persistence",
+        lambda: persistence,
+    )
+
+    result = asyncio.run(
+        economy_settlement.release_hold("hold-1", f"{PROJECT}:{JOB_KEY}")
+    )
+
+    assert result["already_transitioned"] is True
+    assert result["hold_status"] == "released"
+    assert persistence.credits == []
+
+
 def test_hold_transitions_are_filtered_patches_not_upserts():
     """settle_hold/release_hold must PATCH on id+status=held, never upsert.
 
@@ -454,6 +479,89 @@ def test_settle_bills_media_from_aggregate_canonical_cost(monkeypatch):
     assert result["actual_credits"] == 2
     assert result["overage"] == 0
     assert persistence.debits == []
+
+
+def test_media_restyle_settlement_keeps_stills_loss_leader_and_clips_normal(
+    monkeypatch,
+):
+    """A combined style-change job must preserve both approved price rules.
+
+    The bridge runs restyle then dirty clips in one usage/hold lifecycle.  The
+    twenty converted stills cost one product credit, while the two clips are
+    billed from their aggregate provider cost.  Routing all $0.52 as one job
+    would charge fifteen credits; the approved mixed charge is eleven.
+    """
+
+    class MixedRestylePersistence(FakeSettlementPersistence):
+        def __init__(self):
+            super().__init__(hold_credits=12, actual_cost=0.52, loss_cost=0.0)
+            self.hold["authoring_revision"] = "revision-b"
+
+        async def list_usage_unit_costs(self, usage_job_id):
+            assert usage_job_id == USAGE_JOB_UUID
+            return [
+                {
+                    "cost_usd": 0.01,
+                    "request_kind": "image",
+                    "metadata": {
+                        "handler": "restyle_image",
+                        "generation_stage": "restyle",
+                    },
+                }
+                for _ in range(20)
+            ] + [
+                {
+                    "cost_usd": 0.16,
+                    "request_kind": "video",
+                    "metadata": {
+                        "handler": "video_clip",
+                        "generation_stage": "clips",
+                    },
+                },
+                {
+                    "cost_usd": 0.16,
+                    "request_kind": "video",
+                    "metadata": {
+                        "handler": "video_clip",
+                        "generation_stage": "clips",
+                    },
+                },
+            ]
+
+        async def sum_job_loss_cost(self, pipeline_job_id):
+            assert pipeline_job_id == USAGE_JOB_UUID
+            return 0.0
+
+    from core import economy_settlement
+
+    persistence = MixedRestylePersistence()
+    monkeypatch.setenv("MORPHEUSWIRE_ECONOMY_ENABLED", "true")
+    monkeypatch.setattr(
+        economy_settlement, "get_economy_persistence", lambda: persistence
+    )
+    result = asyncio.run(
+        economy_settlement.settle_job(
+            "hold-1",
+            f"{PROJECT}:media_restyle",
+            usage_job_id=USAGE_JOB_UUID,
+            expected_authoring_revision="revision-b",
+        )
+    )
+
+    assert result["actual_base_cost_usd"] == pytest.approx(0.52)
+    assert result["actual_credits"] == 11
+    assert result["actual_credits"] <= persistence.hold["hold_credits"]
+    assert result["overage"] == 0
+    assert persistence.debits == []
+    assert persistence.settled_with == {
+        "actual_cost_usd": pytest.approx(0.52),
+        "settled_credits": 11,
+    }
+    routed = result["cost_route"]
+    assert routed["rule"] == "media_restyle"
+    assert routed["restyleImageCount"] == 20
+    assert routed["components"]["restyle"]["credits"] == 1
+    assert routed["components"]["dependentMedia"]["credits"] == 10
 
 
 def test_settle_bills_llm_text_in_aggregate_not_per_call(monkeypatch):

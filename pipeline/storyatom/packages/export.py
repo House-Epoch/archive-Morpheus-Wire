@@ -6,7 +6,11 @@ from pathlib import Path
 from typing import Any
 
 from pipeline.export_archives import ArchiveEntry
-from pipeline.storyatom.packages import PackageRegistry, packages_available
+from pipeline.storyatom.packages import (
+    LANE_LEGACY_GRAPH,
+    resolve_package_authority,
+)
+from pipeline.storyatom.packages.planner import COMPLETE, plan_packages
 from pipeline.storyatom.production_state import get_artifact, load_production_state
 
 
@@ -15,19 +19,44 @@ def package_export_entries(
     *,
     kinds: set[str],
 ) -> list[ArchiveEntry] | None:
-    if not packages_available(project_dir):
+    authority = resolve_package_authority(project_dir)
+    if authority.lane == LANE_LEGACY_GRAPH:
         return None
-    registry = PackageRegistry.load(project_dir)
+    registry = authority.registry
+    if registry is None:
+        return None
     state = load_production_state(project_dir)
+    planned = {
+        item.identity: item
+        for item in plan_packages(project_dir, registry, kinds=kinds, state=state)
+    }
     entries: list[ArchiveEntry] = []
     index = 0
-    for record in registry.iter_records():
-        if record.kind not in kinds:
-            continue
+    records = [record for record in registry.iter_records() if record.kind in kinds]
+    if not records or not all(record.kind == "clip" for record in records):
+        records.sort(
+            key=lambda record: (
+                record.sequence is None,
+                record.sequence if record.sequence is not None else 0,
+                registry.order.index(record.identity),
+            )
+        )
+    # Clip sequence is container-local and may restart. Story Atom's package
+    # manifest already places containers and their clips in authored order;
+    # preserve it rather than manufacturing a global sort for the archive.
+    for record in records:
         index += 1
         cid = record.identity
-        row = get_artifact(state, cid)
-        if not row:
+        item = planned.get(record.identity)
+        row = item.production if item is not None else {}
+        if authority.authoring_revision and (
+            item is None or item.readiness != COMPLETE
+        ):
+            raise RuntimeError(
+                f"{record.identity} is not current/complete for export: "
+                f"{item.readiness if item is not None else 'unplanned'}"
+            )
+        if not row and not authority.authoring_revision:
             for alt in (
                 record.package.get("frame_id"),
                 record.package.get("page_id"),
@@ -57,6 +86,7 @@ def package_export_entries(
                     "sequence": index,
                     "id": cid,
                     "packageKind": record.kind,
+                    "authoringRevision": authority.authoring_revision or None,
                     "imagePath": None,
                     "sourceRel": artifact or None,
                 },

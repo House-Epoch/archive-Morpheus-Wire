@@ -21,7 +21,7 @@ import json
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from core.financials import RESTYLE_CREDITS_PER_IMAGE, restyle_credits
 from persistence.media_branches import (
@@ -47,6 +47,7 @@ ONBOARDING_REL = "source_files/onboarding_config.json"
 MODE_FREE = "free"          # nothing rendered yet — just change it
 MODE_RESTORE = "restore"    # this style already has a branch — copy it back
 MODE_RESTYLE = "restyle"    # convert the stills, re-render the clips
+MODE_NOOP = "noop"          # target already owns the current project heads
 
 
 class MediaStyleError(RuntimeError):
@@ -136,6 +137,26 @@ def current_media_style(project_dir: Path) -> tuple[str, str]:
     return slug, resolve_media_style_prefix(prefix, slug)
 
 
+def _style_heads_match(project_dir: Path, slug: str) -> bool:
+    """True only when every render authority already names ``slug``.
+
+    Production is the runtime authority once it exists, but a claimed style
+    mutation is not committed until onboarding has been durably synchronized
+    too.  Treating a half-applied mutation as a no-op would strand that split
+    authority and let the route return success without a worker replay.
+    """
+    from pipeline.storyatom.production_state import load_production_state
+
+    production = load_production_state(Path(project_dir))
+    production_slug = str(production.get("media_style") or "").strip()
+    production_prefix = str(production.get("media_style_prefix") or "").strip()
+    onboarding = _read_json(_onboarding_path(project_dir))
+    onboarding_slug = str(onboarding.get("mediaStyle") or "").strip()
+    if production_slug or production_prefix:
+        return production_slug == slug and onboarding_slug == slug
+    return onboarding_slug == slug
+
+
 def rendered_media_counts(project_dir: Path) -> tuple[int, int]:
     """(stills, clips) currently rendered in the project."""
     from pipeline.storyatom.graph_handle import open_story_atom_graph
@@ -176,7 +197,9 @@ def quote_style_change(project_dir: Path, media_style: str) -> StyleQuote:
     stills, clips = rendered_media_counts(project_dir)
     branch = read_branch(project_dir, slug)
 
-    if stills == 0 and clips == 0:
+    if current_slug and slug == current_slug and _style_heads_match(project_dir, slug):
+        mode = MODE_NOOP
+    elif stills == 0 and clips == 0:
         mode = MODE_FREE
     elif branch is not None:
         mode = MODE_RESTORE
@@ -206,7 +229,13 @@ def _write_onboarding_style(project_dir: Path, slug: str, prefix: str) -> None:
     path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
 
 
-def _write_production_style(project_dir: Path, slug: str, prefix: str) -> int:
+def _write_production_style(
+    project_dir: Path,
+    slug: str,
+    prefix: str,
+    *,
+    stale_video: bool = False,
+) -> int:
     """Set the style on Morpheus production state. Returns its saved revision.
 
     Verified by re-reading: the canonical object and its mirror have disagreed
@@ -219,34 +248,113 @@ def _write_production_style(project_dir: Path, slug: str, prefix: str) -> int:
     state = load_production_state(project_dir)
     state["media_style"] = slug
     state["media_style_prefix"] = prefix
+    if stale_video:
+        artifacts = state.get("artifacts")
+        if isinstance(artifacts, dict):
+            for cid, original in list(artifacts.items()):
+                if not isinstance(original, dict):
+                    continue
+                status = str(original.get("status") or "").strip().lower()
+                package_kind = str(
+                    original.get("package_kind") or original.get("kind") or ""
+                ).strip().lower()
+                has_video = bool(
+                    str(original.get("video_artifact_id") or "").strip()
+                )
+                current_clip_package = (
+                    package_kind in {"clip", "video_clip"}
+                    and status in {"complete", "success", "succeeded"}
+                )
+                if not has_video and not current_clip_package:
+                    continue
+                row = dict(original)
+                row["status"] = "stale"
+                row["stale_reason"] = "media_style_changed"
+                artifacts[str(cid)] = row
     save_production_state(project_dir, state)
     return int(state.get("revision") or 0)
 
 
-def apply_style_change(project_dir: Path, media_style: str) -> StyleChangeResult:
+def apply_style_change(
+    project_dir: Path,
+    media_style: str,
+    *,
+    checkpoint: Callable[[], None] | None = None,
+    replay: bool = False,
+) -> StyleChangeResult:
     """Change the project's media style, archiving/restoring media as needed.
 
     Order matters: the outgoing media is archived BEFORE the style is written,
     so a branch is always labelled with the style its pictures were made in.
+    ``checkpoint`` is a backward-compatible lease/cancellation seam. Any
+    exception it raises is propagated unchanged before the next mutation.
+    ``replay`` is for a claimed durable job recovering after a partial local
+    mutation: when both style files already name the target it reconstructs the
+    original free/restore/restyle action from media + branch state instead of
+    treating the half-finished operation as a user no-op.
     """
+    def _checkpoint() -> None:
+        if checkpoint is not None:
+            checkpoint()
+
     project_dir = Path(project_dir)
+    _checkpoint()
     quote = quote_style_change(project_dir, media_style)
+    if replay and quote.mode == MODE_NOOP:
+        stills, clips = rendered_media_counts(project_dir)
+        branch = read_branch(project_dir, quote.media_style)
+        quote.mode = (
+            MODE_FREE
+            if stills == 0 and clips == 0
+            else MODE_RESTORE
+            if branch is not None
+            else MODE_RESTYLE
+        )
+        quote.image_count = stills if quote.mode == MODE_RESTYLE else 0
+        quote.restyle_credits = (
+            restyle_credits(stills) if quote.mode == MODE_RESTYLE else 0
+        )
+        quote.clip_count = clips if quote.mode == MODE_RESTYLE else 0
+        quote.branch_available = branch is not None
+    _checkpoint()
     current_slug, current_prefix = current_media_style(project_dir)
     result = StyleChangeResult(quote=quote)
+    if quote.mode == MODE_NOOP:
+        _checkpoint()
+        return result
 
     if quote.mode != MODE_FREE and current_slug and current_slug != quote.media_style:
+        _checkpoint()
         manifest = archive_branch(
             project_dir,
             current_slug,
             media_style_prefix=current_prefix,
+            checkpoint=checkpoint,
         )
+        _checkpoint()
         result.archived_branch = manifest.media_style
 
+    _checkpoint()
     _write_onboarding_style(project_dir, quote.media_style, quote.media_style_prefix)
-    _write_production_style(project_dir, quote.media_style, quote.media_style_prefix)
+    _checkpoint()
+    # The style stamp and clip invalidation are one production-state commit.
+    # Keeping the old video pointer preserves branch restore, while STALE makes
+    # the standard package/spend planner authorize the required re-render.
+    _write_production_style(
+        project_dir,
+        quote.media_style,
+        quote.media_style_prefix,
+        stale_video=quote.mode == MODE_RESTYLE,
+    )
+    _checkpoint()
 
     if quote.mode == MODE_RESTORE:
-        restored = restore_branch(project_dir, quote.media_style)
+        restored = restore_branch(
+            project_dir,
+            quote.media_style,
+            checkpoint=checkpoint,
+        )
+        _checkpoint()
         if restored is not None:
             result.restored_branch = quote.media_style
             result.restored_paths = list(restored.restored)
@@ -293,6 +401,7 @@ def media_style_state(project_dir: Path) -> dict[str, Any]:
 
 __all__ = [
     "MODE_FREE",
+    "MODE_NOOP",
     "MODE_RESTORE",
     "MODE_RESTYLE",
     "MediaStyleError",

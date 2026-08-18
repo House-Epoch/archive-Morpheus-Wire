@@ -4,9 +4,221 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 from web import sidecar_pipeline_jobs
+
+
+def stage_allows_deferred_authoring_spend(
+    project_dir: Path,
+    stage: str,
+    *,
+    only: Sequence[str] | None = None,
+) -> bool:
+    """Whether a paid stage has no authoritative package family yet.
+
+    The canonical spend classifier consults strict package authority and its
+    production census. ``storyatom.packages`` therefore means the family
+    exists even when it is fully settled and has no payable rows. Those reruns
+    stay exact-revision bound; only the graph floor for a genuinely absent
+    family may defer binding until authoring produces its output revision.
+    """
+    from pipeline.ensemble.spend import classify_stage_spend
+
+    verdict = classify_stage_spend(
+        None,
+        stage,
+        project_dir=project_dir,
+        only=only,
+    )
+    # Unreadable/unpriceable authority is not evidence that a family is absent.
+    verdict.raise_if_unpriceable(stage)
+    return str(verdict.source or "").strip() != "storyatom.packages"
+
+
+def job_allows_deferred_authoring_spend(
+    project_dir: Path,
+    job_name: str,
+    *,
+    only: Sequence[str] | None = None,
+) -> bool:
+    """True only when every paid lane in this job is package-family absent."""
+    from pipeline.media.items import paid_stage_scopes_for_job
+
+    stage_scopes = paid_stage_scopes_for_job(project_dir, job_name, only=only)
+    if not stage_scopes:
+        return False
+    return all(
+        stage_allows_deferred_authoring_spend(
+            project_dir,
+            stage,
+            only=stage_only,
+        )
+        for stage, stage_only in stage_scopes
+    )
+
+
+async def release_unattached_spawn_hold(
+    hold_id: str | None,
+    *,
+    project_id: str,
+    job_name: str,
+    expected_authoring_revision: str | None = None,
+    release_hold: Callable[..., Any] | None = None,
+) -> bool:
+    """Release a new hold which lost enqueue's post-preflight race.
+
+    The hold has not been stored on a queue payload yet. Returning an existing
+    concurrently-created row without this compensation would leave the hold
+    permanently unreachable by worker settlement.
+    """
+    normalized_hold_id = str(hold_id or "").strip()
+    if not normalized_hold_id:
+        return True
+    if release_hold is None:
+        from core.economy_settlement import release_hold as release_hold_impl
+
+        release_hold = release_hold_impl
+    release_kwargs: dict[str, Any] = {}
+    revision = str(expected_authoring_revision or "").strip()
+    if revision:
+        release_kwargs["expected_authoring_revision"] = revision
+    released = await release_hold(
+        normalized_hold_id,
+        f"{project_id}:{job_name}",
+        **release_kwargs,
+    )
+    return bool(released)
+
+
+def build_media_restyle_spend_plans(
+    project_dir: Path,
+    *,
+    expected_authoring_revision: str,
+    target_media_style: str | None = None,
+) -> tuple[Any, ...]:
+    """Build the exact restyle + dependent clip plans for one queue job.
+
+    Restyle units are hydrated production-image paths and cannot be derived by
+    the generic Story Atom stage classifier. Clips are a second paid child in
+    the same bridge job, so explicit style-change consent and the single wallet
+    hold must cover both immutable plans before either provider can run.
+    """
+    from pipeline.ensemble.spend import (
+        SpendAuthorizationError,
+        build_spend_plan,
+        finalize_spend_plan,
+        stage_spend_required,
+    )
+    from pipeline.media.restyle import build_restyle_spend_plan
+    from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+    revision = str(expected_authoring_revision or "").strip()
+    if not revision:
+        raise SpendAuthorizationError(
+            "media_restyle requires an expected authoring revision"
+        )
+    restyle_plan = build_restyle_spend_plan(
+        project_dir,
+        expected_authoring_revision=revision,
+        target_media_style=target_media_style,
+    )
+    if str(getattr(restyle_plan, "authoring_revision", "") or "").strip() != revision:
+        raise SpendAuthorizationError(
+            "restyle plan authoring revision does not match the queue fence"
+        )
+
+    story_atom = open_story_atom_graph(project_dir)
+    artifacts = (
+        story_atom.production.get("artifacts")
+        if story_atom.ready and isinstance(story_atom.production, dict)
+        else {}
+    )
+    has_rendered_clips = any(
+        isinstance(row, dict)
+        and bool(str(row.get("video_artifact_id") or "").strip())
+        for row in (artifacts or {}).values()
+    )
+    clips_required = stage_spend_required(None, "clips", project_dir=project_dir)
+    plans: list[Any] = [restyle_plan]
+    if target_media_style is not None and has_rendered_clips:
+        # Prospective style-change planning runs before the fenced prelaunch
+        # mutates production. Every durable clip will become STALE in that
+        # commit, so enumerate those exact package rows now instead of reading
+        # their currently-COMPLETE status as a zero. The resulting plan is
+        # byte-identical to the normal package census after prelaunch.
+        from pipeline.storyatom.packages import resolve_package_authority
+        from pipeline.storyatom.packages.planner import COMPLETE, STALE, plan_packages
+
+        authority = resolve_package_authority(
+            project_dir,
+            expected_authoring_revision=revision,
+        )
+        if authority.registry is None:
+            raise SpendAuthorizationError(
+                "rendered clips require a current package handoff before restyle"
+            )
+        planned = plan_packages(
+            project_dir,
+            authority.registry,
+            kinds={"clip"},
+        )
+        selected = [
+            item
+            for item in planned
+            if item.readiness in {COMPLETE, STALE}
+            and str(item.production.get("video_artifact_id") or "").strip()
+        ]
+        rendered_paths = {
+            str(row.get("video_artifact_id") or "").strip()
+            for row in (artifacts or {}).values()
+            if isinstance(row, dict)
+            and str(row.get("video_artifact_id") or "").strip()
+            and not str(row.get("artifact_alias_of") or "").strip()
+        }
+        covered_paths = {
+            str(item.production.get("video_artifact_id") or "").strip()
+            for item in selected
+        }
+        if not selected or not rendered_paths.issubset(covered_paths):
+            raise SpendAuthorizationError(
+                "rendered clips are not covered by executable current packages"
+            )
+        clip_plan = finalize_spend_plan(
+            project_id=project_dir.name,
+            stage="clips",
+            authoring_hash=revision,
+            authoring_revision=revision,
+            items=tuple(f"clip:{item.identity}" for item in selected),
+        )
+        plans.append(clip_plan)
+    elif clips_required:
+        clip_plan = build_spend_plan(
+            None,
+            "clips",
+            project_dir=project_dir,
+        )
+        if str(getattr(clip_plan, "authoring_revision", "") or "").strip() != revision:
+            raise SpendAuthorizationError(
+                "clip restyle plan authoring revision does not match the queue fence"
+            )
+        plans.append(clip_plan)
+    elif has_rendered_clips:
+        # apply_style_change must mark every old-style clip stale before this
+        # planner runs. Reusing a settled/old authorization here would let the
+        # restyle child charge and then strand the job at its clip child.
+        raise SpendAuthorizationError(
+            "rendered clips were not invalidated for the media style change"
+        )
+    return tuple(plans)
+
+
+def combined_spend_plan_ceiling_usd(plans: Sequence[Any]) -> float:
+    """One queue hold ceiling for every paid child in a bridge job."""
+    return round(
+        sum(float(getattr(plan, "estimated_max_usd", 0.0) or 0.0) for plan in plans),
+        6,
+    )
 
 
 def queue_job_stop_phase_and_approvals(job: dict[str, Any]) -> tuple[int, tuple[str, ...]] | None:

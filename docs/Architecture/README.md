@@ -69,11 +69,11 @@ content-free Central-Docs process log. Paid media remains a separate live-only
 I/O remains consent-gated. See
 `../AGENT_READ_HERE_FIRST/TERMINAL_PIPELINE_TESTBED.md`.
 
-Pipeline snapshot rule: `docs/morpheus_wire_v0.2.1.md` controls. New projects use
-the direct graph-v5 named-agent engine documented in
-`docs/Architecture/GRAPH_V5_ENSEMBLE_PIPELINE.md`. The legacy hermetic manifest
-and stage2 node-REP route is compatibility-only during migration and must not be
-described as the active engine for `pipelineEngine: ensemble_v0_2_1`.
+Pipeline snapshot rule: `docs/morpheus_wire_v0.2.1.md` controls. Active projects
+use the vendored Story Atom named-agent pipeline; Morpheus consumes its emitted
+nodes through the package boundary. Graph-v5, the legacy hermetic manifest, and
+stage2 node-REP remain compatibility-only for projects without Story Atom
+authority and must not be described as competing active authoring engines.
 
 Native spatial snapshot rule: scene construction defaults to
 `full` + `native3d` + required. Phase 2 authors explicit set geometry, camera,
@@ -95,10 +95,13 @@ manifest, quality gates, telemetry, filesystem, and native-3D handoff. See
 `docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md` for the transaction and
 handoff constraints.
 
-Schema snapshot rule: graph v5 is the authored project authority. Story owns
-events; scenes reference event IDs; beats own state bindings, compiled acts,
-and ordered timeline slots; frames carry bound states and ActFrame hashes.
-V3/v4 files and adapters are migration compatibility only.
+Schema snapshot rule: Story Atom agent emits are the authored project authority.
+Agents write the fields, nodes, explicit pointers, timing, and creative meaning;
+the Store preserves them. Graph projection may mechanically index declared
+pointers but never infer relationships, calculate missing facts, select creative
+defaults, repair omissions, or synthesize content. Packaging alone may
+deterministically validate, serialize, order, report gaps, and fingerprint the
+consumer handoff. Graph-v5 and v3/v4 adapters are migration compatibility only.
 
 Improvement-data snapshot rule: exact provider inputs/outputs are off by
 default and may be submitted only by an active beta user with a current,
@@ -112,6 +115,9 @@ name in `agent_prompts/contracts.json`. The runtime validates each Draft 2020-12
 schema before provider contact and validates the parsed response against the
 same schema before application. Text agents use the strict `{text: string}`
 wrapper; only the documented Phase-1 weak-provider marker-DSL route is exempt.
+Validated agent output is applied as authority; runtime code may reject or
+report missing values but may not semantically fill, reinterpret, or improve
+them.
 See `docs/Architecture/AGENT_OUTPUT_CONTRACTS.md`.
 
 Pipeline dispatch rule: server and worker subprocesses enter through

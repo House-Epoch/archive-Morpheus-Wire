@@ -10,9 +10,383 @@ never saw the failed ``frame_generation`` row, so it stayed disabled on
 from __future__ import annotations
 
 import logging
+import re
+from pathlib import Path
 from typing import Any
 
 LOGGER = logging.getLogger("morpheuswire-gateway")
+
+STATUS_UNAVAILABLE_WORKER_ID = "pipeline-queue-status"
+_STATUS_UNAVAILABLE_DETAIL = (
+    "Pipeline queue status is temporarily unavailable. Reconnecting…"
+)
+
+
+def workspace_status_unavailable_worker() -> dict[str, Any]:
+    """Return a safe, non-queueable row when queue state cannot be read.
+
+    An empty worker list means that the queue was read successfully and no
+    work exists. Conflating that with a read failure made Studio infer state
+    from the project phase and could present a transport control for work whose
+    status was actually unknown. This sentinel is deliberately not a durable
+    job id and therefore never offers Retry/Pause/Cancel.
+    """
+    return {
+        "id": STATUS_UNAVAILABLE_WORKER_ID,
+        "name": "Pipeline Queue",
+        "status": "error",
+        "progress": 0,
+        "message": "Pipeline queue status unavailable",
+        "cancellable": False,
+        "subProgress": {
+            "kind": "status_unavailable",
+            "retryable": False,
+            "lastFailureMessage": _STATUS_UNAVAILABLE_DETAIL,
+        },
+        "execution": {
+            "state": "blocked",
+            "readiness": None,
+            "reasonCode": "pipeline_queue_status_unavailable",
+            "displayMessage": _STATUS_UNAVAILABLE_DETAIL,
+            "action": "wait",
+            "retryable": False,
+            "source": "pipeline_queue",
+        },
+    }
+
+
+def _worker_expected_revision(worker: dict[str, Any]) -> str:
+    execution = worker.get("execution") if isinstance(worker.get("execution"), dict) else {}
+    revisions = (
+        execution.get("revisions")
+        if isinstance(execution.get("revisions"), dict)
+        else {}
+    )
+    return str(
+        worker.get("expectedAuthoringRevision")
+        or worker.get("expected_authoring_revision")
+        or revisions.get("expected")
+        or ""
+    ).strip()
+
+
+def _sanitize_worker_capabilities(worker: dict[str, Any]) -> None:
+    """Remove private execution-lease capability fields in-place."""
+    for key in (
+        "projectFenceToken",
+        "project_fence_token",
+        "fenceToken",
+        "fence_token",
+        "projectFence",
+        "project_fence",
+    ):
+        worker.pop(key, None)
+    if not isinstance(worker.get("execution"), dict):
+        return
+    execution = dict(worker["execution"])
+    execution.pop("projectFence", None)
+    execution.pop("project_fence", None)
+    if isinstance(execution.get("fence"), dict):
+        fence = dict(execution["fence"])
+        for key in ("token", "fenceToken", "fence_token"):
+            fence.pop(key, None)
+        execution["fence"] = fence
+    worker["execution"] = execution
+
+
+def _aligned_execution_from_worker(
+    worker: dict[str, Any],
+    execution: dict[str, Any],
+) -> dict[str, Any]:
+    """Clear a historical revision failure once the durable fence is current."""
+    status = str(worker.get("status") or "").strip().lower()
+    state, reason_code, display_message, action, retryable = {
+        "queued": (
+            "queued",
+            "already_queued",
+            "Waiting in the generation queue.",
+            "wait",
+            False,
+        ),
+        "running": (
+            "generating",
+            "already_generating",
+            "Generation is in progress.",
+            "wait",
+            False,
+        ),
+        "idle": (
+            "idle",
+            None,
+            "Waiting for the next pipeline step.",
+            "none",
+            False,
+        ),
+        "paused": (
+            "paused",
+            "job_cancelled",
+            "Generation is paused.",
+            "resume",
+            True,
+        ),
+        "error": (
+            "failed",
+            "execution_failed",
+            "This step stopped before it finished.",
+            "retry",
+            True,
+        ),
+        "failed": (
+            "failed",
+            "execution_failed",
+            "This step stopped before it finished.",
+            "retry",
+            True,
+        ),
+        "complete": (
+            "complete",
+            "complete",
+            "This generation pass completed.",
+            "none",
+            False,
+        ),
+        "completed": (
+            "complete",
+            "complete",
+            "This generation pass completed.",
+            "none",
+            False,
+        ),
+    }.get(
+        status,
+        (
+            "idle",
+            None,
+            "Waiting for the next pipeline step.",
+            "none",
+            False,
+        ),
+    )
+    return {
+        **execution,
+        "state": state,
+        "readiness": None,
+        "reasonCode": reason_code,
+        "displayMessage": display_message,
+        "action": action,
+        "retryable": retryable,
+        "replanRequired": False,
+        "resolutionAction": None,
+    }
+
+
+def _clear_historical_failure_evidence(
+    worker: dict[str, Any],
+    execution: dict[str, Any],
+) -> dict[str, Any]:
+    """Discard exact failures from a superseded attempt or waiting state."""
+    worker.pop("failedItems", None)
+    worker.pop("retryTargets", None)
+    if "failedCount" in worker:
+        worker["failedCount"] = 0
+    cleaned = dict(execution)
+    cleaned.pop("retryTargets", None)
+    return cleaned
+
+
+def apply_worker_revision_overlay(
+    workers: list[dict[str, Any]],
+    *,
+    current_revision: str | None,
+    revision_available: bool = True,
+) -> list[dict[str, Any]]:
+    """Fold expected-vs-current revision evidence into typed worker DTOs.
+
+    The queue row owns ``expectedAuthoringRevision`` while Story Atom owns the
+    current revision. Gateway and sidecar must compare those facts before a
+    workspace execution summary is selected; otherwise a raw ``queued`` status
+    can hide the actionable replan fence. Project-fence waiting remains
+    orthogonal and has higher transport precedence than revision recovery.
+    """
+    current = str(current_revision or "").strip()
+    for worker in workers:
+        if not isinstance(worker, dict):
+            continue
+        # The execution-fence token is a private lease capability. Only its
+        # expiry and blocking job key are member-facing diagnostics.
+        _sanitize_worker_capabilities(worker)
+
+        expected = _worker_expected_revision(worker)
+        if not expected:
+            continue
+
+        execution = (
+            dict(worker.get("execution"))
+            if isinstance(worker.get("execution"), dict)
+            else {}
+        )
+        existing_revisions = (
+            execution.get("revisions")
+            if isinstance(execution.get("revisions"), dict)
+            else {}
+        )
+        revisions = {
+            **existing_revisions,
+            "current": current or None,
+            "expected": expected,
+            "match": current == expected if current else None,
+        }
+        if current:
+            revision_state = "current" if current == expected else "stale"
+        else:
+            revision_state = "missing" if revision_available else "unavailable"
+
+        worker["expectedAuthoringRevision"] = expected
+        worker["currentAuthoringRevision"] = current or None
+        worker["revisionState"] = revision_state
+        worker["replanRequired"] = revision_state == "stale"
+
+        wait_reason = str(worker.get("waitReason") or "").strip().lower()
+        project_fence_wait = bool(
+            wait_reason in {"project_fence", "project_execution_fence_busy"}
+            or worker.get("blockedByJobKey")
+        )
+        if project_fence_wait:
+            execution = _clear_historical_failure_evidence(worker, execution)
+            worker["waitReason"] = "project_execution_fence_busy"
+            worker["message"] = "Waiting for another task in this project to finish."
+            worker["execution"] = {
+                **execution,
+                "state": "blocked",
+                "reasonCode": "project_execution_fence_busy",
+                "displayMessage": "Waiting for another task in this project to finish.",
+                "action": "wait",
+                "retryable": False,
+                "revisions": revisions,
+                "revisionState": revision_state,
+                "replanRequired": revision_state == "stale",
+                "fence": {
+                    **(
+                        execution.get("fence")
+                        if isinstance(execution.get("fence"), dict)
+                        else {}
+                    ),
+                    "expiresAt": worker.get("projectFenceExpiresAt"),
+                    "blockedByJobKey": worker.get("blockedByJobKey"),
+                },
+            }
+            continue
+
+        if revision_state == "stale":
+            execution = _clear_historical_failure_evidence(worker, execution)
+            # This is the one canonical member action. ``replan_retry`` stays
+            # a read-only Studio compatibility spelling but is never emitted.
+            worker["resolutionAction"] = "retry_current_revision"
+            worker["waitReason"] = "authoring_revision_mismatch"
+            worker["message"] = (
+                "Story changes were detected. Refresh the plan and try this step again."
+            )
+            worker["execution"] = {
+                **execution,
+                "state": "replanning",
+                "readiness": "stale",
+                "reasonCode": "authoring_revision_mismatch",
+                "displayMessage": (
+                    "Story changes were detected. Refresh the plan and try this step again."
+                ),
+                "action": "retry",
+                "retryable": True,
+                "revisions": revisions,
+                "revisionState": "stale",
+                "replanRequired": True,
+                "resolutionAction": "retry_current_revision",
+            }
+            continue
+
+        if revision_state in {"missing", "unavailable"}:
+            execution = _clear_historical_failure_evidence(worker, execution)
+            worker["waitReason"] = "authoring_revision_unavailable"
+            worker["message"] = (
+                "Checking the current story revision before generation starts."
+            )
+            worker["execution"] = {
+                **execution,
+                "state": "blocked",
+                "readiness": None,
+                "reasonCode": "authoring_revision_unavailable",
+                "displayMessage": (
+                    "Checking the current story revision before generation starts."
+                ),
+                "action": "wait",
+                "retryable": False,
+                "revisions": revisions,
+                "revisionState": revision_state,
+                "replanRequired": False,
+            }
+            continue
+
+        if (
+            execution.get("reasonCode") == "authoring_revision_mismatch"
+            or execution.get("revisionState") == "stale"
+        ):
+            execution = _clear_historical_failure_evidence(worker, execution)
+            execution = _aligned_execution_from_worker(worker, execution)
+            worker["resolutionAction"] = None
+            worker["waitReason"] = execution.get("reasonCode")
+            worker["message"] = execution["displayMessage"]
+        worker["execution"] = {
+            **execution,
+            "revisions": revisions,
+            "revisionState": "current",
+            "replanRequired": False,
+        }
+    return workers
+
+
+def overlay_project_worker_revisions(
+    workers: list[dict[str, Any]],
+    project_dir: Path,
+) -> list[dict[str, Any]]:
+    """Read Story Atom's authority once, then apply the shared overlay."""
+    if not any(
+        isinstance(worker, dict) and _worker_expected_revision(worker)
+        for worker in workers
+    ):
+        # Still apply the capability scrub even when no revision-bound row
+        # requires a Story Atom authority lookup.
+        return apply_worker_revision_overlay(
+            workers,
+            current_revision=None,
+            revision_available=True,
+        )
+    try:
+        from pipeline.storyatom.adapter import current_authoring_revision
+
+        current = str(current_authoring_revision(project_dir) or "").strip()
+    except Exception as exc:  # noqa: BLE001 - status becomes typed unavailable
+        LOGGER.warning(
+            "workspace_worker_revision_unavailable error_type=%s",
+            type(exc).__name__,
+        )
+        return apply_worker_revision_overlay(
+            workers,
+            current_revision=None,
+            revision_available=False,
+        )
+    return apply_worker_revision_overlay(
+        workers,
+        current_revision=current,
+        revision_available=True,
+    )
+
+
+def _safe_failure_code(value: Any) -> str:
+    text = str(value or "").strip()
+    # Exception class and contract-code tokens are useful diagnostics without
+    # exposing provider prose, URLs, paths, or response bodies in Studio.
+    if re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]{1,79}", text):
+        return text
+    return "execution_failed"
 
 
 def _failed_items_from_row(row: dict[str, Any]) -> list[dict[str, Any]]:
@@ -36,12 +410,17 @@ def _failed_items_from_row(row: dict[str, Any]) -> list[dict[str, Any]]:
                         "id": item_id,
                         "kind": str(entry.get("kind") or "media").strip() or "media",
                         "status": str(entry.get("status") or "failed").strip() or "failed",
-                        "errorType": str(
-                            entry.get("errorType")
-                            or entry.get("error")
-                            or entry.get("detail")
-                            or "render failed"
-                        ).strip()[:240],
+                        "errorType": _safe_failure_code(
+                            entry.get("errorCode")
+                            or entry.get("code")
+                            or entry.get("errorType")
+                        ),
+                        "reasonCode": _safe_failure_code(
+                            entry.get("errorCode")
+                            or entry.get("code")
+                            or entry.get("errorType")
+                        ),
+                        "displayMessage": "This media item did not finish.",
                     }
                 )
             else:
@@ -52,7 +431,9 @@ def _failed_items_from_row(row: dict[str, Any]) -> list[dict[str, Any]]:
                             "id": item_id,
                             "kind": "media",
                             "status": "failed",
-                            "errorType": "render failed",
+                            "errorType": "execution_failed",
+                            "reasonCode": "execution_failed",
+                            "displayMessage": "This media item did not finish.",
                         }
                     )
         if items:
@@ -86,9 +467,12 @@ async def workspace_queue_workers(
             filter_superseded_pipeline_error_rows,
             supabase_job_to_worker_payload,
         )
-    except Exception:  # noqa: BLE001 - workspace must still open
-        LOGGER.warning("workspace_queue_workers_import_failed", exc_info=True)
-        return []
+    except Exception as exc:  # noqa: BLE001 - workspace must still open
+        LOGGER.warning(
+            "workspace_queue_workers_import_failed error_type=%s",
+            type(exc).__name__,
+        )
+        return [workspace_status_unavailable_worker()]
 
     persistence = (
         get_pipeline_jobs_persistence(http_client)
@@ -96,18 +480,22 @@ async def workspace_queue_workers(
         else get_pipeline_jobs_persistence()
     )
     if persistence is None:
-        return []
+        return [workspace_status_unavailable_worker()]
     try:
         rows = await persistence.list_pipeline_jobs(project_id, include_terminal=True)
-    except Exception:  # noqa: BLE001 - status decoration must not fail open
+    except Exception as exc:  # noqa: BLE001 - status decoration must not fail open
         LOGGER.warning(
-            "workspace_queue_workers_list_failed project_id=%s",
+            "workspace_queue_workers_list_failed project_id=%s error_type=%s",
             project_id,
-            exc_info=True,
+            type(exc).__name__,
         )
-        return []
+        return [workspace_status_unavailable_worker()]
     if not isinstance(rows, list):
-        return []
+        LOGGER.warning(
+            "workspace_queue_workers_invalid_response project_id=%s",
+            project_id,
+        )
+        return [workspace_status_unavailable_worker()]
     rows = filter_superseded_pipeline_error_rows(rows)
     workers: list[dict[str, Any]] = []
     for row in rows:
@@ -122,7 +510,17 @@ async def workspace_queue_workers(
                 job_sub_progress=lambda *_args, **_kwargs: None,
             )
             failed_items = _failed_items_from_row(row)
-            if failed_items:
+            prior_execution = (
+                worker.get("execution")
+                if isinstance(worker.get("execution"), dict)
+                else {}
+            )
+            # A requeued/replanned row can retain failedItems from its previous
+            # attempt until the next heartbeat replaces the payload. Those
+            # diagnostics must never turn a typed queue/fence/replan state back
+            # into a red failure in the member API. Only the authoritative
+            # execution state may promote exact retry targets.
+            if failed_items and prior_execution.get("state") == "failed":
                 worker["failedItems"] = failed_items
                 worker["retryTargets"] = list(
                     dict.fromkeys(item["id"] for item in failed_items if item.get("id"))
@@ -130,11 +528,15 @@ async def workspace_queue_workers(
                 worker["failedCount"] = max(
                     int(worker.get("failedCount") or 0), len(failed_items)
                 )
+                worker["execution"] = {
+                    **prior_execution,
+                    "retryTargets": list(worker["retryTargets"]),
+                }
             workers.append(worker)
-        except Exception:  # noqa: BLE001 - one bad row must not hide the rest
+        except Exception as exc:  # noqa: BLE001 - one bad row must not hide the rest
             LOGGER.warning(
-                "workspace_queue_workers_row_failed project_id=%s",
+                "workspace_queue_workers_row_failed project_id=%s error_type=%s",
                 project_id,
-                exc_info=True,
+                type(exc).__name__,
             )
     return workers

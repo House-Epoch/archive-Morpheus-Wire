@@ -277,6 +277,10 @@ interface MorpheusState {
   // Mirrors the backend's WorkspaceSnapshot.pipelineBlocked field — see
   // workspace_api.derive_pipeline_blocked. Null when the pipeline isn't blocked.
   pipelineBlocked: import('../types').PipelineBlockedRecord | null;
+  // Story Atom expected-vs-durable lanes. Kept verbatim so stale, dependency,
+  // gate, and retry facts survive workspace normalization/hydration.
+  recovery: import('../types').WorkspaceRecovery | null;
+  executionState: import('../types').ExecutionState | null;
   // Mirrors WorkspaceSnapshot.schemaUpdate. Null/{stale:false} when the
   // graph is on-spec; carries counts + summary when fields exist in the
   // outline but haven't been lifted onto the structured nodes (AUDIT-2).
@@ -301,6 +305,8 @@ interface MorpheusState {
     messages?: AgentMessage[];
     workflow?: WorkflowState;
     pipelineBlocked?: import('../types').PipelineBlockedRecord | null;
+    recovery?: import('../types').WorkspaceRecovery | null;
+    executionState?: import('../types').ExecutionState | null;
     schemaUpdate?: import('../types').SchemaUpdateRecord | null;
     reports?: import('../types').WorkspaceReports;
   }) => void;
@@ -486,6 +492,8 @@ export const useMorpheusStore = create<MorpheusState>()(
                   highlightedItem: null,
                   workflow: { approvals: {}, changeRequests: [] },
                   pipelineBlocked: null,
+                  recovery: null,
+                  executionState: null,
                   schemaUpdate: null,
                   reports: {},
                 }
@@ -832,6 +840,8 @@ export const useMorpheusStore = create<MorpheusState>()(
       workflow: { approvals: {}, changeRequests: [] },
       setWorkflow: (workflow) => set({ workflow }),
       pipelineBlocked: null,
+      recovery: null,
+      executionState: null,
       schemaUpdate: null,
       reports: {},
       hydrateWorkspace: (snapshot) => {
@@ -921,6 +931,14 @@ export const useMorpheusStore = create<MorpheusState>()(
               snapshot.pipelineBlocked === undefined
                 ? state.pipelineBlocked
                 : snapshot.pipelineBlocked,
+            recovery:
+              snapshot.recovery === undefined
+                ? state.recovery
+                : snapshot.recovery,
+            executionState:
+              snapshot.executionState === undefined
+                ? state.executionState
+                : snapshot.executionState,
             schemaUpdate:
               snapshot.schemaUpdate === undefined
                 ? state.schemaUpdate

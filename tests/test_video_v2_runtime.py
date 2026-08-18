@@ -70,7 +70,14 @@ def _package() -> dict:
             "motion_direction": "Continue the same performance without replaying the primary beat.",
             "timeline": [],
         },
-        "references": {"required": [], "optional": []},
+        "references": {
+            "required": [
+                {"reference_id": "frame_001", "role": "opening_anchor", "required": True},
+                {"reference_id": "frame_002", "role": "intermediate_anchor", "required": True},
+                {"reference_id": "frame_003", "role": "terminal_anchor", "required": True},
+            ],
+            "optional": [],
+        },
         "provider_ready": True,
     }
 
@@ -99,9 +106,9 @@ def test_v2_primary_request_contains_primary_dialogue_only() -> None:
 
 def test_provider_prompt_spells_story_atom_anchor_roles_into_exact_reference_slots() -> None:
     block = v2_reference_order_block(_package())
-    assert "Reference image 1 = OPENING_ANCHOR `frame_001`" in block
-    assert "Reference image 2 = INTERMEDIATE_ANCHOR `frame_002`" in block
-    assert "Reference image 3 = TERMINAL_ANCHOR `frame_003`" in block
+    assert "required[0] -> primary image: role=opening_anchor; reference_id=frame_001" in block
+    assert "required[1] -> reference image 2: role=intermediate_anchor; reference_id=frame_002" in block
+    assert "required[2] -> reference image 3: role=terminal_anchor; reference_id=frame_003" in block
 
 
 def test_v2_runtime_rejects_frame_order_disagreement_instead_of_replanning() -> None:
@@ -128,7 +135,7 @@ def test_v2_runtime_does_not_fallback_from_missing_clip_id_to_package_id() -> No
 def test_v2_reference_role_is_never_synthesized_as_generic_anchor() -> None:
     package = _package()
     package["frames"][1].pop("role")
-    with pytest.raises(RuntimeError, match="frames\[1\]\.role"):
+    with pytest.raises(RuntimeError, match=r"frames\[1\]\.role"):
         v2_reference_order_block(package)
 
 
@@ -149,16 +156,12 @@ def test_v2_package_never_uses_legacy_graph_overlay() -> None:
     assert overlay_clip_plan_row(package, poisoned_legacy_row) is package
 
 
-def test_logical_fourteen_second_extension_becomes_ten_plus_four_without_dialogue_duplication() -> None:
-    prompts, durations = _v2_extension_transport(_package(), 14)
-    assert durations == (10.0, 4.0)
-    assert len(prompts) == 2
-    assert "Extension words only." not in prompts[0]
-    assert "Extension words only." in prompts[1]
-    assert sum(prompt.count("Extension words only.") for prompt in prompts) == 1
+def test_multi_call_extension_without_authored_motion_windows_fails_closed() -> None:
+    with pytest.raises(RuntimeError, match="no authored extension.timeline"):
+        _v2_extension_transport(_package(), 14)
 
 
-def test_chronological_anchors_are_packed_before_optional_plates() -> None:
+def test_authored_reference_order_is_preserved_after_opening_slot() -> None:
     opening = Path("opening.png")
     middle = Path("middle.png")
     terminal = Path("terminal.png")
@@ -167,14 +170,12 @@ def test_chronological_anchors_are_packed_before_optional_plates() -> None:
 
     refs, owned = _v2_reference_inputs(
         [opening, middle, terminal],
-        [state, location],
+        [location, opening, terminal, state, middle],
     )
-    assert owned == [middle, terminal]
-    assert refs[:2] == [middle, terminal]
-    assert refs[2:] == [state, location]
+    assert refs == [location, terminal, state, middle]
+    assert owned == [terminal, middle]
 
 
-def test_more_authored_anchors_than_provider_capacity_fails_instead_of_truncating() -> None:
-    frames = [Path(f"frame_{index}.png") for index in range(8)]
-    with pytest.raises(RuntimeError, match="Refuse rather than silently drop"):
-        _v2_reference_inputs(frames, [])
+def test_opening_anchor_must_be_in_exact_reference_plan() -> None:
+    with pytest.raises(RuntimeError, match="does not contain its opening anchor"):
+        _v2_reference_inputs([Path("opening.png")], [Path("cast.png")])
