@@ -136,6 +136,50 @@ class MediaPackageTests(unittest.TestCase):
         package_all_media(self.store)
         self.assertEqual(len(list(self.store.nodes())), before)
 
+    def test_assemble_preserves_authored_video_v2_plans(self) -> None:
+        assemble(self.store, run=RUN)
+        video = self.store.node("video_frame_scene_0001_0001")
+        assert video is not None
+        plan = {
+            "format": "storyatom.video_clip_plan.v2",
+            "container_id": "scene_0001",
+            "clip_count": 1,
+            "clips": [{"clip_id": "clip_scene_0001_0001", "sequence": 1}],
+        }
+        acting = {
+            "format": "storyatom.video_acting_plan.v2",
+            "container_id": "scene_0001",
+            "dialogue_ownership": [],
+            "findings": [],
+        }
+        motion = {
+            "format": "storyatom.video_motion_plan.v2",
+            "container_id": "scene_0001",
+            "clips": [],
+        }
+        self.store.write_node(
+            cid=video.cid,
+            type=video.type,
+            wave="9",
+            authored_by="clip_planner_agent",
+            run=RUN,
+            scope=video.scope,
+            fields={
+                **dict(video.fields or {}),
+                "video_clip_plan_v2": plan,
+                "video_acting_plan_v2": acting,
+                "video_motion_plan_v2": motion,
+            },
+        )
+
+        assemble(self.store, run=f"{RUN}_repackage")
+        current = self.store.node("video_frame_scene_0001_0001")
+        assert current is not None
+        fields = dict(current.fields or {})
+        self.assertEqual(fields.get("video_clip_plan_v2"), plan)
+        self.assertEqual(fields.get("video_acting_plan_v2"), acting)
+        self.assertEqual(fields.get("video_motion_plan_v2"), motion)
+
     def test_assemble_mints_media_image_sound_video_nodes(self) -> None:
         result = assemble(self.store, run=RUN)
         self.assertTrue(result.get("assembled"))

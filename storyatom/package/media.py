@@ -40,6 +40,17 @@ PACKAGE_AGENT = "package_agent"
 PACKAGE_WAVE = "8"
 PACKAGE_RUN = "package"
 
+# Video-directing agents write these onto the current opening video_ leaf.
+# Mechanical assemble must copy them forward. It may not invent or drop them.
+AUTHORED_VIDEO_PLAN_FIELDS: tuple[str, ...] = (
+    "video_clip_plan_v2",
+    "video_acting_plan_v2",
+    "video_motion_plan_v2",
+    "video_prompt_plan",
+    "video_prompt",
+    "video_extension_prompts",
+)
+
 # Source keys on the picture that feed leaves. Residual unclaimed keys go to
 # media.other (audit only — not for generators).
 IMAGE_SOURCE_FIELDS: tuple[str, ...] = (
@@ -345,6 +356,7 @@ def assemble_picture(
             "picture": picture_id,
             "kind": "video",
             **(video.get("fields") if isinstance(video.get("fields"), dict) else {}),
+            **_preserved_video_plans(store, video_cid),
         },
     )
     n += _write(
@@ -369,6 +381,23 @@ def assemble_picture(
 def attach_media_index(store: Store) -> dict[str, Any]:
     """JSON side-index (same tree as assemble, without requiring a write)."""
     return package_all_media(store)
+
+
+def _preserved_video_plans(store: Store, video_cid: str) -> dict[str, Any]:
+    """Copy already-authored directing fields from the current video leaf.
+
+    Assemble rebuilds motion/prompt routing from the picture. That rewrite
+    must not erase clip/acting/motion plans agents already wrote.
+    """
+    existing = store.node(video_cid)
+    if existing is None:
+        return {}
+    fields = dict(existing.fields or {})
+    return {
+        key: fields[key]
+        for key in AUTHORED_VIDEO_PLAN_FIELDS
+        if key in fields
+    }
 
 
 def _write(
