@@ -4017,6 +4017,8 @@ async def _spawn_pipeline_phase_job(
                             "error": _error_key,
                             "reason": _econ_result.reason,
                             "shortCredits": _short_credits,
+                            "message": _message,
+                            "displayMessage": _message,
                             "economy": _econ_detail,
                         },
                     )

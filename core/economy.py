@@ -450,8 +450,36 @@ async def economy_preflight_gate(
 
     hold_id: str | None = None
     if hold_amount > 0:
+        existing_hold = None
         try:
-            txn = await persistence.debit_credits(
+            existing_hold = await persistence.get_active_hold_for_job(
+                pipeline_job_id,
+                authoring_revision=revision,
+            )
+        except Exception as exc:
+            logger.warning(
+                "economy_preflight_hold_lookup_failed user=%s job=%s err=%s",
+                user_id, pipeline_job_id, exc,
+            )
+        if existing_hold and float(existing_hold.get("hold_credits") or 0) >= hold_amount:
+            hold_id = str(existing_hold.get("id") or "") or None
+            if hold_id:
+                return EconomyPreflightResult(
+                    allowed=True,
+                    reason="hold_reused",
+                    tier_id=tier_id,
+                    markup_rate=markup_rate,
+                    estimated_cost_credits=estimated_credits,
+                    hold_id=hold_id,
+                    balance_credits=balance,
+                    audit_only=audit_only,
+                    required_hold_credits=hold_amount,
+                    authoring_revision=revision,
+                )
+
+        debit_applied = False
+        try:
+            await persistence.debit_credits(
                 user_id,
                 hold_amount,
                 "job_hold",
@@ -462,6 +490,7 @@ async def economy_preflight_gate(
                 description=f"Hold — {stage_label_from_job_ref(pipeline_job_id)} (refunds if unused)",
                 metadata={"authoring_revision": revision} if revision else None,
             )
+            debit_applied = True
             hold_row = await persistence.create_hold(
                 user_id=user_id,
                 pipeline_job_id=pipeline_job_id,
@@ -479,6 +508,27 @@ async def economy_preflight_gate(
                 "economy_preflight_hold_failed user=%s job=%s err=%s",
                 user_id, pipeline_job_id, exc,
             )
+            if debit_applied and not audit_only:
+                try:
+                    await persistence.credit_credits(
+                        user_id,
+                        hold_amount,
+                        "hold_release",
+                        reference_id=pipeline_job_id,
+                        reference_kind="pipeline_job",
+                        tier_id=tier_id,
+                        description=(
+                            f"Refund — hold row failed for "
+                            f"{stage_label_from_job_ref(pipeline_job_id)}"
+                        ),
+                    )
+                    wallet = await persistence.get_wallet(user_id)
+                    balance = float(wallet.get("balance_credits") or 0) if wallet else balance
+                except Exception as refund_exc:
+                    logger.error(
+                        "economy_preflight_hold_refund_failed user=%s job=%s err=%s",
+                        user_id, pipeline_job_id, refund_exc,
+                    )
             if not audit_only:
                 return EconomyPreflightResult(
                     allowed=False,
