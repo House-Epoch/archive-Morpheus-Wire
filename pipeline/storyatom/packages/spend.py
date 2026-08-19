@@ -72,6 +72,12 @@ def package_spend_census(
 ) -> PackageSpendCensus:
     """How many packages exist, and which can enter a provider authorization now."""
     registry = registry or PackageRegistry.load(project_dir, scope=scope)
+    # An explicit retry scope is force-regeneration authority for exactly
+    # those package aliases. The executor will call the provider again even
+    # when the prior artifact is durable (for example, a clip that rendered
+    # but failed transcript QA), so pricing must include the same exact unit.
+    # Unscoped census calls retain the no-rebilling COMPLETE behavior.
+    force_retry = only is not None
     payable: list[dict[str, Any]] = []
     authored = 0
     for planned in plan_packages(project_dir, registry, kinds=kinds, only=only):
@@ -79,7 +85,9 @@ def package_spend_census(
         # A hold/authorization must describe work the corresponding executor can
         # actually perform. Dependencies are separate ordered paid scopes; force
         # never turns their waiting states into provider authority.
-        if planned.readiness not in _CHARGEABLE:
+        if planned.readiness not in _CHARGEABLE and not (
+            force_retry and planned.readiness == "complete"
+        ):
             continue
         payable.append(
             {

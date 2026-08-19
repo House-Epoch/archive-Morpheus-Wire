@@ -1540,6 +1540,36 @@ def test_package_spend_keeps_blocked_retry_target_out_of_authorization(
     assert census.payable == ()
 
 
+def test_package_spend_prices_explicit_retry_of_complete_artifact(
+    tmp_path: Path,
+) -> None:
+    from pipeline.storyatom.packages.spend import package_spend_census
+
+    project = _project_with_handoff(tmp_path, _manifest(FRAME))
+    still = project / "frames" / "composed" / "frame_scene_0001_0001.png"
+    still.parent.mkdir(parents=True)
+    still.write_bytes(b"prior-provider-output")
+    state = empty_state()
+    state["artifacts"]["frame_scene_0001_0001"] = {
+        "status": "complete",
+        "kind": "image",
+        "image_artifact_id": still.relative_to(project).as_posix(),
+    }
+    save_production_state(project, state)
+
+    unscoped = package_spend_census(project, kinds={"frame"})
+    retry = package_spend_census(
+        project,
+        kinds={"frame"},
+        only=("frame_scene_0001_0001",),
+    )
+
+    assert unscoped.payable == ()
+    assert [(row["kind"], row["id"]) for row in retry.payable] == [
+        ("frame", "frame_scene_0001_0001")
+    ]
+
+
 def test_stage_spend_classifier_does_not_reprice_blocked_package_from_graph(
     tmp_path: Path,
 ) -> None:
