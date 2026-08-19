@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-19T20:45:49.063544+00:00`
+- Generated at: `2026-08-19T20:58:11.861139+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2038`
 - Text files embedded: `1995`
 - Binary files summarized: `43`
-- Total bytes scanned: `32241845`
+- Total bytes scanned: `32241900`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
