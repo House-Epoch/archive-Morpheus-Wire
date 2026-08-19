@@ -27,7 +27,7 @@ FIXTURE = (
     / "storyatom_package_smoke"
     / "orchid_confident_short_film_20260818"
 )
-REVISION = "sha256:a9e64d5dabc96732d6dedcc84d80888a0f20ab5428a670b563c5230cab0b669d"
+REVISION = "sha256:31653bbfd95f91db405e9f9f63379d395f865e2588898f66bc7b3d424b0d19d8"
 REFERENCE_KINDS = [
     "cast_base",
     "cast_variant",
@@ -89,14 +89,14 @@ async def test_frozen_graph_rehearses_references_restart_frames_and_failures(
         expected_authoring_revision=REVISION,
         current_authoring_revision=REVISION,
     )
-    assert len(references.completed) == 163
+    assert len(references.completed) == 164
     assert references.failed == []
     assert references.blocked_ids == []
     # Exactly three supplied bases materialize without a provider request.
     # 16 prop modes collapse to eight all-mode composites; 96 location
     # cells collapse to sixteen authored-family grids. Three supplied bases
     # materialize without provider work.
-    assert len(provider_calls) == 72
+    assert len(provider_calls) == 73
     assert sum(name == "location_grid" for name, _payload in provider_calls) == 16
 
     durable = load_production_state(project)

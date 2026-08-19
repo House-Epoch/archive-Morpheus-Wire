@@ -719,7 +719,10 @@ def _node_prompt(
                 f"{cid or role} has no exact agent-authored {field}"
             )
         constraint = {
-            "cast": "One full-body identity reference, head to toe, one neutral pose, plain background.",
+            "cast": (
+                "White gray gradient background fullbody image of this character "
+                "in safe undergarments, neutral pose."
+            ),
             "crowd": "One group identity reference, many bodies as a single visual mass, no named faces, no location.",
             "prop": "One clear object identity reference, square composition, no people, plain background.",
             "prop_mode": "One clear object-state identity reference, square composition, no people, plain background.",
@@ -783,7 +786,10 @@ def _node_prompt(
         color = _color_line(row)
         body = ". ".join(part for part in (*details, species, color) if part) or cid
     constraints = {
-        "cast": "One full-body identity reference, head to toe, one neutral pose, plain background.",
+        "cast": (
+            "White gray gradient background fullbody image of this character "
+            "in safe undergarments, neutral pose."
+        ),
         "cast_age": "One full-body age identity reference, head to toe, same person, plain background. Age difference must be clear.",
         "cast_state": "One full-body wardrobe/state identity reference, same person and age, plain background.",
         "prop": "One clear object identity reference, square composition, no people, plain background.",

@@ -45,6 +45,31 @@ def test_generated_cast_prompt_does_not_inject_world_era() -> None:
     assert "salt-dulled black" in prompt
 
 
+def test_generated_cast_compatibility_prompt_restores_stored_base_prefix() -> None:
+    class _SA:
+        media_style_prefix = "live action plate."
+        production = {}
+        graph = {"nodes": [], "edges": []}
+
+        def style_led_prompt(self, body: str, *, lead_instruction: str = "") -> str:
+            return "\n".join(
+                part for part in (self.media_style_prefix, lead_instruction, body) if part
+            )
+
+    authored = "Ren has a narrow face and a permanent white forelock."
+    prompt = _node_prompt(
+        _SA(),
+        {"cid": "cast_ren", "description": authored},
+        role="cast",
+        strict_agent_authority=True,
+    )
+    prefix = (
+        "White gray gradient background fullbody image of this character "
+        "in safe undergarments, neutral pose."
+    )
+    assert prompt.splitlines() == ["live action plate.", prefix, authored]
+
+
 def test_reference_world_prompt_is_empty_for_every_identity_lane() -> None:
     graph = SimpleNamespace(
         project=SimpleNamespace(media_style="live_clear", media_style_prefix=""),

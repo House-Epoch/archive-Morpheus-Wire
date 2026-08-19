@@ -6,7 +6,7 @@
     "comic",
     "frame"
   ],
-  "package_count": 327,
+  "package_count": 328,
   "packages": [
     {
       "package_kind": "frame",
@@ -7198,7 +7198,24 @@
           "visual_identity": "A thirteen-year-old human girl, narrow as a reed, with a chipped front tooth she covers when laughing.",
           "generation": {
             "role": "cast_identity",
-            "description": "A thirteen-year-old human girl, narrow as a reed, with a chipped front tooth she covers when laughing."
+            "description": "A thirteen-year-old human girl, narrow as a reed, with a chipped front tooth she covers when laughing.",
+            "fields": {
+              "name": "A-Qiao",
+              "description": "A thirteen-year-old human girl, narrow as a reed, with a chipped front tooth she covers when laughing.",
+              "color": {
+                "eyes": "dark",
+                "hair": "black",
+                "skin": "pale"
+              },
+              "build": "narrow as a reed",
+              "face": "childish with a chipped front tooth",
+              "hair": "black",
+              "marks": "none shown",
+              "genotype": "spc_human",
+              "gender": "female",
+              "spc_name": "human",
+              "spc_general": "Adults stand between five and six feet. Build varies by life: heavy through the shoulder and face for merchants who eat well, thin through the frame for those who eat only when they remember, broad and measured for soldiers. Skin pale under robes and weathered at hands, face, and neck. Hair bound or coiled. Hands are the distinguishing feature: broad and ink-stained for scholars and merchants, callused from shears and buckets for florists, strong from sabre work for officers. Posture trained into grace for courtesans and into forward-bearing weight for soldiers."
+            }
           }
         },
         "fallback_policy": "generated_when_no_supplied_binding"
@@ -7206,6 +7223,23 @@
       "selected_branch": "gen_reference",
       "reference_contract_type": "gen_reference",
       "description": "A thirteen-year-old human girl, narrow as a reed, with a chipped front tooth she covers when laughing.",
+      "generation_fields": {
+        "name": "A-Qiao",
+        "description": "A thirteen-year-old human girl, narrow as a reed, with a chipped front tooth she covers when laughing.",
+        "color": {
+          "eyes": "dark",
+          "hair": "black",
+          "skin": "pale"
+        },
+        "build": "narrow as a reed",
+        "face": "childish with a chipped front tooth",
+        "hair": "black",
+        "marks": "none shown",
+        "genotype": "spc_human",
+        "gender": "female",
+        "spc_name": "human",
+        "spc_general": "Adults stand between five and six feet. Build varies by life: heavy through the shoulder and face for merchants who eat well, thin through the frame for those who eat only when they remember, broad and measured for soldiers. Skin pale under robes and weathered at hands, face, and neck. Hair bound or coiled. Hands are the distinguishing feature: broad and ink-stained for scholars and merchants, callused from shears and buckets for florists, strong from sabre work for officers. Posture trained into grace for courtesans and into forward-bearing weight for soldiers."
+      },
       "construction": null,
       "provider_ready": true
     },
@@ -7293,7 +7327,24 @@
           "visual_identity": "A human man of military bearing whose face shows that softness was taught as weakness in youth and never revised.",
           "generation": {
             "role": "cast_identity",
-            "description": "A human man of military bearing whose face shows that softness was taught as weakness in youth and never revised."
+            "description": "A human man of military bearing whose face shows that softness was taught as weakness in youth and never revised.",
+            "fields": {
+              "name": "Commander Zhao",
+              "description": "A human man of military bearing whose face shows that softness was taught as weakness in youth and never revised.",
+              "color": {
+                "eyes": "steady and unreadable",
+                "hair": "black",
+                "skin": "weathered"
+              },
+              "build": "measured and forward-bearing",
+              "face": "the face of a man who learned softness equals weakness",
+              "hair": "black",
+              "marks": "none shown",
+              "genotype": "spc_human",
+              "gender": "male",
+              "spc_name": "human",
+              "spc_general": "Adults stand between five and six feet. Build varies by life: heavy through the shoulder and face for merchants who eat well, thin through the frame for those who eat only when they remember, broad and measured for soldiers. Skin pale under robes and weathered at hands, face, and neck. Hair bound or coiled. Hands are the distinguishing feature: broad and ink-stained for scholars and merchants, callused from shears and buckets for florists, strong from sabre work for officers. Posture trained into grace for courtesans and into forward-bearing weight for soldiers."
+            }
           }
         },
         "fallback_policy": "generated_when_no_supplied_binding"
@@ -7301,6 +7352,23 @@
       "selected_branch": "gen_reference",
       "reference_contract_type": "gen_reference",
       "description": "A human man of military bearing whose face shows that softness was taught as weakness in youth and never revised.",
+      "generation_fields": {
+        "name": "Commander Zhao",
+        "description": "A human man of military bearing whose face shows that softness was taught as weakness in youth and never revised.",
+        "color": {
+          "eyes": "steady and unreadable",
+          "hair": "black",
+          "skin": "weathered"
+        },
+        "build": "measured and forward-bearing",
+        "face": "the face of a man who learned softness equals weakness",
+        "hair": "black",
+        "marks": "none shown",
+        "genotype": "spc_human",
+        "gender": "male",
+        "spc_name": "human",
+        "spc_general": "Adults stand between five and six feet. Build varies by life: heavy through the shoulder and face for merchants who eat well, thin through the frame for those who eat only when they remember, broad and measured for soldiers. Skin pale under robes and weathered at hands, face, and neck. Hair bound or coiled. Hands are the distinguishing feature: broad and ink-stained for scholars and merchants, callused from shears and buckets for florists, strong from sabre work for officers. Posture trained into grace for courtesans and into forward-bearing weight for soldiers."
+      },
       "construction": null,
       "provider_ready": true
     },
@@ -7406,7 +7474,24 @@
           "visual_identity": "A twenty-year-old human man, thin from irregular meals, with brown hands to the wrist and pale skin above, black hair tied back with a grey cloth.",
           "generation": {
             "role": "cast_identity",
-            "description": "A twenty-year-old human man, thin from irregular meals, with brown hands to the wrist and pale skin above, black hair tied back with a grey cloth."
+            "description": "A twenty-year-old human man, thin from irregular meals, with brown hands to the wrist and pale skin above, black hair tied back with a grey cloth.",
+            "fields": {
+              "name": "Lin",
+              "description": "A twenty-year-old human man, thin from irregular meals, with brown hands to the wrist and pale skin above, black hair tied back with a grey cloth.",
+              "color": {
+                "eyes": "dark",
+                "hair": "black",
+                "skin": "brown to the wrist and pale above"
+              },
+              "build": "thin",
+              "face": "absorbed and quiet",
+              "hair": "black, tied with grey cloth",
+              "marks": "none shown",
+              "genotype": "spc_human",
+              "gender": "male",
+              "spc_name": "human",
+              "spc_general": "Adults stand between five and six feet. Build varies by life: heavy through the shoulder and face for merchants who eat well, thin through the frame for those who eat only when they remember, broad and measured for soldiers. Skin pale under robes and weathered at hands, face, and neck. Hair bound or coiled. Hands are the distinguishing feature: broad and ink-stained for scholars and merchants, callused from shears and buckets for florists, strong from sabre work for officers. Posture trained into grace for courtesans and into forward-bearing weight for soldiers."
+            }
           }
         },
         "fallback_policy": "generated_when_no_supplied_binding"
@@ -7414,6 +7499,23 @@
       "selected_branch": "gen_reference",
       "reference_contract_type": "gen_reference",
       "description": "A twenty-year-old human man, thin from irregular meals, with brown hands to the wrist and pale skin above, black hair tied back with a grey cloth.",
+      "generation_fields": {
+        "name": "Lin",
+        "description": "A twenty-year-old human man, thin from irregular meals, with brown hands to the wrist and pale skin above, black hair tied back with a grey cloth.",
+        "color": {
+          "eyes": "dark",
+          "hair": "black",
+          "skin": "brown to the wrist and pale above"
+        },
+        "build": "thin",
+        "face": "absorbed and quiet",
+        "hair": "black, tied with grey cloth",
+        "marks": "none shown",
+        "genotype": "spc_human",
+        "gender": "male",
+        "spc_name": "human",
+        "spc_general": "Adults stand between five and six feet. Build varies by life: heavy through the shoulder and face for merchants who eat well, thin through the frame for those who eat only when they remember, broad and measured for soldiers. Skin pale under robes and weathered at hands, face, and neck. Hair bound or coiled. Hands are the distinguishing feature: broad and ink-stained for scholars and merchants, callused from shears and buckets for florists, strong from sabre work for officers. Posture trained into grace for courtesans and into forward-bearing weight for soldiers."
+      },
       "construction": null,
       "provider_ready": true
     },
@@ -7499,7 +7601,24 @@
           "visual_identity": "An older human woman, former beauty from the Jiajing years, with black hair in the high coiled style pinned with kingfisher feathers.",
           "generation": {
             "role": "cast_identity",
-            "description": "An older human woman, former beauty from the Jiajing years, with black hair in the high coiled style pinned with kingfisher feathers."
+            "description": "An older human woman, former beauty from the Jiajing years, with black hair in the high coiled style pinned with kingfisher feathers.",
+            "fields": {
+              "name": "Madame Chou",
+              "description": "An older human woman, former beauty from the Jiajing years, with black hair in the high coiled style pinned with kingfisher feathers.",
+              "color": {
+                "eyes": "dark",
+                "hair": "black, lacquered and coiled high",
+                "skin": "aged"
+              },
+              "build": "upright and commanding",
+              "face": "aged but still authoritative",
+              "hair": "black, lacquered, high coiled with kingfisher pins",
+              "marks": "none shown",
+              "genotype": "spc_human",
+              "gender": "female",
+              "spc_name": "human",
+              "spc_general": "Adults stand between five and six feet. Build varies by life: heavy through the shoulder and face for merchants who eat well, thin through the frame for those who eat only when they remember, broad and measured for soldiers. Skin pale under robes and weathered at hands, face, and neck. Hair bound or coiled. Hands are the distinguishing feature: broad and ink-stained for scholars and merchants, callused from shears and buckets for florists, strong from sabre work for officers. Posture trained into grace for courtesans and into forward-bearing weight for soldiers."
+            }
           }
         },
         "fallback_policy": "generated_when_no_supplied_binding"
@@ -7507,6 +7626,23 @@
       "selected_branch": "gen_reference",
       "reference_contract_type": "gen_reference",
       "description": "An older human woman, former beauty from the Jiajing years, with black hair in the high coiled style pinned with kingfisher feathers.",
+      "generation_fields": {
+        "name": "Madame Chou",
+        "description": "An older human woman, former beauty from the Jiajing years, with black hair in the high coiled style pinned with kingfisher feathers.",
+        "color": {
+          "eyes": "dark",
+          "hair": "black, lacquered and coiled high",
+          "skin": "aged"
+        },
+        "build": "upright and commanding",
+        "face": "aged but still authoritative",
+        "hair": "black, lacquered, high coiled with kingfisher pins",
+        "marks": "none shown",
+        "genotype": "spc_human",
+        "gender": "female",
+        "spc_name": "human",
+        "spc_general": "Adults stand between five and six feet. Build varies by life: heavy through the shoulder and face for merchants who eat well, thin through the frame for those who eat only when they remember, broad and measured for soldiers. Skin pale under robes and weathered at hands, face, and neck. Hair bound or coiled. Hands are the distinguishing feature: broad and ink-stained for scholars and merchants, callused from shears and buckets for florists, strong from sabre work for officers. Posture trained into grace for courtesans and into forward-bearing weight for soldiers."
+      },
       "construction": null,
       "provider_ready": true
     },
@@ -7607,7 +7743,24 @@
           "visual_identity": "A sixteen-year-old human woman of slender build with pale ivory skin, dark eyes, and black hair that is first seen in side braids and later wound into a high married knot pinned with jade.",
           "generation": {
             "role": "cast_identity",
-            "description": "A sixteen-year-old human woman of slender build with pale ivory skin, dark eyes, and black hair that is first seen in side braids and later wound into a high married knot pinned with jade."
+            "description": "A sixteen-year-old human woman of slender build with pale ivory skin, dark eyes, and black hair that is first seen in side braids and later wound into a high married knot pinned with jade.",
+            "fields": {
+              "name": "Mei",
+              "description": "A sixteen-year-old human woman of slender build with pale ivory skin, dark eyes, and black hair that is first seen in side braids and later wound into a high married knot pinned with jade.",
+              "color": {
+                "eyes": "dark",
+                "hair": "black",
+                "skin": "pale ivory"
+              },
+              "build": "slender and graceful from years of dance training",
+              "face": "composed with trained control over expression",
+              "hair": "black, first in side braids then wound high",
+              "marks": "none shown",
+              "genotype": "spc_human",
+              "gender": "female",
+              "spc_name": "human",
+              "spc_general": "Adults stand between five and six feet. Build varies by life: heavy through the shoulder and face for merchants who eat well, thin through the frame for those who eat only when they remember, broad and measured for soldiers. Skin pale under robes and weathered at hands, face, and neck. Hair bound or coiled. Hands are the distinguishing feature: broad and ink-stained for scholars and merchants, callused from shears and buckets for florists, strong from sabre work for officers. Posture trained into grace for courtesans and into forward-bearing weight for soldiers."
+            }
           }
         },
         "fallback_policy": "generated_when_no_supplied_binding"
@@ -7615,6 +7768,23 @@
       "selected_branch": "gen_reference",
       "reference_contract_type": "gen_reference",
       "description": "A sixteen-year-old human woman of slender build with pale ivory skin, dark eyes, and black hair that is first seen in side braids and later wound into a high married knot pinned with jade.",
+      "generation_fields": {
+        "name": "Mei",
+        "description": "A sixteen-year-old human woman of slender build with pale ivory skin, dark eyes, and black hair that is first seen in side braids and later wound into a high married knot pinned with jade.",
+        "color": {
+          "eyes": "dark",
+          "hair": "black",
+          "skin": "pale ivory"
+        },
+        "build": "slender and graceful from years of dance training",
+        "face": "composed with trained control over expression",
+        "hair": "black, first in side braids then wound high",
+        "marks": "none shown",
+        "genotype": "spc_human",
+        "gender": "female",
+        "spc_name": "human",
+        "spc_general": "Adults stand between five and six feet. Build varies by life: heavy through the shoulder and face for merchants who eat well, thin through the frame for those who eat only when they remember, broad and measured for soldiers. Skin pale under robes and weathered at hands, face, and neck. Hair bound or coiled. Hands are the distinguishing feature: broad and ink-stained for scholars and merchants, callused from shears and buckets for florists, strong from sabre work for officers. Posture trained into grace for courtesans and into forward-bearing weight for soldiers."
+      },
       "construction": null,
       "provider_ready": true
     },
@@ -7806,7 +7976,24 @@
           "visual_identity": "A middle-aged human man, heavy-faced and well-fed, with small dark eyes that disappear into soft creases when he smiles.",
           "generation": {
             "role": "cast_identity",
-            "description": "A middle-aged human man, heavy-faced and well-fed, with small dark eyes that disappear into soft creases when he smiles."
+            "description": "A middle-aged human man, heavy-faced and well-fed, with small dark eyes that disappear into soft creases when he smiles.",
+            "fields": {
+              "name": "Min Zhu",
+              "description": "A middle-aged human man, heavy-faced and well-fed, with small dark eyes that disappear into soft creases when he smiles.",
+              "color": {
+                "eyes": "small and dark, set close together",
+                "hair": "black",
+                "skin": "heavy face"
+              },
+              "build": "heavy through the face and body",
+              "face": "heavy with small dark eyes close together",
+              "hair": "black",
+              "marks": "none shown",
+              "genotype": "spc_human",
+              "gender": "male",
+              "spc_name": "human",
+              "spc_general": "Adults stand between five and six feet. Build varies by life: heavy through the shoulder and face for merchants who eat well, thin through the frame for those who eat only when they remember, broad and measured for soldiers. Skin pale under robes and weathered at hands, face, and neck. Hair bound or coiled. Hands are the distinguishing feature: broad and ink-stained for scholars and merchants, callused from shears and buckets for florists, strong from sabre work for officers. Posture trained into grace for courtesans and into forward-bearing weight for soldiers."
+            }
           }
         },
         "fallback_policy": "generated_when_no_supplied_binding"
@@ -7814,6 +8001,23 @@
       "selected_branch": "gen_reference",
       "reference_contract_type": "gen_reference",
       "description": "A middle-aged human man, heavy-faced and well-fed, with small dark eyes that disappear into soft creases when he smiles.",
+      "generation_fields": {
+        "name": "Min Zhu",
+        "description": "A middle-aged human man, heavy-faced and well-fed, with small dark eyes that disappear into soft creases when he smiles.",
+        "color": {
+          "eyes": "small and dark, set close together",
+          "hair": "black",
+          "skin": "heavy face"
+        },
+        "build": "heavy through the face and body",
+        "face": "heavy with small dark eyes close together",
+        "hair": "black",
+        "marks": "none shown",
+        "genotype": "spc_human",
+        "gender": "male",
+        "spc_name": "human",
+        "spc_general": "Adults stand between five and six feet. Build varies by life: heavy through the shoulder and face for merchants who eat well, thin through the frame for those who eat only when they remember, broad and measured for soldiers. Skin pale under robes and weathered at hands, face, and neck. Hair bound or coiled. Hands are the distinguishing feature: broad and ink-stained for scholars and merchants, callused from shears and buckets for florists, strong from sabre work for officers. Posture trained into grace for courtesans and into forward-bearing weight for soldiers."
+      },
       "construction": null,
       "provider_ready": true
     },
@@ -7917,7 +8121,24 @@
           "visual_identity": "An older human woman with the bearing of an abbess and the patience of one, who once lived the life Mei now lives.",
           "generation": {
             "role": "cast_identity",
-            "description": "An older human woman with the bearing of an abbess and the patience of one, who once lived the life Mei now lives."
+            "description": "An older human woman with the bearing of an abbess and the patience of one, who once lived the life Mei now lives.",
+            "fields": {
+              "name": "Sister Wan",
+              "description": "An older human woman with the bearing of an abbess and the patience of one, who once lived the life Mei now lives.",
+              "color": {
+                "eyes": "dark",
+                "hair": "coiled",
+                "skin": "aged"
+              },
+              "build": "upright with patient bearing",
+              "face": "lined with quiet endurance",
+              "hair": "coiled",
+              "marks": "none shown",
+              "genotype": "spc_human",
+              "gender": "female",
+              "spc_name": "human",
+              "spc_general": "Adults stand between five and six feet. Build varies by life: heavy through the shoulder and face for merchants who eat well, thin through the frame for those who eat only when they remember, broad and measured for soldiers. Skin pale under robes and weathered at hands, face, and neck. Hair bound or coiled. Hands are the distinguishing feature: broad and ink-stained for scholars and merchants, callused from shears and buckets for florists, strong from sabre work for officers. Posture trained into grace for courtesans and into forward-bearing weight for soldiers."
+            }
           }
         },
         "fallback_policy": "generated_when_no_supplied_binding"
@@ -7925,6 +8146,23 @@
       "selected_branch": "gen_reference",
       "reference_contract_type": "gen_reference",
       "description": "An older human woman with the bearing of an abbess and the patience of one, who once lived the life Mei now lives.",
+      "generation_fields": {
+        "name": "Sister Wan",
+        "description": "An older human woman with the bearing of an abbess and the patience of one, who once lived the life Mei now lives.",
+        "color": {
+          "eyes": "dark",
+          "hair": "coiled",
+          "skin": "aged"
+        },
+        "build": "upright with patient bearing",
+        "face": "lined with quiet endurance",
+        "hair": "coiled",
+        "marks": "none shown",
+        "genotype": "spc_human",
+        "gender": "female",
+        "spc_name": "human",
+        "spc_general": "Adults stand between five and six feet. Build varies by life: heavy through the shoulder and face for merchants who eat well, thin through the frame for those who eat only when they remember, broad and measured for soldiers. Skin pale under robes and weathered at hands, face, and neck. Hair bound or coiled. Hands are the distinguishing feature: broad and ink-stained for scholars and merchants, callused from shears and buckets for florists, strong from sabre work for officers. Posture trained into grace for courtesans and into forward-bearing weight for soldiers."
+      },
       "construction": null,
       "provider_ready": true
     },
@@ -7963,6 +8201,66 @@
           "register": "everyday"
         }
       },
+      "provider_ready": true
+    },
+    {
+      "package_kind": "cast_base",
+      "package_id": "pkg_xtr_xiao_hong",
+      "cast_id": "xtr_xiao_hong",
+      "entity_id": "xtr_xiao_hong",
+      "entity_kind": "cast",
+      "reference_contract": {
+        "schema": "storyatom.reference_contract.v1",
+        "supplied_reference": {
+          "entity_id": "xtr_xiao_hong",
+          "entity_kind": "cast",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "ages": [],
+            "states": []
+          },
+          "asset_binding": null,
+          "identity_authority": "supplied_image"
+        },
+        "gen_reference": {
+          "entity_id": "xtr_xiao_hong",
+          "entity_kind": "cast",
+          "primary_age_id": null,
+          "derivative_plan": {
+            "ages": [],
+            "states": []
+          },
+          "visual_identity": "A girl two years older than Mei, barefoot when dragged out, later begging in the lane.",
+          "generation": {
+            "role": "cast_identity",
+            "description": "A girl two years older than Mei, barefoot when dragged out, later begging in the lane.",
+            "fields": {
+              "label": "Xiao Hong",
+              "appearance": "A girl two years older than Mei, barefoot when dragged out, later begging in the lane.",
+              "genotype": "spc_human",
+              "gender": "female",
+              "spc_name": "human",
+              "spc_general": "Adults stand between five and six feet. Build varies by life: heavy through the shoulder and face for merchants who eat well, thin through the frame for those who eat only when they remember, broad and measured for soldiers. Skin pale under robes and weathered at hands, face, and neck. Hair bound or coiled. Hands are the distinguishing feature: broad and ink-stained for scholars and merchants, callused from shears and buckets for florists, strong from sabre work for officers. Posture trained into grace for courtesans and into forward-bearing weight for soldiers."
+            }
+          }
+        },
+        "fallback_policy": "generated_when_no_supplied_binding"
+      },
+      "selected_branch": "gen_reference",
+      "reference_contract_type": "gen_reference",
+      "source_mode": "generated",
+      "reference_assets": [],
+      "description": "A girl two years older than Mei, barefoot when dragged out, later begging in the lane.",
+      "primary_age_id": null,
+      "generation_fields": {
+        "label": "Xiao Hong",
+        "appearance": "A girl two years older than Mei, barefoot when dragged out, later begging in the lane.",
+        "genotype": "spc_human",
+        "gender": "female",
+        "spc_name": "human",
+        "spc_general": "Adults stand between five and six feet. Build varies by life: heavy through the shoulder and face for merchants who eat well, thin through the frame for those who eat only when they remember, broad and measured for soldiers. Skin pale under robes and weathered at hands, face, and neck. Hair bound or coiled. Hands are the distinguishing feature: broad and ink-stained for scholars and merchants, callused from shears and buckets for florists, strong from sabre work for officers. Posture trained into grace for courtesans and into forward-bearing weight for soldiers."
+      },
+      "reference_role": "cast",
       "provider_ready": true
     },
     {
@@ -8599,7 +8897,11 @@
           "visual_identity": "A closed sedan chair or carriage with curtained windows, used for private transport between the pavilion and the commander's residence outside the southern gate, and later from the pavilion after the bidding. The body is lacquered wood with a narrow interior bench seat. Curtains part from the outside only. A single oil lantern hangs inside for night travel. The vehicle is carried by bearers and stops at the lane corner where the flower shop stands.",
           "generation": {
             "role": "location_identity",
-            "description": "A closed sedan chair or carriage with curtained windows, used for private transport between the pavilion and the commander's residence outside the southern gate, and later from the pavilion after the bidding. The body is lacquered wood with a narrow interior bench seat. Curtains part from the outside only. A single oil lantern hangs inside for night travel. The vehicle is carried by bearers and stops at the lane corner where the flower shop stands."
+            "description": "A closed sedan chair or carriage with curtained windows, used for private transport between the pavilion and the commander's residence outside the southern gate, and later from the pavilion after the bidding. The body is lacquered wood with a narrow interior bench seat. Curtains part from the outside only. A single oil lantern hangs inside for night travel. The vehicle is carried by bearers and stops at the lane corner where the flower shop stands.",
+            "fields": {
+              "name": "the carriage",
+              "description": "A closed sedan chair or carriage with curtained windows, used for private transport between the pavilion and the commander's residence outside the southern gate, and later from the pavilion after the bidding. The body is lacquered wood with a narrow interior bench seat. Curtains part from the outside only. A single oil lantern hangs inside for night travel. The vehicle is carried by bearers and stops at the lane corner where the flower shop stands."
+            }
           }
         },
         "fallback_policy": "generated_when_no_supplied_binding"
@@ -8610,6 +8912,10 @@
       "reference_assets": [],
       "description": "A closed sedan chair or carriage with curtained windows, used for private transport between the pavilion and the commander's residence outside the southern gate, and later from the pavilion after the bidding. The body is lacquered wood with a narrow interior bench seat. Curtains part from the outside only. A single oil lantern hangs inside for night travel. The vehicle is carried by bearers and stops at the lane corner where the flower shop stands.",
       "primary_age_id": null,
+      "generation_fields": {
+        "name": "the carriage",
+        "description": "A closed sedan chair or carriage with curtained windows, used for private transport between the pavilion and the commander's residence outside the southern gate, and later from the pavilion after the bidding. The body is lacquered wood with a narrow interior bench seat. Curtains part from the outside only. A single oil lantern hangs inside for night travel. The vehicle is carried by bearers and stops at the lane corner where the flower shop stands."
+      },
       "provider_ready": true
     },
     {
@@ -8812,7 +9118,11 @@
           "visual_identity": "Residence with two courtyards outside the southern gate. First courtyard used for officer drill in seven-star patterns; second courtyard where the commander stands with Mei under the eaves. Walls of dressed stone with iron fittings, plain timber eaves, packed earth floors in the open yards. No ornament beyond the functional.",
           "generation": {
             "role": "location_identity",
-            "description": "Residence with two courtyards outside the southern gate. First courtyard used for officer drill in seven-star patterns; second courtyard where the commander stands with Mei under the eaves. Walls of dressed stone with iron fittings, plain timber eaves, packed earth floors in the open yards. No ornament beyond the functional."
+            "description": "Residence with two courtyards outside the southern gate. First courtyard used for officer drill in seven-star patterns; second courtyard where the commander stands with Mei under the eaves. Walls of dressed stone with iron fittings, plain timber eaves, packed earth floors in the open yards. No ornament beyond the functional.",
+            "fields": {
+              "name": "Commander Zhao's residence",
+              "description": "Residence with two courtyards outside the southern gate. First courtyard used for officer drill in seven-star patterns; second courtyard where the commander stands with Mei under the eaves. Walls of dressed stone with iron fittings, plain timber eaves, packed earth floors in the open yards. No ornament beyond the functional."
+            }
           }
         },
         "fallback_policy": "generated_when_no_supplied_binding"
@@ -8823,6 +9133,10 @@
       "reference_assets": [],
       "description": "Residence with two courtyards outside the southern gate. First courtyard used for officer drill in seven-star patterns; second courtyard where the commander stands with Mei under the eaves. Walls of dressed stone with iron fittings, plain timber eaves, packed earth floors in the open yards. No ornament beyond the functional.",
       "primary_age_id": null,
+      "generation_fields": {
+        "name": "Commander Zhao's residence",
+        "description": "Residence with two courtyards outside the southern gate. First courtyard used for officer drill in seven-star patterns; second courtyard where the commander stands with Mei under the eaves. Walls of dressed stone with iron fittings, plain timber eaves, packed earth floors in the open yards. No ornament beyond the functional."
+      },
       "provider_ready": true
     },
     {
@@ -8941,7 +9255,11 @@
           "visual_identity": "The meeting point of the narrow lane and the broader street directly in front of the florist's low tile-roofed shop. The lane runs between the pavilion and the shop; the broader street continues past the dye-shop corner. The carriage halts here after the bidding, its wheels on worn stone set into the earth. The shop's wooden shutter stands half-open, forming a counter. Inside, four clay pots of orchids rest on the inner sill beside a single oil lamp whose light falls across the threshold. The ground is packed earth marked by cart wheels and foot traffic, with no rail or step between the lane and the shop front.",
           "generation": {
             "role": "location_identity",
-            "description": "The meeting point of the narrow lane and the broader street directly in front of the florist's low tile-roofed shop. The lane runs between the pavilion and the shop; the broader street continues past the dye-shop corner. The carriage halts here after the bidding, its wheels on worn stone set into the earth. The shop's wooden shutter stands half-open, forming a counter. Inside, four clay pots of orchids rest on the inner sill beside a single oil lamp whose light falls across the threshold. The ground is packed earth marked by cart wheels and foot traffic, with no rail or step between the lane and the shop front."
+            "description": "The meeting point of the narrow lane and the broader street directly in front of the florist's low tile-roofed shop. The lane runs between the pavilion and the shop; the broader street continues past the dye-shop corner. The carriage halts here after the bidding, its wheels on worn stone set into the earth. The shop's wooden shutter stands half-open, forming a counter. Inside, four clay pots of orchids rest on the inner sill beside a single oil lamp whose light falls across the threshold. The ground is packed earth marked by cart wheels and foot traffic, with no rail or step between the lane and the shop front.",
+            "fields": {
+              "name": "corner of the lane",
+              "description": "The meeting point of the narrow lane and the broader street directly in front of the florist's low tile-roofed shop. The lane runs between the pavilion and the shop; the broader street continues past the dye-shop corner. The carriage halts here after the bidding, its wheels on worn stone set into the earth. The shop's wooden shutter stands half-open, forming a counter. Inside, four clay pots of orchids rest on the inner sill beside a single oil lamp whose light falls across the threshold. The ground is packed earth marked by cart wheels and foot traffic, with no rail or step between the lane and the shop front."
+            }
           }
         },
         "fallback_policy": "generated_when_no_supplied_binding"
@@ -8952,6 +9270,10 @@
       "reference_assets": [],
       "description": "The meeting point of the narrow lane and the broader street directly in front of the florist's low tile-roofed shop. The lane runs between the pavilion and the shop; the broader street continues past the dye-shop corner. The carriage halts here after the bidding, its wheels on worn stone set into the earth. The shop's wooden shutter stands half-open, forming a counter. Inside, four clay pots of orchids rest on the inner sill beside a single oil lamp whose light falls across the threshold. The ground is packed earth marked by cart wheels and foot traffic, with no rail or step between the lane and the shop front.",
       "primary_age_id": null,
+      "generation_fields": {
+        "name": "corner of the lane",
+        "description": "The meeting point of the narrow lane and the broader street directly in front of the florist's low tile-roofed shop. The lane runs between the pavilion and the shop; the broader street continues past the dye-shop corner. The carriage halts here after the bidding, its wheels on worn stone set into the earth. The shop's wooden shutter stands half-open, forming a counter. Inside, four clay pots of orchids rest on the inner sill beside a single oil lamp whose light falls across the threshold. The ground is packed earth marked by cart wheels and foot traffic, with no rail or step between the lane and the shop front."
+      },
       "provider_ready": true
     },
     {
@@ -9070,7 +9392,11 @@
           "visual_identity": "Low tile-roofed shop with wooden shutter that opens outward to make a counter. Plain board above the counter. One room behind the shed; four orchid pots kept on the inner sill where only the keeper sees them. Warm lamplight and smell of wet earth and growing things at night. The shop sits directly across the narrow lane from the Lu Xian Pavilion balcony, its plain earth-toned surfaces contrasting the pavilion's carved lattice and silk.",
           "generation": {
             "role": "location_identity",
-            "description": "Low tile-roofed shop with wooden shutter that opens outward to make a counter. Plain board above the counter. One room behind the shed; four orchid pots kept on the inner sill where only the keeper sees them. Warm lamplight and smell of wet earth and growing things at night. The shop sits directly across the narrow lane from the Lu Xian Pavilion balcony, its plain earth-toned surfaces contrasting the pavilion's carved lattice and silk."
+            "description": "Low tile-roofed shop with wooden shutter that opens outward to make a counter. Plain board above the counter. One room behind the shed; four orchid pots kept on the inner sill where only the keeper sees them. Warm lamplight and smell of wet earth and growing things at night. The shop sits directly across the narrow lane from the Lu Xian Pavilion balcony, its plain earth-toned surfaces contrasting the pavilion's carved lattice and silk.",
+            "fields": {
+              "name": "Lin's flower shop",
+              "description": "Low tile-roofed shop with wooden shutter that opens outward to make a counter. Plain board above the counter. One room behind the shed; four orchid pots kept on the inner sill where only the keeper sees them. Warm lamplight and smell of wet earth and growing things at night. The shop sits directly across the narrow lane from the Lu Xian Pavilion balcony, its plain earth-toned surfaces contrasting the pavilion's carved lattice and silk."
+            }
           }
         },
         "fallback_policy": "generated_when_no_supplied_binding"
@@ -9081,6 +9407,10 @@
       "reference_assets": [],
       "description": "Low tile-roofed shop with wooden shutter that opens outward to make a counter. Plain board above the counter. One room behind the shed; four orchid pots kept on the inner sill where only the keeper sees them. Warm lamplight and smell of wet earth and growing things at night. The shop sits directly across the narrow lane from the Lu Xian Pavilion balcony, its plain earth-toned surfaces contrasting the pavilion's carved lattice and silk.",
       "primary_age_id": null,
+      "generation_fields": {
+        "name": "Lin's flower shop",
+        "description": "Low tile-roofed shop with wooden shutter that opens outward to make a counter. Plain board above the counter. One room behind the shed; four orchid pots kept on the inner sill where only the keeper sees them. Warm lamplight and smell of wet earth and growing things at night. The shop sits directly across the narrow lane from the Lu Xian Pavilion balcony, its plain earth-toned surfaces contrasting the pavilion's carved lattice and silk."
+      },
       "provider_ready": true
     },
     {
@@ -9199,7 +9529,11 @@
           "visual_identity": "Three-storey house on the south bank of the Qinhuai canal, lanterns burning deeper red than any other along the water. Stone, lacquer, silk gauze and kingfisher feathers; worn at edges from constant use. Narrow balcony on the third floor with carved peony lattice railing overlooking the lane and the flower shop opposite. Interior rooms include Mei's room with loose floorboard, a rehearsal room with polished bronze mirror, a main hall with central square stage flanked by low tables and private booths above, and a second-floor sitting room. Plain wood and clay meet precious inlay; every polished or embroidered surface shows marks of use.",
           "generation": {
             "role": "location_identity",
-            "description": "Three-storey house on the south bank of the Qinhuai canal, lanterns burning deeper red than any other along the water. Stone, lacquer, silk gauze and kingfisher feathers; worn at edges from constant use. Narrow balcony on the third floor with carved peony lattice railing overlooking the lane and the flower shop opposite. Interior rooms include Mei's room with loose floorboard, a rehearsal room with polished bronze mirror, a main hall with central square stage flanked by low tables and private booths above, and a second-floor sitting room. Plain wood and clay meet precious inlay; every polished or embroidered surface shows marks of use."
+            "description": "Three-storey house on the south bank of the Qinhuai canal, lanterns burning deeper red than any other along the water. Stone, lacquer, silk gauze and kingfisher feathers; worn at edges from constant use. Narrow balcony on the third floor with carved peony lattice railing overlooking the lane and the flower shop opposite. Interior rooms include Mei's room with loose floorboard, a rehearsal room with polished bronze mirror, a main hall with central square stage flanked by low tables and private booths above, and a second-floor sitting room. Plain wood and clay meet precious inlay; every polished or embroidered surface shows marks of use.",
+            "fields": {
+              "name": "Lu Xian Pavilion",
+              "description": "Three-storey house on the south bank of the Qinhuai canal, lanterns burning deeper red than any other along the water. Stone, lacquer, silk gauze and kingfisher feathers; worn at edges from constant use. Narrow balcony on the third floor with carved peony lattice railing overlooking the lane and the flower shop opposite. Interior rooms include Mei's room with loose floorboard, a rehearsal room with polished bronze mirror, a main hall with central square stage flanked by low tables and private booths above, and a second-floor sitting room. Plain wood and clay meet precious inlay; every polished or embroidered surface shows marks of use."
+            }
           }
         },
         "fallback_policy": "generated_when_no_supplied_binding"
@@ -9210,6 +9544,10 @@
       "reference_assets": [],
       "description": "Three-storey house on the south bank of the Qinhuai canal, lanterns burning deeper red than any other along the water. Stone, lacquer, silk gauze and kingfisher feathers; worn at edges from constant use. Narrow balcony on the third floor with carved peony lattice railing overlooking the lane and the flower shop opposite. Interior rooms include Mei's room with loose floorboard, a rehearsal room with polished bronze mirror, a main hall with central square stage flanked by low tables and private booths above, and a second-floor sitting room. Plain wood and clay meet precious inlay; every polished or embroidered surface shows marks of use.",
       "primary_age_id": null,
+      "generation_fields": {
+        "name": "Lu Xian Pavilion",
+        "description": "Three-storey house on the south bank of the Qinhuai canal, lanterns burning deeper red than any other along the water. Stone, lacquer, silk gauze and kingfisher feathers; worn at edges from constant use. Narrow balcony on the third floor with carved peony lattice railing overlooking the lane and the flower shop opposite. Interior rooms include Mei's room with loose floorboard, a rehearsal room with polished bronze mirror, a main hall with central square stage flanked by low tables and private booths above, and a second-floor sitting room. Plain wood and clay meet precious inlay; every polished or embroidered surface shows marks of use."
+      },
       "provider_ready": true
     },
     {
@@ -9328,7 +9666,11 @@
           "visual_identity": "A canal running along the south bank in late Ming Nanjing. The waterway is cool grey-blue under lantern light, with a willow on the near bank. The pavilion stands on the south bank with its third-floor balcony overlooking the water. Across the narrow lane on the opposite side of the canal sits a low tile-roofed shop with a wooden shutter. The canal forms the open space between the pavilion side and the far bank, where the lane and shop sit directly across from the balcony.",
           "generation": {
             "role": "location_identity",
-            "description": "A canal running along the south bank in late Ming Nanjing. The waterway is cool grey-blue under lantern light, with a willow on the near bank. The pavilion stands on the south bank with its third-floor balcony overlooking the water. Across the narrow lane on the opposite side of the canal sits a low tile-roofed shop with a wooden shutter. The canal forms the open space between the pavilion side and the far bank, where the lane and shop sit directly across from the balcony."
+            "description": "A canal running along the south bank in late Ming Nanjing. The waterway is cool grey-blue under lantern light, with a willow on the near bank. The pavilion stands on the south bank with its third-floor balcony overlooking the water. Across the narrow lane on the opposite side of the canal sits a low tile-roofed shop with a wooden shutter. The canal forms the open space between the pavilion side and the far bank, where the lane and shop sit directly across from the balcony.",
+            "fields": {
+              "name": "Qinhuai canal",
+              "description": "A canal running along the south bank in late Ming Nanjing. The waterway is cool grey-blue under lantern light, with a willow on the near bank. The pavilion stands on the south bank with its third-floor balcony overlooking the water. Across the narrow lane on the opposite side of the canal sits a low tile-roofed shop with a wooden shutter. The canal forms the open space between the pavilion side and the far bank, where the lane and shop sit directly across from the balcony."
+            }
           }
         },
         "fallback_policy": "generated_when_no_supplied_binding"
@@ -9339,6 +9681,10 @@
       "reference_assets": [],
       "description": "A canal running along the south bank in late Ming Nanjing. The waterway is cool grey-blue under lantern light, with a willow on the near bank. The pavilion stands on the south bank with its third-floor balcony overlooking the water. Across the narrow lane on the opposite side of the canal sits a low tile-roofed shop with a wooden shutter. The canal forms the open space between the pavilion side and the far bank, where the lane and shop sit directly across from the balcony.",
       "primary_age_id": null,
+      "generation_fields": {
+        "name": "Qinhuai canal",
+        "description": "A canal running along the south bank in late Ming Nanjing. The waterway is cool grey-blue under lantern light, with a willow on the near bank. The pavilion stands on the south bank with its third-floor balcony overlooking the water. Across the narrow lane on the opposite side of the canal sits a low tile-roofed shop with a wooden shutter. The canal forms the open space between the pavilion side and the far bank, where the lane and shop sit directly across from the balcony."
+      },
       "provider_ready": true
     },
     {
@@ -9457,7 +9803,11 @@
           "visual_identity": "Narrow unpaved lane running between the south bank of the Qinhuai canal and the broader street beyond, bounded on one side by the three-storey Lu Xian Pavilion with its carved peony lattice balcony on the third floor and on the other by the low tile-roofed flower shop whose wooden shutter opens outward to form a counter. The lane surface is worn earth packed hard by foot traffic, with a single willow visible at the canal end. The flower shop carries a plain board reading Lín — fresh flowers above the counter; inside the open shutter four clay orchid pots rest on a low inner sill of plain wood.",
           "generation": {
             "role": "location_identity",
-            "description": "Narrow unpaved lane running between the south bank of the Qinhuai canal and the broader street beyond, bounded on one side by the three-storey Lu Xian Pavilion with its carved peony lattice balcony on the third floor and on the other by the low tile-roofed flower shop whose wooden shutter opens outward to form a counter. The lane surface is worn earth packed hard by foot traffic, with a single willow visible at the canal end. The flower shop carries a plain board reading Lín — fresh flowers above the counter; inside the open shutter four clay orchid pots rest on a low inner sill of plain wood."
+            "description": "Narrow unpaved lane running between the south bank of the Qinhuai canal and the broader street beyond, bounded on one side by the three-storey Lu Xian Pavilion with its carved peony lattice balcony on the third floor and on the other by the low tile-roofed flower shop whose wooden shutter opens outward to form a counter. The lane surface is worn earth packed hard by foot traffic, with a single willow visible at the canal end. The flower shop carries a plain board reading Lín — fresh flowers above the counter; inside the open shutter four clay orchid pots rest on a low inner sill of plain wood.",
+            "fields": {
+              "name": "the lane",
+              "description": "Narrow unpaved lane running between the south bank of the Qinhuai canal and the broader street beyond, bounded on one side by the three-storey Lu Xian Pavilion with its carved peony lattice balcony on the third floor and on the other by the low tile-roofed flower shop whose wooden shutter opens outward to form a counter. The lane surface is worn earth packed hard by foot traffic, with a single willow visible at the canal end. The flower shop carries a plain board reading Lín — fresh flowers above the counter; inside the open shutter four clay orchid pots rest on a low inner sill of plain wood."
+            }
           }
         },
         "fallback_policy": "generated_when_no_supplied_binding"
@@ -9468,6 +9818,10 @@
       "reference_assets": [],
       "description": "Narrow unpaved lane running between the south bank of the Qinhuai canal and the broader street beyond, bounded on one side by the three-storey Lu Xian Pavilion with its carved peony lattice balcony on the third floor and on the other by the low tile-roofed flower shop whose wooden shutter opens outward to form a counter. The lane surface is worn earth packed hard by foot traffic, with a single willow visible at the canal end. The flower shop carries a plain board reading Lín — fresh flowers above the counter; inside the open shutter four clay orchid pots rest on a low inner sill of plain wood.",
       "primary_age_id": null,
+      "generation_fields": {
+        "name": "the lane",
+        "description": "Narrow unpaved lane running between the south bank of the Qinhuai canal and the broader street beyond, bounded on one side by the three-storey Lu Xian Pavilion with its carved peony lattice balcony on the third floor and on the other by the low tile-roofed flower shop whose wooden shutter opens outward to form a counter. The lane surface is worn earth packed hard by foot traffic, with a single willow visible at the canal end. The flower shop carries a plain board reading Lín — fresh flowers above the counter; inside the open shutter four clay orchid pots rest on a low inner sill of plain wood."
+      },
       "provider_ready": true
     },
     {
@@ -9586,7 +9940,11 @@
           "visual_identity": "Open courtyard of packed earth bounded by stone walls, used for officer drill. Six qīnbīng move through the seven-star pattern with dao held points down in quilted training armor.",
           "generation": {
             "role": "location_identity",
-            "description": "Open courtyard of packed earth bounded by stone walls, used for officer drill. Six qīnbīng move through the seven-star pattern with dao held points down in quilted training armor."
+            "description": "Open courtyard of packed earth bounded by stone walls, used for officer drill. Six qīnbīng move through the seven-star pattern with dao held points down in quilted training armor.",
+            "fields": {
+              "name": "first courtyard",
+              "description": "Open courtyard of packed earth bounded by stone walls, used for officer drill. Six qīnbīng move through the seven-star pattern with dao held points down in quilted training armor."
+            }
           }
         },
         "fallback_policy": "generated_when_no_supplied_binding"
@@ -9597,6 +9955,10 @@
       "reference_assets": [],
       "description": "Open courtyard of packed earth bounded by stone walls, used for officer drill. Six qīnbīng move through the seven-star pattern with dao held points down in quilted training armor.",
       "primary_age_id": null,
+      "generation_fields": {
+        "name": "first courtyard",
+        "description": "Open courtyard of packed earth bounded by stone walls, used for officer drill. Six qīnbīng move through the seven-star pattern with dao held points down in quilted training armor."
+      },
       "provider_ready": true,
       "parent_package_id": "pkg_loc_commander_residence"
     },
@@ -9716,7 +10078,11 @@
           "visual_identity": "Open courtyard of packed earth under plain timber eaves where the commander stands with Mei. The first courtyard is visible through the low passage.",
           "generation": {
             "role": "location_identity",
-            "description": "Open courtyard of packed earth under plain timber eaves where the commander stands with Mei. The first courtyard is visible through the low passage."
+            "description": "Open courtyard of packed earth under plain timber eaves where the commander stands with Mei. The first courtyard is visible through the low passage.",
+            "fields": {
+              "name": "second courtyard",
+              "description": "Open courtyard of packed earth under plain timber eaves where the commander stands with Mei. The first courtyard is visible through the low passage."
+            }
           }
         },
         "fallback_policy": "generated_when_no_supplied_binding"
@@ -9727,6 +10093,10 @@
       "reference_assets": [],
       "description": "Open courtyard of packed earth under plain timber eaves where the commander stands with Mei. The first courtyard is visible through the low passage.",
       "primary_age_id": null,
+      "generation_fields": {
+        "name": "second courtyard",
+        "description": "Open courtyard of packed earth under plain timber eaves where the commander stands with Mei. The first courtyard is visible through the low passage."
+      },
       "provider_ready": true,
       "parent_package_id": "pkg_loc_commander_residence"
     },
@@ -9846,7 +10216,11 @@
           "visual_identity": "One small room behind the counter and shed, warm from the single oil lamp on the counter. The air smells of wet earth and the sweet faint vegetal scent of growing things. Along the inner shutter on a low shelf sit the four orchid pots, the nearest one showing a pale green seam beginning to part under the lamplight. The floor is packed earth, the walls plain and functional.",
           "generation": {
             "role": "location_identity",
-            "description": "One small room behind the counter and shed, warm from the single oil lamp on the counter. The air smells of wet earth and the sweet faint vegetal scent of growing things. Along the inner shutter on a low shelf sit the four orchid pots, the nearest one showing a pale green seam beginning to part under the lamplight. The floor is packed earth, the walls plain and functional."
+            "description": "One small room behind the counter and shed, warm from the single oil lamp on the counter. The air smells of wet earth and the sweet faint vegetal scent of growing things. Along the inner shutter on a low shelf sit the four orchid pots, the nearest one showing a pale green seam beginning to part under the lamplight. The floor is packed earth, the walls plain and functional.",
+            "fields": {
+              "name": "the interior of Lin's flower shop",
+              "description": "One small room behind the counter and shed, warm from the single oil lamp on the counter. The air smells of wet earth and the sweet faint vegetal scent of growing things. Along the inner shutter on a low shelf sit the four orchid pots, the nearest one showing a pale green seam beginning to part under the lamplight. The floor is packed earth, the walls plain and functional."
+            }
           }
         },
         "fallback_policy": "generated_when_no_supplied_binding"
@@ -9857,6 +10231,10 @@
       "reference_assets": [],
       "description": "One small room behind the counter and shed, warm from the single oil lamp on the counter. The air smells of wet earth and the sweet faint vegetal scent of growing things. Along the inner shutter on a low shelf sit the four orchid pots, the nearest one showing a pale green seam beginning to part under the lamplight. The floor is packed earth, the walls plain and functional.",
       "primary_age_id": null,
+      "generation_fields": {
+        "name": "the interior of Lin's flower shop",
+        "description": "One small room behind the counter and shed, warm from the single oil lamp on the counter. The air smells of wet earth and the sweet faint vegetal scent of growing things. Along the inner shutter on a low shelf sit the four orchid pots, the nearest one showing a pale green seam beginning to part under the lamplight. The floor is packed earth, the walls plain and functional."
+      },
       "provider_ready": true,
       "parent_package_id": "pkg_loc_lin_flower_shop"
     },
@@ -9976,7 +10354,11 @@
           "visual_identity": "Narrow balcony with carved peony lattice railing, overlooking the lane and the flower shop across it. The only place from which Mei watches Lin for two years.",
           "generation": {
             "role": "location_identity",
-            "description": "Narrow balcony with carved peony lattice railing, overlooking the lane and the flower shop across it. The only place from which Mei watches Lin for two years."
+            "description": "Narrow balcony with carved peony lattice railing, overlooking the lane and the flower shop across it. The only place from which Mei watches Lin for two years.",
+            "fields": {
+              "name": "third-floor balcony",
+              "description": "Narrow balcony with carved peony lattice railing, overlooking the lane and the flower shop across it. The only place from which Mei watches Lin for two years."
+            }
           }
         },
         "fallback_policy": "generated_when_no_supplied_binding"
@@ -9987,6 +10369,10 @@
       "reference_assets": [],
       "description": "Narrow balcony with carved peony lattice railing, overlooking the lane and the flower shop across it. The only place from which Mei watches Lin for two years.",
       "primary_age_id": null,
+      "generation_fields": {
+        "name": "third-floor balcony",
+        "description": "Narrow balcony with carved peony lattice railing, overlooking the lane and the flower shop across it. The only place from which Mei watches Lin for two years."
+      },
       "provider_ready": true,
       "parent_package_id": "pkg_loc_lu_xian_pavilion"
     },
@@ -10106,7 +10492,11 @@
           "visual_identity": "Cabaret-style hall with central square stage, low tables on three sides, and private booths on the fourth side reached by staircase and separated by hanging silks. Lantern-lit, worn floor from repeated performances.",
           "generation": {
             "role": "location_identity",
-            "description": "Cabaret-style hall with central square stage, low tables on three sides, and private booths on the fourth side reached by staircase and separated by hanging silks. Lantern-lit, worn floor from repeated performances."
+            "description": "Cabaret-style hall with central square stage, low tables on three sides, and private booths on the fourth side reached by staircase and separated by hanging silks. Lantern-lit, worn floor from repeated performances.",
+            "fields": {
+              "name": "main hall",
+              "description": "Cabaret-style hall with central square stage, low tables on three sides, and private booths on the fourth side reached by staircase and separated by hanging silks. Lantern-lit, worn floor from repeated performances."
+            }
           }
         },
         "fallback_policy": "generated_when_no_supplied_binding"
@@ -10117,6 +10507,10 @@
       "reference_assets": [],
       "description": "Cabaret-style hall with central square stage, low tables on three sides, and private booths on the fourth side reached by staircase and separated by hanging silks. Lantern-lit, worn floor from repeated performances.",
       "primary_age_id": null,
+      "generation_fields": {
+        "name": "main hall",
+        "description": "Cabaret-style hall with central square stage, low tables on three sides, and private booths on the fourth side reached by staircase and separated by hanging silks. Lantern-lit, worn floor from repeated performances."
+      },
       "provider_ready": true,
       "parent_package_id": "pkg_loc_lu_xian_pavilion"
     },
@@ -10236,7 +10630,11 @@
           "visual_identity": "Small room inside the pavilion with a loose third floorboard hiding a lacquered box. Simple furnishings for a high-ranking courtesan; writing desk, dressing table with bronze mirror.",
           "generation": {
             "role": "location_identity",
-            "description": "Small room inside the pavilion with a loose third floorboard hiding a lacquered box. Simple furnishings for a high-ranking courtesan; writing desk, dressing table with bronze mirror."
+            "description": "Small room inside the pavilion with a loose third floorboard hiding a lacquered box. Simple furnishings for a high-ranking courtesan; writing desk, dressing table with bronze mirror.",
+            "fields": {
+              "name": "Mei's room",
+              "description": "Small room inside the pavilion with a loose third floorboard hiding a lacquered box. Simple furnishings for a high-ranking courtesan; writing desk, dressing table with bronze mirror."
+            }
           }
         },
         "fallback_policy": "generated_when_no_supplied_binding"
@@ -10247,6 +10645,10 @@
       "reference_assets": [],
       "description": "Small room inside the pavilion with a loose third floorboard hiding a lacquered box. Simple furnishings for a high-ranking courtesan; writing desk, dressing table with bronze mirror.",
       "primary_age_id": null,
+      "generation_fields": {
+        "name": "Mei's room",
+        "description": "Small room inside the pavilion with a loose third floorboard hiding a lacquered box. Simple furnishings for a high-ranking courtesan; writing desk, dressing table with bronze mirror."
+      },
       "provider_ready": true,
       "parent_package_id": "pkg_loc_lu_xian_pavilion"
     },
@@ -10366,7 +10768,11 @@
           "visual_identity": "Room with single polished bronze mirror mottled at the edges; stool for Madame Chou with bamboo switch.",
           "generation": {
             "role": "location_identity",
-            "description": "Room with single polished bronze mirror mottled at the edges; stool for Madame Chou with bamboo switch."
+            "description": "Room with single polished bronze mirror mottled at the edges; stool for Madame Chou with bamboo switch.",
+            "fields": {
+              "name": "rehearsal room",
+              "description": "Room with single polished bronze mirror mottled at the edges; stool for Madame Chou with bamboo switch."
+            }
           }
         },
         "fallback_policy": "generated_when_no_supplied_binding"
@@ -10377,6 +10783,10 @@
       "reference_assets": [],
       "description": "Room with single polished bronze mirror mottled at the edges; stool for Madame Chou with bamboo switch.",
       "primary_age_id": null,
+      "generation_fields": {
+        "name": "rehearsal room",
+        "description": "Room with single polished bronze mirror mottled at the edges; stool for Madame Chou with bamboo switch."
+      },
       "provider_ready": true,
       "parent_package_id": "pkg_loc_lu_xian_pavilion"
     },
@@ -10496,7 +10906,11 @@
           "visual_identity": "Private sitting room used for meetings with patrons; low table for go, cushions, brazier in the corner.",
           "generation": {
             "role": "location_identity",
-            "description": "Private sitting room used for meetings with patrons; low table for go, cushions, brazier in the corner."
+            "description": "Private sitting room used for meetings with patrons; low table for go, cushions, brazier in the corner.",
+            "fields": {
+              "name": "second-floor sitting room",
+              "description": "Private sitting room used for meetings with patrons; low table for go, cushions, brazier in the corner."
+            }
           }
         },
         "fallback_policy": "generated_when_no_supplied_binding"
@@ -10507,6 +10921,10 @@
       "reference_assets": [],
       "description": "Private sitting room used for meetings with patrons; low table for go, cushions, brazier in the corner.",
       "primary_age_id": null,
+      "generation_fields": {
+        "name": "second-floor sitting room",
+        "description": "Private sitting room used for meetings with patrons; low table for go, cushions, brazier in the corner."
+      },
       "provider_ready": true,
       "parent_package_id": "pkg_loc_lu_xian_pavilion"
     },
@@ -46064,5 +46482,5 @@
     }
   ],
   "scope": "short-film",
-  "authoring_revision": "sha256:a9e64d5dabc96732d6dedcc84d80888a0f20ab5428a670b563c5230cab0b669d"
+  "authoring_revision": "sha256:31653bbfd95f91db405e9f9f63379d395f865e2588898f66bc7b3d424b0d19d8"
 }
