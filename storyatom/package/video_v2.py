@@ -16,6 +16,7 @@ from typing import Any
 from storyatom import canon
 from storyatom.package.contracts import Gap, PackageResult, picture_reference_bindings
 from storyatom.package.surface import surface_for_frame
+from storyatom.package.video_contract import effective_spoken_dialogue
 
 VIDEO_SCHEMA = "storyatom.video_generation.v2"
 CLIP_PLAN_FIELD = "video_clip_plan_v2"
@@ -654,10 +655,10 @@ def compile_container_v2(
                     "video_v2_frame_order_missing", clip_id or container_id,
                     f"{frame_id} must carry an authored positive integer order",
                 ))
-            elif frame_orders.get(frame_id) != authored_order:
+            elif authored_order != frame_index + 1:
                 out.gaps.append(Gap(
                     "video_v2_frame_order_mismatch", clip_id or container_id,
-                    f"{frame_id} order {authored_order} != authored Frame delivery_order {frame_orders.get(frame_id)!r}",
+                    f"{frame_id} order {authored_order} != clip-local order {frame_index + 1}",
                 ))
             if role not in _ANCHOR_ROLES:
                 out.gaps.append(Gap("video_v2_anchor_role", clip_id or container_id, f"{frame_id} has invalid authored role {role!r}"))
@@ -707,7 +708,9 @@ def compile_container_v2(
             out.gaps.append(Gap("video_v2_clip_partition_order", container_id, "Planner clip sequence does not reproduce canonical frame order exactly"))
 
     valid_clip_ids = set(clip_ids)
-    canonical_dialogue = _container_dialogue_ids(store, container_id, frames)
+    canonical_dialogue = list(
+        effective_spoken_dialogue(store, container_id, frames)
+    )
     canonical_dialogue_text = {
         cid: _dialogue(store, cid)[0]
         for cid in canonical_dialogue

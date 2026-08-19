@@ -315,7 +315,7 @@ def _clip_plan_problems(plan: dict[str, Any], frames: list[Any]) -> list[str]:
     return problems
 
 
-def _canonical_dialogue(view: Any, subject: str, frames: list[Any]) -> dict[str, str]:
+def effective_spoken_dialogue(view: Any, subject: str, frames: list[Any]) -> dict[str, str]:
     values: list[Any] = []
     container = view.node(subject)
     if container is not None:
@@ -382,7 +382,7 @@ def _acting_plan_problems(
     if not isinstance(rows, list):
         return ["video_acting_plan_v2.dialogue_ownership must be an authored JSON list"]
 
-    canonical = _canonical_dialogue(view, subject, frames)
+    canonical = effective_spoken_dialogue(view, subject, frames)
     counts: Counter[str] = Counter()
     spans: dict[tuple[str, str], list[tuple[float | int, float | int, str, set[str]]]] = {}
     for index, row in enumerate(rows):
