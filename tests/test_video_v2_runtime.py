@@ -109,6 +109,27 @@ def test_v2_primary_request_contains_primary_dialogue_only() -> None:
     assert "cast_lyra: pitch mid" in motion
 
 
+def test_v2_opening_anchor_uses_exact_renderer_text_once() -> None:
+    package = _package()
+    package["opening_anchor_context"]["order"] = 1
+    package["opening_anchor_context"]["authored_frame"]["image_package"] = {
+        "prompt": "Exact authored composition, light, location, and cast binding."
+    }
+    package["opening_anchor_context"]["authored_frame"]["light"] = (
+        "A duplicate structured light field that must not also be serialized."
+    )
+
+    prompt = clip_owned_prompt(package)
+
+    assert prompt.count(
+        "Exact authored composition, light, location, and cast binding."
+    ) == 1
+    assert "frame_id=frame_001" in prompt
+    assert "role=opening_anchor" in prompt
+    assert "order=1" in prompt
+    assert "duplicate structured light field" not in prompt
+
+
 def test_provider_prompt_spells_story_atom_anchor_roles_into_exact_reference_slots() -> None:
     block = v2_reference_order_block(_package())
     assert "required[0] -> primary image: role=opening_anchor; reference_id=frame_001" in block

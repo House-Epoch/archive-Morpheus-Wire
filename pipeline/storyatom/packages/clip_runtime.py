@@ -390,6 +390,31 @@ def _v2_opening_context_block(package: dict[str, Any]) -> str:
         raise RuntimeError(
             "v2 opening_anchor_context.frame_id must match the first owned frame"
         )
+    authored_frame = _v2_dict(
+        context.get("authored_frame"), "opening_anchor_context.authored_frame"
+    )
+    image_package = authored_frame.get("image_package")
+    if isinstance(image_package, dict):
+        authored_prompt = image_package.get("prompt")
+        if isinstance(authored_prompt, str) and authored_prompt.strip():
+            # The frame package already contains Story Atom's renderer-ready
+            # textual anchor. Transport it exactly once. Serializing the full
+            # authored_frame as well duplicated every composition, staging,
+            # location, light, and style field (the same values are nested in
+            # image_package.prompt) and exceeded xAI's 4096-character limit.
+            # IDs remain explicit; no semantic selection or rewriting occurs.
+            return "\n".join(
+                [
+                    "[OPENING ANCHOR CONTEXT — STORY ATOM]",
+                    f"frame_id={frame_id}",
+                    f"role={_v2_text(context.get('role'), 'opening_anchor_context.role')}",
+                    f"order={context.get('order')}",
+                    "[AUTHORED FRAME RENDERER TEXT — EXACT]",
+                    authored_prompt,
+                ]
+            )
+    # Compatibility for early Video-v2 packages whose opening context predates
+    # the nested image package. The package object remains the sole authority.
     return (
         "[OPENING ANCHOR CONTEXT — STORY ATOM]\n"
         + json.dumps(context, ensure_ascii=False, sort_keys=False, default=str)
