@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-19T19:25:48.530343+00:00`
+- Generated at: `2026-08-19T19:33:18.076311+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2038`
 - Text files embedded: `1995`
 - Binary files summarized: `43`
-- Total bytes scanned: `32231414`
+- Total bytes scanned: `32232927`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -400861,6 +400861,12 @@ def package_spend_census(
 ) -> PackageSpendCensus:
     """How many packages exist, and which can enter a provider authorization now."""
     registry = registry or PackageRegistry.load(project_dir, scope=scope)
+    # An explicit retry scope is force-regeneration authority for exactly
+    # those package aliases. The executor will call the provider again even
+    # when the prior artifact is durable (for example, a clip that rendered
+    # but failed transcript QA), so pricing must include the same exact unit.
+    # Unscoped census calls retain the no-rebilling COMPLETE behavior.
+    force_retry = only is not None
     payable: list[dict[str, Any]] = []
     authored = 0
     for planned in plan_packages(project_dir, registry, kinds=kinds, only=only):
@@ -400868,7 +400874,9 @@ def package_spend_census(
         # A hold/authorization must describe work the corresponding executor can
         # actually perform. Dependencies are separate ordered paid scopes; force
         # never turns their waiting states into provider authority.
-        if planned.readiness not in _CHARGEABLE:
+        if planned.readiness not in _CHARGEABLE and not (
+            force_retry and planned.readiness == "complete"
+        ):
             continue
         payable.append(
             {
@@ -628543,6 +628551,36 @@ def test_package_spend_keeps_blocked_retry_target_out_of_authorization(
 
     assert census.authored == 1
     assert census.payable == ()
+
+
+def test_package_spend_prices_explicit_retry_of_complete_artifact(
+    tmp_path: Path,
+) -> None:
+    from pipeline.storyatom.packages.spend import package_spend_census
+
+    project = _project_with_handoff(tmp_path, _manifest(FRAME))
+    still = project / "frames" / "composed" / "frame_scene_0001_0001.png"
+    still.parent.mkdir(parents=True)
+    still.write_bytes(b"prior-provider-output")
+    state = empty_state()
+    state["artifacts"]["frame_scene_0001_0001"] = {
+        "status": "complete",
+        "kind": "image",
+        "image_artifact_id": still.relative_to(project).as_posix(),
+    }
+    save_production_state(project, state)
+
+    unscoped = package_spend_census(project, kinds={"frame"})
+    retry = package_spend_census(
+        project,
+        kinds={"frame"},
+        only=("frame_scene_0001_0001",),
+    )
+
+    assert unscoped.payable == ()
+    assert [(row["kind"], row["id"]) for row in retry.payable] == [
+        ("frame", "frame_scene_0001_0001")
+    ]
 
 
 def test_stage_spend_classifier_does_not_reprice_blocked_package_from_graph(
