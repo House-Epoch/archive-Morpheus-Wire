@@ -14,6 +14,7 @@ from pipeline.handlers.video_clip import (
     _slim_motion_prompt,
     video_prompt_sheet_overflow,
 )
+from pipeline.video_clip_preset import VIDEO_CLIP_MECHANICAL_PREFIX
 
 
 def _capture_xai_calls(handler: VideoClipHandler, sink: list[dict]):
@@ -105,7 +106,9 @@ async def test_video_clip_handler_quotes_dialogue_in_the_video_prompt(tmp_path: 
 
     assert result.success is True
     assert pred_inputs
-    assert pred_inputs[0]["prompt"].startswith('Danny: "We wait here."')
+    assert pred_inputs[0]["prompt"].startswith(VIDEO_CLIP_MECHANICAL_PREFIX)
+    assert f'\n\nDanny: "We wait here."' in pred_inputs[0]["prompt"]
+    assert pred_inputs[0]["prompt"].count(VIDEO_CLIP_MECHANICAL_PREFIX) == 1
     assert "\n\nCamera holds steady." in pred_inputs[0]["prompt"]
     assert pred_inputs[0]["duration"] == 1
 
@@ -175,7 +178,8 @@ async def test_video_clip_handler_drops_duplicate_dialogue_sections_when_prefixi
 
     assert result.success is True
     prompt = pred_inputs[0]["prompt"]
-    assert prompt.startswith('Danny: "first short chunk."')
+    assert prompt.startswith(VIDEO_CLIP_MECHANICAL_PREFIX)
+    assert f'\n\nDanny: "first short chunk."' in prompt
     assert "DIALOGUE:" not in prompt
     assert "entire remaining line" not in prompt
     assert "MOTION:\n- Camera holds steady." in prompt
@@ -286,7 +290,10 @@ async def test_video_clip_handler_supports_storyatom_text_only_video(tmp_path: P
     assert upload_called is False
     assert pred_inputs == [{
         "model": "grok-imagine-video-1.5",
-        "prompt": "A florist opens the shop in soft morning light.",
+        "prompt": (
+            f"{VIDEO_CLIP_MECHANICAL_PREFIX}\n\n"
+            "A florist opens the shop in soft morning light."
+        ),
         "duration": 4,
         "aspect_ratio": "16:9",
         "resolution": "480p",

@@ -13,6 +13,8 @@ Output: video/clips/{frame_id}.mp4
 @AI_WARN: Grok R2V supports 1-10s. Stage 2 authors suggested_duration
     as the direct video duration for the frame's rise/resolve action.
     The prompt MUST start with dialogue text for lip-sync.
+@AI_WARN: Every provider prompt starts with the Morpheus mechanical clip
+    instruction; dialogue follows it for lip-sync.
 @AI_WARN: There is no Replicate fallback here, deliberately. All video goes
     through xAI's API so clips cannot silently render on a second SKU at a
     second price. If you add one back, the cost path must move with it —
@@ -33,6 +35,7 @@ from PIL import Image
 from pipeline.llm.xai_client import XAI_BASE_URL
 from pipeline.whisper_check import quote_dialogue_for_video_request
 from pipeline.video_api_audit import file_metadata, write_video_api_input_audit
+from pipeline.video_clip_preset import lead_with_video_clip_prefix
 
 from media.paths import frame_video_path, video_input_frame_path
 
@@ -589,8 +592,8 @@ class VideoClipHandler(BaseHandler):
             else None
         )
 
-        # Build prompt: dialogue prefix + motion prompt
-        # Dialogue comes first so Grok can attempt lip-sync. The structured
+        # Build prompt: mechanical clip prefix + dialogue + motion prompt.
+        # Dialogue leads the authored payload so Grok can attempt lip-sync. The structured
         # detail (POSITION BLOCKS, ACTING, CAMERA, NEGATIVE CONSTRAINTS) is
         # already rendered into prompt_sheet_video.png and uploaded as a
         # reference image — sending it AGAIN as text doubles the payload
@@ -621,7 +624,7 @@ class VideoClipHandler(BaseHandler):
         #   5. dialogue-only frames where motion is not authored
         # The fallback wording is deliberately bland so the prompt-sheet
         # PNG + reference images carry all signal.
-        full_prompt = (
+        full_prompt = lead_with_video_clip_prefix(
             "\n\n".join(prompt_parts).strip()
             or (inp.motion_prompt or "").strip()
             or "Cinematic motion clip with native audio."

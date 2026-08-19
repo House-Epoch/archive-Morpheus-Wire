@@ -77,9 +77,11 @@ def test_v2_reference_requiredness_must_exactly_match_authored_bucket() -> None:
     requirements = binding_requirements(package)
 
     assert requirements
-    assert all(row.role == "invalid_v2_reference_plan" for row in requirements)
+    assert requirements[0].role == "frame"
+    assert requirements[0].keys["provider_slot"] == "image1"
     assert all(row.required is True for row in requirements)
-    assert any("must be true" in row.keys["detail"] for row in requirements)
+    invalid = [row for row in requirements if row.role == "invalid_v2_reference_plan"]
+    assert any("must be true" in row.keys["detail"] for row in invalid)
 
 
 def test_v2_reference_resolution_uses_only_exact_reference_id() -> None:
@@ -115,7 +117,7 @@ def test_v2_reference_resolution_uses_only_exact_reference_id() -> None:
     assert "mode_id" not in requirement.keys
 
 
-def test_v2_opening_frame_only_clip_does_not_require_owned_siblings() -> None:
+def test_v2_requires_all_owned_frames_in_provider_slot_order() -> None:
     package = {
         "schema": "storyatom.video_generation.v2",
         "package_kind": "clip",
@@ -138,12 +140,21 @@ def test_v2_opening_frame_only_clip_does_not_require_owned_siblings() -> None:
 
     requirements = binding_requirements(package)
 
-    assert [row.required for row in requirements] == [True]
-    assert requirements[0].keys["reference_role"] == "opening_anchor"
+    assert [row.required for row in requirements] == [True, True, True]
+    assert [row.keys["provider_slot"] for row in requirements] == [
+        "image1",
+        "image2",
+        "image3",
+    ]
+    assert [row.keys["reference_role"] for row in requirements] == [
+        "opening_anchor",
+        "intermediate_anchor",
+        "terminal_anchor",
+    ]
     assert all(row.role != "invalid_v2_reference_plan" for row in requirements)
 
 
-def test_v2_image_plan_need_not_repeat_the_semantic_opening_anchor() -> None:
+def test_v2_image_plan_mechanically_adds_opening_before_identity_refs() -> None:
     package = {
         "schema": "storyatom.video_generation.v2",
         "package_kind": "clip",
@@ -162,9 +173,11 @@ def test_v2_image_plan_need_not_repeat_the_semantic_opening_anchor() -> None:
 
     requirements = binding_requirements(package)
 
-    assert len(requirements) == 1
-    assert requirements[0].role == "cast"
-    assert requirements[0].keys["reference_role"] == "cast_state"
+    assert len(requirements) == 2
+    assert requirements[0].role == "frame"
+    assert requirements[0].keys["provider_slot"] == "image1"
+    assert requirements[1].role == "cast"
+    assert requirements[1].keys["reference_role"] == "cast_state"
     assert all(row.role != "invalid_v2_reference_plan" for row in requirements)
 
 

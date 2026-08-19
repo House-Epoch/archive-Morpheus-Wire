@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -16,6 +17,7 @@ from pipeline.storyatom.packages.clip_runtime import (
 )
 from pipeline.storyatom.packages.execute import (
     _v2_extension_transport,
+    _v2_ordered_reference_paths,
     _v2_reference_inputs,
 )
 
@@ -132,9 +134,9 @@ def test_v2_opening_anchor_uses_exact_renderer_text_once() -> None:
 
 def test_provider_prompt_spells_story_atom_anchor_roles_into_exact_reference_slots() -> None:
     block = v2_reference_order_block(_package())
-    assert "required[0] -> primary image: role=opening_anchor; reference_id=frame_001" in block
-    assert "required[1] -> reference image 2: role=intermediate_anchor; reference_id=frame_002" in block
-    assert "required[2] -> reference image 3: role=terminal_anchor; reference_id=frame_003" in block
+    assert "frames[0] -> image1: role=opening_anchor; reference_id=frame_001" in block
+    assert "frames[1] -> image2: role=intermediate_anchor; reference_id=frame_002" in block
+    assert "frames[2] -> image3: role=terminal_anchor; reference_id=frame_003" in block
 
 
 def test_v2_runtime_rejects_frame_order_disagreement_instead_of_replanning() -> None:
@@ -187,7 +189,7 @@ def test_multi_call_extension_without_authored_motion_windows_fails_closed() -> 
         _v2_extension_transport(_package(), 14)
 
 
-def test_authored_reference_order_is_preserved_after_opening_slot() -> None:
+def test_mechanical_reference_order_is_preserved_after_opening_slot() -> None:
     opening = Path("opening.png")
     middle = Path("middle.png")
     terminal = Path("terminal.png")
@@ -196,10 +198,61 @@ def test_authored_reference_order_is_preserved_after_opening_slot() -> None:
 
     refs, owned = _v2_reference_inputs(
         [opening, middle, terminal],
-        [location, opening, terminal, state, middle],
+        [opening, middle, terminal, state, location],
     )
-    assert refs == [location, terminal, state, middle]
-    assert owned == [terminal, middle]
+    assert refs == [middle, terminal, state, location]
+    assert owned == [middle, terminal]
+
+
+def test_provider_images_are_frames_then_cast_extras_crowds_then_props_then_places(
+    tmp_path: Path,
+) -> None:
+    names = (
+        "frame_1",
+        "frame_2",
+        "frame_3",
+        "cast",
+        "extra",
+        "crowd",
+        "prop",
+        "place",
+    )
+    paths = {name: tmp_path / f"{name}.png" for name in names}
+    for path in paths.values():
+        path.write_bytes(b"image")
+    rows = [
+        {"role": "place", "path": paths["place"]},
+        {"role": "frame", "frame_id": "frame_3", "path": paths["frame_3"]},
+        {"role": "prop", "path": paths["prop"]},
+        {"role": "crowd", "path": paths["crowd"]},
+        {"role": "frame", "frame_id": "frame_1", "path": paths["frame_1"]},
+        {"role": "extra", "path": paths["extra"]},
+        {"role": "cast", "path": paths["cast"]},
+        {"role": "frame", "frame_id": "frame_2", "path": paths["frame_2"]},
+    ]
+    item = SimpleNamespace(
+        package={
+            "frames": [
+                {"frame_id": "frame_1"},
+                {"frame_id": "frame_2"},
+                {"frame_id": "frame_3"},
+            ]
+        },
+        bindings=SimpleNamespace(items=rows),
+    )
+
+    ordered = _v2_ordered_reference_paths(tmp_path, item)
+
+    assert ordered == [
+        paths["frame_1"],
+        paths["frame_2"],
+        paths["frame_3"],
+        paths["crowd"],
+        paths["extra"],
+        paths["cast"],
+        paths["prop"],
+        paths["place"],
+    ]
 
 
 def test_opening_anchor_must_be_in_exact_reference_plan() -> None:

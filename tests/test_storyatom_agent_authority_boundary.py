@@ -30,6 +30,7 @@ from pipeline.storyatom.packages.registry import (
 from pipeline.storyatom.packages.resolver import ResolvedBindings
 from pipeline.storyatom.location_degree_views import view_cells_for_row
 from pipeline.media.reference_workflow import MediaWorkflowError, _node_prompt, _tasks
+from pipeline.video_clip_preset import VIDEO_CLIP_MECHANICAL_PREFIX
 
 
 def _current_clip_item(
@@ -159,7 +160,9 @@ def test_revisioned_clip_uses_exact_package_prompt_without_graph_overlay(
 
     assert result == "video/clips/clip_1.mp4"
     assert len(captured) == 1
-    assert captured[0].motion_prompt == "EXACT AGENT/PACKAGE MOTION"
+    assert captured[0].motion_prompt == (
+        f"{VIDEO_CLIP_MECHANICAL_PREFIX}\n\nEXACT AGENT/PACKAGE MOTION"
+    )
     assert captured[0].dialogue_text == ""
 
 

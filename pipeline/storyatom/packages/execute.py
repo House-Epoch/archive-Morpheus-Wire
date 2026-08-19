@@ -32,6 +32,7 @@ from pipeline.ensemble.edit_presets import (
 )
 from pipeline.handlers.models import CastImageInput, FrameInput, LocationGridInput, VideoClipInput
 from pipeline.media_style import compose_generation_prompt
+from pipeline.video_clip_preset import lead_with_video_clip_prefix
 from pipeline.storyatom.graph_operations import execute_graph_reference_operations
 from pipeline.storyatom.packages.clip_runtime import (
     VIDEO_V2_PROVIDER_PRESET,
@@ -740,12 +741,42 @@ def _v2_ordered_frame_paths(root: Path, item: PlannedItem) -> list[Path]:
 
 
 def _v2_ordered_reference_paths(root: Path, item: PlannedItem) -> list[Path]:
-    """Resolved references in exact required-then-optional package order."""
+    """Transport frames first, then identities, props, and places.
+
+    Within each class the package/binding order is preserved. This is purely a
+    provider-slot adaptation: Story Atom still selects every frame and entity.
+    """
     ordered: list[Path] = []
-    for row in item.bindings.items:
+    seen: set[Path] = set()
+
+    def append(row: dict[str, Any]) -> None:
         path = _binding_path(root, row)
-        if path is not None:
+        if path is not None and path not in seen:
+            seen.add(path)
             ordered.append(path)
+
+    frame_rows = {
+        str(row.get("frame_id") or row.get("cid") or ""): row
+        for row in item.bindings.items
+        if str(row.get("role") or "") == "frame"
+    }
+    for frame in item.package.get("frames") or []:
+        if isinstance(frame, dict):
+            row = frame_rows.get(str(frame.get("frame_id") or ""))
+            if row is not None:
+                append(row)
+
+    role_groups = (
+        {"cast", "extra", "crowd"},
+        {"prop"},
+        {"place", "location"},
+    )
+    for roles in role_groups:
+        for row in item.bindings.items:
+            if str(row.get("role") or "") in roles:
+                append(row)
+    for row in item.bindings.items:
+        append(row)
     return ordered
 
 
@@ -755,10 +786,9 @@ def _v2_reference_inputs(
 ) -> tuple[list[Path], list[Path]]:
     """Move only the authored opening anchor into the provider primary slot.
 
-    Every remaining image stays in the reference plan's exact authored order.
-    In particular, Morpheus does not rank chronological anchors ahead of
-    cast/prop/location plates. Required-capacity validation happens in the
-    binding resolver before this transport helper can run.
+    Every remaining image stays in the mechanical provider order: later clip
+    frames, cast/extra/crowd identities, props, then locations. Required-
+    capacity validation happens in the binding resolver before this helper.
     """
     if not frames:
         raise RuntimeError("Story Atom v2 clip has no resolved opening anchor")
@@ -1399,11 +1429,16 @@ async def execute_planned_item(
             package,
             allow_legacy_reconstruction=legacy_compat,
         )
-        prompt = enveloped_instruction(sanitized, style=style_prefix or style)
+        prompt = lead_with_video_clip_prefix(
+            enveloped_instruction(sanitized, style=style_prefix or style)
+        )
         if spec.is_v2:
-            refs = _v2_ordered_reference_paths(root, item)
-            owned_later: list[Path] = []
-            opening_image: Path | None = None
+            frames = _v2_ordered_frame_paths(root, item)
+            refs, owned_later = _v2_reference_inputs(
+                frames,
+                _v2_ordered_reference_paths(root, item),
+            )
+            opening_image = frames[0]
         else:
             plates = _clip_reference_images(root, item)
             refs, owned_later = plates, frames[1:]
@@ -1442,6 +1477,10 @@ async def execute_planned_item(
                 extension_prompts, extension_durations = _v2_extension_transport(
                     package, spec.extension_duration_s
                 )
+                extension_prompts = tuple(
+                    lead_with_video_clip_prefix(item)
+                    for item in extension_prompts
+                )
             else:
                 extension_prompts = (spec.extension_prompt,) if spec.extension_prompt else ()
                 extension_durations = (
@@ -1454,6 +1493,14 @@ async def execute_planned_item(
         available_after_opening = max(0, _XAI_R2V_MAX_IMAGES - 1)
         expected_included = expected_conditioning[:available_after_opening]
         expected_dropped = expected_conditioning[available_after_opening:]
+        provider_order = [
+            *([opening_image] if opening_image is not None else []),
+            *expected_conditioning,
+        ]
+        provider_included = [
+            *([opening_image] if opening_image is not None else []),
+            *expected_included,
+        ]
         dialogue_extra: dict[str, Any] = {
             "clip_id": spec.clip_id,
             "frame_ids": list(spec.frame_ids),
@@ -1464,18 +1511,15 @@ async def execute_planned_item(
             "storyatom_motion": package.get("motion") if spec.is_v2 else None,
             "storyatom_acting": package.get("acting") if spec.is_v2 else None,
             "reference_packing": _reference_audit(item),
-            "provider_reference_order": [str(path) for path in expected_conditioning],
-            "provider_expected_included": [str(path) for path in expected_included],
+            "provider_reference_order": [str(path) for path in provider_order],
+            "provider_expected_included": [str(path) for path in provider_included],
             "provider_expected_dropped_optional": [str(path) for path in expected_dropped],
             "submitted_motion_prompt": prompt,
             **_provider_observability(
                 package,
                 output,
                 prompt=prompt,
-                reference_images=[
-                    *([opening_image] if opening_image is not None else []),
-                    *expected_conditioning,
-                ],
+                reference_images=provider_order,
             ),
         }
         status = COMPLETE

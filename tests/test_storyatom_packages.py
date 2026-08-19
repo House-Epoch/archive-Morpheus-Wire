@@ -1403,7 +1403,7 @@ async def test_clip_passes_cast_state_references(tmp_path: Path, monkeypatch: py
 
 
 @pytest.mark.asyncio
-async def test_video_v2_opening_context_does_not_require_an_image(
+async def test_video_v2_requires_the_opening_frame_as_image1(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1436,6 +1436,20 @@ async def test_video_v2_opening_context_does_not_require_an_image(
         "provider_ready": True,
     }
     project = _project_with_handoff(tmp_path, _manifest(clip))
+    opening = project / "frames" / "composed" / "frame_scene_0001_0001.png"
+    opening.parent.mkdir(parents=True, exist_ok=True)
+    opening.write_bytes(b"opening")
+    state = empty_state()
+    stamp_package_execution(
+        state,
+        "frame_scene_0001_0001",
+        package_id="frame_scene_0001_0001",
+        package_kind="frame",
+        input_package_hash="x",
+        status="complete",
+        artifact=opening.relative_to(project).as_posix(),
+    )
+    save_production_state(project, state)
     revision = PackageRegistry.load(project, scope="short-film").authoring_revision
     seen: dict[str, object] = {}
 
@@ -1461,11 +1475,11 @@ async def test_video_v2_opening_context_does_not_require_an_image(
 
     assert report.rendered
     assert seen["name"] == "video_clip"
-    assert seen["frame"] is None
+    assert seen["frame"] == opening
     assert seen["refs"] == []
     assert seen["owned"] == []
     assert "A florist opens the shop in soft morning light." in str(seen["prompt"])
-    assert "No image-conditioning references selected by Story Atom." in str(seen["prompt"])
+    assert "frames[0] -> image1: role=opening_anchor" in str(seen["prompt"])
 
 
 def test_stale_when_package_hash_changes(tmp_path: Path) -> None:
