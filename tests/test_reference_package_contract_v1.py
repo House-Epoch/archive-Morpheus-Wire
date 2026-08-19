@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from PIL import Image
 
+from media.image_tagger import _load_tag_manifest, is_tagged, tag_image
 from pipeline.storyatom.packages.execute import execute_planned_item
 from pipeline.storyatom.packages.planner import PlannedItem
 from pipeline.storyatom.packages.registry import LANE_STORYATOM_PACKAGE
@@ -21,6 +24,96 @@ def _item(package: dict, *, bindings: list[dict] | None = None) -> PlannedItem:
         authoring_revision="sha256:authored", current_authoring_revision="sha256:authored",
         execution_lane=LANE_STORYATOM_PACKAGE,
     )
+
+
+def _png(path: Path, color: tuple[int, int, int] = (42, 84, 126)) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (320, 480), color).save(path, "PNG")
+    return path
+
+
+@pytest.mark.asyncio
+async def test_package_native_generated_reference_is_visibly_tagged_before_lineage_hash(
+    tmp_path: Path,
+) -> None:
+    package = {
+        "package_kind": "cast_base",
+        "package_id": "pkg_cast_mei",
+        "cast_id": "cast_mei",
+        "entity_id": "cast_mei",
+        "entity_kind": "cast",
+        "name": "Mei",
+        "source_mode": "generated",
+        "reference_contract_type": "gen_reference",
+        "primary_age_id": "age_mei_adult",
+        "description": "Exact authored identity.",
+        "provider_ready": True,
+        "reference_contract": {"schema": "storyatom.reference_contract.v1"},
+    }
+
+    async def generate(_name: str, _payload: object) -> object:
+        return SimpleNamespace(image_path=_png(tmp_path / "provider.png"))
+
+    state = empty_state()
+    rel = await execute_planned_item(
+        tmp_path, _item(package), generate=generate, state=state
+    )
+
+    canonical = tmp_path / rel
+    assert _load_tag_manifest(tmp_path)[rel]["label"] == "Mei"
+    artifact = state["artifacts"]["pkg_cast_mei"]
+    assert artifact["visible_label"] == "Mei"
+    assert artifact["image_tagged"] is True
+    assert artifact["artifact_content_hash"]
+
+
+@pytest.mark.asyncio
+async def test_package_native_supplied_reference_inherits_upload_tag_without_double_stamp(
+    tmp_path: Path,
+) -> None:
+    upload = _png(tmp_path / "uploads" / "mei.png")
+    assert tag_image(upload, "Mei", tmp_path, force=True)
+    tagged_bytes = upload.read_bytes()
+    package = {
+        "package_kind": "cast_base",
+        "package_id": "pkg_cast_mei",
+        "cast_id": "cast_mei",
+        "entity_id": "cast_mei",
+        "entity_kind": "cast",
+        "name": "Mei",
+        "source_mode": "supplied",
+        "reference_contract_type": "supplied_reference",
+        "primary_age_id": "age_mei_adult",
+        "reference_assets": ["uploads/mei.png"],
+        "provider_ready": True,
+        "reference_contract": {"schema": "storyatom.reference_contract.v1"},
+    }
+
+    async def generate(_name: str, _payload: object) -> object:
+        raise AssertionError("supplied base must not call provider")
+
+    state = empty_state()
+    rel = await execute_planned_item(
+        tmp_path,
+        _item(package, bindings=[{
+            "role": "supplied_root",
+            "path": "uploads/mei.png",
+            "exists": True,
+            "binding_required": True,
+        }]),
+        generate=generate,
+        state=state,
+    )
+
+    canonical = tmp_path / rel
+    assert canonical.read_bytes() == tagged_bytes
+    record = _load_tag_manifest(tmp_path)[rel]
+    assert record["label"] == "Mei"
+    assert record["inherited_from"] == "uploads/mei.png"
+
+    hydrated = tmp_path.with_name(f"{tmp_path.name}-worker-b")
+    shutil.copytree(tmp_path, hydrated)
+    assert is_tagged(hydrated / rel, hydrated)
 
 
 @pytest.mark.asyncio

@@ -113,10 +113,61 @@ def _save_tag_manifest(project_dir: Path, manifest: dict) -> None:
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
 
+def _manifest_key(image_path: Path, project_dir: Path) -> str:
+    """Use a restart-safe project-relative key for a durable artifact."""
+    try:
+        return image_path.resolve().relative_to(project_dir.resolve()).as_posix()
+    except (OSError, ValueError):
+        return str(image_path)
+
+
+def _manifest_record(manifest: dict, image_path: Path, project_dir: Path) -> dict | None:
+    record = manifest.get(_manifest_key(image_path, project_dir))
+    if isinstance(record, dict):
+        return record
+    # Read old absolute-path manifests so the first post-deploy pass does not
+    # paint a second label. New writes always use the portable relative key.
+    legacy = manifest.get(str(image_path))
+    return legacy if isinstance(legacy, dict) else None
+
+
 def is_tagged(image_path: Path, project_dir: Path) -> bool:
     """Check whether an image has already been tagged (via manifest)."""
     manifest = _load_tag_manifest(project_dir)
-    return str(image_path) in manifest
+    return _manifest_record(manifest, image_path, project_dir) is not None
+
+
+def inherit_tag_record(
+    source_path: Path,
+    destination_path: Path,
+    project_dir: Path,
+    *,
+    expected_label: str = "",
+) -> bool:
+    """Record that a byte-for-byte copy inherited an existing visible tag.
+
+    Supplied uploads are tagged before they are synchronized. Package-native
+    execution then materializes those exact bytes at the canonical reference
+    path. Re-rendering the glass label on the copy would stack it twice, while
+    leaving the destination out of the manifest lets the batch safety net do
+    exactly that later. Only inherit a record when the source label agrees with
+    the package/graph label expected at the destination.
+    """
+    manifest = _load_tag_manifest(project_dir)
+    source_record = _manifest_record(manifest, source_path, project_dir)
+    if source_record is None:
+        return False
+    source_label = str(source_record.get("label") or "").strip()
+    wanted = str(expected_label or "").strip()
+    if wanted and source_label != wanted:
+        return False
+    manifest[_manifest_key(destination_path, project_dir)] = {
+        **source_record,
+        "label": wanted or source_label,
+        "inherited_from": _manifest_key(source_path, project_dir),
+    }
+    _save_tag_manifest(project_dir, manifest)
+    return True
 
 
 def _fit_font(
@@ -161,14 +212,16 @@ def tag_image(
     # Skip if already tagged, unless caller explicitly forces re-tag.
     if project_dir is not None and not force:
         manifest = _load_tag_manifest(project_dir)
-        if str(image_path) in manifest:
+        if _manifest_record(manifest, image_path, project_dir) is not None:
             return True
     # Forced re-tag: drop any stale manifest entry so the fresh label
     # supersedes whatever was written previously.
     if project_dir is not None and force:
         manifest = _load_tag_manifest(project_dir)
-        if str(image_path) in manifest:
-            del manifest[str(image_path)]
+        keys = {_manifest_key(image_path, project_dir), str(image_path)}
+        if any(key in manifest for key in keys):
+            for key in keys:
+                manifest.pop(key, None)
             _save_tag_manifest(project_dir, manifest)
 
     try:
@@ -268,7 +321,7 @@ def tag_image(
     # Record in manifest
     if project_dir is not None:
         manifest = _load_tag_manifest(project_dir)
-        manifest[str(image_path)] = {
+        manifest[_manifest_key(image_path, project_dir)] = {
             "label": label,
             "tagged_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
@@ -558,6 +611,34 @@ def _build_graph_label_map(project_dir: Path) -> dict[str, str]:
     return _build_graph_label_map_legacy(data)
 
 
+def resolve_entity_name(entity_id: str, project_dir: Path) -> str:
+    """Return the graph-authored human name for one reference-owning entity."""
+    wanted = str(entity_id or "").strip()
+    if not wanted:
+        return ""
+    _path, data = _load_graph_payload(project_dir)
+    if not data:
+        return ""
+    if data.get("schema_version") == 5 or isinstance(data.get("cast"), list):
+        for collection, id_keys in (
+            (data.get("cast") or [], ("cast_id", "cid")),
+            (data.get("props") or [], ("prop_id", "cid")),
+            (data.get("locations") or [], ("location_id", "cid")),
+            (data.get("sublocations") or [], ("location_id", "sublocation_id", "cid")),
+        ):
+            for row in collection:
+                if not isinstance(row, dict):
+                    continue
+                if wanted in {str(row.get(key) or "").strip() for key in id_keys}:
+                    return _entity_display_name(row, *id_keys, fallback=wanted)
+        return ""
+    for key in ("cast", "props", "locations", "sublocations"):
+        collection = data.get(key) or {}
+        if isinstance(collection, dict) and isinstance(collection.get(wanted), dict):
+            return _entity_display_name(collection[wanted], fallback=wanted)
+    return ""
+
+
 def _graph_mtime_stamp(project_dir: Path) -> tuple[tuple[str, float], ...] | None:
     """Stable cache key from available narrative-graph file mtimes."""
     stamps: list[tuple[str, float]] = []
@@ -744,7 +825,7 @@ def verify_ref_images_tagged(project_dir: Path, ref_image_paths: list[str]) -> t
             continue
 
         # Check if already tagged
-        if str(ref_path) in manifest:
+        if _manifest_record(manifest, ref_path, project_dir) is not None:
             continue
 
         # Determine if this path is in a TAGGED_DIR (should have been tagged)

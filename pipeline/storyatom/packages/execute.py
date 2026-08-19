@@ -22,6 +22,7 @@ from media.paths import (
     cast_age_identity_path, cast_composite_path, cast_state_variant_rel,
     frame_image_path, location_photo_grid_path, location_primary_path,
     location_variant_path, prop_image_path, prop_state_grid_path,
+    is_prop_state_grid_path,
     prop_variant_path,
 )
 from pipeline.ensemble.edit_presets import (
@@ -266,6 +267,12 @@ async def _execute_reference_grid_group(
             ),
         )
         _copy_verified_output(root, getattr(output, "image_path", None), output_rel, kind=kind)
+        tagged, visible_label = _tag_reference_output(
+            root,
+            output_rel,
+            kind,
+            first.package,
+        )
         artifacts = {item.identity: output_rel for item in items}
     else:
         location_id = _exact_authored_text(first.package, "location_id", package_kind=kind)
@@ -305,6 +312,12 @@ async def _execute_reference_grid_group(
         )
         grid_rel = location_photo_grid_path(location_id, view_class=role)
         _copy_verified_output(root, getattr(output, "image_path", None), grid_rel, kind=kind)
+        tagged, visible_label = _tag_reference_output(
+            root,
+            grid_rel,
+            kind,
+            first.package,
+        )
         variants = getattr(output, "variant_paths", None) or {}
         artifacts = {}
         for item, (variant_id, _description) in zip(items, descriptions, strict=True):
@@ -314,6 +327,13 @@ async def _execute_reference_grid_group(
                 _copy_verified_output(root, candidate, cell_rel, kind=kind)
             elif not (root / cell_rel).is_file():
                 raise RuntimeError(f"location grid did not produce authored cell {variant_id}")
+            cell_tagged, _cell_label = _tag_reference_output(
+                root,
+                cell_rel,
+                kind,
+                item.package,
+            )
+            tagged = tagged and cell_tagged
             artifacts[item.identity] = cell_rel
 
     for item in items:
@@ -324,6 +344,8 @@ async def _execute_reference_grid_group(
         lineage.update(
             {
                 "artifact_content_hash": _artifact_content_hash(root, artifact),
+                "visible_label": visible_label,
+                "image_tagged": tagged,
                 "shared_composite_artifact_id": (
                     output_rel if kind == "prop_variant" else grid_rel
                 ),
@@ -509,6 +531,116 @@ def _copy_verified_output(root: Path, source: Any, rel: str, *, kind: str) -> st
     if not dest.is_file() or dest.stat().st_size <= 0:
         raise RuntimeError(f"{kind} artifact was not materialized at {rel}")
     return rel
+
+
+def _reference_label(
+    root: Path,
+    rel: str,
+    kind: str,
+    package: dict[str, Any],
+) -> str:
+    """Resolve the authored display label without assembling visual identity."""
+    generation_fields = package.get("generation_fields")
+    explicit = next(
+        (
+            str(value).strip()
+            for value in (
+                package.get("name"),
+                package.get("label"),
+                generation_fields.get("name") if isinstance(generation_fields, dict) else "",
+            )
+            if str(value or "").strip()
+        ),
+        "",
+    )
+    # Base cast packages carry their authored name directly. Prop/location and
+    # derivative package rows currently rely on the same canonical graph name
+    # projection used by Studio cards and the legacy tagger.
+    if explicit and kind.endswith("_base"):
+        return explicit
+    try:
+        from media.image_tagger import resolve_entity_name, resolve_label
+
+        entity_type = {
+            "cast_base": "cast",
+            "cast_variant": "cast_variant",
+            "prop_base": "prop",
+            "prop_variant": "prop_variant",
+            "location_base": "location",
+            "location_variant": "location_variant",
+        }.get(kind, "")
+        entity_id = str(
+            package.get("entity_id")
+            or package.get("cast_id")
+            or package.get("prop_id")
+            or package.get("location_id")
+            or ""
+        ).strip()
+        # A location grid/cell and a prop grid belong to the entity as a whole;
+        # their filenames are composite implementation details, not authored
+        # display names. Cast/prop derivatives keep the path-specific state
+        # label when the graph provides one.
+        if kind in {"location_base", "location_variant", "prop_base"} or (
+            kind == "prop_variant"
+            and is_prop_state_grid_path(rel, str(package.get("prop_id") or ""))
+        ):
+            entity_name = str(resolve_entity_name(entity_id, root) or "").strip()
+            if entity_name:
+                return entity_name
+        resolved = str(resolve_label(root / rel, entity_type, root) or "").strip()
+        if resolved:
+            return resolved
+        entity_name = str(resolve_entity_name(entity_id, root) or "").strip()
+        if entity_name:
+            return entity_name
+    except Exception as exc:  # noqa: BLE001 - visible tagging is advisory
+        LOGGER.warning("reference_label_resolution_failed kind=%s rel=%s error=%s", kind, rel, exc)
+    return explicit
+
+
+def _tag_reference_output(
+    root: Path,
+    rel: str,
+    kind: str,
+    package: dict[str, Any],
+    *,
+    inherited_from: Path | None = None,
+) -> tuple[bool, str]:
+    """Burn the entity label into a canonical reference artifact.
+
+    This runs after revision-fenced materialization and before hashing/storage,
+    so every durable artifact and every downstream provider sees the same
+    labeled bytes. It deliberately never runs for frames or video.
+    """
+    target = root / rel
+    label = _reference_label(root, rel, kind, package)
+    if not label or not target.is_file():
+        LOGGER.warning("reference_image_tag_skipped kind=%s rel=%s label=%r", kind, rel, label)
+        return False, label
+    try:
+        from media.image_tagger import inherit_tag_record, tag_image
+
+        if inherited_from is not None and inherit_tag_record(
+            inherited_from,
+            target,
+            root,
+            expected_label=label,
+        ):
+            return True, label
+        tagged = bool(tag_image(target, label, root, force=True))
+        if not tagged:
+            LOGGER.warning("reference_image_tag_failed kind=%s rel=%s label=%r", kind, rel, label)
+        return tagged, label
+    except Exception as exc:  # noqa: BLE001 - preserve completed provider work
+        LOGGER.warning(
+            "reference_image_tag_failed kind=%s rel=%s label=%r error=%s",
+            kind,
+            rel,
+            label,
+            exc,
+            exc_info=True,
+        )
+        return False, label
 
 
 def _artifact_content_hash(root: Path, rel: str) -> str:
@@ -1010,11 +1142,20 @@ async def execute_planned_item(
             canonical_rel = _reference_output_rel(package) if package_native_contract else asset
             if package_native_contract:
                 _copy_verified_output(root, supplied, canonical_rel, kind=kind)
+            tagged, visible_label = _tag_reference_output(
+                root,
+                canonical_rel,
+                kind,
+                package,
+                inherited_from=supplied,
+            )
             lineage = _reference_lineage(item)
             lineage.update({
                 "source_asset_id": asset,
                 "reference_contract_type": "supplied_reference",
                 "selected_branch": "supplied_reference",
+                "visible_label": visible_label,
+                "image_tagged": tagged,
                 "artifact_content_hash": _artifact_content_hash(root, canonical_rel),
             })
             _stamp(
@@ -1129,7 +1270,15 @@ async def execute_planned_item(
         if not source or not Path(source).is_file() or Path(source).stat().st_size <= 0:
             raise RuntimeError(_provider_failure_message(kind, output))
         _copy_verified_output(root, source, output_rel, kind=kind)
+        tagged, visible_label = _tag_reference_output(
+            root,
+            output_rel,
+            kind,
+            package,
+        )
         lineage = _reference_lineage(item, prompt=prompt, parent=parent_rel, output=output)
+        lineage["visible_label"] = visible_label
+        lineage["image_tagged"] = tagged
         lineage["artifact_content_hash"] = _artifact_content_hash(root, output_rel)
         _stamp(state, item, status=COMPLETE, artifact=output_rel, extra=lineage)
         _stamp_alias(
