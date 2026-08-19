@@ -24,7 +24,7 @@ CURRENT_FIXTURE = (
     / "orchid_reference_contract_20260818"
 )
 EXPECTED_TRACE_HASH = "b57323b0f9aa37c80cd3ad43d230602e4fed29ee950ca2ffbc32151047b9bba4"
-EXPECTED_CURRENT_TRACE_HASH = "f6f97ed7c527b71572448cdc9e28bde6240d5babe5576fc378c1f952ed3bd0e6"
+EXPECTED_CURRENT_TRACE_HASH = "f88e7e5c2391ddf10ae27a7d09de4dcc8000b848b21df07a42cfddd61782433f"
 
 
 def test_orchid_package_trace_is_deterministic_and_media_free(
@@ -134,7 +134,7 @@ def test_current_orchid_trace_exercises_supplied_and_generated_branches() -> Non
 
     assert report["traceHash"] == EXPECTED_CURRENT_TRACE_HASH
     assert report["providerCalls"] == 0
-    assert report["packages"]["declaredCount"] == 246
+    assert report["packages"]["declaredCount"] == 250
     assert report["packages"]["byEffectiveBranch"] == {
         "gen_reference": 50,
         "supplied_reference": 3,
@@ -154,6 +154,16 @@ def test_current_orchid_trace_exercises_supplied_and_generated_branches() -> Non
         for row in trace["packages"]
         if row["packageId"] in supplied
     )
+    packages = {row["packageId"]: row["authoredPackage"] for row in trace["packages"]}
+    assert packages["pkg_cast_aqiao_state_aqiao_brushing"]["parent_package_id"] == (
+        "pkg_cast_aqiao_age_aqiao_child"
+    )
+    assert packages["pkg_cast_mei_state_mei_rehearsal"]["parent_package_id"] == (
+        "pkg_cast_mei_age_mei_adult"
+    )
+    assert packages["pkg_cast_sister_wan_state_sister_wan_chair"][
+        "parent_package_id"
+    ] == "pkg_cast_sister_wan_age_sister_wan_adult"
     assert report["gaps"] == {
         "count": 5,
         "byKind": {

@@ -6,7 +6,7 @@
     "comic",
     "frame"
   ],
-  "package_count": 246,
+  "package_count": 250,
   "packages": [
     {
       "package_kind": "cast_base",
@@ -94,16 +94,12 @@
       "delta": {
         "wardrobe": {
           "headware": "black hair kept back",
-          "top": "plain inner robe",
-          "bottoms": "undergarments",
-          "footware": "barefoot indoors",
-          "culture_id": "cul_pavilion_idiom",
-          "register": "everyday"
+          "top": "plain servant robe",
+          "bottoms": "plain servant trousers",
+          "footware": "simple shoes",
+          "register": "working"
         },
-        "condition": "narrow reed-thin frame, chipped tooth covered when laughing, brush in hand",
-        "carried": [
-          "prop_bronze_mirror"
-        ]
+        "condition": "narrow as a reed, chipped front tooth covered when she laughs"
       },
       "provider_ready": true
     },
@@ -218,12 +214,11 @@
       "target_state_id": "state_commander_zhao_drill",
       "delta": {
         "wardrobe": {
-          "headware": "queue under iron-grey sash",
-          "top": "iron-grey sash over plain robe",
+          "headware": "black hair tied under the iron-grey sash",
+          "top": "quilted training armor over the iron-grey sash",
           "bottoms": "trousers",
-          "footware": "boots",
-          "culture_id": "cul_pavilion_idiom",
-          "register": "formal"
+          "footware": "boots for drill",
+          "register": "working"
         },
         "condition": "face set against softness, back foot planted"
       },
@@ -407,13 +402,13 @@
       "target_state_id": "state_lin_working",
       "delta": {
         "wardrobe": {
-          "headware": "hair tied back with strip of grey cloth",
-          "top": "plain working shirt, sleeves rolled to elbow",
-          "bottoms": "trousers darkened at knees",
+          "headware": "black hair tied back with a strip of grey cloth that falls over the shoulder",
+          "top": "plain working shirt, sleeves rolled to the elbow",
+          "bottoms": "trousers darkened at the knees",
           "footware": "simple shoes",
           "register": "working"
         },
-        "condition": "hands brown to wrist from work; cloth fallen over shoulder"
+        "condition": "hands brown to the wrist and pale above, cloth forgotten over the shoulder"
       },
       "provider_ready": true
     },
@@ -467,6 +462,7 @@
               "age_madame_chou_elder"
             ],
             "states": [
+              "state_madame_chou_bidding",
               "state_madame_chou_flowering",
               "state_madame_chou_high_coil",
               "state_madame_chou_mistress"
@@ -484,6 +480,7 @@
               "age_madame_chou_elder"
             ],
             "states": [
+              "state_madame_chou_bidding",
               "state_madame_chou_flowering",
               "state_madame_chou_high_coil",
               "state_madame_chou_mistress"
@@ -517,6 +514,26 @@
         "face": "Pale and powdered, lines around the mouth set from command, eyes sharp and reading bids.",
         "hair": "Black, lacquered and coiled high, pinned with kingfisher feathers.",
         "marks": "None the source names; the body is kept as the house's authority."
+      },
+      "provider_ready": true
+    },
+    {
+      "package_kind": "cast_variant",
+      "package_id": "pkg_cast_madame_chou_state_madame_chou_bidding",
+      "variant_kind": "state",
+      "cast_id": "cast_madame_chou",
+      "parent_package_id": "pkg_cast_madame_chou_age_madame_chou_elder",
+      "target_age_id": "age_madame_chou_elder",
+      "target_state_id": "state_madame_chou_bidding",
+      "delta": {
+        "wardrobe": {
+          "headware": "black hair lacquered and coiled high, pinned with kingfisher feathers",
+          "top": "heaviest jade",
+          "bottoms": "formal robe",
+          "footware": "simple shoes",
+          "register": "formal"
+        },
+        "condition": "tremor of joy when the bell rings"
       },
       "provider_ready": true
     },
@@ -617,8 +634,10 @@
               "state_mei_bridal_red",
               "state_mei_bridal_red_flowering",
               "state_mei_bridal_red_running",
+              "state_mei_rehearsal",
               "state_mei_rehearsal_week",
               "state_mei_run_to_florist",
+              "state_mei_running_to_shop",
               "state_mei_training_rehearsal"
             ]
           },
@@ -639,8 +658,10 @@
               "state_mei_bridal_red",
               "state_mei_bridal_red_flowering",
               "state_mei_bridal_red_running",
+              "state_mei_rehearsal",
               "state_mei_rehearsal_week",
               "state_mei_run_to_florist",
+              "state_mei_running_to_shop",
               "state_mei_training_rehearsal"
             ]
           },
@@ -685,14 +706,13 @@
       "target_state_id": "state_mei_bridal_flowering",
       "delta": {
         "wardrobe": {
-          "headware": "high married knot already half-combed up, gold leaf along the hairline, jade pin not yet set",
-          "top": "bridal red of the shū lóng with layered gauze skirts",
-          "bottoms": "layered red skirts whose gauze lifts like a slow lake when turning",
-          "footware": "embroidered slippers for the stage",
-          "culture_id": "cul_pavilion_idiom",
+          "headware": "high married knot half-combed up with gold leaf along the hairline",
+          "top": "bridal red silk of the shū lóng",
+          "bottoms": "layered red gauze skirts",
+          "footware": "embroidered slippers",
           "register": "formal"
         },
-        "condition": "hands folded in lap on the red brocade cushion, head bowed, waiting"
+        "condition": "jade marriage pin set by Min Zhu"
       },
       "provider_ready": true
     },
@@ -743,6 +763,26 @@
     },
     {
       "package_kind": "cast_variant",
+      "package_id": "pkg_cast_mei_state_mei_rehearsal",
+      "variant_kind": "state",
+      "cast_id": "cast_mei",
+      "parent_package_id": "pkg_cast_mei_age_mei_adult",
+      "target_age_id": "age_mei_adult",
+      "target_state_id": "state_mei_rehearsal",
+      "delta": {
+        "wardrobe": {
+          "headware": "side braids",
+          "top": "rehearsal robe with long water-sleeves",
+          "bottoms": "layered rehearsal skirts",
+          "footware": "embroidered slippers with damp soles",
+          "register": "working"
+        },
+        "condition": "sweat-dampened slippers and sleeves"
+      },
+      "provider_ready": true
+    },
+    {
+      "package_kind": "cast_variant",
       "package_id": "pkg_cast_mei_state_mei_run_to_florist",
       "variant_kind": "state",
       "cast_id": "cast_mei",
@@ -762,6 +802,26 @@
         "carried": [
           "prop_safe_passage_letter"
         ]
+      },
+      "provider_ready": true
+    },
+    {
+      "package_kind": "cast_variant",
+      "package_id": "pkg_cast_mei_state_mei_running_to_shop",
+      "variant_kind": "state",
+      "cast_id": "cast_mei",
+      "parent_package_id": "pkg_cast_mei_age_mei_adult",
+      "target_age_id": "age_mei_adult",
+      "target_state_id": "state_mei_running_to_shop",
+      "delta": {
+        "wardrobe": {
+          "headware": "high married knot with jade marriage pin and gold leaf",
+          "top": "bridal red silk of the shū lóng",
+          "bottoms": "layered red gauze skirts lifting behind her",
+          "footware": "embroidered slippers",
+          "register": "formal"
+        },
+        "condition": "out of breath, sleeves lifting like water, safe-passage letter in hand"
       },
       "provider_ready": true
     },
@@ -810,6 +870,7 @@
               "age_min_zhu_adult"
             ],
             "states": [
+              "state_min_zhu_final_game",
               "state_min_zhu_first_meetings",
               "state_min_zhu_go_game",
               "state_min_zhu_go_wager",
@@ -828,6 +889,7 @@
               "age_min_zhu_adult"
             ],
             "states": [
+              "state_min_zhu_final_game",
               "state_min_zhu_first_meetings",
               "state_min_zhu_go_game",
               "state_min_zhu_go_wager",
@@ -862,6 +924,26 @@
         "face": "Heavy and soft, small dark eyes set close, the mouth that laughs when it has won.",
         "hair": "Black, tied in a queue under the dark gēsī robes.",
         "marks": "None the source names; the body shows only the rings and the weight of winning."
+      },
+      "provider_ready": true
+    },
+    {
+      "package_kind": "cast_variant",
+      "package_id": "pkg_cast_min_zhu_state_min_zhu_final_game",
+      "variant_kind": "state",
+      "cast_id": "cast_min_zhu",
+      "parent_package_id": "pkg_cast_min_zhu_age_min_zhu_adult",
+      "target_age_id": "age_min_zhu_adult",
+      "target_state_id": "state_min_zhu_final_game",
+      "delta": {
+        "wardrobe": {
+          "headware": "queue tied under the robe",
+          "top": "single dark robe with a jade toggle at the throat",
+          "bottoms": "trousers",
+          "footware": "simple shoes",
+          "register": "everyday"
+        },
+        "condition": "unhurried rolling gait, small dark eyes watching the board"
       },
       "provider_ready": true
     },
@@ -1032,14 +1114,13 @@
       "target_state_id": "state_sister_wan_chair",
       "delta": {
         "wardrobe": {
-          "headware": "coiled in the style of older courtesans who were not bought out",
-          "top": "ordinary robe, no ornament",
-          "bottoms": "unchanged",
-          "footware": "unchanged",
-          "culture_id": "cul_pavilion_idiom",
+          "headware": "coiled in the style of older courtesans",
+          "top": "ordinary robe",
+          "bottoms": "ordinary robe",
+          "footware": "simple shoes",
           "register": "everyday"
         },
-        "condition": "bearing of an abbess, patience of one who has watched the lane take girls, hand reaching for Mei's without speaking"
+        "condition": "bearing of an abbess, hand reaching for Mei’s"
       },
       "provider_ready": true
     },
@@ -5459,5 +5540,5 @@
     }
   ],
   "scope": "feature-length",
-  "authoring_revision": "sha256:705bd4f9eb4b140641c0d69ee9e451048665455953b9e270a93bae7d6ddec9de"
+  "authoring_revision": "sha256:01ac0260836344ca39cdd3a3f6cb4bab4fe5cadf4b4b91d24c928a1d45d85f1d"
 }
