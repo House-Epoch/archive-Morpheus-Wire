@@ -118,6 +118,16 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
         self.assertIn("Do not invent `dlg_` ids or source coordinates", text)
         self.assertIn("sole authority for `chr_` and `lane_`", text)
 
+    def test_creative_chrono_has_an_explicit_source_less_event_shape(self) -> None:
+        text = _prompt("chrono_agent", "creative", "feature-length")
+        self.assertIn("Literal source coverage is a floor", text)
+        self.assertIn("graph-authored event omits `extent`", text)
+        self.assertIn('"authored_from": ["nar_0001", "ke_0004", "cfl_0002"]', text)
+        self.assertIn('"warrant":', text)
+        self.assertIn('"attested": "required"', text)
+        self.assertIn('"freedom": "creative"', text)
+        self.assertIn("must never be copied", text)
+
     def test_dialogue_agent_remains_source_extraction_only(self) -> None:
         for freedom in ("balanced", "creative"):
             with self.subTest(freedom=freedom):
@@ -186,6 +196,13 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
                     or "may not invent" in text,
                     f"{scope} must keep story-fact ownership upstream",
                 )
+
+    def test_creative_dlgx_treats_source_dialogue_as_evidence_not_a_ceiling(self) -> None:
+        text = _prompt("dlgx_agent", "creative", "feature-length")
+        self.assertIn("complete playable script dialogue", text)
+        self.assertIn("including graph-authored events", text)
+        self.assertIn("evidence, not a target, ratio, quota, or ceiling", text)
+        self.assertIn("Chrono owns what happens; DLGX owns the new words", text)
 
     def test_dlgx_scope_overlays_do_not_use_historical_output_as_authority(self) -> None:
         forbidden = (

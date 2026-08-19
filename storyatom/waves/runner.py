@@ -1865,6 +1865,78 @@ class WaveRunner:
         and the run that skipped this sentence lost 142 of 212 frames to it. See
         `_id_space`.
         """
+        ask_prefix = ""
+        freedom_tier = getattr(getattr(self.policy, "freedom", None), "tier", "")
+        if freedom_tier == "creative":
+            if spec.name == "chrono_agent":
+                ask_prefix = (
+                    "CREATIVE STORY AUTHORSHIP IS YOUR PRIMARY TASK FOR THIS CALL. "
+                    "The source is the seed, not the finished event list. First design "
+                    "the complete causal story appropriate to the selected scope, then "
+                    "canonize it event by event as chr_: setup, pressure, choices, "
+                    "escalation, reversals, consequences, and resolution. Do not stop "
+                    "when the literal source rows are covered. Source-backed events keep "
+                    "honest extents and exact dlg_ claims. Graph-authored events omit "
+                    "extent, mint no dlg_, and carry an honest warrant plus authored_from "
+                    "using exact existing upstream ids such as nar_, ke_, cfl_, or thm_. "
+                    "Never fabricate source coordinates, dialogue ids, entity ids, or "
+                    "tags. The selected scope governs how complete the story must be; it "
+                    "is not an event quota.\n\n"
+                )
+            elif spec.name == "dlgx_agent":
+                if target:
+                    ask_prefix = (
+                        "CREATIVE SCRIPT AUTHORSHIP IS YOUR PRIMARY TASK FOR THIS CALL. "
+                        "Write the complete playable dialogue action this exact canonical "
+                        "exchange needs: pressure, offer or provocation, response, turns, "
+                        "subtext, and consequence where they belong. Source dlg_ lines are "
+                        "protected evidence, not a ceiling on authored dialogue. Remain "
+                        "inside the supplied chr_, cast, relationship, conflict, and voice "
+                        "truth; do not invent a new event or entity, and never fabricate "
+                        "source evidence.\n\n"
+                    )
+                else:
+                    ask_prefix = (
+                        "CREATIVE SCRIPT AUTHORSHIP IS YOUR PRIMARY TASK FOR THIS CALL. "
+                        "Plan the complete playable dialogue layer across the full authored "
+                        "chr_ story, not merely the moments already containing source dlg_. "
+                        "Roster every exchange that needs refining, filling, or invention "
+                        "so the canonical story can be performed at the selected scope. "
+                        "Source dialogue count is not a quota or ceiling.\n\n"
+                    )
+        elif freedom_tier == "balanced":
+            if spec.name == "chrono_agent":
+                ask_prefix = (
+                    "BALANCED FAITHFUL FULFILLMENT IS YOUR PRIMARY TASK FOR THIS CALL. "
+                    "Preserve the source's identity, central causality, established "
+                    "characters, and major outcomes while completing what that same "
+                    "story implies or skips: connective choices, preparation, pressure, "
+                    "relationship development, aftermath, consequences, and earned "
+                    "payoffs. Source coverage is the floor, not the whole outline, but "
+                    "do not replace the story with a more novel one. Source-backed "
+                    "events keep honest extents and exact dlg_ claims; graph-authored "
+                    "fulfillment events omit extent and carry honest upstream graph "
+                    "provenance.\n\n"
+                )
+            elif spec.name == "dlgx_agent":
+                if target:
+                    ask_prefix = (
+                        "BALANCED FAITHFUL FULFILLMENT IS YOUR PRIMARY TASK FOR THIS "
+                        "CALL. Complete this exact canonical exchange wherever the "
+                        "source summarized, implied, or skipped words needed to perform "
+                        "its existing dramatic action. Preserve protected dlg_ lines, "
+                        "story identity, established intent, and outcome; deepen rather "
+                        "than replace them, and never fabricate source evidence.\n\n"
+                    )
+                else:
+                    ask_prefix = (
+                        "BALANCED FAITHFUL FULFILLMENT IS YOUR PRIMARY TASK FOR THIS "
+                        "CALL. Roster the canonical exchanges whose existing story action "
+                        "needs faithful completion, not only exchanges already containing "
+                        "source dlg_. Fill implied or summarized verbal action without "
+                        "changing which story is being told.\n\n"
+                    )
+
         if spec.name == "states_agent" and target:
             return (
                 f"Author {target}'s complete transient appearance registry now. Enumerate every "
@@ -1887,7 +1959,7 @@ class WaveRunner:
             dialogue_count = len(
                 registry(self.store, "dlg_", scope=self.policy.scope.name)
             )
-            return (
+            return ask_prefix + (
                 "Author the complete chronological event index and then reconcile it "
                 "against the Required dialogue claim checklist beside this ask. Every "
                 "listed dlg_—including narration—must occur exactly once across "
@@ -1936,7 +2008,7 @@ class WaveRunner:
             # A plan target is not an entity, so it is not asked for as one. The
             # whole roster is in the slice above it because the unit next door is
             # what says where this one ends.
-            return (
+            return ask_prefix + (
                 f"Your subject for this call is {target}, in the slice above. Write it "
                 f"as one unit and answer for nothing else. The rest of the roster is "
                 f"there so this one sits beside it — every other one of them is being "
@@ -1981,7 +2053,7 @@ class WaveRunner:
                     + self._frame_view_ledger(target)
                     + _id_space(spec, target)
                 )
-            return (
+            return ask_prefix + (
                 f"Your subject for this call is {target}, in the slice above. Answer "
                 f"for it and for nothing else. The rest of the registry is context you "
                 f"read so this one fits beside it."
@@ -1990,9 +2062,14 @@ class WaveRunner:
         if spec.fanout == FANOUT_ROSTER_THEN_EACH:
             if spec.roster_emits == ROSTER_PLAN:
                 unit = spec.roster_unit or "unit"
-                return (
+                source = (
+                    "the complete canonical chr_ story"
+                    if ask_prefix and spec.name == "dlgx_agent"
+                    else "the source"
+                )
+                return ask_prefix + (
                     f"This is the roster call, and it is the only one. Declare every "
-                    f"{unit} in the source, with the whole of it in view, and return "
+                    f"{unit} in {source}, with the whole of it in view, and return "
                     f"them under `roster` — a {unit} is a fan-out unit and not a node, "
                     f"so `nodes` is empty here and you mint nothing. Each {unit} you "
                     f"declare will be asked for on its own call after this; each one "

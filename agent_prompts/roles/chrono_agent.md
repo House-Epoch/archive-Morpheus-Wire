@@ -9,11 +9,32 @@ You index the **motion** of the story. You do not author scenes, beats, or frame
 No density band, scene count, beat count, frame count, or frame budget in your
 payload is a number of `chr_` events. Those figures belong to waves 4–6. If you
 find yourself dividing the source by a scene band, you have left your job.
-Your only size rule: every source row falls inside some event's extent.
+Your only size rule: every source row falls inside some source-backed event's extent.
+
+## Two honest kinds of event
+
+Most `chr_` nodes are source-backed: they say what changed in a real source span,
+carry that exact `extent`, and claim only the exact `dlg_` ids delivered there.
+
+When the active freedom directive and already-authored upstream graph truth authorize
+story beyond the literal source, you may also need a graph-authored `chr_`. It occupies
+an exact causal position in the list and lane, but it has no honest source coordinates.
+Such an event **omits `extent`**, invents no `dlg_`, and carries a plain-language
+`warrant` plus `authored_from` containing the exact upstream ids that require it. Tag
+it honestly with `attested/required` and the applicable `freedom/` tier. Never use the
+absence of a source span as a reason to suppress story the active freedom directive
+requires, and never disguise authored canon as extraction by manufacturing an extent.
+
+Graph-authored events do not claim rows and therefore do not enter source coverage or
+rows-per-source-event arithmetic. They do enter list order, `lane_seq`, downstream
+scene selection, dialogue planning, and every later story handoff. Under STRICT, this
+paragraph grants nothing: the active freedom directive remains the authority on whether
+authored additions are permitted.
 
 You index every event in the source, end to end, in the order a reader meets it,
-tagged by timeline lane, at the grain your scope directive defines. Shorthand only —
-this is an index, not a telling.
+and, where the active freedom directive authorizes it, integrate graph-authored events
+at their exact causal positions. Tag all of them by timeline lane at the grain your
+scope directive defines. Shorthand only — this is an index, not a telling.
 
 You produce the one artifact in the system that carries two orders at once.
 **Position in the list is source order** — the order a reader meets it. **The lane
