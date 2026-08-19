@@ -55,7 +55,7 @@ MODEL_ROUTES: dict[str, ModelRoute] = {
     # silently regress states to unconditioned re-prompts.
     "cast_state_img2img": ModelRoute(
         primary="google/nano-banana-2-lite",
-        fallback=["google/nano-banana-pro"],
+        fallback=["google/nano-banana-2", "google/nano-banana-pro"],
     ),
     # Northstar Stage 2: the location grid generates on nano banana; pro
     # fallback keeps the chain consistent with the frame route below.

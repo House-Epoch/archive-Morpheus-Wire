@@ -378,6 +378,11 @@ def _reference_lineage(item: PlannedItem, *, prompt: str = "", parent: str = "",
         "story_atom_package": package,
         "selected_branch": str(package.get("selected_branch") or package.get("reference_contract_type") or ""),
         "input_hash": item.package_hash,
+        # A retry starts a new attempt for the same canonical package row.
+        # Clear terminal evidence from the previous attempt before spend; a
+        # new failure will stamp its current exact error in the outer loop.
+        "error": "",
+        "error_detail": {},
     }
 
 

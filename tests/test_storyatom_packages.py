@@ -637,6 +637,39 @@ async def test_failed_reference_retains_exact_pre_spend_inputs(
     assert "UPSTREAM_TRANSIENT" in row["error"]
 
 
+@pytest.mark.asyncio
+async def test_successful_reference_retry_clears_previous_failure_text(
+    tmp_path: Path,
+) -> None:
+    project = _project_with_handoff(tmp_path, _manifest(CAST_BASE))
+    state = load_production_state(project)
+    state.setdefault("artifacts", {})["pkg_cast_ren"] = {
+        "status": "failed",
+        "error": "old provider failure",
+        "error_detail": {"failure_type": "UPSTREAM_TRANSIENT"},
+    }
+    save_production_state(project, state)
+
+    async def generate(_name: str, _payload: object) -> object:
+        out = project / "provider-stage" / "recovered.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"image")
+        return SimpleNamespace(image_path=out, error=None, error_detail=None)
+
+    report = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["cast_base"],
+        scope="short-film",
+    )
+
+    row = load_production_state(project)["artifacts"]["pkg_cast_ren"]
+    assert report.failed == []
+    assert row["status"] == "complete"
+    assert row["error"] == ""
+    assert row["error_detail"] == {}
+
+
 def test_crowd_base_uses_legacy_group_prefix_and_packaged_identity() -> None:
     package = {
         "package_kind": "cast_base",
