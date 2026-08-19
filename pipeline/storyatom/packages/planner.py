@@ -89,20 +89,49 @@ def plan_packages(
     state: dict[str, Any] | None = None,
     gate_required: bool = False,
     force: bool = False,
+    include_parent_dependencies: bool = True,
 ) -> list[PlannedItem]:
     root = Path(project_dir)
     production = state if state is not None else load_production_state(root)
     wanted = set(kinds) if kinds is not None else None
-    records = list(registry.iter_records())
+    all_records = list(registry.iter_records())
+    records = list(all_records)
     if wanted is not None:
         records = [record for record in records if record.kind in wanted]
-    scoped = None if only is None else {str(item).strip() for item in only if str(item).strip()}
+    scoped = (
+        None
+        if only is None
+        else {str(item).strip() for item in only if str(item).strip()}
+    )
     if scoped is not None:
-        records = [
+        selected = [
             record
             for record in records
             if scoped.intersection(package_scope_aliases(record))
         ]
+        if include_parent_dependencies and selected:
+            # A targeted retry names the failed production unit (commonly a
+            # state or mode CID), while reference execution is a declared DAG.
+            # Include the exact parent_package_id chain mechanically so a
+            # child is never scheduled without the package that materializes
+            # its required parent artifact.  This adds no semantic inference:
+            # every edge comes directly from Story Atom's package contract.
+            by_identity = {record.identity: record for record in all_records}
+            included = {record.identity: record for record in selected}
+            frontier = list(selected)
+            while frontier:
+                child = frontier.pop()
+                parent_id = str(child.parent_package_id or "").strip()
+                if not parent_id or parent_id in included:
+                    continue
+                parent = by_identity.get(parent_id)
+                if parent is None or (wanted is not None and parent.kind not in wanted):
+                    continue
+                included[parent.identity] = parent
+                frontier.append(parent)
+            records = list(included.values())
+        else:
+            records = selected
     if any(record.kind.endswith(("_base", "_variant")) for record in records):
         records = _reference_order(_cast_order(records))
     elif records and all(record.kind in {"frame", "clip", "comic_page"} for record in records):

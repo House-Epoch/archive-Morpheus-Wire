@@ -302,6 +302,104 @@ def test_cast_tree_waits_for_parent_then_executes(tmp_path: Path) -> None:
     assert planned[1].readiness in {"waiting_for_parent", "waiting_for_reference"}
 
 
+def test_targeted_cast_state_plan_includes_exact_parent_package_closure(
+    tmp_path: Path,
+) -> None:
+    project = _project_with_handoff(
+        tmp_path, _manifest(CAST_BASE, CAST_AGE, CAST_STATE)
+    )
+    registry = PackageRegistry.load(project, scope="short-film")
+
+    planned = plan_packages(
+        project,
+        registry,
+        kinds={"cast_base", "cast_variant"},
+        only=("state_ren_oilskin",),
+    )
+
+    assert [item.identity for item in planned] == [
+        "pkg_cast_ren",
+        "pkg_cast_ren_age_ren_adult",
+        "pkg_cast_ren_state_ren_oilskin",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_targeted_cast_state_executes_declared_parent_chain(
+    tmp_path: Path,
+) -> None:
+    project = _project_with_handoff(
+        tmp_path, _manifest(CAST_BASE, CAST_AGE, CAST_STATE)
+    )
+    calls: list[tuple[str, Path | None]] = []
+
+    async def generate(name: str, payload: object) -> object:
+        calls.append((name, getattr(payload, "base_image", None)))
+        out = project / "provider-stage" / f"call-{len(calls)}.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(f"image-{len(calls)}".encode())
+        return SimpleNamespace(image_path=out)
+
+    report = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["cast_base", "cast_variant"],
+        only=["state_ren_oilskin"],
+        scope="short-film",
+    )
+
+    assert report.failed == []
+    assert report.blocked_ids == []
+    assert report.completed == [
+        "pkg_cast_ren",
+        "pkg_cast_ren_age_ren_adult",
+        "pkg_cast_ren_state_ren_oilskin",
+    ]
+    assert calls == [
+        ("cast_image", None),
+        ("cast_image", project / "cast" / "composites" / "cast_ren_ref.png"),
+        (
+            "cast_image",
+            project / "cast" / "composites" / "cast_ren_age_ren_adult_ref.png",
+        ),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_reference_runtime_submits_every_package_reference_family(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pipeline.ensemble.media_runtime import EnsembleMediaRuntime, MediaRenderReport
+
+    runtime = object.__new__(EnsembleMediaRuntime)
+    runtime.project_dir = tmp_path
+    calls: list[tuple[str, tuple[str, ...]]] = []
+
+    async def render_packages(operation, kinds, *, force=False, only=None):
+        calls.append((operation, tuple(kinds)))
+        return MediaRenderReport(operation=operation)
+
+    monkeypatch.setattr(runtime, "_render_packages", render_packages)
+    monkeypatch.setattr(runtime, "_launch_project_cover_after_references", lambda: None)
+
+    await runtime.render_references()
+
+    assert calls == [
+        (
+            "reference_build",
+            (
+                "cast_base",
+                "cast_variant",
+                "prop_base",
+                "prop_variant",
+                "location_base",
+                "location_variant",
+            ),
+        )
+    ]
+
+
 @pytest.mark.asyncio
 async def test_supplied_cast_does_not_reconstruct_identity(tmp_path: Path) -> None:
     supplied = dict(CAST_BASE)
@@ -776,7 +874,7 @@ def test_package_spend_scopes_retry_to_ready_target(tmp_path: Path) -> None:
     ]
 
 
-def test_package_spend_alias_selects_blocked_cast_state_without_charging(
+def test_package_spend_alias_includes_ready_parent_for_blocked_cast_state(
     tmp_path: Path,
 ) -> None:
     from pipeline.storyatom.packages.spend import package_spend_census
@@ -792,8 +890,8 @@ def test_package_spend_alias_selects_blocked_cast_state_without_charging(
         only=("state_ren_oilskin",),
     )
 
-    assert census.authored == 1
-    assert census.payable == ()
+    assert census.authored == 3
+    assert [row["id"] for row in census.payable] == ["pkg_cast_ren"]
 
 
 def test_package_recovery_reports_only_missing_media_dependencies(tmp_path: Path) -> None:

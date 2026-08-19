@@ -235,16 +235,7 @@ def test_reference_gate_and_queued_runtime_share_package_native_plan_hash(
     )
     project = _project(
         tmp_path,
-        [
-            {"cid": "cast_lira", "fields": {"name": "Raw graph Lira"}},
-            {
-                "cid": "prop_key",
-                "fields": {
-                    "name": "brass key",
-                    "description": "A complete agent-authored brass key renderer description.",
-                },
-            },
-        ],
+        [{"cid": "cast_lira", "fields": {"name": "Raw graph Lira"}}],
     )
     _write_cast_handoff(project)
     gate_plan = build_spend_plan(None, "references", project_dir=project)
@@ -266,14 +257,12 @@ def test_reference_gate_and_queued_runtime_share_package_native_plan_hash(
     )
 
     assert report.plan_hash == gate_plan.plan_hash
-    assert gate_plan.expected_items == (
-        "cast_base:pkg_cast_lira",
-        "reference:prop:prop_key",
-    )
-    assert len(handler.calls) == 2
+    assert gate_plan.expected_items == ("cast_base:pkg_cast_lira",)
+    assert len(handler.calls) == 1
     assert (handler.entered, handler.exited) == (1, 1)
     # The featured cast call is produced by the package executor and stamps
-    # the package identity/fingerprint; raw graph execution remains for props.
+    # the package identity/fingerprint. A revisioned handoff never mixes in
+    # raw graph semantics for an unowned entity family.
     state = json.loads(
         (project / "graph/production_state.json").read_text(encoding="utf-8")
     )
