@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 from web import workspace_sockets
@@ -114,3 +115,66 @@ def test_outline_moments_resolve_dlg_ids_to_spoken_text() -> None:
             "speaker": "Lyra",
         },
     ]
+
+
+def test_script_surface_includes_extracted_and_authored_dialogue() -> None:
+    graph = {
+        "nodes": [
+            {
+                "cid": "scene_0001",
+                "fields": {"title": "An exchange", "number": 1},
+            },
+            {
+                "cid": "beat_0001",
+                "fields": {
+                    "title": "They answer",
+                    "scene_id": "scene_0001",
+                    "dialogue": ["dlg_0001", "dlgx_chr_0001_0001"],
+                },
+            },
+            {
+                "cid": "dlg_0001",
+                "fields": {"line": "The source line.", "speaker": "cast_mei"},
+            },
+            {
+                "cid": "dlgx_chr_0001_0001",
+                "fields": {"text": "The authored answer.", "speaker": "cast_aqiao"},
+            },
+        ]
+    }
+
+    surface = workspace_sockets.resolve_surface(graph, "script")
+    surface["ready"] = True
+    dialogue = surface["values"]["script.dialogue"]
+
+    assert [line["id"] for line in dialogue] == ["dlg_0001", "dlgx_chr_0001_0001"]
+    assert "**cast_mei:** The source line." in workspace_sockets.script_markdown_from_surface(surface)
+    assert "**cast_aqiao:** The authored answer." in workspace_sockets.script_markdown_from_surface(surface)
+
+
+def test_stored_story_atom_smoke_graph_keeps_all_dlgx_on_script_surface() -> None:
+    fixture = (
+        Path(__file__).parent
+        / "fixtures"
+        / "storyatom_package_smoke"
+        / "orchid_confident_short_film_20260818"
+        / "story_atom"
+        / "orchid-handoff-smoke-final-20260818"
+        / "graph"
+        / "project_graph.json"
+    )
+    graph = json.loads(fixture.read_text(encoding="utf-8"))
+    expected = {
+        str(node.get("cid"))
+        for node in graph.get("nodes") or []
+        if str(node.get("cid") or "").startswith("dlgx_")
+    }
+
+    surface = workspace_sockets.resolve_surface(graph, "script")
+    received = {
+        str(line.get("id"))
+        for line in surface["values"]["script.dialogue"]
+    }
+
+    assert expected
+    assert expected <= received
