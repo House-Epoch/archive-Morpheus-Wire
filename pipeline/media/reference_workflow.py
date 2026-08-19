@@ -1174,13 +1174,14 @@ def _recoverable_sublocation_placeholder(item: Any) -> bool:
     These rows deliberately carry no provider payload.  The graph reference
     lane can render the same authored sublocation as a parent-image edit, but
     only after its exact parent has been resolved.  All other blocked package
-    states remain terminal.
+    states remain terminal.  The predicate is shared with recovery/gate
+    accounting via pipeline.storyatom.packages.planner.
     """
-    return (
-        _text(getattr(item, "identity", "")).startswith("pkg_subloc_")
-        and _text(getattr(item, "readiness", "")) == "waiting_for_story_atom"
-        and "not provider_ready" in _text(item.why())
+    from pipeline.storyatom.packages.planner import (
+        recoverable_sublocation_placeholder,
     )
+
+    return recoverable_sublocation_placeholder(item)
 
 
 def _select_reference_tasks(
@@ -1205,6 +1206,31 @@ def _select_reference_tasks(
         package_authority is not None
         and _text(getattr(package_authority, "file_authoring_revision", ""))
     )
+    # A recoverable named-room placeholder is authored truth with no provider
+    # payload; its render is the graph-lane parent-image edit task below.
+    # Anything here is deliberately NOT "owned" by the package lane and must
+    # schedule instead of failing the strict-authority ownership guard.
+    from pipeline.storyatom.packages.planner import sublocation_placeholder_entity_id
+
+    recoverable_subloc_ids = {
+        entity_id
+        for item in package_planned
+        if _recoverable_sublocation_placeholder(item)
+        and (entity_id := sublocation_placeholder_entity_id(item))
+    }
+    # A scoped retry names the package id (``pkg_subloc_*``); the graph task
+    # it renders is keyed by the authored ``subloc_*`` CID. Translate exactly
+    # the explicitly requested placeholders -- never widen an unrelated scope.
+    if wanted:
+        for item in package_planned:
+            if not _recoverable_sublocation_placeholder(item):
+                continue
+            entity_id = sublocation_placeholder_entity_id(item)
+            if entity_id and (
+                _text(getattr(item, "identity", "")) in wanted or entity_id in wanted
+            ):
+                wanted.add(entity_id)
+
     def package_owns(task: _ReferenceTask) -> bool:
         for item in package_planned:
             if _recoverable_sublocation_placeholder(item):
@@ -1238,6 +1264,7 @@ def _select_reference_tasks(
         include_featured_cast=not strict_agent_authority,
         strict_agent_authority=strict_agent_authority,
     )
+    expanded_parent_ids: set[str] = set()
     if wanted:
         parents = {
             (
@@ -1248,7 +1275,8 @@ def _select_reference_tasks(
             for task in scheduled
             if task.cid in wanted and task.role in {"location", "location_tour"}
         }
-        wanted |= {item for item in parents if item}
+        expanded_parent_ids = {item for item in parents if item} - wanted
+        wanted |= expanded_parent_ids
 
     pending: list[_ReferenceTask] = []
     skipped: list[str] = []
@@ -1267,9 +1295,22 @@ def _select_reference_tasks(
             if package_owns_task:
                 skipped.append(task.cid)
                 continue
-            raise MediaWorkflowError(
-                f"{task.cid} has no exact Story Atom {task.role} reference package"
-            )
+            if task.cid in expanded_parent_ids:
+                # This parent entered the scope only as a sublocation's edit
+                # base, and the scoped package plan deliberately excludes it.
+                # Its render is owned by its own package on a full plan; here
+                # it only needs to exist on disk, which the edit task verifies
+                # fail-closed at render time.
+                skipped.append(task.cid)
+                continue
+            if not (task.role == "location" and task.cid in recoverable_subloc_ids):
+                raise MediaWorkflowError(
+                    f"{task.cid} has no exact Story Atom {task.role} reference package"
+                )
+            # Recoverable sublocation placeholder: fall through to the graph
+            # lane below, which renders it as an edit of the exact authored
+            # parent still (see _tasks / _node_prompt) and prices it through
+            # the same pending list the spend gate reads.
         record = get_artifact(sa.production, task.cid)
         if _skip_existing_upload(sa, task):
             skipped.append(_text(record.get("image_artifact_id")) or task.cid)

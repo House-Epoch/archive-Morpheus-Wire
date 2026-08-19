@@ -714,9 +714,49 @@ def reference_package_status(sa: StoryAtomGraph) -> ProductionSetStatus | None:
     in_flight: list[str] = []
     decisions: list[dict[str, Any]] = []
     package_ids = {record.identity for record in records}
+    from pipeline.storyatom.packages.planner import (
+        recoverable_sublocation_placeholder,
+        sublocation_placeholder_entity_id,
+    )
+
     for item in planned:
         readiness = _text(item.readiness) or "ready_for_generation"
         identity = item.identity
+        if recoverable_sublocation_placeholder(item):
+            # A named-room placeholder is never provider_ready, so its planner
+            # readiness stays "waiting_for_story_atom" forever. Counting it as
+            # blocked wedged phase 4 permanently: the graph lane renders it as
+            # an exact parent-image edit stamped on the authored ``subloc_*``
+            # CID (live 2026-08-19, Brandon Test, 48/50 rendered and the gate
+            # could never open). Grade it by that durable artifact instead.
+            entity_id = sublocation_placeholder_entity_id(item)
+            rendered = bool(
+                (entity_id and sa._artifact_available(entity_id, "image_artifact_id"))
+                or sa._artifact_available(identity, "image_artifact_id")
+            )
+            if rendered:
+                complete.append(identity)
+            else:
+                missing.append(identity)
+            decisions.append(
+                {
+                    "packageId": identity,
+                    "detail": (
+                        f"{identity}: rendered as an exact parent-image sublocation edit"
+                        if rendered
+                        else f"{identity}: renders as an exact parent-image sublocation edit"
+                    ),
+                    **_safe_execution_contract(
+                        lane="references",
+                        readiness="complete" if rendered else "ready_for_generation",
+                        reason_code=(
+                            "fingerprints_match" if rendered else "artifact_missing"
+                        ),
+                        retryable=not rendered,
+                    ),
+                }
+            )
+            continue
         if readiness == "complete":
             complete.append(identity)
         elif readiness == "failed":

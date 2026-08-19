@@ -1228,3 +1228,145 @@ def test_clip_archive_preserves_two_container_manifest_order(
         "clips/003_clip_b_1.mp4",
         "clips/004_clip_b_2.mp4",
     ]
+
+
+class _SublocSelectSA:
+    """Minimal Story Atom handle for _select_reference_tasks paths."""
+
+    media_style = "live_clear"
+    media_style_prefix = "live action."
+
+    def __init__(self, project_dir: Path) -> None:
+        self.project_dir = project_dir
+        self.production: dict = {"artifacts": {}}
+
+    @staticmethod
+    def style_led_prompt(body: str, *, lead_instruction: str = "") -> str:
+        return "\n".join(part for part in (lead_instruction, body) if part)
+
+    @staticmethod
+    def locations() -> list[dict]:
+        return [
+            {
+                "cid": "loc_studio",
+                "name": "Studio",
+                "description": "Exact authored studio.",
+            }
+        ]
+
+    @staticmethod
+    def sublocations() -> list[dict]:
+        return []
+
+    def node(self, cid: str) -> dict | None:
+        return next(
+            (row for row in self.locations() if row.get("cid") == cid), None
+        )
+
+    def _artifact_available(self, cid: str, key: str) -> bool:
+        record = (self.production.get("artifacts") or {}).get(cid) or {}
+        return bool(record.get(key))
+
+
+def test_recoverable_sublocation_placeholder_schedules_the_parent_edit_task(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    # Live wedge 2026-08-19 (Brandon Test): 48/50 references rendered, the two
+    # pkg_subloc_* placeholders stayed "waiting_for_story_atom (package is not
+    # provider_ready)" forever, and phase 4 could never complete. The strict
+    # ownership guard used to raise "no exact Story Atom location reference
+    # package" instead of scheduling the authored parent-image edit.
+    from pipeline.media import reference_workflow
+
+    subloc_task = reference_workflow._ReferenceTask(
+        "subloc_studio_control_room",
+        "location",
+        {"cid": "subloc_studio_control_room", "name": "control room"},
+        tmp_path / "locations" / "primary" / "subloc_studio_control_room.png",
+        "subloc_studio_control_room",
+        base=tmp_path / "locations" / "primary" / "loc_studio.png",
+    )
+    authority = SimpleNamespace(file_authoring_revision="sha256:current")
+    placeholder = SimpleNamespace(
+        identity="pkg_subloc_studio_control_room",
+        kind="location_base",
+        readiness="waiting_for_story_atom",
+        package={"location_id": "subloc_studio_control_room"},
+        why=lambda: "waiting_for_story_atom (package is not provider_ready)",
+    )
+    monkeypatch.setattr(
+        reference_workflow, "_package_cast_plan",
+        lambda *_args, **_kwargs: (authority, [placeholder], []),
+    )
+    monkeypatch.setattr(reference_workflow, "_tasks", lambda *_args, **_kwargs: [subloc_task])
+
+    pending, skipped = reference_workflow._select_reference_tasks(
+        _SublocSelectSA(tmp_path),
+    )
+
+    assert [(task.role, task.cid) for task in pending] == [
+        ("location", "subloc_studio_control_room")
+    ]
+    assert skipped == []
+
+
+def test_scoped_placeholder_retry_translates_to_the_graph_cid(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    # retryTargets name the package id; the graph task is keyed by the
+    # authored subloc_* CID. A scoped retry must schedule exactly that task
+    # and must not raise on the parent that only entered scope as edit base.
+    from pipeline.media import reference_workflow
+
+    parent_row = {"cid": "loc_studio", "name": "Studio", "description": "Exact."}
+    subloc_row = {
+        "cid": "subloc_studio_control_room",
+        "name": "control room",
+        "edges": [{"type": "belongs_to", "to": "loc_studio"}],
+    }
+    parent_task = reference_workflow._ReferenceTask(
+        "loc_studio",
+        "location",
+        parent_row,
+        tmp_path / "locations" / "primary" / "loc_studio.png",
+        "loc_studio",
+    )
+    subloc_task = reference_workflow._ReferenceTask(
+        "subloc_studio_control_room",
+        "location",
+        subloc_row,
+        tmp_path / "locations" / "primary" / "subloc_studio_control_room.png",
+        "subloc_studio_control_room",
+        base=tmp_path / "locations" / "primary" / "loc_studio.png",
+    )
+    authority = SimpleNamespace(file_authoring_revision="sha256:current")
+    placeholder = SimpleNamespace(
+        identity="pkg_subloc_studio_control_room",
+        kind="location_base",
+        readiness="waiting_for_story_atom",
+        package={"location_id": "subloc_studio_control_room"},
+        why=lambda: "waiting_for_story_atom (package is not provider_ready)",
+    )
+    monkeypatch.setattr(
+        reference_workflow, "_package_cast_plan",
+        lambda *_args, **_kwargs: (authority, [placeholder], []),
+    )
+    monkeypatch.setattr(
+        reference_workflow, "_tasks",
+        lambda *_args, **_kwargs: [parent_task, subloc_task],
+    )
+
+    pending, skipped = reference_workflow._select_reference_tasks(
+        _SublocSelectSA(tmp_path),
+        only=["pkg_subloc_studio_control_room"],
+        force=True,
+    )
+
+    assert [(task.role, task.cid) for task in pending] == [
+        ("location", "subloc_studio_control_room")
+    ]
+    # The parent entered scope only as the edit base; it is owned by its own
+    # package on a full plan and must be skipped here, never re-priced.
+    assert skipped == ["loc_studio"]

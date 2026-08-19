@@ -54,6 +54,35 @@ class PlannedItem:
         return f"{self.identity}: {self.readiness} ({self.reason})"
 
 
+def recoverable_sublocation_placeholder(item: Any) -> bool:
+    """True only for Story Atom's non-executable named-room placeholder.
+
+    These ``pkg_subloc_*`` rows deliberately carry no provider payload
+    (``provider_ready`` false, empty description).  The graph reference lane
+    renders the same authored sublocation as an edit of its exact parent
+    still, so this one blocked state is recoverable.  All other blocked
+    package states remain terminal.  Shared by execution
+    (pipeline.media.reference_workflow) and gate/recovery accounting
+    (pipeline.storyatom.recovery) so "can render" and "counts toward the
+    gate" can never disagree.
+    """
+    return (
+        str(getattr(item, "identity", "") or "").startswith("pkg_subloc_")
+        and str(getattr(item, "readiness", "") or "") == WAITING_FOR_STORY_ATOM
+        and "not provider_ready" in str(item.why())
+    )
+
+
+def sublocation_placeholder_entity_id(item: Any) -> str:
+    """The authored ``subloc_*`` CID a recoverable placeholder renders as."""
+    package = getattr(item, "package", None) or {}
+    for key in ("location_id", "entity_id"):
+        value = str(package.get(key) or "").strip()
+        if value:
+            return value
+    return ""
+
+
 def _cast_order(records: Iterable[PackageRecord]) -> list[PackageRecord]:
     bases: list[PackageRecord] = []
     ages: list[PackageRecord] = []

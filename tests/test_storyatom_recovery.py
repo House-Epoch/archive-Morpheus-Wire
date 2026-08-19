@@ -628,3 +628,82 @@ def test_packaged_clip_revision_change_is_replanning_not_complete(tmp_path: Path
     }
     assert compact["state"] == "replanning"
     assert compact["reasonCode"] == "authoring_revision_mismatch"
+
+
+def test_sublocation_placeholder_counts_by_rendered_edit_not_as_blocked(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    """The non-provider_ready named-room placeholder must not wedge phase 4.
+
+    Live 2026-08-19 (Brandon Test): 48/50 references rendered, the two
+    pkg_subloc_* placeholders were classified blocked forever, so
+    references_complete could never become true even after the graph lane
+    rendered them as exact parent-image edits.
+    """
+    from types import SimpleNamespace
+
+    import pipeline.storyatom.packages as packages_module
+    from pipeline.storyatom.recovery import reference_package_status
+
+    placeholder = SimpleNamespace(
+        identity="pkg_subloc_studio_control_room",
+        kind="location_base",
+        readiness="waiting_for_story_atom",
+        package={"location_id": "subloc_studio_control_room"},
+        why=lambda: (
+            "pkg_subloc_studio_control_room: waiting_for_story_atom "
+            "(package is not provider_ready)"
+        ),
+    )
+    parent = SimpleNamespace(
+        identity="pkg_loc_studio",
+        kind="location_base",
+        readiness="complete",
+        package={"location_id": "loc_studio"},
+        why=lambda: "pkg_loc_studio: complete (fingerprints match)",
+    )
+    records = [
+        SimpleNamespace(identity="pkg_loc_studio"),
+        SimpleNamespace(identity="pkg_subloc_studio_control_room"),
+    ]
+    registry = SimpleNamespace(
+        manifest=SimpleNamespace(authoring_revision="sha256:authored"),
+        is_current=True,
+        of_kind=lambda *_kinds: records,
+    )
+    monkeypatch.setattr(packages_module, "packages_available", lambda _root: True)
+    monkeypatch.setattr(
+        packages_module.PackageRegistry, "load", classmethod(lambda _cls, _root: registry)
+    )
+    monkeypatch.setattr(
+        packages_module, "plan_packages", lambda *_args, **_kwargs: [parent, placeholder]
+    )
+
+    class _SA:
+        project_dir = tmp_path
+        production: dict = {"artifacts": {}}
+
+        def _artifact_available(self, cid: str, key: str) -> bool:
+            record = (self.production.get("artifacts") or {}).get(cid) or {}
+            return bool(record.get(key))
+
+    sa = _SA()
+
+    unrendered = reference_package_status(sa)
+    assert unrendered is not None
+    assert unrendered.blocked_ids == ()
+    assert unrendered.missing_ids == ("pkg_subloc_studio_control_room",)
+    assert unrendered.retryable_ids == ("pkg_subloc_studio_control_room",)
+    assert unrendered.ready is False
+
+    sa.production["artifacts"]["subloc_studio_control_room"] = {
+        "image_artifact_id": "locations/primary/subloc_studio_control_room.png",
+        "status": "complete",
+    }
+    rendered = reference_package_status(sa)
+    assert rendered is not None
+    assert rendered.ready is True
+    assert rendered.complete == 2
+    assert rendered.missing_ids == ()
+    assert rendered.blocked_ids == ()
