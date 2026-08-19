@@ -938,7 +938,17 @@ def _story_atom_verdict(
 
     if package_kinds and packages_available(project_dir):
         try:
-            authority = resolve_package_authority(project_dir)
+            # Story Atom publishes stage-progressive handoffs.  During the
+            # frame transition the exact frame packages are complete while
+            # later clip-plan gaps are still declared.  Price only the
+            # requested package kinds here; plan_packages below still blocks
+            # malformed/missing bindings for those kinds.  Requiring the
+            # future video family to be complete prevents the revision-fenced
+            # A -> B handoff from ever funding its media-only frame claim.
+            authority = resolve_package_authority(
+                project_dir,
+                allow_incomplete=True,
+            )
         except PackageReadError:
             # Same stale-handoff case as references: the Store/graph still
             # knows the units, so price those instead of 409'ing the gate.
@@ -1003,7 +1013,10 @@ def _story_atom_verdict(
         graph_revision = ""
         if packages_available(project_dir):
             try:
-                graph_authority = resolve_package_authority(project_dir)
+                graph_authority = resolve_package_authority(
+                    project_dir,
+                    allow_incomplete=True,
+                )
             except PackageReadError:
                 graph_authority = None
             if graph_authority is not None and graph_authority.registry is not None:
