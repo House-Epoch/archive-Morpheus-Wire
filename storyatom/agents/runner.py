@@ -549,6 +549,10 @@ def _write_nodes(
         if not isinstance(cid, str) or not cid.strip():
             problems.append(f"{spec.name}: nodes[{index}] has no usable cid")
             continue
+        edge_problem = _required_node_edge_problem(spec, item)
+        if edge_problem:
+            problems.append(f"{spec.name}: {cid} — {edge_problem}; node refused")
+            continue
         holder = None if ledger is None else ledger.claim(cid, call)
         if holder is not None and _may_supersede(cid, subject):
             holder = None
@@ -581,6 +585,26 @@ def _write_nodes(
             problems=problems,
         )
     return written, edges
+
+
+def _required_node_edge_problem(spec: AgentSpec, item: dict[str, Any]) -> str:
+    """Return a structural omission that must refuse an authored node."""
+    cid = str(item.get(CID_KEY) or "").strip()
+    if spec.name != "location_agent" or not cid.startswith("subloc_"):
+        return ""
+    edges = item.get(EDGES_KEY)
+    if not isinstance(edges, list):
+        return "requires edges[] with exactly one belongs_to edge to its parent loc_ cid"
+    parents = [
+        str(edge.get("to") or "").strip()
+        for edge in edges
+        if isinstance(edge, dict)
+        and str(edge.get("type") or "").strip() == "belongs_to"
+        and str(edge.get("to") or "").strip().startswith("loc_")
+    ]
+    if len(parents) != 1:
+        return "requires exactly one belongs_to edge to its parent loc_ cid"
+    return ""
 
 
 def _write_edges(

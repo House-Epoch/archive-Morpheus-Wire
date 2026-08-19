@@ -2941,11 +2941,13 @@ class TestIdSpace(RunnerTestCase):
                 return answer([
                     {"cid": "loc_high_forest",
                      "sub_locations": ["subloc_high_forest_sunroot_shelf"]},
-                    {"cid": "subloc_high_forest_sunroot_shelf", "name": "the sunroot shelf"},
+                    {"cid": "subloc_high_forest_sunroot_shelf", "name": "the sunroot shelf",
+                     "edges": [{"to": "loc_high_forest", "type": "belongs_to"}]},
                 ])
             return answer([
                 {"cid": "loc_high_forest", "wrap": "six orbital slices"},
-                {"cid": "subloc_high_forest_sunroot_shelf", "wrap": "six radial slices"},
+                {"cid": "subloc_high_forest_sunroot_shelf", "wrap": "six radial slices",
+                 "edges": [{"to": "loc_high_forest", "type": "belongs_to"}]},
             ])
 
         runner = self.runner(responder)
@@ -2963,14 +2965,16 @@ class TestIdSpace(RunnerTestCase):
                 return answer([
                     {"cid": "loc_forest_trail"},
                     {"cid": "loc_high_forest"},
-                    {"cid": "subloc_high_forest_sunroot_shelf", "name": "the sunroot shelf"},
+                    {"cid": "subloc_high_forest_sunroot_shelf", "name": "the sunroot shelf",
+                     "edges": [{"to": "loc_high_forest", "type": "belongs_to"}]},
                 ])
             ask = user.split("# THE ASK\n", 1)[-1]
             if "loc_forest_trail" in ask:
                 # A call reaching into a unit it was not handed and cannot see.
                 return answer([
                     {"cid": "loc_forest_trail"},
-                    {"cid": "subloc_high_forest_sunroot_shelf", "wrap": "from the trail"},
+                    {"cid": "subloc_high_forest_sunroot_shelf", "wrap": "from the trail",
+                     "edges": [{"to": "loc_high_forest", "type": "belongs_to"}]},
                 ])
             return answer([{"cid": "loc_high_forest"}])
 
@@ -2998,11 +3002,13 @@ class TestIdSpace(RunnerTestCase):
             if n == 1:
                 return answer([
                     {"cid": "loc_high_forest"},
-                    {"cid": "subloc_sunroot_shelf", "name": "the sunroot shelf"},
+                    {"cid": "subloc_sunroot_shelf", "name": "the sunroot shelf",
+                     "edges": [{"to": "loc_sunroot", "type": "belongs_to"}]},
                 ])
             return answer([
                 {"cid": "loc_high_forest"},
-                {"cid": "subloc_sunroot_shelf", "wrap": "six radial slices"},
+                {"cid": "subloc_sunroot_shelf", "wrap": "six radial slices",
+                 "edges": [{"to": "loc_sunroot", "type": "belongs_to"}]},
             ])
 
         runner = self.runner(responder)
