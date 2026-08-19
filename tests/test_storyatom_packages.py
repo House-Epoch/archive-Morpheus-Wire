@@ -32,7 +32,7 @@ from pipeline.storyatom.production_state import (
     stamp_package_execution,
 )
 
-PIN = "b33ee0bab034119dbb4349176addac0364e06a8b"
+PIN = "eedc86d88dd68c9789f9bfd74174f81a8dc870d7"
 
 CAST_BASE = {
     "package_kind": "cast_base",
