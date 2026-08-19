@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-19T19:33:18.076311+00:00`
+- Generated at: `2026-08-19T19:41:18.102575+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2038`
 - Text files embedded: `1995`
 - Binary files summarized: `43`
-- Total bytes scanned: `32232927`
+- Total bytes scanned: `32234908`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -616533,6 +616533,7 @@ def _client_for(
     heal_result: dict[str, Any] | None = None,
     catchup_last_run: dict[str, Any] | None = None,
     calls: list[tuple[str, Any]] | None = None,
+    authorize_error: Exception | None = None,
 ) -> TestClient:
     def record(name: str, payload: Any = None) -> None:
         if calls is not None:
@@ -616575,6 +616576,8 @@ def _client_for(
         expected_revision: str = "",
     ) -> None:
         record("authorize_spend", (stage, only))
+        if authorize_error is not None:
+            raise authorize_error
 
     async def completed_revision(_project_id: str) -> str:
         return completed_job_revision
@@ -617219,6 +617222,30 @@ def test_retry_recovers_qa_failed_clip_scope_from_terminal_message(tmp_path: Pat
     assert ("authorize_spend", ("clips", ("clip_scene_0006_0001",))) in calls
     spawn = next(payload for name, payload in calls if name == "spawn")
     assert spawn[2]["retry_targets"] == ("clip_scene_0006_0001",)
+
+
+def test_retry_allows_unpaid_tail_after_provider_subprocess_success(tmp_path: Path) -> None:
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        failed_job={
+            "job_key": "video_generation",
+            "target_phase": 6,
+            "message": (
+                "Pipeline job failed: FAIL: Phase 6 gate contract failed after "
+                "subprocess success: deliverable_lanes"
+            ),
+            "payload": {"failedItems": []},
+        },
+        calls=calls,
+        authorize_error=RuntimeError("clips plan has no payable items"),
+    )
+
+    response = client.post("/api/projects/project-a/workers/video_generation/retry")
+
+    assert response.status_code == 200, response.json()
+    assert ("authorize_spend", ("clips", None)) in calls
+    assert any(name == "spawn" for name, _payload in calls)
 
 
 def test_retry_of_an_unpaid_worker_records_no_spend(tmp_path: Path) -> None:
