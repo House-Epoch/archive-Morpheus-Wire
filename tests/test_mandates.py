@@ -162,6 +162,15 @@ class RolePromptsNameCid(unittest.TestCase):
                         f"emit section never names `{field}`",
                     )
 
+    def test_every_output_mandate_binds_existing_registry_identity_exactly(self) -> None:
+        for agent in sorted(AGENTS):
+            mandate = output_mandate(agent)
+            with self.subTest(agent=agent):
+                self.assertIn("Existing names, CIDs and tags are identity", mandate)
+                self.assertIn("exactly, byte-for-byte", mandate)
+                self.assertIn("never turn it into `cast_a_qiao`", mandate)
+                self.assertIn("never infer a replacement", mandate)
+
 
 class ExamplesExist(unittest.TestCase):
     def test_every_roster_agent_has_an_example(self) -> None:
@@ -220,6 +229,26 @@ class ExampleEnvelopes(unittest.TestCase):
                 doc = load(agent)
                 self.assertIsInstance(doc.get(NODES_KEY), list, NODES_KEY)
                 self.assertIsInstance(doc.get(HAS_MORE_KEY), bool, HAS_MORE_KEY)
+
+    def test_cast_example_teaches_complete_renderer_identity(self) -> None:
+        nodes = load("cast_agent")[NODES_KEY]
+        cast_nodes = [node for node in nodes if str(node.get("cid") or "").startswith("cast_")]
+        self.assertTrue(cast_nodes)
+        for node in cast_nodes:
+            with self.subTest(cid=node["cid"]):
+                self.assertIsInstance(node.get("description"), str)
+                self.assertTrue(node["description"].strip())
+                self.assertIn(node.get("primary_age_id"), node.get("ages") or [])
+                self.assertRegex(str(node.get("genotype") or ""), r"^spc_[a-z0-9_]+$")
+
+    def test_states_example_teaches_exact_multitoken_parent_bindings(self) -> None:
+        states = load("states_agent")[NODES_KEY]
+        self.assertTrue(states)
+        for state in states:
+            with self.subTest(cid=state["cid"]):
+                self.assertEqual(state["cast_id"], "cast_ren_harbourmaster")
+                self.assertEqual(state["age_id"], "age_ren_harbourmaster_adult")
+                self.assertTrue(state["cid"].startswith("state_ren_harbourmaster_"))
 
     def test_every_node_carries_a_usable_cid(self) -> None:
         # Verbatim the runner's own test: `_write_nodes` refuses anything else.

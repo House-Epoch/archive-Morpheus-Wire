@@ -281,6 +281,26 @@ _VERBATIM = (
 )
 
 
+_EXISTING_IDENTITY = """## Existing names, CIDs and tags are identity
+
+Everything already declared in an upstream registry is canonical story truth.
+Whenever you refer to an existing concept or entity, copy its `cid`, name and
+identity tags **exactly, byte-for-byte, as the registry declares them**.
+
+Do not respell, re-slug, normalize, translate, abbreviate or alias an existing
+identifier. Do not recreate an identifier from prose or from a display name. If
+the source uses another spelling, the registry still wins. For example, an
+upstream `cast_aqiao` remains `cast_aqiao`; never turn it into `cast_a_qiao`.
+
+An owned id must preserve its declared owner's complete slug. A state owned by
+`cast_ren_harbourmaster` begins `state_ren_harbourmaster_`, and its `cast_id`
+remains `cast_ren_harbourmaster`. Copy an existing `age_id`, `mode_id`, `view_id`
+or other binding from the registry; never infer a replacement from age words,
+story prose, ordering, or preference. If the required upstream identity is not
+present, do not invent a near match.
+"""
+
+
 def _node_mandate(spec: AgentSpec) -> str:
     minted = ", ".join(f"`{prefix}`" for prefix in spec.namespaces) or "your own prefix"
     wrong = ", ".join(f"`{prefix}id`" for prefix in spec.namespaces) or "`<prefix>_id`"
@@ -298,6 +318,8 @@ prose outside the object.
 ```
 
 {_VERBATIM}
+
+{_EXISTING_IDENTITY}
 
 ## `{CID_KEY}` — the one key that decides whether a node exists
 
@@ -395,6 +417,8 @@ Do not patch a `frame_`, `panel_`, scene/page/cut container, or later sibling
 
 {_VERBATIM}
 
+{_EXISTING_IDENTITY}
+
 `cid` and `field` are required. `field` is one of {fields} and nothing else.
 There is one patch for this layer because the complete container is one
 scene-wide directing decision. Author every value yourself. Nothing downstream
@@ -430,6 +454,8 @@ You patch fields on existing `video_` leaves and mint nothing.
 
 {_VERBATIM}
 
+{_EXISTING_IDENTITY}
+
 `field` is one of {fields}; every target is a {targets} leaf already declared by
 wave 8. This compatibility agent is legacy authority only.
 """
@@ -448,6 +474,8 @@ You patch fields on nodes that already exist. You mint nothing.
 ```
 
 {_VERBATIM}
+
+{_EXISTING_IDENTITY}
 
 **`{CID_KEY}` and `field` are required on every patch.** `field` is one of {fields}
 and the target is one of the {targets} nodes listed in the slice. You own {fields}

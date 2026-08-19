@@ -42,6 +42,7 @@
         "age_ren_adult"
       ],
       "primary_age_id": "age_ren_adult",
+      "description": "A tall, heavy-shouldered human adult with a long deep-lined brick-weathered face, pale grey eyes, a badly set broken nose, short receding iron-grey hair, and a white rope scar across the right hand whose last two fingers do not straighten.",
       "pitch": "low, and it does not move much",
       "timbre": "gravelled, with breath audible under it",
       "tone": "flat when nothing is pressing on it — not cold, just level",
@@ -131,6 +132,7 @@
         "age_bett_adult"
       ],
       "primary_age_id": "age_bett_child",
+      "description": "A thin, long-armed human child of counter height with a round fair face, deep-set pale grey eyes, a nose that burns red, long black hair kept back from her work, and no permanent marks.",
       "pitch": "high and it moves a great deal",
       "timbre": "clear, with no rasp in it at any age",
       "tone": "quick and faintly amused, which does not leave her even at the guild",
@@ -230,7 +232,7 @@
         }
       ],
       "first_seen": "r0088",
-      "genotype": "spc_harbour_dog, short-coat working line",
+      "genotype": "spc_harbour_dog",
       "gender": "male",
       "color": {
         "eyes": "amber, clear",
@@ -243,6 +245,7 @@
         "age_soot_adult"
       ],
       "primary_age_id": "age_soot_adult",
+      "description": "A medium, deep-chested adult harbour dog with a matte black short coat, clear amber eyes, a broad muzzle, forward-folded ears, worn dark pads, and a pale scar through the left ear tip.",
       "pitch": "low bark, short",
       "timbre": "rough, chesty",
       "tone": "quiet in the office, sharp on the quay",

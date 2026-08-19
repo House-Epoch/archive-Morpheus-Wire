@@ -98,6 +98,14 @@ sandbox root as a per-wave, per-agent view of the whole run. Both are written
 wave that raises leaves everything the waves before it recorded, rather than
 taking ninety diagnostic sentences down with it. A diagnostic that only exists
 if the run succeeds is a diagnostic for the case that does not need it.
+
+**7 · Structurally unreadable authorship stops at the wave boundary.** A provider
+may return HTTP 200 and still end halfway through a JSON field. The exact bytes
+and usage are persisted like every other answer, and the other calls already in
+that wave are allowed to finish. The next wave is not started: downstream agents
+cannot author against an entity registry that never became structurally
+readable, and packaging a partial graph would turn that failed call into silent
+drops.
 """
 
 from __future__ import annotations
@@ -146,6 +154,7 @@ from storyatom.waves.spec import (
 __all__ = [
     "RUN_REPORT_FORMAT",
     "AgentReport",
+    "AuthoringWaveFailed",
     "CallRecord",
     "PrefixMismatch",
     "RunReport",
@@ -193,6 +202,15 @@ class PrefixMismatch(RuntimeError):
 
     Run-stopping on purpose. See behaviour 2 in the module docstring: the failure
     is silent everywhere except the invoice.
+    """
+
+
+class AuthoringWaveFailed(RuntimeError):
+    """At least one call returned authorship that could not be parsed.
+
+    Raised only after the whole wave has joined and every call artifact has been
+    written. Retrying is therefore a new visible operation, never a hidden
+    replacement of the provider's first answer.
     """
 
 
@@ -472,6 +490,7 @@ class WaveRunner:
                 await self._parallel(
                     [self.run_agent(spec, primer=primer) for spec in specs]
                 )
+            self._fail_on_unparsed_authorship(report)
             self._open_gate_if_due(report)
         finally:
             self._write_run_report()
@@ -483,6 +502,25 @@ class WaveRunner:
             gated=report.gate is not None,
         )
         return report
+
+    @staticmethod
+    def _fail_on_unparsed_authorship(report: WaveReport) -> None:
+        failed = [
+            call
+            for agent in report.agents
+            for call in agent.calls
+            if not call.parsed
+        ]
+        if not failed:
+            return
+        labels = ", ".join(
+            f"{call.agent}:{call.target or 'main'}" for call in failed
+        )
+        raise AuthoringWaveFailed(
+            f"wave {report.wave} has {len(failed)} structurally unreadable "
+            f"authoring call(s): {labels}; exact outputs are preserved under "
+            f"agents/wave_{report.wave}, and downstream waves were not started"
+        )
 
     async def run_agent(self, spec: AgentSpec, *, primer: _Primer | None = None) -> AgentReport:
         """One agent: its priming call, then the rest of its fan-out.
