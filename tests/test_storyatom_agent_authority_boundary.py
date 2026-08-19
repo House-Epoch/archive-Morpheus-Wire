@@ -893,6 +893,34 @@ def test_graph_reference_missing_agent_visual_fields_fails_closed() -> None:
         )
 
 
+def test_named_sublocation_without_description_uses_parent_edit_context() -> None:
+    class _SublocationSA(_PromptSA):
+        @staticmethod
+        def node(cid: str) -> dict | None:
+            if cid == "loc_studio":
+                return {
+                    "cid": cid,
+                    "name": "United Western Recorders",
+                    "description": "A worn 1960s recording studio under tungsten light.",
+                }
+            return None
+
+    prompt = _node_prompt(
+        _SublocationSA(),
+        {
+            "cid": "subloc_studio_vocal_booth",
+            "name": "Vocal booth",
+            "edges": [{"type": "belongs_to", "to": "loc_studio"}],
+        },
+        role="location",
+        strict_agent_authority=True,
+    )
+
+    assert "Vocal booth, an interior space within United Western Recorders" in prompt
+    assert "Preserve the parent location's established visual identity" in prompt
+    assert "worn 1960s recording studio" in prompt
+
+
 def test_current_graph_reference_transports_one_exact_agent_field() -> None:
     prop_description = "Hammered brass, a dark solder seam, mica clouded by use."
     prop_prompt = _node_prompt(

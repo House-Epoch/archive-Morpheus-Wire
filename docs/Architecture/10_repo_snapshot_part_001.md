@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-19T20:11:58.478966+00:00`
+- Generated at: `2026-08-19T20:27:18.338155+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2038`
 - Text files embedded: `1995`
 - Binary files summarized: `43`
-- Total bytes scanned: `32236703`
+- Total bytes scanned: `32239109`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -278536,6 +278536,25 @@ def _node_prompt(
     }:
         field = "appearance" if role == "prop_mode" else "description"
         exact = row.get(field)
+        if (
+            role == "location"
+            and (not isinstance(exact, str) or not exact.strip())
+            and cid.startswith("subloc_")
+        ):
+            parent_id = _explicit_parent_loc_id(row)
+            parent = sa.node(parent_id) if parent_id else None
+            parent_name = _text(
+                (parent or {}).get("name") or (parent or {}).get("cid") or parent_id
+            )
+            parent_description = _text((parent or {}).get("description"))
+            sublocation_name = _text(row.get("name") or cid)
+            if parent_name:
+                exact = (
+                    f"{sublocation_name}, an interior space within {parent_name}. "
+                    f"Preserve the parent location's established visual identity."
+                )
+                if parent_description:
+                    exact += f" Parent location context: {parent_description}"
         if not isinstance(exact, str) or not exact.strip():
             raise MediaWorkflowError(
                 f"{cid or role} has no exact agent-authored {field}"
@@ -278905,7 +278924,14 @@ def _package_cast_plan(
         plan_packages,
     )
 
-    authority = consume_package_authority(sa.project_dir)
+    # A named sublocation is rendered as an edit of its authored parent still.
+    # Its missing standalone prose is therefore recoverable in this lane: the
+    # parent image supplies place identity and the sublocation name supplies
+    # the requested room. Keep every other authored-package gap fail-closed.
+    authority = consume_package_authority(
+        sa.project_dir,
+        allowed_gap_kinds=("location_reference_description_missing",),
+    )
     if authority.lane == LANE_LEGACY_GRAPH:
         return None, [], []
     if authority.registry is None:
@@ -389525,6 +389551,7 @@ def consume_package_authority(
     scope: str | None = None,
     expected_authoring_revision: str | None = None,
     allow_incomplete: bool = False,
+    allowed_gap_kinds: tuple[str, ...] = (),
 ) -> Any:
     """Canonical execution-authority entrypoint for downstream consumers.
 
@@ -389539,6 +389566,7 @@ def consume_package_authority(
         scope=scope,
         expected_authoring_revision=expected_authoring_revision,
         allow_incomplete=allow_incomplete,
+        allowed_gap_kinds=allowed_gap_kinds,
     )
 
 
@@ -622695,6 +622723,34 @@ def test_graph_reference_missing_agent_visual_fields_fails_closed() -> None:
             role="location",
             strict_agent_authority=True,
         )
+
+
+def test_named_sublocation_without_description_uses_parent_edit_context() -> None:
+    class _SublocationSA(_PromptSA):
+        @staticmethod
+        def node(cid: str) -> dict | None:
+            if cid == "loc_studio":
+                return {
+                    "cid": cid,
+                    "name": "United Western Recorders",
+                    "description": "A worn 1960s recording studio under tungsten light.",
+                }
+            return None
+
+    prompt = _node_prompt(
+        _SublocationSA(),
+        {
+            "cid": "subloc_studio_vocal_booth",
+            "name": "Vocal booth",
+            "edges": [{"type": "belongs_to", "to": "loc_studio"}],
+        },
+        role="location",
+        strict_agent_authority=True,
+    )
+
+    assert "Vocal booth, an interior space within United Western Recorders" in prompt
+    assert "Preserve the parent location's established visual identity" in prompt
+    assert "worn 1960s recording studio" in prompt
     with pytest.raises(MediaWorkflowError, match="degree-view cells"):
         _node_prompt(
             _PromptSA(),
