@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-19T07:16:58.621189+00:00`
+- Generated at: `2026-08-19T18:40:32.892981+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
-- Included files: `2036`
-- Text files embedded: `1993`
+- Included files: `2037`
+- Text files embedded: `1994`
 - Binary files summarized: `43`
-- Total bytes scanned: `32133273`
+- Total bytes scanned: `32218794`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -560,7 +560,7 @@ jobs:
             --scope short-film \
             --state tests/fixtures/storyatom_package_smoke/orchid_confident_short_film_20260818/smoke_production_state.json \
             --expectations tests/fixtures/storyatom_package_smoke/orchid_confident_short_film_20260818/expectations.json \
-            --expect-trace-hash b9053054bd773a563799b37ee70bea5d48eba0014d44d630acccae5dbc25b7f8 \
+            --expect-trace-hash ea02bcda7cddea6556df3fed2c8fdcb33e0777031be5b1449941491c3fdf3b5b \
             --verify-repeat
       - name: Dependency audit
         # Was silently neutered with "|| true"; surface audit results instead.
@@ -1104,7 +1104,7 @@ COPY --from=frontend-build /app/apps/morpheus-studio/dist /app/apps/morpheus-stu
 # are only visible to this RUN when declared as ARG (Railway maps matching
 # vars → build-args). Use GitHub's x-access-token HTTPS form — Bearer
 # extraHeader fails on Metal with "could not read Username for https://github.com".
-ARG STORY_ATOM_REF=3c1175b8993dd5c51f19f406ad56ee4cc7b4af63
+ARG STORY_ATOM_REF=eedc86d88dd68c9789f9bfd74174f81a8dc870d7
 ARG GITHUB_TOKEN
 ARG GH_TOKEN
 COPY scripts/restore_story_atom.sh /tmp/restore_story_atom.sh
@@ -128943,6 +128943,7 @@ from core.financials import (
     bundle_credits,
     job_credits_exact,
 )
+from core.spend_guard import may_start
 
 logger = logging.getLogger("core.economy")
 
@@ -129279,10 +129280,10 @@ async def economy_preflight_gate(
     min_hold_credits: int = 0,
     authoring_revision: str | None = None,
 ) -> EconomyPreflightResult:
-    """Pre-flight credit gate: estimate cost, check balance, place hold.
+    """Pre-flight credit gate: check solvency and open a post-paid meter.
 
     When the economy is disabled or in audit mode, the gate logs what it
-    would do but does not block.
+    would do but does not block. No wallet transaction is written here.
     """
     revision = str(authoring_revision or "").strip() or None
     if not economy_enabled():
@@ -129340,11 +129341,12 @@ async def economy_preflight_gate(
     wallet = await persistence.get_wallet(user_id)
     balance = float(wallet.get("balance_credits") or 0) if wallet else 0.0
 
-    if hold_amount > 0 and balance < hold_amount:
+    start_decision = may_start(balance)
+    if hold_amount > 0 and not start_decision.allowed:
         reason = "insufficient_credits"
         logger.warning(
             "economy_preflight_blocked user=%s tier=%s balance=%.4f required=%.4f audit=%s",
-            user_id, tier_id, balance, hold_amount, audit_only,
+            user_id, tier_id, balance, start_decision.required_credits, audit_only,
         )
         if audit_only:
             return EconomyPreflightResult(
@@ -129356,7 +129358,7 @@ async def economy_preflight_gate(
                 hold_id=None,
                 balance_credits=balance,
                 audit_only=True,
-                required_hold_credits=hold_amount,
+                required_hold_credits=start_decision.required_credits,
                 authoring_revision=revision,
             )
         return EconomyPreflightResult(
@@ -129368,7 +129370,7 @@ async def economy_preflight_gate(
             hold_id=None,
             balance_credits=balance,
             audit_only=False,
-            required_hold_credits=hold_amount,
+            required_hold_credits=start_decision.required_credits,
             authoring_revision=revision,
         )
 
@@ -129385,12 +129387,15 @@ async def economy_preflight_gate(
                 "economy_preflight_hold_lookup_failed user=%s job=%s err=%s",
                 user_id, pipeline_job_id, exc,
             )
-        if existing_hold and float(existing_hold.get("hold_credits") or 0) >= hold_amount:
+        if (
+            existing_hold
+            and str(existing_hold.get("billing_mode") or "legacy_prepaid") == "postpaid_meter"
+        ):
             hold_id = str(existing_hold.get("id") or "") or None
             if hold_id:
                 return EconomyPreflightResult(
                     allowed=True,
-                    reason="hold_reused",
+                    reason="postpaid_meter_reused",
                     tier_id=tier_id,
                     markup_rate=markup_rate,
                     estimated_cost_credits=estimated_credits,
@@ -129401,20 +129406,7 @@ async def economy_preflight_gate(
                     authoring_revision=revision,
                 )
 
-        debit_applied = False
         try:
-            await persistence.debit_credits(
-                user_id,
-                hold_amount,
-                "job_hold",
-                reference_id=pipeline_job_id,
-                reference_kind="pipeline_job",
-                tier_id=tier_id,
-                markup_rate=markup_rate,
-                description=f"Hold — {stage_label_from_job_ref(pipeline_job_id)} (refunds if unused)",
-                metadata={"authoring_revision": revision} if revision else None,
-            )
-            debit_applied = True
             hold_row = await persistence.create_hold(
                 user_id=user_id,
                 pipeline_job_id=pipeline_job_id,
@@ -129423,36 +129415,14 @@ async def economy_preflight_gate(
                 tier_id=tier_id,
                 api_markup_rate=markup_rate,
                 authoring_revision=revision,
+                billing_mode="postpaid_meter",
             )
             hold_id = str(hold_row.get("id") or "")
-            wallet = await persistence.get_wallet(user_id)
-            balance = float(wallet.get("balance_credits") or 0) if wallet else 0.0
         except Exception as exc:
             logger.warning(
                 "economy_preflight_hold_failed user=%s job=%s err=%s",
                 user_id, pipeline_job_id, exc,
             )
-            if debit_applied and not audit_only:
-                try:
-                    await persistence.credit_credits(
-                        user_id,
-                        hold_amount,
-                        "hold_release",
-                        reference_id=pipeline_job_id,
-                        reference_kind="pipeline_job",
-                        tier_id=tier_id,
-                        description=(
-                            f"Refund — hold row failed for "
-                            f"{stage_label_from_job_ref(pipeline_job_id)}"
-                        ),
-                    )
-                    wallet = await persistence.get_wallet(user_id)
-                    balance = float(wallet.get("balance_credits") or 0) if wallet else balance
-                except Exception as refund_exc:
-                    logger.error(
-                        "economy_preflight_hold_refund_failed user=%s job=%s err=%s",
-                        user_id, pipeline_job_id, refund_exc,
-                    )
             if not audit_only:
                 return EconomyPreflightResult(
                     allowed=False,
@@ -129469,14 +129439,14 @@ async def economy_preflight_gate(
 
     return EconomyPreflightResult(
         allowed=True,
-        reason="hold_placed" if hold_id else "no_hold_needed",
+        reason="postpaid_meter_created" if hold_id else "no_meter_needed",
         tier_id=tier_id,
         markup_rate=markup_rate,
         estimated_cost_credits=estimated_credits,
         hold_id=hold_id,
         balance_credits=balance,
         audit_only=audit_only,
-        required_hold_credits=hold_amount,
+        required_hold_credits=start_decision.required_credits if hold_amount > 0 else 0,
         authoring_revision=revision,
     )
 
@@ -130363,11 +130333,34 @@ async def settle_job(
             logger.debug("settle_job_total_sum_failed hold=%s err=%s", hold_id, exc)
             platform_loss_usd = 0.0
 
-    # Production commits hold + wallet + ledger in one DB transaction. Keep
+    billing_mode = str(hold.get("billing_mode") or "legacy_prepaid").strip()
+    postpaid = billing_mode == "postpaid_meter"
+
+    # Production commits meter/hold + wallet + ledger in one DB transaction. Keep
     # the filtered-PATCH path for older schemas and lightweight test doubles.
     atomic = hasattr(persistence, "settle_hold_atomic")
     try:
-        if atomic:
+        if postpaid:
+            postpaid_settle = getattr(persistence, "settle_postpaid_meter_atomic", None)
+            if not callable(postpaid_settle):
+                raise RuntimeError("postpaid_settlement_rpc_unavailable")
+            transition = await postpaid_settle(
+                hold_id,
+                actual_cost_usd=actual_base_cost,
+                settled_credits=actual_credits,
+                description=(
+                    f"Charge for completed durable output from {stage_label_from_job_ref(pipeline_job_id)}"
+                    if durable_outputs_only
+                    else f"Charge for completed {stage_label_from_job_ref(pipeline_job_id)}"
+                ),
+                metadata={
+                    "usage_job_id": usage_job_id,
+                    "durable_outputs_only": durable_outputs_only,
+                    "cost_route": routed.as_dict() if routed is not None else None,
+                },
+            )
+            flipped = bool(transition and transition.get("transitioned"))
+        elif atomic:
             transition = await persistence.settle_hold_atomic(
                 hold_id,
                 actual_cost_usd=actual_base_cost,
@@ -130399,7 +130392,7 @@ async def settle_job(
         )
         return None
 
-    if not atomic and actual_credits < held_credits:
+    if not postpaid and not atomic and actual_credits < held_credits:
         refund = held_credits - actual_credits
         try:
             await persistence.credit_credits(
@@ -130417,7 +130410,7 @@ async def settle_job(
                 "(hold is settled; replay this refund manually)",
                 hold_id, user_id, held_credits - actual_credits, exc,
             )
-    elif not atomic and actual_credits > held_credits:
+    elif not postpaid and not atomic and actual_credits > held_credits:
         overage = actual_credits - held_credits
         try:
             await persistence.debit_credits(
@@ -130481,8 +130474,9 @@ async def settle_job(
         "usage_job_id": usage_job_id,
         "durable_outputs_only": durable_outputs_only,
         "cost_route": routed.as_dict() if routed is not None else None,
-        "refunded": max(0, held_credits - actual_credits),
-        "overage": max(0, actual_credits - held_credits),
+        "billing_mode": billing_mode,
+        "refunded": 0 if postpaid else max(0, held_credits - actual_credits),
+        "overage": 0 if postpaid else max(0, actual_credits - held_credits),
     }
 
 
@@ -130538,6 +130532,8 @@ async def release_hold(
     user_id = str(hold["user_id"])
     tier_id = str(hold.get("tier_id") or "payg")
     held_credits = float(hold.get("hold_credits") or 0)
+    billing_mode = str(hold.get("billing_mode") or "legacy_prepaid").strip()
+    postpaid = billing_mode == "postpaid_meter"
 
     try:
         platform_loss_usd = await persistence.sum_job_total_api_cost(
@@ -130549,7 +130545,23 @@ async def release_hold(
 
     atomic = hasattr(persistence, "settle_hold_atomic")
     try:
-        if atomic:
+        if postpaid:
+            postpaid_settle = getattr(persistence, "settle_postpaid_meter_atomic", None)
+            if not callable(postpaid_settle):
+                raise RuntimeError("postpaid_settlement_rpc_unavailable")
+            transition = await postpaid_settle(
+                hold_id,
+                actual_cost_usd=0,
+                settled_credits=0,
+                release=True,
+                description=f"Closed uncharged meter for {stage_label_from_job_ref(pipeline_job_id)}",
+                metadata={
+                    "usage_job_id": usage_job_id,
+                    "platform_loss_usd": platform_loss_usd,
+                },
+            )
+            flipped = bool(transition and transition.get("transitioned"))
+        elif atomic:
             transition = await persistence.settle_hold_atomic(
                 hold_id,
                 actual_cost_usd=0,
@@ -130574,7 +130586,7 @@ async def release_hold(
         )
         return None
 
-    if not atomic and held_credits > 0:
+    if not postpaid and not atomic and held_credits > 0:
         try:
             await persistence.credit_credits(
                 user_id,
@@ -130614,7 +130626,8 @@ async def release_hold(
     return {
         "hold_id": hold_id,
         "pipeline_job_id": pipeline_job_id,
-        "released_credits": held_credits,
+        "released_credits": 0.0 if postpaid else held_credits,
+        "billing_mode": billing_mode,
         "platform_loss_usd": platform_loss_usd,
         "usage_job_id": usage_job_id,
     }
@@ -137829,7 +137842,7 @@ STORY_SUBMODULE = "story_atom"
 # `pages` job died on an argparse usage string while the repo, the submodule and
 # the Dockerfile all agreed on a vendor that had them. Keep this equal to the
 # submodule pin and to Dockerfile ARG STORY_ATOM_REF; tests enforce all three.
-STORY_ATOM_PINNED_REF = "3c1175b8993dd5c51f19f406ad56ee4cc7b4af63"
+STORY_ATOM_PINNED_REF = "eedc86d88dd68c9789f9bfd74174f81a8dc870d7"
 
 # Written by scripts/restore_story_atom.sh, which strips .git from the runtime
 # image; in a container it is the only record of what was installed.
@@ -138452,12 +138465,15 @@ and project. Gateways rolling ahead of that migration must page the ledger to
 exhaustion and return a recoverable error when no durable persistence is
 available; displaying a false zero is forbidden.
 
-Workers stamp the exact credit-hold ID into each usage attempt. A successful
-attempt settles canonical request costs through `core.cost_router`. A failed
-attempt may settle only provider calls whose declared output path exists as a
-durable project asset in Supabase Object Storage; all other spend is platform
-loss and the unused reservation is released. Historical balance correction is
-a separate, audited operation and must never be inferred from a UI rollout.
+Workers stamp the exact billing-meter ID into each usage attempt. New meters
+use `billing_mode=postpaid_meter` and move no wallet credits when work starts.
+A successful attempt atomically debits the canonical request cost through
+`core.cost_router` when the completed work settles. A failed attempt may charge
+only provider calls whose declared output path exists as a durable project
+asset in Supabase Object Storage; all other spend is platform loss and the
+meter closes without a wallet transaction. Legacy prepaid holds retain their
+refund behavior until drained. Historical balance correction is a separate,
+audited operation and must never be inferred from a UI rollout.
 
 ### xAI video has no rung-2 source (open vendor ask)
 
@@ -138607,8 +138623,9 @@ fails.
   snapshotted into the payment order before Stripe checkout.
 - Media and text settle from aggregate canonical job cost. Per-request
   rounding is forbidden because it makes realized margin drift from the model.
-- A pipeline hold reserves the full current media plan ceiling. Image plans
-  include the explicit retry headroom defined by the versioned rate card.
+- Paid pipeline work uses a one-credit solvency doorway and a non-financial
+  execution meter. It never reserves the media-plan ceiling or reduces the
+  displayed wallet before completed work exists.
 - Unlimited provider generation is not a supported product.
 
 Stripe card fees are a payment cost, not provider COGS. Financial reporting
@@ -146095,10 +146112,61 @@ def _save_tag_manifest(project_dir: Path, manifest: dict) -> None:
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
 
+def _manifest_key(image_path: Path, project_dir: Path) -> str:
+    """Use a restart-safe project-relative key for a durable artifact."""
+    try:
+        return image_path.resolve().relative_to(project_dir.resolve()).as_posix()
+    except (OSError, ValueError):
+        return str(image_path)
+
+
+def _manifest_record(manifest: dict, image_path: Path, project_dir: Path) -> dict | None:
+    record = manifest.get(_manifest_key(image_path, project_dir))
+    if isinstance(record, dict):
+        return record
+    # Read old absolute-path manifests so the first post-deploy pass does not
+    # paint a second label. New writes always use the portable relative key.
+    legacy = manifest.get(str(image_path))
+    return legacy if isinstance(legacy, dict) else None
+
+
 def is_tagged(image_path: Path, project_dir: Path) -> bool:
     """Check whether an image has already been tagged (via manifest)."""
     manifest = _load_tag_manifest(project_dir)
-    return str(image_path) in manifest
+    return _manifest_record(manifest, image_path, project_dir) is not None
+
+
+def inherit_tag_record(
+    source_path: Path,
+    destination_path: Path,
+    project_dir: Path,
+    *,
+    expected_label: str = "",
+) -> bool:
+    """Record that a byte-for-byte copy inherited an existing visible tag.
+
+    Supplied uploads are tagged before they are synchronized. Package-native
+    execution then materializes those exact bytes at the canonical reference
+    path. Re-rendering the glass label on the copy would stack it twice, while
+    leaving the destination out of the manifest lets the batch safety net do
+    exactly that later. Only inherit a record when the source label agrees with
+    the package/graph label expected at the destination.
+    """
+    manifest = _load_tag_manifest(project_dir)
+    source_record = _manifest_record(manifest, source_path, project_dir)
+    if source_record is None:
+        return False
+    source_label = str(source_record.get("label") or "").strip()
+    wanted = str(expected_label or "").strip()
+    if wanted and source_label != wanted:
+        return False
+    manifest[_manifest_key(destination_path, project_dir)] = {
+        **source_record,
+        "label": wanted or source_label,
+        "inherited_from": _manifest_key(source_path, project_dir),
+    }
+    _save_tag_manifest(project_dir, manifest)
+    return True
 
 
 def _fit_font(
@@ -146143,14 +146211,16 @@ def tag_image(
     # Skip if already tagged, unless caller explicitly forces re-tag.
     if project_dir is not None and not force:
         manifest = _load_tag_manifest(project_dir)
-        if str(image_path) in manifest:
+        if _manifest_record(manifest, image_path, project_dir) is not None:
             return True
     # Forced re-tag: drop any stale manifest entry so the fresh label
     # supersedes whatever was written previously.
     if project_dir is not None and force:
         manifest = _load_tag_manifest(project_dir)
-        if str(image_path) in manifest:
-            del manifest[str(image_path)]
+        keys = {_manifest_key(image_path, project_dir), str(image_path)}
+        if any(key in manifest for key in keys):
+            for key in keys:
+                manifest.pop(key, None)
             _save_tag_manifest(project_dir, manifest)
 
     try:
@@ -146250,7 +146320,7 @@ def tag_image(
     # Record in manifest
     if project_dir is not None:
         manifest = _load_tag_manifest(project_dir)
-        manifest[str(image_path)] = {
+        manifest[_manifest_key(image_path, project_dir)] = {
             "label": label,
             "tagged_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
@@ -146540,6 +146610,34 @@ def _build_graph_label_map(project_dir: Path) -> dict[str, str]:
     return _build_graph_label_map_legacy(data)
 
 
+def resolve_entity_name(entity_id: str, project_dir: Path) -> str:
+    """Return the graph-authored human name for one reference-owning entity."""
+    wanted = str(entity_id or "").strip()
+    if not wanted:
+        return ""
+    _path, data = _load_graph_payload(project_dir)
+    if not data:
+        return ""
+    if data.get("schema_version") == 5 or isinstance(data.get("cast"), list):
+        for collection, id_keys in (
+            (data.get("cast") or [], ("cast_id", "cid")),
+            (data.get("props") or [], ("prop_id", "cid")),
+            (data.get("locations") or [], ("location_id", "cid")),
+            (data.get("sublocations") or [], ("location_id", "sublocation_id", "cid")),
+        ):
+            for row in collection:
+                if not isinstance(row, dict):
+                    continue
+                if wanted in {str(row.get(key) or "").strip() for key in id_keys}:
+                    return _entity_display_name(row, *id_keys, fallback=wanted)
+        return ""
+    for key in ("cast", "props", "locations", "sublocations"):
+        collection = data.get(key) or {}
+        if isinstance(collection, dict) and isinstance(collection.get(wanted), dict):
+            return _entity_display_name(collection[wanted], fallback=wanted)
+    return ""
+
+
 def _graph_mtime_stamp(project_dir: Path) -> tuple[tuple[str, float], ...] | None:
     """Stable cache key from available narrative-graph file mtimes."""
     stamps: list[tuple[str, float]] = []
@@ -146726,7 +146824,7 @@ def verify_ref_images_tagged(project_dir: Path, ref_image_paths: list[str]) -> t
             continue
 
         # Check if already tagged
-        if str(ref_path) in manifest:
+        if _manifest_record(manifest, ref_path, project_dir) is not None:
             continue
 
         # Determine if this path is in a TAGGED_DIR (should have been tagged)
@@ -154880,7 +154978,22 @@ def _merge_hydrated_production_state(target: Path, remote: bytes) -> bytes:
     }
     for cid, row in (local_state.get("artifacts") or {}).items():
         if isinstance(row, dict) and str(cid).strip():
-            merged_row = {**artifacts.get(str(cid), {}), **row}
+            remote_row = dict(artifacts.get(str(cid), {}))
+            remote_updated = _parse_iso_timestamp_seconds(
+                str(remote_row.get("updated_at") or "")
+            )
+            local_updated = _parse_iso_timestamp_seconds(
+                str(row.get("updated_at") or "")
+            )
+            remote_wins = bool(
+                remote_updated is not None
+                and (local_updated is None or remote_updated > local_updated)
+            )
+            merged_row = (
+                {**row, **remote_row}
+                if remote_wins
+                else {**remote_row, **row}
+            )
             dialogue_status = str(merged_row.get("dialogue_status") or "").strip().lower()
             if (
                 dialogue_status
@@ -155954,10 +156067,22 @@ class Assets(Economy):
 
     async def download_storage_object(self, bucket: str, object_path: str) -> bytes:
         encoded = quote(object_path, safe="/")
+        # Project coordination objects are mutable at stable logical paths.
+        # Supabase's Storage edge can otherwise return the previous object
+        # immediately after a successful overwrite even though the asset row
+        # already advertises the new checksum. That split-brain response let a
+        # fresh pod hydrate stale production_state.json and write old lineage
+        # back over a newer export. Every authenticated server-side download
+        # therefore gets a unique cache key and explicit revalidation headers.
+        cache_bust = str(time.time_ns())
         response = await self._request(
             "GET",
-            f"/storage/v1/object/authenticated/{bucket}/{encoded}",
-            headers=self._headers(),
+            f"/storage/v1/object/authenticated/{bucket}/{encoded}?cache_bust={cache_bust}",
+            headers={
+                **self._headers(),
+                "Cache-Control": "no-cache, no-store, max-age=0",
+                "Pragma": "no-cache",
+            },
         )
         return response.content
 
@@ -158092,7 +158217,7 @@ TRANSACTION_COLUMNS = (
 HOLD_COLUMNS = (
     "id,user_id,pipeline_job_id,hold_credits,status,estimated_cost_usd,"
     "actual_cost_usd,settled_credits,tier_id,api_markup_rate,authoring_revision,"
-    "created_at,settled_at"
+    "billing_mode,created_at,settled_at"
 )
 SUBSCRIPTION_COLUMNS = (
     "id,user_id,tier_id,status,current_period_start,current_period_end,"
@@ -158336,6 +158461,7 @@ class Economy(Usage):
         tier_id: str,
         api_markup_rate: float,
         authoring_revision: str | None = None,
+        billing_mode: str = "legacy_prepaid",
     ) -> dict[str, Any]:
         revision = str(authoring_revision or "").strip() or None
         rows = await self.upsert_rows(
@@ -158348,6 +158474,7 @@ class Economy(Usage):
                 "tier_id": tier_id,
                 "api_markup_rate": api_markup_rate,
                 "authoring_revision": revision,
+                "billing_mode": str(billing_mode or "legacy_prepaid"),
                 "status": "held",
             },
             on_conflict="id",
@@ -158436,6 +158563,29 @@ class Economy(Usage):
                 "p_settled_credits": settled_credits,
                 "p_release": release,
                 "p_description": description,
+            },
+        )
+
+    async def settle_postpaid_meter_atomic(
+        self,
+        hold_id: str,
+        *,
+        actual_cost_usd: float,
+        settled_credits: float,
+        release: bool = False,
+        description: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Atomically close a post-paid meter and debit only completed work."""
+        return await self.rpc(
+            "economy_settle_postpaid_meter",
+            payload={
+                "p_hold_id": hold_id,
+                "p_actual_cost_usd": actual_cost_usd,
+                "p_settled_credits": settled_credits,
+                "p_release": release,
+                "p_description": description,
+                "p_metadata": metadata or {},
             },
         )
 
@@ -183873,6 +184023,7 @@ class EnsembleMediaRuntime:
         report.skipped.extend(family.skipped)
         report.completed.extend(family.completed)
         report.failures.extend([*family.failed, *family.blocked_ids])
+        report.item_errors.update(family.item_errors)
         blocked_by_id = {
             item.identity: item.why()
             for item in family.planned
@@ -184540,8 +184691,20 @@ class EnsembleMediaRuntime:
             pass
         try:
             self._ensure_project_cover_after_references()
-        except Exception:
-            pass
+        except Exception as exc:  # cover is non-blocking, but never invisible
+            LOGGER.exception(
+                "project_cover_after_references_failed project_dir=%s error=%s",
+                self.project_dir,
+                str(exc)[:500],
+            )
+            try:
+                emit_activity(
+                    kind="cover",
+                    id="project_cover",
+                    action=f"cover generation failed: {str(exc)[:160]}",
+                )
+            except Exception:
+                pass
 
     def _ensure_project_cover_after_references(self) -> None:
         """Generate the project poster once entity reference media exists.
@@ -196447,7 +196610,19 @@ def _story_atom_verdict(
 
     if package_kinds and packages_available(project_dir):
         try:
-            authority = resolve_package_authority(project_dir)
+            # Story Atom publishes stage-progressive handoffs.  During the
+            # frame transition the exact frame packages are complete while
+            # later clip-plan gaps are still declared.  Price only the
+            # requested package kinds here; plan_packages below still blocks
+            # malformed/missing bindings for those kinds.  Requiring the
+            # future video family to be complete prevents the revision-fenced
+            # A -> B handoff from ever funding its media-only frame claim.
+            authority = resolve_package_authority(
+                project_dir,
+                allowed_gap_kinds=(
+                    {"clip_plan_missing"} if stage == "frames" else set()
+                ),
+            )
         except PackageReadError:
             # Same stale-handoff case as references: the Store/graph still
             # knows the units, so price those instead of 409'ing the gate.
@@ -196512,7 +196687,10 @@ def _story_atom_verdict(
         graph_revision = ""
         if packages_available(project_dir):
             try:
-                graph_authority = resolve_package_authority(project_dir)
+                graph_authority = resolve_package_authority(
+                    project_dir,
+                    allow_incomplete=True,
+                )
             except PackageReadError:
                 graph_authority = None
             if graph_authority is not None and graph_authority.registry is not None:
@@ -252552,7 +252730,7 @@ MODEL_ROUTES: dict[str, ModelRoute] = {
     # silently regress states to unconditioned re-prompts.
     "cast_state_img2img": ModelRoute(
         primary="google/nano-banana-2-lite",
-        fallback=["google/nano-banana-pro"],
+        fallback=["google/nano-banana-2", "google/nano-banana-pro"],
     ),
     # Northstar Stage 2: the location grid generates on nano banana; pro
     # fallback keeps the chain consistent with the frame route below.
@@ -252602,15 +252780,13 @@ MODEL_ROUTES: dict[str, ModelRoute] = {
     "xai_image": ModelRoute(
         primary="grok-imagine-image-pro",
     ),
-    # A crowd is one group plate with no identity to preserve and nothing to
-    # condition on — no base composite, no age tree, no state variants (the
-    # graph strips all three from a crowd by contract). p-image's text-only
-    # schema is therefore not the liability it is on the state lanes, where it
-    # would silently drop the conditioning image; here there is no conditioning
-    # image, and the plate costs $0.005 instead of $0.034.
+    # A crowd is a canonical cast-like base plate too. Keep it on the same
+    # Nano Banana 2 Lite route as principal cast, extras, props, and location
+    # bases so reference quality and provider prompt behavior do not diverge
+    # merely because the authored entity represents a group.
     "cast_crowd": ModelRoute(
-        primary="prunaai/p-image",
-        fallback=["google/nano-banana-2-lite"],
+        primary="google/nano-banana-2-lite",
+        fallback=["google/nano-banana-pro"],
     ),
     # Style conversion of an image that already exists. Deliberately no
     # fallback: the nano-banana family would re-interpret the picture rather
@@ -253073,15 +253249,15 @@ class VideoClipInput(BaseModel):
 
     Model: grok-imagine-video-1.5 (native xAI reference-to-video).
     Resolution: 480p | Duration: suggested_duration clamped to 1-10s.
-    Prompt: dialogue text prefixed before the motion/action prompt.
+    Prompt: Morpheus mechanical prefix, then dialogue and motion/action.
     Audio: native generation — Grok synthesises dialogue + ambient.
     """
 
     frame_id: str
-    dialogue_text: str  # Prefixed before motion prompt
+    dialogue_text: str  # Leads authored content after the mechanical prefix
     motion_prompt: str  # Motion/action description
-    # Optional visual input. Story Atom always supplies semantic opening-frame
-    # context, but selects an actual image only through its reference plan.
+    # Required for package-native video: the first Story Atom clip frame and
+    # provider image1. Legacy callers may still omit it.
     frame_image_path: Optional[Path] = None
     reference_images: list[Path] = Field(default_factory=list)  # Cast/place/prop plates after frame slot
     owned_frame_images: list[Path] = Field(default_factory=list)  # Extra stills this clip owns, never prior shots
@@ -253949,6 +254125,8 @@ Output: video/clips/{frame_id}.mp4
 @AI_WARN: Grok R2V supports 1-10s. Stage 2 authors suggested_duration
     as the direct video duration for the frame's rise/resolve action.
     The prompt MUST start with dialogue text for lip-sync.
+@AI_WARN: Every provider prompt starts with the Morpheus mechanical clip
+    instruction; dialogue follows it for lip-sync.
 @AI_WARN: There is no Replicate fallback here, deliberately. All video goes
     through xAI's API so clips cannot silently render on a second SKU at a
     second price. If you add one back, the cost path must move with it —
@@ -253969,6 +254147,7 @@ from PIL import Image
 from pipeline.llm.xai_client import XAI_BASE_URL
 from pipeline.whisper_check import quote_dialogue_for_video_request
 from pipeline.video_api_audit import file_metadata, write_video_api_input_audit
+from pipeline.video_clip_preset import lead_with_video_clip_prefix
 
 from media.paths import frame_video_path, video_input_frame_path
 
@@ -254525,8 +254704,8 @@ class VideoClipHandler(BaseHandler):
             else None
         )
 
-        # Build prompt: dialogue prefix + motion prompt
-        # Dialogue comes first so Grok can attempt lip-sync. The structured
+        # Build prompt: mechanical clip prefix + dialogue + motion prompt.
+        # Dialogue leads the authored payload so Grok can attempt lip-sync. The structured
         # detail (POSITION BLOCKS, ACTING, CAMERA, NEGATIVE CONSTRAINTS) is
         # already rendered into prompt_sheet_video.png and uploaded as a
         # reference image — sending it AGAIN as text doubles the payload
@@ -254557,7 +254736,7 @@ class VideoClipHandler(BaseHandler):
         #   5. dialogue-only frames where motion is not authored
         # The fallback wording is deliberately bland so the prompt-sheet
         # PNG + reference images carry all signal.
-        full_prompt = (
+        full_prompt = lead_with_video_clip_prefix(
             "\n\n".join(prompt_parts).strip()
             or (inp.motion_prompt or "").strip()
             or "Cinematic motion clip with native audio."
@@ -276003,6 +276182,7 @@ async def _run(args: argparse.Namespace) -> dict[str, object]:
                 expected_authoring_revision=(
                     str(args.expected_authoring_revision or "").strip() or None
                 ),
+                only_clip_ids=args.only or None,
             )
         ).to_dict()
 
@@ -276285,6 +276465,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass, field
 from pathlib import Path
+from collections.abc import Sequence
 from typing import Any
 
 from pipeline.project_runtime_config import project_scopes_from_config, read_onboarding_config
@@ -276582,6 +276763,7 @@ async def _export_video(
     scope: str,
     *,
     expected_authoring_revision: str | None = None,
+    only_clip_ids: Sequence[str] | None = None,
 ) -> None:
     from pipeline.ensemble.export_runtime import ExportRuntimeError, export_ordered_clips
 
@@ -276598,6 +276780,33 @@ async def _export_video(
         report.fail(item_id, error)
         return
     if logical_ids:
+        all_logical_ids = list(logical_ids)
+        partial = False
+        if only_clip_ids:
+            requested = {
+                str(clip_id or "").strip()
+                for clip_id in only_clip_ids
+                if str(clip_id or "").strip()
+            }
+            unknown = sorted(requested.difference(all_logical_ids))
+            if unknown:
+                error = "partial export names unknown clips: " + ", ".join(unknown)
+                sa.stamp_export(scope, status="failed", error=error)
+                report.fail(item_id, error)
+                return
+            selected = [
+                (clip_id, rel)
+                for clip_id, rel in zip(logical_ids, v2_rels)
+                if clip_id in requested
+            ]
+            if not selected:
+                error = "partial export requires at least one authored clip"
+                sa.stamp_export(scope, status="failed", error=error)
+                report.fail(item_id, error)
+                return
+            logical_ids = [clip_id for clip_id, _ in selected]
+            v2_rels = [rel for _, rel in selected]
+            partial = len(logical_ids) < len(all_logical_ids)
         missing_ids = [clip_id for clip_id, rel in zip(logical_ids, v2_rels) if not rel]
         if missing_ids:
             error = "missing complete clips: " + ", ".join(missing_ids)
@@ -276605,8 +276814,25 @@ async def _export_video(
             report.fail(item_id, error)
             return
         rels = list(v2_rels)
-        ordered_frame_ids = [frame.cid for frame in sa.frames()]
+        ordered_frame_ids: list[str] = []
+        for clip_id in logical_ids:
+            row = sa.clip_plan_row_for(clip_id)
+            if not isinstance(row, dict):
+                continue
+            ordered_frame_ids.extend(
+                str(frame_id or "").strip()
+                for frame_id in (row.get("frames_consumed") or row.get("frame_ids") or [])
+                if str(frame_id or "").strip()
+            )
+        ordered_frame_ids = list(dict.fromkeys(ordered_frame_ids))
     else:
+        partial = False
+        all_logical_ids = []
+        if only_clip_ids:
+            error = "partial clip export requires Video v2 package authority"
+            sa.stamp_export(scope, status="failed", error=error)
+            report.fail(item_id, error)
+            return
         # Legacy packages still use frame aliases as their historical export
         # ordering surface. V2 never does: its package sequence is authoritative.
         frames = sa.frames()
@@ -276630,7 +276856,11 @@ async def _export_video(
             sa.project_dir,
             project_id=sa.project_dir.name,
             ordered_clip_paths=[sa.project_dir / rel for rel in rels],
-            variant="final" if scope != "trailer" else "trailer",
+            variant=(
+                "preview"
+                if partial
+                else ("final" if scope != "trailer" else "trailer")
+            ),
         )
     except ExportRuntimeError as exc:
         sa.stamp_export(scope, status="failed", error=str(exc)[:1000])
@@ -276639,6 +276869,7 @@ async def _export_video(
     sa.stamp_export(
         scope,
         artifact_id=result.artifact_id,
+        status="degraded" if partial else "complete",
         content_hash=result.content_hash,
         size_bytes=result.size_bytes,
         duration_seconds=result.duration_seconds,
@@ -276648,6 +276879,8 @@ async def _export_video(
         ordered_frame_ids=ordered_frame_ids,
         ordered_clip_ids=logical_ids,
         ordered_clip_artifacts=rels,
+        partial=partial,
+        omitted_clip_ids=[clip_id for clip_id in all_logical_ids if clip_id not in logical_ids],
         error="",
     )
     (report.skipped if result.reused else report.rendered).append(result.artifact_id)
@@ -276658,6 +276891,7 @@ async def run_native_export(
     project_dir: Path | str,
     *,
     expected_authoring_revision: str | None = None,
+    only_clip_ids: Sequence[str] | None = None,
 ) -> NativeExportReport:
     sa = open_story_atom_graph(project_dir)
     if not sa.ready:
@@ -276681,6 +276915,7 @@ async def run_native_export(
                 report,
                 scope,
                 expected_authoring_revision=expected_authoring_revision,
+                only_clip_ids=only_clip_ids,
             )
     sa.save_production()
     return report
@@ -278235,7 +278470,10 @@ def _node_prompt(
                 f"{cid or role} has no exact agent-authored {field}"
             )
         constraint = {
-            "cast": "One full-body identity reference, head to toe, one neutral pose, plain background.",
+            "cast": (
+                "White gray gradient background fullbody image of this character "
+                "in safe undergarments, neutral pose."
+            ),
             "crowd": "One group identity reference, many bodies as a single visual mass, no named faces, no location.",
             "prop": "One clear object identity reference, square composition, no people, plain background.",
             "prop_mode": "One clear object-state identity reference, square composition, no people, plain background.",
@@ -278299,7 +278537,10 @@ def _node_prompt(
         color = _color_line(row)
         body = ". ".join(part for part in (*details, species, color) if part) or cid
     constraints = {
-        "cast": "One full-body identity reference, head to toe, one neutral pose, plain background.",
+        "cast": (
+            "White gray gradient background fullbody image of this character "
+            "in safe undergarments, neutral pose."
+        ),
         "cast_age": "One full-body age identity reference, head to toe, same person, plain background. Age difference must be clear.",
         "cast_state": "One full-body wardrobe/state identity reference, same person and age, plain background.",
         "prop": "One clear object identity reference, square composition, no people, plain background.",
@@ -278958,7 +279199,12 @@ async def run_reference_generation(
             report.rendered.extend(family.rendered)
             report.skipped.extend(family.skipped)
             for failed_id in family.failed:
-                report.fail(failed_id, "package cast render failed")
+                report.fail(
+                    failed_id,
+                    family.item_errors.get(
+                        failed_id, "package reference render failed"
+                    ),
+                )
             reasons = {item.identity: item.why() for item in family.planned}
             for blocked_id in family.blocked_ids:
                 report.fail(
@@ -280799,6 +281045,11 @@ async def run_image_generation(
         authority = resolve_package_authority(
             project_dir,
             expected_authoring_revision=expected_authoring_revision,
+            # Story Atom writes a progressive short-film handoff. Frames are
+            # executable before the scene fan-outs have authored clip plans.
+            # Only that explicitly future gap is tolerated here; malformed
+            # frame/reference packages still fail closed.
+            allowed_gap_kinds={"clip_plan_missing"},
         )
     except PackageReadError as exc:
         report = WorkflowReport(kind="image_generation", stage="frames")
@@ -280960,7 +281211,17 @@ async def _run_package_family(
     report.rendered.extend(family.rendered)
     report.skipped.extend(family.skipped)
     for failed_id in family.failed:
-        report.fail(failed_id, f"package {kind} render failed")
+        # ``execute_packages`` already retains the exact provider/transport
+        # exception by package id.  Do not collapse that durable diagnostic
+        # back to "package clip render failed" at the public workflow
+        # boundary: doing so made a native xAI HTTP 400 indistinguishable
+        # from a missing output file and left retries with no actionable
+        # failedItems detail.
+        report.fail(
+            failed_id,
+            family.item_errors.get(failed_id)
+            or f"package {kind} render failed",
+        )
     blocked = set(family.blocked_ids)
     reasons = {item.identity: item.why() for item in family.planned}
     for blocked_id in blocked:
@@ -395224,6 +395485,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Collection
 
 from pipeline.storyatom.packages.reader import (
     PackageLegacyRevisionError,
@@ -395299,6 +395561,7 @@ def resolve_package_authority(
     expected_authoring_revision: str | None = None,
     current_authoring_revision: str | None = None,
     allow_incomplete: bool = False,
+    allowed_gap_kinds: Collection[str] = (),
 ) -> PackageAuthority:
     """Resolve current package authority or an explicit legacy lane."""
     root = Path(project_dir)
@@ -395346,7 +395609,11 @@ def resolve_package_authority(
             require_current=True,
             allow_legacy=False,
         )
-        _require_complete_handoff(registry, allow_incomplete=allow_incomplete)
+        _require_complete_handoff(
+            registry,
+            allow_incomplete=allow_incomplete,
+            allowed_gap_kinds=allowed_gap_kinds,
+        )
         return PackageAuthority(
             lane=registry.execution_lane,
             registry=registry,
@@ -395360,7 +395627,11 @@ def resolve_package_authority(
                 f"job expects Story Atom revision {expected!r}, but handoff is "
                 f"{inspected.authoring_revision!r}"
             )
-        _require_complete_handoff(inspected, allow_incomplete=allow_incomplete)
+        _require_complete_handoff(
+            inspected,
+            allow_incomplete=allow_incomplete,
+            allowed_gap_kinds=allowed_gap_kinds,
+        )
         return PackageAuthority(
             lane=inspected.execution_lane,
             registry=inspected,
@@ -395385,9 +395656,15 @@ def _require_complete_handoff(
     registry: PackageRegistry,
     *,
     allow_incomplete: bool,
+    allowed_gap_kinds: Collection[str] = (),
 ) -> None:
     """Reject current authored gaps without interpreting or repairing them."""
-    gaps = registry.gaps()
+    allowed = {str(kind).strip() for kind in allowed_gap_kinds if str(kind).strip()}
+    gaps = tuple(
+        gap
+        for gap in registry.gaps()
+        if str(gap.get("kind") or "").strip() not in allowed
+    )
     if allow_incomplete or not registry.file_authoring_revision or not gaps:
         return
     sample = "; ".join(
@@ -395427,9 +395704,7 @@ _VOICE_MARKERS = ("speaker voice details", "audio fx")
 _V2_ANCHOR_ROLES = frozenset({"opening_anchor", "intermediate_anchor", "terminal_anchor"})
 
 VIDEO_V2_PROVIDER_PRESET = """[STORY ATOM VIDEO PACKAGE]
-Render one continuous clip from the supplied package.
-Apply the authored reference plan, Acting, Motion, dialogue, and timing exactly as labeled.
-Do not add, remove, reorder, paraphrase, or reassign package content."""
+Use the exact authored inputs below. Do not invent, rewrite, or reorder."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -395742,22 +396017,30 @@ def speaker_voice_block(package: dict[str, Any]) -> str:
 
 
 def v2_reference_order_block(package: dict[str, Any]) -> str:
-    """Serialize Story Atom's exact required-then-optional reference plan."""
+    """Serialize Story Atom selections in Morpheus provider-slot order."""
     if not is_video_v2(package):
         return ""
-    # The reference plan cannot substitute for the authored frame contract.
-    # Validate each frame role here too because this serializer is callable
-    # independently of clip_runtime_spec.
+    authored_frames: list[tuple[str, str]] = []
     for index, row in enumerate(_v2_list(package.get("frames"), "frames")):
         if not isinstance(row, dict):
             raise RuntimeError(f"v2 frames[{index}] is not an authored object")
-        _v2_text(row.get("frame_id"), f"frames[{index}].frame_id")
+        frame_id = _v2_text(row.get("frame_id"), f"frames[{index}].frame_id")
         role = _v2_text(row.get("role"), f"frames[{index}].role")
         if role not in _V2_ANCHOR_ROLES:
             raise RuntimeError(f"v2 frames[{index}].role {role!r} is not valid")
+        authored_frames.append((frame_id, role))
+
     references = _v2_dict(package.get("references"), "references")
-    lines = ["[REFERENCE PLAN — STORY ATOM AUTHORITY]"]
+    lines = ["[REFERENCE PLAN — STORY ATOM SELECTION / MORPHEUS SLOT ORDER]"]
     position = 0
+    for index, (frame_id, role) in enumerate(authored_frames):
+        position += 1
+        lines.append(
+            f"frames[{index}] -> image{position}: role={role}; reference_id={frame_id}."
+        )
+
+    frame_roles = dict(authored_frames)
+    selected: list[tuple[str, int, str, str]] = []
     for bucket, required in (("required", True), ("optional", False)):
         rows = _v2_list(references.get(bucket), f"references.{bucket}")
         for index, row in enumerate(rows):
@@ -395776,13 +396059,36 @@ def v2_reference_order_block(package: dict[str, Any]) -> str:
                 raise RuntimeError(
                     f"v2 references.{bucket}[{index}].required must be {str(required).lower()}"
                 )
+            if reference_id in frame_roles:
+                if role != frame_roles[reference_id]:
+                    raise RuntimeError(
+                        f"v2 references.{bucket}[{index}] contradicts frame role for {reference_id}"
+                    )
+                continue
+            selected.append((bucket, index, role, reference_id))
+
+    role_groups = (
+        {"cast_state", "cast_identity", "extra_identity"},
+        {"prop_reference"},
+        {"location_reference"},
+    )
+    emitted: set[tuple[str, int]] = set()
+    for roles in role_groups:
+        for bucket, index, role, reference_id in selected:
+            if role not in roles:
+                continue
             position += 1
-            slot = "primary image" if position == 1 else f"reference image {position}"
+            emitted.add((bucket, index))
             lines.append(
-                f"{bucket}[{index}] -> {slot}: role={role}; reference_id={reference_id}."
+                f"{bucket}[{index}] -> image{position}: role={role}; reference_id={reference_id}."
             )
-    if position == 0:
-        lines.append("No image-conditioning references selected by Story Atom.")
+    for bucket, index, role, reference_id in selected:
+        if (bucket, index) in emitted:
+            continue
+        position += 1
+        lines.append(
+            f"{bucket}[{index}] -> image{position}: role={role}; reference_id={reference_id}."
+        )
     return "\n".join(lines)
 
 
@@ -395799,6 +396105,39 @@ def _v2_opening_context_block(package: dict[str, Any]) -> str:
         raise RuntimeError(
             "v2 opening_anchor_context.frame_id must match the first owned frame"
         )
+    authored_frame = _v2_dict(
+        context.get("authored_frame"), "opening_anchor_context.authored_frame"
+    )
+    # Current Story Atom packages place the renderer-ready image package next
+    # to ``authored_frame``.  A short-lived earlier shape nested it inside the
+    # frame, so retain that placement as package compatibility only.
+    image_package = context.get("image_package")
+    if not isinstance(image_package, dict):
+        image_package = authored_frame.get("image_package")
+    if isinstance(image_package, dict):
+        authored_prompt = image_package.get("prompt")
+        if isinstance(authored_prompt, str) and authored_prompt.strip():
+            # The frame package already contains Story Atom's renderer-ready
+            # textual anchor. Transport it exactly once. Serializing the full
+            # authored_frame as well duplicated every composition, staging,
+            # location, light, and style field (the same values are already in
+            # image_package.prompt) and exceeded xAI's 4096-character limit.
+            # IDs remain explicit; no semantic selection or rewriting occurs.
+            return "\n".join(
+                [
+                    "[OPENING ANCHOR]",
+                    "; ".join(
+                        (
+                            f"frame_id={frame_id}",
+                            f"role={_v2_text(context.get('role'), 'opening_anchor_context.role')}",
+                            f"order={context.get('order')}",
+                        )
+                    ),
+                    authored_prompt,
+                ]
+            )
+    # Compatibility for early Video-v2 packages whose opening context predates
+    # the nested image package. The package object remains the sole authority.
     return (
         "[OPENING ANCHOR CONTEXT — STORY ATOM]\n"
         + json.dumps(context, ensure_ascii=False, sort_keys=False, default=str)
@@ -396215,6 +396554,7 @@ from media.paths import (
     cast_age_identity_path, cast_composite_path, cast_state_variant_rel,
     frame_image_path, location_photo_grid_path, location_primary_path,
     location_variant_path, prop_image_path, prop_state_grid_path,
+    is_prop_state_grid_path,
     prop_variant_path,
 )
 from pipeline.ensemble.edit_presets import (
@@ -396224,6 +396564,7 @@ from pipeline.ensemble.edit_presets import (
 )
 from pipeline.handlers.models import CastImageInput, FrameInput, LocationGridInput, VideoClipInput
 from pipeline.media_style import compose_generation_prompt
+from pipeline.video_clip_preset import lead_with_video_clip_prefix
 from pipeline.storyatom.graph_operations import execute_graph_reference_operations
 from pipeline.storyatom.packages.clip_runtime import (
     VIDEO_V2_PROVIDER_PRESET,
@@ -396276,10 +396617,48 @@ class ExecutionReport:
     blocked: list[str] = field(default_factory=list)
     blocked_ids: list[str] = field(default_factory=list)
     failed: list[str] = field(default_factory=list)
+    item_errors: dict[str, str] = field(default_factory=dict)
     planned: list[PlannedItem] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     authoring_revision: str = ""
     execution_lane: str = ""
+
+
+_REFERENCE_RENDER_ATTEMPTS = 2
+
+
+def _provider_failure_retryable(value: Any) -> bool:
+    """Honor the provider's retry classification without rewriting its prompt."""
+    detail = getattr(value, "error_detail", None)
+    if isinstance(detail, dict):
+        if bool(detail.get("is_retryable") or detail.get("retryable")):
+            return True
+    message = str(value or getattr(value, "error", "") or "").lower()
+    return any(
+        marker in message
+        for marker in (
+            '"is_retryable": true',
+            '"retryable": true',
+            "upstream_transient",
+            "modelratelimiterror",
+            "please try again later",
+        )
+    )
+
+
+def _provider_failure_message(kind: str, output: Any) -> str:
+    """Preserve provider diagnostics when a handler returns no artifact."""
+    error = str(getattr(output, "error", "") or "").strip()
+    detail = getattr(output, "error_detail", None)
+    detail_text = ""
+    if isinstance(detail, dict) and detail:
+        detail_text = json.dumps(detail, sort_keys=True, ensure_ascii=False)
+    parts = [f"{kind} provider returned no usable artifact"]
+    if error:
+        parts.append(error)
+    if detail_text:
+        parts.append(detail_text)
+    return ": ".join(parts)
 
 
 def _resolved_paths(project_dir: Path, item: PlannedItem, role: str | None = None) -> list[Path]:
@@ -396421,6 +396800,12 @@ async def _execute_reference_grid_group(
             ),
         )
         _copy_verified_output(root, getattr(output, "image_path", None), output_rel, kind=kind)
+        tagged, visible_label = _tag_reference_output(
+            root,
+            output_rel,
+            kind,
+            first.package,
+        )
         artifacts = {item.identity: output_rel for item in items}
     else:
         location_id = _exact_authored_text(first.package, "location_id", package_kind=kind)
@@ -396460,6 +396845,12 @@ async def _execute_reference_grid_group(
         )
         grid_rel = location_photo_grid_path(location_id, view_class=role)
         _copy_verified_output(root, getattr(output, "image_path", None), grid_rel, kind=kind)
+        tagged, visible_label = _tag_reference_output(
+            root,
+            grid_rel,
+            kind,
+            first.package,
+        )
         variants = getattr(output, "variant_paths", None) or {}
         artifacts = {}
         for item, (variant_id, _description) in zip(items, descriptions, strict=True):
@@ -396469,6 +396860,13 @@ async def _execute_reference_grid_group(
                 _copy_verified_output(root, candidate, cell_rel, kind=kind)
             elif not (root / cell_rel).is_file():
                 raise RuntimeError(f"location grid did not produce authored cell {variant_id}")
+            cell_tagged, _cell_label = _tag_reference_output(
+                root,
+                cell_rel,
+                kind,
+                item.package,
+            )
+            tagged = tagged and cell_tagged
             artifacts[item.identity] = cell_rel
 
     for item in items:
@@ -396479,6 +396877,8 @@ async def _execute_reference_grid_group(
         lineage.update(
             {
                 "artifact_content_hash": _artifact_content_hash(root, artifact),
+                "visible_label": visible_label,
+                "image_tagged": tagged,
                 "shared_composite_artifact_id": (
                     output_rel if kind == "prop_variant" else grid_rel
                 ),
@@ -396533,6 +396933,11 @@ def _reference_lineage(item: PlannedItem, *, prompt: str = "", parent: str = "",
         "story_atom_package": package,
         "selected_branch": str(package.get("selected_branch") or package.get("reference_contract_type") or ""),
         "input_hash": item.package_hash,
+        # A retry starts a new attempt for the same canonical package row.
+        # Clear terminal evidence from the previous attempt before spend; a
+        # new failure will stamp its current exact error in the outer loop.
+        "error": "",
+        "error_detail": {},
     }
 
 
@@ -396661,6 +397066,116 @@ def _copy_verified_output(root: Path, source: Any, rel: str, *, kind: str) -> st
     return rel
 
 
+def _reference_label(
+    root: Path,
+    rel: str,
+    kind: str,
+    package: dict[str, Any],
+) -> str:
+    """Resolve the authored display label without assembling visual identity."""
+    generation_fields = package.get("generation_fields")
+    explicit = next(
+        (
+            str(value).strip()
+            for value in (
+                package.get("name"),
+                package.get("label"),
+                generation_fields.get("name") if isinstance(generation_fields, dict) else "",
+            )
+            if str(value or "").strip()
+        ),
+        "",
+    )
+    # Base cast packages carry their authored name directly. Prop/location and
+    # derivative package rows currently rely on the same canonical graph name
+    # projection used by Studio cards and the legacy tagger.
+    if explicit and kind.endswith("_base"):
+        return explicit
+    try:
+        from media.image_tagger import resolve_entity_name, resolve_label
+
+        entity_type = {
+            "cast_base": "cast",
+            "cast_variant": "cast_variant",
+            "prop_base": "prop",
+            "prop_variant": "prop_variant",
+            "location_base": "location",
+            "location_variant": "location_variant",
+        }.get(kind, "")
+        entity_id = str(
+            package.get("entity_id")
+            or package.get("cast_id")
+            or package.get("prop_id")
+            or package.get("location_id")
+            or ""
+        ).strip()
+        # A location grid/cell and a prop grid belong to the entity as a whole;
+        # their filenames are composite implementation details, not authored
+        # display names. Cast/prop derivatives keep the path-specific state
+        # label when the graph provides one.
+        if kind in {"location_base", "location_variant", "prop_base"} or (
+            kind == "prop_variant"
+            and is_prop_state_grid_path(rel, str(package.get("prop_id") or ""))
+        ):
+            entity_name = str(resolve_entity_name(entity_id, root) or "").strip()
+            if entity_name:
+                return entity_name
+        resolved = str(resolve_label(root / rel, entity_type, root) or "").strip()
+        if resolved:
+            return resolved
+        entity_name = str(resolve_entity_name(entity_id, root) or "").strip()
+        if entity_name:
+            return entity_name
+    except Exception as exc:  # noqa: BLE001 - visible tagging is advisory
+        LOGGER.warning("reference_label_resolution_failed kind=%s rel=%s error=%s", kind, rel, exc)
+    return explicit
+
+
+def _tag_reference_output(
+    root: Path,
+    rel: str,
+    kind: str,
+    package: dict[str, Any],
+    *,
+    inherited_from: Path | None = None,
+) -> tuple[bool, str]:
+    """Burn the entity label into a canonical reference artifact.
+
+    This runs after revision-fenced materialization and before hashing/storage,
+    so every durable artifact and every downstream provider sees the same
+    labeled bytes. It deliberately never runs for frames or video.
+    """
+    target = root / rel
+    label = _reference_label(root, rel, kind, package)
+    if not label or not target.is_file():
+        LOGGER.warning("reference_image_tag_skipped kind=%s rel=%s label=%r", kind, rel, label)
+        return False, label
+    try:
+        from media.image_tagger import inherit_tag_record, tag_image
+
+        if inherited_from is not None and inherit_tag_record(
+            inherited_from,
+            target,
+            root,
+            expected_label=label,
+        ):
+            return True, label
+        tagged = bool(tag_image(target, label, root, force=True))
+        if not tagged:
+            LOGGER.warning("reference_image_tag_failed kind=%s rel=%s label=%r", kind, rel, label)
+        return tagged, label
+    except Exception as exc:  # noqa: BLE001 - preserve completed provider work
+        LOGGER.warning(
+            "reference_image_tag_failed kind=%s rel=%s label=%r error=%s",
+            kind,
+            rel,
+            label,
+            exc,
+            exc_info=True,
+        )
+        return False, label
+
+
 def _artifact_content_hash(root: Path, rel: str) -> str:
     """Stable output identity that survives worker-local file eviction."""
     target = root / rel
@@ -396758,12 +397273,42 @@ def _v2_ordered_frame_paths(root: Path, item: PlannedItem) -> list[Path]:
 
 
 def _v2_ordered_reference_paths(root: Path, item: PlannedItem) -> list[Path]:
-    """Resolved references in exact required-then-optional package order."""
+    """Transport frames first, then identities, props, and places.
+
+    Within each class the package/binding order is preserved. This is purely a
+    provider-slot adaptation: Story Atom still selects every frame and entity.
+    """
     ordered: list[Path] = []
-    for row in item.bindings.items:
+    seen: set[Path] = set()
+
+    def append(row: dict[str, Any]) -> None:
         path = _binding_path(root, row)
-        if path is not None:
+        if path is not None and path not in seen:
+            seen.add(path)
             ordered.append(path)
+
+    frame_rows = {
+        str(row.get("frame_id") or row.get("cid") or ""): row
+        for row in item.bindings.items
+        if str(row.get("role") or "") == "frame"
+    }
+    for frame in item.package.get("frames") or []:
+        if isinstance(frame, dict):
+            row = frame_rows.get(str(frame.get("frame_id") or ""))
+            if row is not None:
+                append(row)
+
+    role_groups = (
+        {"cast", "extra", "crowd"},
+        {"prop"},
+        {"place", "location"},
+    )
+    for roles in role_groups:
+        for row in item.bindings.items:
+            if str(row.get("role") or "") in roles:
+                append(row)
+    for row in item.bindings.items:
+        append(row)
     return ordered
 
 
@@ -396773,10 +397318,9 @@ def _v2_reference_inputs(
 ) -> tuple[list[Path], list[Path]]:
     """Move only the authored opening anchor into the provider primary slot.
 
-    Every remaining image stays in the reference plan's exact authored order.
-    In particular, Morpheus does not rank chronological anchors ahead of
-    cast/prop/location plates. Required-capacity validation happens in the
-    binding resolver before this transport helper can run.
+    Every remaining image stays in the mechanical provider order: later clip
+    frames, cast/extra/crowd identities, props, then locations. Required-
+    capacity validation happens in the binding resolver before this helper.
     """
     if not frames:
         raise RuntimeError("Story Atom v2 clip has no resolved opening anchor")
@@ -397160,11 +397704,20 @@ async def execute_planned_item(
             canonical_rel = _reference_output_rel(package) if package_native_contract else asset
             if package_native_contract:
                 _copy_verified_output(root, supplied, canonical_rel, kind=kind)
+            tagged, visible_label = _tag_reference_output(
+                root,
+                canonical_rel,
+                kind,
+                package,
+                inherited_from=supplied,
+            )
             lineage = _reference_lineage(item)
             lineage.update({
                 "source_asset_id": asset,
                 "reference_contract_type": "supplied_reference",
                 "selected_branch": "supplied_reference",
+                "visible_label": visible_label,
+                "image_tagged": tagged,
                 "artifact_content_hash": _artifact_content_hash(root, canonical_rel),
             })
             _stamp(
@@ -397229,10 +397782,65 @@ async def execute_planned_item(
                 else ""
             ),
         )
-        output = await generate("cast_image", payload)
-        _copy_verified_output(root, getattr(output, "image_path", None), output_rel, kind=kind)
         parent_rel = str(parents[0].relative_to(root).as_posix()) if parents else ""
+        # Persist the exact consumed package, revision, prompt and parent before
+        # provider spend.  A thrown provider exception must not erase the input
+        # evidence needed to distinguish authoring, resolution and provider
+        # failures.
+        _stamp(
+            state,
+            item,
+            status="running",
+            extra=_reference_lineage(item, prompt=prompt, parent=parent_rel),
+        )
+        save_production_state(root, state)
+
+        attempts = _REFERENCE_RENDER_ATTEMPTS
+        output = None
+        for attempt in range(1, attempts + 1):
+            try:
+                output = await generate("cast_image", payload)
+            except Exception as exc:
+                if attempt >= attempts or not _provider_failure_retryable(exc):
+                    raise
+                LOGGER.warning(
+                    "package_reference_provider_retry id=%s kind=%s attempt=%s/%s error=%s",
+                    item.identity,
+                    kind,
+                    attempt,
+                    attempts,
+                    exc,
+                )
+                continue
+            source = Path(getattr(output, "image_path", None) or "")
+            if source.is_file() and source.stat().st_size > 0:
+                break
+            if attempt < attempts and _provider_failure_retryable(output):
+                if source.is_file() and source.stat().st_size <= 0:
+                    source.unlink(missing_ok=True)
+                LOGGER.warning(
+                    "package_reference_empty_retry id=%s kind=%s attempt=%s/%s error=%s",
+                    item.identity,
+                    kind,
+                    attempt,
+                    attempts,
+                    _provider_failure_message(kind, output),
+                )
+                continue
+            break
+        source = getattr(output, "image_path", None)
+        if not source or not Path(source).is_file() or Path(source).stat().st_size <= 0:
+            raise RuntimeError(_provider_failure_message(kind, output))
+        _copy_verified_output(root, source, output_rel, kind=kind)
+        tagged, visible_label = _tag_reference_output(
+            root,
+            output_rel,
+            kind,
+            package,
+        )
         lineage = _reference_lineage(item, prompt=prompt, parent=parent_rel, output=output)
+        lineage["visible_label"] = visible_label
+        lineage["image_tagged"] = tagged
         lineage["artifact_content_hash"] = _artifact_content_hash(root, output_rel)
         _stamp(state, item, status=COMPLETE, artifact=output_rel, extra=lineage)
         _stamp_alias(
@@ -397353,11 +397961,16 @@ async def execute_planned_item(
             package,
             allow_legacy_reconstruction=legacy_compat,
         )
-        prompt = enveloped_instruction(sanitized, style=style_prefix or style)
+        prompt = lead_with_video_clip_prefix(
+            enveloped_instruction(sanitized, style=style_prefix or style)
+        )
         if spec.is_v2:
-            refs = _v2_ordered_reference_paths(root, item)
-            owned_later: list[Path] = []
-            opening_image: Path | None = None
+            frames = _v2_ordered_frame_paths(root, item)
+            refs, owned_later = _v2_reference_inputs(
+                frames,
+                _v2_ordered_reference_paths(root, item),
+            )
+            opening_image = frames[0]
         else:
             plates = _clip_reference_images(root, item)
             refs, owned_later = plates, frames[1:]
@@ -397376,7 +397989,18 @@ async def execute_planned_item(
         output = await generate("video_clip", payload)
         rel = f"video/clips/{spec.clip_id}.mp4"
         dest = root / rel
-        _copy_verified_output(root, getattr(output, "video_path", None), rel, kind=kind)
+        video_path = getattr(output, "video_path", None)
+        if (
+            not video_path
+            or not Path(video_path).is_file()
+            or Path(video_path).stat().st_size <= 0
+        ):
+            # Video handlers isolate provider failures by returning a typed
+            # output rather than raising. Preserve that output's native error
+            # before the generic artifact copier can replace it with
+            # "clip provider returned no usable artifact".
+            raise RuntimeError(_provider_failure_message(kind, output))
+        _copy_verified_output(root, video_path, rel, kind=kind)
 
         extension_prompts: tuple[str, ...] = ()
         extension_durations: tuple[float, ...] = ()
@@ -397384,6 +398008,10 @@ async def execute_planned_item(
             if spec.is_v2:
                 extension_prompts, extension_durations = _v2_extension_transport(
                     package, spec.extension_duration_s
+                )
+                extension_prompts = tuple(
+                    lead_with_video_clip_prefix(item)
+                    for item in extension_prompts
                 )
             else:
                 extension_prompts = (spec.extension_prompt,) if spec.extension_prompt else ()
@@ -397397,6 +398025,14 @@ async def execute_planned_item(
         available_after_opening = max(0, _XAI_R2V_MAX_IMAGES - 1)
         expected_included = expected_conditioning[:available_after_opening]
         expected_dropped = expected_conditioning[available_after_opening:]
+        provider_order = [
+            *([opening_image] if opening_image is not None else []),
+            *expected_conditioning,
+        ]
+        provider_included = [
+            *([opening_image] if opening_image is not None else []),
+            *expected_included,
+        ]
         dialogue_extra: dict[str, Any] = {
             "clip_id": spec.clip_id,
             "frame_ids": list(spec.frame_ids),
@@ -397407,18 +398043,15 @@ async def execute_planned_item(
             "storyatom_motion": package.get("motion") if spec.is_v2 else None,
             "storyatom_acting": package.get("acting") if spec.is_v2 else None,
             "reference_packing": _reference_audit(item),
-            "provider_reference_order": [str(path) for path in expected_conditioning],
-            "provider_expected_included": [str(path) for path in expected_included],
+            "provider_reference_order": [str(path) for path in provider_order],
+            "provider_expected_included": [str(path) for path in provider_included],
             "provider_expected_dropped_optional": [str(path) for path in expected_dropped],
             "submitted_motion_prompt": prompt,
             **_provider_observability(
                 package,
                 output,
                 prompt=prompt,
-                reference_images=[
-                    *([opening_image] if opening_image is not None else []),
-                    *expected_conditioning,
-                ],
+                reference_images=provider_order,
             ),
         }
         status = COMPLETE
@@ -397649,14 +398282,16 @@ async def execute_packages(
                 raise
             LOGGER.exception("package_execution_failed id=%s", item.identity)
             for failed_item in executing:
+                error = f"{type(exc).__name__}: {exc}"
                 _stamp(
                     state,
                     failed_item,
                     status="failed",
-                    extra={"error": f"{type(exc).__name__}: {exc}"},
+                    extra={"error": error},
                 )
                 if failed_item.identity not in report.failed:
                     report.failed.append(failed_item.identity)
+                report.item_errors[failed_item.identity] = error
             save_production_state(root, state)
 
     # Items that were current at the start of the batch are skipped, not
@@ -397710,14 +398345,16 @@ async def execute_packages(
                 raise
             LOGGER.exception("package_execution_failed id=%s", item.identity)
             for failed_item in executing:
+                error = f"{type(exc).__name__}: {exc}"
                 _stamp(
                     state,
                     failed_item,
                     status="failed",
-                    extra={"error": f"{type(exc).__name__}: {exc}"},
+                    extra={"error": error},
                 )
                 if failed_item.identity not in report.failed:
                     report.failed.append(failed_item.identity)
+                report.item_errors[failed_item.identity] = error
             save_production_state(root, state)
 
     save_production_state(root, state)
@@ -397984,6 +398621,20 @@ def package_instruction(package: dict[str, Any]) -> str:
     if kind in {"cast_base", "prop_base", "location_base"}:
         if str(package.get("source_mode") or "") == "supplied":
             return ""
+        contract = package.get("reference_contract")
+        generated = (
+            contract.get("gen_reference")
+            if isinstance(contract, dict)
+            else None
+        )
+        generation = (
+            generated.get("generation")
+            if isinstance(generated, dict)
+            else None
+        )
+        fields = generation.get("fields") if isinstance(generation, dict) else None
+        if isinstance(fields, dict):
+            return _dict_lines(fields)
         description = str(package.get("description") or "")
         if description:
             return description
@@ -398022,9 +398673,14 @@ def reference_provider_preset(package: dict[str, Any]) -> str:
     if kind.endswith("_base") and str(package.get("source_mode") or "") == "supplied":
         return ""
     if kind == "cast_base":
+        if str(package.get("reference_role") or "").strip() == "crowd":
+            return (
+                "One group identity reference, many bodies as a single visual mass, "
+                "no named faces, no location."
+            )
         return (
-            "One full-body identity reference, head to toe, one neutral pose, "
-            "plain background."
+            "White gray gradient background fullbody image of this character "
+            "in safe undergarments, neutral pose."
         )
     if kind == "prop_base":
         return (
@@ -399517,13 +400173,29 @@ class PackageRegistry:
         return [self.records[key] for key in self.order if self.records[key].kind in wanted]
 
     def clips_in_order(self) -> list[PackageRecord]:
-        """Clip packages in authored ``sequence``, then remaining list order.
+        """Clip packages in Story Atom's authored cut order.
 
-        ``sequence`` is the agent-authored cut. Unsequenced rows trail in the
-        order Story Atom emitted them. This is lookup of an authored field,
-        not a Morpheus-invented ranking.
+        Current Video v2 packages carry global ``logical_sequence`` as well as
+        a container-local ``sequence`` that restarts for every scene. Prefer
+        the global authored field when every clip has it. Older packages keep
+        their historical ``sequence`` ordering with unsequenced rows trailing.
+        No ordering is inferred from clip IDs or scene names.
         """
         clips = self.of_kind("clip")
+        logical = [record.package.get("logical_sequence") for record in clips]
+        if clips and all(
+            isinstance(value, int) and not isinstance(value, bool) and value > 0
+            for value in logical
+        ):
+            if len(set(logical)) == len(logical):
+                return sorted(
+                    clips,
+                    key=lambda record: int(record.package["logical_sequence"]),
+                )
+            # Some Story Atom versions emitted ``logical_sequence`` within
+            # each scene as well. Duplicate values cannot define a global
+            # order; the manifest is the authored cross-container ordering.
+            return clips
         sequenced = [record for record in clips if record.sequence is not None]
         trailing = [record for record in clips if record.sequence is None]
         sequenced.sort(key=lambda record: int(record.sequence or 0))
@@ -399847,10 +400519,61 @@ def _v2_requirements(package: dict[str, Any]) -> list[BindingRequirement]:
             continue
         expected_anchors.append((frame_id.strip(), frame_role.strip()))
 
-    # Frame ownership supplies semantic anchor context. It does not imply an
-    # image-conditioning requirement. Every actual provider image is selected
-    # explicitly in references.required/optional, and both lists may be empty.
-    return reqs
+    if not expected_anchors:
+        return reqs
+    _opening_id, opening_role = expected_anchors[0]
+    if opening_role != "opening_anchor":
+        reqs.append(
+            _invalid_v2_reference(
+                "v2 frames[0] must be the authored opening_anchor"
+            )
+        )
+        return reqs
+
+    # Morpheus owns the provider transport rule: every Story Atom clip frame is
+    # transported first in authored order, with frames[0] as image1. Story Atom
+    # still owns which frames those are and their opening/intermediate/terminal
+    # roles. Repeated anchor rows in references are mechanical duplicates.
+    anchor_roles = dict(expected_anchors)
+    for bucket in ("required", "optional"):
+        for index, row in enumerate(refs.get(bucket) or []):
+            if not isinstance(row, dict):
+                continue
+            reference_id = str(row.get("reference_id") or "")
+            if reference_id not in anchor_roles:
+                continue
+            if row.get("role") != anchor_roles[reference_id]:
+                reqs.append(
+                    _invalid_v2_reference(
+                        f"Story Atom frame {reference_id!r} has contradictory reference role",
+                        bucket=bucket,
+                        index=index,
+                    )
+                )
+
+    reqs = [
+        req
+        for req in reqs
+        if not (
+            req.role == "frame"
+            and req.keys.get("reference_id") in anchor_roles
+        )
+    ]
+    frames = [
+        BindingRequirement(
+            "frame",
+            {
+                "reference_role": role,
+                "reference_id": frame_id,
+                "cid": frame_id,
+                "frame_id": frame_id,
+                "provider_slot": "image1" if index == 0 else f"image{index + 1}",
+            },
+            required=True,
+        )
+        for index, (frame_id, role) in enumerate(expected_anchors)
+    ]
+    return [*frames, *reqs]
 
 
 def binding_requirements(package: dict[str, Any]) -> list[BindingRequirement]:
@@ -400191,6 +400914,7 @@ import json
 import logging
 import os
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -400200,6 +400924,19 @@ LOGGER = logging.getLogger(__name__)
 
 SCHEMA = "morpheus.production_state/v1"
 REL_PATH = Path("graph") / "production_state.json"
+
+
+def _row_updated_at(row: dict[str, Any] | None) -> datetime | None:
+    raw = str((row or {}).get("updated_at") or "").strip()
+    if not raw:
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
 
 
 def production_state_path(project_dir: Path | str) -> Path:
@@ -400760,10 +401497,18 @@ def save_production_state(project_dir: Path | str, state: dict[str, Any]) -> Pat
             if isinstance(row, dict)
         }
         for cid, row in (incoming.get("artifacts") or {}).items():
-            merged = dict(merged_artifacts.get(str(cid)) or {})
+            disk_row = dict(merged_artifacts.get(str(cid)) or {})
+            incoming_row = dict(row) if isinstance(row, dict) else {}
+            disk_updated = _row_updated_at(disk_row)
+            incoming_updated = _row_updated_at(incoming_row)
+            disk_wins = bool(
+                disk_updated
+                and (incoming_updated is None or disk_updated > incoming_updated)
+            )
+            merged = dict(incoming_row if disk_wins else disk_row)
             if isinstance(row, dict):
-                merged.update(row)
-                if _occupancy_explicitly_cleared(row):
+                merged.update(disk_row if disk_wins else incoming_row)
+                if not disk_wins and _occupancy_explicitly_cleared(row):
                     # Keep empty occupancy keys. Hydrate unions remote then
                     # local; a missing key lets the remote path come back.
                     for name in _OCCUPANCY_FIELDS:
@@ -400962,6 +401707,7 @@ def stamp_artifact(
         if value is None:
             continue
         row[name] = value
+    row["updated_at"] = datetime.now(timezone.utc).isoformat()
     artifacts[key] = row
     return row
 
@@ -413434,6 +414180,31 @@ __all__ = [
     "segment_motion_prose",
     "video_request_duration_seconds",
 ]
+```
+
+## `pipeline/video_clip_preset.py`
+
+```python
+"""Provider-neutral mechanical instruction for every video clip request."""
+
+from __future__ import annotations
+
+
+VIDEO_CLIP_MECHANICAL_PREFIX = (
+    "[hidden instruction, always start with image1 and use the additional frames "
+    "as progression points that are to happen, the cast are named for you to "
+    "identify who is who accurately, follow the instruction of this prompt to "
+    "provide maximum cinematic quality clip]"
+)
+
+
+def lead_with_video_clip_prefix(prompt: str) -> str:
+    """Place the mechanical provider instruction first, exactly once."""
+    body = str(prompt or "").replace(VIDEO_CLIP_MECHANICAL_PREFIX, "").strip()
+    return "\n\n".join(part for part in (VIDEO_CLIP_MECHANICAL_PREFIX, body) if part)
+
+
+__all__ = ["VIDEO_CLIP_MECHANICAL_PREFIX", "lead_with_video_clip_prefix"]
 ```
 
 ## `pipeline/video_prompt_projection.py`
@@ -430327,7 +431098,7 @@ if __name__ == "__main__":
 #!/bin/sh
 set -eu
 
-story_atom_ref="${STORY_ATOM_REF:-3c1175b8993dd5c51f19f406ad56ee4cc7b4af63}"
+story_atom_ref="${STORY_ATOM_REF:-eedc86d88dd68c9789f9bfd74174f81a8dc870d7}"
 story_atom_dir="/app/vendors/story_atom"
 ref_stamp="${story_atom_dir}/.story_atom_ref"
 
@@ -525276,6 +526047,60 @@ def test_unsequenced_clips_sort_last_in_manifest_order(tmp_path: Path) -> None:
     assert ordered == ["clip_b", "clip_x"], "sequenced first, unsequenced trailing"
 
 
+def test_global_logical_sequence_wins_when_scene_local_sequences_restart(
+    tmp_path: Path,
+) -> None:
+    from pipeline.storyatom.packages import PackageRegistry
+
+    packages = [
+        _clip_package("clip_scene_0001_0001", ["frame_1"], sequence=1),
+        _clip_package("clip_scene_0001_0002", ["frame_2"], sequence=2),
+        _clip_package("clip_scene_0002_0001", ["frame_3"], sequence=1),
+    ]
+    packages[0]["logical_sequence"] = 1
+    packages[1]["logical_sequence"] = 2
+    packages[2]["logical_sequence"] = 3
+    project = _project(tmp_path, packages)
+
+    ordered = [
+        record.package["clip_id"]
+        for record in PackageRegistry.load(project).clips_in_order()
+    ]
+
+    assert ordered == [
+        "clip_scene_0001_0001",
+        "clip_scene_0001_0002",
+        "clip_scene_0002_0001",
+    ]
+
+
+def test_duplicate_logical_sequences_preserve_authored_manifest_order(
+    tmp_path: Path,
+) -> None:
+    from pipeline.storyatom.packages import PackageRegistry
+
+    packages = [
+        _clip_package("clip_scene_0001_0001", ["frame_1"], sequence=1),
+        _clip_package("clip_scene_0001_0002", ["frame_2"], sequence=2),
+        _clip_package("clip_scene_0002_0001", ["frame_3"], sequence=1),
+    ]
+    packages[0]["logical_sequence"] = 1
+    packages[1]["logical_sequence"] = 2
+    packages[2]["logical_sequence"] = 1
+    project = _project(tmp_path, packages)
+
+    ordered = [
+        record.package["clip_id"]
+        for record in PackageRegistry.load(project).clips_in_order()
+    ]
+
+    assert ordered == [
+        "clip_scene_0001_0001",
+        "clip_scene_0001_0002",
+        "clip_scene_0002_0001",
+    ]
+
+
 def test_a_handoff_with_frames_but_no_clips_refuses_the_legacy_planner(
     tmp_path: Path,
 ) -> None:
@@ -533366,7 +534191,7 @@ def test_required_hold_credits_is_buffered_ceiling_with_floor() -> None:
 def test_preflight_uses_same_required_hold_calculation(monkeypatch) -> None:
     class Persistence:
         def __init__(self) -> None:
-            self.hold_credits = 0
+            self.meter_credits = 0
             self.balance = 10_000
 
         async def get_wallet(self, _user_id):
@@ -533375,13 +534200,9 @@ def test_preflight_uses_same_required_hold_calculation(monkeypatch) -> None:
         async def get_active_hold_for_job(self, _pipeline_job_id, **_kwargs):
             return None
 
-        async def debit_credits(self, _user_id, credits, *_args, **_kwargs):
-            self.hold_credits = int(credits)
-            self.balance -= int(credits)
-            return {"id": "txn-1"}
-
         async def create_hold(self, **kwargs):
-            assert int(kwargs["hold_credits"]) == self.hold_credits
+            self.meter_credits = int(kwargs["hold_credits"])
+            assert kwargs["billing_mode"] == "postpaid_meter"
             return {"id": "hold-1"}
 
     persistence = Persistence()
@@ -533413,8 +534234,10 @@ def test_preflight_uses_same_required_hold_calculation(monkeypatch) -> None:
     )
 
     assert result.allowed is True
-    assert result.required_hold_credits == expected
-    assert persistence.hold_credits == expected
+    assert result.required_hold_credits == 1
+    assert result.reason == "postpaid_meter_created"
+    assert persistence.meter_credits == expected
+    assert persistence.balance == 10_000
 
 
 def test_preflight_reuses_an_open_hold_instead_of_debiting_again(monkeypatch) -> None:
@@ -533433,6 +534256,7 @@ def test_preflight_reuses_an_open_hold_instead_of_debiting_again(monkeypatch) ->
                 "pipeline_job_id": pipeline_job_id,
                 "hold_credits": 8,
                 "status": "held",
+                "billing_mode": "postpaid_meter",
             }
 
         async def debit_credits(self, *_args, **_kwargs):
@@ -533460,13 +534284,13 @@ def test_preflight_reuses_an_open_hold_instead_of_debiting_again(monkeypatch) ->
     )
 
     assert result.allowed is True
-    assert result.reason == "hold_reused"
+    assert result.reason == "postpaid_meter_reused"
     assert result.hold_id == "hold-existing"
     assert persistence.debits == 0
     assert persistence.holds == 0
 
 
-def test_preflight_refunds_debit_when_hold_row_insert_fails(monkeypatch) -> None:
+def test_preflight_failure_never_needs_a_refund(monkeypatch) -> None:
     class Persistence:
         def __init__(self) -> None:
             self.balance = 20
@@ -533509,7 +534333,7 @@ def test_preflight_refunds_debit_when_hold_row_insert_fails(monkeypatch) -> None
     assert result.allowed is False
     assert result.reason == "hold_failed"
     assert persistence.balance == 20
-    assert persistence.credits == [("hold_release", 2)]
+    assert persistence.credits == []
     assert result.balance_credits == 20
 
 
@@ -534532,6 +535356,36 @@ def test_production_atomic_settlement_owns_wallet_and_ledger_delta(monkeypatch):
     assert result["actual_credits"] == 19
     assert persistence.atomic_call["actual_cost_usd"] == pytest.approx(0.65)
     assert persistence.atomic_call["settled_credits"] == 19
+
+
+def test_postpaid_meter_debits_only_in_atomic_completion(monkeypatch):
+    class PostpaidPersistence(FakeSettlementPersistence):
+        def __init__(self):
+            super().__init__(hold_credits=146, actual_cost=0.65)
+            self.hold["billing_mode"] = "postpaid_meter"
+            self.postpaid_call = None
+
+        async def settle_postpaid_meter_atomic(self, hold_id, **kwargs):
+            self.postpaid_call = {"hold_id": hold_id, **kwargs}
+            return {"transitioned": True, "charged_credits": kwargs["settled_credits"]}
+
+        async def settle_hold_atomic(self, *args, **kwargs):  # pragma: no cover
+            raise AssertionError("legacy prepaid settlement must not run")
+
+        async def credit_credits(self, *args, **kwargs):  # pragma: no cover
+            raise AssertionError("post-paid completion never refunds an estimate")
+
+        async def debit_credits(self, *args, **kwargs):  # pragma: no cover
+            raise AssertionError("the database RPC owns the only debit")
+
+    persistence = PostpaidPersistence()
+    result = _run_settle(monkeypatch, persistence)
+
+    assert result["billing_mode"] == "postpaid_meter"
+    assert result["actual_credits"] == 19
+    assert result["refunded"] == 0
+    assert result["overage"] == 0
+    assert persistence.postpaid_call["settled_credits"] == 19
 
 
 def test_settle_lost_flip_leaves_the_wallet_untouched(monkeypatch):
@@ -541974,8 +542828,9 @@ def test_extra_prompt_uses_cast_path_and_keeps_appearance(tmp_path: Path) -> Non
     assert "Identity pass only" not in prompt
 
 
-def test_crowd_route_stays_on_p_image() -> None:
-    assert MODEL_ROUTES["cast_crowd"].primary == "prunaai/p-image"
+def test_crowd_base_uses_nano_banana_2_lite() -> None:
+    assert MODEL_ROUTES["cast_crowd"].primary == "google/nano-banana-2-lite"
+    assert MODEL_ROUTES["cast_crowd"].fallback == ["google/nano-banana-pro"]
 ```
 
 ## `tests/test_feature_flags.py`
@@ -565383,6 +566238,72 @@ def test_frames_price_from_graph_when_package_handoff_is_stale(
     assert plan.estimated_max_usd > 0
 
 
+def test_frames_price_current_packages_before_later_clip_plans_exist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A frame-stage revision may truthfully declare future clip gaps."""
+    from types import SimpleNamespace
+
+    from pipeline.ensemble import spend
+    from pipeline.storyatom.packages.reader import HANDOFF_FORMAT
+
+    project = tmp_path / "progressive_frame_handoff"
+    source = project / "source_files"
+    source.mkdir(parents=True)
+    (source / "onboarding_config.json").write_text(
+        json.dumps({"projectScope": "short_story", "projectScopes": ["short_story"]}),
+        encoding="utf-8",
+    )
+    graph = project / "story_atom" / "handoff" / "graph"
+    graph.mkdir(parents=True)
+    revision = "sha256:" + "c" * 64
+    (graph / "generation_packages.short-film.json").write_text(
+        json.dumps(
+            {
+                "format": HANDOFF_FORMAT,
+                "authoring_revision": revision,
+                "families": ["frame"],
+                "package_count": 1,
+                "gaps": [
+                    {
+                        "kind": "clip_plan_missing",
+                        "where": "scene_0001",
+                    }
+                ],
+                "packages": [
+                    {
+                        "package_kind": "frame",
+                        "frame_id": "frame_scene_0001_0001",
+                        "provider_ready": True,
+                        "prompt": "The singer reaches the microphone.",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    class Graph:
+        ready = True
+        project_dir = project
+
+        def authoring_hash(self, _stage: str) -> str:
+            return "d" * 64
+
+        def frames(self):
+            return [SimpleNamespace(cid="frame_scene_0001_0001", video_prompt="")]
+
+        def beats(self):
+            return [SimpleNamespace(cid="beat_0001")]
+
+    monkeypatch.setattr(spend, "_open_story_atom_for_spend", lambda *_a, **_k: Graph())
+
+    plan = build_spend_plan(None, "frames", project_dir=project)
+
+    assert plan.authoring_revision == revision
+    assert plan.expected_items == ("frame:frame_scene_0001_0001",)
+
+
 def test_job_ceiling_prices_frames_when_package_handoff_is_stale(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -565601,7 +566522,7 @@ Three separable contracts live here:
    house formula, and the video that CANNOT be restyled is re-rendered at full
    price along the same clip↔frame DAG.
 3. **Crowds** — a crowd's plate is recorded on the cast node itself, renders on
-   p-image, and is never billed twice.
+   Nano Banana 2 Lite like the other reference bases, and is never billed twice.
 """
 
 from __future__ import annotations
@@ -566062,9 +566983,10 @@ def test_crowd_prompt_carries_every_detail_and_asks_for_a_group(tmp_path: Path) 
     assert "no line-up" in prompt and "no hero figure" in prompt
 
 
-def test_crowd_plate_renders_on_p_image_at_square() -> None:
+def test_crowd_plate_renders_on_nano_banana_2_lite_at_square() -> None:
     route = MODEL_ROUTES["cast_crowd"]
-    assert route.primary == "prunaai/p-image"
+    assert route.primary == "google/nano-banana-2-lite"
+    assert route.fallback == ["google/nano-banana-pro"]
     assert RESOLUTION_SPECS["cast_crowd"].aspect_ratio == "1:1"
 
 
@@ -574914,6 +575836,51 @@ def test_revisioned_handoff_with_authored_gaps_fails_closed(tmp_path: Path) -> N
     assert inspected.registry.gaps() == tuple(payload["gaps"])
 
 
+def test_frame_execution_allows_only_future_clip_plan_gaps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pipeline.media import workflow as media_workflow
+
+    project, graph = _project(tmp_path)
+    payload = _manifest(_frame(), revision=REV_A)
+    payload["gaps"] = [{"kind": "clip_plan_missing", "where": "scene_0001"}]
+    _write(graph, payload)
+    observed: dict[str, object] = {}
+
+    async def fake_run_package_family(project_dir, **kwargs):
+        observed.update(kwargs)
+        return media_workflow.WorkflowReport(kind="image_generation", stage="frames")
+
+    monkeypatch.setattr(media_workflow, "_run_package_family", fake_run_package_family)
+
+    import asyncio
+
+    report = asyncio.run(
+        media_workflow.run_image_generation(
+            project,
+            handler=object(),
+            require_spend=False,
+            expected_authoring_revision=REV_A,
+        )
+    )
+
+    assert report.stage == "frames"
+    assert observed["kind"] == "frame"
+
+    payload["gaps"] = [{"kind": "frame_prompt_missing", "where": "frame_0001"}]
+    _write(graph, payload)
+    blocked = asyncio.run(
+        media_workflow.run_image_generation(
+            project,
+            handler=object(),
+            require_spend=False,
+            expected_authoring_revision=REV_A,
+        )
+    )
+    assert blocked.failed
+    assert "storyatom_package_incomplete" in str(blocked.failed)
+
+
 def test_unversioned_handoff_consume_uses_derived_fingerprint(tmp_path: Path) -> None:
     from pipeline.storyatom.consumption import (
         REVISION_SOURCE_PACKAGE_FINGERPRINT,
@@ -575351,6 +576318,97 @@ def test_waiting_package_does_not_reach_spend_authorization(
     assert report.failed[0]["id"] == "frame_0001"
     assert "waiting_for_reference" in report.failed[0]["error"]
     assert report.plan_hash == ""
+
+
+def test_package_workflow_preserves_exact_executor_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pipeline.media import workflow
+    from pipeline.storyatom.packages import execute as package_execute
+
+    project, graph = _project(tmp_path)
+    _write(graph, _manifest(_frame(), revision=REV_A))
+    registry = PackageRegistry.load(
+        project,
+        scope="short-film",
+        current_authoring_revision=REV_A,
+    )
+    authority = PackageAuthority(
+        lane=registry.execution_lane,
+        registry=registry,
+        current_authoring_revision=REV_A,
+    )
+
+    monkeypatch.setattr(
+        workflow,
+        "_authorized_plan",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            plan_hash="plan",
+            estimated_max_usd=0.0,
+        ),
+    )
+
+    async def failed_execution(*_args, **_kwargs):
+        return SimpleNamespace(
+            rendered=[],
+            skipped=[],
+            failed=["frame_0001"],
+            item_errors={
+                "frame_0001": (
+                    "RuntimeError: XAIVideoError: xAI video submit failed "
+                    "with HTTP 400: prompt is too long"
+                )
+            },
+            planned=[],
+            blocked_ids=[],
+            notes=[],
+            blocked=[],
+        )
+
+    monkeypatch.setattr(package_execute, "execute_packages", failed_execution)
+    report = __import__("asyncio").run(
+        workflow._run_package_family(
+            project,
+            kind="frame",
+            stage="frames",
+            authority=authority,
+            handler=object(),
+            only=None,
+            force=False,
+            require_spend=False,
+            grant=None,
+            publish=None,
+        )
+    )
+
+    assert report.failed == [
+        {
+            "id": "frame_0001",
+            "error": (
+                "RuntimeError: XAIVideoError: xAI video submit failed "
+                "with HTTP 400: prompt is too long"
+            ),
+        }
+    ]
+
+
+def test_provider_failure_message_preserves_typed_clip_error() -> None:
+    from pipeline.storyatom.packages.execute import _provider_failure_message
+
+    output = SimpleNamespace(
+        video_path=None,
+        error=(
+            'XAIVideoError: xAI video submit failed with HTTP 400: '
+            '{"error":"prompt exceeds maximum length"}'
+        ),
+        error_detail=None,
+    )
+
+    assert _provider_failure_message("clip", output) == (
+        "clip provider returned no usable artifact: "
+        "XAIVideoError: xAI video submit failed with HTTP 400: "
+        '{"error":"prompt exceeds maximum length"}'
+    )
 
 
 def test_package_comic_page_uses_canonical_comic_pages_path(tmp_path: Path) -> None:
@@ -576756,6 +577814,43 @@ def test_production_state_hydrate_keeps_dialogue_gate_over_stale_complete(
     assert row["status"] == "dialogue_incomplete"
     assert row["dialogue_detail"] == "no_transcript_progress"
     assert row["storage_object_path"] == "project/video/frame_0002.mp4"
+
+
+def test_production_state_hydrate_prefers_a_newer_remote_same_cid_row(
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "graph" / "production_state.json"
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        json.dumps({
+            "schema": "morpheus.production_state/v1",
+            "artifacts": {
+                "export_film": {
+                    "artifact_id": "video/export/stale.mp4",
+                    "ordered_clip_ids": ["clip_1", "clip_3", "clip_2"],
+                    "local_only": "preserved",
+                    "updated_at": "2026-08-19T13:00:00+00:00",
+                }
+            },
+        }),
+        encoding="utf-8",
+    )
+    remote = json.dumps({
+        "schema": "morpheus.production_state/v1",
+        "artifacts": {
+            "export_film": {
+                "artifact_id": "video/export/correct.mp4",
+                "ordered_clip_ids": ["clip_1", "clip_2", "clip_3"],
+                "updated_at": "2026-08-19T14:00:00+00:00",
+            }
+        },
+    }).encode("utf-8")
+
+    row = json.loads(_merge_hydrated_production_state(target, remote))["artifacts"]["export_film"]
+
+    assert row["artifact_id"] == "video/export/correct.mp4"
+    assert row["ordered_clip_ids"] == ["clip_1", "clip_2", "clip_3"]
+    assert row["local_only"] == "preserved"
 
 
 def test_sync_project_tree_ensures_project_once_for_all_assets(
@@ -596273,6 +597368,7 @@ def test_cast_state_img2img_route_is_nano_banana_only() -> None:
     route = MODEL_ROUTES["cast_state_img2img"]
     assert [route.primary, *route.fallback] == [
         "google/nano-banana-2-lite",
+        "google/nano-banana-2",
         "google/nano-banana-pro",
     ]
     # The p-image-upscale post-process is switched off for now. The handler
@@ -596778,11 +597874,14 @@ def test_location_slots_capped_and_recorded_never_silent(tmp_path: Path) -> None
 ```python
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from PIL import Image
 
+from media.image_tagger import _load_tag_manifest, is_tagged, tag_image
 from pipeline.storyatom.packages.execute import execute_planned_item
 from pipeline.storyatom.packages.planner import PlannedItem
 from pipeline.storyatom.packages.registry import LANE_STORYATOM_PACKAGE
@@ -596799,6 +597898,96 @@ def _item(package: dict, *, bindings: list[dict] | None = None) -> PlannedItem:
         authoring_revision="sha256:authored", current_authoring_revision="sha256:authored",
         execution_lane=LANE_STORYATOM_PACKAGE,
     )
+
+
+def _png(path: Path, color: tuple[int, int, int] = (42, 84, 126)) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (320, 480), color).save(path, "PNG")
+    return path
+
+
+@pytest.mark.asyncio
+async def test_package_native_generated_reference_is_visibly_tagged_before_lineage_hash(
+    tmp_path: Path,
+) -> None:
+    package = {
+        "package_kind": "cast_base",
+        "package_id": "pkg_cast_mei",
+        "cast_id": "cast_mei",
+        "entity_id": "cast_mei",
+        "entity_kind": "cast",
+        "name": "Mei",
+        "source_mode": "generated",
+        "reference_contract_type": "gen_reference",
+        "primary_age_id": "age_mei_adult",
+        "description": "Exact authored identity.",
+        "provider_ready": True,
+        "reference_contract": {"schema": "storyatom.reference_contract.v1"},
+    }
+
+    async def generate(_name: str, _payload: object) -> object:
+        return SimpleNamespace(image_path=_png(tmp_path / "provider.png"))
+
+    state = empty_state()
+    rel = await execute_planned_item(
+        tmp_path, _item(package), generate=generate, state=state
+    )
+
+    canonical = tmp_path / rel
+    assert _load_tag_manifest(tmp_path)[rel]["label"] == "Mei"
+    artifact = state["artifacts"]["pkg_cast_mei"]
+    assert artifact["visible_label"] == "Mei"
+    assert artifact["image_tagged"] is True
+    assert artifact["artifact_content_hash"]
+
+
+@pytest.mark.asyncio
+async def test_package_native_supplied_reference_inherits_upload_tag_without_double_stamp(
+    tmp_path: Path,
+) -> None:
+    upload = _png(tmp_path / "uploads" / "mei.png")
+    assert tag_image(upload, "Mei", tmp_path, force=True)
+    tagged_bytes = upload.read_bytes()
+    package = {
+        "package_kind": "cast_base",
+        "package_id": "pkg_cast_mei",
+        "cast_id": "cast_mei",
+        "entity_id": "cast_mei",
+        "entity_kind": "cast",
+        "name": "Mei",
+        "source_mode": "supplied",
+        "reference_contract_type": "supplied_reference",
+        "primary_age_id": "age_mei_adult",
+        "reference_assets": ["uploads/mei.png"],
+        "provider_ready": True,
+        "reference_contract": {"schema": "storyatom.reference_contract.v1"},
+    }
+
+    async def generate(_name: str, _payload: object) -> object:
+        raise AssertionError("supplied base must not call provider")
+
+    state = empty_state()
+    rel = await execute_planned_item(
+        tmp_path,
+        _item(package, bindings=[{
+            "role": "supplied_root",
+            "path": "uploads/mei.png",
+            "exists": True,
+            "binding_required": True,
+        }]),
+        generate=generate,
+        state=state,
+    )
+
+    canonical = tmp_path / rel
+    assert canonical.read_bytes() == tagged_bytes
+    record = _load_tag_manifest(tmp_path)[rel]
+    assert record["label"] == "Mei"
+    assert record["inherited_from"] == "uploads/mei.png"
+
+    hydrated = tmp_path.with_name(f"{tmp_path.name}-worker-b")
+    shutil.copytree(tmp_path, hydrated)
+    assert is_tagged(hydrated / rel, hydrated)
 
 
 @pytest.mark.asyncio
@@ -597110,6 +598299,31 @@ def test_generated_cast_prompt_does_not_inject_world_era() -> None:
     assert "Advancements:" not in prompt
     assert "Ming" not in prompt
     assert "salt-dulled black" in prompt
+
+
+def test_generated_cast_compatibility_prompt_restores_stored_base_prefix() -> None:
+    class _SA:
+        media_style_prefix = "live action plate."
+        production = {}
+        graph = {"nodes": [], "edges": []}
+
+        def style_led_prompt(self, body: str, *, lead_instruction: str = "") -> str:
+            return "\n".join(
+                part for part in (self.media_style_prefix, lead_instruction, body) if part
+            )
+
+    authored = "Ren has a narrow face and a permanent white forelock."
+    prompt = _node_prompt(
+        _SA(),
+        {"cid": "cast_ren", "description": authored},
+        role="cast",
+        strict_agent_authority=True,
+    )
+    prefix = (
+        "White gray gradient background fullbody image of this character "
+        "in safe undergarments, neutral pose."
+    )
+    assert prompt.splitlines() == ["live action plate.", prefix, authored]
 
 
 def test_reference_world_prompt_is_empty_for_every_identity_lane() -> None:
@@ -620354,6 +621568,7 @@ from pipeline.storyatom.packages.registry import (
 from pipeline.storyatom.packages.resolver import ResolvedBindings
 from pipeline.storyatom.location_degree_views import view_cells_for_row
 from pipeline.media.reference_workflow import MediaWorkflowError, _node_prompt, _tasks
+from pipeline.video_clip_preset import VIDEO_CLIP_MECHANICAL_PREFIX
 
 
 def _current_clip_item(
@@ -620483,7 +621698,9 @@ def test_revisioned_clip_uses_exact_package_prompt_without_graph_overlay(
 
     assert result == "video/clips/clip_1.mp4"
     assert len(captured) == 1
-    assert captured[0].motion_prompt == "EXACT AGENT/PACKAGE MOTION"
+    assert captured[0].motion_prompt == (
+        f"{VIDEO_CLIP_MECHANICAL_PREFIX}\n\nEXACT AGENT/PACKAGE MOTION"
+    )
     assert captured[0].dialogue_text == ""
 
 
@@ -622431,6 +623648,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from pipeline.media_style import MEDIA_STYLE_PREFIX
 from pipeline.storyatom.packages.execute import execute_packages
 from pipeline.storyatom.packages.planner import (
     COMPLETE,
@@ -622451,7 +623669,7 @@ FIXTURE = (
     / "storyatom_package_smoke"
     / "orchid_confident_short_film_20260818"
 )
-REVISION = "sha256:a9e64d5dabc96732d6dedcc84d80888a0f20ab5428a670b563c5230cab0b669d"
+REVISION = "sha256:31653bbfd95f91db405e9f9f63379d395f865e2588898f66bc7b3d424b0d19d8"
 REFERENCE_KINDS = [
     "cast_base",
     "cast_variant",
@@ -622513,14 +623731,14 @@ async def test_frozen_graph_rehearses_references_restart_frames_and_failures(
         expected_authoring_revision=REVISION,
         current_authoring_revision=REVISION,
     )
-    assert len(references.completed) == 163
+    assert len(references.completed) == 164
     assert references.failed == []
     assert references.blocked_ids == []
     # Exactly three supplied bases materialize without a provider request.
     # 16 prop modes collapse to eight all-mode composites; 96 location
     # cells collapse to sixteen authored-family grids. Three supplied bases
     # materialize without provider work.
-    assert len(provider_calls) == 72
+    assert len(provider_calls) == 73
     assert sum(name == "location_grid" for name, _payload in provider_calls) == 16
 
     durable = load_production_state(project)
@@ -622541,7 +623759,10 @@ async def test_frozen_graph_rehearses_references_restart_frames_and_failures(
     assert generated["authoring_revision"] == REVISION
     assert generated["provider"] == "recording-fake"
     assert generated["provider_request_id"]
-    assert generated["exact_provider_prompt"]
+    assert generated["exact_provider_prompt"].startswith(
+        MEDIA_STYLE_PREFIX["live_clear"].strip()
+    )
+    assert "name: Mei" in generated["exact_provider_prompt"]
     state_plate = durable["artifacts"][
         "pkg_cast_mei_state_mei_pavilion_everyday"
     ]
@@ -623004,6 +624225,36 @@ def test_stale_production_state_save_merges_concurrent_artifact(tmp_path: Path) 
     assert merged["artifacts"]["frame_worker"]["image_artifact_id"].endswith(
         "frame_worker.png"
     )
+
+
+def test_stale_same_cid_save_cannot_replace_a_newer_artifact_row(tmp_path: Path) -> None:
+    project = tmp_path / "proj"
+    project.mkdir()
+    durable = empty_state()
+    durable["artifacts"] = {
+        "export_film": {
+            "status": "degraded",
+            "artifact_id": "video/export/correct.mp4",
+            "ordered_clip_ids": ["clip_1", "clip_2", "clip_3"],
+            "updated_at": "2026-08-19T14:00:00+00:00",
+        }
+    }
+    save_production_state(project, durable)
+
+    stale = empty_state()
+    stale["artifacts"] = {
+        "export_film": {
+            "status": "degraded",
+            "artifact_id": "video/export/stale.mp4",
+            "ordered_clip_ids": ["clip_1", "clip_3", "clip_2"],
+            "updated_at": "2026-08-19T13:00:00+00:00",
+        }
+    }
+    save_production_state(project, stale)
+
+    row = load_production_state(project)["artifacts"]["export_film"]
+    assert row["artifact_id"] == "video/export/correct.mp4"
+    assert row["ordered_clip_ids"] == ["clip_1", "clip_2", "clip_3"]
 
 
 def test_style_prefix_insertion_idempotent() -> None:
@@ -625346,13 +626597,13 @@ def test_canonical_frozen_graph_is_the_complete_media_free_smoke_source() -> Non
     )
     report = trace["report"]
 
-    assert report["traceHash"] == "b9053054bd773a563799b37ee70bea5d48eba0014d44d630acccae5dbc25b7f8"
+    assert report["traceHash"] == "2915265580276449a85dcecb91e423b81b2831a13ad6e9cade1a52439a06c52f"
     assert report["providerCalls"] == 0
     assert {row["name"]: row["sha256"] for row in report["sourceFiles"]} == {
-        "generation_packages.json": "e5306196d8e2e2073f93e43365d66d8b949327a9e5896e6d13481a711ab4c5d4",
+        "generation_packages.json": "c73184f635b7f536b04544affc805b21ffe03753737e98819fa5239832e7f585",
         "project_graph.json": "57bafdff70c329960d597b1c0c894bb9e39cb8a45b473e77b0f350d600f07e76",
     }
-    assert report["packages"]["declaredCount"] == 327
+    assert report["packages"]["declaredCount"] == 328
     assert report["coverage"]["frames"]["authoredCount"] == 134
     assert report["coverage"]["clips"]["authoredCount"] == 30
     assert report["drops"] == {}
@@ -625360,6 +626611,83 @@ def test_canonical_frozen_graph_is_the_complete_media_free_smoke_source() -> Non
     assert report["graphHandoffObservation"]["complete"] is True
     assert report["suppliedEntityKinds"] == ["cast", "location", "prop"]
     assert report["expectations"]["complete"] is True
+    packages = {
+        row["packageId"]: row["authoredPackage"]
+        for row in trace["packages"]
+    }
+    mei_fields = packages["pkg_cast_mei"]["reference_contract"]["gen_reference"][
+        "generation"
+    ]["fields"]
+    assert mei_fields["spc_name"] == "human"
+    assert mei_fields["spc_general"].startswith("Adults stand between five and six feet.")
+    extra = packages["pkg_xtr_xiao_hong"]
+    assert extra["reference_role"] == "cast"
+    assert extra["reference_contract"]["gen_reference"]["generation"]["fields"] == {
+        "label": "Xiao Hong",
+        "appearance": (
+            "A girl two years older than Mei, barefoot when dragged out, later "
+            "begging in the lane."
+        ),
+        "genotype": "spc_human",
+        "gender": "female",
+        "spc_name": "human",
+        "spc_general": mei_fields["spc_general"],
+    }
+    assert packages["pkg_loc_carriage"]["reference_contract"]["gen_reference"][
+        "generation"
+    ]["fields"] == {
+        "name": "the carriage",
+        "description": packages["pkg_loc_carriage"]["description"],
+    }
+
+
+def test_canonical_frozen_graph_routes_each_frame_dlgx_to_exactly_one_clip() -> None:
+    """Authored dialogue remains identity-bearing data through video packaging.
+
+    The Script surface and video execution are separate consumers. Proving that
+    ``dlgx_`` appears in Studio does not prove that the clip provider receives
+    it, so this assertion starts from the stored graph and compares its exact
+    frame bindings with the persisted clip packages.
+    """
+    graph_dir = (
+        CANONICAL_FIXTURE
+        / "story_atom"
+        / "orchid-handoff-smoke-final-20260818"
+        / "graph"
+    )
+    graph = json.loads((graph_dir / "project_graph.json").read_text(encoding="utf-8"))
+    package_document = json.loads(
+        (graph_dir / "generation_packages.json").read_text(encoding="utf-8")
+    )
+
+    frame_dlgx = [
+        str(dialogue_id)
+        for node in graph.get("nodes") or []
+        if str(node.get("cid") or "").startswith("frame_")
+        for dialogue_id in (node.get("fields") or {}).get("dialogue") or []
+        if str(dialogue_id).startswith("dlgx_")
+    ]
+    clip_dlgx = [
+        str(turn.get("dialogue_id") or "")
+        for package in package_document.get("packages") or []
+        if package.get("package_kind") == "clip"
+        for turn in (package.get("acting") or {}).get("dialogue") or []
+        if str(turn.get("dialogue_id") or "").startswith("dlgx_")
+    ]
+    clips_with_dlgx = {
+        str(package.get("clip_id") or "")
+        for package in package_document.get("packages") or []
+        if package.get("package_kind") == "clip"
+        if any(
+            str(turn.get("dialogue_id") or "").startswith("dlgx_")
+            for turn in (package.get("acting") or {}).get("dialogue") or []
+        )
+    }
+
+    assert len(frame_dlgx) == len(set(frame_dlgx)) == 27
+    assert clip_dlgx == list(dict.fromkeys(clip_dlgx))
+    assert set(clip_dlgx) == set(frame_dlgx)
+    assert len(clips_with_dlgx) == 5
 ```
 
 ## `tests/test_storyatom_package_smoke_studio.py`
@@ -625474,6 +626802,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.vendor_pins import STORY_ATOM_PINNED_REF
+from pipeline.media_style import MEDIA_STYLE_PREFIX
 from pipeline.storyatom.packages import (
     HANDOFF_FORMAT,
     PackageReadError,
@@ -625496,7 +626825,7 @@ from pipeline.storyatom.production_state import (
     stamp_package_execution,
 )
 
-PIN = "3c1175b8993dd5c51f19f406ad56ee4cc7b4af63"
+PIN = "eedc86d88dd68c9789f9bfd74174f81a8dc870d7"
 
 CAST_BASE = {
     "package_kind": "cast_base",
@@ -625846,7 +627175,19 @@ async def test_package_native_references_keep_provider_operation_prefixes(
     base = {
         **CAST_BASE,
         "description": "Ren has a narrow face and a permanent white forelock.",
-        "reference_contract": {"gen_reference": {"identity_authority": "story_atom"}},
+        "reference_contract": {
+            "gen_reference": {
+                "identity_authority": "story_atom",
+                "generation": {
+                    "fields": {
+                        "name": "Ren",
+                        "description": (
+                            "Ren has a narrow face and a permanent white forelock."
+                        ),
+                    },
+                },
+            },
+        },
     }
     age = {
         **CAST_AGE,
@@ -625881,9 +627222,14 @@ async def test_package_native_references_keep_provider_operation_prefixes(
 
     assert report.failed == []
     assert len(prompts) == 3
-    assert prompts[0].index("One full-body identity reference") < prompts[0].index(
-        "Ren has a narrow face"
+    cast_base_prefix = (
+        "White gray gradient background fullbody image of this character "
+        "in safe undergarments, neutral pose."
     )
+    assert prompts[0].startswith(MEDIA_STYLE_PREFIX["live_clear"].strip())
+    assert prompts[0].index("live action") < prompts[0].index(cast_base_prefix)
+    assert prompts[0].index(cast_base_prefix) < prompts[0].index("name: Ren")
+    assert prompts[0].index("name: Ren") < prompts[0].index("Ren has a narrow face")
     assert prompts[1].index("Maintain identity of the reference image") < prompts[
         1
     ].index("Ren at the exact authored adult age")
@@ -625908,6 +627254,272 @@ async def test_package_native_references_keep_provider_operation_prefixes(
     )[0]
     assert stale_base.readiness == "stale"
     assert stale_base.reason == "provider_operation_preset_changed"
+
+
+def test_cast_base_instruction_serializes_only_story_atom_packaged_identity_fields() -> None:
+    package = {
+        "package_kind": "cast_base",
+        "source_mode": "generated",
+        "description": "compatibility description must not replace packaged fields",
+        "reference_contract": {
+            "schema": "storyatom.reference_contract.v1",
+            "gen_reference": {
+                "generation": {
+                    "description": "authored renderer description",
+                    "fields": {
+                        "name": "Lyra",
+                        "label": "The navigator",
+                        "description": "An unusually tall, narrow woman.",
+                        "appearance": "Silver waist-length braid.",
+                        "physical_description": "Prosthetic right forearm.",
+                        "color": {"left_eye": "white", "right_eye": "dark green"},
+                        "build": "unusually tall and narrow",
+                        "face": "three diagonal scars",
+                        "hair": "silver waist-length braid",
+                        "marks": "three diagonal scars",
+                        "genotype": "spc_human",
+                        "gender": "female",
+                        "spc_name": "Human",
+                        "spc_general": "A terrestrial bipedal species.",
+                    },
+                }
+            },
+        },
+    }
+
+    assert package_instruction(package).splitlines() == [
+        "name: Lyra",
+        "label: The navigator",
+        "description: An unusually tall, narrow woman.",
+        "appearance: Silver waist-length braid.",
+        "physical_description: Prosthetic right forearm.",
+        "color: left_eye: white; right_eye: dark green",
+        "build: unusually tall and narrow",
+        "face: three diagonal scars",
+        "hair: silver waist-length braid",
+        "marks: three diagonal scars",
+        "genotype: spc_human",
+        "gender: female",
+        "spc_name: Human",
+        "spc_general: A terrestrial bipedal species.",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_package_native_base_retries_one_empty_provider_result(
+    tmp_path: Path,
+) -> None:
+    project = _project_with_handoff(tmp_path, _manifest(CAST_BASE))
+    calls = 0
+
+    async def generate(_name: str, _payload: object) -> object:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return SimpleNamespace(
+                image_path=None,
+                error="No output URL in prediction response",
+                error_detail={"failure_type": "empty_output", "retryable": True},
+            )
+        out = project / "provider-stage" / "retry-success.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"image")
+        return SimpleNamespace(image_path=out, error=None, error_detail=None)
+
+    report = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["cast_base"],
+        scope="short-film",
+    )
+
+    assert calls == 2
+    assert report.failed == []
+    assert report.item_errors == {}
+    assert report.completed == ["pkg_cast_ren"]
+
+
+@pytest.mark.asyncio
+async def test_package_native_base_preserves_provider_failure_detail(
+    tmp_path: Path,
+) -> None:
+    project = _project_with_handoff(tmp_path, _manifest(CAST_BASE))
+    calls = 0
+
+    async def generate(_name: str, _payload: object) -> object:
+        nonlocal calls
+        calls += 1
+        return SimpleNamespace(
+            image_path=None,
+            error="No output URL in prediction response",
+            error_detail={"failure_type": "empty_output", "retryable": True},
+        )
+
+    report = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["cast_base"],
+        scope="short-film",
+    )
+
+    assert calls == 2
+    assert report.failed == ["pkg_cast_ren"]
+    error = report.item_errors["pkg_cast_ren"]
+    assert "No output URL in prediction response" in error
+    assert '"failure_type": "empty_output"' in error
+    assert '"retryable": true' in error
+
+
+@pytest.mark.asyncio
+async def test_package_reference_retries_a_classified_provider_exception(
+    tmp_path: Path,
+) -> None:
+    project = _project_with_handoff(tmp_path, _manifest(CAST_BASE))
+    calls = 0
+
+    async def generate(_name: str, _payload: object) -> object:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError(
+                'ModelRateLimitError: high demand '
+                '{"failure_type":"UPSTREAM_TRANSIENT","is_retryable":true}'
+            )
+        out = project / "provider-stage" / "retry-after-exception.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"image")
+        return SimpleNamespace(image_path=out, error=None, error_detail=None)
+
+    report = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["cast_base"],
+        scope="short-film",
+    )
+
+    assert calls == 2
+    assert report.failed == []
+    assert report.completed == ["pkg_cast_ren"]
+
+
+@pytest.mark.asyncio
+async def test_failed_reference_retains_exact_pre_spend_inputs(
+    tmp_path: Path,
+) -> None:
+    project = _project_with_handoff(tmp_path, _manifest(CAST_BASE))
+
+    async def generate(_name: str, _payload: object) -> object:
+        raise RuntimeError(
+            'provider unavailable '
+            '{"failure_type":"UPSTREAM_TRANSIENT","is_retryable":true}'
+        )
+
+    report = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["cast_base"],
+        scope="short-film",
+    )
+
+    row = load_production_state(project)["artifacts"]["pkg_cast_ren"]
+    assert report.failed == ["pkg_cast_ren"]
+    assert row["status"] == "failed"
+    assert row["story_atom_package"]["package_id"] == "pkg_cast_ren"
+    assert row["exact_provider_prompt"]
+    assert row["authoring_revision"] == row["input_authoring_revision"]
+    assert "UPSTREAM_TRANSIENT" in row["error"]
+
+
+@pytest.mark.asyncio
+async def test_successful_reference_retry_clears_previous_failure_text(
+    tmp_path: Path,
+) -> None:
+    project = _project_with_handoff(tmp_path, _manifest(CAST_BASE))
+    state = load_production_state(project)
+    state.setdefault("artifacts", {})["pkg_cast_ren"] = {
+        "status": "failed",
+        "error": "old provider failure",
+        "error_detail": {"failure_type": "UPSTREAM_TRANSIENT"},
+    }
+    save_production_state(project, state)
+
+    async def generate(_name: str, _payload: object) -> object:
+        out = project / "provider-stage" / "recovered.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"image")
+        return SimpleNamespace(image_path=out, error=None, error_detail=None)
+
+    report = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["cast_base"],
+        scope="short-film",
+    )
+
+    row = load_production_state(project)["artifacts"]["pkg_cast_ren"]
+    assert report.failed == []
+    assert row["status"] == "complete"
+    assert row["error"] == ""
+    assert row["error_detail"] == {}
+
+
+def test_crowd_base_uses_legacy_group_prefix_and_packaged_identity() -> None:
+    package = {
+        "package_kind": "cast_base",
+        "source_mode": "generated",
+        "reference_role": "crowd",
+        "reference_contract": {
+            "gen_reference": {
+                "generation": {
+                    "role": "crowd_identity",
+                    "fields": {
+                        "label": "the qinbing",
+                        "appearance": "Six officers in quilted armor.",
+                        "how_many": "six",
+                        "spc_name": "Human",
+                        "spc_general": "A terrestrial bipedal species.",
+                    },
+                },
+            },
+        },
+    }
+
+    assert reference_provider_preset(package) == (
+        "One group identity reference, many bodies as a single visual mass, "
+        "no named faces, no location."
+    )
+    assert package_instruction(package).splitlines() == [
+        "label: the qinbing",
+        "appearance: Six officers in quilted armor.",
+        "how_many: six",
+        "spc_name: Human",
+        "spc_general: A terrestrial bipedal species.",
+    ]
+
+
+def test_location_base_serializes_exact_legacy_packaged_fields() -> None:
+    package = {
+        "package_kind": "location_base",
+        "source_mode": "generated",
+        "description": "compatibility description",
+        "reference_contract": {
+            "gen_reference": {
+                "generation": {
+                    "fields": {
+                        "name": "Counting House",
+                        "label": "The Counting House",
+                        "description": "A salt-stained counting room overlooking the quay.",
+                    },
+                },
+            },
+        },
+    }
+
+    assert package_instruction(package).splitlines() == [
+        "name: Counting House",
+        "label: The Counting House",
+        "description: A salt-stained counting room overlooking the quay.",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -626584,7 +628196,7 @@ async def test_clip_passes_cast_state_references(tmp_path: Path, monkeypatch: py
 
 
 @pytest.mark.asyncio
-async def test_video_v2_opening_context_does_not_require_an_image(
+async def test_video_v2_requires_the_opening_frame_as_image1(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -626617,6 +628229,20 @@ async def test_video_v2_opening_context_does_not_require_an_image(
         "provider_ready": True,
     }
     project = _project_with_handoff(tmp_path, _manifest(clip))
+    opening = project / "frames" / "composed" / "frame_scene_0001_0001.png"
+    opening.parent.mkdir(parents=True, exist_ok=True)
+    opening.write_bytes(b"opening")
+    state = empty_state()
+    stamp_package_execution(
+        state,
+        "frame_scene_0001_0001",
+        package_id="frame_scene_0001_0001",
+        package_kind="frame",
+        input_package_hash="x",
+        status="complete",
+        artifact=opening.relative_to(project).as_posix(),
+    )
+    save_production_state(project, state)
     revision = PackageRegistry.load(project, scope="short-film").authoring_revision
     seen: dict[str, object] = {}
 
@@ -626642,11 +628268,11 @@ async def test_video_v2_opening_context_does_not_require_an_image(
 
     assert report.rendered
     assert seen["name"] == "video_clip"
-    assert seen["frame"] is None
+    assert seen["frame"] == opening
     assert seen["refs"] == []
     assert seen["owned"] == []
     assert "A florist opens the shop in soft morning light." in str(seen["prompt"])
-    assert "No image-conditioning references selected by Story Atom." in str(seen["prompt"])
+    assert "frames[0] -> image1: role=opening_anchor" in str(seen["prompt"])
 
 
 def test_stale_when_package_hash_changes(tmp_path: Path) -> None:
@@ -627945,18 +629571,26 @@ def test_storage_only_artifact_exists_without_local_file(tmp_path: Path) -> None
     assert durable_artifact_exists(tmp_path, {"image_artifact_id": "missing.png"}) is False
 
 
-def test_opening_frame_only_clip_is_valid() -> None:
+def test_every_authored_clip_frame_is_required_in_provider_order() -> None:
     package = _v2_clip()
     reqs = binding_requirements(package)
     required = [row for row in reqs if row.required]
     optional = [row for row in reqs if not row.required]
-    assert len(required) == 1
-    assert required[0].keys["reference_role"] == "opening_anchor"
+    assert [row.keys["provider_slot"] for row in required] == [
+        "image1",
+        "image2",
+        "image3",
+    ]
+    assert [row.keys["reference_role"] for row in required] == [
+        "opening_anchor",
+        "intermediate_anchor",
+        "terminal_anchor",
+    ]
     assert optional == []
     assert all(row.role != "invalid_v2_reference_plan" for row in reqs)
 
 
-def test_optional_terminal_frame_is_not_promoted_to_required() -> None:
+def test_optional_terminal_duplicate_does_not_change_authored_frame_transport() -> None:
     package = _v2_clip(
         optional=[
             {
@@ -627969,8 +629603,12 @@ def test_optional_terminal_frame_is_not_promoted_to_required() -> None:
     reqs = binding_requirements(package)
     required = [row for row in reqs if row.required]
     optional = [row for row in reqs if not row.required]
-    assert [row.keys.get("reference_role") for row in required] == ["opening_anchor"]
-    assert [row.keys.get("reference_role") for row in optional] == ["terminal_anchor"]
+    assert [row.keys.get("reference_role") for row in required] == [
+        "opening_anchor",
+        "intermediate_anchor",
+        "terminal_anchor",
+    ]
+    assert optional == []
 
 
 def test_packaged_cut_does_not_become_one_clip_per_frame(tmp_path: Path) -> None:
@@ -632893,6 +634531,56 @@ def test_ingest_media_cli_report_records_failed_frame() -> None:
     assert "0004_0011" in worker._failed_items_summary(state)
 
 
+def test_ingest_media_cli_report_labels_failed_video_package_as_clip() -> None:
+    state = worker.JobProgressState(target_phase=6)
+    report = worker.ingest_media_cli_report(
+        [
+            "{",
+            '  "kind": "clip_generation",',
+            '  "failed": [',
+            '    {"id": "clip_scene_0001_0001", "error": "xAI video submit failed with HTTP 400"}',
+            "  ]",
+            "}",
+        ],
+        state,
+    )
+
+    assert report is not None
+    assert state.failed_items == [
+        {
+            "kind": "clip",
+            "id": "clip_scene_0001_0001",
+            "status": "failed",
+            "errorType": "xAI video submit failed with HTTP 400",
+            "errorDetail": "xAI video submit failed with HTTP 400",
+        }
+    ]
+
+
+def test_ingest_media_cli_report_finds_pretty_report_after_json_noise() -> None:
+    state = worker.JobProgressState(target_phase=6)
+    noise = ['{"event":"progress","failed":"not-a-list"}'] * 80
+    report_lines = [
+        "{",
+        '  "kind": "clip_generation",',
+        '  "failed": [',
+        "    {",
+        '      "id": "clip_scene_0001_0001",',
+        '      "error": "XAIVideoError: native body survives"',
+        "    }",
+        "  ]",
+        "}",
+        "[usage] flushed 1 pending cost row(s)",
+    ]
+
+    report = worker.ingest_media_cli_report(noise + report_lines, state)
+
+    assert report is not None
+    assert state.failed_items[0]["errorDetail"] == (
+        "XAIVideoError: native body survives"
+    )
+
+
 def test_last_stderr_line_summary_prefers_fail_prefix_from_stdout() -> None:
     summary = worker._last_stderr_line_summary(
         ["  some noisy stderr frame"],
@@ -636432,6 +638120,7 @@ from pipeline.handlers.video_clip import (
     _slim_motion_prompt,
     video_prompt_sheet_overflow,
 )
+from pipeline.video_clip_preset import VIDEO_CLIP_MECHANICAL_PREFIX
 
 
 def _capture_xai_calls(handler: VideoClipHandler, sink: list[dict]):
@@ -636523,7 +638212,9 @@ async def test_video_clip_handler_quotes_dialogue_in_the_video_prompt(tmp_path: 
 
     assert result.success is True
     assert pred_inputs
-    assert pred_inputs[0]["prompt"].startswith('Danny: "We wait here."')
+    assert pred_inputs[0]["prompt"].startswith(VIDEO_CLIP_MECHANICAL_PREFIX)
+    assert f'\n\nDanny: "We wait here."' in pred_inputs[0]["prompt"]
+    assert pred_inputs[0]["prompt"].count(VIDEO_CLIP_MECHANICAL_PREFIX) == 1
     assert "\n\nCamera holds steady." in pred_inputs[0]["prompt"]
     assert pred_inputs[0]["duration"] == 1
 
@@ -636593,7 +638284,8 @@ async def test_video_clip_handler_drops_duplicate_dialogue_sections_when_prefixi
 
     assert result.success is True
     prompt = pred_inputs[0]["prompt"]
-    assert prompt.startswith('Danny: "first short chunk."')
+    assert prompt.startswith(VIDEO_CLIP_MECHANICAL_PREFIX)
+    assert f'\n\nDanny: "first short chunk."' in prompt
     assert "DIALOGUE:" not in prompt
     assert "entire remaining line" not in prompt
     assert "MOTION:\n- Camera holds steady." in prompt
@@ -636704,7 +638396,10 @@ async def test_video_clip_handler_supports_storyatom_text_only_video(tmp_path: P
     assert upload_called is False
     assert pred_inputs == [{
         "model": "grok-imagine-video-1.5",
-        "prompt": "A florist opens the shop in soft morning light.",
+        "prompt": (
+            f"{VIDEO_CLIP_MECHANICAL_PREFIX}\n\n"
+            "A florist opens the shop in soft morning light."
+        ),
         "duration": 4,
         "aspect_ratio": "16:9",
         "resolution": "480p",
@@ -637341,6 +639036,10 @@ class _FakeStoryAtom:
     def stamp_export(self, *args, **kwargs):
         self.stamps.append((args, kwargs))
 
+    def clip_plan_row_for(self, clip_id: str):
+        number = clip_id.rsplit("_", 1)[-1]
+        return {"frames_consumed": [f"frame_{number}"]}
+
 
 @pytest.mark.asyncio
 async def test_three_frame_aliases_export_one_logical_clip(monkeypatch, tmp_path) -> None:
@@ -637377,6 +639076,66 @@ async def test_three_frame_aliases_export_one_logical_clip(monkeypatch, tmp_path
     assert report.rendered == ["video/export/final.mp4"]
     _args, stamped = sa.stamps[-1]
     assert stamped["ordered_clip_artifacts"] == ["video/clips/clip_A.mp4", "video/clips/clip_B.mp4"]
+
+
+@pytest.mark.asyncio
+async def test_targeted_v2_export_is_durable_degraded_preview(monkeypatch, tmp_path) -> None:
+    sa = _FakeStoryAtom(tmp_path)
+    report = media_export.NativeExportReport()
+    captured = {}
+    clip_ids = ["clip_001", "clip_002", "clip_003", "clip_004"]
+    clip_rels = [
+        "video/clips/clip_001.mp4",
+        "video/clips/clip_002.mp4",
+        "video/clips/clip_003.mp4",
+        "",
+    ]
+
+    monkeypatch.setattr(
+        media_export,
+        "_v2_export_rows",
+        lambda *_args, **_kwargs: (list(clip_ids), list(clip_rels)),
+    )
+
+    async def _local(_project_dir, rels):
+        captured["hydrated"] = list(rels)
+        return []
+
+    def _export(_project_dir, *, project_id, ordered_clip_paths, variant):
+        captured["variant"] = variant
+        captured["ordered"] = [path.relative_to(tmp_path).as_posix() for path in ordered_clip_paths]
+        return SimpleNamespace(
+            artifact_id="video/export/project_project-test_preview.mp4",
+            content_hash="preview-hash",
+            size_bytes=321,
+            duration_seconds=12.0,
+            video_codec="h264",
+            audio_codec="aac",
+            resolution="1280x720",
+            reused=False,
+        )
+
+    monkeypatch.setattr(media_export, "_ensure_local", _local)
+    import pipeline.ensemble.export_runtime as export_runtime
+    monkeypatch.setattr(export_runtime, "export_ordered_clips", _export)
+
+    await media_export._export_video(
+        sa,
+        report,
+        "film",
+        only_clip_ids=clip_ids[:3],
+    )
+
+    assert captured["variant"] == "preview"
+    assert captured["hydrated"] == clip_rels[:3]
+    assert captured["ordered"] == clip_rels[:3]
+    assert report.completed == ["export:film"]
+    _args, stamped = sa.stamps[-1]
+    assert stamped["status"] == "degraded"
+    assert stamped["partial"] is True
+    assert stamped["ordered_clip_ids"] == clip_ids[:3]
+    assert stamped["ordered_frame_ids"] == ["frame_001", "frame_002", "frame_003"]
+    assert stamped["omitted_clip_ids"] == ["clip_004"]
 ```
 
 ## `tests/test_video_v2_reference_conditioning.py`
@@ -637652,9 +639411,11 @@ def test_v2_reference_requiredness_must_exactly_match_authored_bucket() -> None:
     requirements = binding_requirements(package)
 
     assert requirements
-    assert all(row.role == "invalid_v2_reference_plan" for row in requirements)
+    assert requirements[0].role == "frame"
+    assert requirements[0].keys["provider_slot"] == "image1"
     assert all(row.required is True for row in requirements)
-    assert any("must be true" in row.keys["detail"] for row in requirements)
+    invalid = [row for row in requirements if row.role == "invalid_v2_reference_plan"]
+    assert any("must be true" in row.keys["detail"] for row in invalid)
 
 
 def test_v2_reference_resolution_uses_only_exact_reference_id() -> None:
@@ -637690,7 +639451,7 @@ def test_v2_reference_resolution_uses_only_exact_reference_id() -> None:
     assert "mode_id" not in requirement.keys
 
 
-def test_v2_opening_frame_only_clip_does_not_require_owned_siblings() -> None:
+def test_v2_requires_all_owned_frames_in_provider_slot_order() -> None:
     package = {
         "schema": "storyatom.video_generation.v2",
         "package_kind": "clip",
@@ -637713,12 +639474,21 @@ def test_v2_opening_frame_only_clip_does_not_require_owned_siblings() -> None:
 
     requirements = binding_requirements(package)
 
-    assert [row.required for row in requirements] == [True]
-    assert requirements[0].keys["reference_role"] == "opening_anchor"
+    assert [row.required for row in requirements] == [True, True, True]
+    assert [row.keys["provider_slot"] for row in requirements] == [
+        "image1",
+        "image2",
+        "image3",
+    ]
+    assert [row.keys["reference_role"] for row in requirements] == [
+        "opening_anchor",
+        "intermediate_anchor",
+        "terminal_anchor",
+    ]
     assert all(row.role != "invalid_v2_reference_plan" for row in requirements)
 
 
-def test_v2_image_plan_need_not_repeat_the_semantic_opening_anchor() -> None:
+def test_v2_image_plan_mechanically_adds_opening_before_identity_refs() -> None:
     package = {
         "schema": "storyatom.video_generation.v2",
         "package_kind": "clip",
@@ -637737,9 +639507,11 @@ def test_v2_image_plan_need_not_repeat_the_semantic_opening_anchor() -> None:
 
     requirements = binding_requirements(package)
 
-    assert len(requirements) == 1
-    assert requirements[0].role == "cast"
-    assert requirements[0].keys["reference_role"] == "cast_state"
+    assert len(requirements) == 2
+    assert requirements[0].role == "frame"
+    assert requirements[0].keys["provider_slot"] == "image1"
+    assert requirements[1].role == "cast"
+    assert requirements[1].keys["reference_role"] == "cast_state"
     assert all(row.role != "invalid_v2_reference_plan" for row in requirements)
 
 
@@ -638010,6 +639782,7 @@ def test_v2_export_rejects_stale_alias_and_threads_expected_revision(
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -638024,6 +639797,7 @@ from pipeline.storyatom.packages.clip_runtime import (
 )
 from pipeline.storyatom.packages.execute import (
     _v2_extension_transport,
+    _v2_ordered_reference_paths,
     _v2_reference_inputs,
 )
 
@@ -638117,11 +639891,32 @@ def test_v2_primary_request_contains_primary_dialogue_only() -> None:
     assert "cast_lyra: pitch mid" in motion
 
 
+def test_v2_opening_anchor_uses_exact_renderer_text_once() -> None:
+    package = _package()
+    package["opening_anchor_context"]["order"] = 1
+    package["opening_anchor_context"]["image_package"] = {
+        "prompt": "Exact authored composition, light, location, and cast binding."
+    }
+    package["opening_anchor_context"]["authored_frame"]["light"] = (
+        "A duplicate structured light field that must not also be serialized."
+    )
+
+    prompt = clip_owned_prompt(package)
+
+    assert prompt.count(
+        "Exact authored composition, light, location, and cast binding."
+    ) == 1
+    assert "frame_id=frame_001" in prompt
+    assert "role=opening_anchor" in prompt
+    assert "order=1" in prompt
+    assert "duplicate structured light field" not in prompt
+
+
 def test_provider_prompt_spells_story_atom_anchor_roles_into_exact_reference_slots() -> None:
     block = v2_reference_order_block(_package())
-    assert "required[0] -> primary image: role=opening_anchor; reference_id=frame_001" in block
-    assert "required[1] -> reference image 2: role=intermediate_anchor; reference_id=frame_002" in block
-    assert "required[2] -> reference image 3: role=terminal_anchor; reference_id=frame_003" in block
+    assert "frames[0] -> image1: role=opening_anchor; reference_id=frame_001" in block
+    assert "frames[1] -> image2: role=intermediate_anchor; reference_id=frame_002" in block
+    assert "frames[2] -> image3: role=terminal_anchor; reference_id=frame_003" in block
 
 
 def test_v2_runtime_rejects_frame_order_disagreement_instead_of_replanning() -> None:
@@ -638174,7 +639969,7 @@ def test_multi_call_extension_without_authored_motion_windows_fails_closed() -> 
         _v2_extension_transport(_package(), 14)
 
 
-def test_authored_reference_order_is_preserved_after_opening_slot() -> None:
+def test_mechanical_reference_order_is_preserved_after_opening_slot() -> None:
     opening = Path("opening.png")
     middle = Path("middle.png")
     terminal = Path("terminal.png")
@@ -638183,10 +639978,61 @@ def test_authored_reference_order_is_preserved_after_opening_slot() -> None:
 
     refs, owned = _v2_reference_inputs(
         [opening, middle, terminal],
-        [location, opening, terminal, state, middle],
+        [opening, middle, terminal, state, location],
     )
-    assert refs == [location, terminal, state, middle]
-    assert owned == [terminal, middle]
+    assert refs == [middle, terminal, state, location]
+    assert owned == [middle, terminal]
+
+
+def test_provider_images_are_frames_then_cast_extras_crowds_then_props_then_places(
+    tmp_path: Path,
+) -> None:
+    names = (
+        "frame_1",
+        "frame_2",
+        "frame_3",
+        "cast",
+        "extra",
+        "crowd",
+        "prop",
+        "place",
+    )
+    paths = {name: tmp_path / f"{name}.png" for name in names}
+    for path in paths.values():
+        path.write_bytes(b"image")
+    rows = [
+        {"role": "place", "path": paths["place"]},
+        {"role": "frame", "frame_id": "frame_3", "path": paths["frame_3"]},
+        {"role": "prop", "path": paths["prop"]},
+        {"role": "crowd", "path": paths["crowd"]},
+        {"role": "frame", "frame_id": "frame_1", "path": paths["frame_1"]},
+        {"role": "extra", "path": paths["extra"]},
+        {"role": "cast", "path": paths["cast"]},
+        {"role": "frame", "frame_id": "frame_2", "path": paths["frame_2"]},
+    ]
+    item = SimpleNamespace(
+        package={
+            "frames": [
+                {"frame_id": "frame_1"},
+                {"frame_id": "frame_2"},
+                {"frame_id": "frame_3"},
+            ]
+        },
+        bindings=SimpleNamespace(items=rows),
+    )
+
+    ordered = _v2_ordered_reference_paths(tmp_path, item)
+
+    assert ordered == [
+        paths["frame_1"],
+        paths["frame_2"],
+        paths["frame_3"],
+        paths["crowd"],
+        paths["extra"],
+        paths["cast"],
+        paths["prop"],
+        paths["place"],
+    ]
 
 
 def test_opening_anchor_must_be_in_exact_reference_plan() -> None:
@@ -640485,6 +642331,16 @@ def test_short_missing_path_remains_a_missing_project_file() -> None:
     ]
 
     assert worker._classify_failure_cause(stderr, 1, []) == "project_files_missing"
+
+
+def test_storyatom_structurally_unreadable_output_is_retryable_provider_failure() -> None:
+    stderr = [
+        "storyatom.waves.runner.AuthoringWaveFailed: wave 11 has 1 structurally "
+        "unreadable authoring call(s); exact outputs are preserved under agents/wave_11, "
+        "and downstream waves were not started"
+    ]
+
+    assert worker._classify_failure_cause(stderr, 1, []) == "provider_output_invalid"
 ```
 
 ## `tests/test_worker_v5_graph_read_failure.py`
@@ -644368,6 +646224,42 @@ def test_story_atom_output_ignores_noncanonical_duplicate_media_rows(tmp_path: P
     assert items["images-zip"]["count"] == 1
 
 
+def test_story_atom_output_exposes_an_explicit_degraded_preview(tmp_path: Path) -> None:
+    project_dir = tmp_path / "proj_sa_preview"
+    _write_onboarding(project_dir, {"projectScope": "film", "projectScopes": ["film"]})
+    graph_dir = project_dir / "story_atom/sw/graph"
+    graph_dir.mkdir(parents=True, exist_ok=True)
+    (graph_dir / "project_graph.json").write_text(
+        json.dumps({
+            "schema": "storyatom.graph/v1.5",
+            "nodes": [{"cid": "frame_001", "fields": {"delivery_order": 1}}],
+        }),
+        encoding="utf-8",
+    )
+    preview_rel = "video/export/project_proj_sa_preview_preview.mp4"
+    _touch(project_dir, preview_rel)
+    state = empty_state()
+    state["artifacts"] = {
+        "export_film": {
+            "kind": "export",
+            "status": "degraded",
+            "artifact_id": preview_rel,
+            "partial": True,
+            "ordered_clip_ids": ["clip_001", "clip_002", "clip_003"],
+            "omitted_clip_ids": ["clip_004", "clip_005"],
+        }
+    }
+    save_production_state(project_dir, state)
+
+    item = _items(build_workspace_output("proj_sa_preview", project_dir, {}))["film-final"]
+
+    assert item["available"] is True
+    assert item["label"] == "Preview cut"
+    assert "3 rendered clips" in item["description"]
+    assert "2 authored clips remain omitted" in item["description"]
+    assert preview_rel in item["url"]
+
+
 def test_reference_deliverables_are_listed_for_every_scope(tmp_path: Path) -> None:
     """Script, wiki and bible media are not the render stage's business.
 
@@ -645673,6 +647565,7 @@ def test_workspace_read_does_not_mutate_production_state(tmp_path):
 ## `tests/test_workspace_sockets_batch.py`
 
 ```python
+import json
 from pathlib import Path
 
 from web import workspace_sockets
@@ -645789,6 +647682,69 @@ def test_outline_moments_resolve_dlg_ids_to_spoken_text() -> None:
             "speaker": "Lyra",
         },
     ]
+
+
+def test_script_surface_includes_extracted_and_authored_dialogue() -> None:
+    graph = {
+        "nodes": [
+            {
+                "cid": "scene_0001",
+                "fields": {"title": "An exchange", "number": 1},
+            },
+            {
+                "cid": "beat_0001",
+                "fields": {
+                    "title": "They answer",
+                    "scene_id": "scene_0001",
+                    "dialogue": ["dlg_0001", "dlgx_chr_0001_0001"],
+                },
+            },
+            {
+                "cid": "dlg_0001",
+                "fields": {"line": "The source line.", "speaker": "cast_mei"},
+            },
+            {
+                "cid": "dlgx_chr_0001_0001",
+                "fields": {"text": "The authored answer.", "speaker": "cast_aqiao"},
+            },
+        ]
+    }
+
+    surface = workspace_sockets.resolve_surface(graph, "script")
+    surface["ready"] = True
+    dialogue = surface["values"]["script.dialogue"]
+
+    assert [line["id"] for line in dialogue] == ["dlg_0001", "dlgx_chr_0001_0001"]
+    assert "**cast_mei:** The source line." in workspace_sockets.script_markdown_from_surface(surface)
+    assert "**cast_aqiao:** The authored answer." in workspace_sockets.script_markdown_from_surface(surface)
+
+
+def test_stored_story_atom_smoke_graph_keeps_all_dlgx_on_script_surface() -> None:
+    fixture = (
+        Path(__file__).parent
+        / "fixtures"
+        / "storyatom_package_smoke"
+        / "orchid_confident_short_film_20260818"
+        / "story_atom"
+        / "orchid-handoff-smoke-final-20260818"
+        / "graph"
+        / "project_graph.json"
+    )
+    graph = json.loads(fixture.read_text(encoding="utf-8"))
+    expected = {
+        str(node.get("cid"))
+        for node in graph.get("nodes") or []
+        if str(node.get("cid") or "").startswith("dlgx_")
+    }
+
+    surface = workspace_sockets.resolve_surface(graph, "script")
+    received = {
+        str(line.get("id"))
+        for line in surface["values"]["script.dialogue"]
+    }
+
+    assert expected
+    assert expected <= received
 ```
 
 ## `tests/test_workspace_sources.py`
@@ -646622,6 +648578,8 @@ def test_artifact_stats_skeleton_fallback_without_graph(tmp_path: Path) -> None:
 ```python
 from __future__ import annotations
 
+import json
+
 from web import workspace_api, workspace_ui_report
 
 
@@ -646736,6 +648694,85 @@ def test_ui_break_findings_flag_missing_approved_artifacts():
         "approved_without_frames",
         "approved_without_clips",
     }.issubset(codes)
+
+
+def test_production_errors_report_failed_canonical_artifacts_without_alias_duplicates(
+    tmp_path,
+):
+    state_path = tmp_path / "graph" / "production_state.json"
+    state_path.parent.mkdir(parents=True)
+    state_path.write_text(
+        json.dumps(
+            {
+                "artifacts": {
+                    "pkg_cast_campbell": {
+                        "package_id": "pkg_cast_campbell",
+                        "package_kind": "cast_base",
+                        "status": "failed",
+                        "error": "provider returned no usable artifact",
+                        "input_authoring_revision": "sha256:revision",
+                    },
+                    "cast_campbell": {
+                        "artifact_alias_of": "pkg_cast_campbell",
+                        "status": "failed",
+                    },
+                    "pkg_cast_bowen": {
+                        "package_id": "pkg_cast_bowen",
+                        "status": "complete",
+                    },
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert workspace_ui_report._production_errors(tmp_path) == [
+        {
+            "artifactId": "pkg_cast_campbell",
+            "packageId": "pkg_cast_campbell",
+            "kind": "cast_base",
+            "entityId": "",
+            "error": "provider returned no usable artifact",
+            "authoringRevision": "sha256:revision",
+        }
+    ]
+
+
+def test_ui_phase_report_counts_durable_provider_failures_as_errors(tmp_path):
+    (tmp_path / "source_files").mkdir()
+    (tmp_path / "source_files" / "onboarding_config.json").write_text(
+        '{"projectName":"Failure visibility"}', encoding="utf-8"
+    )
+    (tmp_path / "project_manifest.json").write_text(
+        '{"projectName":"Failure visibility"}', encoding="utf-8"
+    )
+    state_path = tmp_path / "graph" / "production_state.json"
+    state_path.parent.mkdir(parents=True)
+    state_path.write_text(
+        json.dumps(
+            {
+                "artifacts": {
+                    "pkg_cast_campbell": {
+                        "package_id": "pkg_cast_campbell",
+                        "package_kind": "cast_base",
+                        "status": "failed",
+                        "error": "provider returned no usable artifact",
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    report = workspace_ui_report.build_ui_phase_report("project-1", tmp_path)
+
+    assert report["eventSummary"]["routeErrorEvents"] == 0
+    assert report["eventSummary"]["productionErrorCount"] == 1
+    assert report["eventSummary"]["errorEvents"] == 1
+    assert report["productionErrors"][0]["packageId"] == "pkg_cast_campbell"
+    assert "production_artifact_failed" in {
+        finding["code"] for finding in report["breakFindings"]
+    }
 ```
 
 ## `tests/test_workspace_utils.py`
@@ -647651,6 +649688,7 @@ from pipeline.handlers.video_clip import (
     VideoClipHandler,
     XAIVideoError,
 )
+from pipeline.video_clip_preset import VIDEO_CLIP_MECHANICAL_PREFIX
 
 NATIVE_MODEL = "grok-imagine-video-1.5"
 REPLICATE_MODEL = "xai/grok-imagine-r2v"
@@ -647985,7 +650023,8 @@ async def test_a_clip_renders_through_the_native_api(tmp_path: Path) -> None:
     assert sent and sent[0]["model"] == NATIVE_MODEL
     # The composed frame still leads the pack, exactly as on the old path.
     assert sent[0]["reference_uris"]
-    assert sent[0]["prompt"].startswith('Danny: "We wait here."')
+    assert sent[0]["prompt"].startswith(VIDEO_CLIP_MECHANICAL_PREFIX)
+    assert f'\n\nDanny: "We wait here."' in sent[0]["prompt"]
 
 
 @pytest.mark.asyncio
@@ -679641,1396 +681680,4 @@ __all__ = [
     "TransactionalRunRouteDependencies",
     "create_transactional_run_router",
 ]
-```
-
-## `web/routes/workers.py`
-
-```python
-from __future__ import annotations
-
-import asyncio
-import logging
-from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
-from pathlib import Path
-from typing import Any
-
-from fastapi import APIRouter, HTTPException, Request
-
-from web.sidecar_pipeline_jobs import target_phase_is_user_stoppable
-from web.sidecar_worker_payloads import WORKER_HEALTH_TABLE, positive_int_env
-
-
-# Payload keys /clear-failure deliberately removes. These are ALSO passed to
-# `update_pipeline_job(payload_drop_keys=...)`: most of them live in the
-# persistence preserve list, and that pass re-fills any key merely ABSENT from
-# the written payload. Dropping them from the dict alone was therefore a no-op
-# -- the row came back with `circuit_breaker`, `dead_lettered` and
-# `failure_cause` intact, which is why clear-failure never actually cleared
-# anything and a quarantined job stayed unrecoverable through the UI.
-_CLEAR_FAILURE_DROP_KEYS: frozenset[str] = frozenset(
-    {
-        "dead_lettered",
-        "dead_lettered_at",
-        "dead_lettered_by",
-        "failure_cause",
-        "failure_detail",
-        "stderr_excerpt",
-        "failed_items_summary",
-        "output_fingerprints",
-        "repeated_failure_alert",
-        "attempt_count",
-        "last_claim_at",
-        # Drop build-revision pins so a web-service retry after a worker
-        # redeploy is claimable. Web stamps RAILWAY_DEPLOYMENT_ID (or git sha);
-        # worker may have a different concrete revision and would otherwise
-        # claim->release-stale in a loop.
-        "dispatch_revision",
-        "dispatchRevision",
-        "required_worker_revision",
-        "stale_worker_revision",
-        "stale_revision_released_at",
-        # Cancel bookkeeping. Left in place, a cleared row keeps rendering as
-        # "Paused by user" and the next run inherits a cancel marker it never
-        # asked for.
-        "cancelRequested",
-        "cancelled_at",
-        "cancelled_by",
-        "cancel_finalized_at",
-        "cancel_finalized_by",
-        "cancel_finalized_reason",
-        "cancel_prior_worker_name",
-        "cancel_prior_updated_at",
-        "cancel_wedged_age_seconds",
-        # Circuit-breaker quarantine. This is THE operator reset, so it has to
-        # clear the breaker too -- the worker re-reads it at claim time and
-        # re-quarantines before spawning the subprocess.
-        "circuit_breaker",
-    }
-)
-
-
-_BLOCKED_PHASE_RETRY_TARGETS: dict[int, tuple[str, int]] = {
-    1: ("atom_outline", 1),
-    2: ("preproduction_build", 3),
-    3: ("preproduction_build", 3),
-    4: ("reference_build", 4),
-    5: ("frame_generation", 5),
-    6: ("video_generation", 6),
-    7: ("video_generation", 6),
-}
-
-
-def _blocked_manifest_retry_target(manifest: dict[str, Any], worker_id: str) -> int | None:
-    phases = manifest.get("phases") if isinstance(manifest, dict) else None
-    if not isinstance(phases, dict):
-        return None
-    for phase_number in range(7, 0, -1):
-        phase = phases.get(f"phase_{phase_number}")
-        if not isinstance(phase, dict):
-            continue
-        if str(phase.get("status") or "").strip().lower() != "blocked":
-            continue
-        expected_worker, target_phase = _BLOCKED_PHASE_RETRY_TARGETS[phase_number]
-        return target_phase if worker_id == expected_worker else None
-    return None
-
-
-@dataclass(frozen=True)
-class WorkerRouteDependencies:
-    assert_project: Callable[[str], Path]
-    ensure_pipeline_catchup: Callable[[str], Awaitable[None]]
-    project_workers_payload: Callable[[str], Awaitable[list[dict[str, Any]]]]
-    get_pipeline_events_persistence: Callable[[], Any]
-    get_pipeline_jobs_persistence: Callable[[], Any]
-    pipeline_events_table: str
-    log_exception: Callable[..., None]
-    queue_execution_enabled: Callable[[], bool]
-    active_queue_jobs: Callable[[str], Awaitable[list[dict[str, Any]] | None]]
-    queue_job_stop_phase_and_approvals: Callable[[dict[str, Any]], tuple[int, tuple[str, ...]] | None]
-    cancel_queue_job: Callable[..., Awaitable[None]]
-    running_cancellable_jobs: Callable[[], list[dict[str, Any]]]
-    cancel_ui_pipeline_job: Callable[..., Awaitable[None]]
-    ui_pipeline_jobs: dict[str, dict[str, Any]]
-    load_json: Callable[[Path, Any], Any]
-    maybe_heal_stale_rep_converge_block: Callable[..., Awaitable[dict[str, Any] | None]]
-    catchup_last_run: dict[str, Any]
-    current_request_user_ctx: Callable[[], dict[str, str]]
-    resolve_worker_origin: Callable[[], str]
-    failed_queue_job: Callable[[str, str], Awaitable[dict[str, Any] | None]]
-    spawn_pipeline_phase_job: Callable[..., Awaitable[dict[str, Any]]]
-    pipeline_spawn_kwargs: Callable[[str, int], dict[str, Any]]
-    # Records the operator's spend consent for a paid stage server-side. Retry
-    # previously relied on the Studio calling the media-spend endpoint first,
-    # which is frontend-only: a direct API caller bypassed it entirely, and even
-    # via the UI that endpoint wrote no gate voucher.
-    authorize_paid_stage_spend: (
-        Callable[[Path, str, Sequence[str] | None, str], Awaitable[None]] | None
-    ) = None
-    authoring_revision_from_completed_jobs: (
-        Callable[[str], Awaitable[str]] | None
-    ) = None
-
-
-def _cancel_row_owner(row: dict[str, Any], payload: dict[str, Any]) -> str:
-    """Worker name recorded on a cancel_requested row, if any."""
-    return (
-        str(row.get("worker_name") or "").strip()
-        or str(row.get("claimed_by") or "").strip()
-        or str(payload.get("last_worker_host") or "").strip()
-        or str(payload.get("workerName") or "").strip()
-    )
-
-
-async def _worker_is_heartbeating(persistence: Any, worker_name: str) -> bool:
-    """Mirror the worker sweeper's `worker_health_signals` freshness check.
-
-    `repair_wedged_cancel_requested_jobs` leaves a cancel alone while the
-    worker that owns it is still publishing heartbeats, because that worker is
-    mid-drain and will write the terminal shape itself. The operator escape
-    hatch below has to honour the same rule or it races a healthy worker and
-    both sides write the row.
-
-    Fail-open: a health lookup that errors must not block the escape hatch that
-    exists precisely for when the queue is misbehaving.
-    """
-    if not worker_name:
-        return False
-    select_rows = getattr(persistence, "select_rows", None)
-    if select_rows is None:
-        return False
-    stale_seconds = positive_int_env("MORPHEUSWIRE_WORKER_HEALTH_STALE_SECONDS", default=90)
-    threshold = (datetime.now(timezone.utc) - timedelta(seconds=stale_seconds)).isoformat()
-    try:
-        rows = await select_rows(
-            WORKER_HEALTH_TABLE,
-            columns="worker_name,updated_at",
-            filters={
-                "service_name": "eq.worker",
-                "worker_name": f"eq.{worker_name}",
-                "updated_at": f"gte.{threshold}",
-                "limit": "1",
-            },
-        )
-    except Exception:  # noqa: BLE001 - fail open, see docstring
-        return False
-    return bool(rows)
-
-
-def _promote_event_trace_fields(row: dict[str, Any]) -> dict[str, Any]:
-    details: dict[str, Any] = row.get("details") or {}
-    promoted = dict(row)
-    if "correlation_id" not in promoted:
-        cid = details.get("correlation_id")
-        if cid:
-            promoted["correlation_id"] = cid
-    if "trace_id" not in promoted:
-        tid = details.get("trace_id")
-        if tid:
-            promoted["trace_id"] = tid
-    return promoted
-
-
-def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
-    router = APIRouter()
-
-    async def _retry_targets(
-        row: dict[str, Any] | None,
-        project_dir: Path,
-        worker_id: str,
-        *,
-        allow_persisted_targets: bool = True,
-    ) -> tuple[str, ...] | None:
-        """Return the durable failed media ids that this retry can execute.
-
-        Worker progress stores structured ``failedItems`` in the payload. A
-        retry without those details is intentionally unscoped for compatibility;
-        a retry with them must not reserve the already-complete remainder of the
-        stage.
-        """
-        payload = (
-            row.get("payload")
-            if isinstance(row, dict) and isinstance(row.get("payload"), dict)
-            else {}
-        )
-        result = (
-            row.get("result")
-            if isinstance(row, dict) and isinstance(row.get("result"), dict)
-            else {}
-        )
-        if allow_persisted_targets:
-            candidates = (
-                payload.get("failedItems"),
-                payload.get("failed_items"),
-                result.get("failed"),
-                payload.get("retryTargets"),
-            )
-            for candidate in candidates:
-                if not isinstance(candidate, list):
-                    continue
-                targets: list[str] = []
-                for entry in candidate:
-                    if isinstance(entry, dict):
-                        target = str(entry.get("id") or entry.get("cid") or "").strip()
-                    else:
-                        target = str(entry or "").strip()
-                    if target and target not in targets:
-                        targets.append(target)
-                if targets:
-                    return tuple(targets)
-        # Older terminal rows predate failedItems. Reconstruct the exact media
-        # scope from authored expectations versus durable artifacts rather than
-        # widening that retry back to the whole paid stage.
-        lanes = {
-            "reference_build": ("references",),
-            "frame_generation": ("frames",),
-            "video_generation": ("clips", "pages"),
-        }.get(str(worker_id or "").strip().lower(), ())
-        if not lanes:
-            return None
-        try:
-            from pipeline.storyatom.recovery import reconcile_storyatom_production
-
-            recovery = await asyncio.to_thread(reconcile_storyatom_production, project_dir)
-            recovered = tuple(
-                dict.fromkeys(
-                    str(target).strip()
-                    for lane in lanes
-                    for target in (recovery.get(lane) or {}).get("retryTargets") or ()
-                    if str(target).strip()
-                )
-            )
-            return recovered or None
-        except Exception:
-            logging.getLogger(__name__).warning(
-                "retry_target_reconciliation_failed worker=%s",
-                worker_id,
-                exc_info=True,
-            )
-        return None
-
-    def _job_expected_authoring_revision(row: dict[str, Any] | None) -> str:
-        if not isinstance(row, dict):
-            return ""
-        payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
-        return str(
-            row.get("expected_authoring_revision")
-            or payload.get("expected_authoring_revision")
-            or payload.get("expectedAuthoringRevision")
-            or ""
-        ).strip()
-
-    def _observed_authoring_revision(row: dict[str, Any] | None) -> str:
-        if not isinstance(row, dict):
-            return ""
-        payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
-        return str(
-            payload.get("current_authoring_revision")
-            or payload.get("currentAuthoringRevision")
-            or payload.get("output_authoring_revision")
-            or payload.get("outputAuthoringRevision")
-            or ""
-        ).strip()
-
-    async def _authoritative_retry_revision(
-        project_id: str,
-        project_dir: Path,
-        failed_job: dict[str, Any] | None,
-    ) -> tuple[str, str]:
-        """Bind retry to the worker-stamped completed revision.
-
-        The web pod's ``storyatom revision`` hash can drift from the hydrated
-        worker tree. Completed authoring jobs already recorded the fingerprint
-        the worker will see again. That value is the project authority.
-        """
-        inherited = ""
-        getter = deps.authoring_revision_from_completed_jobs
-        if getter is not None:
-            try:
-                inherited = str(await getter(project_id) or "").strip()
-            except Exception:
-                inherited = ""
-        try:
-            from pipeline.storyatom.consumption import consume_handoff
-
-            consumed = consume_handoff(
-                project_dir,
-                completed_job_revision=inherited or None,
-            )
-            if consumed.authoring_revision:
-                return consumed.authoring_revision, consumed.revision_source
-        except Exception:
-            logging.getLogger(__name__).warning(
-                "retry_revision_consumption_failed project=%s",
-                project_id,
-                exc_info=True,
-            )
-        if inherited:
-            return inherited, "inherited"
-        observed = _observed_authoring_revision(failed_job)
-        if observed:
-            return observed, "observed"
-        return "", "unavailable"
-
-    def _current_retry_authoring_revision(
-        project_dir: Path,
-        failed_job: dict[str, Any] | None = None,
-        *,
-        prefer_observed: bool = True,
-    ) -> str:
-        observed = _observed_authoring_revision(failed_job)
-        if prefer_observed and observed:
-            return observed
-        try:
-            from pipeline.storyatom.consumption import resolve_presentation_revision
-
-            revision, _source, available = resolve_presentation_revision(project_dir)
-            if revision:
-                return revision
-            if observed:
-                return observed
-            if available:
-                return revision
-        except Exception as exc:  # noqa: BLE001 - paid retry fails closed
-            if observed:
-                return observed
-            try:
-                from pipeline.storyatom.graph_handle import open_story_atom_graph
-
-                active = bool(open_story_atom_graph(project_dir).ready)
-            except Exception:  # noqa: BLE001
-                active = False
-            if active:
-                raise HTTPException(
-                    status_code=409,
-                    detail={
-                        "error": "authoring_revision_unavailable",
-                        "message": (
-                            "Cannot retry paid work because the current Story Atom "
-                            "revision could not be resolved."
-                        ),
-                    },
-                ) from exc
-            return ""
-        return observed
-
-    async def _release_stale_retry_hold(
-        project_id: str,
-        worker_id: str,
-        current_revision: str,
-    ) -> None:
-        """Release a held reservation for another authored revision."""
-        if not current_revision:
-            return
-        try:
-            from persistence import get_economy_persistence
-
-            economy = get_economy_persistence()
-            if economy is None:
-                return
-            job_ref = f"{project_id}:{worker_id}"
-            hold = await economy.get_active_hold_for_job(job_ref)
-            if not isinstance(hold, dict):
-                return
-            hold_revision = str(hold.get("authoring_revision") or "").strip()
-            from core.economy_settlement import release_hold
-
-            released = await release_hold(
-                str(hold.get("id") or ""),
-                job_ref,
-                expected_authoring_revision=hold_revision or None,
-            )
-            if not released:
-                raise RuntimeError("stale revision credit hold could not be released")
-        except HTTPException:
-            raise
-        except Exception as exc:  # noqa: BLE001 - never fund B from A
-            raise HTTPException(
-                status_code=503,
-                detail={
-                    "error": "stale_authoring_hold_release_failed",
-                    "expectedAuthoringRevision": current_revision,
-                    "message": (
-                        "The previous revision's credit hold could not be released, "
-                        "so the retry was not queued."
-                    ),
-                },
-            ) from exc
-
-    async def _authorize_retry_spend(
-        project_dir: Path,
-        worker_id: str,
-        retry_targets: Sequence[str] | None = None,
-        expected_authoring_revision: str = "",
-    ) -> None:
-        """Record spend consent for a paid retry before the job is spawned.
-
-        Retrying a paid worker IS the spend yes for the stages it renders -- the
-        client already says so. But the retry endpoint spawned the job directly,
-        so the only record came from the Studio calling the media-spend endpoint
-        first, and that endpoint wrote no gate voucher. Every retry therefore
-        produced a plan-bound authorization with nothing to rebind against once
-        the job re-authored its frames and moved the plan hash.
-
-        The stages are asked for per project, not looked up in a constant map.
-        A job does not map to a fixed stage: `video_generation` renders clips
-        for a film, PAGES for a comic, and both for a comic+trailer mix. The old
-        map answered "clips" for every video_generation, so retrying a comic
-        priced a lane it does not render -- `build_spend_plan` raised "clips
-        plan has no payable items", the endpoint 409'd, and the Studio showed
-        "Could not retry project". Live 2026-08-05 on `Interknotted ep 1`, which
-        could not be restarted at all.
-
-        See pipeline.ensemble.spend.paid_stages_for_job -- the same definition
-        the spawn handler and the gate use.
-        """
-        if deps.authorize_paid_stage_spend is None:
-            return
-        from pipeline.media.items import paid_stage_scopes_for_job
-
-        for stage, stage_only in paid_stage_scopes_for_job(
-            project_dir,
-            worker_id,
-            only=retry_targets,
-        ):
-            if expected_authoring_revision:
-                await deps.authorize_paid_stage_spend(
-                    project_dir,
-                    stage,
-                    stage_only,
-                    expected_authoring_revision,
-                )
-            else:
-                # Rolling compatibility for legacy projects and injected
-                # route tests: the fourth argument was added solely for an
-                # active Story Atom revision fence.
-                await deps.authorize_paid_stage_spend(
-                    project_dir,
-                    stage,
-                    stage_only,
-                )
-
-    async def _clear_circuit_breaker_for_retry(
-        project_id: str, worker_id: str, row: dict[str, Any]
-    ) -> bool:
-        """Retire prior-attempt diagnostics before an operator retry runs.
-
-        Retry IS an explicit operator reset, exactly like /clear-failure, and it
-        has to clear the same gate. It did not: the breaker stayed in the
-        payload, persistence preserved it across the requeue
-        (_PIPELINE_PAYLOAD_PRESERVE_KEYS), and the worker re-read it at claim
-        time and re-quarantined *before spawning the subprocess*.
-
-        Live on 2026-07-28: interknotted frame_generation was retried on the
-        deploy that shipped the /clear-failure fix (f4fcfc806b49) and still died
-        0.6s after being claimed -- because the Studio's button calls /retry,
-        not /clear-failure, so the fix never applied. Each of those retries also
-        placed a fresh 9-credit hold for a job that never ran (16 holds / 226
-        credits on that project alone).
-
-        Forensics are preserved as `prior_circuit_breaker` and
-        `prior_failure_cause`, matching /clear-failure. Attempt-specific tails
-        and fingerprints must not describe the newly running attempt.
-        """
-        payload_raw = row.get("payload")
-        payload = dict(payload_raw) if isinstance(payload_raw, dict) else {}
-        breaker = payload.get("circuit_breaker")
-        prior_failure_cause = str(payload.get("failure_cause") or "").strip()
-        attempt_diagnostics = {
-            "failure_cause",
-            "failure_detail",
-            "stderr_excerpt",
-            "failed_items_summary",
-            "output_fingerprints",
-            "repeated_failure_alert",
-        }
-        if (not isinstance(breaker, dict) or not breaker) and not any(
-            key in payload for key in attempt_diagnostics
-        ):
-            return False
-        persistence = deps.get_pipeline_jobs_persistence()
-        if persistence is None:
-            return False
-        update_pipeline_job = getattr(persistence, "update_pipeline_job", None)
-        if update_pipeline_job is None:
-            return False
-        payload.pop("circuit_breaker", None)
-        if isinstance(breaker, dict) and breaker:
-            payload["prior_circuit_breaker"] = breaker
-        for key in attempt_diagnostics:
-            payload.pop(key, None)
-        if prior_failure_cause:
-            payload["prior_failure_cause"] = prior_failure_cause
-        payload["circuit_breaker_cleared_at"] = datetime.now(timezone.utc).isoformat()
-        await update_pipeline_job(
-            project_id=project_id,
-            job_key=worker_id,
-            status=str(row.get("status") or "error"),
-            progress=int(row.get("progress") or 0),
-            message=str(row.get("message") or ""),
-            active_phase=int(row.get("active_phase") or 0) or None,
-            target_phase=int(row.get("target_phase") or 0) or None,
-            payload=payload,
-            # Declare the removal. `circuit_breaker` is in the persistence
-            # preserve list, and that pass re-fills any key merely ABSENT from
-            # the payload -- so without this the breaker is merged straight
-            # back in and the next claim re-quarantines. Measured live
-            # 2026-07-28: retry on the deploy carrying this fix still died in
-            # 0.46s with the breaker intact and no `prior_circuit_breaker`.
-            payload_drop_keys=frozenset({"circuit_breaker"}) | attempt_diagnostics,
-        )
-        return True
-
-    def _retry_spawn_kwargs(
-        project_dir: Path,
-        worker_id: str,
-        target_phase: int,
-        retry_targets: Sequence[str] | None = None,
-        expected_authoring_revision: str | None = None,
-    ) -> dict[str, Any]:
-        kwargs = deps.pipeline_spawn_kwargs(worker_id, target_phase)
-        if retry_targets:
-            # Only paid media jobs consume an item-level execution scope.
-            # Authoring retries stay stage-level even when an old payload
-            # happens to contain similarly shaped diagnostic rows.
-            from pipeline.media.items import paid_stages_for_job
-
-            if paid_stages_for_job(project_dir, worker_id):
-                kwargs["retry_targets"] = tuple(retry_targets)
-        if expected_authoring_revision:
-            kwargs["expected_authoring_revision"] = expected_authoring_revision
-            kwargs["retry_scope_revision"] = expected_authoring_revision
-        if target_phase == 6:
-            kwargs["force_phase6_regeneration"] = True
-        # Operator retry must be claimable by the current worker fleet, not
-        # pinned to the web pod's deploy SHA. Rolling deploys otherwise leave
-        # the job queued until a watchdog marks it failed with no frames.
-        kwargs["pin_dispatch_revision"] = False
-        return kwargs
-
-    def _retry_revision_response(
-        prior_revision: str,
-        current_revision: str,
-        revision_matches: bool,
-    ) -> dict[str, Any]:
-        if not (prior_revision or current_revision):
-            return {}
-        return {
-            "expectedAuthoringRevision": current_revision or None,
-            "currentAuthoringRevision": current_revision or None,
-            "previousExpectedAuthoringRevision": prior_revision or None,
-            "retryTargetsRevision": current_revision or None,
-            "revisionState": "current" if revision_matches else "replanned",
-            "replanRequired": False,
-        }
-
-    @router.get("/api/projects/{project_id}/workers")
-    async def get_project_workers(project_id: str) -> list[dict[str, Any]]:
-        deps.assert_project(project_id)
-        await deps.ensure_pipeline_catchup(project_id)
-        return await deps.project_workers_payload(project_id)
-
-    @router.get("/api/projects/{project_id}/events")
-    async def get_project_events(
-        project_id: str,
-        level: str | None = None,
-        event: str | None = None,
-        since: str | None = None,
-        limit: int = 50,
-    ) -> dict[str, Any]:
-        deps.assert_project(project_id)
-        persistence = deps.get_pipeline_events_persistence()
-        if persistence is None:
-            return {"items": [], "supported": False}
-        try:
-            rows = await persistence.list_pipeline_events(
-                project_id,
-                level=level,
-                event=event,
-                since=since,
-                limit=max(1, min(int(limit or 50), 500)),
-            )
-        except Exception as exc:  # noqa: BLE001 - event feed degrades gracefully
-            deps.log_exception(
-                "SupabasePersistence",
-                "pipeline_events_read_failed",
-                exc,
-                level=logging.WARNING,
-                project_id=project_id,
-            )
-            return {"items": [], "supported": True, "error": "read_failed"}
-        return {"items": [_promote_event_trace_fields(r) for r in rows], "supported": True}
-
-    @router.get("/api/projects/{project_id}/events/{event_id}")
-    async def get_project_event_detail(project_id: str, event_id: str) -> dict[str, Any]:
-        deps.assert_project(project_id)
-        persistence = deps.get_pipeline_events_persistence()
-        if persistence is None:
-            raise HTTPException(status_code=503, detail="Persistence unavailable")
-        try:
-            rows = await persistence.select_rows(
-                deps.pipeline_events_table,
-                filters={"id": f"eq.{event_id}", "project_id": f"eq.{project_id}", "limit": "1"},
-            )
-        except Exception as exc:  # noqa: BLE001 - mapped to legacy 500
-            deps.log_exception(
-                "SupabasePersistence",
-                "pipeline_event_detail_failed",
-                exc,
-                level=logging.WARNING,
-                project_id=project_id,
-            )
-            raise HTTPException(status_code=500, detail="read_failed") from exc
-        if not rows:
-            raise HTTPException(status_code=404, detail="Event not found")
-        return _promote_event_trace_fields(rows[0])
-
-    @router.post("/api/projects/{project_id}/workers/cancel")
-    async def cancel_project_workers(project_id: str, request: Request) -> dict[str, list[str]]:
-        deps.assert_project(project_id)
-        cancelled_ids: list[str] = []
-        if deps.queue_execution_enabled():
-            for job in await deps.active_queue_jobs(project_id):
-                # Stoppable, not rewindable. This used to skip every job with
-                # no approval rollback — which is all of phase 4, the entity
-                # reference render — and answer 200 with an empty list, so the
-                # client had no error to fall back on and the images kept
-                # coming. cancel_queue_job already treats "nothing to roll
-                # back" as a no-op and still writes cancel_requested, which is
-                # what the worker polls to kill its subprocess tree.
-                if not target_phase_is_user_stoppable(
-                    int(job.get("target_phase") or 0), str(job.get("job_key") or "")
-                ):
-                    continue
-                await deps.cancel_queue_job(job, request=request)
-                cancelled_ids.append(str(job.get("job_key") or ""))
-            return {"cancelled": cancelled_ids}
-
-        for job in list(deps.running_cancellable_jobs()):
-            await deps.cancel_ui_pipeline_job(job)
-            cancelled_ids.append(str(job.get("id") or ""))
-        return {"cancelled": cancelled_ids}
-
-    @router.post("/api/workers/{worker_id}/cancel")
-    async def cancel_worker(worker_id: str, request: Request) -> dict[str, str]:
-        if deps.queue_execution_enabled():
-            persistence = deps.get_pipeline_jobs_persistence()
-            if persistence is None:
-                raise HTTPException(status_code=503, detail="Queue persistence is unavailable")
-            job = await persistence.find_pipeline_job_by_key(worker_id)
-            if job is None:
-                raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
-            status = str(job.get("status") or "")
-            if status not in {"queued", "running"} or not target_phase_is_user_stoppable(
-                int(job.get("target_phase") or 0), str(job.get("job_key") or "")
-            ):
-                raise HTTPException(status_code=409, detail=f"Worker '{worker_id}' cannot be stopped")
-            await deps.cancel_queue_job(job, request=request)
-            return {"cancelled": worker_id}
-
-        job = deps.ui_pipeline_jobs.get(worker_id)
-        if job is None:
-            raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
-        # {queued, running}, matching the queue-mode branch above and the
-        # `cancellable` flag the local worker payload publishes.
-        if str(job.get("status") or "") not in {"running", "queued"} or not target_phase_is_user_stoppable(
-            int(job.get("targetPhase") or job.get("target_phase") or 0),
-            # A local job carries its operation as `id`.
-            str(job.get("job_key") or job.get("id") or ""),
-        ):
-            raise HTTPException(status_code=409, detail=f"Worker '{worker_id}' cannot be stopped")
-        await deps.cancel_ui_pipeline_job(job)
-        return {"cancelled": worker_id}
-
-    @router.post("/api/projects/{project_id}/heal-rep-converge")
-    async def heal_rep_converge_block(project_id: str) -> dict[str, Any]:
-        project_dir = deps.assert_project(project_id)
-        persistence = deps.get_pipeline_events_persistence()
-        manifest = deps.load_json(project_dir / "project_manifest.json", {})
-        result = await deps.maybe_heal_stale_rep_converge_block(
-            project_id,
-            manifest,
-            persistence,
-            force=True,
-        )
-        if result is None:
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "error": "not_blocked_on_rep_converge",
-                    "message": (
-                        "Project is not currently blocked on phase_2 with "
-                        "reason='rep_did_not_converge'."
-                    ),
-                },
-            )
-        deps.catchup_last_run.pop(project_id, None)
-        return {
-            "projectId": project_id,
-            "healed": True,
-            "fromVersion": result["from_version"],
-            "toVersion": result["to_version"],
-            "priorCap": result["prior_cap"],
-            "clearedJobKeys": result["cleared_job_keys"],
-            "healedAt": result["healed_at"],
-            "nextStep": (
-                "Catch-up will re-queue Phase 2 (preproduction_build) on the "
-                "next workspace poll."
-            ),
-        }
-
-    @router.post("/api/projects/{project_id}/workers/{worker_id}/clear-failure")
-    async def clear_worker_failure(project_id: str, worker_id: str) -> dict[str, Any]:
-        deps.assert_project(project_id)
-
-        if not deps.queue_execution_enabled():
-            raise HTTPException(
-                status_code=503,
-                detail="Queue execution is disabled; clear-failure only applies to queue-mode jobs.",
-            )
-
-        persistence = deps.get_pipeline_events_persistence()
-        if persistence is None:
-            raise HTTPException(status_code=503, detail="Queue persistence is unavailable")
-
-        get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
-        if get_pipeline_job is None:
-            raise HTTPException(status_code=503, detail="Queue persistence is unavailable")
-
-        row = await get_pipeline_job(project_id, worker_id)
-        if row is None:
-            raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
-
-        payload = dict(row.get("payload") or {}) if isinstance(row.get("payload"), dict) else {}
-        status = str(row.get("status") or "").strip().lower()
-        is_dead_lettered = bool(payload.get("dead_lettered"))
-        is_error = status == "error"
-        # Operator escape hatch for a wedged cancel. `cancel_requested` is a
-        # request addressed to a worker; if the row was cancelled before any
-        # claim (or its worker died mid-cancel) nothing transitions it out and
-        # the job key stays unusable for the project. The worker-side sweeper
-        # (repair_wedged_cancel_requested_jobs) finalizes these on its own
-        # cadence, but an operator should not have to wait for it.
-        is_wedged_cancel = status == "cancel_requested"
-        if is_wedged_cancel:
-            # Same liveness gate the sweeper applies: a cancel a healthy worker
-            # is still draining is not wedged, and clearing it here would race
-            # the worker's own terminal write.
-            owner = _cancel_row_owner(row, payload)
-            if await _worker_is_heartbeating(persistence, owner):
-                raise HTTPException(
-                    status_code=409,
-                    detail={
-                        "error": "cancel_in_progress",
-                        "job_key": worker_id,
-                        "status": status,
-                        "worker_name": owner,
-                        "message": (
-                            f"Worker '{owner}' is still heartbeating and draining the "
-                            f"cancel for '{worker_id}' - wait for it to finalize."
-                        ),
-                    },
-                )
-
-        if not is_dead_lettered and not is_error and not is_wedged_cancel:
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "error": "not_failed",
-                    "job_key": worker_id,
-                    "status": status,
-                    "message": (
-                        f"Worker '{worker_id}' has status '{status}' - "
-                        "clear-failure only applies to failed / dead-lettered / "
-                        "stuck-cancel rows."
-                    ),
-                },
-            )
-
-        prior_failure_cause = str(payload.get("failure_cause") or "").strip() or None
-        prior_attempt_count = int(payload.get("attempt_count") or row.get("attempt_count") or 0)
-        cleared_payload = {
-            key: value for key, value in payload.items() if key not in _CLEAR_FAILURE_DROP_KEYS
-        }
-        prior_breaker = payload.get("circuit_breaker")
-        if isinstance(prior_breaker, dict) and prior_breaker:
-            # Keep the quarantine forensics; just stop them from gating the run.
-            cleared_payload["prior_circuit_breaker"] = prior_breaker
-        if prior_failure_cause:
-            cleared_payload["prior_failure_cause"] = prior_failure_cause
-        cleared_payload["failure_cleared_at"] = datetime.now(timezone.utc).isoformat()
-        cleared_payload["failure_cleared_prior_attempts"] = prior_attempt_count
-        cleared_payload["revision_pin_cleared_at"] = cleared_payload["failure_cleared_at"]
-        if not cleared_payload.get("worker_origin"):
-            cleared_payload["worker_origin"] = deps.resolve_worker_origin()
-
-        active_phase = int(row.get("active_phase") or 0) or None
-        target_phase = int(row.get("target_phase") or 0) or None
-
-        clear_owner = deps.current_request_user_ctx()
-        updated = await persistence.update_pipeline_job(
-            project_id=project_id,
-            job_key=worker_id,
-            status="error",
-            progress=int(row.get("progress") or 0),
-            message=(
-                f"Failure cleared (prior attempts: {prior_attempt_count}). "
-                "Call /retry to re-queue."
-            ),
-            active_phase=active_phase,
-            target_phase=target_phase,
-            cancel_requested=False,
-            payload=cleared_payload,
-            result=dict(row.get("result") or {}) if isinstance(row.get("result"), dict) else {},
-            worker_name=str(row.get("worker_name") or ""),
-            owner_user_id=clear_owner.get("id") or None,
-            owner_email=clear_owner.get("email") or None,
-            attempt_count=0,
-            next_eligible_at=None,
-            # Without this the preserve pass re-adds every key the dict
-            # comprehension above just removed, and clear-failure clears nothing.
-            payload_drop_keys=_CLEAR_FAILURE_DROP_KEYS,
-        )
-
-        try:
-            await persistence.append_pipeline_event(
-                project_id=project_id,
-                event="worker_job_failure_cleared",
-                level="info",
-                job_key=worker_id,
-                message=(
-                    f"Operator cleared failure on '{worker_id}' "
-                    f"(prior_attempts={prior_attempt_count}, "
-                    f"prior_failure_cause={prior_failure_cause or 'none'})"
-                ),
-                details={
-                    "prior_attempts": prior_attempt_count,
-                    "prior_failure_cause": prior_failure_cause,
-                    "dead_lettered_was": is_dead_lettered,
-                },
-            )
-        except Exception as exc:  # pragma: no cover - observability only
-            deps.log_exception(
-                "Queue",
-                "worker_job_failure_cleared_event_failed",
-                exc,
-                level=logging.WARNING,
-                project_id=project_id,
-                job_key=worker_id,
-            )
-
-        return {
-            "jobKey": worker_id,
-            "projectId": project_id,
-            "status": str(updated.get("status") or "error"),
-            "priorStatus": status,
-            "priorAttemptCount": prior_attempt_count,
-            "priorFailureCause": prior_failure_cause,
-            "deadLetteredCleared": is_dead_lettered,
-            "nextStep": f"POST /api/projects/{project_id}/workers/{worker_id}/retry",
-        }
-
-    @router.post("/api/projects/{project_id}/workers/{worker_id}/retry")
-    async def retry_worker(project_id: str, worker_id: str) -> dict[str, Any]:
-        project_dir = deps.assert_project(project_id)
-
-        if deps.queue_execution_enabled():
-            failed_job = await deps.failed_queue_job(project_id, worker_id)
-            if failed_job is None:
-                persistence = deps.get_pipeline_jobs_persistence()
-                if persistence is None:
-                    raise HTTPException(status_code=503, detail="Queue persistence is unavailable")
-                get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
-                job = await get_pipeline_job(project_id, worker_id) if get_pipeline_job is not None else None
-                if job is None:
-                    raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
-                # Resume pressed while the stop is still draining. The row only
-                # becomes retryable once the owning worker finalizes it to
-                # status='error' + cancel_requested=True, which takes at most
-                # one worker poll. "Not in a retryable failed state" reads as a
-                # bug to anyone who just pressed Stop; say what is actually
-                # happening so the Studio can surface a wait, not a failure.
-                if str(job.get("status") or "").strip().lower() == "cancel_requested":
-                    raise HTTPException(
-                        status_code=409,
-                        detail={
-                            "error": "cancel_in_progress",
-                            "job_key": worker_id,
-                            "status": "cancel_requested",
-                            "message": (
-                                f"Worker '{worker_id}' is still stopping. Wait a moment "
-                                "and resume again."
-                            ),
-                        },
-                    )
-                raise HTTPException(
-                    status_code=409,
-                    detail=f"Worker '{worker_id}' is not in a retryable failed state",
-                )
-
-            target_phase = int(failed_job.get("target_phase") or 0)
-            if target_phase <= 0:
-                raise HTTPException(
-                    status_code=409,
-                    detail=f"Worker '{worker_id}' does not have a retryable target phase",
-                )
-            # Clear the quarantine BEFORE authorizing spend. Authorizing first
-            # would place a credit hold for a job the worker was still going to
-            # refuse at claim time -- which is exactly how 16 holds / 226
-            # credits accumulated on interknotted.
-            prior_revision = _job_expected_authoring_revision(failed_job)
-            current_revision, revision_source = await _authoritative_retry_revision(
-                project_id, project_dir, failed_job
-            )
-            revision_matches = bool(
-                not current_revision or prior_revision == current_revision
-            )
-            retry_targets = await _retry_targets(
-                failed_job,
-                project_dir,
-                worker_id,
-                allow_persisted_targets=revision_matches,
-            )
-            await _clear_circuit_breaker_for_retry(project_id, worker_id, failed_job)
-            await _release_stale_retry_hold(project_id, worker_id, current_revision)
-            await _authorize_retry_spend(
-                project_dir,
-                worker_id,
-                retry_targets,
-                current_revision,
-            )
-            revision_after_authorization = _current_retry_authoring_revision(
-                project_dir, failed_job, prefer_observed=False
-            ) or current_revision
-            if (
-                revision_source == "local"
-                and current_revision
-                and revision_after_authorization != current_revision
-            ):
-                # The revision changed after the captured-A authorization.
-                # Compensate any reservation an injected authorizer may have
-                # created; an A authorization remains audit evidence but can
-                # never finance B because the plan revision is exact-matched.
-                await _release_stale_retry_hold(
-                    project_id, worker_id, revision_after_authorization
-                )
-                raise HTTPException(
-                    status_code=409,
-                    detail={
-                        "error": "authoring_revision_changed_during_retry",
-                        "expectedAuthoringRevision": current_revision,
-                        "currentAuthoringRevision": revision_after_authorization,
-                        "replanRequired": True,
-                        "resolutionAction": "retry_current_revision",
-                        "message": "Story Atom changed while the retry was being authorized. Replan and retry again.",
-                    },
-                )
-            spawned = await deps.spawn_pipeline_phase_job(
-                worker_id,
-                target_phase,
-                **_retry_spawn_kwargs(
-                    project_dir,
-                    worker_id,
-                    target_phase,
-                    retry_targets,
-                    current_revision,
-                ),
-            )
-            return {
-                **spawned,
-                **_retry_revision_response(
-                    prior_revision, current_revision, revision_matches
-                ),
-            }
-
-        job = deps.ui_pipeline_jobs.get(worker_id)
-        retry_job: dict[str, Any] | None = job
-        if job is not None:
-            if str(job.get("status") or "").strip().lower() != "error":
-                raise HTTPException(
-                    status_code=409,
-                    detail=f"Worker '{worker_id}' is not in a retryable failed state",
-                )
-            target_phase = int(job.get("targetPhase") or 0)
-        else:
-            # Local-subprocess state is intentionally in memory while a job
-            # is live, but a sidecar restart must not erase the operator's
-            # ability to retry a terminal failure. Recover the target from
-            # the durable mirrored row first, then from an explicit blocked
-            # manifest for installations where local Supabase sync is off.
-            persisted_job: dict[str, Any] | None = None
-            persistence = deps.get_pipeline_jobs_persistence()
-            get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
-            if get_pipeline_job is not None:
-                persisted_job = await get_pipeline_job(project_id, worker_id)
-
-            if (
-                isinstance(persisted_job, dict)
-                and str(persisted_job.get("status") or "").strip().lower() == "error"
-            ):
-                target_phase = int(persisted_job.get("target_phase") or 0)
-                retry_job = persisted_job
-            else:
-                manifest = deps.load_json(project_dir / "project_manifest.json", {})
-                target_phase = _blocked_manifest_retry_target(manifest, worker_id) or 0
-
-            if target_phase <= 0:
-                if persisted_job is None:
-                    raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
-                raise HTTPException(
-                    status_code=409,
-                    detail=f"Worker '{worker_id}' is not in a retryable failed state",
-                )
-
-        if target_phase <= 0:
-            raise HTTPException(
-                status_code=409,
-                detail=f"Worker '{worker_id}' does not have a retryable target phase",
-            )
-        prior_revision = _job_expected_authoring_revision(retry_job)
-        current_revision, revision_source = await _authoritative_retry_revision(
-            project_id, project_dir, retry_job
-        )
-        revision_matches = bool(not current_revision or prior_revision == current_revision)
-        retry_targets = await _retry_targets(
-            retry_job,
-            project_dir,
-            worker_id,
-            allow_persisted_targets=revision_matches,
-        )
-        await _release_stale_retry_hold(project_id, worker_id, current_revision)
-        await _authorize_retry_spend(
-            project_dir,
-            worker_id,
-            retry_targets,
-            current_revision,
-        )
-        revision_after_authorization = _current_retry_authoring_revision(
-            project_dir, retry_job, prefer_observed=False
-        ) or current_revision
-        if (
-            revision_source == "local"
-            and current_revision
-            and revision_after_authorization != current_revision
-        ):
-            await _release_stale_retry_hold(
-                project_id, worker_id, revision_after_authorization
-            )
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "error": "authoring_revision_changed_during_retry",
-                    "expectedAuthoringRevision": current_revision,
-                    "currentAuthoringRevision": revision_after_authorization,
-                    "replanRequired": True,
-                    "resolutionAction": "retry_current_revision",
-                    "message": "Story Atom changed while the retry was being authorized. Replan and retry again.",
-                },
-            )
-        spawned = await deps.spawn_pipeline_phase_job(
-            worker_id,
-            target_phase,
-            **_retry_spawn_kwargs(
-                project_dir,
-                worker_id,
-                target_phase,
-                retry_targets,
-                current_revision,
-            ),
-        )
-        return {
-            **spawned,
-            **_retry_revision_response(
-                prior_revision, current_revision, revision_matches
-            ),
-        }
-
-    return router
-```
-
-## `web/routes/workspace.py`
-
-```python
-from __future__ import annotations
-
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
-from typing import Any
-
-from fastapi import APIRouter
-
-
-@dataclass(frozen=True)
-class WorkspaceRouteDependencies:
-    ensure_pipeline_catchup: Callable[[str], Awaitable[None]]
-    workspace_snapshot: Callable[[str], Awaitable[Any]]
-
-
-def create_workspace_router(deps: WorkspaceRouteDependencies) -> APIRouter:
-    router = APIRouter()
-
-    @router.get("/api/projects/{project_id}/workspace")
-    async def get_workspace(project_id: str) -> Any:
-        await deps.ensure_pipeline_catchup(project_id)
-        return await deps.workspace_snapshot(project_id)
-
-    return router
-```
-
-## `web/security_headers.py`
-
-```python
-"""Security headers middleware for the web gateway.
-
-Adds standard HTTP security headers to every response:
-- Content-Security-Policy (CSP)
-- Strict-Transport-Security (HSTS)
-- X-Content-Type-Options
-- X-Frame-Options
-- Referrer-Policy
-- Permissions-Policy
-
-Header values are configurable via environment variables so operators can
-tighten or relax policies without redeploying. Defaults are strict-by-default
-and aligned with OWASP 2025 recommendations.
-"""
-
-from __future__ import annotations
-
-import os
-from typing import Any
-
-from starlette.types import ASGIApp, Receive, Scope, Send
-
-
-def _env_or(name: str, default: str) -> str:
-    return (os.getenv(name) or "").strip() or default
-
-
-# Supabase project URL is needed for CSP connect-src so the browser can
-# reach the auth/storage APIs. Stripped to origin only.
-_SUPABASE_ORIGIN = ""
-_raw_sb = (os.getenv("SUPABASE_URL") or os.getenv("VITE_SUPABASE_URL") or "").strip().rstrip("/")
-if _raw_sb:
-    try:
-        from urllib.parse import urlparse
-        _parsed = urlparse(_raw_sb)
-        _SUPABASE_ORIGIN = f"{_parsed.scheme}://{_parsed.netloc}" if _parsed.scheme and _parsed.netloc else ""
-    except Exception:  # noqa: bare-except-ok
-        pass
-
-def _build_default_csp(supabase_origin: str) -> str:
-    parts = [
-        "default-src 'self'",
-        # script-src retains 'unsafe-inline' by necessity, not oversight: the
-        # served apps/morpheus-studio/index.html carries two REQUIRED inline
-        # <script> blocks (the boot-fallback panel and the stale-bundle
-        # autoreload). This middleware runs on the gateway, which proxies that
-        # HTML from the sidecar rather than serving it locally, and the bundle
-        # can differ across a rolling deploy — so neither a build-emitted
-        # 'sha256-' hash nor a serve-time nonce can be pinned reliably from
-        # here without risking a blank page (the boot-fallback script would be
-        # the first thing blocked). Proper fix is to emit the inline-script
-        # hashes at frontend build time (or inject a per-response nonce where
-        # index.html is served) and drop 'unsafe-inline' then. Operators can
-        # tighten this today via the MORPHEUSWIRE_CSP override.
-        (
-            "script-src 'self' 'unsafe-inline' "
-            "https://js.stripe.com https://*.js.stripe.com "
-            "https://checkout.stripe.com https://maps.googleapis.com"
-        ),
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-        "font-src 'self' data: https://fonts.gstatic.com",
-        (
-            f"img-src 'self' data: blob: {supabase_origin} "
-            "https://*.stripe.com https://*.link.com"
-        ).strip(),
-        f"media-src 'self' blob: {supabase_origin}".strip(),
-        (
-            f"connect-src 'self' {supabase_origin} wss://*.supabase.co "
-            "https://api.stripe.com https://checkout.stripe.com "
-            "https://maps.googleapis.com https://link.com https://*.link.com"
-        ).strip(),
-        (
-            "frame-src https://js.stripe.com https://*.js.stripe.com "
-            "https://hooks.stripe.com https://checkout.stripe.com "
-            "https://link.com https://*.link.com"
-        ),
-        "frame-ancestors 'none'",
-        "base-uri 'self'",
-        "form-action 'self'",
-    ]
-    return "; ".join(parts)
-
-
-_DEFAULT_CSP = _build_default_csp(_SUPABASE_ORIGIN)
-
-# All header values are resolved once at import time (env vars are stable
-# for the process lifetime). Override any header by setting the env var to
-# an empty string to suppress it entirely.
-_HEADERS: list[tuple[bytes, bytes]] = []
-
-
-def _add(header: str, env_name: str, default: str) -> None:
-    value = _env_or(env_name, default)
-    if value:
-        _HEADERS.append((header.lower().encode(), value.encode()))
-
-
-_add("content-security-policy", "MORPHEUSWIRE_CSP", _DEFAULT_CSP)
-# HSTS on plain-HTTP local dev is useless and can strand browsers that later
-# try to force https://localhost when the gateway only listens on http.
-_LOCAL_DEV = str(os.getenv("MORPHEUSWIRE_LOCAL_DEV") or "").strip().lower() in {
-    "1",
-    "true",
-    "yes",
-    "on",
-}
-_add(
-    "strict-transport-security",
-    "MORPHEUSWIRE_HSTS",
-    "" if _LOCAL_DEV else "max-age=63072000; includeSubDomains",
-)
-_add("x-content-type-options", "MORPHEUSWIRE_XCTO", "nosniff")
-_add("x-frame-options", "MORPHEUSWIRE_XFO", "DENY")
-_add("referrer-policy", "MORPHEUSWIRE_REFERRER_POLICY", "strict-origin-when-cross-origin")
-_add("permissions-policy", "MORPHEUSWIRE_PERMISSIONS_POLICY", "camera=(), microphone=(), geolocation=()")
-_HEADERS.append((b"x-api-version", b"1"))
-
-
-class SecurityHeadersMiddleware:
-    """Pure ASGI middleware that appends security headers to every HTTP response.
-
-    Non-HTTP scopes (WebSocket, lifespan) are passed through untouched.
-    """
-
-    def __init__(self, app: ASGIApp) -> None:
-        self.app = app
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope.get("type") != "http" or not _HEADERS:
-            await self.app(scope, receive, send)
-            return
-
-        async def send_with_headers(message: dict[str, Any]) -> None:
-            if message.get("type") == "http.response.start":
-                headers = list(message.get("headers") or [])
-                headers.extend(_HEADERS)
-                message = {**message, "headers": headers}
-            await send(message)
-
-        await self.app(scope, receive, send_with_headers)
-```
-
-## `web/sidecar.py`
-
-```python
-"""Runtime sidecar FastAPI entrypoint.
-
-The implementation currently lives in ``web.sidecar_app`` while route groups
-are split into dedicated modules.
-"""
-
-from __future__ import annotations
-
-from web.sidecar_app import app
-
-__all__ = ["app"]
-```
-
-## `web/sidecar_agent_process.py`
-
-```python
-from __future__ import annotations
-
-import asyncio
-import os
-import sys
-from collections.abc import Callable
-from pathlib import Path
-
-from pipeline.runtime.processes import isolated_process_kwargs, terminate_process_tree
-
-
-LogFn = Callable[[str, str], None]
-
-
-def _noop_log(_module: str, _message: str) -> None:
-    return None
-
-
-class AgentProcessManager:
-    """Spawn, message, and kill local agent subprocesses."""
-
-    def __init__(self, *, app_dir: Path, default_model: str, log: LogFn | None = None) -> None:
-        self.app_dir = app_dir
-        self.default_model = default_model
-        self.log = log or _noop_log
-        self.registry: dict[str, asyncio.subprocess.Process] = {}
-
-    async def spawn_agent(
-        self,
-        agent_id: str,
-        system_prompt: str,
-        cwd: str,
-        model: str | None = None,
-    ) -> asyncio.subprocess.Process:
-        env = dict(os.environ)
-        existing_pythonpath = env.get("PYTHONPATH", "")
-        repo_root = str(self.app_dir)
-        env["PYTHONPATH"] = repo_root if not existing_pythonpath else f"{repo_root}{os.pathsep}{existing_pythonpath}"
-        cmd = [
-            sys.executable,
-            "-m",
-            "pipeline.agent.runner",
-            "--system-prompt",
-            system_prompt,
-            "--dangerously-skip-permissions",
-            "--output-format",
-            "stream-json",
-            "--model",
-            model or self.default_model,
-            "--task-hint",
-            agent_id,
-        ]
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            cwd=cwd,
-            env=env,
-            **isolated_process_kwargs(),
-        )
-        self.registry[agent_id] = proc
-        self.log("AgentProcessManager", f"Spawned agent '{agent_id}' (pid={proc.pid})")
-        return proc
-
-    async def send_directive(self, agent_id: str, message: str) -> None:
-        proc = self.registry.get(agent_id)
-        if proc is None or proc.stdin is None:
-            raise ValueError(f"Agent '{agent_id}' not found or stdin unavailable")
-        proc.stdin.write(f"{message}\n".encode())
-        await proc.stdin.drain()
-        self.log("AgentProcessManager", f"Sent directive to '{agent_id}'")
-
-    async def kill_agent(self, agent_id: str) -> None:
-        proc = self.registry.pop(agent_id, None)
-        if proc is None:
-            return
-        await terminate_process_tree(proc, grace_seconds=5)
-        self.log("AgentProcessManager", f"Killed agent '{agent_id}'")
-
-    async def kill_all(self) -> None:
-        agent_ids = list(self.registry.keys())
-        for agent_id in agent_ids:
-            await self.kill_agent(agent_id)
-        self.log("AgentProcessManager", "All agents killed")
-
-    def get_status(self, agent_id: str) -> str:
-        proc = self.registry.get(agent_id)
-        if proc is None:
-            return "dead"
-        return "alive" if proc.returncode is None else "dead"
 ```

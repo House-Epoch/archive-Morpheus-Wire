@@ -291,6 +291,12 @@ The Railway healthcheck path is `/ready` (deep probe: Supabase reachable).
 Deploy web and worker from the same git SHA — `MORPHEUSWIRE_BUILD_REVISION`
 pinning strands queued jobs if the two services diverge.
 
+Post-paid billing requires
+`20260819190000_postpaid_pipeline_meters.sql` before the matching code. New
+jobs open a non-financial meter; the service-role settlement RPC makes the sole
+wallet debit after completed work is measured. Legacy prepaid holds continue
+through their existing settlement path until drained.
+
 ## Migration and release sequence
 
 1. Back up and inspect migration state on the shared backend.

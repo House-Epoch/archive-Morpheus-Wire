@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-08-19T07:16:58.729974+00:00`
+- Generated at: `2026-08-19T18:40:33.054724+00:00`
 - Repo root: `REPO_ROOT`
-- Python modules indexed: `1195`
-- Internal dependency edges: `3739`
+- Python modules indexed: `1196`
+- Internal dependency edges: `3749`
 - Standard-library modules referenced: `68`
 - Third-party packages referenced: `32`
 
@@ -20,19 +20,19 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `workers.supabase_pipeline_worker` -> `39` internal imports
 - `pipeline.llm.project_tools` -> `32` internal imports
 - `web.routes.media_tools` -> `31` internal imports
-- `web.admin_console_api` -> `31` internal imports
 - `pipeline.ensemble.runner` -> `31` internal imports
+- `web.admin_console_api` -> `31` internal imports
 - `pipeline.phases.phase_6_video` -> `28` internal imports
 - `pipeline.spatial.worldform.worldform` -> `26` internal imports
 - `web.workspace_api` -> `22` internal imports
 - `web.workspace_snapshot` -> `22` internal imports
 - `pipeline.phases.phase_3_graph` -> `22` internal imports
 - `pipeline.phases.phase_5_frames` -> `20` internal imports
-- `tests.test_media_tools_review_regressions` -> `19` internal imports
 - `pipeline.llm.media_tools_agent` -> `19` internal imports
+- `tests.test_storyatom_packages` -> `19` internal imports
+- `tests.test_media_tools_review_regressions` -> `19` internal imports
 - `pipeline.handlers.location_grid` -> `18` internal imports
-- `tests.test_storyatom_packages` -> `18` internal imports
-- `pipeline.phases.phase_1_outline` -> `17` internal imports
+- `pipeline.graph.phase2_node_rep` -> `17` internal imports
 
 ## Highest Fan-In Modules
 
@@ -48,8 +48,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.storyatom.production_state` <- `43` internal dependents
 - `pipeline.project_runtime_config` <- `41` internal dependents
 - `web.workspace_graph_v5` <- `40` internal dependents
-- `core.usage_tracking` <- `38` internal dependents
 - `pipeline.storyatom.v15_graph` <- `38` internal dependents
+- `core.usage_tracking` <- `38` internal dependents
 - `pipeline.graph.schema_support` <- `37` internal dependents
 - `pipeline.ensemble.media_runtime` <- `37` internal dependents
 - `pipeline.handlers.models` <- `35` internal dependents
@@ -59,25 +59,25 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Standard Library Modules
 
-- `__future__` referenced `1106` time(s)
+- `__future__` referenced `1107` time(s)
 - `pathlib` referenced `709` time(s)
-- `typing` referenced `628` time(s)
-- `json` referenced `424` time(s)
+- `typing` referenced `629` time(s)
+- `json` referenced `426` time(s)
 - `os` referenced `241` time(s)
-- `asyncio` referenced `231` time(s)
+- `asyncio` referenced `232` time(s)
 - `dataclasses` referenced `222` time(s)
 - `logging` referenced `184` time(s)
-- `datetime` referenced `163` time(s)
+- `datetime` referenced `164` time(s)
 - `re` referenced `137` time(s)
-- `collections` referenced `114` time(s)
+- `collections` referenced `115` time(s)
 - `hashlib` referenced `107` time(s)
 - `sys` referenced `103` time(s)
 - `time` referenced `95` time(s)
-- `types` referenced `90` time(s)
+- `types` referenced `92` time(s)
 - `subprocess` referenced `60` time(s)
 - `argparse` referenced `56` time(s)
 - `math` referenced `48` time(s)
-- `shutil` referenced `46` time(s)
+- `shutil` referenced `47` time(s)
 - `tempfile` referenced `38` time(s)
 - `urllib` referenced `31` time(s)
 - `contextlib` referenced `29` time(s)
@@ -104,7 +104,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 - `pytest` referenced `229` time(s)
 - `fastapi` referenced `220` time(s)
-- `PIL` referenced `104` time(s)
+- `PIL` referenced `105` time(s)
 - `httpx` referenced `61` time(s)
 - `pydantic` referenced `55` time(s)
 - `reportlab` referenced `14` time(s)
@@ -580,6 +580,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.testbed.report` -> `pipeline/testbed/report.py`
 - `pipeline.video_api_audit` -> `pipeline/video_api_audit.py`
 - `pipeline.video_clip_plan` -> `pipeline/video_clip_plan.py`
+- `pipeline.video_clip_preset` -> `pipeline/video_clip_preset.py`
 - `pipeline.video_prompt_projection` -> `pipeline/video_prompt_projection.py`
 - `pipeline.whisper_check` -> `pipeline/whisper_check.py`
 - `scripts._debug_timeline_ready` -> `scripts/_debug_timeline_ready.py`
@@ -1342,6 +1343,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `core.credit_stops` -> `core.economy`
 - `core.credit_stops` -> `persistence`
 - `core.economy` -> `core.financials`
+- `core.economy` -> `core.spend_guard`
 - `core.economy` -> `persistence`
 - `core.economy_orders` -> `core`
 - `core.economy_orders` -> `core.economy_subscriptions`
@@ -1931,6 +1933,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.handlers.video_clip` -> `pipeline.handlers.reference_pack`
 - `pipeline.handlers.video_clip` -> `pipeline.llm.xai_client`
 - `pipeline.handlers.video_clip` -> `pipeline.video_api_audit`
+- `pipeline.handlers.video_clip` -> `pipeline.video_clip_preset`
 - `pipeline.handlers.video_clip` -> `pipeline.whisper_check`
 - `pipeline.handlers.xai_image` -> `core.usage_tracking`
 - `pipeline.handlers.xai_image` -> `observability.api_call_logger`
@@ -2681,6 +2684,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.storyatom.packages.authority` -> `pipeline.storyatom.packages.reader`
 - `pipeline.storyatom.packages.authority` -> `pipeline.storyatom.packages.registry`
 - `pipeline.storyatom.packages.authority` -> `pipeline.storyatom.v15_graph`
+- `pipeline.storyatom.packages.execute` -> `media.image_tagger`
 - `pipeline.storyatom.packages.execute` -> `media.paths`
 - `pipeline.storyatom.packages.execute` -> `pipeline.ensemble.clip_dialogue`
 - `pipeline.storyatom.packages.execute` -> `pipeline.ensemble.edit_presets`
@@ -2695,6 +2699,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.storyatom.packages.execute` -> `pipeline.storyatom.packages.registry`
 - `pipeline.storyatom.packages.execute` -> `pipeline.storyatom.packages.video_capabilities`
 - `pipeline.storyatom.packages.execute` -> `pipeline.storyatom.production_state`
+- `pipeline.storyatom.packages.execute` -> `pipeline.video_clip_preset`
 - `pipeline.storyatom.packages.export` -> `pipeline.export_archives`
 - `pipeline.storyatom.packages.export` -> `pipeline.storyatom.packages`
 - `pipeline.storyatom.packages.export` -> `pipeline.storyatom.packages.planner`
@@ -3819,6 +3824,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_reference_image_lane` -> `tests.test_ensemble_media_runtime`
 - `tests.test_reference_image_lane` -> `tests.test_ensemble_pipeline_v31`
 - `tests.test_reference_pack_send_order` -> `pipeline.handlers.reference_pack`
+- `tests.test_reference_package_contract_v1` -> `media.image_tagger`
 - `tests.test_reference_package_contract_v1` -> `pipeline.storyatom.packages.execute`
 - `tests.test_reference_package_contract_v1` -> `pipeline.storyatom.packages.planner`
 - `tests.test_reference_package_contract_v1` -> `pipeline.storyatom.packages.registry`
@@ -4066,6 +4072,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_storyatom_agent_authority_boundary` -> `pipeline.storyatom.packages.reader`
 - `tests.test_storyatom_agent_authority_boundary` -> `pipeline.storyatom.packages.registry`
 - `tests.test_storyatom_agent_authority_boundary` -> `pipeline.storyatom.packages.resolver`
+- `tests.test_storyatom_agent_authority_boundary` -> `pipeline.video_clip_preset`
 - `tests.test_storyatom_billing_bridge` -> `core.usage_tracking`
 - `tests.test_storyatom_billing_bridge` -> `pipeline.storyatom`
 - `tests.test_storyatom_billing_bridge` -> `pipeline.storyatom.observability`
@@ -4078,6 +4085,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_storyatom_frame_prompt` -> `pipeline.frame_prompt_preset`
 - `tests.test_storyatom_frame_prompt` -> `pipeline.graph.v5.models`
 - `tests.test_storyatom_frame_prompt` -> `pipeline.storyatom.frame_prompt`
+- `tests.test_storyatom_frozen_production_rehearsal` -> `pipeline.media_style`
 - `tests.test_storyatom_frozen_production_rehearsal` -> `pipeline.storyatom.packages.execute`
 - `tests.test_storyatom_frozen_production_rehearsal` -> `pipeline.storyatom.packages.planner`
 - `tests.test_storyatom_frozen_production_rehearsal` -> `pipeline.storyatom.packages.registry`
@@ -4119,6 +4127,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_storyatom_packages` -> `pipeline.ensemble.runner`
 - `tests.test_storyatom_packages` -> `pipeline.ensemble.spend`
 - `tests.test_storyatom_packages` -> `pipeline.media.items`
+- `tests.test_storyatom_packages` -> `pipeline.media_style`
 - `tests.test_storyatom_packages` -> `pipeline.storyatom.adapter`
 - `tests.test_storyatom_packages` -> `pipeline.storyatom.authored`
 - `tests.test_storyatom_packages` -> `pipeline.storyatom.graph_handle`
@@ -4237,6 +4246,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_vendor_pins_story_atom` -> `pipeline.storyatom.adapter`
 - `tests.test_video_clip_handler` -> `pipeline.handlers.models`
 - `tests.test_video_clip_handler` -> `pipeline.handlers.video_clip`
+- `tests.test_video_clip_handler` -> `pipeline.video_clip_preset`
 - `tests.test_video_clip_plan` -> `pipeline.graph.v5.models`
 - `tests.test_video_clip_plan` -> `pipeline.video_clip_plan`
 - `tests.test_video_gate` -> `tests.test_workspace_progress_v5`
@@ -4384,6 +4394,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_xai_native_video_route` -> `pipeline.handlers.base`
 - `tests.test_xai_native_video_route` -> `pipeline.handlers.models`
 - `tests.test_xai_native_video_route` -> `pipeline.handlers.video_clip`
+- `tests.test_xai_native_video_route` -> `pipeline.video_clip_preset`
 - `web.admin_console.allowances` -> `web.admin_console.api`
 - `web.admin_console.allowances` -> `web.admin_console.auth`
 - `web.admin_console.allowances` -> `web.admin_console.postgrest`

@@ -27,7 +27,7 @@ def test_required_hold_credits_is_buffered_ceiling_with_floor() -> None:
 def test_preflight_uses_same_required_hold_calculation(monkeypatch) -> None:
     class Persistence:
         def __init__(self) -> None:
-            self.hold_credits = 0
+            self.meter_credits = 0
             self.balance = 10_000
 
         async def get_wallet(self, _user_id):
@@ -36,13 +36,9 @@ def test_preflight_uses_same_required_hold_calculation(monkeypatch) -> None:
         async def get_active_hold_for_job(self, _pipeline_job_id, **_kwargs):
             return None
 
-        async def debit_credits(self, _user_id, credits, *_args, **_kwargs):
-            self.hold_credits = int(credits)
-            self.balance -= int(credits)
-            return {"id": "txn-1"}
-
         async def create_hold(self, **kwargs):
-            assert int(kwargs["hold_credits"]) == self.hold_credits
+            self.meter_credits = int(kwargs["hold_credits"])
+            assert kwargs["billing_mode"] == "postpaid_meter"
             return {"id": "hold-1"}
 
     persistence = Persistence()
@@ -74,8 +70,10 @@ def test_preflight_uses_same_required_hold_calculation(monkeypatch) -> None:
     )
 
     assert result.allowed is True
-    assert result.required_hold_credits == expected
-    assert persistence.hold_credits == expected
+    assert result.required_hold_credits == 1
+    assert result.reason == "postpaid_meter_created"
+    assert persistence.meter_credits == expected
+    assert persistence.balance == 10_000
 
 
 def test_preflight_reuses_an_open_hold_instead_of_debiting_again(monkeypatch) -> None:
@@ -94,6 +92,7 @@ def test_preflight_reuses_an_open_hold_instead_of_debiting_again(monkeypatch) ->
                 "pipeline_job_id": pipeline_job_id,
                 "hold_credits": 8,
                 "status": "held",
+                "billing_mode": "postpaid_meter",
             }
 
         async def debit_credits(self, *_args, **_kwargs):
@@ -121,13 +120,13 @@ def test_preflight_reuses_an_open_hold_instead_of_debiting_again(monkeypatch) ->
     )
 
     assert result.allowed is True
-    assert result.reason == "hold_reused"
+    assert result.reason == "postpaid_meter_reused"
     assert result.hold_id == "hold-existing"
     assert persistence.debits == 0
     assert persistence.holds == 0
 
 
-def test_preflight_refunds_debit_when_hold_row_insert_fails(monkeypatch) -> None:
+def test_preflight_failure_never_needs_a_refund(monkeypatch) -> None:
     class Persistence:
         def __init__(self) -> None:
             self.balance = 20
@@ -170,7 +169,7 @@ def test_preflight_refunds_debit_when_hold_row_insert_fails(monkeypatch) -> None
     assert result.allowed is False
     assert result.reason == "hold_failed"
     assert persistence.balance == 20
-    assert persistence.credits == [("hold_release", 2)]
+    assert persistence.credits == []
     assert result.balance_credits == 20
 
 

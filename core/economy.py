@@ -19,6 +19,7 @@ from core.financials import (
     bundle_credits,
     job_credits_exact,
 )
+from core.spend_guard import may_start
 
 logger = logging.getLogger("core.economy")
 
@@ -355,10 +356,10 @@ async def economy_preflight_gate(
     min_hold_credits: int = 0,
     authoring_revision: str | None = None,
 ) -> EconomyPreflightResult:
-    """Pre-flight credit gate: estimate cost, check balance, place hold.
+    """Pre-flight credit gate: check solvency and open a post-paid meter.
 
     When the economy is disabled or in audit mode, the gate logs what it
-    would do but does not block.
+    would do but does not block. No wallet transaction is written here.
     """
     revision = str(authoring_revision or "").strip() or None
     if not economy_enabled():
@@ -416,11 +417,12 @@ async def economy_preflight_gate(
     wallet = await persistence.get_wallet(user_id)
     balance = float(wallet.get("balance_credits") or 0) if wallet else 0.0
 
-    if hold_amount > 0 and balance < hold_amount:
+    start_decision = may_start(balance)
+    if hold_amount > 0 and not start_decision.allowed:
         reason = "insufficient_credits"
         logger.warning(
             "economy_preflight_blocked user=%s tier=%s balance=%.4f required=%.4f audit=%s",
-            user_id, tier_id, balance, hold_amount, audit_only,
+            user_id, tier_id, balance, start_decision.required_credits, audit_only,
         )
         if audit_only:
             return EconomyPreflightResult(
@@ -432,7 +434,7 @@ async def economy_preflight_gate(
                 hold_id=None,
                 balance_credits=balance,
                 audit_only=True,
-                required_hold_credits=hold_amount,
+                required_hold_credits=start_decision.required_credits,
                 authoring_revision=revision,
             )
         return EconomyPreflightResult(
@@ -444,7 +446,7 @@ async def economy_preflight_gate(
             hold_id=None,
             balance_credits=balance,
             audit_only=False,
-            required_hold_credits=hold_amount,
+            required_hold_credits=start_decision.required_credits,
             authoring_revision=revision,
         )
 
@@ -461,12 +463,15 @@ async def economy_preflight_gate(
                 "economy_preflight_hold_lookup_failed user=%s job=%s err=%s",
                 user_id, pipeline_job_id, exc,
             )
-        if existing_hold and float(existing_hold.get("hold_credits") or 0) >= hold_amount:
+        if (
+            existing_hold
+            and str(existing_hold.get("billing_mode") or "legacy_prepaid") == "postpaid_meter"
+        ):
             hold_id = str(existing_hold.get("id") or "") or None
             if hold_id:
                 return EconomyPreflightResult(
                     allowed=True,
-                    reason="hold_reused",
+                    reason="postpaid_meter_reused",
                     tier_id=tier_id,
                     markup_rate=markup_rate,
                     estimated_cost_credits=estimated_credits,
@@ -477,20 +482,7 @@ async def economy_preflight_gate(
                     authoring_revision=revision,
                 )
 
-        debit_applied = False
         try:
-            await persistence.debit_credits(
-                user_id,
-                hold_amount,
-                "job_hold",
-                reference_id=pipeline_job_id,
-                reference_kind="pipeline_job",
-                tier_id=tier_id,
-                markup_rate=markup_rate,
-                description=f"Hold — {stage_label_from_job_ref(pipeline_job_id)} (refunds if unused)",
-                metadata={"authoring_revision": revision} if revision else None,
-            )
-            debit_applied = True
             hold_row = await persistence.create_hold(
                 user_id=user_id,
                 pipeline_job_id=pipeline_job_id,
@@ -499,36 +491,14 @@ async def economy_preflight_gate(
                 tier_id=tier_id,
                 api_markup_rate=markup_rate,
                 authoring_revision=revision,
+                billing_mode="postpaid_meter",
             )
             hold_id = str(hold_row.get("id") or "")
-            wallet = await persistence.get_wallet(user_id)
-            balance = float(wallet.get("balance_credits") or 0) if wallet else 0.0
         except Exception as exc:
             logger.warning(
                 "economy_preflight_hold_failed user=%s job=%s err=%s",
                 user_id, pipeline_job_id, exc,
             )
-            if debit_applied and not audit_only:
-                try:
-                    await persistence.credit_credits(
-                        user_id,
-                        hold_amount,
-                        "hold_release",
-                        reference_id=pipeline_job_id,
-                        reference_kind="pipeline_job",
-                        tier_id=tier_id,
-                        description=(
-                            f"Refund — hold row failed for "
-                            f"{stage_label_from_job_ref(pipeline_job_id)}"
-                        ),
-                    )
-                    wallet = await persistence.get_wallet(user_id)
-                    balance = float(wallet.get("balance_credits") or 0) if wallet else balance
-                except Exception as refund_exc:
-                    logger.error(
-                        "economy_preflight_hold_refund_failed user=%s job=%s err=%s",
-                        user_id, pipeline_job_id, refund_exc,
-                    )
             if not audit_only:
                 return EconomyPreflightResult(
                     allowed=False,
@@ -545,14 +515,14 @@ async def economy_preflight_gate(
 
     return EconomyPreflightResult(
         allowed=True,
-        reason="hold_placed" if hold_id else "no_hold_needed",
+        reason="postpaid_meter_created" if hold_id else "no_meter_needed",
         tier_id=tier_id,
         markup_rate=markup_rate,
         estimated_cost_credits=estimated_credits,
         hold_id=hold_id,
         balance_credits=balance,
         audit_only=audit_only,
-        required_hold_credits=hold_amount,
+        required_hold_credits=start_decision.required_credits if hold_amount > 0 else 0,
         authoring_revision=revision,
     )
 

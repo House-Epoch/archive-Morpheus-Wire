@@ -1211,8 +1211,20 @@ class EnsembleMediaRuntime:
             pass
         try:
             self._ensure_project_cover_after_references()
-        except Exception:
-            pass
+        except Exception as exc:  # cover is non-blocking, but never invisible
+            LOGGER.exception(
+                "project_cover_after_references_failed project_dir=%s error=%s",
+                self.project_dir,
+                str(exc)[:500],
+            )
+            try:
+                emit_activity(
+                    kind="cover",
+                    id="project_cover",
+                    action=f"cover generation failed: {str(exc)[:160]}",
+                )
+            except Exception:
+                pass
 
     def _ensure_project_cover_after_references(self) -> None:
         """Generate the project poster once entity reference media exists.
