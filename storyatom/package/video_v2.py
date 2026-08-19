@@ -1,10 +1,11 @@
 """Deterministic compiler for the layered Story Atom video-directing contract.
 
 The three Video agents author decisions in separate fields on the canonical
-opening ``video_`` leaf of each container. This module may validate, resolve
-canonical graph references already named by those decisions, and serialize the
-result. It must never repair, coerce, infer, synthesize, or improve agent output.
-Malformed authored values remain malformed findings and fail closed.
+opening ``video_`` leaf of each container. This module may validate authored
+decisions, mechanically gather graph edges from the exact frames those
+decisions own, resolve canonical references, and serialize the result. It must
+never repair, coerce, infer, or improve an agent decision. Malformed authored
+decisions remain malformed findings and fail closed.
 """
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ CLIP_PLAN_FIELD = "video_clip_plan_v2"
 ACTING_PLAN_FIELD = "video_acting_plan_v2"
 MOTION_PLAN_FIELD = "video_motion_plan_v2"
 PRIMARY_MIN_S = 2
-PRIMARY_MAX_S = 10
+PRIMARY_MAX_S = 15
 EXTENSION_MIN_S = 2
 EXTENSION_MAX_S = 15
 _ANCHOR_ROLES = frozenset({"opening_anchor", "intermediate_anchor", "terminal_anchor"})
@@ -101,6 +102,90 @@ def _canonical_opener(store: Any, frames: list[Any]) -> tuple[str, dict[str, Any
         return "", {}
     cid = f"video_{frames[0].cid}"
     return cid, _fields(store, cid)
+
+
+def _anchor_contexts(
+    store: Any,
+    frame_rows: list[dict[str, Any]],
+    frame_by_id: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Copy exact frame truth into the clip's required textual anchor context.
+
+    Anchor ownership is not image conditioning. Morpheus always receives these
+    authored frame details, even when both image-reference lists are empty.
+    Nothing here selects visually important fields or rewrites their meaning.
+    """
+    contexts: list[dict[str, Any]] = []
+    for row in frame_rows:
+        frame_id = _strict_text(row.get("frame_id"))
+        frame = frame_by_id.get(frame_id)
+        if frame is None:
+            continue
+        contexts.append({
+            "frame_id": frame_id,
+            "role": row.get("role"),
+            "order": row.get("order"),
+            "authored_frame": deepcopy(dict(frame.fields or {})),
+            "image_package": deepcopy(_fields(store, f"image_{frame_id}")),
+        })
+    return contexts
+
+
+def _clip_edge_ids(
+    store: Any,
+    frame_ids: list[str],
+    frame_by_id: dict[str, Any],
+) -> tuple[list[str], list[str]]:
+    """Collect exact event and Movement pointers already carried by frames.
+
+    This is set-preserving packaging: first authored appearance wins ordering;
+    no event or movement is inferred from prose.
+    """
+    events: list[str] = []
+    movements: list[str] = []
+    for frame_id in frame_ids:
+        frame = frame_by_id.get(frame_id)
+        if frame is None:
+            continue
+        fields = dict(frame.fields or {})
+        event_id = _strict_text(fields.get("evt_id"))
+        if event_id and event_id not in events:
+            events.append(event_id)
+        video = _fields(store, f"video_{frame_id}")
+        for movement_id in _ids(
+            [
+                fields.get("motion_phase"),
+                fields.get("movement"),
+                fields.get("movements"),
+                video.get("movements"),
+            ],
+            "mov_",
+        ):
+            if movement_id not in movements:
+                movements.append(movement_id)
+    return events, movements
+
+
+def _motion_repeats_dialogue(value: Any, canonical_text: dict[str, str]) -> list[str]:
+    """Return dialogue ids whose exact canonical text appears in Motion prose."""
+    strings: list[str] = []
+
+    def walk(item: Any) -> None:
+        if isinstance(item, str):
+            strings.append(item)
+        elif isinstance(item, dict):
+            for child in item.values():
+                walk(child)
+        elif isinstance(item, list):
+            for child in item:
+                walk(child)
+
+    walk(value)
+    return [
+        dialogue_id
+        for dialogue_id, text in canonical_text.items()
+        if text.strip() and any(text.strip() in candidate for candidate in strings)
+    ]
 
 
 def has_video_v2_plan(store: Any, frames: list[Any]) -> bool:
@@ -341,8 +426,6 @@ def _authored_references(
 
     gaps: list[Gap] = []
     seen: set[str] = set()
-    required_frame_counts: Counter[str] = Counter()
-    required_rows = value.get("required")
     for bucket, required in (("required", True), ("optional", False)):
         rows = value.get(bucket)
         if not isinstance(rows, list):
@@ -389,13 +472,6 @@ def _authored_references(
                     f"{where} carries unknown reference role {role!r}",
                 ))
             if reference_id in frame_roles:
-                if bucket != "required":
-                    gaps.append(Gap(
-                        "video_v2_frame_reference_optional", clip_id,
-                        f"{reference_id} is an owned frame and must appear in references.required",
-                    ))
-                else:
-                    required_frame_counts[reference_id] += 1
                 if role and role != frame_roles[reference_id]:
                     gaps.append(Gap(
                         "video_v2_frame_reference_role", clip_id,
@@ -406,21 +482,6 @@ def _authored_references(
                     "video_v2_reference_requirement", clip_id,
                     f"{where}.required must be the authored boolean {str(required).lower()}",
                 ))
-    for frame_id in frame_roles:
-        if required_frame_counts[frame_id] != 1:
-            gaps.append(Gap(
-                "video_v2_frame_reference_coverage", clip_id,
-                f"{frame_id} must appear exactly once in references.required; got {required_frame_counts[frame_id]}",
-            ))
-    opening_ids = [frame_id for frame_id, role in frame_roles.items() if role == "opening_anchor"]
-    first_required_id = ""
-    if isinstance(required_rows, list) and required_rows and isinstance(required_rows[0], dict):
-        first_required_id = _strict_text(required_rows[0].get("reference_id"))
-    if len(opening_ids) != 1 or first_required_id != (opening_ids[0] if opening_ids else ""):
-        gaps.append(Gap(
-            "video_v2_primary_reference", clip_id,
-            "references.required[0] must be the clip's one opening_anchor frame for provider primary input",
-        ))
     return preserved, gaps
 
 
@@ -510,10 +571,35 @@ def compile_container_v2(
         out.gaps.append(Gap("video_v2_motion_missing", container_id, f"{opener_id} has no usable {MOTION_PLAN_FIELD}"))
         motion_plan = {}
 
+    for field, value, expected_format in (
+        (CLIP_PLAN_FIELD, clip_plan, "storyatom.video_clip_plan.v2"),
+        (ACTING_PLAN_FIELD, acting_plan, "storyatom.video_acting_plan.v2"),
+        (MOTION_PLAN_FIELD, motion_plan, "storyatom.video_motion_plan.v2"),
+    ):
+        if not value:
+            continue
+        if _strict_text(value.get("format")) != expected_format:
+            out.gaps.append(Gap(
+                "video_v2_plan_format", container_id,
+                f"{field}.format must be exactly {expected_format}",
+            ))
+        if _strict_text(value.get("container_id")) != container_id:
+            out.gaps.append(Gap(
+                "video_v2_plan_container", container_id,
+                f"{field}.container_id must be exactly {container_id}",
+            ))
+
     clips_value = clip_plan.get("clips")
     clips = [dict(row) for row in clips_value if isinstance(row, dict)] if isinstance(clips_value, list) else []
     if not isinstance(clips_value, list):
         out.gaps.append(Gap("video_v2_clips_shape", container_id, "clips must be an authored JSON list"))
+    else:
+        for index, row in enumerate(clips_value):
+            if not isinstance(row, dict):
+                out.gaps.append(Gap(
+                    "video_v2_clip_row_shape", container_id,
+                    f"clips[{index}] must be an authored JSON object",
+                ))
     declared_count = _strict_int(clip_plan.get("clip_count"))
     if declared_count is None:
         out.gaps.append(Gap("video_v2_clip_count", container_id, "clip_count must be an authored integer"))
@@ -542,6 +628,13 @@ def compile_container_v2(
         frame_rows = [dict(item) for item in frame_rows_value if isinstance(item, dict)] if isinstance(frame_rows_value, list) else []
         if not isinstance(frame_rows_value, list):
             out.gaps.append(Gap("video_v2_frames_shape", clip_id or container_id, "frames must be an authored JSON list"))
+        else:
+            for frame_index, item in enumerate(frame_rows_value):
+                if not isinstance(item, dict):
+                    out.gaps.append(Gap(
+                        "video_v2_frame_row_shape", clip_id or container_id,
+                        f"frames[{frame_index}] must be an authored JSON object",
+                    ))
         frame_ids: list[str] = []
         roles: list[str] = []
         for frame_index, item in enumerate(frame_rows):
@@ -615,10 +708,21 @@ def compile_container_v2(
 
     valid_clip_ids = set(clip_ids)
     canonical_dialogue = _container_dialogue_ids(store, container_id, frames)
+    canonical_dialogue_text = {
+        cid: _dialogue(store, cid)[0]
+        for cid in canonical_dialogue
+    }
     acting_value = acting_plan.get("dialogue_ownership") if acting_plan else None
     acting = [dict(row) for row in acting_value if isinstance(row, dict)] if isinstance(acting_value, list) else []
     if acting_plan and not isinstance(acting_value, list):
         out.gaps.append(Gap("video_v2_acting_shape", container_id, "dialogue_ownership must be an authored JSON list"))
+    elif isinstance(acting_value, list):
+        for index, row in enumerate(acting_value):
+            if not isinstance(row, dict):
+                out.gaps.append(Gap(
+                    "video_v2_acting_row_shape", container_id,
+                    f"dialogue_ownership[{index}] must be an authored JSON object",
+                ))
     acting_counts = Counter(
         row.get("dialogue_id")
         for row in acting
@@ -646,6 +750,13 @@ def compile_container_v2(
     motion_rows = [dict(row) for row in motion_value if isinstance(row, dict)] if isinstance(motion_value, list) else []
     if motion_plan and not isinstance(motion_value, list):
         out.gaps.append(Gap("video_v2_motion_shape", container_id, "motion clips must be an authored JSON list"))
+    elif isinstance(motion_value, list):
+        for index, row in enumerate(motion_value):
+            if not isinstance(row, dict):
+                out.gaps.append(Gap(
+                    "video_v2_motion_row_shape", container_id,
+                    f"motion clips[{index}] must be an authored JSON object",
+                ))
     motion_counts = Counter(
         row.get("clip_id")
         for row in motion_rows
@@ -664,6 +775,10 @@ def compile_container_v2(
 
     container_gaps = [gap for gap in out.gaps if gap.where == container_id]
     container_wide_gap_kinds = {gap.kind for gap in container_gaps}
+    structural_gaps_by_clip = {
+        clip_id: [gap for gap in out.gaps if gap.where == clip_id]
+        for clip_id in valid_clip_ids
+    }
     last_sequence = 0
 
     for row, clip_id, logical_sequence in sorted(valid_rows, key=lambda item: item[2]):
@@ -672,6 +787,28 @@ def compile_container_v2(
         frame_rows = [dict(item) for item in frame_rows_value if isinstance(item, dict)] if isinstance(frame_rows_value, list) else []
         frame_ids = [item["frame_id"] for item in frame_rows if isinstance(item.get("frame_id"), str) and item.get("frame_id")]
         local_gaps: list[Gap] = []
+
+        expected_event_ids, expected_movement_ids = _clip_edge_ids(
+            store, frame_ids, frame_by_id,
+        )
+        for frame_id in frame_ids:
+            frame = frame_by_id.get(frame_id)
+            if frame is not None and not _strict_text(dict(frame.fields or {}).get("evt_id")):
+                local_gaps.append(Gap(
+                    "video_v2_anchor_event_missing", clip_id,
+                    f"{frame_id} has no exact authored evt_id/picture-unit binding",
+                ))
+
+        # These are mechanically gathered package edges, not agent-authored
+        # decisions. Preserve any older redundant hints separately for
+        # observability, but never let a stale copy override or block the exact
+        # owned-frame projection.
+        event_ids = expected_event_ids
+        movement_ids = expected_movement_ids
+        authored_edge_hints = {
+            "event_ids": deepcopy(row.get("event_ids")),
+            "movement_ids": deepcopy(row.get("movement_ids")),
+        }
 
         primary_s = _strict_int(row.get("primary_duration_s"))
         extension_s = _strict_int(row.get("extension_budget_s"))
@@ -745,6 +882,12 @@ def compile_container_v2(
                 if extension_timeline is not None and not isinstance(extension_timeline, list):
                     local_gaps.append(Gap("video_v2_extension_timeline_shape", clip_id, "extension motion timeline must be a JSON list when present"))
 
+        for dialogue_id in _motion_repeats_dialogue(motion_row, canonical_dialogue_text):
+            local_gaps.append(Gap(
+                "video_v2_motion_quotes_dialogue", clip_id,
+                f"Motion repeats exact canonical text for {dialogue_id}; dialogue enters the provider request only through Acting",
+            ))
+
         entities, entity_gaps = _entities(store, frame_ids, frame_by_id)
         local_gaps.extend(entity_gaps)
         voices, voice_gaps = _voices_for_clip(store, owned_acting, entities, clip_id)
@@ -763,18 +906,20 @@ def compile_container_v2(
         primary_dialogue = [item for item in owned_acting if item["segment"] == "primary"]
         extension_dialogue = [item for item in owned_acting if item["segment"] == "extension"]
 
-        event_ids = row.get("event_ids")
-        movement_ids = row.get("movement_ids")
-        if event_ids is not None and not isinstance(event_ids, list):
-            local_gaps.append(Gap("video_v2_event_ids_shape", clip_id, "event_ids must be an authored JSON list when present"))
-        if movement_ids is not None and not isinstance(movement_ids, list):
-            local_gaps.append(Gap("video_v2_movement_ids_shape", clip_id, "movement_ids must be an authored JSON list when present"))
         tail_state = row.get("tail_state")
         if tail_state is not None and not isinstance(tail_state, dict):
             local_gaps.append(Gap("video_v2_tail_state_shape", clip_id, "tail_state must be an authored JSON object when present"))
 
-        provider_ready = not local_gaps and not container_wide_gap_kinds and bool(acting_plan) and bool(motion_plan)
-        blocking = [*container_gaps, *local_gaps]
+        structural_gaps = structural_gaps_by_clip.get(clip_id, [])
+        provider_ready = (
+            not structural_gaps
+            and not local_gaps
+            and not container_wide_gap_kinds
+            and bool(acting_plan)
+            and bool(motion_plan)
+        )
+        blocking = [*container_gaps, *structural_gaps, *local_gaps]
+        anchor_contexts = _anchor_contexts(store, frame_rows, frame_by_id)
         package = {
             "schema": VIDEO_SCHEMA,
             "package_kind": "clip",
@@ -785,9 +930,12 @@ def compile_container_v2(
             "logical_sequence": logical_sequence,
             "frames": frame_rows,
             "frames_consumed": frame_ids,
+            "opening_anchor_context": anchor_contexts[0] if anchor_contexts else None,
+            "anchor_contexts": anchor_contexts,
             "duration_s": row.get("primary_duration_s"),
             "event_ids": event_ids,
             "movement_ids": movement_ids,
+            "authored_edge_hints": authored_edge_hints,
             "entities": entities,
             "voices": voices,
             "acting": {"dialogue": primary_dialogue},

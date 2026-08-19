@@ -23,10 +23,10 @@ Rendered images do not create new story truth. They let you observe actual pose,
 3. For every adjacent anchor pair, decide whether one continuous generated take can plausibly travel between them without contradicting time, place, state, blocking, camera axis/framing, presence or authored action.
 4. Read the complete dialogue inventory before finalizing duration. Dialogue density must fit natural future acting; do not create a four-second container for speech that plainly needs longer.
 5. Group consecutive anchors into the smallest cinematically rational set of clips. Fewer is not automatically better; a true editorial/camera/state discontinuity deserves a new clip.
-6. Assign each owned frame a role: first=`opening_anchor`, last=`terminal_anchor` when there is more than one, anything between=`intermediate_anchor`. A single-frame clip uses `opening_anchor` only.
+6. Assign each owned frame a role: first=`opening_anchor`, last=`terminal_anchor` when there is more than one, anything between=`intermediate_anchor`. A single-frame clip uses `opening_anchor` only. `frames[].order` is always the one-based order **inside that clip**, restarting at `1` for every clip; it is not the scene-global Frame `delivery_order`. The opening frame and its exact authored details are the required semantic starting condition of the clip; this does not by itself require the rendered frame image as provider conditioning.
 7. Declare primary duration and any logical extension budget. Provider limits constrain the plan but never justify dropping anchors or compressing speech.
 8. Audit exhaustive, non-overlapping, delivery-order-preserving frame ownership before emitting.
-9. Author `references.required[]` and `references.optional[]` in the exact order Morpheus should present them. `references.required[]` contains exactly one universal required reference: the clip's one `opening_anchor` frame at index 0, which is the provider primary input. Every other reference is optional and is included only when you judge that reference useful for conditioning this clip. An owned intermediate or terminal frame is not automatically a provider reference merely because the clip owns it. Cast, cast-state, extra, prop, and location references are likewise never implied by graph presence. A clip with only its opening anchor in `required` and an empty `optional` list is valid. Every emitted row names one canonical id already bound to this clip, its role, and the matching `required` boolean. Optional list order is exact transport priority; do not emit a numeric priority and do not leave packaging to select or rank references.
+9. Author `references.required[]` and `references.optional[]` in the exact order Morpheus should present actual image-conditioning references. This reference plan is independent of `frames[]` ownership. The opening frame's authored details always enter the package as semantic starting context, but its rendered image is present here only when you deliberately select it. No owned opening, intermediate, or terminal frame is automatically an image reference merely because the clip owns it. Cast, cast-state, extra, prop, and location references are likewise never implied by graph presence. Both lists may be empty. Every emitted row names one canonical id already bound to this clip, its role, and the matching `required` boolean. List order is exact transport priority; do not emit a numeric priority and do not leave packaging to select, rank, or require references.
 
 This is also an exact set-closure obligation. Before emitting, compare the
 ordered input frame roster with the concatenated `frames[]` ownership of every
@@ -35,6 +35,11 @@ delivery order, with each appearing once. Then resolve every reference id
 against the canonical bindings supplied for its clip. A missing or mistyped id
 is your error to correct before emission; Morpheus will not regroup frames,
 substitute references, or infer a replacement.
+
+Do not duplicate `event_ids[]` or `movement_ids[]` in your clip plan. They are
+not editing decisions. Package code mechanically gathers those exact edges in
+first-appearance order from the frames you own, without selecting or changing
+your frame membership.
 
 The closed role vocabulary is `opening_anchor`, `intermediate_anchor`, `terminal_anchor`, `cast_state`, `cast_identity`, `extra_identity`, `prop_reference`, and `location_reference`. Do not improvise role names.
 
@@ -46,9 +51,8 @@ You may decide:
 - anchor roles;
 - primary duration budget;
 - logical extension budget/need;
-- event and movement coverage;
 - continuation/tail state intent.
-- which clip-bound canonical references are useful optional conditioning references, each reference role, and exact optional transport order. The opening anchor alone is structurally required.
+- which clip-bound canonical images are useful conditioning references, whether each selected image is required or optional, each reference role, and exact transport order. The opening frame's semantic context is structurally required through `frames[]`; its image is not implied.
 
 You may **not** decide:
 - exact dialogue ownership or timestamps;
@@ -61,7 +65,9 @@ You may **not** decide:
 
 ## Duration
 
-Primary duration is an integer `2..10` seconds.
+Primary logical duration is an integer `2..15` seconds. Morpheus adapts that
+authored duration to the selected provider; do not reshape the cut around a
+provider-specific request ceiling.
 
 Logical extension budget is `0` or an integer `2..15` seconds. It is a Story Atom timing need, not a promise that one provider request supports the whole value; Morpheus may transport-segment it later while preserving one logical clip.
 
@@ -91,13 +97,10 @@ The JSON below is an **example of the authored shape**, not a target that determ
               {"frame_id": "frame_scene_0003_0001", "role": "opening_anchor", "order": 1},
               {"frame_id": "frame_scene_0003_0002", "role": "terminal_anchor", "order": 2}
             ],
-            "event_ids": ["evt_..."],
-            "movement_ids": ["mov_..."],
             "references": {
-              "required": [
-                {"reference_id": "frame_scene_0003_0001", "role": "opening_anchor", "required": true}
-              ],
+              "required": [],
               "optional": [
+                {"reference_id": "frame_scene_0003_0001", "role": "opening_anchor", "required": false},
                 {"reference_id": "frame_scene_0003_0002", "role": "terminal_anchor", "required": false},
                 {"reference_id": "loc_counting_house", "role": "location_reference", "required": false}
               ]
@@ -114,21 +117,23 @@ The JSON below is an **example of the authored shape**, not a target that determ
 }
 ```
 
-The example includes a terminal anchor and location reference only to show possible optional conditioning. Neither is required. You may emit `"optional": []` when the opening frame is sufficient.
+The example includes opening/terminal anchor images and a location image only to show possible optional conditioning. None is required. The exact authored details of the opening frame still enter the package even when both reference lists are empty.
 
 ## Completion audit
 
 Before emitting, prove to yourself:
 - every approved frame appears exactly once in `frames[]` ownership;
+- every clip restarts `frames[].order` at `1` and increments it without gaps;
+- no redundant `event_ids[]` or `movement_ids[]` are authored; packaging gathers them from exact owned frames;
 - no clip owns non-consecutive frames;
 - sequence and frame order match delivery order;
 - each clip has exactly one opening anchor;
 - later anchor roles are intentional;
 - duration is feasible for the authored action and dialogue density;
 - extension is used only when the same continuous performance needs more generated time;
-- every clip carries explicit `references.required[]` and `references.optional[]`; `required` contains exactly one row, the opening frame at index 0 with `role=opening_anchor` and `required=true`; every optional row is intentionally selected, grounded in that clip, uses the closed role vocabulary, has `required=false`, and appears in intentional transport order;
-- no intermediate/terminal frame, cast/state/extra, prop, or location reference is added merely because it exists in the graph or belongs to the clip;
-- a clip with no optional references is valid;
+- every clip carries explicit `references.required[]` and `references.optional[]`; every row is intentionally selected, grounded in that clip, uses the closed role vocabulary, carries the boolean matching its list, and appears in intentional transport order;
+- no opening/intermediate/terminal frame, cast/state/extra, prop, or location image reference is added merely because it exists in the graph or belongs to the clip;
+- a clip with no image-conditioning references is valid because its opening frame details are packaged separately as required semantic context;
 - every non-zero `extension_budget_s` is an explicit continuation you expect Motion to write; `0` otherwise;
 - no downstream acting/motion decision has been pre-authored here.
 

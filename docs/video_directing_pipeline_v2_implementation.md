@@ -354,7 +354,7 @@ Every logical clip must expose the entities visually represented in it and the c
 
 The agent does not invent canonical entity/state truth. Packaging may mechanically resolve these binding records from the clip's explicitly owned frames and their authored graph pointers.
 
-The provider reference plan is different: Clip Planner explicitly authors `references.required[]` and `references.optional[]`, including membership, role, requiredness, and exact list order. Packaging validates ids against the mechanically resolved binding set but never derives or ranks the reference plan.
+The provider image-reference plan is different: Clip Planner explicitly authors `references.required[]` and `references.optional[]`, including membership, role, requiredness, and exact list order. Neither list is implied by frame ownership and either may be empty. The first owned frame remains the required semantic opening condition because packaging always carries its exact authored details in `opening_anchor_context`; that does not make its rendered image mandatory. Packaging validates selected reference ids against the mechanically resolved binding set but never derives or ranks the reference plan.
 
 Minimum representation:
 

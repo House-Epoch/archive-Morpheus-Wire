@@ -107,10 +107,7 @@ class VideoV2ContractTests(unittest.TestCase):
                             {"frame_id": FRAMES[1], "role": "terminal_anchor", "order": 2},
                         ],
                         "references": {
-                            "required": [
-                                {"reference_id": FRAMES[0], "role": "opening_anchor", "required": True},
-                                {"reference_id": FRAMES[1], "role": "terminal_anchor", "required": True},
-                            ],
+                            "required": [],
                             "optional": [],
                         },
                         "event_ids": ["evt_0001", "evt_0002"],
@@ -162,9 +159,47 @@ class VideoV2ContractTests(unittest.TestCase):
         prompt = (root / "agent_prompts" / "roles" / "clip_planner_agent.md").read_text(
             encoding="utf-8"
         )
-        self.assertIn("`references.required[0]` must be the one `opening_anchor`", prompt)
+        self.assertIn("opening frame's authored details always enter the package", prompt)
+        self.assertIn("Both lists may be empty", prompt)
         self.assertIn("The closed role vocabulary is", prompt)
         self.assertIn("do not emit a numeric priority", prompt)
+        self.assertIn("Package code mechanically gathers those exact edges", prompt)
+        self.assertIn("restarting at `1` for every clip", prompt)
+
+    def test_second_clip_uses_clip_local_frame_order(self) -> None:
+        self._write_layers()
+        opener = self.store.node(f"video_{FRAMES[0]}")
+        assert opener is not None
+        fields = dict(opener.fields or {})
+        plan = dict(fields["video_clip_plan_v2"])
+        plan["clip_count"] = 2
+        plan["clips"] = [
+            {
+                **dict(plan["clips"][0]),
+                "clip_id": "clip_scene_0001_0001",
+                "sequence": 1,
+                "frames": [{"frame_id": FRAMES[0], "role": "opening_anchor", "order": 1}],
+                "event_ids": ["evt_0001"],
+            },
+            {
+                **dict(plan["clips"][0]),
+                "clip_id": "clip_scene_0001_0002",
+                "sequence": 2,
+                "frames": [{"frame_id": FRAMES[1], "role": "opening_anchor", "order": 1}],
+                "event_ids": ["evt_0002"],
+            },
+        ]
+        fields["video_clip_plan_v2"] = plan
+        self.store.write_node(
+            cid=opener.cid, type=opener.type, wave="11",
+            authored_by="video_motion_agent", run="r", fields=fields,
+        )
+        from storyatom.package.video_contract import video_agent_intake_problems
+
+        problems = video_agent_intake_problems(
+            self.store, "video_acting_agent", "scene_0001"
+        )
+        self.assertFalse(any("clip-local order" in problem for problem in problems))
 
     def test_v2_package_is_self_contained_and_exact_dialogue_is_compiled_once(self) -> None:
         self._write_layers()
@@ -176,6 +211,15 @@ class VideoV2ContractTests(unittest.TestCase):
         self.assertEqual(package["schema"], VIDEO_SCHEMA)
         self.assertTrue(package["provider_ready"])
         self.assertEqual(package["frames_consumed"], list(FRAMES))
+        self.assertEqual(package["opening_anchor_context"]["frame_id"], FRAMES[0])
+        self.assertEqual(
+            package["opening_anchor_context"]["authored_frame"]["evt_id"],
+            "evt_0001",
+        )
+        self.assertEqual(
+            [row["frame_id"] for row in package["anchor_contexts"]],
+            list(FRAMES),
+        )
         self.assertEqual([row["text"] for row in package["acting"]["dialogue"]], ["First line.", "Second line."])
         self.assertEqual([row["speaker_id"] for row in package["acting"]["dialogue"]], ["cast_lyra", "cast_lyron"])
         self.assertEqual({row["cast_id"] for row in package["voices"]}, {"cast_lyra", "cast_lyron"})
@@ -204,12 +248,12 @@ class VideoV2ContractTests(unittest.TestCase):
         self.assertIn("video_v2_motion_clip_unknown", gap_kinds(result))
         self.assertFalse(result.packages[0]["provider_ready"])
 
-    def test_packaging_does_not_infer_dialogue_reuse_from_motion_prose(self) -> None:
+    def test_exact_dialogue_repeated_in_motion_fails_closed(self) -> None:
         self._write_layers(quote_dialogue_in_motion=True)
         frames = [self.store.node(frame_id) for frame_id in FRAMES]
         result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
-        self.assertNotIn("video_v2_motion_quotes_dialogue", gap_kinds(result))
-        self.assertTrue(result.packages[0]["provider_ready"])
+        self.assertIn("video_v2_motion_quotes_dialogue", gap_kinds(result))
+        self.assertFalse(result.packages[0]["provider_ready"])
         self.assertIn('Lyra says "First line."', result.packages[0]["motion"]["direction"])
 
     def test_reference_buckets_and_order_are_preserved_without_priority(self) -> None:
@@ -227,16 +271,16 @@ class VideoV2ContractTests(unittest.TestCase):
         self.assertEqual(result.packages[0]["references"], authored)
         self.assertFalse(any("priority" in row for row in result.packages[0]["references"]["required"]))
 
-    def test_empty_reference_lists_block_instead_of_selecting_anchors(self) -> None:
+    def test_empty_image_reference_lists_are_valid_with_textual_opening_context(self) -> None:
         self._write_layers()
         self._mutate_clip_plan(lambda clip: clip.__setitem__(
             "references", {"required": [], "optional": []},
         ))
         frames = [self.store.node(frame_id) for frame_id in FRAMES]
         result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
-        self.assertIn("video_v2_frame_reference_coverage", gap_kinds(result))
-        self.assertIn("video_v2_primary_reference", gap_kinds(result))
-        self.assertFalse(result.packages[0]["provider_ready"])
+        self.assertEqual(result.gaps, [])
+        self.assertTrue(result.packages[0]["provider_ready"])
+        self.assertEqual(result.packages[0]["opening_anchor_context"]["frame_id"], FRAMES[0])
 
     def test_swapped_frame_reference_roles_block_without_repair(self) -> None:
         self._write_layers()
@@ -278,6 +322,72 @@ class VideoV2ContractTests(unittest.TestCase):
         self.assertIn("video_v2_references_shape", gap_kinds(result))
         self.assertFalse(result.packages[0]["provider_ready"])
         self.assertNotIn("priority", str(result.packages[0].get("references")))
+
+    def test_event_edges_are_gathered_from_owned_frames(self) -> None:
+        self._write_layers()
+        self._mutate_clip_plan(lambda clip: clip.__setitem__("event_ids", ["evt_0001"]))
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
+        self.assertNotIn("video_v2_event_ids_mismatch", gap_kinds(result))
+        self.assertEqual(result.packages[0]["event_ids"], ["evt_0001", "evt_0002"])
+        self.assertEqual(
+            result.packages[0]["authored_edge_hints"]["event_ids"],
+            ["evt_0001"],
+        )
+
+    def test_movement_edges_are_gathered_from_owned_frames(self) -> None:
+        frame = self.store.node(FRAMES[0])
+        assert frame is not None
+        fields = dict(frame.fields or {})
+        fields["motion_phase"] = "mov_chr_0001_0001 execution"
+        self.store.write_node(
+            cid=frame.cid, type=frame.type, wave="6", authored_by="frame_agent",
+            run="r", fields=fields,
+        )
+        self._write_layers()
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
+        self.assertNotIn("video_v2_movement_ids_mismatch", gap_kinds(result))
+        self.assertEqual(result.packages[0]["movement_ids"], ["mov_chr_0001_0001"])
+        self.assertEqual(
+            result.packages[0]["authored_edge_hints"]["movement_ids"],
+            [],
+        )
+
+    def test_clip_structural_gap_blocks_the_emitted_package(self) -> None:
+        self._write_layers()
+        self._mutate_clip_plan(
+            lambda clip: clip["frames"][0].__setitem__("role", "terminal_anchor")
+        )
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
+        self.assertIn("video_v2_opening_anchor", gap_kinds(result))
+        self.assertFalse(result.packages[0]["provider_ready"])
+
+    def test_no_owned_frame_may_be_left_unused(self) -> None:
+        self._write_layers()
+
+        def drop_terminal(clip) -> None:
+            clip["frames"] = clip["frames"][:1]
+            clip["event_ids"] = ["evt_0001"]
+
+        self._mutate_clip_plan(drop_terminal)
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
+        self.assertIn("video_v2_frame_unowned", gap_kinds(result))
+        self.assertFalse(result.packages[0]["provider_ready"])
+
+    def test_no_owned_frame_may_be_consumed_twice(self) -> None:
+        self._write_layers()
+
+        def duplicate_terminal(clip) -> None:
+            clip["frames"].append(dict(clip["frames"][-1]))
+
+        self._mutate_clip_plan(duplicate_terminal)
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
+        self.assertIn("video_v2_frame_duplicated", gap_kinds(result))
+        self.assertFalse(result.packages[0]["provider_ready"])
 
     def test_string_duration_is_not_coerced_into_an_integer(self) -> None:
         self._write_layers()
