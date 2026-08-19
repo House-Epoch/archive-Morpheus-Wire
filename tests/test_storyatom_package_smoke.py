@@ -293,3 +293,52 @@ def test_canonical_frozen_graph_is_the_complete_media_free_smoke_source() -> Non
         "name": "the carriage",
         "description": packages["pkg_loc_carriage"]["description"],
     }
+
+
+def test_canonical_frozen_graph_routes_each_frame_dlgx_to_exactly_one_clip() -> None:
+    """Authored dialogue remains identity-bearing data through video packaging.
+
+    The Script surface and video execution are separate consumers. Proving that
+    ``dlgx_`` appears in Studio does not prove that the clip provider receives
+    it, so this assertion starts from the stored graph and compares its exact
+    frame bindings with the persisted clip packages.
+    """
+    graph_dir = (
+        CANONICAL_FIXTURE
+        / "story_atom"
+        / "orchid-handoff-smoke-final-20260818"
+        / "graph"
+    )
+    graph = json.loads((graph_dir / "project_graph.json").read_text(encoding="utf-8"))
+    package_document = json.loads(
+        (graph_dir / "generation_packages.json").read_text(encoding="utf-8")
+    )
+
+    frame_dlgx = [
+        str(dialogue_id)
+        for node in graph.get("nodes") or []
+        if str(node.get("cid") or "").startswith("frame_")
+        for dialogue_id in (node.get("fields") or {}).get("dialogue") or []
+        if str(dialogue_id).startswith("dlgx_")
+    ]
+    clip_dlgx = [
+        str(turn.get("dialogue_id") or "")
+        for package in package_document.get("packages") or []
+        if package.get("package_kind") == "clip"
+        for turn in (package.get("acting") or {}).get("dialogue") or []
+        if str(turn.get("dialogue_id") or "").startswith("dlgx_")
+    ]
+    clips_with_dlgx = {
+        str(package.get("clip_id") or "")
+        for package in package_document.get("packages") or []
+        if package.get("package_kind") == "clip"
+        if any(
+            str(turn.get("dialogue_id") or "").startswith("dlgx_")
+            for turn in (package.get("acting") or {}).get("dialogue") or []
+        )
+    }
+
+    assert len(frame_dlgx) == len(set(frame_dlgx)) == 27
+    assert clip_dlgx == list(dict.fromkeys(clip_dlgx))
+    assert set(clip_dlgx) == set(frame_dlgx)
+    assert len(clips_with_dlgx) == 5
