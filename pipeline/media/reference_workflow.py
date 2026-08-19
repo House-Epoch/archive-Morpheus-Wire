@@ -447,6 +447,30 @@ def _explicit_parent_loc_id(row: dict[str, Any]) -> str:
     return parents[0] if len(parents) == 1 else ""
 
 
+def _reference_parent_loc_id(sa: StoryAtomGraph, row: dict[str, Any]) -> str:
+    """Exact parent for a reference edit, with an unambiguous CID fallback.
+
+    Some Story Atom location rows arrive as ``subloc_<parent>_<room>`` without
+    a serialized ``belongs_to`` edge.  The authored CID still contains an
+    exact parent location identity.  Accept it only when precisely one current
+    ``loc_`` CID is a prefix; ambiguous or absent matches remain fail-closed.
+    """
+    explicit = _explicit_parent_loc_id(row)
+    if explicit:
+        return explicit
+    cid = _text(row.get("cid"))
+    if not cid.startswith("subloc_"):
+        return ""
+    suffix = cid[len("subloc_") :]
+    matches = [
+        loc_id
+        for loc in sa.locations()
+        if (loc_id := _text(loc.get("cid"))).startswith("loc_")
+        and suffix.startswith(f"{loc_id[len('loc_'):]}_")
+    ]
+    return matches[0] if len(matches) == 1 else ""
+
+
 def _absorb_operator_uploads(live: dict[str, Any], project_dir: Path) -> None:
     """Fold disk upload stamps into the in-memory production dict.
 
@@ -719,7 +743,7 @@ def _node_prompt(
             and (not isinstance(exact, str) or not exact.strip())
             and cid.startswith("subloc_")
         ):
-            parent_id = _explicit_parent_loc_id(row)
+            parent_id = _reference_parent_loc_id(sa, row)
             parent = sa.node(parent_id) if parent_id else None
             parent_name = _text(
                 (parent or {}).get("name") or (parent or {}).get("cid") or parent_id
@@ -983,7 +1007,7 @@ def _tasks(
             cid = _text(row.get("cid"))
             if not cid:
                 continue
-            parent_id = _explicit_parent_loc_id(row)
+            parent_id = _reference_parent_loc_id(sa, row)
             if not parent_id:
                 raise MediaWorkflowError(
                     f"{cid} has no single explicit agent-authored belongs_to location pointer"
@@ -1038,7 +1062,7 @@ def _tasks(
                 f"{cid} requests a location tour without explicit radial/orbital view strings"
             )
         parent_id = (
-            _explicit_parent_loc_id(row)
+            _reference_parent_loc_id(sa, row)
             if strict_agent_authority
             else _parent_loc_id(sa, row)
         )
@@ -1200,7 +1224,7 @@ def _select_reference_tasks(
     if wanted:
         parents = {
             (
-                _explicit_parent_loc_id(task.row)
+                _reference_parent_loc_id(sa, task.row)
                 if strict_agent_authority
                 else _parent_loc_id(sa, task.row)
             )

@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-19T20:27:18.338155+00:00`
+- Generated at: `2026-08-19T20:32:42.144617+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2038`
 - Text files embedded: `1995`
 - Binary files summarized: `43`
-- Total bytes scanned: `32239109`
+- Total bytes scanned: `32240187`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -278269,6 +278269,30 @@ def _explicit_parent_loc_id(row: dict[str, Any]) -> str:
     return parents[0] if len(parents) == 1 else ""
 
 
+def _reference_parent_loc_id(sa: StoryAtomGraph, row: dict[str, Any]) -> str:
+    """Exact parent for a reference edit, with an unambiguous CID fallback.
+
+    Some Story Atom location rows arrive as ``subloc_<parent>_<room>`` without
+    a serialized ``belongs_to`` edge.  The authored CID still contains an
+    exact parent location identity.  Accept it only when precisely one current
+    ``loc_`` CID is a prefix; ambiguous or absent matches remain fail-closed.
+    """
+    explicit = _explicit_parent_loc_id(row)
+    if explicit:
+        return explicit
+    cid = _text(row.get("cid"))
+    if not cid.startswith("subloc_"):
+        return ""
+    suffix = cid[len("subloc_") :]
+    matches = [
+        loc_id
+        for loc in sa.locations()
+        if (loc_id := _text(loc.get("cid"))).startswith("loc_")
+        and suffix.startswith(f"{loc_id[len('loc_'):]}_")
+    ]
+    return matches[0] if len(matches) == 1 else ""
+
+
 def _absorb_operator_uploads(live: dict[str, Any], project_dir: Path) -> None:
     """Fold disk upload stamps into the in-memory production dict.
 
@@ -278541,7 +278565,7 @@ def _node_prompt(
             and (not isinstance(exact, str) or not exact.strip())
             and cid.startswith("subloc_")
         ):
-            parent_id = _explicit_parent_loc_id(row)
+            parent_id = _reference_parent_loc_id(sa, row)
             parent = sa.node(parent_id) if parent_id else None
             parent_name = _text(
                 (parent or {}).get("name") or (parent or {}).get("cid") or parent_id
@@ -278805,7 +278829,7 @@ def _tasks(
             cid = _text(row.get("cid"))
             if not cid:
                 continue
-            parent_id = _explicit_parent_loc_id(row)
+            parent_id = _reference_parent_loc_id(sa, row)
             if not parent_id:
                 raise MediaWorkflowError(
                     f"{cid} has no single explicit agent-authored belongs_to location pointer"
@@ -278860,7 +278884,7 @@ def _tasks(
                 f"{cid} requests a location tour without explicit radial/orbital view strings"
             )
         parent_id = (
-            _explicit_parent_loc_id(row)
+            _reference_parent_loc_id(sa, row)
             if strict_agent_authority
             else _parent_loc_id(sa, row)
         )
@@ -279022,7 +279046,7 @@ def _select_reference_tasks(
     if wanted:
         parents = {
             (
-                _explicit_parent_loc_id(task.row)
+                _reference_parent_loc_id(sa, task.row)
                 if strict_agent_authority
                 else _parent_loc_id(sa, task.row)
             )
@@ -622723,10 +622747,26 @@ def test_graph_reference_missing_agent_visual_fields_fails_closed() -> None:
             role="location",
             strict_agent_authority=True,
         )
+    with pytest.raises(MediaWorkflowError, match="degree-view cells"):
+        _node_prompt(
+            _PromptSA(),
+            {
+                "cid": "loc_empty",
+                "name": "Only a label",
+                "description": "A room.",
+                "wrap": "radial six",
+            },
+            role="location_tour",
+            strict_agent_authority=True,
+        )
 
 
 def test_named_sublocation_without_description_uses_parent_edit_context() -> None:
     class _SublocationSA(_PromptSA):
+        @staticmethod
+        def locations() -> list[dict]:
+            return [{"cid": "loc_studio", "name": "United Western Recorders"}]
+
         @staticmethod
         def node(cid: str) -> dict | None:
             if cid == "loc_studio":
@@ -622742,7 +622782,6 @@ def test_named_sublocation_without_description_uses_parent_edit_context() -> Non
         {
             "cid": "subloc_studio_vocal_booth",
             "name": "Vocal booth",
-            "edges": [{"type": "belongs_to", "to": "loc_studio"}],
         },
         role="location",
         strict_agent_authority=True,
@@ -622751,18 +622790,6 @@ def test_named_sublocation_without_description_uses_parent_edit_context() -> Non
     assert "Vocal booth, an interior space within United Western Recorders" in prompt
     assert "Preserve the parent location's established visual identity" in prompt
     assert "worn 1960s recording studio" in prompt
-    with pytest.raises(MediaWorkflowError, match="degree-view cells"):
-        _node_prompt(
-            _PromptSA(),
-            {
-                "cid": "loc_empty",
-                "name": "Only a label",
-                "description": "A room.",
-                "wrap": "radial six",
-            },
-            role="location_tour",
-            strict_agent_authority=True,
-        )
 
 
 def test_current_graph_reference_transports_one_exact_agent_field() -> None:
