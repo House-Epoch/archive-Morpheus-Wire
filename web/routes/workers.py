@@ -434,6 +434,7 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
         worker_id: str,
         retry_targets: Sequence[str] | None = None,
         expected_authoring_revision: str = "",
+        allow_no_payable_tail: bool = False,
     ) -> None:
         """Record spend consent for a paid retry before the job is spawned.
 
@@ -465,22 +466,39 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             worker_id,
             only=retry_targets,
         ):
-            if expected_authoring_revision:
-                await deps.authorize_paid_stage_spend(
-                    project_dir,
-                    stage,
-                    stage_only,
-                    expected_authoring_revision,
-                )
-            else:
-                # Rolling compatibility for legacy projects and injected
-                # route tests: the fourth argument was added solely for an
-                # active Story Atom revision fence.
-                await deps.authorize_paid_stage_spend(
-                    project_dir,
-                    stage,
-                    stage_only,
-                )
+            try:
+                if expected_authoring_revision:
+                    await deps.authorize_paid_stage_spend(
+                        project_dir,
+                        stage,
+                        stage_only,
+                        expected_authoring_revision,
+                    )
+                else:
+                    # Rolling compatibility for legacy projects and injected
+                    # route tests: the fourth argument was added solely for an
+                    # active Story Atom revision fence.
+                    await deps.authorize_paid_stage_spend(
+                        project_dir,
+                        stage,
+                        stage_only,
+                    )
+            except Exception as exc:
+                if allow_no_payable_tail and "no payable items" in str(exc).lower():
+                    logging.getLogger(__name__).info(
+                        "retry_unpaid_tail stage=%s worker=%s",
+                        stage,
+                        worker_id,
+                    )
+                    continue
+                raise
+
+    def _is_unpaid_post_provider_tail(row: dict[str, Any] | None) -> bool:
+        """True when paid renders succeeded and only deterministic assembly remains."""
+        if not isinstance(row, dict):
+            return False
+        message = str(row.get("message") or "").lower()
+        return "gate contract failed after subprocess success" in message
 
     async def _clear_circuit_breaker_for_retry(
         project_id: str, worker_id: str, row: dict[str, Any]
@@ -970,6 +988,7 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                 worker_id,
                 retry_targets,
                 current_revision,
+                _is_unpaid_post_provider_tail(failed_job),
             )
             revision_after_authorization = _current_retry_authoring_revision(
                 project_dir, failed_job, prefer_observed=False
@@ -1076,6 +1095,7 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             worker_id,
             retry_targets,
             current_revision,
+            _is_unpaid_post_provider_tail(retry_job),
         )
         revision_after_authorization = _current_retry_authoring_revision(
             project_dir, retry_job, prefer_observed=False
