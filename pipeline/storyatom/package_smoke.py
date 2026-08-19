@@ -2,8 +2,9 @@
 
 This is a transport smoke test, not a renderer.  It reads the same canonical
 consumption authority used by production, mechanically plans every package
-against an empty artifact state, and writes exact authored packages plus their
-resolved/missing bindings as text.  It never imports or invokes a provider.
+against empty or explicitly supplied test state, and writes exact authored
+packages plus their resolved/missing bindings as text. It never imports or
+invokes a provider.
 """
 
 from __future__ import annotations
@@ -108,22 +109,40 @@ def build_package_smoke_trace(
     project_dir: Path | str,
     *,
     scope: str | None = None,
+    state: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Return stable report/package/gap text without executing media work."""
     root = Path(project_dir).resolve()
-    authority = consume_package_authority(root, scope=scope)
+    # Inspection is the one caller allowed to open an incomplete package-native
+    # handoff. Production authority uses the default fail-closed path.
+    authority = consume_package_authority(root, scope=scope, allow_incomplete=True)
     registry = authority.registry
     if registry is None:
         raise RuntimeError(
             f"package smoke requires a package-native handoff, got {authority.lane}"
         )
     consumed = consume_handoff(root, scope=scope)
-    planned = plan_packages(root, registry, state={"artifacts": {}})
+    production = state if state is not None else {"artifacts": {}}
+    planned = plan_packages(root, registry, state=production)
     graph = load_project_graph(find_sandbox_dir(root) or root) or {"nodes": []}
     packages = [dict(record.package) for record in registry.iter_records()]
 
     package_rows: list[dict[str, Any]] = []
     for sequence, item in enumerate(planned, start=1):
+        supplied = next(
+            (
+                binding
+                for binding in item.bindings.items
+                if binding.get("role") == "supplied_root"
+                and binding.get("exists")
+            ),
+            None,
+        )
+        authored_branch = str(
+            item.package.get("selected_branch")
+            or item.package.get("reference_contract_type")
+            or ""
+        ) or None
         package_rows.append(
             {
                 "sequence": sequence,
@@ -134,6 +153,15 @@ def build_package_smoke_trace(
                 "providerReady": item.provider_ready,
                 "readiness": item.readiness,
                 "reason": item.reason,
+                "authoredSelectedBranch": authored_branch,
+                "effectiveSelectedBranch": (
+                    "supplied_reference" if supplied is not None else authored_branch
+                ),
+                "suppliedAsset": (
+                    str(supplied.get("path") or supplied.get("asset") or "")
+                    if supplied is not None
+                    else None
+                ),
                 "bindingDigest": item.bindings.digest or None,
                 "resolvedBindings": list(item.bindings.items),
                 "missingBindings": list(item.bindings.missing),
@@ -159,6 +187,7 @@ def build_package_smoke_trace(
         "schema": TRACE_SCHEMA,
         "mediaExecution": "disabled",
         "providerCalls": 0,
+        "operatorStateHash": digest_text(canonical_dumps(production)),
         "sourceFiles": source_rows,
         "authority": {
             "lane": authority.lane,
@@ -173,6 +202,9 @@ def build_package_smoke_trace(
             "byKind": _counts(row["packageKind"] for row in package_rows),
             "byReadiness": _counts(row["readiness"] for row in package_rows),
             "byReason": _counts(row["reason"] for row in package_rows),
+            "byEffectiveBranch": _counts(
+                str(row["effectiveSelectedBranch"] or "") for row in package_rows
+            ),
             "orderedIds": [row["packageId"] for row in package_rows],
         },
         "bindings": {
@@ -219,6 +251,10 @@ def _summary(report: dict[str, Any]) -> str:
     readiness = ", ".join(
         f"{state}={count}" for state, count in report["packages"]["byReadiness"].items()
     )
+    branches = ", ".join(
+        f"{branch}={count}"
+        for branch, count in report["packages"]["byEffectiveBranch"].items()
+    )
     drops = ", ".join(
         f"{family}={len(ids)}" for family, ids in report["drops"].items()
     ) or "none"
@@ -230,6 +266,7 @@ def _summary(report: dict[str, Any]) -> str:
             f"lane: {report['authority']['lane']}",
             f"provider calls: {report['providerCalls']}",
             f"packages: {report['packages']['consumedCount']} ({package_counts})",
+            f"reference branches: {branches}",
             f"readiness: {readiness}",
             f"gaps: {report['gaps']['count']}",
             f"drops: {drops}",
@@ -244,9 +281,10 @@ def write_package_smoke_trace(
     output_dir: Path | str,
     *,
     scope: str | None = None,
+    state: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Write a deterministic text-only trace and return its in-memory form."""
-    trace = build_package_smoke_trace(project_dir, scope=scope)
+    trace = build_package_smoke_trace(project_dir, scope=scope, state=state)
     target = Path(output_dir)
     target.mkdir(parents=True, exist_ok=True)
     (target / "report.json").write_text(
@@ -264,18 +302,33 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("project_dir", type=Path)
     parser.add_argument("output_dir", type=Path)
     parser.add_argument("--scope", default=None)
+    parser.add_argument(
+        "--state",
+        type=Path,
+        help="optional production-state JSON containing operator-supplied asset bindings",
+    )
     parser.add_argument("--expect-trace-hash", default="")
     parser.add_argument("--verify-repeat", action="store_true")
     args = parser.parse_args(argv)
 
+    state = None
+    if args.state is not None:
+        state = json.loads(args.state.read_text(encoding="utf-8"))
+        if not isinstance(state, dict):
+            raise SystemExit("package smoke state must be a JSON object")
     trace = write_package_smoke_trace(
         args.project_dir,
         args.output_dir,
         scope=args.scope,
+        state=state,
     )
     trace_hash = str(trace["report"]["traceHash"])
     if args.verify_repeat:
-        repeated = build_package_smoke_trace(args.project_dir, scope=args.scope)
+        repeated = build_package_smoke_trace(
+            args.project_dir,
+            scope=args.scope,
+            state=state,
+        )
         if canonical_dumps(trace) != canonical_dumps(repeated):
             raise SystemExit("package smoke trace changed between identical reads")
     if args.expect_trace_hash and trace_hash != args.expect_trace_hash:

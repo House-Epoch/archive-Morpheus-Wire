@@ -350,6 +350,7 @@ def consume_package_authority(
     *,
     scope: str | None = None,
     expected_authoring_revision: str | None = None,
+    allow_incomplete: bool = False,
 ) -> Any:
     """Canonical execution-authority entrypoint for downstream consumers.
 
@@ -363,6 +364,7 @@ def consume_package_authority(
         project_dir,
         scope=scope,
         expected_authoring_revision=expected_authoring_revision,
+        allow_incomplete=allow_incomplete,
     )
 
 
