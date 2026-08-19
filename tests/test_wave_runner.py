@@ -605,6 +605,33 @@ class TestOneCallPerTarget(RunnerTestCase):
         self.assertNotIn("Continue where you stopped", ask)
         self.assertNotIn("asked again", ask)
 
+    def test_creative_chrono_final_ask_makes_story_authorship_primary(self) -> None:
+        creative = resolve_policy(
+            "creative", "feature-length", project="harbour", run="run1"
+        )
+        runner = self.runner(
+            lambda _n, _user: answer([{"cid": "chr_0001"}]),
+            policy=creative,
+        )
+        self.run_async(runner.run_agent(AGENTS["chrono_agent"]))
+
+        ask = self.client.asks()[0]
+        self.assertTrue(ask.startswith("CREATIVE STORY AUTHORSHIP IS YOUR PRIMARY TASK"))
+        self.assertIn("source is the seed, not the finished event list", ask)
+        self.assertIn("Do not stop when the literal source rows are covered", ask)
+        self.assertIn("Graph-authored events omit extent", ask)
+        self.assertIn("authored_from", ask)
+
+    def test_balanced_chrono_receives_fulfillment_not_creative_coauthorship(self) -> None:
+        runner = self.runner(lambda _n, _user: answer([{"cid": "chr_0001"}]))
+        self.run_async(runner.run_agent(AGENTS["chrono_agent"]))
+
+        ask = self.client.asks()[0]
+        self.assertTrue(ask.startswith("BALANCED FAITHFUL FULFILLMENT IS YOUR PRIMARY TASK"))
+        self.assertIn("completing what that same story implies or skips", ask)
+        self.assertIn("do not replace the story with a more novel one", ask.lower())
+        self.assertNotIn("CREATIVE STORY AUTHORSHIP IS YOUR PRIMARY TASK", ask)
+
     def test_a_lens_is_measured_against_no_band_at_all(self) -> None:
         """A ceiling on an index is a licence to drop, so an index has none.
 
@@ -2413,6 +2440,43 @@ class TestRosterShapes(RunnerTestCase):
             sorted(call.target for call in report.calls[1:]),
             ["exchange 1", "exchange 2"],
         )
+
+    def test_creative_dlgx_final_asks_cover_the_whole_story_and_each_exchange(self) -> None:
+        def responder(n, _user):
+            if n == 1:
+                return answer([], roster=self.ROSTER[:1])
+            return answer([{"cid": "dlgx_chr_0001_0001", "text": "Say it."}])
+
+        runner = self.runner(responder, policy=self.creative())
+        self.run_async(runner.run_agent(AGENTS["dlgx_agent"]))
+
+        roster_ask, exchange_ask = self.client.asks()
+        self.assertTrue(roster_ask.startswith("CREATIVE SCRIPT AUTHORSHIP IS YOUR PRIMARY TASK"))
+        self.assertIn("complete canonical chr_ story", roster_ask)
+        self.assertNotIn("exchange in the source", roster_ask)
+        self.assertTrue(exchange_ask.startswith("CREATIVE SCRIPT AUTHORSHIP IS YOUR PRIMARY TASK"))
+        self.assertIn("complete playable dialogue action", exchange_ask)
+        self.assertIn("not a ceiling on authored dialogue", exchange_ask)
+
+    def test_balanced_dlgx_final_asks_fulfill_without_creative_coauthorship(self) -> None:
+        def responder(n, _user):
+            if n == 1:
+                return answer([], roster=self.ROSTER[:1])
+            return answer([{"cid": "dlgx_chr_0001_0001", "text": "Say it."}])
+
+        balanced = resolve_policy(
+            "balanced", "feature-length", project="harbour", run="run1"
+        )
+        runner = self.runner(responder, policy=balanced)
+        self.run_async(runner.run_agent(AGENTS["dlgx_agent"]))
+
+        roster_ask, exchange_ask = self.client.asks()
+        self.assertTrue(roster_ask.startswith("BALANCED FAITHFUL FULFILLMENT"))
+        self.assertIn("complete canonical chr_ story", roster_ask)
+        self.assertIn("needs faithful completion", roster_ask)
+        self.assertTrue(exchange_ask.startswith("BALANCED FAITHFUL FULFILLMENT"))
+        self.assertIn("deepen rather than replace", exchange_ask)
+        self.assertNotIn("CREATIVE SCRIPT AUTHORSHIP", roster_ask + exchange_ask)
 
     def test_a_fanout_label_is_a_number_and_not_an_id(self) -> None:
         """`exchange 3`, never `exchange_03`.

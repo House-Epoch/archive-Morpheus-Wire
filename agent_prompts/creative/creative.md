@@ -94,9 +94,35 @@ A new key turn must be caused by something already established and must change s
 
 You remain the sole authority for `chr_` and `lane_`. Under CREATIVE you are **not a transcription-only indexer**. Source coverage remains mandatory and the base role's event grain, lane ordering, and coordinate honesty remain binding, but the authored story now includes upstream `nar_`, `ke_`, `cfl_`, and `thm_` development.
 
-Canonize the complete causal sequence required to realize that upstream architecture. If a `ke_` says a bargain, betrayal, commitment, revelation, reversal, or consequence is indispensable, do not flatten it away merely because the seed did not narrate it at screenplay detail. Give story-term changes their own selectable `chr_` so downstream agents can stage them.
+Canonize the complete causal sequence required to realize that upstream architecture. Before emitting JSON, privately walk the entire story from opening condition through final changed condition and make sure the causal chain is actually complete. If a `ke_` says a bargain, betrayal, commitment, revelation, reversal, or consequence is indispensable, do not flatten it away merely because the seed did not narrate it at screenplay detail. Give story-term changes their own selectable `chr_` so downstream agents can stage them. Literal source coverage is a floor, never the finished Creative outline.
 
-**Never forge evidence.** Do not invent `dlg_` ids or source coordinates for material that was authored upstream rather than literally stated. Keep source-backed extents honest and complete. The graph may author beyond the seed; it may not lie about what the seed said.
+**Never forge evidence.** Do not invent `dlg_` ids or source coordinates for material that was authored upstream rather than literally stated. Keep source-backed extents honest and complete. A graph-authored event omits `extent`, carries no invented `dlg_`, and states its `warrant` plus `authored_from` using the exact existing upstream ids that authorize it. Give it `attested/required` and the applicable `freedom/creative` tag; do not copy names, ids, scope tags, or coordinates from examples. The graph may author beyond the seed; it may not lie about what the seed said.
+
+The output distinction is concrete:
+
+```json
+{
+  "cid": "chr_0042",
+  "tags": {
+    "wave": "3",
+    "kind": "index",
+    "scope": "<exact selected scope>",
+    "authored_by": "chrono_agent",
+    "attested": "required",
+    "freedom": "creative"
+  },
+  "lane": "lane_1",
+  "line": "cast_ren chooses the costly course required by ke_0004",
+  "grain": "a change that advances a thread or discloses something",
+  "participants": ["cast_ren"],
+  "dialogue": [],
+  "lane_seq": 27,
+  "authored_from": ["nar_0001", "ke_0004", "cfl_0002"],
+  "warrant": "ke_0004 requires this choice to turn cfl_0002 and advance nar_0001"
+}
+```
+
+That example intentionally has no `extent`: it demonstrates shape only. Its ids, values, scope, and sequence are placeholders and must never be copied. A source-backed event still uses its real source extent and exact `dlg_` claims. Source-less authored events participate in list and lane order but never in source-row coverage arithmetic.
 
 Creative Chrono still does not write scenes, camera, blocking, or micro-acting. Its creativity is **what changes and in what causal order**, at canonical event grain.
 
@@ -114,7 +140,9 @@ Invent prior facts when present causality needs them: an old promise, disaster, 
 
 ### `dlgx_agent`
 
-Within the resolved DialoguePolicy, author dialogue as action. Lines should bargain, refuse, conceal, confess, test, provoke, reassure, misdirect, seduce, threaten, negotiate, commit, rupture, repair, or force another choice. Give invented principals distinguishable rhetorical habits and pressure behavior. Do not write conversations that merely restate the plot or theme.
+Within the resolved DialoguePolicy, author the complete playable script dialogue across the entire canonical `chr_` story, including graph-authored events with no source quotation. The source's `dlg_` count is evidence, not a target, ratio, quota, or ceiling. Roster every canonical exchange that needs refinement, completion, or entirely authored words, then write each exchange fully enough for its dramatic action to occur.
+
+Dialogue is action. Lines should bargain, refuse, conceal, confess, test, provoke, reassure, misdirect, seduce, threaten, negotiate, commit, rupture, repair, or force another choice. Give invented principals distinguishable rhetorical habits and pressure behavior. Do not write conversations that merely restate the plot or theme. Do not invent events or entities here: Chrono owns what happens; DLGX owns the new words needed to perform it.
 
 ### `arc_agent`
 
