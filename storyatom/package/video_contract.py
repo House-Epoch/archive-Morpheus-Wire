@@ -324,13 +324,33 @@ def _canonical_dialogue(view: Any, subject: str, frames: list[Any]) -> dict[str,
     for frame in frames:
         fields = dict(frame.fields or {})
         values.extend((fields.get("dialogue"), fields.get("dialogue_ids")))
-    out: dict[str, str] = {}
-    for cid in _ids(values, "dlg_", "dlgx_"):
+    candidates = _ids(values, "dlg_", "dlgx_")
+    fields_by_id: dict[str, dict[str, Any]] = {}
+    superseded: set[str] = set()
+    for cid in candidates:
         node = view.node(cid)
         if node is None:
             continue
         fields = dict(node.fields or {})
-        out[cid] = str(fields.get("speaker") or fields.get("speaker_id") or "").strip()
+        fields_by_id[cid] = fields
+        if cid.startswith("dlgx_"):
+            superseded.update(_ids(fields.get("rewords"), "dlg_"))
+
+    # This is a mechanical projection of authored dialogue semantics, not a
+    # rewrite. Speakerless narration/indirect report remains graph truth but
+    # is not a spoken provider line. Likewise a dlgx_ `rewords` edge explicitly
+    # makes that authored line the production delivery while retaining the
+    # immutable dlg_ source beside it for provenance.
+    out: dict[str, str] = {}
+    for cid in candidates:
+        fields = fields_by_id.get(cid)
+        if fields is None or cid in superseded:
+            continue
+        speaker = str(fields.get("speaker") or fields.get("speaker_id") or "").strip()
+        mode = str(fields.get("mode") or "").strip().lower()
+        if not speaker or mode in {"narration", "indirect", "implied"}:
+            continue
+        out[cid] = speaker
     return out
 
 
