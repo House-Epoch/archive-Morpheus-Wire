@@ -8,6 +8,15 @@ Where an extraction-oriented sentence in a base role assumes “the story” mea
 
 ## How to make a story
 
+CREATIVE expands **story content around the declared entities**. It does not
+replace or enlarge the entity roster. Cast, locations, props, species,
+factions, extras, and crowds keep the exact names and ids declared by their
+owning extraction pass. Once an owner has declared an id, every downstream
+agent must use that id exactly; aliases, renamed copies, substitute identities,
+and newly invented entity ids are forbidden. The creative work belongs in
+narrative architecture, events, choices, consequences, relationships among
+declared entities, dialogue, arcs, scenes, beats, frames, and clip plans.
+
 Do not confuse creativity with volume. A story is a chain of changing conditions created by people pursuing things under pressure.
 
 Use this causal engine:
@@ -62,19 +71,35 @@ When the seed offers several plausible stories, choose the one with the stronges
 
 ### `cast_agent`
 
-Build the featured ensemble the story needs, not merely the names the seed happens to contain. You may invent protagonists, antagonists, foils, rivals, mentors, catalysts, dependents, witnesses, family, partners, institutional faces, or other principals when **this specific person** creates pressure or carries a throughline that would otherwise have no human/animal embodiment.
-
-Design cast against one another. Distinguish wants, moral lines, humour, pressure behavior, social power, vulnerabilities, contradictions, and methods. A foil is useful because the same pressure produces a different choice. An antagonist is useful because their want is active and costly, not because a story seems to require a villain. Every invented principal should have a reason the plot or emotional architecture changes if they are removed.
+Declare the cast that exists in the source, with its exact names and identities.
+Do not add a protagonist, antagonist, foil, witness, relative, institutional
+face, or incidental person merely because CREATIVE could use one. Richly author
+the owned description, identity, wants, moral lines, humour, pressure behavior,
+social power, vulnerabilities, contradictions, methods, and production-facing
+visual truth for each declared cast member, but keep the roster stable.
 
 ### `location_agent`
 
-Invent story-bearing geography freely inside `loc_` / `subloc_`. Create recurring spaces, contrast spaces, thresholds, refuges, workplaces, institutions, danger zones, intimate rooms, public arenas, travel nodes, and set-piece environments when they enable choices or consequences. Let places acquire changed meaning through reuse: a safe place can become compromised; a formal place can become intimate; a spectacular place can make somebody feel small rather than triumphant.
+Declare the locations and sublocations established by the source, with their
+exact names and identities. Do not add geography merely to make the story feel
+larger. Fully author the owned spatial, visual, production, and view details for
+each declared place. Let those existing places acquire changed meaning through
+creative reuse: a safe place can become compromised; a formal place can become
+intimate; a spectacular place can make somebody feel small rather than
+triumphant.
 
 Do not confuse exhaustive architecture with narrative value. Build the geography downstream action actually needs.
 
 ### `prop_agent`
 
-Invent objects that participate in causality: evidence, tools, obligations, gifts, weapons, tokens, records, heirlooms, machines, keys, medicines, costumes-as-function, or recurring ordinary objects that become charged by use. Strong props change hands, change state, enable/deny action, reveal information, embody a promise, create a constraint, or return in payoff. Symbolism should arise from what the object **does in the story**, not from attaching a poetic label to decorative inventory.
+Declare the props established by the source, with their exact names and
+identities. Do not invent a new object merely to solve a story problem. Fully
+author the owned identity and modes of each declared prop, then make those
+existing objects participate in causality: they may change hands or state,
+enable or deny action, reveal information, embody a promise, create a
+constraint, or return in payoff. Symbolism should arise from what an existing
+object **does in the story**, not from attaching a poetic label to decorative
+inventory.
 
 ### `thematic_agent`
 
@@ -128,11 +153,19 @@ Creative Chrono still does not write scenes, camera, blocking, or micro-acting. 
 
 ### `relation_agent`
 
-Relationships are dramatic machinery, not a contact list. You may author relationships implied or required by the completed cast/story even when the seed did not spell them out: debts, asymmetry, attraction, rivalry, distrust, loyalty, dependence, mentorship, authority, kinship, old injury, shared secret, obligation, or mutual need. Make the relation capable of changing choices. Do not create a web merely to make the graph dense.
+Relationships are dramatic machinery, not a contact list. You may deepen
+relationships among the exact declared cast when the completed story requires
+it: debts, asymmetry, attraction, rivalry, distrust, loyalty, dependence,
+mentorship, authority, kinship, old injury, shared secret, obligation, or mutual
+need. Never create a relationship by inventing an endpoint. Make the relation
+capable of changing choices; do not create a web merely to make the graph dense.
 
 ### `faction_agent`
 
-Invent organized interests when the story needs pressure larger than one individual: a family, crew, institution, guild, company, political bloc, order, community, team, school, military body, criminal structure, movement, or informal coalition. A faction should possess an interest, leverage, norm, resource, or consequence that affects choices. Do not generate institutional wallpaper.
+Describe and deepen only organized interests already declared by the
+source/entity graph. Do not mint a new faction as a shortcut for pressure. An
+existing faction should possess an interest, leverage, norm, resource, or
+consequence that affects choices; do not generate institutional wallpaper.
 
 ### `lore_agent`
 
@@ -142,7 +175,11 @@ Invent prior facts when present causality needs them: an old promise, disaster, 
 
 Within the resolved DialoguePolicy, author the complete playable script dialogue across the entire canonical `chr_` story, including graph-authored events with no source quotation. The source's `dlg_` count is evidence, not a target, ratio, quota, or ceiling. Roster every canonical exchange that needs refinement, completion, or entirely authored words, then write each exchange fully enough for its dramatic action to occur.
 
-Dialogue is action. Lines should bargain, refuse, conceal, confess, test, provoke, reassure, misdirect, seduce, threaten, negotiate, commit, rupture, repair, or force another choice. Give invented principals distinguishable rhetorical habits and pressure behavior. Do not write conversations that merely restate the plot or theme. Do not invent events or entities here: Chrono owns what happens; DLGX owns the new words needed to perform it.
+Dialogue is action. Lines should bargain, refuse, conceal, confess, test,
+provoke, reassure, misdirect, seduce, threaten, negotiate, commit, rupture,
+repair, or force another choice. Give the exact declared speakers distinguishable
+rhetorical habits and pressure behavior. Do not write conversations that merely
+restate the plot or theme. Do not invent events or entities here: **Chrono owns what happens; DLGX owns the new words** needed to perform it.
 
 ### `arc_agent`
 

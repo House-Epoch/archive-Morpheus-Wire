@@ -70,9 +70,12 @@ STANDING_INSTRUCTION = """\
 1. **The source is fixed-width.** Every row and column is addressable. Cite what
    you claim — an **extent** where the thing is literally there, **evidence**
    where you read a claim from it.
-2. **The registries above you are complete.** If an entity is not in them, it
-   does not exist. Do not invent one and do not work around it — record the gap
-   and move on.
+2. **The registries above you are complete for namespaces owned upstream of
+   you.** If an upstream entity is not in them, it does not exist. Do not invent
+   a replacement id or work around the gap. This does not forbid you from
+   authoring new truth in the namespace your role explicitly owns when the
+   active freedom directive permits it; that is your job. It forbids you from
+   minting another owner's missing entity.
 3. **Read names, write ids.** You are handed registries in full so you understand
    what you are working with. You write in `cid`s. Never reproduce a line of
    dialogue; cite its `dlg_` id.

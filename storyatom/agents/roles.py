@@ -83,7 +83,11 @@ class PromptSet:
     def role_path(self, agent: str) -> Path:
         return self.roles_dir / f"{agent}.md"
 
-    def example_path(self, agent: str) -> Path:
+    def example_path(self, agent: str, policy: "RunPolicy | None" = None) -> Path:
+        if policy is not None and policy.freedom.tier == "creative":
+            creative = self.examples_dir / "creative" / f"{agent}.json"
+            if creative.is_file():
+                return creative
         return self.examples_dir / f"{agent}.json"
 
     def overlay_path(self, agent: str, policy: "RunPolicy") -> Path:
@@ -114,21 +118,34 @@ class PromptSet:
         )
         return _JOIN.join(part.strip() for part in parts if part.strip())
 
-    def example_document(self, agent: str) -> str | None:
-        raw = _read(self.example_path(agent))
+    def example_document(
+        self,
+        agent: str,
+        policy: "RunPolicy | None" = None,
+    ) -> str | None:
+        path = self.example_path(agent, policy)
+        raw = _read(path)
         if raw is None:
             return None
         try:
             json.loads(raw)
         except json.JSONDecodeError as exc:
             raise MalformedExample(
-                f"{self.example_path(agent)} is the worked example embedded in "
+                f"{path} is the worked example embedded in "
                 f"{agent}'s output mandate, and it does not parse: {exc}."
             ) from exc
         return raw
 
-    def output_mandate(self, agent: str) -> str:
-        return _with_example(_mandate_body(agent), agent, self.example_document(agent))
+    def output_mandate(
+        self,
+        agent: str,
+        policy: "RunPolicy | None" = None,
+    ) -> str:
+        return _with_example(
+            _mandate_body(agent),
+            agent,
+            self.example_document(agent, policy),
+        )
 
 
 def default_prompts() -> PromptSet:
@@ -257,8 +274,8 @@ def _clip(text: str, limit: int) -> str:
     return text[: cut + 1] + " …"
 
 
-def output_mandate(agent: str) -> str:
-    return _with_example(_mandate_body(agent), agent, example_document(agent))
+def output_mandate(agent: str, policy: "RunPolicy | None" = None) -> str:
+    return default_prompts().output_mandate(agent, policy)
 
 
 def _mandate_body(agent: str) -> str:
@@ -362,8 +379,9 @@ Mint only in {minted}.
 
 ## `{HAS_MORE_KEY}`
 
-**This is your only call.** It must be a JSON boolean. `false` says you finished.
-`true` records that you did not finish; no second call is made.
+**This is your only call for this target.** It must be a JSON boolean. `false` says
+you finished this target. `true` records that you did not finish it; no continuation
+call is made for the same target.
 {_roster_mandate(spec)}"""
 
 
@@ -373,6 +391,9 @@ def _roster_mandate(spec: AgentSpec) -> str:
 ## Your first call is the roster call, and its rows are nodes
 
 Those rows go in `{NODES_KEY}[]` in the shape above, each with the `{CID_KEY}` you mint.
+After that stored roster lands, you receive one call per declared `{spec.fanout_over}`
+to complete that exact node. Each unit response returns the complete node under its
+same cid; code stores the response verbatim and does not merge missing fields.
 """
     if spec.roster_emits != ROSTER_PLAN:
         return ""
@@ -380,7 +401,7 @@ Those rows go in `{NODES_KEY}[]` in the shape above, each with the `{CID_KEY}` y
     return f"""
 ## Your first call is the roster call, and it does NOT return nodes
 
-A roster row is planning data, not a graph node. It goes under `{ROSTER_KEY}`:
+A roster row is **not a node**. It is planning data and goes under `{ROSTER_KEY}`:
 
 ```json
 {{

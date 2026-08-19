@@ -1,0 +1,90 @@
+{
+  "nodes": [
+    {
+      "cid": "dlgx_chr_example_only_0002_0001",
+      "tags": {
+        "wave": "3.2",
+        "kind": "compose",
+        "scope": "short-film",
+        "authored_by": "dlgx_agent",
+        "freedom": "creative"
+      },
+      "speaker": "cast_example_only_sett",
+      "addressee": ["cast_example_only_ren"],
+      "text": "Seal the book and I can keep the south quay open through winter.",
+      "chr_id": "chr_example_only_0002",
+      "exchange": 2,
+      "seq": 1,
+      "mode": "spoken",
+      "delivery": "practical and almost kind; he makes coercion sound like maintenance",
+      "freedom": "creative",
+      "evidence": [],
+      "warrant": "chr_example_only_0002 canonically contains cast_example_only_sett's private rescue offer under cfl_example_only_pressure."
+    },
+    {
+      "cid": "dlgx_chr_example_only_0002_0002",
+      "tags": {
+        "wave": "3.2",
+        "kind": "compose",
+        "scope": "short-film",
+        "authored_by": "dlgx_agent",
+        "freedom": "creative"
+      },
+      "speaker": "cast_example_only_ren",
+      "addressee": ["cast_example_only_sett"],
+      "text": "You kept it open for me once. That is why you thought I would close it for everyone else.",
+      "chr_id": "chr_example_only_0002",
+      "exchange": 2,
+      "seq": 2,
+      "mode": "spoken",
+      "delivery": "quiet recognition, not accusation; the debt changes meaning while she says it",
+      "freedom": "creative",
+      "evidence": [],
+      "warrant": "chr_example_only_0002 turns the established private debt into pressure on cast_example_only_ren's present public duty."
+    },
+    {
+      "cid": "dlgx_chr_example_only_0002_0003",
+      "tags": {
+        "wave": "3.2",
+        "kind": "compose",
+        "scope": "short-film",
+        "authored_by": "dlgx_agent",
+        "freedom": "creative"
+      },
+      "speaker": "cast_example_only_sett",
+      "addressee": ["cast_example_only_ren"],
+      "text": "I thought you remembered who paid for your first honest answer.",
+      "chr_id": "chr_example_only_0002",
+      "exchange": 2,
+      "seq": 3,
+      "mode": "spoken",
+      "delivery": "the first openly personal pressure in the exchange",
+      "freedom": "creative",
+      "evidence": [],
+      "warrant": "The established debt and relationship permit cast_example_only_sett to test whether gratitude controls cast_example_only_ren's choice; no new fact is introduced."
+    },
+    {
+      "cid": "dlgx_chr_example_only_0002_0004",
+      "tags": {
+        "wave": "3.2",
+        "kind": "compose",
+        "scope": "short-film",
+        "authored_by": "dlgx_agent",
+        "freedom": "creative"
+      },
+      "speaker": "cast_example_only_ren",
+      "addressee": ["cast_example_only_sett"],
+      "text": "I remember. I just stopped calling the price a gift.",
+      "chr_id": "chr_example_only_0002",
+      "exchange": 2,
+      "seq": 4,
+      "mode": "spoken",
+      "delivery": "final and unraised; the refusal changes the relationship before she moves",
+      "freedom": "creative",
+      "evidence": [],
+      "warrant": "chr_example_only_0002 requires cast_example_only_ren to refuse the rescue and expose the coercive meaning of the debt without adding a new event."
+    }
+  ],
+  "edges": [],
+  "has_more": false
+}

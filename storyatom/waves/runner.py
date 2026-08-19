@@ -908,6 +908,15 @@ class WaveRunner:
                 f"gap in the roster table, not an answer from the agent."
             )
             return []
+        if spec.name == "chrono_agent":
+            cids = [cid for cid in primed.cid_writes if cid.startswith(prefix)]
+            if not cids:
+                report.problems.append(
+                    "chrono_agent: this roster response wrote no chr_ nodes, so no "
+                    "focused event calls were made. Prior-run chr_ nodes are not reused "
+                    "as if this roster authored them."
+                )
+            return cids
         cids = [node.cid for node in registry(self.store, prefix, scope=self.policy.scope.name)]
         if not cids:
             report.problems.append(
@@ -1018,7 +1027,7 @@ class WaveRunner:
     def _output_mandate(self, spec: AgentSpec) -> str:
         cached = self._mandate.get(spec.name)
         if cached is None:
-            cached = self.prompts.output_mandate(spec.name)
+            cached = self.prompts.output_mandate(spec.name, self.policy)
             self._mandate[spec.name] = cached
         return cached
 
@@ -1051,6 +1060,8 @@ class WaveRunner:
         """
         if spec.fanout == FANOUT_PER_SOURCE_CHUNK and target:
             return self._dialogue_source_slice(target)
+        if spec.name == "chrono_agent" and target:
+            return self._chrono_unit_working_set(target)
         if spec.name == "states_agent" and target:
             return self._states_working_set(target)
         if not target:
@@ -1188,6 +1199,11 @@ class WaveRunner:
             for node in registry(self.store, prefix, scope=scope)
         ]
         dialogue = registry(self.store, "dlg_", scope=scope)
+        architecture = [
+            node
+            for prefix in ("nar_", "ke_", "cfl_", "thm_")
+            for node in registry(self.store, prefix, scope=scope)
+        ]
         lines = [
             "## EXACT CHRONO HANDOFF",
             "Stored ids and fields below are immutable authored vocabulary. Copy ids "
@@ -1211,6 +1227,18 @@ class WaveRunner:
         lines.extend(
             [
                 "",
+                f"Exact upstream story architecture ({len(architecture)}):",
+            ]
+        )
+        if architecture:
+            for node in architecture:
+                lines.extend(self._node_lines(node))
+                lines.append("")
+        else:
+            lines.extend(["(empty)", ""])
+        lines.extend(
+            [
+                "",
                 "Required dialogue claim checklist (copy each id exactly once):",
                 *[
                     f"  {node.cid} @ {node.fields.get('extent')}"
@@ -1223,8 +1251,69 @@ class WaveRunner:
                 "remain distinct claims even when their source extents overlap; put "
                 "both ids on the same chr_ when they happen at the same event rather "
                 "than collapsing either authored delivery.",
+                "A chr_ that claims any dlg_ is necessarily source-backed: it must "
+                "carry an honest extent containing every claimed dialogue extent. "
+                "For each source-backed chr_ extent [a,b], dialogue[] is exactly the "
+                "checklist ids whose dialogue extent begins from a through b: include "
+                "all such ids and no ids beginning outside [a,b]. Map by source time, "
+                "never by which later event the words foreshadow or explain. "
+                "A graph-authored chr_ has no source dialogue and therefore always "
+                "has dialogue: [].",
             ]
         )
+        return "\n".join(lines).rstrip()
+
+    def _chrono_unit_working_set(self, target: str) -> str:
+        """Place one authored event beside its exact source-time dialogue.
+
+        The roster call authored the event and its extent. This mechanically
+        dereferences that extent into source rows and already-authored dialogue;
+        it does not select an event, change a boundary, or rewrite any field.
+        """
+        scope = self.policy.scope.name
+        node = self.store.node(target, scope=scope)
+        if node is None:
+            return f"## EXACT CHRONO UNIT\n\n{target}\n  (not found)"
+        extent = node.fields.get("extent")
+        lines = ["## EXACT CHRONO UNIT", "", "Stored roster node:"]
+        lines.extend(self._node_lines(node))
+        if not (
+            isinstance(extent, list)
+            and len(extent) == 2
+            and all(isinstance(value, int) for value in extent)
+        ):
+            lines.extend(
+                [
+                    "",
+                    "This roster node has no two-integer source extent. It receives no "
+                    "source rows or source dialogue; preserve dialogue: [] exactly.",
+                ]
+            )
+            return "\n".join(lines)
+        lo, hi = extent
+        dialogue = [
+            item
+            for item in registry(self.store, "dlg_", scope=scope)
+            if isinstance(item.fields.get("extent"), list)
+            and len(item.fields["extent"]) == 2
+            and isinstance(item.fields["extent"][0], int)
+            and lo <= item.fields["extent"][0] <= hi
+        ]
+        lines.extend(
+            [
+                "",
+                f"Exact source rows r{lo:04d}-r{hi:04d}:",
+                self.grid.slice(lo, hi),
+                "",
+                f"Exact dialogue beginning inside this authored extent ({len(dialogue)}):",
+            ]
+        )
+        if dialogue:
+            for item in dialogue:
+                lines.extend(self._node_lines(item))
+                lines.append("")
+        else:
+            lines.append("(empty)")
         return "\n".join(lines).rstrip()
 
     def _beat_identity_ledger(self, roots: list[Any]) -> list[str]:
@@ -1868,20 +1957,93 @@ class WaveRunner:
         ask_prefix = ""
         freedom_tier = getattr(getattr(self.policy, "freedom", None), "tier", "")
         if freedom_tier == "creative":
-            if spec.name == "chrono_agent":
+            if spec.name == "synopsis_agent":
+                ask_prefix = (
+                    "CREATIVE STORY COMMITMENT IS YOUR PRIMARY TASK FOR THIS CALL. "
+                    "Treat the source as a seed and choose a specific, surprising, "
+                    "emotionally consequential dramatic identity for the complete "
+                    "story at the selected scope. Commit to what it follows, weighs, "
+                    "changes, costs, settles into, and deliberately refuses. Do not "
+                    "retell a chronology or hide behind several possible versions; "
+                    "author one coherent governing story state in your exact fields.\n\n"
+                )
+            elif spec.name == "cast_agent":
+                ask_prefix = (
+                    "CREATIVE CAST DEPTH IS YOUR PRIMARY TASK FOR THIS CALL. "
+                    "Declare only the people and creatures actually established by the "
+                    "source. Keep their exact names and identities; do not enlarge or "
+                    "replace the roster. Make every declared cast member psychologically "
+                    "and visually specific and complete in the exact cast_/age_ output "
+                    "shape so later story authors can create richer content with the "
+                    "same entities. Do not copy example identities.\n\n"
+                )
+            elif spec.name in {"location_agent", "prop_agent"}:
+                owned = "geography" if spec.name == "location_agent" else "objects"
+                ask_prefix = (
+                    f"CREATIVE STORY-BEARING {owned.upper()} DEPTH IS YOUR PRIMARY "
+                    "TASK FOR THIS CALL. Declare only the locations or objects established "
+                    "by the source, preserving their exact names and identities. Do not "
+                    "enlarge or replace the entity registry. Fully author the owned "
+                    "production details and modes/views of each declared identity so the "
+                    "story can reuse it for choice, constraint, escalation, changed "
+                    "meaning, and payoff. Use your exact structured output.\n\n"
+                )
+            elif spec.name == "thematic_agent":
+                ask_prefix = (
+                    "CREATIVE STORY ARCHITECTURE IS YOUR PRIMARY TASK FOR THIS CALL. "
+                    "Do not merely summarize the source. Using the exact declared cast, "
+                    "places, props, and dialogue evidence, design the complete A story "
+                    "and any earned B/C pressure lines for the selected scope. Author "
+                    "specific nar_ throughlines, cfl_ pressures, ke_ choices/reversals/"
+                    "consequences, and thm_ arguments whose setups collide and whose "
+                    "payoffs change later conditions. For every addition beyond literal "
+                    "source evidence, omit fake coordinates and carry freedom=creative, "
+                    "authored_from with exact existing ids, and a causal warrant. Before "
+                    "returning, privately audit that each major setup has a consequence, "
+                    "each turn has both a cause and an effect, and secondary lines touch "
+                    "the A story. Mint semantic named CIDs whose slugs describe their "
+                    "specific meaning (for example nar_escape_by_wager), never bare "
+                    "numeric ids such as nar_0001, ke_0001, cfl_0001, or thm_0001. "
+                    "Return only your exact structured envelope.\n\n"
+                )
+            elif spec.name == "chrono_agent":
                 ask_prefix = (
                     "CREATIVE STORY AUTHORSHIP IS YOUR PRIMARY TASK FOR THIS CALL. "
                     "The source is the seed, not the finished event list. First design "
                     "the complete causal story appropriate to the selected scope, then "
-                    "canonize it event by event as chr_: setup, pressure, choices, "
-                    "escalation, reversals, consequences, and resolution. Do not stop "
-                    "when the literal source rows are covered. Source-backed events keep "
+                    "canonize it at actual change-grain as chr_: setup, pressure, each "
+                    "meaningful choice, escalation, reversal, consequence, and resolution. "
+                    "A chapter, source section, or long conversation is not one event "
+                    "merely because its rows are contiguous. Do not stop when the literal "
+                    "source rows are covered, and do not let coarse source spans swallow "
+                    "the graph-authored story. Source-backed events keep "
                     "honest extents and exact dlg_ claims. Graph-authored events omit "
-                    "extent, mint no dlg_, and carry an honest warrant plus authored_from "
+                    "extent, have dialogue: [], mint no dlg_, and carry an honest warrant plus authored_from "
                     "using exact existing upstream ids such as nar_, ke_, cfl_, or thm_. "
                     "Never fabricate source coordinates, dialogue ids, entity ids, or "
-                    "tags. The selected scope governs how complete the story must be; it "
-                    "is not an event quota.\n\n"
+                    "tags. Every upstream nar_, ke_, cfl_, and thm_ that changes the completed "
+                    "story must become visible through one or more exact authored_from "
+                    "bindings. The selected scope governs how complete the story must be; "
+                    "it is not an event quota.\n\n"
+                )
+            elif spec.name in {
+                "relation_agent",
+                "faction_agent",
+                "lore_agent",
+            }:
+                noun = {
+                    "relation_agent": "RELATIONSHIP",
+                    "faction_agent": "ORGANIZED PRESSURE",
+                    "lore_agent": "CAUSAL HISTORY",
+                }[spec.name]
+                ask_prefix = (
+                    f"CREATIVE {noun} AUTHORSHIP IS YOUR PRIMARY TASK FOR THIS CALL. "
+                    "Author the complete truth your owned namespace needs for the "
+                    "strongest canonical story, not only facts literally named by the "
+                    "source. Keep the entity roster fixed: never mint or rename an entity "
+                    "endpoint. Each new fact must change present choices, pressure, or "
+                    "payoff; bind only exact existing entity ids, preserve honest "
+                    "provenance, and return the exact structured output.\n\n"
                 )
             elif spec.name == "dlgx_agent":
                 if target:
@@ -1893,7 +2055,9 @@ class WaveRunner:
                         "protected evidence, not a ceiling on authored dialogue. Remain "
                         "inside the supplied chr_, cast, relationship, conflict, and voice "
                         "truth; do not invent a new event or entity, and never fabricate "
-                        "source evidence.\n\n"
+                        "source evidence. Do not create a dlgx_ duplicate merely to copy "
+                        "a usable dlg_; preserve that dlg_ and spend authored lines on "
+                        "new turns, reactions, subtext, and consequences.\n\n"
                     )
                 else:
                     ask_prefix = (
@@ -1902,7 +2066,10 @@ class WaveRunner:
                         "chr_ story, not merely the moments already containing source dlg_. "
                         "Roster every exchange that needs refining, filling, or invention "
                         "so the canonical story can be performed at the selected scope. "
-                        "Source dialogue count is not a quota or ceiling.\n\n"
+                        "For CREATIVE, actively choose invent where words materially "
+                        "strengthen an existing moment; do not default to refine merely "
+                        "because source dlg_ exists. Source dialogue count is not a quota "
+                        "or ceiling.\n\n"
                     )
         elif freedom_tier == "balanced":
             if spec.name == "chrono_agent":
@@ -1937,6 +2104,65 @@ class WaveRunner:
                         "changing which story is being told.\n\n"
                     )
 
+        if freedom_tier == "creative":
+            if spec.name in {
+                "thematic_agent",
+                "relation_agent",
+                "faction_agent",
+                "lore_agent",
+                "dlgx_agent",
+            }:
+                entity_prefixes = (
+                    "cast_",
+                    "xtr_",
+                "crd_",
+                "spc_",
+                "loc_",
+                    "subloc_",
+                    "prop_",
+                )
+                entity_ids = [
+                    node.cid
+                    for prefix in entity_prefixes
+                    for node in registry(
+                        self.store, prefix, scope=self.policy.scope.name
+                    )
+                ]
+                entity_ledger = "\n".join(f"- {cid}" for cid in entity_ids)
+                ask_prefix += (
+                    "EXACT PROJECT ENDPOINT LEDGER. These are the only existing entity "
+                    "identities available as references or endpoints. Copy their ids "
+                    "exactly; do not mint, rename, promote, or substitute an endpoint id. "
+                    "This does not prohibit minting nodes in your own output namespace; "
+                    "in particular, faction_agent must mint fac_ nodes for every source-"
+                    "established organized group while using only these ids for members "
+                    "and territory:\n"
+                    + (entity_ledger or "- (no entity ids declared)")
+                    + "\n\n"
+                )
+            ask_prefix = (
+                "STRUCTURED OUTPUT IDENTITY IS BINDING. Use only ids from this "
+                "project payload or ids you are explicitly authorized to mint from "
+                "those identities. Never emit any worked-example id: any id containing "
+                "`example_only` is deliberately unusable. In every tags object, write "
+                f"scope as the exact lowercase JSON value `{self.policy.scope.name}`; "
+                "the uppercase scope heading is not a tag value. Preserve the exact "
+                "output envelope and field names.\n\n"
+                + ask_prefix
+            )
+
+        if spec.name == "body_roster_agent":
+            ask_prefix = (
+                "SOURCE BODY IDENTITY COVERAGE IS YOUR PRIMARY TASK. Declare every "
+                "non-cast person, creature, and crowd the source actually establishes, "
+                "including every passing speaker and every general group that is "
+                "addressed or acts as a visual body. Reuse the exact cast roster to "
+                "exclude featured principals; do not promote, duplicate, rename, or "
+                "invent identities. A downstream dialogue agent must be able to copy "
+                "your exact xtr_ or crd_ id rather than minting a substitute.\n\n"
+                + ask_prefix
+            )
+
         if spec.name == "states_agent" and target:
             return (
                 f"Author {target}'s complete transient appearance registry now. Enumerate every "
@@ -1955,22 +2181,87 @@ class WaveRunner:
                 "this exact cast owner."
                 + _id_space(spec, target)
             )
-        if spec.name == "chrono_agent" and target is None:
-            dialogue_count = len(
-                registry(self.store, "dlg_", scope=self.policy.scope.name)
-            )
+        if spec.name == "chrono_agent" and target:
+            node = self.store.node(target, scope=self.policy.scope.name)
+            extent = node.fields.get("extent") if node is not None else None
+            dialogue_ids: list[str] = []
+            if (
+                isinstance(extent, list)
+                and len(extent) == 2
+                and all(isinstance(value, int) for value in extent)
+            ):
+                lo, hi = extent
+                dialogue_ids = [
+                    item.cid
+                    for item in registry(
+                        self.store, "dlg_", scope=self.policy.scope.name
+                    )
+                    if isinstance(item.fields.get("extent"), list)
+                    and len(item.fields["extent"]) == 2
+                    and isinstance(item.fields["extent"][0], int)
+                    and lo <= item.fields["extent"][0] <= hi
+                ]
+            checklist = "\n".join(f"  - {cid}" for cid in dialogue_ids) or "  - (none)"
             return ask_prefix + (
-                "Author the complete chronological event index and then reconcile it "
-                "against the Required dialogue claim checklist beside this ask. Every "
-                "listed dlg_—including narration—must occur exactly once across "
-                "chr_.dialogue[] at its source-time event; emit no duplicate, unknown, "
-                f"or omitted claim. The dialogue[] arrays must contain exactly "
-                f"{dialogue_count} total dlg_ entries because the authored registry "
-                "contains that many distinct ids. Overlapping extents do not merge "
-                "records: preserve every distinct dlg_ id, placing both on the same "
-                "chr_ when appropriate. Use every entity id with its exact declared prefix "
-                "and spelling. This is your only call; there is no second one, and no "
-                "code repairs the answer."
+                f"Complete exactly the stored chrono roster node {target}. Return one "
+                "complete chr_ node under the same cid and no other node. Preserve its "
+                "authored lane, lane_seq, extent, line, participants, authored_from, and "
+                "warrant verbatim; repeat them because code stores this complete response "
+                "verbatim and does not merge omitted fields. For a source-backed node, "
+                "dialogue[] must contain exactly the following ids, in order "
+                f"({len(dialogue_ids)} total):\n"
+                + checklist
+                + "\nFor an extent-less graph-authored node, preserve dialogue: []. "
+                "Do not move an event boundary, mint another event, or alter an existing "
+                "identity. The response envelope is mandatory even for this one node: "
+                f'return exactly {{"nodes":[{{"cid":"{target}", ...all complete '
+                'fields...}}],"edges":[],"has_more":false}} and never return the chr_ '
+                "object bare."
+            )
+        if spec.name == "chrono_agent" and target is None:
+            architecture_ids = [
+                node.cid
+                for prefix in ("nar_", "ke_", "cfl_", "thm_")
+                for node in registry(
+                    self.store, prefix, scope=self.policy.scope.name
+                )
+            ]
+            architecture_checklist = "\n".join(
+                f"  - {cid}" for cid in architecture_ids
+            ) or "  - (none declared)"
+            return ask_prefix + (
+                "THIS IS THE CHRONO ROSTER PHASE. Author the complete ordered lane_ "
+                "and chr_ roster at actual story-change grain. Each chr_ carries its "
+                "final cid, lane, lane_seq, line, grain, participants, and final source "
+                "extent. Carry authored_from and warrant wherever upstream architecture "
+                "is realized. Set dialogue: [] on every roster chr_. After this stored "
+                "roster lands, the same chrono agent receives one focused call per exact "
+                "chr_ with its source rows and source-time dialogue beside it. The focused "
+                "call completes that node without changing this authored event truth. "
+                "The first source-backed extent starts at row 1; each next source-backed "
+                "extent starts at the previous extent's end + 1; the final extent ends "
+                f"at row {len(self.grid.rows)}. A happening present in the source is "
+                "source-backed, never graph-authored. Do not return until one source-"
+                f"backed chr_ extent contains the exact final source row {len(self.grid.rows)}. "
+                "A graph-authored event may describe only a happening absent from every "
+                "source row; an authored_from binding never turns a source-present ending, "
+                "choice, meeting, or consequence into an extent-less event. Graph-authored "
+                "events omit extent and carry dialogue: []. Every exact upstream architecture id below must "
+                "appear in at least one authored_from binding; omit none:\n"
+                + architecture_checklist
+                + "\nUse exact declared entity ids. Do not compress event grain to reduce "
+                "the number of focused calls. Code does not select, split, merge, "
+                "renumber, infer, or repair this roster."
+            )
+        if spec.name == "faction_agent" and target is None:
+            return ask_prefix + (
+                "Declare every organized group established by the source in fac_ nodes, "
+                "including a house, institution, military body, company, congregation, "
+                "guild, or family acting institutionally when it has membership and a "
+                "purpose. You own and must mint the fac_ ids; the fixed-roster rule applies "
+                "to members and other referenced endpoints, not to your own fac_ outputs. "
+                "An empty nodes list is correct only when the complete source establishes "
+                "no organized group at all."
             )
         if spec.name == "scene_agent" and target is None:
             if self.policy.frame_budget > 0:
@@ -1997,12 +2288,57 @@ class WaveRunner:
                 "or repairs the answer."
             )
         if target and spec.fanout == FANOUT_PER_SOURCE_CHUNK:
-            return (
+            scope = self.policy.scope.name
+            source_match = re.fullmatch(
+                r"source_rows_(\d+)_(\d+)_dlg_(\d+)_(\d+)", target
+            )
+            source_lo, source_hi = (
+                (int(source_match.group(1)), int(source_match.group(2)))
+                if source_match
+                else (None, None)
+            )
+            coordinate_rule = (
+                f"Every extent integer must be between {source_lo} and {source_hi}, "
+                "inclusive. Copy the printed source row number exactly as an integer: "
+                f"for this slice r{source_lo:04d} means {source_lo}; never add any "
+                "leading digit. The dlg_ ordinal range is unrelated to "
+                "source coordinates and must never be prefixed onto an extent. "
+                if source_lo is not None and source_hi is not None
+                else "Copy every printed source row coordinate exactly. "
+            )
+            identities = [
+                node
+                for prefix in ("cast_", "xtr_", "crd_")
+                for node in registry(self.store, prefix, scope=scope)
+            ]
+            identity_ledger = "\n".join(
+                "  " + node.cid + " = " + str(
+                    node.fields.get("name")
+                    or node.fields.get("label")
+                    or node.fields.get("description")
+                    or "(declared identity)"
+                )
+                for node in identities
+            ) or "  (no speaking identities declared)"
+            return ask_prefix + (
                 f"Extract every source-authored delivery owned by {target} and nothing "
-                "outside it. Sweep every row in the exact slice, emit each delivery "
-                "once in source order, and use only the dlg ordinal space printed in "
-                "the slice. Do not copy a delivery whose extent begins in a sibling "
-                "slice, and do not stop early."
+                "outside it. Sweep every row in the exact slice from first through last; "
+                + coordinate_rule
+                + "Do not scan only quotation marks. Deliberately collect all seven modes: "
+                "quoted, indirect, implied, thought, written, sung, and narration. Emit "
+                "each delivery once in source order and use only the dlg ordinal space "
+                "printed in the slice. For speaker and addressee, copy an exact cast_, "
+                "xtr_, or crd_ id already declared in the payload. Never promote an xtr_ "
+                "or crd_ into a newly spelled cast_ id; if no identity was declared, omit "
+                "speaker and record speaker_gap exactly as mandated. For an undeclared "
+                "addressee, leave addressee[] empty rather than minting an id. The exact "
+                "identity ledger for this call is repeated here; no other speaking id "
+                "exists:\n"
+                + identity_ledger
+                + "\nBefore closing, "
+                "confirm coverage.last_row_examined equals this slice's printed final "
+                "row and list every silent run over fifty rows. Do not copy a delivery "
+                "whose extent begins in a sibling slice, and do not stop early."
             )
         if target and spec.roster_emits == ROSTER_PLAN:
             # A plan target is not an entity, so it is not asked for as one. The
@@ -2076,13 +2412,13 @@ class WaveRunner:
                     f"you leave out will not."
                 )
             over = spec.fanout_over or "your namespace"
-            return (
+            return ask_prefix + (
                 f"This is the roster call, and it is the only one. Declare every {over} "
                 f"the source contains, with the whole set in view, before any single "
                 f"one of them is written out in full. Each one you declare will be "
                 f"asked for on its own call after this; each one you leave out will not."
             )
-        return (
+        return ask_prefix + (
             "This is your only call and there is no second one. Read the whole source "
             "and answer for all of it — nothing continues you, nothing asks you again, "
             "and no later call goes back for what you leave out. Do not budget the "

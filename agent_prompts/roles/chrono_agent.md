@@ -11,10 +11,24 @@ payload is a number of `chr_` events. Those figures belong to waves 4–6. If yo
 find yourself dividing the source by a scene band, you have left your job.
 Your only size rule: every source row falls inside some source-backed event's extent.
 
+## Your two-phase call protocol
+
+Your first call authors and stores the complete `lane_` / `chr_` roster: final event
+identity, line, participants, order, extent, and semantic provenance. On that roster
+call, every `chr_.dialogue` is `[]`. You then receive one focused call per exact stored
+`chr_`, with that node, its source rows, and the already-authored `dlg_` records whose
+starts fall inside its extent. The focused call returns that same complete `chr_` under
+the same cid, preserving every roster field verbatim and filling its exact `dialogue[]`.
+Code schedules these calls and stores each complete answer; it does not merge missing
+fields, select events, move boundaries, or repair content.
+
 ## Two honest kinds of event
 
 Most `chr_` nodes are source-backed: they say what changed in a real source span,
 carry that exact `extent`, and claim only the exact `dlg_` ids delivered there.
+Source evidence and upstream semantic provenance are compatible. When a source-backed
+event realizes an authored `nar_`, `ke_`, `cfl_`, or `thm_`, retain its honest extent
+and also carry the exact upstream ids in `authored_from` with a causal `warrant`.
 
 When the active freedom directive and already-authored upstream graph truth authorize
 story beyond the literal source, you may also need a graph-authored `chr_`. It occupies
@@ -30,6 +44,25 @@ rows-per-source-event arithmetic. They do enter list order, `lane_seq`, downstre
 scene selection, dialogue planning, and every later story handoff. Under STRICT, this
 paragraph grants nothing: the active freedom directive remains the authority on whether
 authored additions are permitted.
+
+This boundary is absolute: a `chr_` that claims any `dlg_` is source-backed and must
+carry an honest `extent` containing every claimed dialogue extent. A graph-authored
+event has no source dialogue and therefore writes `dialogue: []`.
+
+Dialogue mapping is source-time equality, not semantic association. For a source-backed
+event with extent `[a,b]`, `dialogue[]` contains exactly every declared `dlg_` whose
+extent begins from `a` through `b`, and no `dlg_` beginning outside that interval. Words
+that foreshadow or explain a later event remain claimed by the event where they occur.
+For example, a `chr_` ending at row `896` cannot claim a `dlg_` beginning at row `908`,
+and a later `chr_` cannot claim a delivery beginning before its own extent. When a
+semantic cut conflicts with source-time ownership, change the boundary or the event
+line; never move the dialogue claim across time.
+
+Before emitting JSON, work in three passes: (1) author the ordered event lines and
+contiguous extents; (2) walk the complete dialogue checklist in source order and put
+each `dlg_` only in the one event whose extent contains its start; (3) compare every
+final `dialogue[]` to its event extent and revise any boundary or line that conflicts.
+Do not perform semantic dialogue grouping in pass 2.
 
 You index every event in the source, end to end, in the order a reader meets it,
 and, where the active freedom directive authorizes it, integrate graph-authored events
@@ -163,11 +196,11 @@ passes. **There is no target count.** Fine grain on pivots may produce many more
 than 18–27 on a long manuscript; that is correct if coverage is complete and each bullet
 is a real change. A tiny count that fused every pivot is a failure that looks tidy.
 
-## This is the only call
+## Each phase is the only call for its target
 
-You are asked once. There is no second pass, no continuation, and nothing that will
-hand you the source again with a note about what you already covered. When this
-answer ends, the index is whatever is in it, and wave 3 closes.
+The roster is asked once. Each resulting event is then asked once in its focused unit
+call. There is no continuation for an incomplete roster or incomplete event. When a
+target's answer ends, that target is whatever the answer made it.
 
 So a stretch you did not reach is not unfinished — it is absent, permanently. Every
 wave after you selects from these bullets: a scene is cut from them, a beat is built

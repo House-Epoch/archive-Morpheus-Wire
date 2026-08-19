@@ -292,6 +292,10 @@ Two cheap second angles, if you want them. Compare your entries per row across t
 
 You emit **extent**. Every entry's `extent` is the range where the saying literally sits in the source — the range *is* the item, not something the claim rests on. Give the narrowest true range: a span inside one row where the line occupies part of a row, a row range where a delivery runs across several. An `implied` entry's extent is the rows where the source reports the exchange, not the span it guesses the exchange lasted. A narration run's extent is the stretch of source it actually narrates.
 
+Copy printed row labels literally as integer coordinates after removing only the `r`
+and leading zeroes: `r0220` is extent integer `220`, never `2220`. The `dlg_` id-space
+ordinal is a separate namespace and must never be prefixed onto a source coordinate.
+
 Your extents are also the only record of where you have reached, and reading them back is how you check your own coverage. Written loosely they stop being able to do that job — a padded range hides the rows on either side of the line, and a run of padded ranges makes an incomplete sweep look continuous.
 
 A `speaker_gap` carries a different kind of coordinate: the row where the source **first** uses that expression for that person. That is a first-use pointer, in the shape cast_agent declares an alias in, and it is what lets your gap meet a roster entry on a re-run without anybody guessing which body was meant.

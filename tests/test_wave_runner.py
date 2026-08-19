@@ -144,7 +144,7 @@ class StubPrompts:
         self.source_rows.append(source_rows)
         return f"# {agent}\nrole for {agent} at {policy.scope.name}."
 
-    def output_mandate(self, agent: str) -> str:
+    def output_mandate(self, agent: str, policy=None) -> str:
         return f"# OUTPUT\n{agent} returns one JSON object."
 
 
@@ -238,6 +238,53 @@ class TestPresenceWorkingSet(RunnerTestCase):
 
 class TestChronoWorkingSet(RunnerTestCase):
 
+    def test_roster_fans_out_and_places_exact_local_dialogue_beside_each_event(self) -> None:
+        self.store.write_node(
+            cid="chr_0099", type="chrono", wave="3",
+            authored_by="chrono_agent", run="older", scope="full-feature",
+            fields={"line": "prior run residue", "extent": [1, 4], "dialogue": []},
+        )
+        self.store.write_node(
+            cid="dlg_0001", type="dlg", wave="2.5",
+            authored_by="dialogue_agent", run="run1",
+            fields={"line": "Wait for me.", "extent": [3, 3]},
+        )
+
+        def responder(n, _user):
+            if n == 1:
+                return answer([
+                    {"cid": "lane_1", "name": "present"},
+                    {
+                        "cid": "chr_0001", "lane": "lane_1", "lane_seq": 1,
+                        "line": "cast_ren waits", "extent": [1, 4],
+                        "participants": ["cast_ren"], "dialogue": [],
+                    },
+                ])
+            return answer([
+                {
+                    "cid": "chr_0001", "lane": "lane_1", "lane_seq": 1,
+                    "line": "cast_ren waits", "extent": [1, 4],
+                    "participants": ["cast_ren"], "dialogue": ["dlg_0001"],
+                }
+            ])
+
+        runner = self.runner(responder)
+        report = self.run_async(runner.run_agent(AGENTS["chrono_agent"]))
+
+        self.assertEqual([call.target for call in report.calls], [None, "chr_0001"])
+        self.assertNotIn("chr_0099", [call.target for call in report.calls])
+        unit_prompt = self.client.prompts[1][1]
+        self.assertIn("EXACT CHRONO UNIT", unit_prompt)
+        self.assertIn("Exact source rows r0001-r0004", unit_prompt)
+        self.assertIn("dlg_0001", unit_prompt)
+        self.assertIn("(1 total)", self.client.asks()[1])
+        self.assertIn('return exactly {"nodes":[{"cid":"chr_0001"', self.client.asks()[1])
+        self.assertIn("never return the chr_ object bare", self.client.asks()[1])
+        self.assertEqual(
+            self.store.node("chr_0001", scope="full-feature").fields["dialogue"],
+            ["dlg_0001"],
+        )
+
     def test_exact_entity_and_dialogue_vocabularies_are_repeated_without_rewriting(self) -> None:
         for cid, node_type, author, fields in (
             ("cast_lyra", "cast", "cast_agent", {"name": "Lyra"}),
@@ -264,9 +311,108 @@ class TestChronoWorkingSet(RunnerTestCase):
         self.assertIn("dlg_0001", slice_text)
         self.assertIn("line: Wait for me.", slice_text)
         self.assertIn("Required dialogue claim checklist", slice_text)
+        self.assertIn("Exact upstream story architecture", slice_text)
         self.assertIn("dlg_0001 @ [3, 3]", slice_text)
         self.assertIn("every dlg_ id printed above must occur exactly once", slice_text)
-        self.assertIn("including narration", self.client.asks()[0])
+        self.assertIn("claims any dlg_ is necessarily source-backed", slice_text)
+        self.assertIn("dialogue[] is exactly the checklist ids", slice_text)
+        self.assertIn("Set dialogue: [] on every roster chr_", self.client.asks()[0])
+
+    def test_creative_ask_requires_source_events_to_retain_semantic_provenance(self) -> None:
+        runner = self.runner(
+            lambda _n, _user: answer([]),
+            policy=resolve_policy(
+                "creative", "short-film", project="harbour", run="run1"
+            ),
+        )
+
+        self.run_async(runner.run_agent(AGENTS["chrono_agent"]))
+
+        ask = self.client.asks()[0]
+        self.assertIn("THIS IS THE CHRONO ROSTER PHASE", ask)
+        self.assertIn("same chrono agent receives one focused call per exact chr_", ask)
+        self.assertIn("A happening present in the source is source-backed", ask)
+        self.assertIn("source-backed chr_ extent contains the exact final source row 4", ask)
+        self.assertIn("absent from every source row", ask)
+        self.assertIn("Every exact upstream architecture id", ask)
+        self.assertIn("Code does not select, split, merge", ask)
+
+
+class TestCreativeAskDelivery(RunnerTestCase):
+
+    def creative(self):
+        return resolve_policy(
+            "creative", "short-film", project="harbour", run="run1"
+        )
+
+    def test_whole_source_agent_receives_its_creative_recency_ask(self) -> None:
+        runner = self.runner(lambda _n, _user: answer([]), policy=self.creative())
+
+        self.run_async(runner.run_agent(AGENTS["thematic_agent"]))
+
+        ask = self.client.asks()[0]
+        self.assertIn("CREATIVE STORY ARCHITECTURE IS YOUR PRIMARY TASK", ask)
+        self.assertIn("never bare numeric ids", ask)
+        self.assertIn("scope as the exact lowercase JSON value `short-film`", ask)
+
+    def test_entity_roster_receives_fixed_roster_creative_boundary(self) -> None:
+        runner = self.runner(lambda _n, _user: answer([]), policy=self.creative())
+
+        self.run_async(runner.run_agent(AGENTS["location_agent"]))
+
+        ask = self.client.asks()[0]
+        self.assertIn("preserving their exact names and identities", ask)
+        self.assertIn("Do not enlarge or replace the entity registry", ask)
+
+    def test_dialogue_slice_receives_complete_mode_and_identity_audit(self) -> None:
+        self.seed_cast("ren")
+        self.store.write_node(
+            cid="xtr_clerk", type="extra", wave="2.2",
+            authored_by="body_roster_agent", run="run1",
+            fields={"label": "Second clerk"},
+        )
+        runner = self.runner(lambda _n, _user: answer([]), policy=self.creative())
+
+        self.run_async(runner.run_agent(AGENTS["dialogue_agent"]))
+
+        ask = self.client.asks()[0]
+        self.assertIn("all seven modes", ask)
+        self.assertIn("Every extent integer must be between 1 and 4", ask)
+        self.assertIn("r0001 means 1", ask)
+        self.assertIn("dlg_ ordinal range is unrelated to source coordinates", ask)
+        self.assertIn("Never promote an xtr_ or crd_", ask)
+        self.assertIn("coverage.last_row_examined", ask)
+        self.assertIn("cast_ren = Ren", ask)
+        self.assertIn("xtr_clerk = Second clerk", ask)
+
+    def test_body_roster_is_told_to_cover_every_source_body_without_invention(self) -> None:
+        runner = self.runner(lambda _n, _user: answer([]), policy=self.creative())
+
+        self.run_async(runner.run_agent(AGENTS["body_roster_agent"]))
+
+        ask = self.client.asks()[0]
+        self.assertIn("SOURCE BODY IDENTITY COVERAGE IS YOUR PRIMARY TASK", ask)
+        self.assertIn("every passing speaker", ask)
+        self.assertIn("do not promote, duplicate, rename, or invent identities", ask)
+
+    def test_creative_semantic_agents_receive_the_exact_entity_ledger(self) -> None:
+        self.seed_cast("ren")
+        self.store.write_node(
+            cid="xtr_clerk", type="extra", wave="2.2",
+            authored_by="body_roster_agent", run="run1",
+            fields={"label": "Second clerk"},
+        )
+        runner = self.runner(lambda _n, _user: answer([]), policy=self.creative())
+
+        self.run_async(runner.run_agent(AGENTS["faction_agent"]))
+
+        ask = self.client.asks()[0]
+        self.assertIn("EXACT PROJECT ENDPOINT LEDGER", ask)
+        self.assertIn("- cast_ren", ask)
+        self.assertIn("- xtr_clerk", ask)
+        self.assertIn("do not mint, rename, promote, or substitute", ask)
+        self.assertIn("must mint fac_ nodes", ask)
+        self.assertIn("empty nodes list is correct only", ask)
 
 
 class TestStateAndBeatIdentityWorkingSets(RunnerTestCase):
@@ -2644,7 +2790,7 @@ class TestRosterMandate(unittest.TestCase):
         self.assertIn('"roster"', text)
         self.assertIn("is **not a node**", text)
         self.assertIn("integer", text)
-        self.assertIn('"exchange_01"', text)
+        self.assertNotIn('"exchange_01"', text)
 
     def test_a_minting_roster_is_told_its_rows_are_nodes(self) -> None:
         text = roles.output_mandate("location_agent")
@@ -2652,9 +2798,15 @@ class TestRosterMandate(unittest.TestCase):
         self.assertNotIn('"roster"', text)
 
     def test_an_agent_with_no_roster_call_is_told_nothing_about_one(self) -> None:
-        for name in ("cast_agent", "chrono_agent", "beat_agent"):
+        for name in ("cast_agent", "beat_agent"):
             with self.subTest(agent=name):
                 self.assertNotIn("roster call", roles.output_mandate(name))
+
+    def test_chrono_minting_roster_is_followed_by_one_call_per_event(self) -> None:
+        text = roles.output_mandate("chrono_agent")
+        self.assertIn("first call is the roster call", text)
+        self.assertIn("one call per declared `chr_`", text)
+        self.assertIn("does not merge missing fields", text)
 
     def test_the_worked_example_is_a_unit_call_and_carries_no_roster(self) -> None:
         """One example, two shapes — so it is the one that carries the work.

@@ -1,0 +1,92 @@
+{
+  "nodes": [
+    {
+      "cid": "lane_example_only",
+      "tags": {
+        "wave": "3",
+        "kind": "index",
+        "scope": "short-film",
+        "authored_by": "chrono_agent"
+      },
+      "name": "the harbour decision",
+      "relation": "present"
+    },
+    {
+      "cid": "chr_example_only_0001",
+      "tags": {
+        "wave": "3",
+        "kind": "index",
+        "scope": "short-film",
+        "authored_by": "chrono_agent"
+      },
+      "lane": "lane_example_only",
+      "line": "cast_example_only_ren discovers prop_example_only_ledger can prove why loc_example_only_harbour is failing",
+      "grain": "knowledge changes the available choices",
+      "extent": [42, 180],
+      "participants": ["cast_example_only_ren", "prop_example_only_ledger", "loc_example_only_harbour"],
+      "dialogue": ["dlg_example_only_0012"],
+      "lane_seq": 1,
+      "authored_from": ["nar_example_only_throughline"],
+      "warrant": "This source-backed discovery is the setup that begins nar_example_only_throughline; its extent remains authoritative."
+    },
+    {
+      "cid": "chr_example_only_0002",
+      "tags": {
+        "wave": "3",
+        "kind": "index",
+        "scope": "short-film",
+        "authored_by": "chrono_agent",
+        "attested": "required",
+        "freedom": "creative"
+      },
+      "lane": "lane_example_only",
+      "line": "cast_example_only_sett offers cast_example_only_ren a private rescue if she keeps prop_example_only_ledger sealed",
+      "grain": "an offer turns evidence into a personal choice",
+      "participants": ["cast_example_only_ren", "cast_example_only_sett", "prop_example_only_ledger"],
+      "dialogue": [],
+      "lane_seq": 2,
+      "authored_from": ["nar_example_only_throughline", "cfl_example_only_pressure", "ke_example_only_offer"],
+      "warrant": "ke_example_only_offer is the offer required to escalate cfl_example_only_pressure inside nar_example_only_throughline."
+    },
+    {
+      "cid": "chr_example_only_0003",
+      "tags": {
+        "wave": "3",
+        "kind": "index",
+        "scope": "short-film",
+        "authored_by": "chrono_agent",
+        "attested": "required",
+        "freedom": "creative"
+      },
+      "lane": "lane_example_only",
+      "line": "cast_example_only_ren refuses the rescue and chooses to publish her own account without prop_example_only_ledger",
+      "grain": "a costly commitment changes both the public plan and the relationship",
+      "participants": ["cast_example_only_ren", "cast_example_only_sett", "prop_example_only_ledger", "loc_example_only_harbour"],
+      "dialogue": [],
+      "lane_seq": 3,
+      "authored_from": ["nar_example_only_throughline", "cfl_example_only_pressure", "ke_example_only_commitment"],
+      "warrant": "ke_example_only_commitment requires the choice that resolves the conflict while preserving its cost."
+    },
+    {
+      "cid": "chr_example_only_0004",
+      "tags": {
+        "wave": "3",
+        "kind": "index",
+        "scope": "short-film",
+        "authored_by": "chrono_agent"
+      },
+      "lane": "lane_example_only",
+      "line": "the harbour assembly hears cast_example_only_ren's unsupported testimony and cast_example_only_sett leaves before the vote",
+      "grain": "the choice produces a public and relational consequence",
+      "extent": [181, 329],
+      "participants": ["cast_example_only_ren", "cast_example_only_sett", "loc_example_only_harbour"],
+      "dialogue": ["dlg_example_only_0048", "dlg_example_only_0049"],
+      "lane_seq": 4,
+      "authored_from": ["nar_example_only_throughline", "cfl_example_only_pressure", "ke_example_only_commitment"],
+      "warrant": "This source-backed consequence realizes the authored throughline, conflict, and commitment while retaining its exact source extent.",
+      "sweep_close": "example source begins r0042 and ends r0329; its two source-backed extents are contiguous across that entire range, while graph-authored events claim no rows"
+    }
+  ],
+  "edges": [],
+  "has_more": false
+}

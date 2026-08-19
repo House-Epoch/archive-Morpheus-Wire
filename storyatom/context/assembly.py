@@ -211,7 +211,11 @@ def _role_and_mandate(
             f"and mandate while that module is unavailable: {exc}"
         ) from exc
     role = role_prompt if role_prompt is not None else roles.role_prompt(agent.name, policy)
-    mandate = output_mandate if output_mandate is not None else roles.output_mandate(agent.name)
+    mandate = (
+        output_mandate
+        if output_mandate is not None
+        else roles.output_mandate(agent.name, policy)
+    )
     return role, mandate
 
 

@@ -1,0 +1,97 @@
+{
+  "logline": "A keeper who can save a failing district only by exposing the person who once saved her must decide which debt becomes public truth.",
+  "time_span": "Four escalating days in the present, pressured by one source-backed rescue remembered from twelve years earlier.",
+  "genre": "A civic pressure drama whose mystery is moral rather than procedural.",
+  "nodes": [
+    {
+      "cid": "nar_example_only_throughline",
+      "tags": {
+        "wave": "2.7",
+        "kind": "interpret",
+        "scope": "short-film",
+        "authored_by": "thematic_agent",
+        "attested": "required",
+        "freedom": "creative"
+      },
+      "title": "the debt made public",
+      "spine": "The private debt that once protected cast_example_only_ren becomes the only evidence capable of protecting loc_example_only_harbour, so gratitude and public duty become the same decision with opposite victims.",
+      "events": [[42, 57], [311, 329]],
+      "dialogue": ["dlg_example_only_0012"],
+      "principals": ["cast_example_only_ren", "cast_example_only_sett"],
+      "themes": ["thm_example_only_argument"],
+      "resolution": "resolved",
+      "authored_from": ["cast_example_only_ren", "cast_example_only_sett", "prop_example_only_ledger", "dlg_example_only_0012"],
+      "warrant": "The declared debt, threatened harbour, and protected relationship require one throughline in which the same record can save the district and expose its benefactor."
+    },
+    {
+      "cid": "cfl_example_only_pressure",
+      "tags": {
+        "wave": "2.7",
+        "kind": "interpret",
+        "scope": "short-film",
+        "authored_by": "thematic_agent",
+        "attested": "required",
+        "freedom": "creative"
+      },
+      "name": "private loyalty against public duty",
+      "between": ["cast_example_only_ren", "cast_example_only_sett"],
+      "kind": "interpersonal",
+      "over": "prop_example_only_ledger",
+      "stakes": {
+        "cast_example_only_ren": "Silence preserves the person who saved her and abandons the district she now serves.",
+        "cast_example_only_sett": "Disclosure ruins the protection he gave her but proves the harbour was deliberately starved."
+      },
+      "escalations": ["dlg_example_only_0012", "ke_example_only_commitment"],
+      "resolution": "Ren publishes only her own account, losing the legal proof but forcing the district to choose whether testimony without leverage still counts.",
+      "authored_from": ["nar_example_only_throughline", "cast_example_only_ren", "cast_example_only_sett", "prop_example_only_ledger"],
+      "warrant": "The throughline needs a conflict where either available choice pays one established obligation by violating the other."
+    },
+    {
+      "cid": "ke_example_only_commitment",
+      "tags": {
+        "wave": "2.7",
+        "kind": "interpret",
+        "scope": "short-film",
+        "authored_by": "thematic_agent",
+        "attested": "required",
+        "freedom": "creative"
+      },
+      "weight": "The decisive commitment: private knowledge becomes public action and makes every later relationship consequence unavoidable.",
+      "narratives": ["nar_example_only_throughline"],
+      "conflicts": ["cfl_example_only_pressure"],
+      "authored_from": ["nar_example_only_throughline", "cfl_example_only_pressure", "prop_example_only_ledger"],
+      "warrant": "The authored conflict cannot resolve as an argument; it requires Ren to choose what record enters public life and accept the cost."
+    },
+    {
+      "cid": "thm_example_only_argument",
+      "tags": {
+        "wave": "2.7",
+        "kind": "interpret",
+        "scope": "short-film",
+        "authored_by": "thematic_agent",
+        "attested": "required",
+        "freedom": "creative"
+      },
+      "name": "care becomes coercion when only one person keeps the account",
+      "statement": "The story tests whether an exact record protects vulnerable people or merely gives its keeper the power to decide when their past becomes evidence.",
+      "showcases": [
+        {
+          "how": "The source-backed ledger first appears as private care.",
+          "carriers": ["cast_example_only_ren", "prop_example_only_ledger"],
+          "narratives": ["nar_example_only_throughline"]
+        },
+        {
+          "how": "The authored public commitment turns that care into leverage and charges Ren for using it.",
+          "carriers": ["cast_example_only_ren", "cast_example_only_sett", "prop_example_only_ledger"],
+          "narratives": ["nar_example_only_throughline"],
+          "authored_from": ["ke_example_only_commitment", "cfl_example_only_pressure"]
+        }
+      ],
+      "evidence": ["r0042-r0057", "r0311-r0329"],
+      "authored_from": ["nar_example_only_throughline", "cfl_example_only_pressure"],
+      "warrant": "The two established uses of the ledger become an argument only when the completed story forces the keeper to use the record against someone she owes."
+    }
+  ],
+  "edges": [],
+  "has_more": false
+}

@@ -88,7 +88,7 @@ class StubPrompts:
             f"You are {agent}, at {policy.scope.name} on {policy.freedom.tier}."
         )
 
-    def output_mandate(self, agent: str) -> str:
+    def output_mandate(self, agent: str, policy=None) -> str:
         return f"# OUTPUT\n{agent} returns one JSON object."
 
 

@@ -17,7 +17,9 @@ These are distinct graph facts even though one agent authors them. Never collaps
 
 ## Evidence and references
 
-Use source coordinates as the universal pre-Chrono join substrate. Cite canonical `dlg_` ids instead of reproducing dialogue. Refer to already-declared `cast_`, `loc_`, `subloc_`, `prop_`, and `mode_` ids where they materially carry the semantic reading.
+Use source coordinates as the universal pre-Chrono join substrate **for source-backed claims**. Cite canonical `dlg_` ids instead of reproducing dialogue. Refer to already-declared `cast_`, `loc_`, `subloc_`, `prop_`, and `mode_` ids where they materially carry the semantic reading.
+
+When BALANCED or CREATIVE authoring legitimately develops story beyond a literal source span, do not manufacture coordinates. Mark the semantic node with the applicable `freedom` tag, omit false source evidence, and carry `authored_from[]` plus a concrete `warrant` naming the existing source-backed or upstream graph facts that authorize the addition. A source coordinate proves ancestry; an authored warrant proves causal design. Neither impersonates the other.
 
 A single source span may simultaneously advance multiple `nar_` threads, escalate a `cfl_`, constitute a `ke_`, and serve as a `thm_` showcase. Preserve that convergence rather than tidying the moment into one bucket.
 
@@ -67,7 +69,10 @@ Do not:
 - reproduce dialogue text instead of citing `dlg_`;
 - flatten `nar_`, `ke_`, `cfl_`, and `thm_` into one family;
 - write a synopsis disguised as structure;
-- invent conflicts or themes unsupported by the source;
+- invent unsupported decoration. Under BALANCED or CREATIVE, new conflict,
+  thread, turn, or thematic pressure is supported when the active freedom
+  directive authorizes it and its `authored_from[]` plus `warrant` connect it
+  causally to existing story truth;
 - rank themes mechanically;
 - prescribe shots, panels, pacing, blocking, movement, or video behavior;
 - describe character arc change or audience knowledge;

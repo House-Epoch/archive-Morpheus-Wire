@@ -132,6 +132,7 @@ _TABLE = (
 
     _spec("chrono_agent","3","index",("chr_","lane_"),
           (SOURCE,"cast_","xtr_","crd_","loc_","prop_","dlg_","nar_","ke_","cfl_","thm_","cho_",SCOPE),
+          fanout=FANOUT_ROSTER_THEN_EACH,fanout_over="chr_",roster_emits=NODES,
           scope_sensitive=True),
     _spec("relation_agent","3","extract",("rel_",),(SOURCE,"cast_","dlg_")),
     _spec("faction_agent","3","declare",("fac_",),(SOURCE,"cast_","cul_")),

@@ -96,9 +96,9 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
     def test_creative_explicitly_makes_existing_owners_coauthors(self) -> None:
         checks = {
             "synopsis_agent": "complete dramatic identity",
-            "cast_agent": "Build the featured ensemble",
-            "location_agent": "Invent story-bearing geography",
-            "prop_agent": "Invent objects that participate in causality",
+            "cast_agent": "keep the roster stable",
+            "location_agent": "Do not add geography",
+            "prop_agent": "Do not invent a new object",
             "thematic_agent": "story-architecture coauthor",
             "chrono_agent": "not a transcription-only indexer",
             "relation_agent": "Relationships are dramatic machinery",
@@ -110,6 +110,35 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
                 self.assertIn("CREATIVE FREEDOM = CREATIVE", text)
                 self.assertIn(phrase, text)
                 self.assertIn("semantic latitude only", text)
+
+    def test_creative_keeps_entity_rosters_fixed_while_authoring_story_content(self) -> None:
+        for agent in ("cast_agent", "location_agent", "prop_agent", "relation_agent"):
+            with self.subTest(agent=agent):
+                text = _prompt(agent, "creative")
+                self.assertIn("replace or enlarge the entity roster", text)
+                self.assertIn("must use that id exactly", text)
+                self.assertIn("newly invented entity ids are forbidden", text)
+
+    def test_creative_uses_policy_specific_structured_examples(self) -> None:
+        prompts = default_prompts()
+        markers = {
+            "thematic_agent": '"authored_from": ["nar_example_only_throughline"',
+            "chrono_agent": '"cid": "chr_example_only_0002"',
+            "dlgx_agent": "I just stopped calling the price a gift.",
+        }
+        for agent, marker in markers.items():
+            with self.subTest(agent=agent):
+                creative = prompts.output_mandate(agent, _policy("creative"))
+                balanced = prompts.output_mandate(agent, _policy("balanced"))
+                self.assertIn(marker, creative)
+                self.assertNotIn(marker, balanced)
+
+    def test_agents_without_a_creative_example_keep_the_canonical_example(self) -> None:
+        prompts = default_prompts()
+        self.assertEqual(
+            prompts.example_document("cast_agent", _policy("creative")),
+            prompts.example_document("cast_agent", _policy("balanced")),
+        )
 
     def test_creative_chrono_preserves_coordinate_honesty(self) -> None:
         text = _prompt("chrono_agent", "creative")
