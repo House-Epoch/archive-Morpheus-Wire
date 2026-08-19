@@ -18,10 +18,12 @@ from storyatom.package.contracts import (
 )
 from storyatom.package.handoff import (
     compile_generation_handoff,
+    compile_generation_handoff_from_graph,
     current_authoring_revision,
     write_cast_checkpoint,
     write_generation_handoff,
 )
+from storyatom.package.rehydrate import rehydrate_graph
 from storyatom.package.render import write_graph
 from storyatom.store.db import Store
 
@@ -428,6 +430,19 @@ class CompilerTests(unittest.TestCase):
         second = compile_generation_handoff(self.store, scope="short-film")
         self.assertEqual(first, second)
         self.assertEqual(first["authoring_revision"], second["authoring_revision"])
+
+    def test_durable_graph_projection_repackages_exactly_after_store_loss(self) -> None:
+        out = Path(self.tmp.name) / "projected"
+        graph_path = write_graph(self.store, out, scope="short-film")
+        live = compile_generation_handoff(self.store, scope="short-film")
+        hydrated = compile_generation_handoff_from_graph(
+            graph_path, scope="short-film",
+        )
+        self.assertEqual(hydrated, live)
+        self.assertEqual(
+            next(p for p in hydrated["packages"] if p.get("cast_id") == "crd_qinbing")["description"],
+            "Six bodyguard officers in quilted training armor practicing dao forms.",
+        )
 
     def test_renderer_relevant_authored_change_moves_the_revision(self) -> None:
         before = current_authoring_revision(self.store, scope="short-film")

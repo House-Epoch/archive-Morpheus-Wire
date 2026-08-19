@@ -20,9 +20,11 @@ from storyatom.package.video_v2 import compile_container_v2, has_video_v2_plan
 
 __all__ = [
     "compile_generation_handoff",
+    "compile_generation_handoff_from_graph",
     "current_authoring_revision",
     "write_cast_checkpoint",
     "write_generation_handoff",
+    "write_generation_handoff_from_graph",
 ]
 
 _ALLOWED_SCOPES = frozenset({
@@ -277,6 +279,20 @@ def compile_generation_handoff(
     return _stamp_authoring_revision(payload, scope=scope)
 
 
+def compile_generation_handoff_from_graph(
+    graph_path: Path | str, *, scope: str | None = None,
+) -> dict[str, Any]:
+    """Compile from the durable exact graph projection when SQLite is absent.
+
+    Story Atom remains the reader and compiler.  The projected node ``fields``
+    are passed through unchanged to the same package compiler used by a live
+    Store; no graph validation or semantic reconstruction occurs here.
+    """
+    from storyatom.package.projected_store import ProjectedStore
+
+    return compile_generation_handoff(ProjectedStore.read(graph_path), scope=scope)
+
+
 def current_authoring_revision(store: Any, *, scope: str | None = None) -> str:
     """Return the deterministic fingerprint of the current scoped package."""
     return str(compile_generation_handoff(store, scope=scope)["authoring_revision"])
@@ -299,4 +315,13 @@ def write_generation_handoff(store: Any, out: Path, *, scope: str | None = None)
     return _write(
         _destination(out, "generation_packages", scope),
         compile_generation_handoff(store, scope=scope),
+    )
+
+
+def write_generation_handoff_from_graph(
+    graph_path: Path | str, out: Path, *, scope: str | None = None,
+) -> Path:
+    return _write(
+        _destination(out, "generation_packages", scope),
+        compile_generation_handoff_from_graph(graph_path, scope=scope),
     )
