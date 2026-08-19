@@ -749,6 +749,25 @@ def test_package_workflow_preserves_exact_executor_error(
     ]
 
 
+def test_provider_failure_message_preserves_typed_clip_error() -> None:
+    from pipeline.storyatom.packages.execute import _provider_failure_message
+
+    output = SimpleNamespace(
+        video_path=None,
+        error=(
+            'XAIVideoError: xAI video submit failed with HTTP 400: '
+            '{"error":"prompt exceeds maximum length"}'
+        ),
+        error_detail=None,
+    )
+
+    assert _provider_failure_message("clip", output) == (
+        "clip provider returned no usable artifact: "
+        "XAIVideoError: xAI video submit failed with HTTP 400: "
+        '{"error":"prompt exceeds maximum length"}'
+    )
+
+
 def test_package_comic_page_uses_canonical_comic_pages_path(tmp_path: Path) -> None:
     project, graph = _project(tmp_path)
     _write(graph, _manifest(_page()))

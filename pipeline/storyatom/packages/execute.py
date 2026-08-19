@@ -1273,7 +1273,18 @@ async def execute_planned_item(
         output = await generate("video_clip", payload)
         rel = f"video/clips/{spec.clip_id}.mp4"
         dest = root / rel
-        _copy_verified_output(root, getattr(output, "video_path", None), rel, kind=kind)
+        video_path = getattr(output, "video_path", None)
+        if (
+            not video_path
+            or not Path(video_path).is_file()
+            or Path(video_path).stat().st_size <= 0
+        ):
+            # Video handlers isolate provider failures by returning a typed
+            # output rather than raising. Preserve that output's native error
+            # before the generic artifact copier can replace it with
+            # "clip provider returned no usable artifact".
+            raise RuntimeError(_provider_failure_message(kind, output))
+        _copy_verified_output(root, video_path, rel, kind=kind)
 
         extension_prompts: tuple[str, ...] = ()
         extension_durations: tuple[float, ...] = ()
