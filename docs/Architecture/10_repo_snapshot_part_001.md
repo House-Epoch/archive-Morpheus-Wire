@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-19T00:05:14.213815+00:00`
+- Generated at: `2026-08-19T03:46:38.040078+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2030`
 - Text files embedded: `1987`
 - Binary files summarized: `43`
-- Total bytes scanned: `32009420`
+- Total bytes scanned: `32032458`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -536,6 +536,25 @@ jobs:
         run: |
           mkdir -p /tmp/projects /tmp/logs
           python -m pytest tests/ -m "not live and not network and not e2e" --tb=short -q
+      - name: Verify frozen Story Atom package and Studio smoke
+        # This is the canonical package-transport fixture. It consumes the
+        # committed Story Atom graph only; no Story Atom or media provider is
+        # available in this job. Keep it explicit even though the full pytest
+        # run includes these tests so fixture routing cannot disappear unnoticed.
+        env:
+          MORPHEUSWIRE_PROJECTS_ROOT: /tmp/projects
+          MORPHEUSWIRE_LOG_DIR: /tmp/logs
+          MORPHEUSWIRE_ALLOW_NETWORK_TESTS: '0'
+        run: |
+          python -m pytest -q tests/test_storyatom_package_smoke.py tests/test_storyatom_package_smoke_studio.py
+          python -m pipeline.storyatom.package_smoke \
+            tests/fixtures/storyatom_package_smoke/orchid_confident_short_film_20260818 \
+            /tmp/orchid-confident-smoke \
+            --scope short-film \
+            --state tests/fixtures/storyatom_package_smoke/orchid_confident_short_film_20260818/smoke_production_state.json \
+            --expectations tests/fixtures/storyatom_package_smoke/orchid_confident_short_film_20260818/expectations.json \
+            --expect-trace-hash 56d91c34ded48afca8101c0c1da75ef9ae9deead67e8070b17e9dd761c681715 \
+            --verify-repeat
       - name: Dependency audit
         # Was silently neutered with "|| true"; surface audit results instead.
         # Kept non-blocking for now so a freshly-published CVE can't wedge the
@@ -583,14 +602,40 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: apps/morpheus-studio/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
       - name: Install dependencies
         run: npm ci
+      - name: Install gateway dependencies
+        run: pip install -r ../../requirements.txt
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium
       - name: Run smoke tests (baseline)
         # Baseline run: only the unauthenticated "app loads" test passes
         # without the backend stack. Full suite requires local-dev harness.
         run: npx playwright test --grep "app loads and access portal renders"
+      - name: Run frozen package gate walkthrough
+        env:
+          MORPHEUSWIRE_ENABLE_PACKAGE_SMOKE: '1'
+          MORPHEUSWIRE_ALLOW_NETWORK_TESTS: '0'
+          MORPHEUSWIRE_PROJECTS_ROOT: /tmp/projects
+          MORPHEUSWIRE_LOG_DIR: /tmp/logs
+          PORT: '3000'
+          VITE_API_URL: http://127.0.0.1:3000
+        run: |
+          mkdir -p /tmp/projects /tmp/logs
+          PYTHONPATH=../.. python -m web.gateway >/tmp/morpheus-package-smoke-gateway.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            curl --fail --silent http://127.0.0.1:3000/healthz >/dev/null && break
+            if [ "$attempt" = 60 ]; then
+              cat /tmp/morpheus-package-smoke-gateway.log
+              exit 1
+            fi
+            sleep 1
+          done
+          npx playwright test e2e/package-smoke.spec.ts --project=chromium
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@v4
@@ -729,6 +774,8 @@ media/__pycache__/
 /tests/fixtures/*
 # Checked-in deterministic sandbox fixtures (story-atom adapter tests)
 !/tests/fixtures/storyatom_sandbox/
+# Frozen Story Atom package handoffs are canonical, provider-free CI inputs.
+!/tests/fixtures/storyatom_package_smoke/
 # Frozen graph-v5 checkpoint for the content-hash stability regression test
 !/tests/fixtures/graph_v5/
 
@@ -117520,6 +117567,7 @@ import './index.css'
 import App from './App.tsx'
 import { ErrorBoundary, reportClientError } from './components/ErrorBoundary'
 import { Toaster } from './components/ui/sonner'
+import { PackageSmokeStudio } from './components/PackageSmokeStudio'
 
 // Global handlers for the two classes of error that previously
 // disappeared into the browser console with no user feedback and no
@@ -117563,10 +117611,12 @@ if (typeof window !== 'undefined') {
   });
 }
 
+const packageSmoke = new URL(window.location.href).searchParams.get('package-smoke') === '1';
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>
-      <App />
+      {packageSmoke ? <PackageSmokeStudio /> : <App />}
       {/* Toaster is mounted at the root so toast.error/.success calls
           from any component bubble up regardless of whether the
           component is inside an auth gate, modal, or workspace. */}
@@ -126020,6 +126070,7 @@ $env:MORPHEUSWIRE_WORKER_ORIGIN = $workerOrigin
 $env:SCREENWIRE_WORKER_ORIGIN = $workerOrigin
 $env:MORPHEUSWIRE_WORKER_NAME = if ($env:MORPHEUSWIRE_WORKER_NAME) { $env:MORPHEUSWIRE_WORKER_NAME } else { "local-$env:USERNAME-$env:COMPUTERNAME-worker" }
 $env:SCREENWIRE_WORKER_NAME = $env:MORPHEUSWIRE_WORKER_NAME
+$env:MORPHEUSWIRE_ENABLE_PACKAGE_SMOKE = if ($env:MORPHEUSWIRE_ENABLE_PACKAGE_SMOKE) { $env:MORPHEUSWIRE_ENABLE_PACKAGE_SMOKE } else { '1' }
 
 function Resolve-Port([int]$ParameterValue, [string]$EnvironmentValue, [int]$DefaultValue) {
     if ($ParameterValue -gt 0) { return $ParameterValue }
@@ -126354,6 +126405,7 @@ export SW_SERVER_URL="${SW_SERVER_URL:-http://127.0.0.1:${SW_PORT}}"
 # checkout (with only .env present) still gets a working frontend proxy.
 export VITE_API_URL="${VITE_API_URL:-http://localhost:${WEB_PORT}}"
 export MORPHEUSWIRE_LOCAL_DEV=1
+export MORPHEUSWIRE_ENABLE_PACKAGE_SMOKE="${MORPHEUSWIRE_ENABLE_PACKAGE_SMOKE:-1}"
 export SCREENWIRE_LOCAL_DEV="${SCREENWIRE_LOCAL_DEV:-1}"
 # Default OFF: local workers may point at the shared Supabase project for
 # deploy-parity reads, but they must not consume queue rows unless the
@@ -393554,8 +393606,9 @@ __all__ = [
 
 This is a transport smoke test, not a renderer.  It reads the same canonical
 consumption authority used by production, mechanically plans every package
-against an empty artifact state, and writes exact authored packages plus their
-resolved/missing bindings as text.  It never imports or invokes a provider.
+against empty or explicitly supplied test state, and writes exact authored
+packages plus their resolved/missing bindings as text. It never imports or
+invokes a provider.
 """
 
 from __future__ import annotations
@@ -393634,11 +393687,12 @@ def _coverage(graph: dict[str, Any], packages: list[dict[str, Any]]) -> dict[str
             _package_values(packages, "location_base", "location_id"),
         ),
         "frames": (
-            _node_cids(graph, "frame_", "image_"),
+            # image_ is the package leaf for its frame_, not a second frame.
+            _node_cids(graph, "frame_"),
             _package_values(packages, "frame", "frame_id"),
         ),
         "clips": (
-            _node_cids(graph, "clip_"),
+            _authored_clip_ids(graph),
             _package_values(packages, "clip", "clip_id"),
         ),
     }
@@ -393656,11 +393710,296 @@ def _coverage(graph: dict[str, Any], packages: list[dict[str, Any]]) -> dict[str
     return report
 
 
+def _contract_audit(packages: list[dict[str, Any]]) -> dict[str, Any]:
+    """Mechanically prove relationships already authored in the handoff.
+
+    This does not score prose or repair a package.  It compares duplicated
+    contract fields, exact parent ids, and exhaustive frame ownership so a
+    transport smoke cannot hide a dropped relationship behind a green process
+    exit.
+    """
+    issues: list[dict[str, Any]] = []
+    by_id = {
+        str(package.get("package_id") or ""): package
+        for package in packages
+        if str(package.get("package_id") or "")
+    }
+    frame_ids = {
+        str(package.get("frame_id") or "")
+        for package in packages
+        if package.get("package_kind") == "frame" and package.get("frame_id")
+    }
+    clip_frame_ids: list[str] = []
+
+    for package in packages:
+        kind = str(package.get("package_kind") or "")
+        package_id = str(package.get("package_id") or package.get("frame_id") or "")
+        if kind in {"cast_base", "prop_base", "location_base"}:
+            contract = package.get("reference_contract")
+            if not isinstance(contract, dict):
+                issues.append({"code": "reference_contract_missing", "packageId": package_id})
+                continue
+            for branch in ("supplied_reference", "gen_reference"):
+                if not isinstance(contract.get(branch), dict):
+                    issues.append({
+                        "code": "reference_contract_branch_missing",
+                        "packageId": package_id,
+                        "branch": branch,
+                    })
+            generated = contract.get("gen_reference")
+            generation = generated.get("generation") if isinstance(generated, dict) else None
+            authored = generation.get("description") if isinstance(generation, dict) else None
+            if authored != package.get("description"):
+                issues.append({
+                    "code": "generated_description_not_exact",
+                    "packageId": package_id,
+                })
+        parent_id = str(package.get("parent_package_id") or "")
+        if parent_id and parent_id not in by_id:
+            issues.append({
+                "code": "parent_package_not_declared",
+                "packageId": package_id,
+                "parentPackageId": parent_id,
+            })
+        if kind == "cast_variant" and package.get("variant_kind") == "state":
+            cast_id = str(package.get("cast_id") or "")
+            age_id = str(package.get("target_age_id") or "")
+            expected = f"pkg_{cast_id}_{age_id}" if cast_id and age_id else ""
+            if parent_id != expected:
+                issues.append({
+                    "code": "state_parent_not_exact_age",
+                    "packageId": package_id,
+                    "expectedParentPackageId": expected,
+                    "actualParentPackageId": parent_id,
+                })
+        if kind == "frame":
+            if not isinstance(package.get("reference_bindings"), dict):
+                issues.append({"code": "frame_reference_bindings_missing", "packageId": package_id})
+            if not isinstance(package.get("prompt"), str) or not package["prompt"].strip():
+                issues.append({"code": "frame_prompt_missing", "packageId": package_id})
+        if kind == "clip":
+            consumed = package.get("frames_consumed") or package.get("frame_ids")
+            if not isinstance(consumed, list) or not consumed:
+                issues.append({"code": "clip_frame_ownership_missing", "packageId": package_id})
+            else:
+                clip_frame_ids.extend(str(value) for value in consumed if str(value or ""))
+
+    if frame_ids or clip_frame_ids:
+        counts = Counter(clip_frame_ids)
+        for frame_id in sorted(frame_ids):
+            if counts[frame_id] != 1:
+                issues.append({
+                    "code": "frame_clip_ownership_not_exactly_once",
+                    "frameId": frame_id,
+                    "ownershipCount": counts[frame_id],
+                })
+        for frame_id in sorted(set(clip_frame_ids) - frame_ids):
+            issues.append({"code": "clip_owns_unknown_frame", "frameId": frame_id})
+
+    return {
+        "complete": not issues,
+        "issueCount": len(issues),
+        "issues": issues,
+    }
+
+
+def _authored_clip_ids(graph: dict[str, Any]) -> set[str]:
+    """Read clip IDs from the exact Story Atom video-plan fields."""
+    values: set[str] = set()
+    for node in graph.get("nodes") or []:
+        if not isinstance(node, dict):
+            continue
+        fields = node.get("fields")
+        if not isinstance(fields, dict):
+            continue
+        plan = fields.get("video_clip_plan_v2")
+        clips = plan.get("clips") if isinstance(plan, dict) else None
+        if not isinstance(clips, list):
+            continue
+        for clip in clips:
+            if not isinstance(clip, dict):
+                continue
+            clip_id = str(clip.get("clip_id") or "").strip()
+            if clip_id:
+                values.add(clip_id)
+    return values
+
+
+def _graph_handoff_observation(graph: dict[str, Any]) -> dict[str, Any]:
+    """Inventory exact agent-authored handoffs without changing graph data.
+
+    This is smoke observability, not production validation. It neither rejects nor
+    repairs a node. The report makes missing/duplicate mappings visible while the
+    graph and packages continue to carry exactly what the agents authored.
+    """
+    nodes = [node for node in graph.get("nodes") or [] if isinstance(node, dict)]
+    by_prefix: dict[str, list[dict[str, Any]]] = {}
+    for node in nodes:
+        cid = str(node.get("cid") or "")
+        prefix = cid.split("_", 1)[0] + "_" if "_" in cid else ""
+        by_prefix.setdefault(prefix, []).append(node)
+
+    def fields(node: dict[str, Any]) -> dict[str, Any]:
+        value = node.get("fields")
+        return value if isinstance(value, dict) else node
+
+    def strings(value: Any) -> list[str]:
+        if not isinstance(value, list):
+            return []
+        return [str(item) for item in value if isinstance(item, str) and item]
+
+    dialogue_ids = [str(node.get("cid") or "") for node in by_prefix.get("dlg_", [])]
+    dialogue_nodes = Counter(dialogue_ids)
+    dialogue_claims = Counter(
+        cid
+        for node in by_prefix.get("chr_", [])
+        for cid in strings(fields(node).get("dialogue"))
+    )
+    authored_dialogue = set(dialogue_nodes)
+
+    chrono_ids = [str(node.get("cid") or "") for node in by_prefix.get("chr_", [])]
+    chrono_nodes = Counter(chrono_ids)
+    scene_claims = Counter(
+        cid
+        for node in by_prefix.get("scene_", [])
+        for cid in strings(fields(node).get("events"))
+    )
+    authored_chrono = set(chrono_nodes)
+
+    identity_prefixes = (
+        "cast_", "xtr_", "crd_", "loc_", "subloc_", "prop_", "mode_",
+    )
+    authored_identities = {
+        str(node.get("cid") or "")
+        for prefix in identity_prefixes
+        for node in by_prefix.get(prefix, [])
+    }
+    participant_ids = {
+        cid
+        for node in by_prefix.get("chr_", [])
+        for cid in strings(fields(node).get("participants"))
+        if cid.startswith(identity_prefixes)
+    }
+
+    observation = {
+        "dialogue": {
+            "authoredCount": len(dialogue_ids),
+            "uniqueAuthoredCount": len(authored_dialogue),
+            "unclaimed": sorted(authored_dialogue - set(dialogue_claims)),
+            "claimedMoreThanOnce": sorted(
+                cid for cid, count in dialogue_claims.items() if count > 1
+            ),
+            "claimsWithoutNode": sorted(set(dialogue_claims) - authored_dialogue),
+            "duplicateNodeIds": sorted(
+                cid for cid, count in dialogue_nodes.items() if count > 1
+            ),
+        },
+        "scenePartition": {
+            "authoredChronoCount": len(chrono_ids),
+            "uniqueAuthoredChronoCount": len(authored_chrono),
+            "unclaimed": sorted(authored_chrono - set(scene_claims)),
+            "claimedMoreThanOnce": sorted(
+                cid for cid, count in scene_claims.items() if count > 1
+            ),
+            "claimsWithoutNode": sorted(set(scene_claims) - authored_chrono),
+            "duplicateNodeIds": sorted(
+                cid for cid, count in chrono_nodes.items() if count > 1
+            ),
+        },
+        "chronoIdentityVocabulary": {
+            "referencedCount": len(participant_ids),
+            "undeclared": sorted(participant_ids - authored_identities),
+        },
+    }
+    issue_count = sum(
+        len(value)
+        for section in observation.values()
+        for key, value in section.items()
+        if key not in {
+            "authoredCount", "uniqueAuthoredCount", "authoredChronoCount",
+            "uniqueAuthoredChronoCount", "referencedCount",
+        }
+        and isinstance(value, list)
+    )
+    return {"complete": issue_count == 0, "issueCount": issue_count, **observation}
+
+
+def _expectation_audit(
+    report: dict[str, Any],
+    expectations: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Compare explicit smoke expectations without changing production truth."""
+    expected = dict(expectations or {})
+    failures: list[dict[str, Any]] = []
+
+    def compare(code: str, actual: Any, wanted: Any) -> None:
+        if wanted is not None and actual != wanted:
+            failures.append({"code": code, "expected": wanted, "actual": actual})
+
+    compare("scope_mismatch", report["authority"]["scope"], expected.get("scope"))
+    counts = {
+        "frame_count": report["coverage"]["frames"]["authoredCount"],
+        "clip_count": report["coverage"]["clips"]["authoredCount"],
+        "gap_count": report["gaps"]["count"],
+        "drop_count": sum(len(values) for values in report["drops"].values()),
+    }
+    for key, actual in counts.items():
+        compare(f"{key}_mismatch", actual, expected.get(key))
+    frame_guide = expected.get("frame_budget_guide")
+    frame_guide_observation = None
+    if isinstance(frame_guide, int):
+        frame_guide_observation = {
+            "guide": frame_guide,
+            "actual": counts["frame_count"],
+            "delta": counts["frame_count"] - frame_guide,
+        }
+    minimum = expected.get("min_clip_count")
+    if isinstance(minimum, int) and counts["clip_count"] < minimum:
+        failures.append({
+            "code": "clip_count_below_minimum",
+            "expected": minimum,
+            "actual": counts["clip_count"],
+        })
+    required_supplied = expected.get("required_supplied_entity_kinds")
+    if isinstance(required_supplied, list):
+        actual = set(report.get("suppliedEntityKinds") or [])
+        for kind in required_supplied:
+            if str(kind) not in actual:
+                failures.append({
+                    "code": "supplied_entity_kind_missing",
+                    "expected": str(kind),
+                    "actual": sorted(actual),
+                })
+    if expected.get("contract_audit_complete") is True and not report["contractAudit"]["complete"]:
+        failures.append({
+            "code": "contract_audit_incomplete",
+            "expected": True,
+            "actual": False,
+        })
+    if expected.get("graph_handoff_complete") is True and not report[
+        "graphHandoffObservation"
+    ]["complete"]:
+        failures.append({
+            "code": "graph_handoff_incomplete",
+            "expected": True,
+            "actual": False,
+        })
+    return {
+        "declared": bool(expected),
+        "complete": not failures,
+        "expected": expected,
+        "frameGuideObservation": frame_guide_observation,
+        "failureCount": len(failures),
+        "failures": failures,
+    }
+
+
 def build_package_smoke_trace(
     project_dir: Path | str,
     *,
     scope: str | None = None,
     state: dict[str, Any] | None = None,
+    expectations: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Return stable report/package/gap text without executing media work."""
     root = Path(project_dir).resolve()
@@ -393733,6 +394072,8 @@ def build_package_smoke_trace(
         for path in source_files
     ]
     coverage = _coverage(graph, packages)
+    contract_audit = _contract_audit(packages)
+    graph_handoff = _graph_handoff_observation(graph)
     gaps = [dict(gap) for gap in registry.gaps()]
     report: dict[str, Any] = {
         "schema": TRACE_SCHEMA,
@@ -393772,12 +394113,21 @@ def build_package_smoke_trace(
             "byKind": _counts(str(gap.get("kind") or "") for gap in gaps),
         },
         "coverage": coverage,
+        "contractAudit": contract_audit,
+        "graphHandoffObservation": graph_handoff,
+        "suppliedEntityKinds": sorted({
+            str(row["authoredPackage"].get("entity_kind") or "")
+            for row in package_rows
+            if row["effectiveSelectedBranch"] == "supplied_reference"
+            and str(row["authoredPackage"].get("entity_kind") or "")
+        }),
         "drops": {
             family: details["missingFromPackages"]
             for family, details in coverage.items()
             if details["missingFromPackages"]
         },
     }
+    report["expectations"] = _expectation_audit(report, expectations)
     trace_hash = digest_text(
         canonical_dumps(
             {
@@ -393821,6 +394171,12 @@ def _summary(report: dict[str, Any]) -> str:
             f"readiness: {readiness}",
             f"gaps: {report['gaps']['count']}",
             f"drops: {drops}",
+            "graph handoff: "
+            + (
+                "complete"
+                if report["graphHandoffObservation"]["complete"]
+                else f"{report['graphHandoffObservation']['issueCount']} observed issue(s)"
+            ),
             f"trace hash: {report['traceHash']}",
             "",
         )
@@ -393833,9 +394189,12 @@ def write_package_smoke_trace(
     *,
     scope: str | None = None,
     state: dict[str, Any] | None = None,
+    expectations: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Write a deterministic text-only trace and return its in-memory form."""
-    trace = build_package_smoke_trace(project_dir, scope=scope, state=state)
+    trace = build_package_smoke_trace(
+        project_dir, scope=scope, state=state, expectations=expectations
+    )
     target = Path(output_dir)
     target.mkdir(parents=True, exist_ok=True)
     (target / "report.json").write_text(
@@ -393859,6 +394218,11 @@ def main(argv: list[str] | None = None) -> int:
         help="optional production-state JSON containing operator-supplied asset bindings",
     )
     parser.add_argument("--expect-trace-hash", default="")
+    parser.add_argument(
+        "--expectations",
+        type=Path,
+        help="optional JSON expectations; mismatches are reported and return non-zero",
+    )
     parser.add_argument("--verify-repeat", action="store_true")
     args = parser.parse_args(argv)
 
@@ -393867,11 +394231,17 @@ def main(argv: list[str] | None = None) -> int:
         state = json.loads(args.state.read_text(encoding="utf-8"))
         if not isinstance(state, dict):
             raise SystemExit("package smoke state must be a JSON object")
+    expectations = None
+    if args.expectations is not None:
+        expectations = json.loads(args.expectations.read_text(encoding="utf-8"))
+        if not isinstance(expectations, dict):
+            raise SystemExit("package smoke expectations must be a JSON object")
     trace = write_package_smoke_trace(
         args.project_dir,
         args.output_dir,
         scope=args.scope,
         state=state,
+        expectations=expectations,
     )
     trace_hash = str(trace["report"]["traceHash"])
     if args.verify_repeat:
@@ -393879,6 +394249,7 @@ def main(argv: list[str] | None = None) -> int:
             args.project_dir,
             scope=args.scope,
             state=state,
+            expectations=expectations,
         )
         if canonical_dumps(trace) != canonical_dumps(repeated):
             raise SystemExit("package smoke trace changed between identical reads")
@@ -393887,7 +394258,7 @@ def main(argv: list[str] | None = None) -> int:
             f"package smoke trace mismatch: expected {args.expect_trace_hash}, got {trace_hash}"
         )
     print(_summary(trace["report"]), end="")
-    return 0
+    return 0 if trace["report"]["expectations"]["complete"] else 1
 
 
 if __name__ == "__main__":
@@ -396587,6 +396958,12 @@ def plan_packages(
     produced: dict[str, str] = {}
     for record in records:
         existing = get_artifact(production, record.identity)
+        if _is_unmaterialized_operator_input(existing):
+            # A user upload is an input binding for the supplied-reference
+            # branch until a package operation has materialized/stamped the
+            # canonical base.  It is not itself proof that this package already
+            # completed under the current authoring revision.
+            existing = {}
         if existing.get("artifact_alias_of"):
             existing = {}
         if not existing:
@@ -396596,12 +396973,19 @@ def plan_packages(
                 record.package.get("page_id"),
                 record.package.get("clip_id"),
                 record.package.get("cast_id"),
+                record.package.get("prop_id"),
+                record.package.get("location_id"),
             ):
                 if alt:
                     candidate = get_artifact(production, str(alt))
                     # Frame aliases are UI lookup conveniences. They can point
                     # at a clip, but cannot prove the logical package current.
                     if candidate.get("artifact_alias_of"):
+                        continue
+                    if _is_unmaterialized_operator_input(candidate):
+                        # Resolver still sees this row in ``production`` and
+                        # binds it as ``supplied_root``.  Planner deliberately
+                        # does not reinterpret the same row as package output.
                         continue
                     if (
                         registry.authoring_revision
@@ -396660,6 +397044,33 @@ def plan_packages(
         if rel and readiness == COMPLETE:
             produced[record.identity] = rel
     return planned
+
+
+def _is_unmaterialized_operator_input(artifact: dict[str, Any]) -> bool:
+    """True when a durable row is a supplied input, not package output.
+
+    Upload routes predate package fingerprints and store the source image under
+    the entity CID.  Treating that row as a completed package makes a current
+    package look stale (and previously did so only for cast because the alias
+    lookup omitted prop/location).  Once canonical materialization records any
+    package fingerprint/package id, the row is ordinary production output.
+    """
+    if not artifact:
+        return False
+    supplied = bool(artifact.get("user_uploaded")) or str(
+        artifact.get("modified_by") or artifact.get("source") or ""
+    ).strip().lower() in {"ui_upload", "user_uploaded", "uploaded"}
+    if not supplied:
+        return False
+    return not any(
+        str(artifact.get(key) or "").strip()
+        for key in (
+            "package_id",
+            "input_package_hash",
+            "reference_binding_hash",
+            "input_authoring_revision",
+        )
+    )
 
 
 def package_scope_aliases(record: PackageRecord) -> frozenset[str]:
@@ -622861,14 +623272,20 @@ FIXTURE = (
     / "storyatom_package_smoke"
     / "orchid_wave4_20260818"
 )
-CURRENT_FIXTURE = (
+LOSSY_FIXTURE = (
     Path(__file__).resolve().parent
     / "fixtures"
     / "storyatom_package_smoke"
     / "orchid_reference_contract_20260818"
 )
-EXPECTED_TRACE_HASH = "b57323b0f9aa37c80cd3ad43d230602e4fed29ee950ca2ffbc32151047b9bba4"
-EXPECTED_CURRENT_TRACE_HASH = "f6f97ed7c527b71572448cdc9e28bde6240d5babe5576fc378c1f952ed3bd0e6"
+CANONICAL_FIXTURE = (
+    Path(__file__).resolve().parent
+    / "fixtures"
+    / "storyatom_package_smoke"
+    / "orchid_confident_short_film_20260818"
+)
+EXPECTED_TRACE_HASH = "13fa1f8088aad20180010364fc02edcde5b49df8dc951327a964f3923781704f"
+EXPECTED_CURRENT_TRACE_HASH = "1fb83e8a045bd469c333378b7f2a9e90826aa25a4e1c6f544d8db53136eec4c9"
 
 
 def test_orchid_package_trace_is_deterministic_and_media_free(
@@ -622967,10 +623384,10 @@ def test_orchid_package_trace_preserves_exact_package_order_and_authored_payload
 
 def test_current_orchid_trace_exercises_supplied_and_generated_branches() -> None:
     state = json.loads(
-        (CURRENT_FIXTURE / "smoke_production_state.json").read_text(encoding="utf-8")
+        (LOSSY_FIXTURE / "smoke_production_state.json").read_text(encoding="utf-8")
     )
     trace = build_package_smoke_trace(
-        CURRENT_FIXTURE,
+        LOSSY_FIXTURE,
         scope="feature-length",
         state=state,
     )
@@ -622978,11 +623395,21 @@ def test_current_orchid_trace_exercises_supplied_and_generated_branches() -> Non
 
     assert report["traceHash"] == EXPECTED_CURRENT_TRACE_HASH
     assert report["providerCalls"] == 0
-    assert report["packages"]["declaredCount"] == 246
+    assert report["packages"]["declaredCount"] == 250
     assert report["packages"]["byEffectiveBranch"] == {
         "gen_reference": 50,
         "supplied_reference": 3,
     }
+    assert report["packages"]["byReadiness"] == {
+        "ready_for_generation": 44,
+        "waiting_for_parent": 206,
+    }
+    assert report["contractAudit"] == {
+        "complete": True,
+        "issueCount": 0,
+        "issues": [],
+    }
+    assert report["suppliedEntityKinds"] == ["cast", "location", "prop"]
     supplied = {
         row["packageId"]: row["suppliedAsset"]
         for row in trace["packages"]
@@ -622998,6 +623425,16 @@ def test_current_orchid_trace_exercises_supplied_and_generated_branches() -> Non
         for row in trace["packages"]
         if row["packageId"] in supplied
     )
+    packages = {row["packageId"]: row["authoredPackage"] for row in trace["packages"]}
+    assert packages["pkg_cast_aqiao_state_aqiao_brushing"]["parent_package_id"] == (
+        "pkg_cast_aqiao_age_aqiao_child"
+    )
+    assert packages["pkg_cast_mei_state_mei_rehearsal"]["parent_package_id"] == (
+        "pkg_cast_mei_age_mei_adult"
+    )
+    assert packages["pkg_cast_sister_wan_state_sister_wan_chair"][
+        "parent_package_id"
+    ] == "pkg_cast_sister_wan_age_sister_wan_adult"
     assert report["gaps"] == {
         "count": 5,
         "byKind": {
@@ -623006,9 +623443,83 @@ def test_current_orchid_trace_exercises_supplied_and_generated_branches() -> Non
         },
     }
     assert set(report["drops"]) == {"castStates", "propModes"}
-    assert {path.suffix for path in (CURRENT_FIXTURE / "smoke_assets").iterdir()} == {
+    assert report["graphHandoffObservation"]["complete"] is False
+    assert report["graphHandoffObservation"]["issueCount"] == 204
+    assert report["graphHandoffObservation"]["dialogue"][
+        "claimedMoreThanOnce"
+    ] == [f"dlg_{number:04d}" for number in range(26, 41)]
+    assert report["graphHandoffObservation"]["scenePartition"]["unclaimed"] == [
+        "chr_0014", "chr_0015", "chr_0016",
+    ]
+    assert {path.suffix for path in (LOSSY_FIXTURE / "smoke_assets").iterdir()} == {
         ".txt"
     }
+
+
+def test_current_orchid_trace_fails_the_declared_short_film_handoff() -> None:
+    state = json.loads(
+        (LOSSY_FIXTURE / "smoke_production_state.json").read_text(encoding="utf-8")
+    )
+    expectations = json.loads(
+        (LOSSY_FIXTURE / "desired_short_film_handoff.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    report = build_package_smoke_trace(
+        LOSSY_FIXTURE,
+        scope="feature-length",
+        state=state,
+        expectations=expectations,
+    )["report"]
+
+    assert report["expectations"]["complete"] is False
+    assert {
+        failure["code"] for failure in report["expectations"]["failures"]
+    } == {
+        "scope_mismatch",
+        "clip_count_below_minimum",
+        "gap_count_mismatch",
+        "drop_count_mismatch",
+        "graph_handoff_incomplete",
+    }
+    assert report["expectations"]["frameGuideObservation"] == {
+        "guide": 24,
+        "actual": 0,
+        "delta": -24,
+    }
+
+
+def test_canonical_frozen_graph_is_the_complete_media_free_smoke_source() -> None:
+    state = json.loads(
+        (CANONICAL_FIXTURE / "smoke_production_state.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    expectations = json.loads(
+        (CANONICAL_FIXTURE / "expectations.json").read_text(encoding="utf-8")
+    )
+    trace = build_package_smoke_trace(
+        CANONICAL_FIXTURE,
+        scope="short-film",
+        state=state,
+        expectations=expectations,
+    )
+    report = trace["report"]
+
+    assert report["traceHash"] == "56d91c34ded48afca8101c0c1da75ef9ae9deead67e8070b17e9dd761c681715"
+    assert report["providerCalls"] == 0
+    assert {row["name"]: row["sha256"] for row in report["sourceFiles"]} == {
+        "generation_packages.json": "e5306196d8e2e2073f93e43365d66d8b949327a9e5896e6d13481a711ab4c5d4",
+        "project_graph.json": "57bafdff70c329960d597b1c0c894bb9e39cb8a45b473e77b0f350d600f07e76",
+    }
+    assert report["packages"]["declaredCount"] == 327
+    assert report["coverage"]["frames"]["authoredCount"] == 134
+    assert report["coverage"]["clips"]["authoredCount"] == 30
+    assert report["drops"] == {}
+    assert report["contractAudit"]["complete"] is True
+    assert report["graphHandoffObservation"]["complete"] is True
+    assert report["suppliedEntityKinds"] == ["cast", "location", "prop"]
+    assert report["expectations"]["complete"] is True
 ```
 
 ## `tests/test_storyatom_packages.py`
@@ -658751,6 +659262,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 import os
 import socket
@@ -660769,6 +661281,38 @@ def _attach_alerts_to_registered_breakers() -> int:
 
 
 app = FastAPI(title="MorpheusWire Web Gateway", version="0.1.0")
+
+
+@app.get("/api/dev/storyatom-package-smoke")
+async def frozen_storyatom_package_smoke() -> dict[str, Any]:
+    """Return the canonical media-free gate walkthrough in explicit dev mode."""
+    if os.getenv("MORPHEUSWIRE_ENABLE_PACKAGE_SMOKE", "").strip().lower() not in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }:
+        raise HTTPException(status_code=404, detail="Package smoke is disabled")
+    from pipeline.storyatom.package_smoke_studio import (
+        build_smoke_studio_walkthrough,
+    )
+
+    fixture = (
+        APP_DIR
+        / "tests"
+        / "fixtures"
+        / "storyatom_package_smoke"
+        / "orchid_confident_short_film_20260818"
+    )
+    state_path = fixture / "smoke_production_state.json"
+    if not state_path.is_file():
+        raise HTTPException(status_code=503, detail="Frozen package smoke fixture is missing")
+    production_state = json.loads(state_path.read_text(encoding="utf-8"))
+    return build_smoke_studio_walkthrough(
+        fixture,
+        scope="short-film",
+        production_state=production_state,
+    )
 
 # Pillar 3.1 — Wrap every FastAPI route in an OTel span so the active
 # span context (and therefore traceparent / trace_id / span_id) is

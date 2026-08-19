@@ -145,6 +145,7 @@ export SW_SERVER_URL="${SW_SERVER_URL:-http://127.0.0.1:${SW_PORT}}"
 # checkout (with only .env present) still gets a working frontend proxy.
 export VITE_API_URL="${VITE_API_URL:-http://localhost:${WEB_PORT}}"
 export MORPHEUSWIRE_LOCAL_DEV=1
+export MORPHEUSWIRE_ENABLE_PACKAGE_SMOKE="${MORPHEUSWIRE_ENABLE_PACKAGE_SMOKE:-1}"
 export SCREENWIRE_LOCAL_DEV="${SCREENWIRE_LOCAL_DEV:-1}"
 # Default OFF: local workers may point at the shared Supabase project for
 # deploy-parity reads, but they must not consume queue rows unless the

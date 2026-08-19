@@ -1,0 +1,22 @@
+{
+  "artifacts": {
+    "cast_aqiao": {
+      "image_artifact_id": "smoke_assets/cast_aqiao.supplied.txt",
+      "modified_by": "ui_upload",
+      "status": "complete",
+      "user_uploaded": true
+    },
+    "loc_carriage": {
+      "image_artifact_id": "smoke_assets/loc_carriage.supplied.txt",
+      "modified_by": "ui_upload",
+      "status": "complete",
+      "user_uploaded": true
+    },
+    "prop_bronze_mirror": {
+      "image_artifact_id": "smoke_assets/prop_bronze_mirror.supplied.txt",
+      "modified_by": "ui_upload",
+      "status": "complete",
+      "user_uploaded": true
+    }
+  }
+}

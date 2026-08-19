@@ -51,6 +51,25 @@ jobs:
         run: |
           mkdir -p /tmp/projects /tmp/logs
           python -m pytest tests/ -m "not live and not network and not e2e" --tb=short -q
+      - name: Verify frozen Story Atom package and Studio smoke
+        # This is the canonical package-transport fixture. It consumes the
+        # committed Story Atom graph only; no Story Atom or media provider is
+        # available in this job. Keep it explicit even though the full pytest
+        # run includes these tests so fixture routing cannot disappear unnoticed.
+        env:
+          MORPHEUSWIRE_PROJECTS_ROOT: /tmp/projects
+          MORPHEUSWIRE_LOG_DIR: /tmp/logs
+          MORPHEUSWIRE_ALLOW_NETWORK_TESTS: '0'
+        run: |
+          python -m pytest -q tests/test_storyatom_package_smoke.py tests/test_storyatom_package_smoke_studio.py
+          python -m pipeline.storyatom.package_smoke \
+            tests/fixtures/storyatom_package_smoke/orchid_confident_short_film_20260818 \
+            /tmp/orchid-confident-smoke \
+            --scope short-film \
+            --state tests/fixtures/storyatom_package_smoke/orchid_confident_short_film_20260818/smoke_production_state.json \
+            --expectations tests/fixtures/storyatom_package_smoke/orchid_confident_short_film_20260818/expectations.json \
+            --expect-trace-hash 56d91c34ded48afca8101c0c1da75ef9ae9deead67e8070b17e9dd761c681715 \
+            --verify-repeat
       - name: Dependency audit
         # Was silently neutered with "|| true"; surface audit results instead.
         # Kept non-blocking for now so a freshly-published CVE can't wedge the
@@ -98,14 +117,40 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: apps/morpheus-studio/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
       - name: Install dependencies
         run: npm ci
+      - name: Install gateway dependencies
+        run: pip install -r ../../requirements.txt
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium
       - name: Run smoke tests (baseline)
         # Baseline run: only the unauthenticated "app loads" test passes
         # without the backend stack. Full suite requires local-dev harness.
         run: npx playwright test --grep "app loads and access portal renders"
+      - name: Run frozen package gate walkthrough
+        env:
+          MORPHEUSWIRE_ENABLE_PACKAGE_SMOKE: '1'
+          MORPHEUSWIRE_ALLOW_NETWORK_TESTS: '0'
+          MORPHEUSWIRE_PROJECTS_ROOT: /tmp/projects
+          MORPHEUSWIRE_LOG_DIR: /tmp/logs
+          PORT: '3000'
+          VITE_API_URL: http://127.0.0.1:3000
+        run: |
+          mkdir -p /tmp/projects /tmp/logs
+          PYTHONPATH=../.. python -m web.gateway >/tmp/morpheus-package-smoke-gateway.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            curl --fail --silent http://127.0.0.1:3000/healthz >/dev/null && break
+            if [ "$attempt" = 60 ]; then
+              cat /tmp/morpheus-package-smoke-gateway.log
+              exit 1
+            fi
+            sleep 1
+          done
+          npx playwright test e2e/package-smoke.spec.ts --project=chromium
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@v4
