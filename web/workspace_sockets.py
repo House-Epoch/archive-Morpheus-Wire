@@ -37,8 +37,8 @@ class Socket:
     id: str
     """Dotted socket name the UI renders, e.g. ``outline.synopsis.premise``."""
 
-    select: str
-    """cid prefix identifying the nodes this socket reads, e.g. ``syn_``."""
+    select: str | tuple[str, ...]
+    """cid prefix(es) identifying the nodes this socket reads, e.g. ``syn_``."""
 
     field: str = ""
     """Field on the node. Empty means the socket wants the node id itself."""
@@ -309,7 +309,7 @@ SCRIPT_SOCKETS: tuple[Socket, ...] = (
     ),
     Socket(
         "script.dialogue",
-        "dlg_",
+        ("dlg_", "dlgx_"),
         many=True,
         fields=(
             "text", "speaker", "addressee", "line", "delivery",
@@ -433,7 +433,8 @@ def resolve_socket(graph: dict[str, Any], socket: Socket) -> tuple[Any, bool]:
     """
     from pipeline.storyatom.v15_graph import _nodes_by_prefix
 
-    rows = _nodes_by_prefix(graph, socket.select)
+    prefixes = (socket.select,) if isinstance(socket.select, str) else socket.select
+    rows = [row for prefix in prefixes for row in _nodes_by_prefix(graph, prefix)]
 
     if socket.count:
         return len(rows), True
