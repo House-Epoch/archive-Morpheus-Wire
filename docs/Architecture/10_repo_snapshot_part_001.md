@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-19T20:32:42.144617+00:00`
+- Generated at: `2026-08-19T20:45:49.063544+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2038`
 - Text files embedded: `1995`
 - Binary files summarized: `43`
-- Total bytes scanned: `32240187`
+- Total bytes scanned: `32241845`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -278990,6 +278990,21 @@ def _package_cast_plan(
     return authority, planned, executable
 
 
+def _recoverable_sublocation_placeholder(item: Any) -> bool:
+    """True only for Story Atom's non-executable named-room placeholder.
+
+    These rows deliberately carry no provider payload.  The graph reference
+    lane can render the same authored sublocation as a parent-image edit, but
+    only after its exact parent has been resolved.  All other blocked package
+    states remain terminal.
+    """
+    return (
+        _text(getattr(item, "identity", "")).startswith("pkg_subloc_")
+        and _text(getattr(item, "readiness", "")) == "waiting_for_story_atom"
+        and "not provider_ready" in _text(item.why())
+    )
+
+
 def _select_reference_tasks(
     sa: StoryAtomGraph,
     *,
@@ -279014,6 +279029,8 @@ def _select_reference_tasks(
     )
     def package_owns(task: _ReferenceTask) -> bool:
         for item in package_planned:
+            if _recoverable_sublocation_placeholder(item):
+                continue
             package = item.package
             if task.role in {"cast", "crowd"} and item.kind == "cast_base":
                 if _text(package.get("cast_id") or package.get("entity_id")) == task.cid:
@@ -279222,6 +279239,11 @@ async def run_reference_generation(
         executable_ids = {item.identity for item in package_executable}
         for item in package_planned:
             if item.identity in executable_ids:
+                continue
+            if _recoverable_sublocation_placeholder(item):
+                report.notes.append(
+                    f"{item.identity}: rendering as an exact parent-image sublocation edit"
+                )
                 continue
             if item.readiness == "complete":
                 report.skipped.append(item.identity)
@@ -621897,7 +621919,12 @@ from pipeline.storyatom.packages.registry import (
 )
 from pipeline.storyatom.packages.resolver import ResolvedBindings
 from pipeline.storyatom.location_degree_views import view_cells_for_row
-from pipeline.media.reference_workflow import MediaWorkflowError, _node_prompt, _tasks
+from pipeline.media.reference_workflow import (
+    MediaWorkflowError,
+    _node_prompt,
+    _recoverable_sublocation_placeholder,
+    _tasks,
+)
 from pipeline.video_clip_preset import VIDEO_CLIP_MECHANICAL_PREFIX
 
 
@@ -622790,6 +622817,22 @@ def test_named_sublocation_without_description_uses_parent_edit_context() -> Non
     assert "Vocal booth, an interior space within United Western Recorders" in prompt
     assert "Preserve the parent location's established visual identity" in prompt
     assert "worn 1960s recording studio" in prompt
+
+
+def test_only_non_provider_ready_sublocation_placeholder_is_recoverable() -> None:
+    placeholder = SimpleNamespace(
+        identity="pkg_subloc_studio_vocal_booth",
+        readiness="waiting_for_story_atom",
+        why=lambda: "waiting_for_story_atom (package is not provider_ready)",
+    )
+    blocked_cast = SimpleNamespace(
+        identity="pkg_cast_sinatra",
+        readiness="waiting_for_story_atom",
+        why=lambda: "waiting_for_story_atom (package is not provider_ready)",
+    )
+
+    assert _recoverable_sublocation_placeholder(placeholder)
+    assert not _recoverable_sublocation_placeholder(blocked_cast)
 
 
 def test_current_graph_reference_transports_one_exact_agent_field() -> None:

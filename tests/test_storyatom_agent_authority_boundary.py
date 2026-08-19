@@ -29,7 +29,12 @@ from pipeline.storyatom.packages.registry import (
 )
 from pipeline.storyatom.packages.resolver import ResolvedBindings
 from pipeline.storyatom.location_degree_views import view_cells_for_row
-from pipeline.media.reference_workflow import MediaWorkflowError, _node_prompt, _tasks
+from pipeline.media.reference_workflow import (
+    MediaWorkflowError,
+    _node_prompt,
+    _recoverable_sublocation_placeholder,
+    _tasks,
+)
 from pipeline.video_clip_preset import VIDEO_CLIP_MECHANICAL_PREFIX
 
 
@@ -922,6 +927,22 @@ def test_named_sublocation_without_description_uses_parent_edit_context() -> Non
     assert "Vocal booth, an interior space within United Western Recorders" in prompt
     assert "Preserve the parent location's established visual identity" in prompt
     assert "worn 1960s recording studio" in prompt
+
+
+def test_only_non_provider_ready_sublocation_placeholder_is_recoverable() -> None:
+    placeholder = SimpleNamespace(
+        identity="pkg_subloc_studio_vocal_booth",
+        readiness="waiting_for_story_atom",
+        why=lambda: "waiting_for_story_atom (package is not provider_ready)",
+    )
+    blocked_cast = SimpleNamespace(
+        identity="pkg_cast_sinatra",
+        readiness="waiting_for_story_atom",
+        why=lambda: "waiting_for_story_atom (package is not provider_ready)",
+    )
+
+    assert _recoverable_sublocation_placeholder(placeholder)
+    assert not _recoverable_sublocation_placeholder(blocked_cast)
 
 
 def test_current_graph_reference_transports_one_exact_agent_field() -> None:

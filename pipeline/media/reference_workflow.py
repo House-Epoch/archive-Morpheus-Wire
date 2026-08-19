@@ -1168,6 +1168,21 @@ def _package_cast_plan(
     return authority, planned, executable
 
 
+def _recoverable_sublocation_placeholder(item: Any) -> bool:
+    """True only for Story Atom's non-executable named-room placeholder.
+
+    These rows deliberately carry no provider payload.  The graph reference
+    lane can render the same authored sublocation as a parent-image edit, but
+    only after its exact parent has been resolved.  All other blocked package
+    states remain terminal.
+    """
+    return (
+        _text(getattr(item, "identity", "")).startswith("pkg_subloc_")
+        and _text(getattr(item, "readiness", "")) == "waiting_for_story_atom"
+        and "not provider_ready" in _text(item.why())
+    )
+
+
 def _select_reference_tasks(
     sa: StoryAtomGraph,
     *,
@@ -1192,6 +1207,8 @@ def _select_reference_tasks(
     )
     def package_owns(task: _ReferenceTask) -> bool:
         for item in package_planned:
+            if _recoverable_sublocation_placeholder(item):
+                continue
             package = item.package
             if task.role in {"cast", "crowd"} and item.kind == "cast_base":
                 if _text(package.get("cast_id") or package.get("entity_id")) == task.cid:
@@ -1400,6 +1417,11 @@ async def run_reference_generation(
         executable_ids = {item.identity for item in package_executable}
         for item in package_planned:
             if item.identity in executable_ids:
+                continue
+            if _recoverable_sublocation_placeholder(item):
+                report.notes.append(
+                    f"{item.identity}: rendering as an exact parent-image sublocation edit"
+                )
                 continue
             if item.readiness == "complete":
                 report.skipped.append(item.identity)
