@@ -659,6 +659,37 @@ def test_retry_binds_completed_job_revision_over_web_pod_hash(
     assert response.json()["expectedAuthoringRevision"] == inherited
 
 
+def test_replan_required_prefers_worker_current_revision_over_completed_job(
+    tmp_path: Path,
+) -> None:
+    inherited = "sha256:" + ("a" * 64)
+    current = "sha256:" + ("b" * 64)
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        failed_job={
+            "job_key": "video_generation",
+            "target_phase": 6,
+            "expected_authoring_revision": inherited,
+            "payload": {
+                "failure_cause": "authoring_revision_replan_required",
+                "expected_authoring_revision": inherited,
+                "current_authoring_revision": current,
+                "replanRequired": True,
+            },
+        },
+        completed_job_revision=inherited,
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/video_generation/retry")
+
+    assert response.status_code == 200, response.json()
+    spawn = next(payload for name, payload in calls if name == "spawn")
+    assert spawn[2]["expected_authoring_revision"] == current
+    assert response.json()["expectedAuthoringRevision"] == current
+
+
 def test_retry_of_a_paid_worker_records_spend_consent_before_spawning(tmp_path: Path) -> None:
     """Retry IS the spend yes for a paid stage, and it must be recorded server-side.
 

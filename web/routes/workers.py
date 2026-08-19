@@ -315,6 +315,18 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
         worker tree. Completed authoring jobs already recorded the fingerprint
         the worker will see again. That value is the project authority.
         """
+        payload = (
+            failed_job.get("payload")
+            if isinstance(failed_job, dict) and isinstance(failed_job.get("payload"), dict)
+            else {}
+        )
+        failure_cause = str(payload.get("failure_cause") or "").strip()
+        observed = _observed_authoring_revision(failed_job)
+        if failure_cause == "authoring_revision_replan_required" and observed:
+            # The worker explicitly reported that execution moved Story Atom
+            # from expected A to current B. Preferring an older completed-job
+            # fingerprint here creates an A -> B -> retry-A loop.
+            return observed, "observed_replan"
         inherited = ""
         getter = deps.authoring_revision_from_completed_jobs
         if getter is not None:
@@ -339,7 +351,6 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             )
         if inherited:
             return inherited, "inherited"
-        observed = _observed_authoring_revision(failed_job)
         if observed:
             return observed, "observed"
         return "", "unavailable"
