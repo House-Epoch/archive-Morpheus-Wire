@@ -23,7 +23,7 @@ from pipeline.storyatom.packages.execute import execute_packages
 from pipeline.storyatom.packages.instruction import package_instruction
 from pipeline.storyatom.production_state import empty_state, save_production_state, stamp_package_execution
 
-PIN = "22f7fe0b174424b216ebe57935668aaebacc2080"
+PIN = "3c1175b8993dd5c51f19f406ad56ee4cc7b4af63"
 
 CAST_BASE = {
     "package_kind": "cast_base",
