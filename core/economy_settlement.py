@@ -252,11 +252,34 @@ async def settle_job(
             logger.debug("settle_job_total_sum_failed hold=%s err=%s", hold_id, exc)
             platform_loss_usd = 0.0
 
-    # Production commits hold + wallet + ledger in one DB transaction. Keep
+    billing_mode = str(hold.get("billing_mode") or "legacy_prepaid").strip()
+    postpaid = billing_mode == "postpaid_meter"
+
+    # Production commits meter/hold + wallet + ledger in one DB transaction. Keep
     # the filtered-PATCH path for older schemas and lightweight test doubles.
     atomic = hasattr(persistence, "settle_hold_atomic")
     try:
-        if atomic:
+        if postpaid:
+            postpaid_settle = getattr(persistence, "settle_postpaid_meter_atomic", None)
+            if not callable(postpaid_settle):
+                raise RuntimeError("postpaid_settlement_rpc_unavailable")
+            transition = await postpaid_settle(
+                hold_id,
+                actual_cost_usd=actual_base_cost,
+                settled_credits=actual_credits,
+                description=(
+                    f"Charge for completed durable output from {stage_label_from_job_ref(pipeline_job_id)}"
+                    if durable_outputs_only
+                    else f"Charge for completed {stage_label_from_job_ref(pipeline_job_id)}"
+                ),
+                metadata={
+                    "usage_job_id": usage_job_id,
+                    "durable_outputs_only": durable_outputs_only,
+                    "cost_route": routed.as_dict() if routed is not None else None,
+                },
+            )
+            flipped = bool(transition and transition.get("transitioned"))
+        elif atomic:
             transition = await persistence.settle_hold_atomic(
                 hold_id,
                 actual_cost_usd=actual_base_cost,
@@ -288,7 +311,7 @@ async def settle_job(
         )
         return None
 
-    if not atomic and actual_credits < held_credits:
+    if not postpaid and not atomic and actual_credits < held_credits:
         refund = held_credits - actual_credits
         try:
             await persistence.credit_credits(
@@ -306,7 +329,7 @@ async def settle_job(
                 "(hold is settled; replay this refund manually)",
                 hold_id, user_id, held_credits - actual_credits, exc,
             )
-    elif not atomic and actual_credits > held_credits:
+    elif not postpaid and not atomic and actual_credits > held_credits:
         overage = actual_credits - held_credits
         try:
             await persistence.debit_credits(
@@ -370,8 +393,9 @@ async def settle_job(
         "usage_job_id": usage_job_id,
         "durable_outputs_only": durable_outputs_only,
         "cost_route": routed.as_dict() if routed is not None else None,
-        "refunded": max(0, held_credits - actual_credits),
-        "overage": max(0, actual_credits - held_credits),
+        "billing_mode": billing_mode,
+        "refunded": 0 if postpaid else max(0, held_credits - actual_credits),
+        "overage": 0 if postpaid else max(0, actual_credits - held_credits),
     }
 
 
@@ -427,6 +451,8 @@ async def release_hold(
     user_id = str(hold["user_id"])
     tier_id = str(hold.get("tier_id") or "payg")
     held_credits = float(hold.get("hold_credits") or 0)
+    billing_mode = str(hold.get("billing_mode") or "legacy_prepaid").strip()
+    postpaid = billing_mode == "postpaid_meter"
 
     try:
         platform_loss_usd = await persistence.sum_job_total_api_cost(
@@ -438,7 +464,23 @@ async def release_hold(
 
     atomic = hasattr(persistence, "settle_hold_atomic")
     try:
-        if atomic:
+        if postpaid:
+            postpaid_settle = getattr(persistence, "settle_postpaid_meter_atomic", None)
+            if not callable(postpaid_settle):
+                raise RuntimeError("postpaid_settlement_rpc_unavailable")
+            transition = await postpaid_settle(
+                hold_id,
+                actual_cost_usd=0,
+                settled_credits=0,
+                release=True,
+                description=f"Closed uncharged meter for {stage_label_from_job_ref(pipeline_job_id)}",
+                metadata={
+                    "usage_job_id": usage_job_id,
+                    "platform_loss_usd": platform_loss_usd,
+                },
+            )
+            flipped = bool(transition and transition.get("transitioned"))
+        elif atomic:
             transition = await persistence.settle_hold_atomic(
                 hold_id,
                 actual_cost_usd=0,
@@ -463,7 +505,7 @@ async def release_hold(
         )
         return None
 
-    if not atomic and held_credits > 0:
+    if not postpaid and not atomic and held_credits > 0:
         try:
             await persistence.credit_credits(
                 user_id,
@@ -503,7 +545,8 @@ async def release_hold(
     return {
         "hold_id": hold_id,
         "pipeline_job_id": pipeline_job_id,
-        "released_credits": held_credits,
+        "released_credits": 0.0 if postpaid else held_credits,
+        "billing_mode": billing_mode,
         "platform_loss_usd": platform_loss_usd,
         "usage_job_id": usage_job_id,
     }

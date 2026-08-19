@@ -314,6 +314,36 @@ def test_production_atomic_settlement_owns_wallet_and_ledger_delta(monkeypatch):
     assert persistence.atomic_call["settled_credits"] == 19
 
 
+def test_postpaid_meter_debits_only_in_atomic_completion(monkeypatch):
+    class PostpaidPersistence(FakeSettlementPersistence):
+        def __init__(self):
+            super().__init__(hold_credits=146, actual_cost=0.65)
+            self.hold["billing_mode"] = "postpaid_meter"
+            self.postpaid_call = None
+
+        async def settle_postpaid_meter_atomic(self, hold_id, **kwargs):
+            self.postpaid_call = {"hold_id": hold_id, **kwargs}
+            return {"transitioned": True, "charged_credits": kwargs["settled_credits"]}
+
+        async def settle_hold_atomic(self, *args, **kwargs):  # pragma: no cover
+            raise AssertionError("legacy prepaid settlement must not run")
+
+        async def credit_credits(self, *args, **kwargs):  # pragma: no cover
+            raise AssertionError("post-paid completion never refunds an estimate")
+
+        async def debit_credits(self, *args, **kwargs):  # pragma: no cover
+            raise AssertionError("the database RPC owns the only debit")
+
+    persistence = PostpaidPersistence()
+    result = _run_settle(monkeypatch, persistence)
+
+    assert result["billing_mode"] == "postpaid_meter"
+    assert result["actual_credits"] == 19
+    assert result["refunded"] == 0
+    assert result["overage"] == 0
+    assert persistence.postpaid_call["settled_credits"] == 19
+
+
 def test_settle_lost_flip_leaves_the_wallet_untouched(monkeypatch):
     """The status flip is the lock: losing it must skip refund AND overage.
 

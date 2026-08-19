@@ -5696,7 +5696,7 @@ def _classify_failure_cause(
     ``project_path_too_long`` | ``project_files_missing`` |
     ``media_path_validation`` | ``replicate_api`` | ``xai_api`` |
     ``oom`` | ``disk_full`` | ``supabase_timeout`` | ``graph_validation`` |
-    ``pipeline_fail`` | ``unknown``.
+    ``pipeline_fail`` | ``provider_output_invalid`` | ``unknown``.
 
     ``stderr_tail`` and ``stdout_tail`` are the last N lines from each
     stream captured by ``_stream_subprocess_output``; only the final 40
@@ -5777,6 +5777,16 @@ def _classify_failure_cause(
     # a "needs your input" banner instead of "unknown failure".
     if any(marker in joined_all for marker in _FAILURE_GRAPH_VALIDATION_MARKERS):
         return "graph_validation"
+    # Story Atom already performs its own bounded model-call retries. If the
+    # final response is still structurally unreadable, the authored package is
+    # intact and downstream waves were deliberately not started. Classify the
+    # wrapper failure separately so the queue can resume from that checkpoint;
+    # do not modify or reinterpret vendor-authored output.
+    if (
+        "structurally unreadable authoring call" in joined_all
+        or ("authoringwavefailed" in joined_all and "exact outputs are preserved" in joined_all)
+    ):
+        return "provider_output_invalid"
     # Deterministic pipeline.runtime.log.fail() abort. Last-resort but distinct
     # from "unknown" so the UI can render the FAIL line as a known
     # actionable cause and the breaker can fingerprint it.
@@ -9571,6 +9581,39 @@ async def _run_claimed_job_body(
             early_failure_cause = _classify_failure_cause(
                 stderr_tail, effective_returncode, stdout_tail
             )
+            if early_failure_cause == "provider_output_invalid":
+                prior_payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+                retry_count = int(prior_payload.get("transient_authoring_retry_count") or 0)
+                if retry_count < 2:
+                    retry_payload = progress_state.snapshot_payload(target_phase=target_phase)
+                    retry_payload["transient_authoring_retry_count"] = retry_count + 1
+                    requeued = await _requeue_transient_supabase_job(
+                        persistence,
+                        job,
+                        project_id=project_id,
+                        job_key=job_key,
+                        target_phase=target_phase,
+                        active_phase=target_phase,
+                        progress=int((post_exit_row or {}).get("progress") or 0),
+                        payload=retry_payload,
+                        reason="storyatom_provider_output_invalid",
+                        error_summary=(
+                            "A Story Atom authoring response was structurally unreadable; "
+                            "the preserved checkpoint will be retried."
+                        ),
+                    )
+                    if requeued:
+                        if usage_handle is not None and tracker is not None:
+                            with suppress(Exception):
+                                await tracker.complete_job(
+                                    usage_handle,
+                                    status="interrupted",
+                                    metadata={
+                                        "reason": "provider_output_invalid",
+                                        "retry_count": retry_count + 1,
+                                    },
+                                )
+                        return
             if early_failure_cause == "authoring_revision_replan_required":
                 try:
                     replan_result = await _replan_fenced_authoring_transition(
@@ -9804,6 +9847,7 @@ async def _run_claimed_job_body(
                 "pipeline_fail",
                 "authoring_revision_mismatch",
                 "authoring_revision_replan_required",
+                "provider_output_invalid",
             }
             if failure_cause in soft_causes:
                 # Pull the actionable diagnostic line, strip the

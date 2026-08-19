@@ -37,7 +37,7 @@ TRANSACTION_COLUMNS = (
 HOLD_COLUMNS = (
     "id,user_id,pipeline_job_id,hold_credits,status,estimated_cost_usd,"
     "actual_cost_usd,settled_credits,tier_id,api_markup_rate,authoring_revision,"
-    "created_at,settled_at"
+    "billing_mode,created_at,settled_at"
 )
 SUBSCRIPTION_COLUMNS = (
     "id,user_id,tier_id,status,current_period_start,current_period_end,"
@@ -281,6 +281,7 @@ class Economy(Usage):
         tier_id: str,
         api_markup_rate: float,
         authoring_revision: str | None = None,
+        billing_mode: str = "legacy_prepaid",
     ) -> dict[str, Any]:
         revision = str(authoring_revision or "").strip() or None
         rows = await self.upsert_rows(
@@ -293,6 +294,7 @@ class Economy(Usage):
                 "tier_id": tier_id,
                 "api_markup_rate": api_markup_rate,
                 "authoring_revision": revision,
+                "billing_mode": str(billing_mode or "legacy_prepaid"),
                 "status": "held",
             },
             on_conflict="id",
@@ -381,6 +383,29 @@ class Economy(Usage):
                 "p_settled_credits": settled_credits,
                 "p_release": release,
                 "p_description": description,
+            },
+        )
+
+    async def settle_postpaid_meter_atomic(
+        self,
+        hold_id: str,
+        *,
+        actual_cost_usd: float,
+        settled_credits: float,
+        release: bool = False,
+        description: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Atomically close a post-paid meter and debit only completed work."""
+        return await self.rpc(
+            "economy_settle_postpaid_meter",
+            payload={
+                "p_hold_id": hold_id,
+                "p_actual_cost_usd": actual_cost_usd,
+                "p_settled_credits": settled_credits,
+                "p_release": release,
+                "p_description": description,
+                "p_metadata": metadata or {},
             },
         )
 

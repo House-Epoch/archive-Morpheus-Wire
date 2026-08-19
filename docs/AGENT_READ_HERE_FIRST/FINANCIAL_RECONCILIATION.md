@@ -36,12 +36,15 @@ and project. Gateways rolling ahead of that migration must page the ledger to
 exhaustion and return a recoverable error when no durable persistence is
 available; displaying a false zero is forbidden.
 
-Workers stamp the exact credit-hold ID into each usage attempt. A successful
-attempt settles canonical request costs through `core.cost_router`. A failed
-attempt may settle only provider calls whose declared output path exists as a
-durable project asset in Supabase Object Storage; all other spend is platform
-loss and the unused reservation is released. Historical balance correction is
-a separate, audited operation and must never be inferred from a UI rollout.
+Workers stamp the exact billing-meter ID into each usage attempt. New meters
+use `billing_mode=postpaid_meter` and move no wallet credits when work starts.
+A successful attempt atomically debits the canonical request cost through
+`core.cost_router` when the completed work settles. A failed attempt may charge
+only provider calls whose declared output path exists as a durable project
+asset in Supabase Object Storage; all other spend is platform loss and the
+meter closes without a wallet transaction. Legacy prepaid holds retain their
+refund behavior until drained. Historical balance correction is a separate,
+audited operation and must never be inferred from a UI rollout.
 
 ### xAI video has no rung-2 source (open vendor ask)
 
@@ -191,8 +194,9 @@ fails.
   snapshotted into the payment order before Stripe checkout.
 - Media and text settle from aggregate canonical job cost. Per-request
   rounding is forbidden because it makes realized margin drift from the model.
-- A pipeline hold reserves the full current media plan ceiling. Image plans
-  include the explicit retry headroom defined by the versioned rate card.
+- Paid pipeline work uses a one-credit solvency doorway and a non-financial
+  execution meter. It never reserves the media-plan ceiling or reduces the
+  displayed wallet before completed work exists.
 - Unlimited provider generation is not a supported product.
 
 Stripe card fees are a payment cost, not provider COGS. Financial reporting

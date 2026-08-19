@@ -99,3 +99,13 @@ def test_short_missing_path_remains_a_missing_project_file() -> None:
     ]
 
     assert worker._classify_failure_cause(stderr, 1, []) == "project_files_missing"
+
+
+def test_storyatom_structurally_unreadable_output_is_retryable_provider_failure() -> None:
+    stderr = [
+        "storyatom.waves.runner.AuthoringWaveFailed: wave 11 has 1 structurally "
+        "unreadable authoring call(s); exact outputs are preserved under agents/wave_11, "
+        "and downstream waves were not started"
+    ]
+
+    assert worker._classify_failure_cause(stderr, 1, []) == "provider_output_invalid"
