@@ -416,7 +416,12 @@ async def test_package_native_references_keep_provider_operation_prefixes(
 
     assert report.failed == []
     assert len(prompts) == 3
-    assert prompts[0].index("One full-body identity reference") < prompts[0].index(
+    cast_base_prefix = (
+        "White gray gradient background fullbody image of this character "
+        "in safe undergarments, neutral pose."
+    )
+    assert prompts[0].index("live action") < prompts[0].index(cast_base_prefix)
+    assert prompts[0].index(cast_base_prefix) < prompts[0].index(
         "Ren has a narrow face"
     )
     assert prompts[1].index("Maintain identity of the reference image") < prompts[
@@ -443,6 +448,51 @@ async def test_package_native_references_keep_provider_operation_prefixes(
     )[0]
     assert stale_base.readiness == "stale"
     assert stale_base.reason == "provider_operation_preset_changed"
+
+
+def test_cast_base_instruction_serializes_only_story_atom_packaged_identity_fields() -> None:
+    package = {
+        "package_kind": "cast_base",
+        "source_mode": "generated",
+        "description": "compatibility description must not replace packaged fields",
+        "reference_contract": {
+            "schema": "storyatom.reference_contract.v1",
+            "gen_reference": {
+                "generation": {
+                    "description": "authored renderer description",
+                    "fields": {
+                        "name": "Lyra",
+                        "label": "The navigator",
+                        "description": "An unusually tall, narrow woman.",
+                        "appearance": "Silver waist-length braid.",
+                        "physical_description": "Prosthetic right forearm.",
+                        "color": {"left_eye": "white", "right_eye": "dark green"},
+                        "build": "unusually tall and narrow",
+                        "face": "three diagonal scars",
+                        "hair": "silver waist-length braid",
+                        "marks": "three diagonal scars",
+                        "genotype": "spc_human",
+                        "gender": "female",
+                    },
+                }
+            },
+        },
+    }
+
+    assert package_instruction(package).splitlines() == [
+        "name: Lyra",
+        "label: The navigator",
+        "description: An unusually tall, narrow woman.",
+        "appearance: Silver waist-length braid.",
+        "physical_description: Prosthetic right forearm.",
+        "color: left_eye: white; right_eye: dark green",
+        "build: unusually tall and narrow",
+        "face: three diagonal scars",
+        "hair: silver waist-length braid",
+        "marks: three diagonal scars",
+        "genotype: spc_human",
+        "gender: female",
+    ]
 
 
 @pytest.mark.parametrize(
