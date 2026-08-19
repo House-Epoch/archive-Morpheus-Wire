@@ -168,4 +168,54 @@ describe('Navigation revision recovery precedence', () => {
       expect(API.workers.retry).toHaveBeenCalledWith('project_1', 'preproduction_build');
     });
   });
+
+  it('resumes a paused reference build from the main progress control', async () => {
+    const pausedReferenceWorker: WorkerStatus = {
+      id: 'reference_build',
+      name: 'Reference build',
+      status: 'paused',
+      progress: 100,
+      message: 'Generation is paused.',
+      execution: {
+        state: 'paused',
+        readiness: 'ready',
+        reasonCode: 'job_cancelled',
+        displayMessage: 'Generation is paused.',
+        action: 'resume',
+        retryable: true,
+        jobKey: 'reference_build',
+        statusClass: 'cancelled',
+      },
+    };
+    const referenceProject = {
+      ...project,
+      status: 'generating_references' as const,
+      progress: 58,
+    };
+    useMorpheusStore.setState({
+      currentProject: referenceProject,
+      workers: [pausedReferenceWorker],
+      executionState: pausedReferenceWorker.execution ?? null,
+    });
+    vi.mocked(API.workers.getStatus).mockResolvedValue([pausedReferenceWorker]);
+    vi.mocked(API.workspace.get).mockResolvedValue({
+      ...refreshedWorkspace(),
+      project: referenceProject,
+      workers: [pausedReferenceWorker],
+    });
+
+    render(<Navigation />);
+
+    const button = screen.getByTestId('workflow-continue-button') as HTMLButtonElement;
+    expect(button.textContent).toContain('resume');
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute('aria-label')).toContain('resume');
+
+    fireEvent.click(button);
+
+    await waitFor(() => {
+      expect(API.workers.retry).toHaveBeenCalledWith('project_1', 'reference_build');
+    });
+    expect(API.workers.cancelAll).not.toHaveBeenCalled();
+  });
 });

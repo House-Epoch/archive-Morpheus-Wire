@@ -245,16 +245,18 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     revisionRetryWorkerId ||
     failedWorker?.id ||
     null;
-  // Frame stills + film render: ProgressButton play/pause transport.
+  // Frame stills + film render can be paused while running. Any operation the
+  // backend explicitly reports as paused can be resumed from the same control.
   const isFrameOrVideoStage =
     projectStatus === 'generating_frames' || projectStatus === 'generating_video';
   const pausedWorker =
     visibleWorkers.find((w) => {
       const st = String(w?.status || '').toLowerCase();
       const kind = String(w?.subProgress?.kind || '').toLowerCase();
-      return st === 'paused' || kind === 'paused';
+      const executionState = String(w?.execution?.state || '').toLowerCase();
+      return st === 'paused' || kind === 'paused' || executionState === 'paused';
     }) || null;
-  const isStagePaused = isFrameOrVideoStage && Boolean(pausedWorker);
+  const isStagePaused = Boolean(pausedWorker);
   const transportWorker =
     pausedWorker ||
     visibleWorkers.find((w) => {
@@ -512,7 +514,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   };
 
   const handleTransportToggle = async () => {
-    if (!currentProject || !isFrameOrVideoStage) {
+    if (!currentProject || (!isStagePaused && !isFrameOrVideoStage)) {
       return;
     }
     const projectId = currentProject.id;
@@ -522,7 +524,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
       if (isStagePaused) {
         const workerId = pausedWorker?.id || transportWorker?.id;
         if (!workerId) {
-          throw new Error('No paused frame/video job to resume.');
+          throw new Error('No paused job to resume.');
         }
         await API.workers.retry(projectId, workerId);
       } else {
@@ -545,7 +547,12 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     } catch (error) {
       console.error('ProgressButton transport toggle failed:', error);
       const action = isStagePaused ? 'resume' : 'pause';
-      showFullErrorToast(`Could not ${action} ${projectStatus === 'generating_video' ? 'video' : 'frame'} stage`, error, {
+      const stageLabel = isStagePaused
+        ? 'project'
+        : projectStatus === 'generating_video'
+          ? 'video stage'
+          : 'frame stage';
+      showFullErrorToast(`Could not ${action} ${stageLabel}`, error, {
         fallback: `The ${action} request failed.`,
         id: `progress-transport:${projectId}:${action}`,
       });
@@ -599,7 +606,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
       return;
     }
     // Frame/video progress: play head ↔ pause transport (not gate approve).
-    if (isFrameOrVideoStage && (isStagePaused || hasInflightWorker)) {
+    if (isStagePaused || (isFrameOrVideoStage && hasInflightWorker)) {
       void handleTransportToggle();
       return;
     }
@@ -732,9 +739,11 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   disabled={
                     hasRevisionRetryAction
                       ? isRetrying
-                      : hasFailed && !gateOpen && !isStagePaused
+                      : isStagePaused
+                        ? isTransportBusy
+                      : hasFailed && !gateOpen
                       ? !retryWorkerId || isRetrying
-                      : isFrameOrVideoStage && (isStagePaused || hasInflightWorker)
+                      : isFrameOrVideoStage && hasInflightWorker
                         ? isTransportBusy
                         : continueDisabled
                   }

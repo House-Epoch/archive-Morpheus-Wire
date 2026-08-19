@@ -169,7 +169,7 @@ describe('progressButtonState', () => {
     expect(state.transport).toBe('playing');
   });
 
-  it('freezes paused frame/video stage with pause transport', () => {
+  it('freezes paused frame/video stage with a resume transport', () => {
     const state = progressButtonState({
       status: 'generating_frames',
       projectProgress: 72,
@@ -181,7 +181,7 @@ describe('progressButtonState', () => {
     expect(state.transport).toBe('paused');
     // 72 sits in the framing slice 70–75 → 40% of the word.
     expect(state.fillPercent).toBe(40);
-    expect(state.label).toBe('framing');
+    expect(state.label).toBe('resume');
     expect(state.indeterminate).toBe(false);
   });
 
@@ -196,6 +196,25 @@ describe('progressButtonState', () => {
     expect(state.transport).toBe('paused');
     // Paused is not "waiting for a first report" — no motion treatment.
     expect(state.indeterminate).toBe(false);
+  });
+
+  it('offers resume for a paused reference build without making casting pausable while running', () => {
+    const paused = progressButtonState({
+      status: 'generating_references',
+      workerProgress: 100,
+      isPaused: true,
+    });
+    expect(paused.mode).toBe('progress');
+    expect(paused.wave).toBe('casting');
+    expect(paused.label).toBe('resume');
+    expect(paused.transport).toBe('paused');
+    expect(paused.indeterminate).toBe(false);
+
+    const running = progressButtonState({
+      status: 'generating_references',
+      workerProgress: 50,
+    });
+    expect(running.transport).toBeNull();
   });
 
   it('does not offer transport on scripting generation', () => {

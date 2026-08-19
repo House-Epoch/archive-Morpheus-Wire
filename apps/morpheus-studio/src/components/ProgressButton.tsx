@@ -45,8 +45,8 @@ export interface ProgressButtonProps {
   isExport?: boolean;
   exportReady?: boolean;
   /**
-   * Frame/video stages only: user paused the job. Shows pause icon next to
-   * progress text; click resumes (play).
+   * Backend-authoritative resumable pause. Shows pause icon next to a Resume
+   * label; click re-queues the exact paused operation.
    */
   isPaused?: boolean;
   execution?: ExecutionState | null;
