@@ -1,6 +1,6 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-19T05:00:54.866012+00:00`
+- Generated at: `2026-08-19T05:11:24.741744+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
@@ -1104,7 +1104,7 @@ COPY --from=frontend-build /app/apps/morpheus-studio/dist /app/apps/morpheus-stu
 # are only visible to this RUN when declared as ARG (Railway maps matching
 # vars → build-args). Use GitHub's x-access-token HTTPS form — Bearer
 # extraHeader fails on Metal with "could not read Username for https://github.com".
-ARG STORY_ATOM_REF=22f7fe0b174424b216ebe57935668aaebacc2080
+ARG STORY_ATOM_REF=3c1175b8993dd5c51f19f406ad56ee4cc7b4af63
 ARG GITHUB_TOKEN
 ARG GH_TOKEN
 COPY scripts/restore_story_atom.sh /tmp/restore_story_atom.sh
@@ -137749,7 +137749,7 @@ STORY_SUBMODULE = "story_atom"
 # `pages` job died on an argparse usage string while the repo, the submodule and
 # the Dockerfile all agreed on a vendor that had them. Keep this equal to the
 # submodule pin and to Dockerfile ARG STORY_ATOM_REF; tests enforce all three.
-STORY_ATOM_PINNED_REF = "22f7fe0b174424b216ebe57935668aaebacc2080"
+STORY_ATOM_PINNED_REF = "3c1175b8993dd5c51f19f406ad56ee4cc7b4af63"
 
 # Written by scripts/restore_story_atom.sh, which strips .git from the runtime
 # image; in a container it is the only record of what was installed.
@@ -429590,7 +429590,7 @@ if __name__ == "__main__":
 #!/bin/sh
 set -eu
 
-story_atom_ref="${STORY_ATOM_REF:-22f7fe0b174424b216ebe57935668aaebacc2080}"
+story_atom_ref="${STORY_ATOM_REF:-3c1175b8993dd5c51f19f406ad56ee4cc7b4af63}"
 story_atom_dir="/app/vendors/story_atom"
 ref_stamp="${story_atom_dir}/.story_atom_ref"
 
@@ -624683,7 +624683,7 @@ from pipeline.storyatom.packages.execute import execute_packages
 from pipeline.storyatom.packages.instruction import package_instruction
 from pipeline.storyatom.production_state import empty_state, save_production_state, stamp_package_execution
 
-PIN = "22f7fe0b174424b216ebe57935668aaebacc2080"
+PIN = "3c1175b8993dd5c51f19f406ad56ee4cc7b4af63"
 
 CAST_BASE = {
     "package_kind": "cast_base",
