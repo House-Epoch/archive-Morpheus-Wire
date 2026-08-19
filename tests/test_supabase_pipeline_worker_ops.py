@@ -1287,8 +1287,33 @@ def test_ingest_media_cli_report_labels_failed_video_package_as_clip() -> None:
             "id": "clip_scene_0001_0001",
             "status": "failed",
             "errorType": "xAI video submit failed with HTTP 400",
+            "errorDetail": "xAI video submit failed with HTTP 400",
         }
     ]
+
+
+def test_ingest_media_cli_report_finds_pretty_report_after_json_noise() -> None:
+    state = worker.JobProgressState(target_phase=6)
+    noise = ['{"event":"progress","failed":"not-a-list"}'] * 80
+    report_lines = [
+        "{",
+        '  "kind": "clip_generation",',
+        '  "failed": [',
+        "    {",
+        '      "id": "clip_scene_0001_0001",',
+        '      "error": "XAIVideoError: native body survives"',
+        "    }",
+        "  ]",
+        "}",
+        "[usage] flushed 1 pending cost row(s)",
+    ]
+
+    report = worker.ingest_media_cli_report(noise + report_lines, state)
+
+    assert report is not None
+    assert state.failed_items[0]["errorDetail"] == (
+        "XAIVideoError: native body survives"
+    )
 
 
 def test_last_stderr_line_summary_prefers_fail_prefix_from_stdout() -> None:

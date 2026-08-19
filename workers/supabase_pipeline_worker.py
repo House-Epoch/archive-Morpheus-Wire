@@ -5439,13 +5439,23 @@ def ingest_media_cli_report(
     if not stdout_tail:
         return None
     text = "\n".join(stdout_tail).strip()
-    start = text.find("{")
-    end = text.rfind("}")
-    if start < 0 or end <= start:
-        return None
-    try:
-        report = json.loads(text[start : end + 1])
-    except json.JSONDecodeError:
+    # The media CLI prints a pretty JSON report and may then print a usage
+    # line. Earlier stdout can also contain JSON-shaped progress messages.
+    # Decode every plausible object start and keep the last workflow-shaped
+    # object instead of assuming the first ``{`` and last ``}`` belong
+    # together.
+    decoder = json.JSONDecoder()
+    report: dict[str, Any] | None = None
+    for index, char in enumerate(text):
+        if char != "{":
+            continue
+        try:
+            candidate, _end = decoder.raw_decode(text[index:])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(candidate, dict) and isinstance(candidate.get("failed"), list):
+            report = candidate
+    if report is None:
         return None
     if not isinstance(report, dict):
         return None
@@ -5480,6 +5490,7 @@ def ingest_media_cli_report(
                 "id": item_id,
                 "status": "failed",
                 "errorType": error[:240],
+                "errorDetail": error[:2000],
             }
         )
         progress_state.dirty = True
@@ -8247,6 +8258,10 @@ async def _run_claimed_job_body(
             job_key=job_key,
             progress_state=progress_state,
             tail_buffer=stdout_tail,
+            # A pretty-printed media report with several native provider
+            # errors routinely exceeds the generic 40-line diagnostic tail.
+            # Keep enough bounded stdout to retain the complete report.
+            tail_limit=256,
         )
     )
     stderr_task = asyncio.create_task(
