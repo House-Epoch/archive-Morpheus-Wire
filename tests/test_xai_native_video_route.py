@@ -194,6 +194,17 @@ def test_video_prompt_overflow_moves_losslessly_to_the_final_image() -> None:
     assert overflow == prompt[head_limit:].lstrip()
 
 
+def test_video_prompt_overflow_enforces_utf8_byte_limit_without_loss() -> None:
+    prompt = "Opening dialogue. " + ("é🎬" * 1400)
+
+    provider_prompt, overflow = _split_xai_video_prompt(prompt)
+
+    assert len(provider_prompt.encode("utf-8")) <= XAI_VIDEO_PROMPT_MAX_CHARS
+    assert overflow
+    assert "�" not in provider_prompt
+    assert "�" not in overflow
+
+
 # ---------------------------------------------------------------------------
 # The response
 # ---------------------------------------------------------------------------
