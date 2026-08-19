@@ -1163,7 +1163,7 @@ def _select_reference_tasks(
                 f"{task.cid} has no agent-authored location tour family"
             )
         package_owns_task = (
-            task.role in {"cast", "cast_age", "cast_state"}
+            task.role in {"cast", "crowd", "cast_age", "cast_state"}
             and bool(package_kinds & {"cast_base", "cast_variant"})
         ) or (
             task.role in {"prop", "prop_mode"}
