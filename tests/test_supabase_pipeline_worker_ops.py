@@ -1266,6 +1266,31 @@ def test_ingest_media_cli_report_records_failed_frame() -> None:
     assert "0004_0011" in worker._failed_items_summary(state)
 
 
+def test_ingest_media_cli_report_labels_failed_video_package_as_clip() -> None:
+    state = worker.JobProgressState(target_phase=6)
+    report = worker.ingest_media_cli_report(
+        [
+            "{",
+            '  "kind": "clip_generation",',
+            '  "failed": [',
+            '    {"id": "clip_scene_0001_0001", "error": "xAI video submit failed with HTTP 400"}',
+            "  ]",
+            "}",
+        ],
+        state,
+    )
+
+    assert report is not None
+    assert state.failed_items == [
+        {
+            "kind": "clip",
+            "id": "clip_scene_0001_0001",
+            "status": "failed",
+            "errorType": "xAI video submit failed with HTTP 400",
+        }
+    ]
+
+
 def test_last_stderr_line_summary_prefers_fail_prefix_from_stdout() -> None:
     summary = worker._last_stderr_line_summary(
         ["  some noisy stderr frame"],

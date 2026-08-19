@@ -1080,7 +1080,17 @@ async def _run_package_family(
     report.rendered.extend(family.rendered)
     report.skipped.extend(family.skipped)
     for failed_id in family.failed:
-        report.fail(failed_id, f"package {kind} render failed")
+        # ``execute_packages`` already retains the exact provider/transport
+        # exception by package id.  Do not collapse that durable diagnostic
+        # back to "package clip render failed" at the public workflow
+        # boundary: doing so made a native xAI HTTP 400 indistinguishable
+        # from a missing output file and left retries with no actionable
+        # failedItems detail.
+        report.fail(
+            failed_id,
+            family.item_errors.get(failed_id)
+            or f"package {kind} render failed",
+        )
     blocked = set(family.blocked_ids)
     reasons = {item.identity: item.why() for item in family.planned}
     for blocked_id in blocked:

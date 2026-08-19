@@ -5452,6 +5452,13 @@ def ingest_media_cli_report(
     failed = report.get("failed")
     if not isinstance(failed, list):
         return None
+    report_kind = str(report.get("kind") or "").strip().lower()
+    item_kind = {
+        "clip_generation": "clip",
+        "image_generation": "frame",
+        "page_generation": "page",
+        "reference_generation": "reference",
+    }.get(report_kind, "media")
     for item in failed:
         if isinstance(item, dict):
             item_id = str(item.get("id") or item.get("cid") or "").strip()
@@ -5469,7 +5476,7 @@ def ingest_media_cli_report(
             continue
         progress_state.failed_items.append(
             {
-                "kind": "frame",
+                "kind": item_kind,
                 "id": item_id,
                 "status": "failed",
                 "errorType": error[:240],

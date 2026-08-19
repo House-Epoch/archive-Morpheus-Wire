@@ -677,6 +677,78 @@ def test_waiting_package_does_not_reach_spend_authorization(
     assert report.plan_hash == ""
 
 
+def test_package_workflow_preserves_exact_executor_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pipeline.media import workflow
+    from pipeline.storyatom.packages import execute as package_execute
+
+    project, graph = _project(tmp_path)
+    _write(graph, _manifest(_frame(), revision=REV_A))
+    registry = PackageRegistry.load(
+        project,
+        scope="short-film",
+        current_authoring_revision=REV_A,
+    )
+    authority = PackageAuthority(
+        lane=registry.execution_lane,
+        registry=registry,
+        current_authoring_revision=REV_A,
+    )
+
+    monkeypatch.setattr(
+        workflow,
+        "_authorized_plan",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            plan_hash="plan",
+            estimated_max_usd=0.0,
+        ),
+    )
+
+    async def failed_execution(*_args, **_kwargs):
+        return SimpleNamespace(
+            rendered=[],
+            skipped=[],
+            failed=["frame_0001"],
+            item_errors={
+                "frame_0001": (
+                    "RuntimeError: XAIVideoError: xAI video submit failed "
+                    "with HTTP 400: prompt is too long"
+                )
+            },
+            planned=[],
+            blocked_ids=[],
+            notes=[],
+            blocked=[],
+        )
+
+    monkeypatch.setattr(package_execute, "execute_packages", failed_execution)
+    report = __import__("asyncio").run(
+        workflow._run_package_family(
+            project,
+            kind="frame",
+            stage="frames",
+            authority=authority,
+            handler=object(),
+            only=None,
+            force=False,
+            require_spend=False,
+            grant=None,
+            publish=None,
+        )
+    )
+
+    assert report.failed == [
+        {
+            "id": "frame_0001",
+            "error": (
+                "RuntimeError: XAIVideoError: xAI video submit failed "
+                "with HTTP 400: prompt is too long"
+            ),
+        }
+    ]
+
+
 def test_package_comic_page_uses_canonical_comic_pages_path(tmp_path: Path) -> None:
     project, graph = _project(tmp_path)
     _write(graph, _manifest(_page()))
