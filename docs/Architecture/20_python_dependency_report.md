@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-08-19T20:58:12.133377+00:00`
+- Generated at: `2026-08-19T21:57:21.857436+00:00`
 - Repo root: `REPO_ROOT`
 - Python modules indexed: `1196`
-- Internal dependency edges: `3749`
+- Internal dependency edges: `3751`
 - Standard-library modules referenced: `68`
 - Third-party packages referenced: `32`
 
@@ -19,18 +19,18 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.ensemble.media_runtime` -> `44` internal imports
 - `workers.supabase_pipeline_worker` -> `39` internal imports
 - `pipeline.llm.project_tools` -> `32` internal imports
-- `web.routes.media_tools` -> `31` internal imports
-- `pipeline.ensemble.runner` -> `31` internal imports
 - `web.admin_console_api` -> `31` internal imports
+- `pipeline.ensemble.runner` -> `31` internal imports
+- `web.routes.media_tools` -> `31` internal imports
 - `pipeline.phases.phase_6_video` -> `28` internal imports
 - `pipeline.spatial.worldform.worldform` -> `26` internal imports
-- `pipeline.phases.phase_3_graph` -> `22` internal imports
 - `web.workspace_snapshot` -> `22` internal imports
 - `web.workspace_api` -> `22` internal imports
+- `pipeline.phases.phase_3_graph` -> `22` internal imports
 - `pipeline.phases.phase_5_frames` -> `20` internal imports
-- `tests.test_media_tools_review_regressions` -> `19` internal imports
 - `pipeline.llm.media_tools_agent` -> `19` internal imports
 - `tests.test_storyatom_packages` -> `19` internal imports
+- `tests.test_media_tools_review_regressions` -> `19` internal imports
 - `pipeline.handlers.location_grid` -> `18` internal imports
 - `pipeline.graph.phase2_node_rep` -> `17` internal imports
 
@@ -73,7 +73,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `hashlib` referenced `107` time(s)
 - `sys` referenced `103` time(s)
 - `time` referenced `95` time(s)
-- `types` referenced `92` time(s)
+- `types` referenced `93` time(s)
 - `subprocess` referenced `60` time(s)
 - `argparse` referenced `56` time(s)
 - `math` referenced `48` time(s)
@@ -2742,6 +2742,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.storyatom.recovery` -> `pipeline.storyatom.graph_handle`
 - `pipeline.storyatom.recovery` -> `pipeline.storyatom.packages`
 - `pipeline.storyatom.recovery` -> `pipeline.storyatom.packages.clip_runtime`
+- `pipeline.storyatom.recovery` -> `pipeline.storyatom.packages.planner`
 - `pipeline.storyatom.recovery` -> `pipeline.storyatom.production_state`
 - `pipeline.storyatom.sa_video_prompt` -> `pipeline.storyatom.adapter`
 - `pipeline.storyatom.testing` -> `pipeline.storyatom.adapter`
@@ -4150,6 +4151,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_storyatom_progression_contract` -> `pipeline.storyatom.progression`
 - `tests.test_storyatom_recovery` -> `persistence`
 - `tests.test_storyatom_recovery` -> `pipeline.storyatom.graph_handle`
+- `tests.test_storyatom_recovery` -> `pipeline.storyatom.packages`
 - `tests.test_storyatom_recovery` -> `pipeline.storyatom.packages.reader`
 - `tests.test_storyatom_recovery` -> `pipeline.storyatom.recovery`
 - `tests.test_storyatom_recovery` -> `web.workspace_workers`

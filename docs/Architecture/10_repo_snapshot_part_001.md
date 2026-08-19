@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-19T20:58:11.861139+00:00`
+- Generated at: `2026-08-19T21:57:21.650316+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
-- Included files: `2038`
-- Text files embedded: `1995`
+- Included files: `2039`
+- Text files embedded: `1996`
 - Binary files summarized: `43`
-- Total bytes scanned: `32241900`
+- Total bytes scanned: `32257339`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -482,6 +482,8 @@ docs/morpheus_wire_v0.2.1.md -whitespace
 # hashes identical on Linux and Windows; supplied branch sentinels stay LF.
 tests/fixtures/storyatom_package_smoke/orchid_confident_short_film_20260818/story_atom/*/graph/*.json text eol=crlf
 tests/fixtures/storyatom_package_smoke/orchid_confident_short_film_20260818/smoke_assets/*.txt text eol=lf
+# The vendor pin is read by /bin/sh in the image build; keep it LF everywhere.
+vendors/STORY_ATOM_REF text eol=lf
 ```
 
 ## `.github/workflows/ci.yml`
@@ -1104,7 +1106,10 @@ COPY --from=frontend-build /app/apps/morpheus-studio/dist /app/apps/morpheus-stu
 # are only visible to this RUN when declared as ARG (Railway maps matching
 # vars → build-args). Use GitHub's x-access-token HTTPS form — Bearer
 # extraHeader fails on Metal with "could not read Username for https://github.com".
-ARG STORY_ATOM_REF=eedc86d88dd68c9789f9bfd74174f81a8dc870d7
+# Pin source of truth: vendors/STORY_ATOM_REF (kept equal to the submodule
+# gitlink by tests/test_story_atom_vendor_pin.py). Leave this ARG empty so the
+# restore helper reads that file; a Railway STORY_ATOM_REF variable still wins.
+ARG STORY_ATOM_REF=
 ARG GITHUB_TOKEN
 ARG GH_TOKEN
 COPY scripts/restore_story_atom.sh /tmp/restore_story_atom.sh
@@ -137840,9 +137845,35 @@ STORY_SUBMODULE = "story_atom"
 # That gap cost four days: a deploy variable pinned the image to a Story Atom
 # from before the per-scope pipelines existed, so every trailer `cut` and comic
 # `pages` job died on an argparse usage string while the repo, the submodule and
-# the Dockerfile all agreed on a vendor that had them. Keep this equal to the
-# submodule pin and to Dockerfile ARG STORY_ATOM_REF; tests enforce all three.
-STORY_ATOM_PINNED_REF = "eedc86d88dd68c9789f9bfd74174f81a8dc870d7"
+# the Dockerfile all agreed on a vendor that had them.
+#
+# The pin then drifted a second time (2026-08-19, #530) when a bump moved the
+# submodule gitlink but not the Dockerfile ARG, this constant, or the restore
+# script default -- four hand-edited copies of one sha. There is now exactly
+# one authored copy, ``vendors/STORY_ATOM_REF``; the Dockerfile leaves its ARG
+# empty and ``scripts/restore_story_atom.sh`` reads the same file, so the only
+# thing left to keep in step is that file and the submodule gitlink, which
+# ``tests/test_story_atom_vendor_pin.py`` enforces.
+STORY_ATOM_PIN_FILE = "vendors/STORY_ATOM_REF"
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _read_story_atom_pin_file(repo_root: Path = _REPO_ROOT) -> str:
+    path = repo_root / STORY_ATOM_PIN_FILE
+    try:
+        value = path.read_text(encoding="utf-8").strip()
+    except OSError as exc:  # pragma: no cover - a checkout without the pin is broken
+        raise RuntimeError(
+            f"Story Atom pin file {path} is unreadable; the repo checkout is incomplete"
+        ) from exc
+    if not re.fullmatch(r"[0-9a-f]{40}", value):
+        raise RuntimeError(
+            f"Story Atom pin file {path} must hold one full 40-hex commit sha, got {value!r}"
+        )
+    return value
+
+
+STORY_ATOM_PINNED_REF = _read_story_atom_pin_file()
 
 # Written by scripts/restore_story_atom.sh, which strips .git from the runtime
 # image; in a container it is the only record of what was installed.
@@ -138149,7 +138180,7 @@ def vendor_lineage_summary(app_dir: Path | None = None) -> tuple[bool, str]:
             passed = False
             parts.append(
                 "story_atom drift: installed=%s expected=%s"
-                " (check Dockerfile ARG STORY_ATOM_REF and any deploy override)"
+                " (check vendors/STORY_ATOM_REF and any STORY_ATOM_REF deploy override)"
                 % (installed[:12] or "?", STORY_ATOM_PINNED_REF[:12])
             )
         elif story["pinMatches"]:
@@ -138169,6 +138200,7 @@ __all__ = [
     "SPATIAL_PROMPT_COPIES",
     "SPATIAL_SUBMODULE",
     "STORY_ATOM_PINNED_REF",
+    "STORY_ATOM_PIN_FILE",
     "STORY_ATOM_REF_STAMP",
     "STORY_SUBMODULE",
     "default_app_dir",
@@ -139994,13 +140026,21 @@ Rolling back is the same flow with an older `<sha>` in step 2.
   Graph projection follows explicit fields and edges mechanically; it does not
   infer owners, prompts, required references, semantic order, or creative
   defaults. Missing or malformed authored facts become package gaps. Bump only
-  via deliberate submodule update + MW translate tests. Must
-  match `STORY_ATOM_REF` in `Dockerfile`, `STORY_ATOM_PINNED_REF` in
-  `core/vendor_pins.py`, and the default in `scripts/restore_story_atom.sh`.
-  All four move together — `core.vendor_pins` compares the installed stamp
-  against `STORY_ATOM_PINNED_REF` at runtime, so a bump that misses that
-  constant fails phase 1 on `vendor lineage` rather than on anything that
-  points at the real cause.
+  via deliberate submodule update + MW translate tests.
+
+  **Pin source of truth (since 2026-08-19): `vendors/STORY_ATOM_REF`.** That
+  one file is what the image build reads (`scripts/restore_story_atom.sh`,
+  when no `STORY_ATOM_REF` deploy variable is set), what the runtime reads
+  (`core.vendor_pins.STORY_ATOM_PINNED_REF` is loaded from it), and what
+  `tests/test_story_atom_vendor_pin.py` compares to the submodule gitlink.
+  The Dockerfile `ARG STORY_ATOM_REF` is deliberately empty and the restore
+  script has no baked default — those used to be two further hand-edited
+  copies, and #530 bumped the submodule without them, shipping a stale vendor.
+  **A bump is exactly two edits: `git submodule update`/commit the gitlink, and
+  write the same sha into `vendors/STORY_ATOM_REF`.** `core.vendor_pins`
+  compares the installed stamp against that value at runtime, so a mismatch
+  fails phase 1 on `vendor lineage` rather than on anything that points at the
+  real cause.
 - This pin also retains the changes introduced after `d17dcce`. **`policy.py`
   did change in that earlier line** — the previous two bumps left it alone — but only by *deleting* the
   comic page budget. `PHASE_ORDER` and both `phase_plan`s below are byte-for-byte
@@ -140052,8 +140092,9 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
   **2026-08-07 (`b54fd35` bump): the variable is being DELETED on both
   services**, which is the preferred fix below rather than another hand-moved
-  value. Sequencing matters and is the safe direction: the code pins
-  (`ARG`, `STORY_ATOM_PINNED_REF`, `restore_story_atom.sh`) merge to `main`
+  value. Sequencing matters and is the safe direction: the code pin
+  (now `vendors/STORY_ATOM_REF`; at the time `ARG`, `STORY_ATOM_PINNED_REF`
+  and `restore_story_atom.sh`) merges to `main`
   first, and only then is the variable removed. The rebuild that the delete
   triggers installs whatever the `ARG` names, which by then is `b54fd35` — the
   sha the merged code expects — so there is no lineage window in that order.
@@ -278996,13 +279037,14 @@ def _recoverable_sublocation_placeholder(item: Any) -> bool:
     These rows deliberately carry no provider payload.  The graph reference
     lane can render the same authored sublocation as a parent-image edit, but
     only after its exact parent has been resolved.  All other blocked package
-    states remain terminal.
+    states remain terminal.  The predicate is shared with recovery/gate
+    accounting via pipeline.storyatom.packages.planner.
     """
-    return (
-        _text(getattr(item, "identity", "")).startswith("pkg_subloc_")
-        and _text(getattr(item, "readiness", "")) == "waiting_for_story_atom"
-        and "not provider_ready" in _text(item.why())
+    from pipeline.storyatom.packages.planner import (
+        recoverable_sublocation_placeholder,
     )
+
+    return recoverable_sublocation_placeholder(item)
 
 
 def _select_reference_tasks(
@@ -279027,6 +279069,31 @@ def _select_reference_tasks(
         package_authority is not None
         and _text(getattr(package_authority, "file_authoring_revision", ""))
     )
+    # A recoverable named-room placeholder is authored truth with no provider
+    # payload; its render is the graph-lane parent-image edit task below.
+    # Anything here is deliberately NOT "owned" by the package lane and must
+    # schedule instead of failing the strict-authority ownership guard.
+    from pipeline.storyatom.packages.planner import sublocation_placeholder_entity_id
+
+    recoverable_subloc_ids = {
+        entity_id
+        for item in package_planned
+        if _recoverable_sublocation_placeholder(item)
+        and (entity_id := sublocation_placeholder_entity_id(item))
+    }
+    # A scoped retry names the package id (``pkg_subloc_*``); the graph task
+    # it renders is keyed by the authored ``subloc_*`` CID. Translate exactly
+    # the explicitly requested placeholders -- never widen an unrelated scope.
+    if wanted:
+        for item in package_planned:
+            if not _recoverable_sublocation_placeholder(item):
+                continue
+            entity_id = sublocation_placeholder_entity_id(item)
+            if entity_id and (
+                _text(getattr(item, "identity", "")) in wanted or entity_id in wanted
+            ):
+                wanted.add(entity_id)
+
     def package_owns(task: _ReferenceTask) -> bool:
         for item in package_planned:
             if _recoverable_sublocation_placeholder(item):
@@ -279060,6 +279127,7 @@ def _select_reference_tasks(
         include_featured_cast=not strict_agent_authority,
         strict_agent_authority=strict_agent_authority,
     )
+    expanded_parent_ids: set[str] = set()
     if wanted:
         parents = {
             (
@@ -279070,7 +279138,8 @@ def _select_reference_tasks(
             for task in scheduled
             if task.cid in wanted and task.role in {"location", "location_tour"}
         }
-        wanted |= {item for item in parents if item}
+        expanded_parent_ids = {item for item in parents if item} - wanted
+        wanted |= expanded_parent_ids
 
     pending: list[_ReferenceTask] = []
     skipped: list[str] = []
@@ -279089,9 +279158,22 @@ def _select_reference_tasks(
             if package_owns_task:
                 skipped.append(task.cid)
                 continue
-            raise MediaWorkflowError(
-                f"{task.cid} has no exact Story Atom {task.role} reference package"
-            )
+            if task.cid in expanded_parent_ids:
+                # This parent entered the scope only as a sublocation's edit
+                # base, and the scoped package plan deliberately excludes it.
+                # Its render is owned by its own package on a full plan; here
+                # it only needs to exist on disk, which the edit task verifies
+                # fail-closed at render time.
+                skipped.append(task.cid)
+                continue
+            if not (task.role == "location" and task.cid in recoverable_subloc_ids):
+                raise MediaWorkflowError(
+                    f"{task.cid} has no exact Story Atom {task.role} reference package"
+                )
+            # Recoverable sublocation placeholder: fall through to the graph
+            # lane below, which renders it as an edit of the exact authored
+            # parent still (see _tasks / _node_prompt) and prices it through
+            # the same pending list the spend gate reads.
         record = get_artifact(sa.production, task.cid)
         if _skip_existing_upload(sa, task):
             skipped.append(_text(record.get("image_artifact_id")) or task.cid)
@@ -398962,6 +399044,35 @@ class PlannedItem:
         return f"{self.identity}: {self.readiness} ({self.reason})"
 
 
+def recoverable_sublocation_placeholder(item: Any) -> bool:
+    """True only for Story Atom's non-executable named-room placeholder.
+
+    These ``pkg_subloc_*`` rows deliberately carry no provider payload
+    (``provider_ready`` false, empty description).  The graph reference lane
+    renders the same authored sublocation as an edit of its exact parent
+    still, so this one blocked state is recoverable.  All other blocked
+    package states remain terminal.  Shared by execution
+    (pipeline.media.reference_workflow) and gate/recovery accounting
+    (pipeline.storyatom.recovery) so "can render" and "counts toward the
+    gate" can never disagree.
+    """
+    return (
+        str(getattr(item, "identity", "") or "").startswith("pkg_subloc_")
+        and str(getattr(item, "readiness", "") or "") == WAITING_FOR_STORY_ATOM
+        and "not provider_ready" in str(item.why())
+    )
+
+
+def sublocation_placeholder_entity_id(item: Any) -> str:
+    """The authored ``subloc_*`` CID a recoverable placeholder renders as."""
+    package = getattr(item, "package", None) or {}
+    for key in ("location_id", "entity_id"):
+        value = str(package.get(key) or "").strip()
+        if value:
+            return value
+    return ""
+
+
 def _cast_order(records: Iterable[PackageRecord]) -> list[PackageRecord]:
     bases: list[PackageRecord] = []
     ages: list[PackageRecord] = []
@@ -404009,9 +404120,49 @@ def reference_package_status(sa: StoryAtomGraph) -> ProductionSetStatus | None:
     in_flight: list[str] = []
     decisions: list[dict[str, Any]] = []
     package_ids = {record.identity for record in records}
+    from pipeline.storyatom.packages.planner import (
+        recoverable_sublocation_placeholder,
+        sublocation_placeholder_entity_id,
+    )
+
     for item in planned:
         readiness = _text(item.readiness) or "ready_for_generation"
         identity = item.identity
+        if recoverable_sublocation_placeholder(item):
+            # A named-room placeholder is never provider_ready, so its planner
+            # readiness stays "waiting_for_story_atom" forever. Counting it as
+            # blocked wedged phase 4 permanently: the graph lane renders it as
+            # an exact parent-image edit stamped on the authored ``subloc_*``
+            # CID (live 2026-08-19, Brandon Test, 48/50 rendered and the gate
+            # could never open). Grade it by that durable artifact instead.
+            entity_id = sublocation_placeholder_entity_id(item)
+            rendered = bool(
+                (entity_id and sa._artifact_available(entity_id, "image_artifact_id"))
+                or sa._artifact_available(identity, "image_artifact_id")
+            )
+            if rendered:
+                complete.append(identity)
+            else:
+                missing.append(identity)
+            decisions.append(
+                {
+                    "packageId": identity,
+                    "detail": (
+                        f"{identity}: rendered as an exact parent-image sublocation edit"
+                        if rendered
+                        else f"{identity}: renders as an exact parent-image sublocation edit"
+                    ),
+                    **_safe_execution_contract(
+                        lane="references",
+                        readiness="complete" if rendered else "ready_for_generation",
+                        reason_code=(
+                            "fingerprints_match" if rendered else "artifact_missing"
+                        ),
+                        retryable=not rendered,
+                    ),
+                }
+            )
+            continue
         if readiness == "complete":
             complete.append(identity)
         elif readiness == "failed":
@@ -431251,8 +431402,27 @@ if __name__ == "__main__":
 #!/bin/sh
 set -eu
 
-story_atom_ref="${STORY_ATOM_REF:-eedc86d88dd68c9789f9bfd74174f81a8dc870d7}"
 story_atom_dir="/app/vendors/story_atom"
+pin_file="/app/vendors/STORY_ATOM_REF"
+
+# Single pin source: vendors/STORY_ATOM_REF, which tests keep equal to the
+# submodule gitlink and which core.vendor_pins reads at runtime. A deploy
+# variable STORY_ATOM_REF still overrides it (that is the documented escape
+# hatch, and also the documented way this has drifted before -- see
+# docs/VENDORS.md). Never bake a second default here.
+story_atom_ref="${STORY_ATOM_REF:-}"
+if [ -z "${story_atom_ref}" ]; then
+  if [ -f "${pin_file}" ]; then
+    story_atom_ref="$(tr -d '[:space:]' < "${pin_file}")"
+  fi
+fi
+case "${story_atom_ref}" in
+  [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) ;;
+  *)
+    echo "FATAL: no Story Atom pin: STORY_ATOM_REF is unset and ${pin_file} is missing or malformed." >&2
+    exit 1
+    ;;
+esac
 ref_stamp="${story_atom_dir}/.story_atom_ref"
 
 # The installed ref, however this tree got here. `.git` is stripped after a
@@ -620737,25 +620907,35 @@ def test_restore_script_fails_rather_than_shipping_an_unpinned_tip() -> None:
     assert re.search(r'expected pin \$\{story_atom_ref\}.*\n\s*exit 1', script)
 
 
-def test_the_dockerfile_pin_matches_the_submodule_and_the_constant() -> None:
-    # The image restores from STORY_ATOM_REF, not from the submodule, so these
-    # drifting apart is the whole failure mode. Three places must agree: the
-    # Dockerfile the image builds from, the submodule this repo is written
-    # against, and the constant runtime compares to.
-    dockerfile = DOCKERFILE.read_text(encoding="utf-8")
-    match = re.search(r"ARG STORY_ATOM_REF=([0-9a-f]{40})", dockerfile)
-    assert match, "Dockerfile must pin STORY_ATOM_REF to a full sha"
-    assert match.group(1) == recorded_story_atom_ref()
-    assert match.group(1) == STORY_ATOM_PINNED_REF
+def test_the_pin_file_matches_the_submodule_gitlink() -> None:
+    # The image restores from vendors/STORY_ATOM_REF, not from the submodule,
+    # so these drifting apart is the whole failure mode. Two places must agree:
+    # the pin file the image and runtime read, and the submodule gitlink this
+    # repo is written against. (It used to be four hand-edited copies; #530
+    # bumped one of them and shipped a stale vendor.)
+    pin_file = REPO_ROOT / vendor_pins.STORY_ATOM_PIN_FILE
+    assert pin_file.is_file(), f"{pin_file} must exist"
+    file_ref = pin_file.read_text(encoding="utf-8").strip()
+    assert re.fullmatch(r"[0-9a-f]{40}", file_ref), f"pin file must hold one full sha, got {file_ref!r}"
+    assert file_ref == recorded_story_atom_ref()
+    assert file_ref == STORY_ATOM_PINNED_REF
 
 
-def test_the_restore_script_default_matches_the_dockerfile_pin() -> None:
+def test_the_dockerfile_and_restore_script_have_no_second_copy_of_the_pin() -> None:
+    # A baked default in either place is a second source of truth that can
+    # (and did) drift from the file. The ARG must stay empty and the script
+    # must read the pin file when the deploy variable is unset.
     dockerfile = DOCKERFILE.read_text(encoding="utf-8")
     script = RESTORE_SCRIPT.read_text(encoding="utf-8")
-    docker_ref = re.search(r"ARG STORY_ATOM_REF=([0-9a-f]{40})", dockerfile)
-    script_ref = re.search(r'story_atom_ref="\$\{STORY_ATOM_REF:-([0-9a-f]{40})\}"', script)
-    assert docker_ref and script_ref
-    assert docker_ref.group(1) == script_ref.group(1)
+    assert re.search(r"^ARG STORY_ATOM_REF=\s*$", dockerfile, re.MULTILINE), (
+        "Dockerfile must declare ARG STORY_ATOM_REF with no baked default"
+    )
+    assert not re.search(r"STORY_ATOM_REF:-[0-9a-f]{40}", script), (
+        "restore script must not bake a default sha; it reads vendors/STORY_ATOM_REF"
+    )
+    assert 'pin_file="/app/vendors/STORY_ATOM_REF"' in script
+    # Without a pin from either source the build must fail, not ship a tip.
+    assert re.search(r"no Story Atom pin.*\n\s*exit 1", script)
 ```
 
 ## `tests/test_story_graph_edit.py`
@@ -623118,6 +623298,148 @@ def test_clip_archive_preserves_two_container_manifest_order(
         "clips/003_clip_b_1.mp4",
         "clips/004_clip_b_2.mp4",
     ]
+
+
+class _SublocSelectSA:
+    """Minimal Story Atom handle for _select_reference_tasks paths."""
+
+    media_style = "live_clear"
+    media_style_prefix = "live action."
+
+    def __init__(self, project_dir: Path) -> None:
+        self.project_dir = project_dir
+        self.production: dict = {"artifacts": {}}
+
+    @staticmethod
+    def style_led_prompt(body: str, *, lead_instruction: str = "") -> str:
+        return "\n".join(part for part in (lead_instruction, body) if part)
+
+    @staticmethod
+    def locations() -> list[dict]:
+        return [
+            {
+                "cid": "loc_studio",
+                "name": "Studio",
+                "description": "Exact authored studio.",
+            }
+        ]
+
+    @staticmethod
+    def sublocations() -> list[dict]:
+        return []
+
+    def node(self, cid: str) -> dict | None:
+        return next(
+            (row for row in self.locations() if row.get("cid") == cid), None
+        )
+
+    def _artifact_available(self, cid: str, key: str) -> bool:
+        record = (self.production.get("artifacts") or {}).get(cid) or {}
+        return bool(record.get(key))
+
+
+def test_recoverable_sublocation_placeholder_schedules_the_parent_edit_task(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    # Live wedge 2026-08-19 (Brandon Test): 48/50 references rendered, the two
+    # pkg_subloc_* placeholders stayed "waiting_for_story_atom (package is not
+    # provider_ready)" forever, and phase 4 could never complete. The strict
+    # ownership guard used to raise "no exact Story Atom location reference
+    # package" instead of scheduling the authored parent-image edit.
+    from pipeline.media import reference_workflow
+
+    subloc_task = reference_workflow._ReferenceTask(
+        "subloc_studio_control_room",
+        "location",
+        {"cid": "subloc_studio_control_room", "name": "control room"},
+        tmp_path / "locations" / "primary" / "subloc_studio_control_room.png",
+        "subloc_studio_control_room",
+        base=tmp_path / "locations" / "primary" / "loc_studio.png",
+    )
+    authority = SimpleNamespace(file_authoring_revision="sha256:current")
+    placeholder = SimpleNamespace(
+        identity="pkg_subloc_studio_control_room",
+        kind="location_base",
+        readiness="waiting_for_story_atom",
+        package={"location_id": "subloc_studio_control_room"},
+        why=lambda: "waiting_for_story_atom (package is not provider_ready)",
+    )
+    monkeypatch.setattr(
+        reference_workflow, "_package_cast_plan",
+        lambda *_args, **_kwargs: (authority, [placeholder], []),
+    )
+    monkeypatch.setattr(reference_workflow, "_tasks", lambda *_args, **_kwargs: [subloc_task])
+
+    pending, skipped = reference_workflow._select_reference_tasks(
+        _SublocSelectSA(tmp_path),
+    )
+
+    assert [(task.role, task.cid) for task in pending] == [
+        ("location", "subloc_studio_control_room")
+    ]
+    assert skipped == []
+
+
+def test_scoped_placeholder_retry_translates_to_the_graph_cid(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    # retryTargets name the package id; the graph task is keyed by the
+    # authored subloc_* CID. A scoped retry must schedule exactly that task
+    # and must not raise on the parent that only entered scope as edit base.
+    from pipeline.media import reference_workflow
+
+    parent_row = {"cid": "loc_studio", "name": "Studio", "description": "Exact."}
+    subloc_row = {
+        "cid": "subloc_studio_control_room",
+        "name": "control room",
+        "edges": [{"type": "belongs_to", "to": "loc_studio"}],
+    }
+    parent_task = reference_workflow._ReferenceTask(
+        "loc_studio",
+        "location",
+        parent_row,
+        tmp_path / "locations" / "primary" / "loc_studio.png",
+        "loc_studio",
+    )
+    subloc_task = reference_workflow._ReferenceTask(
+        "subloc_studio_control_room",
+        "location",
+        subloc_row,
+        tmp_path / "locations" / "primary" / "subloc_studio_control_room.png",
+        "subloc_studio_control_room",
+        base=tmp_path / "locations" / "primary" / "loc_studio.png",
+    )
+    authority = SimpleNamespace(file_authoring_revision="sha256:current")
+    placeholder = SimpleNamespace(
+        identity="pkg_subloc_studio_control_room",
+        kind="location_base",
+        readiness="waiting_for_story_atom",
+        package={"location_id": "subloc_studio_control_room"},
+        why=lambda: "waiting_for_story_atom (package is not provider_ready)",
+    )
+    monkeypatch.setattr(
+        reference_workflow, "_package_cast_plan",
+        lambda *_args, **_kwargs: (authority, [placeholder], []),
+    )
+    monkeypatch.setattr(
+        reference_workflow, "_tasks",
+        lambda *_args, **_kwargs: [parent_task, subloc_task],
+    )
+
+    pending, skipped = reference_workflow._select_reference_tasks(
+        _SublocSelectSA(tmp_path),
+        only=["pkg_subloc_studio_control_room"],
+        force=True,
+    )
+
+    assert [(task.role, task.cid) for task in pending] == [
+        ("location", "subloc_studio_control_room")
+    ]
+    # The parent entered scope only as the edit base; it is owned by its own
+    # package on a full plan and must be skipped here, never re-priced.
+    assert skipped == ["loc_studio"]
 ```
 
 ## `tests/test_storyatom_billing_bridge.py`
@@ -627229,7 +627551,7 @@ from pipeline.storyatom.production_state import (
     stamp_package_execution,
 )
 
-PIN = "eedc86d88dd68c9789f9bfd74174f81a8dc870d7"
+PIN = STORY_ATOM_PINNED_REF
 
 CAST_BASE = {
     "package_kind": "cast_base",
@@ -627396,11 +627718,11 @@ def _project_with_handoff(tmp_path: Path, payload: dict, *, scope: str = "short-
 
 
 def test_pin_constant_is_required_story_atom_main() -> None:
-    assert STORY_ATOM_PINNED_REF == PIN
-    dockerfile = Path(__file__).resolve().parents[1] / "Dockerfile"
-    script = Path(__file__).resolve().parents[1] / "scripts" / "restore_story_atom.sh"
-    assert f"STORY_ATOM_REF={PIN}" in dockerfile.read_text(encoding="utf-8")
-    assert PIN in script.read_text(encoding="utf-8")
+    # The sha itself is owned by vendors/STORY_ATOM_REF and its agreement with
+    # the submodule gitlink is enforced in tests/test_story_atom_vendor_pin.py;
+    # here we only require that the runtime constant is that file's value.
+    pin_file = Path(__file__).resolve().parents[1] / "vendors" / "STORY_ATOM_REF"
+    assert STORY_ATOM_PINNED_REF == pin_file.read_text(encoding="utf-8").strip()
 
 
 def test_reader_accepts_current_handoff_and_preserves_gaps(tmp_path: Path) -> None:
@@ -630826,6 +631148,85 @@ def test_packaged_clip_revision_change_is_replanning_not_complete(tmp_path: Path
     }
     assert compact["state"] == "replanning"
     assert compact["reasonCode"] == "authoring_revision_mismatch"
+
+
+def test_sublocation_placeholder_counts_by_rendered_edit_not_as_blocked(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    """The non-provider_ready named-room placeholder must not wedge phase 4.
+
+    Live 2026-08-19 (Brandon Test): 48/50 references rendered, the two
+    pkg_subloc_* placeholders were classified blocked forever, so
+    references_complete could never become true even after the graph lane
+    rendered them as exact parent-image edits.
+    """
+    from types import SimpleNamespace
+
+    import pipeline.storyatom.packages as packages_module
+    from pipeline.storyatom.recovery import reference_package_status
+
+    placeholder = SimpleNamespace(
+        identity="pkg_subloc_studio_control_room",
+        kind="location_base",
+        readiness="waiting_for_story_atom",
+        package={"location_id": "subloc_studio_control_room"},
+        why=lambda: (
+            "pkg_subloc_studio_control_room: waiting_for_story_atom "
+            "(package is not provider_ready)"
+        ),
+    )
+    parent = SimpleNamespace(
+        identity="pkg_loc_studio",
+        kind="location_base",
+        readiness="complete",
+        package={"location_id": "loc_studio"},
+        why=lambda: "pkg_loc_studio: complete (fingerprints match)",
+    )
+    records = [
+        SimpleNamespace(identity="pkg_loc_studio"),
+        SimpleNamespace(identity="pkg_subloc_studio_control_room"),
+    ]
+    registry = SimpleNamespace(
+        manifest=SimpleNamespace(authoring_revision="sha256:authored"),
+        is_current=True,
+        of_kind=lambda *_kinds: records,
+    )
+    monkeypatch.setattr(packages_module, "packages_available", lambda _root: True)
+    monkeypatch.setattr(
+        packages_module.PackageRegistry, "load", classmethod(lambda _cls, _root: registry)
+    )
+    monkeypatch.setattr(
+        packages_module, "plan_packages", lambda *_args, **_kwargs: [parent, placeholder]
+    )
+
+    class _SA:
+        project_dir = tmp_path
+        production: dict = {"artifacts": {}}
+
+        def _artifact_available(self, cid: str, key: str) -> bool:
+            record = (self.production.get("artifacts") or {}).get(cid) or {}
+            return bool(record.get(key))
+
+    sa = _SA()
+
+    unrendered = reference_package_status(sa)
+    assert unrendered is not None
+    assert unrendered.blocked_ids == ()
+    assert unrendered.missing_ids == ("pkg_subloc_studio_control_room",)
+    assert unrendered.retryable_ids == ("pkg_subloc_studio_control_room",)
+    assert unrendered.ready is False
+
+    sa.production["artifacts"]["subloc_studio_control_room"] = {
+        "image_artifact_id": "locations/primary/subloc_studio_control_room.png",
+        "status": "complete",
+    }
+    rendered = reference_package_status(sa)
+    assert rendered is not None
+    assert rendered.ready is True
+    assert rendered.complete == 2
+    assert rendered.missing_ids == ()
+    assert rendered.blocked_ids == ()
 ```
 
 ## `tests/test_storyatom_rehydration_merge.py`
@@ -650655,6 +651056,12 @@ async def test_a_completed_response_with_no_clip_is_a_failure_not_a_success(
 
     assert result.success is False
     assert result.video_path is None
+```
+
+## `vendors/STORY_ATOM_REF`
+
+```
+392e0aa32948015776e712faa707725c66412828
 ```
 
 ## `web/__init__.py`
@@ -681577,435 +681984,4 @@ def mount_static_web(app: FastAPI, web_dist_dir: Path) -> bool:
         return FileResponse(web_dist_dir / "index.html")
 
     return True
-```
-
-## `web/routes/timeline.py`
-
-```python
-from __future__ import annotations
-
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Any
-
-from fastapi import APIRouter, File, HTTPException, UploadFile
-from pydantic import BaseModel
-
-from web.workspace_graph_v5 import attach_direct_frame_image
-
-
-class TimelineFrameUpdateRequest(BaseModel):
-    duration: float | None = None
-    prompt: str | None = None
-    dialogueId: str | None = None
-    trimStart: float | None = None
-    trimEnd: float | None = None
-
-
-class TimelineExpandRequest(BaseModel):
-    direction: str = "after"
-
-
-class TimelineDialogueUpdateRequest(BaseModel):
-    text: str | None = None
-    character: str | None = None
-    startFrame: int | None = None
-    endFrame: int | None = None
-    duration: float | None = None
-
-
-class TimelineFrameEditRequest(BaseModel):
-    prompt: str
-
-
-class HeroFrameSelectionRequest(BaseModel):
-    frameId: str
-
-
-@dataclass(frozen=True)
-class TimelineRouteDependencies:
-    assert_project: Callable[[str], Path]
-    workspace_snapshot: Callable[[str], dict[str, Any]]
-    continue_workflow_gate: Callable[[str, str], Awaitable[dict[str, Any]]]
-    timeline_overrides: Callable[[], dict[str, Any]]
-    save_timeline_overrides: Callable[[dict[str, Any]], None]
-    set_timeline_frame_prompt: Callable[[str, str, dict[str, Any]], None]
-    set_timeline_frame_dialogue: Callable[[str, str | None, dict[str, Any]], None]
-    redistribute_dialogue_frames: Callable[..., None]
-    set_timeline_frame_duration: Callable[[str, float, dict[str, Any]], None]
-    set_timeline_frame_trim: Callable[..., None]
-    timeline_prompt_path: Callable[[str, str], Path]
-    load_json: Callable[[Path, Any], Any]
-    frame_image_path: Callable[[str], str]
-    generate_frame_request: Callable[..., Any]
-    generate_frame: Callable[[Any], Awaitable[Any]]
-    mark_timeline_video_dirty: Callable[..., Awaitable[None]]
-    timeline_image_rel_from_url: Callable[[str | None], str | None]
-    set_timeline_dialogue_override: Callable[[str, str, Any, dict[str, Any]], None]
-    edit_image_request: Callable[..., Any]
-    edit_image: Callable[[Any], Awaitable[Any]]
-    set_timeline_frame_image: Callable[[str, str, dict[str, Any]], None]
-    frame_upload_path: Callable[[Path, str, str], Path]
-    sync_project_asset_if_needed: Callable[[Path, str | Path], Awaitable[dict[str, Any] | None]]
-    project_file_url: Callable[[str | Path], str]
-    ensure_pipeline_catchup: Callable[[str], Awaitable[None]]
-    record_timeline_selection: Callable[..., bool] | None = None
-
-
-def create_timeline_router(deps: TimelineRouteDependencies) -> APIRouter:
-    router = APIRouter()
-
-    @router.get("/api/projects/{project_id}/timeline")
-    async def get_project_timeline(project_id: str) -> Any:
-        return deps.workspace_snapshot(project_id)["timelineFrames"]
-
-    @router.get("/api/projects/{project_id}/timeline/dialogue")
-    async def get_project_timeline_dialogue(project_id: str) -> Any:
-        return deps.workspace_snapshot(project_id)["dialogueBlocks"]
-
-    @router.post("/api/projects/{project_id}/timeline/generate")
-    async def generate_project_timeline(project_id: str) -> Any:
-        snapshot = await deps.continue_workflow_gate(project_id, "references")
-        return snapshot["timelineFrames"]
-
-    @router.post("/api/projects/{project_id}/timeline/approve")
-    async def approve_project_timeline(project_id: str) -> Any:
-        snapshot = await deps.continue_workflow_gate(project_id, "timeline")
-        return snapshot["timelineFrames"]
-
-    @router.put("/api/projects/{project_id}/timeline/beats/{beat_id}/hero-frame")
-    async def select_beat_hero_frame(
-        project_id: str,
-        beat_id: str,
-        req: HeroFrameSelectionRequest,
-    ) -> dict[str, Any]:
-        deps.assert_project(project_id)
-        snapshot = deps.workspace_snapshot(project_id)
-        beat_set = next(
-            (item for item in snapshot.get("beatFrameSets") or [] if item.get("beatId") == beat_id),
-            None,
-        )
-        if beat_set is None:
-            raise HTTPException(status_code=404, detail=f"Beat '{beat_id}' not found")
-        if req.frameId not in set(beat_set.get("frameIds") or []):
-            raise HTTPException(status_code=400, detail="Hero frame must belong to the selected beat")
-        frame = next(
-            (item for item in snapshot.get("timelineFrames") or [] if item.get("id") == req.frameId),
-            None,
-        )
-        if not frame or frame.get("status") != "complete" or not frame.get("imageUrl"):
-            raise HTTPException(status_code=409, detail="Hero frame is not committed and ready")
-
-        overrides = deps.timeline_overrides()
-        hero_by_beat = dict(overrides.get("heroFrameByBeat") or {})
-        hero_by_beat[beat_id] = req.frameId
-        overrides["heroFrameByBeat"] = hero_by_beat
-        deps.save_timeline_overrides(overrides)
-        if deps.record_timeline_selection is not None:
-            deps.record_timeline_selection(
-                project_id=project_id,
-                beat_id=beat_id,
-                frame_id=req.frameId,
-                graph_content_hash=str(
-                    snapshot.get("graphContentHash")
-                    or (snapshot.get("graph") or {}).get("contentHash")
-                    or ""
-                ),
-            )
-        await deps.mark_timeline_video_dirty(
-            "timeline_hero_frame_changed",
-            source="ui_timeline_hero_selection",
-            subject_id=beat_id,
-        )
-        refreshed = deps.workspace_snapshot(project_id)
-        return next(
-            item for item in refreshed.get("beatFrameSets") or [] if item.get("beatId") == beat_id
-        )
-
-    @router.put("/api/projects/{project_id}/timeline/{frame_id}")
-    async def update_project_timeline_frame(
-        project_id: str,
-        frame_id: str,
-        req: TimelineFrameUpdateRequest,
-    ) -> dict[str, Any]:
-        deps.assert_project(project_id)
-        overrides = deps.timeline_overrides()
-        snapshot_before = deps.workspace_snapshot(project_id)
-        current_frame = next((item for item in snapshot_before["timelineFrames"] if item["id"] == frame_id), None)
-        if not current_frame:
-            raise HTTPException(status_code=404, detail=f"Frame '{frame_id}' not found")
-
-        previous_dialogue_id = current_frame.get("dialogueId")
-        if req.prompt is not None:
-            deps.set_timeline_frame_prompt(frame_id, req.prompt, overrides)
-
-        if req.dialogueId is not None:
-            new_dialogue_id = req.dialogueId or None
-            if previous_dialogue_id and previous_dialogue_id != new_dialogue_id:
-                previous_dialogue = next(
-                    (item for item in snapshot_before["dialogueBlocks"] if item["id"] == previous_dialogue_id),
-                    None,
-                )
-                if previous_dialogue and len(previous_dialogue.get("linkedFrameIds") or []) <= 1:
-                    raise HTTPException(status_code=400, detail="A dialogue block must keep at least one linked frame")
-            deps.set_timeline_frame_dialogue(frame_id, new_dialogue_id, overrides)
-            if previous_dialogue_id and previous_dialogue_id != new_dialogue_id:
-                deps.redistribute_dialogue_frames(project_id, previous_dialogue_id, overrides)
-            if new_dialogue_id:
-                deps.redistribute_dialogue_frames(project_id, new_dialogue_id, overrides)
-
-        if req.duration is not None:
-            if previous_dialogue_id and req.dialogueId is None:
-                deps.redistribute_dialogue_frames(
-                    project_id,
-                    previous_dialogue_id,
-                    overrides,
-                    pinned_frame_id=frame_id,
-                    pinned_duration=req.duration,
-                )
-            elif req.dialogueId:
-                new_dialogue_id = req.dialogueId or None
-                if new_dialogue_id:
-                    deps.redistribute_dialogue_frames(
-                        project_id,
-                        new_dialogue_id,
-                        overrides,
-                        pinned_frame_id=frame_id,
-                        pinned_duration=req.duration,
-                    )
-                else:
-                    deps.set_timeline_frame_duration(frame_id, req.duration, overrides)
-            else:
-                deps.set_timeline_frame_duration(frame_id, req.duration, overrides)
-
-        if req.trimStart is not None or req.trimEnd is not None:
-            deps.set_timeline_frame_trim(
-                frame_id,
-                overrides,
-                trim_start=req.trimStart,
-                trim_end=req.trimEnd,
-            )
-
-        deps.save_timeline_overrides(overrides)
-        await deps.ensure_pipeline_catchup(project_id)
-
-        timeline = deps.workspace_snapshot(project_id)["timelineFrames"]
-        frame = next((item for item in timeline if item["id"] == frame_id), None)
-        if not frame:
-            raise HTTPException(status_code=404, detail=f"Frame '{frame_id}' not found")
-        return frame
-
-    @router.post("/api/projects/{project_id}/timeline/{frame_id}/regenerate")
-    async def regenerate_project_timeline_frame(project_id: str, frame_id: str) -> Any:
-        deps.assert_project(project_id)
-        overrides = deps.timeline_overrides()
-        expanded = next((item for item in overrides.get("expandedFrames") or [] if item.get("id") == frame_id), None)
-        source_frame_id = expanded.get("sourceFrameId") if expanded else frame_id
-
-        image_prompt_path = deps.timeline_prompt_path(source_frame_id, "image")
-        prompt_data = deps.load_json(image_prompt_path, {})
-        if not prompt_data:
-            raise HTTPException(status_code=404, detail=f"Prompt data for frame '{frame_id}' not found")
-
-        prompt_text = expanded.get("prompt") if expanded else prompt_data.get("prompt")
-        output_rel = deps.frame_image_path(frame_id)
-        request = deps.generate_frame_request(
-            prompt=prompt_text or prompt_data.get("prompt") or "",
-            size=prompt_data.get("size") or "landscape_16_9",
-            output_path=output_rel,
-            output_format="png",
-            reference_images=list(prompt_data.get("reference_images") or prompt_data.get("ref_images") or []),
-            frame_id=frame_id,
-            phase="ui_regenerate_frame",
-        )
-        result = await deps.generate_frame(request)
-
-        if expanded is not None:
-            expanded["imageRel"] = output_rel
-            deps.save_timeline_overrides(overrides)
-
-        await deps.mark_timeline_video_dirty(
-            "timeline_frame_regenerated",
-            source="ui_timeline_regenerate",
-            subject_id=frame_id,
-        )
-        await deps.ensure_pipeline_catchup(project_id)
-
-        timeline = deps.workspace_snapshot(project_id)["timelineFrames"]
-        frame = next((item for item in timeline if item["id"] == frame_id), None)
-        return frame or result
-
-    @router.delete("/api/projects/{project_id}/timeline/{frame_id}")
-    async def remove_project_timeline_frame(project_id: str, frame_id: str) -> dict[str, bool]:
-        deps.assert_project(project_id)
-        overrides = deps.timeline_overrides()
-        snapshot = deps.workspace_snapshot(project_id)
-        current_frame = next((item for item in snapshot["timelineFrames"] if item["id"] == frame_id), None)
-        if not current_frame:
-            raise HTTPException(status_code=404, detail=f"Frame '{frame_id}' not found")
-        dialogue_id = current_frame.get("dialogueId")
-        if dialogue_id:
-            dialogue = next((item for item in snapshot["dialogueBlocks"] if item["id"] == dialogue_id), None)
-            if dialogue and len(dialogue.get("linkedFrameIds") or []) <= 1:
-                raise HTTPException(status_code=400, detail="A dialogue block must keep at least one linked frame")
-
-        expanded_frames = overrides.get("expandedFrames") or []
-        existing_len = len(expanded_frames)
-        overrides["expandedFrames"] = [item for item in expanded_frames if item.get("id") != frame_id]
-        if len(overrides["expandedFrames"]) == existing_len:
-            hidden = set(overrides.get("hiddenFrameIds") or [])
-            hidden.add(frame_id)
-            overrides["hiddenFrameIds"] = sorted(hidden)
-        if dialogue_id:
-            deps.redistribute_dialogue_frames(project_id, dialogue_id, overrides)
-        deps.save_timeline_overrides(overrides)
-        await deps.ensure_pipeline_catchup(project_id)
-        return {"ok": True}
-
-    @router.post("/api/projects/{project_id}/timeline/{frame_id}/expand")
-    async def expand_project_timeline_frame(
-        project_id: str,
-        frame_id: str,
-        req: TimelineExpandRequest,
-    ) -> list[dict[str, Any]]:
-        deps.assert_project(project_id)
-        direction = "before" if str(req.direction).lower() == "before" else "after"
-        timeline = deps.workspace_snapshot(project_id)["timelineFrames"]
-        source_frame = next((item for item in timeline if item["id"] == frame_id), None)
-        if not source_frame:
-            raise HTTPException(status_code=404, detail=f"Frame '{frame_id}' not found")
-
-        overrides = deps.timeline_overrides()
-        expanded_frames = overrides.get("expandedFrames") or []
-        suffix = len(expanded_frames) + 1
-        new_id = f"{frame_id}_{direction}_{suffix:02d}"
-        image_rel = deps.timeline_image_rel_from_url(source_frame.get("imageUrl"))
-
-        expanded_frames.append(
-            {
-                "id": new_id,
-                "sourceFrameId": source_frame.get("sourceFrameId") or frame_id,
-                "storyboardId": source_frame.get("storyboardId"),
-                "direction": direction,
-                "prompt": source_frame.get("prompt") or "",
-                "duration": source_frame.get("duration") or 5,
-                "dialogueId": source_frame.get("dialogueId"),
-                "imageRel": image_rel,
-            }
-        )
-        overrides["expandedFrames"] = expanded_frames
-        deps.save_timeline_overrides(overrides)
-        await deps.ensure_pipeline_catchup(project_id)
-
-        refreshed = deps.workspace_snapshot(project_id)["timelineFrames"]
-        return [item for item in refreshed if item["id"] == new_id]
-
-    @router.put("/api/projects/{project_id}/timeline/dialogue/{dialogue_id}")
-    async def update_project_timeline_dialogue(
-        project_id: str,
-        dialogue_id: str,
-        req: TimelineDialogueUpdateRequest,
-    ) -> dict[str, Any]:
-        deps.assert_project(project_id)
-        overrides = deps.timeline_overrides()
-        if req.text is not None:
-            deps.set_timeline_dialogue_override(dialogue_id, "text", req.text, overrides)
-        if req.character is not None:
-            deps.set_timeline_dialogue_override(dialogue_id, "character", req.character, overrides)
-        if req.startFrame is not None:
-            deps.set_timeline_dialogue_override(dialogue_id, "startFrame", req.startFrame, overrides)
-        if req.endFrame is not None:
-            deps.set_timeline_dialogue_override(dialogue_id, "endFrame", req.endFrame, overrides)
-        if req.duration is not None:
-            deps.set_timeline_dialogue_override(dialogue_id, "duration", max(0.5, float(req.duration)), overrides)
-            deps.redistribute_dialogue_frames(project_id, dialogue_id, overrides)
-        deps.save_timeline_overrides(overrides)
-        await deps.ensure_pipeline_catchup(project_id)
-        dialogue = deps.workspace_snapshot(project_id)["dialogueBlocks"]
-        block = next((item for item in dialogue if item["id"] == dialogue_id), None)
-        if not block:
-            raise HTTPException(status_code=404, detail=f"Dialogue '{dialogue_id}' not found")
-        return block
-
-    @router.post("/api/projects/{project_id}/timeline/{frame_id}/edit")
-    async def edit_project_timeline_frame(
-        project_id: str,
-        frame_id: str,
-        req: TimelineFrameEditRequest,
-    ) -> Any:
-        deps.assert_project(project_id)
-        if not req.prompt.strip():
-            raise HTTPException(status_code=400, detail="Edit prompt is required")
-
-        timeline = deps.workspace_snapshot(project_id)["timelineFrames"]
-        frame = next((item for item in timeline if item["id"] == frame_id), None)
-        if not frame:
-            raise HTTPException(status_code=404, detail=f"Frame '{frame_id}' not found")
-        image_rel = deps.timeline_image_rel_from_url(frame.get("imageUrl"))
-        if not image_rel:
-            raise HTTPException(status_code=400, detail="Frame has no image to edit")
-
-        source_frame_id = frame.get("sourceFrameId") or frame_id
-        image_prompt = deps.load_json(deps.timeline_prompt_path(source_frame_id, "image"), {})
-        base_prompt = str(image_prompt.get("prompt") or frame.get("prompt") or "").strip()
-        edit_prompt = req.prompt.strip()
-        if base_prompt:
-            edit_prompt = (
-                f"{edit_prompt}\n\n"
-                f"Preserve continuity with the existing frame. Original frame intent:\n{base_prompt[:2000]}"
-            )
-
-        output_rel = deps.frame_image_path(frame_id)
-        request = deps.edit_image_request(
-            input_path=image_rel,
-            prompt=edit_prompt,
-            size=image_prompt.get("size") or "landscape_16_9",
-            output_path=output_rel,
-            output_format="png",
-            phase="ui_edit_frame",
-        )
-        result = await deps.edit_image(request)
-
-        overrides = deps.timeline_overrides()
-        deps.set_timeline_frame_image(frame_id, output_rel, overrides)
-        deps.save_timeline_overrides(overrides)
-        await deps.ensure_pipeline_catchup(project_id)
-
-        refreshed = deps.workspace_snapshot(project_id)["timelineFrames"]
-        updated = next((item for item in refreshed if item["id"] == frame_id), None)
-        return updated or result
-
-    @router.post("/api/projects/{project_id}/timeline/{frame_id}/upload")
-    async def upload_timeline_frame(
-        project_id: str,
-        frame_id: str,
-        image: UploadFile = File(...),
-    ) -> dict[str, str]:
-        project_dir = deps.assert_project(project_id)
-        target = deps.frame_upload_path(project_dir, frame_id, image.filename or ".png")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(await image.read())
-        await deps.sync_project_asset_if_needed(project_dir, target.relative_to(project_dir))
-        attach_direct_frame_image(
-            project_dir,
-            frame_id,
-            target.relative_to(project_dir).as_posix(),
-            reason="timeline_frame_uploaded",
-        )
-        overrides = deps.timeline_overrides()
-        for item in overrides.get("expandedFrames") or []:
-            if item.get("id") == frame_id:
-                item["imageRel"] = target.relative_to(project_dir).as_posix()
-                deps.save_timeline_overrides(overrides)
-                break
-        await deps.mark_timeline_video_dirty(
-            "timeline_frame_uploaded",
-            source="ui_timeline_upload",
-            subject_id=frame_id,
-        )
-        await deps.ensure_pipeline_catchup(project_id)
-        return {"imageUrl": deps.project_file_url(target.relative_to(project_dir))}
-
-    return router
 ```
