@@ -228,7 +228,10 @@ def test_revisioned_cast_base_owns_crowd_without_raw_graph_prompt(
         tmp_path / "crd_qinbing_ref.png", "crd_qinbing",
     )
     authority = SimpleNamespace(file_authoring_revision="sha256:current")
-    planned = [SimpleNamespace(kind="cast_base")]
+    planned = [SimpleNamespace(
+        kind="cast_base",
+        package={"cast_id": "crd_qinbing", "entity_id": "crd_qinbing"},
+    )]
     monkeypatch.setattr(
         reference_workflow, "_package_cast_plan",
         lambda *_args, **_kwargs: (authority, planned, planned),
@@ -241,6 +244,36 @@ def test_revisioned_cast_base_owns_crowd_without_raw_graph_prompt(
 
     assert pending == []
     assert skipped == ["crd_qinbing"]
+
+
+def test_revisioned_cast_family_fails_closed_for_unowned_supporting_cast(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    from pipeline.media import reference_workflow
+
+    extra = reference_workflow._ReferenceTask(
+        "xtr_shop_boy", "cast",
+        {"cid": "xtr_shop_boy", "appearance": "Exact authored extra."},
+        tmp_path / "xtr_shop_boy_ref.png", "xtr_shop_boy",
+    )
+    authority = SimpleNamespace(file_authoring_revision="sha256:current")
+    planned = [SimpleNamespace(
+        kind="cast_base",
+        package={"cast_id": "cast_mei", "entity_id": "cast_mei"},
+    )]
+    monkeypatch.setattr(
+        reference_workflow, "_package_cast_plan",
+        lambda *_args, **_kwargs: (authority, planned, planned),
+    )
+    monkeypatch.setattr(reference_workflow, "_tasks", lambda *_args, **_kwargs: [extra])
+
+    with pytest.raises(
+        reference_workflow.MediaWorkflowError,
+        match="xtr_shop_boy has no exact Story Atom cast reference package",
+    ):
+        reference_workflow._select_reference_tasks(
+            SimpleNamespace(project_dir=tmp_path),
+        )
 
 
 @pytest.mark.parametrize("failure", ["corrupt", "stale"])
