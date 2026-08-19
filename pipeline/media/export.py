@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass, field
 from pathlib import Path
+from collections.abc import Sequence
 from typing import Any
 
 from pipeline.project_runtime_config import project_scopes_from_config, read_onboarding_config
@@ -307,6 +308,7 @@ async def _export_video(
     scope: str,
     *,
     expected_authoring_revision: str | None = None,
+    only_clip_ids: Sequence[str] | None = None,
 ) -> None:
     from pipeline.ensemble.export_runtime import ExportRuntimeError, export_ordered_clips
 
@@ -323,6 +325,33 @@ async def _export_video(
         report.fail(item_id, error)
         return
     if logical_ids:
+        all_logical_ids = list(logical_ids)
+        partial = False
+        if only_clip_ids:
+            requested = {
+                str(clip_id or "").strip()
+                for clip_id in only_clip_ids
+                if str(clip_id or "").strip()
+            }
+            unknown = sorted(requested.difference(all_logical_ids))
+            if unknown:
+                error = "partial export names unknown clips: " + ", ".join(unknown)
+                sa.stamp_export(scope, status="failed", error=error)
+                report.fail(item_id, error)
+                return
+            selected = [
+                (clip_id, rel)
+                for clip_id, rel in zip(logical_ids, v2_rels)
+                if clip_id in requested
+            ]
+            if not selected:
+                error = "partial export requires at least one authored clip"
+                sa.stamp_export(scope, status="failed", error=error)
+                report.fail(item_id, error)
+                return
+            logical_ids = [clip_id for clip_id, _ in selected]
+            v2_rels = [rel for _, rel in selected]
+            partial = len(logical_ids) < len(all_logical_ids)
         missing_ids = [clip_id for clip_id, rel in zip(logical_ids, v2_rels) if not rel]
         if missing_ids:
             error = "missing complete clips: " + ", ".join(missing_ids)
@@ -330,8 +359,25 @@ async def _export_video(
             report.fail(item_id, error)
             return
         rels = list(v2_rels)
-        ordered_frame_ids = [frame.cid for frame in sa.frames()]
+        ordered_frame_ids: list[str] = []
+        for clip_id in logical_ids:
+            row = sa.clip_plan_row_for(clip_id)
+            if not isinstance(row, dict):
+                continue
+            ordered_frame_ids.extend(
+                str(frame_id or "").strip()
+                for frame_id in (row.get("frames_consumed") or row.get("frame_ids") or [])
+                if str(frame_id or "").strip()
+            )
+        ordered_frame_ids = list(dict.fromkeys(ordered_frame_ids))
     else:
+        partial = False
+        all_logical_ids = []
+        if only_clip_ids:
+            error = "partial clip export requires Video v2 package authority"
+            sa.stamp_export(scope, status="failed", error=error)
+            report.fail(item_id, error)
+            return
         # Legacy packages still use frame aliases as their historical export
         # ordering surface. V2 never does: its package sequence is authoritative.
         frames = sa.frames()
@@ -355,7 +401,11 @@ async def _export_video(
             sa.project_dir,
             project_id=sa.project_dir.name,
             ordered_clip_paths=[sa.project_dir / rel for rel in rels],
-            variant="final" if scope != "trailer" else "trailer",
+            variant=(
+                "preview"
+                if partial
+                else ("final" if scope != "trailer" else "trailer")
+            ),
         )
     except ExportRuntimeError as exc:
         sa.stamp_export(scope, status="failed", error=str(exc)[:1000])
@@ -364,6 +414,7 @@ async def _export_video(
     sa.stamp_export(
         scope,
         artifact_id=result.artifact_id,
+        status="degraded" if partial else "complete",
         content_hash=result.content_hash,
         size_bytes=result.size_bytes,
         duration_seconds=result.duration_seconds,
@@ -373,6 +424,8 @@ async def _export_video(
         ordered_frame_ids=ordered_frame_ids,
         ordered_clip_ids=logical_ids,
         ordered_clip_artifacts=rels,
+        partial=partial,
+        omitted_clip_ids=[clip_id for clip_id in all_logical_ids if clip_id not in logical_ids],
         error="",
     )
     (report.skipped if result.reused else report.rendered).append(result.artifact_id)
@@ -383,6 +436,7 @@ async def run_native_export(
     project_dir: Path | str,
     *,
     expected_authoring_revision: str | None = None,
+    only_clip_ids: Sequence[str] | None = None,
 ) -> NativeExportReport:
     sa = open_story_atom_graph(project_dir)
     if not sa.ready:
@@ -406,6 +460,7 @@ async def run_native_export(
                 report,
                 scope,
                 expected_authoring_revision=expected_authoring_revision,
+                only_clip_ids=only_clip_ids,
             )
     sa.save_production()
     return report

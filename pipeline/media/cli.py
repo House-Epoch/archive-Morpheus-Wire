@@ -79,6 +79,7 @@ async def _run(args: argparse.Namespace) -> dict[str, object]:
                 expected_authoring_revision=(
                     str(args.expected_authoring_revision or "").strip() or None
                 ),
+                only_clip_ids=args.only or None,
             )
         ).to_dict()
 

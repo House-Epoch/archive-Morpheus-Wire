@@ -432,6 +432,42 @@ def test_story_atom_output_ignores_noncanonical_duplicate_media_rows(tmp_path: P
     assert items["images-zip"]["count"] == 1
 
 
+def test_story_atom_output_exposes_an_explicit_degraded_preview(tmp_path: Path) -> None:
+    project_dir = tmp_path / "proj_sa_preview"
+    _write_onboarding(project_dir, {"projectScope": "film", "projectScopes": ["film"]})
+    graph_dir = project_dir / "story_atom/sw/graph"
+    graph_dir.mkdir(parents=True, exist_ok=True)
+    (graph_dir / "project_graph.json").write_text(
+        json.dumps({
+            "schema": "storyatom.graph/v1.5",
+            "nodes": [{"cid": "frame_001", "fields": {"delivery_order": 1}}],
+        }),
+        encoding="utf-8",
+    )
+    preview_rel = "video/export/project_proj_sa_preview_preview.mp4"
+    _touch(project_dir, preview_rel)
+    state = empty_state()
+    state["artifacts"] = {
+        "export_film": {
+            "kind": "export",
+            "status": "degraded",
+            "artifact_id": preview_rel,
+            "partial": True,
+            "ordered_clip_ids": ["clip_001", "clip_002", "clip_003"],
+            "omitted_clip_ids": ["clip_004", "clip_005"],
+        }
+    }
+    save_production_state(project_dir, state)
+
+    item = _items(build_workspace_output("proj_sa_preview", project_dir, {}))["film-final"]
+
+    assert item["available"] is True
+    assert item["label"] == "Preview cut"
+    assert "3 rendered clips" in item["description"]
+    assert "2 authored clips remain omitted" in item["description"]
+    assert preview_rel in item["url"]
+
+
 def test_reference_deliverables_are_listed_for_every_scope(tmp_path: Path) -> None:
     """Script, wiki and bible media are not the render stage's business.
 
