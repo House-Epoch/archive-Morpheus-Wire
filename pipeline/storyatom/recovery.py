@@ -636,6 +636,146 @@ def _reference_ids(sa: StoryAtomGraph) -> tuple[str, ...]:
     return tuple(dict.fromkeys(cid for cid in ids if cid))
 
 
+def reference_package_status(sa: StoryAtomGraph) -> ProductionSetStatus | None:
+    """Canonical reference readiness from an explicit package handoff.
+
+    A revisioned handoff owns the complete reference set, including age/state
+    derivatives, prop modes, and authored location views that have no separate
+    graph-facing gate CID.  Recovery and gate progression must therefore read
+    the shared package planner rather than declaring completion from base
+    entity stamps alone.
+    """
+    try:
+        from pipeline.storyatom.packages import (
+            PackageRegistry,
+            packages_available,
+            plan_packages,
+        )
+    except Exception:
+        return None
+    if not packages_available(sa.project_dir):
+        return None
+    try:
+        registry = PackageRegistry.load(sa.project_dir)
+        manifest_revision = _text(getattr(registry.manifest, "authoring_revision", ""))
+        if manifest_revision and not registry.is_current:
+            registry = PackageRegistry.from_manifest(
+                registry.manifest,
+                current_authoring_revision=manifest_revision,
+            )
+        kinds = {
+            "cast_base",
+            "cast_variant",
+            "prop_base",
+            "prop_variant",
+            "location_base",
+            "location_variant",
+        }
+        records = registry.of_kind(*kinds)
+        planned = plan_packages(
+            sa.project_dir,
+            registry,
+            kinds=kinds,
+            state=sa.production,
+        )
+    except Exception as exc:
+        # A declared package handoff is the new authority boundary.  Once it
+        # exists, malformed or unreadable package data must never be silently
+        # reinterpreted through the legacy graph-field compatibility path.
+        return ProductionSetStatus(
+            lane="references",
+            expected_ids=("reference_packages",),
+            blocked_ids=("reference_packages",),
+            source="storyatom.packages",
+            details={
+                "source": "generation_packages",
+                "reason": "reference package handoff could not be consumed",
+                "errorType": type(exc).__name__,
+            },
+        )
+    if not records:
+        return ProductionSetStatus(
+            lane="references",
+            expected_ids=("reference_packages",),
+            missing_ids=("reference_packages",),
+            source="storyatom.packages",
+            details={
+                "source": "generation_packages",
+                "packageAuthoringRevision": manifest_revision or None,
+                "reason": "no reference packages authored",
+            },
+        )
+
+    complete: list[str] = []
+    missing: list[str] = []
+    failed: list[str] = []
+    stale: list[str] = []
+    blocked: list[str] = []
+    in_flight: list[str] = []
+    decisions: list[dict[str, Any]] = []
+    package_ids = {record.identity for record in records}
+    for item in planned:
+        readiness = _text(item.readiness) or "ready_for_generation"
+        identity = item.identity
+        if readiness == "complete":
+            complete.append(identity)
+        elif readiness == "failed":
+            failed.append(identity)
+        elif readiness == "stale":
+            stale.append(identity)
+        elif readiness in {"queued", "generating"}:
+            in_flight.append(identity)
+        elif (
+            readiness == "waiting_for_parent"
+            and _text(item.package.get("parent_package_id")) in package_ids
+        ):
+            # Internally blocked is still recoverable: the retry executor
+            # expands the exact parent chain and replans this child after the
+            # parent lands. Put it in retryTargets so the whole declared DAG is
+            # retained rather than stopping at the first currently-ready tier.
+            missing.append(identity)
+        elif readiness in {
+            "waiting_for_story_atom",
+            "waiting_for_reference",
+            "waiting_for_parent",
+            "awaiting_user_gate",
+        }:
+            blocked.append(identity)
+        else:
+            missing.append(identity)
+        decisions.append(
+            {
+                "packageId": identity,
+                "detail": item.why(),
+                **_safe_execution_contract(
+                    lane="references",
+                    readiness=readiness,
+                    reason_code=_READINESS_REASON_CODES.get(
+                        readiness, "artifact_missing"
+                    ),
+                    retryable=readiness in {"failed", "stale", "ready_for_generation"},
+                ),
+            }
+        )
+    expected = tuple(record.identity for record in records)
+    return ProductionSetStatus(
+        lane="references",
+        expected_ids=expected,
+        complete_ids=tuple(complete),
+        missing_ids=tuple(missing),
+        failed_ids=tuple(failed),
+        stale_ids=tuple(stale),
+        blocked_ids=tuple(blocked),
+        in_flight_ids=tuple(in_flight),
+        source="storyatom.packages",
+        details={
+            "source": "generation_packages",
+            "packageAuthoringRevision": manifest_revision or None,
+            "decisions": decisions,
+        },
+    )
+
+
 def _script(sa: StoryAtomGraph) -> ProductionSetStatus:
     """One canonical Script surface used by both the gate and workspace UI."""
     text = sa.script_markdown()
@@ -712,9 +852,11 @@ def reconcile_storyatom_production(
     sa = graph or open_story_atom_graph(project_dir)
     if not sa.ready:
         return {}
+    packaged_references = reference_package_status(sa)
     sets = {
         "script": _script(sa),
-        "references": _classify_simple(
+        "references": packaged_references
+        or _classify_simple(
             sa, "references", _reference_ids(sa), field="image_artifact_id"
         ),
         "frames": _frames(sa),

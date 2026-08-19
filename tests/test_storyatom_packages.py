@@ -21,7 +21,12 @@ from pipeline.storyatom.packages import (
 )
 from pipeline.storyatom.packages.execute import execute_packages
 from pipeline.storyatom.packages.instruction import package_instruction
-from pipeline.storyatom.production_state import empty_state, save_production_state, stamp_package_execution
+from pipeline.storyatom.production_state import (
+    empty_state,
+    load_production_state,
+    save_production_state,
+    stamp_package_execution,
+)
 
 PIN = "3c1175b8993dd5c51f19f406ad56ee4cc7b4af63"
 
@@ -363,6 +368,157 @@ async def test_targeted_cast_state_executes_declared_parent_chain(
             project / "cast" / "composites" / "cast_ren_age_ren_adult_ref.png",
         ),
     ]
+
+
+@pytest.mark.asyncio
+async def test_reference_gate_and_recovery_use_complete_package_dag(
+    tmp_path: Path,
+) -> None:
+    from pipeline.storyatom.graph_handle import open_story_atom_graph
+    from pipeline.storyatom.recovery import reconcile_storyatom_production
+
+    project = _project_with_handoff(
+        tmp_path, _manifest(CAST_BASE, CAST_AGE, CAST_STATE)
+    )
+    graph_dir = project / "story_atom" / "handoff" / "graph"
+    (graph_dir / "project_graph.json").write_text(
+        json.dumps(
+            {
+                "schema": "storyatom.graph/v1.5",
+                "nodes": [
+                    {"cid": "cast_ren", "fields": {"name": "Ren"}},
+                    {
+                        "cid": "age_ren_adult",
+                        "fields": {"cast_id": "cast_ren", "band": "adult"},
+                    },
+                    {
+                        "cid": "state_ren_oilskin",
+                        "fields": {
+                            "cast_id": "cast_ren",
+                            "age_id": "age_ren_adult",
+                        },
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    calls: list[Path | None] = []
+
+    async def generate(name: str, payload: object) -> object:
+        calls.append(getattr(payload, "base_image", None))
+        out = project / "provider-stage" / f"call-{len(calls)}.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(f"image-{len(calls)}".encode())
+        return SimpleNamespace(image_path=out)
+
+    first = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["cast_base"],
+        scope="short-film",
+    )
+    assert first.completed == ["pkg_cast_ren"]
+
+    partial = open_story_atom_graph(project).gate_facts()
+    recovery = reconcile_storyatom_production(project)["references"]
+    assert partial["references_complete"] is False
+    assert partial["expected_reference_count"] == 3
+    assert partial["rendered_reference_count"] == 1
+    assert recovery["retryTargets"] == [
+        "pkg_cast_ren_age_ren_adult",
+        "pkg_cast_ren_state_ren_oilskin",
+    ]
+
+    repaired = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["cast_base", "cast_variant"],
+        only=recovery["retryTargets"],
+        scope="short-film",
+    )
+    assert repaired.failed == []
+    assert open_story_atom_graph(project).gate_facts()["references_complete"] is True
+
+
+@pytest.mark.asyncio
+async def test_package_binding_hash_survives_worker_local_media_eviction(
+    tmp_path: Path,
+) -> None:
+    project = _project_with_handoff(
+        tmp_path, _manifest(CAST_BASE, CAST_AGE, CAST_STATE)
+    )
+
+    async def generate(name: str, payload: object) -> object:
+        out = project / "provider-stage" / f"{getattr(payload, 'cast_id', 'ref')}.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(str(getattr(payload, "prompt", "image")).encode())
+        return SimpleNamespace(image_path=out)
+
+    report = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["cast_base", "cast_variant"],
+        scope="short-film",
+    )
+    assert report.failed == []
+    state = load_production_state(project)
+    for row in state["artifacts"].values():
+        if not isinstance(row, dict) or not row.get("image_artifact_id"):
+            continue
+        row["storage_bucket"] = "project-assets"
+        row["storage_object_path"] = f"project/{row['image_artifact_id']}"
+    save_production_state(project, state)
+    for rel in {
+        str(row.get("image_artifact_id"))
+        for row in state["artifacts"].values()
+        if isinstance(row, dict) and row.get("image_artifact_id")
+    }:
+        path = project / rel
+        if path.is_file():
+            path.unlink()
+
+    planned = plan_packages(
+        project,
+        PackageRegistry.load(project, scope="short-film"),
+        kinds={"cast_base", "cast_variant"},
+    )
+    assert [item.readiness for item in planned] == ["complete", "complete", "complete"]
+
+
+def test_malformed_declared_reference_packages_fail_closed(tmp_path: Path) -> None:
+    from pipeline.storyatom.graph_handle import open_story_atom_graph
+    from pipeline.storyatom.recovery import reconcile_storyatom_production
+
+    project = tmp_path / "project"
+    handoff = project / "story_atom" / "handoff"
+    graph_dir = handoff / "graph"
+    graph_dir.mkdir(parents=True)
+    (graph_dir / "project_graph.json").write_text(
+        json.dumps(
+            {
+                "schema": "storyatom.graph/v1.5",
+                "nodes": [{"cid": "cast_ren", "fields": {"name": "Ren"}}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    # Its presence declares the package-native contract, but it is not a
+    # consumable manifest and therefore must not reopen legacy CID inference.
+    (graph_dir / "generation_packages.json").write_text(
+        "{malformed", encoding="utf-8"
+    )
+
+    graph = open_story_atom_graph(project)
+    facts = graph.gate_facts()
+    recovery = reconcile_storyatom_production(project)["references"]
+    assert facts["references_complete"] is False
+    assert facts["expected_reference_count"] == 1
+    assert facts["rendered_reference_count"] == 0
+    assert recovery["ready"] is False
+    assert recovery["blocked"] == ["reference_packages"]
+    assert recovery["retryTargets"] == []
+    assert recovery["source"] == "storyatom.packages"
 
 
 @pytest.mark.asyncio

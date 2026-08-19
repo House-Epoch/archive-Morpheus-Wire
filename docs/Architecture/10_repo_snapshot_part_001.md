@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-19T05:45:30.701732+00:00`
+- Generated at: `2026-08-19T06:04:33.095540+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2036`
 - Text files embedded: `1993`
 - Binary files summarized: `43`
-- Total bytes scanned: `32087265`
+- Total bytes scanned: `32103728`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -391819,6 +391819,23 @@ class StoryAtomGraph:
         rendered_reference_cids = {
             cid for cid in reference_cids if self._artifact_available(cid, "image_artifact_id")
         }
+        package_reference_status = None
+        try:
+            from pipeline.storyatom.recovery import reference_package_status
+
+            package_reference_status = reference_package_status(self)
+        except Exception:  # noqa: BLE001 - legacy graph facts remain available
+            package_reference_status = None
+        if package_reference_status is not None:
+            references_complete = package_reference_status.ready
+            expected_reference_count = package_reference_status.expected
+            rendered_reference_count = package_reference_status.complete
+        else:
+            references_complete = bool(reference_cids) and len(
+                rendered_reference_cids
+            ) == len(reference_cids)
+            expected_reference_count = len(reference_cids)
+            rendered_reference_count = len(rendered_reference_cids)
         try:
             from pipeline.project_runtime_config import (
                 project_scopes_from_config,
@@ -391862,10 +391879,9 @@ class StoryAtomGraph:
             "clips_complete": clips_complete,
             "expected_clip_count": expected_clip_count,
             "rendered_clip_count": rendered_clip_count,
-            "references_complete": bool(reference_cids)
-            and len(rendered_reference_cids) == len(reference_cids),
-            "expected_reference_count": len(reference_cids),
-            "rendered_reference_count": len(rendered_reference_cids),
+            "references_complete": references_complete,
+            "expected_reference_count": expected_reference_count,
+            "rendered_reference_count": rendered_reference_count,
             "exports_done": exports_done,
             # Compatibility names retained for worker/read-model callers. The
             # value is the scope-specific Stage-3 contract, not a literal
@@ -396096,6 +396112,7 @@ window remains a serialization of Story Atom-authored timing and Motion.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import math
@@ -396386,6 +396403,18 @@ def _copy_verified_output(root: Path, source: Any, rel: str, *, kind: str) -> st
     if not dest.is_file() or dest.stat().st_size <= 0:
         raise RuntimeError(f"{kind} artifact was not materialized at {rel}")
     return rel
+
+
+def _artifact_content_hash(root: Path, rel: str) -> str:
+    """Stable output identity that survives worker-local file eviction."""
+    target = root / rel
+    if not target.is_file():
+        return ""
+    digest = hashlib.sha256()
+    with target.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _primary_clip_duration(package: dict[str, Any]) -> int:
@@ -396880,6 +396909,7 @@ async def execute_planned_item(
                 "source_asset_id": asset,
                 "reference_contract_type": "supplied_reference",
                 "selected_branch": "supplied_reference",
+                "artifact_content_hash": _artifact_content_hash(root, canonical_rel),
             })
             _stamp(
                 state,
@@ -396943,6 +396973,7 @@ async def execute_planned_item(
         _copy_verified_output(root, getattr(output, "image_path", None), output_rel, kind=kind)
         parent_rel = str(parents[0].relative_to(root).as_posix()) if parents else ""
         lineage = _reference_lineage(item, prompt=prompt, parent=parent_rel, output=output)
+        lineage["artifact_content_hash"] = _artifact_content_hash(root, output_rel)
         _stamp(state, item, status=COMPLETE, artifact=output_rel, extra=lineage)
         _stamp_alias(
             state,
@@ -396983,6 +397014,7 @@ async def execute_planned_item(
             prompt=prompt,
             reference_images=refs,
         )
+        provider_evidence["artifact_content_hash"] = _artifact_content_hash(root, rel)
         provider_evidence["reference_packing"] = _reference_audit(item)
         _stamp(
             state,
@@ -397026,13 +397058,20 @@ async def execute_planned_item(
         output = await generate("frame", payload)
         rel = f"comic/pages/{page_id}.png"
         _copy_verified_output(root, getattr(output, "image_path", None), rel, kind=kind)
-        _stamp(state, item, status=COMPLETE, artifact=rel)
+        _stamp(
+            state,
+            item,
+            status=COMPLETE,
+            artifact=rel,
+            extra={"artifact_content_hash": _artifact_content_hash(root, rel)},
+        )
         _stamp_alias(
             state,
             item,
             page_id,
             status=COMPLETE,
             artifact=rel,
+            extra={"artifact_content_hash": _artifact_content_hash(root, rel)},
         )
         return rel
 
@@ -399139,6 +399178,41 @@ def _file_digest(path: Path) -> str:
     return hasher.hexdigest()
 
 
+def _artifact_digest(path: Path, row: dict[str, Any]) -> str:
+    """Content identity from local bytes, or the durable lineage mirror.
+
+    Worker-local media may disappear after object-storage sync. A binding
+    fingerprint must therefore not change merely because the next worker sees
+    the same durable artifact through its storage row instead of its old local
+    file. New package outputs stamp ``artifact_content_hash``; older rows keep
+    a deterministic provenance fallback until they are naturally refreshed.
+    """
+    durable = str(row.get("artifact_content_hash") or "").strip()
+    if durable:
+        return durable
+    local = _file_digest(path)
+    has_storage_evidence = bool(
+        str(row.get("storage_bucket") or "").strip()
+        and str(row.get("storage_object_path") or "").strip()
+    )
+    if local and not has_storage_evidence:
+        return local
+    provenance = "|".join(
+        str(row.get(key) or "").strip()
+        for key in (
+            "image_artifact_id",
+            "video_artifact_id",
+            "storage_object_path",
+            "input_package_hash",
+            "reference_binding_hash",
+            "provider_request_id",
+        )
+    )
+    if provenance:
+        return hashlib.sha256(provenance.encode("utf-8")).hexdigest()
+    return local
+
+
 def _durable_artifact_exists(project_dir: Path, rel: str, row: dict[str, Any]) -> bool:
     """True when the still is on disk or already uploaded to project storage."""
     return durable_artifact_exists(project_dir, row, rel=rel)
@@ -399149,7 +399223,7 @@ def _artifact_pointer(project_dir: Path, state: dict[str, Any], cid: str, *, fie
     rel = str(row.get(field) or row.get("image_artifact_id") or row.get("video_artifact_id") or "").strip()
     if not rel: rel = str(row.get("storage_object_path") or "").strip()
     abs_path = (project_dir / rel) if rel and not Path(rel).is_absolute() else Path(rel) if rel else None
-    digest = _file_digest(abs_path) if abs_path is not None else ""
+    digest = _artifact_digest(abs_path, row) if abs_path is not None else ""
     exists = durable_artifact_exists(project_dir, row, rel=rel)
     return {"cid": cid, "path": rel, "digest": digest, "exists": exists, "status": str(row.get("status") or "")}
 
@@ -399192,7 +399266,11 @@ def _supplied_source_pointer(
     pointer = {
         "cid": entity_id,
         "path": rel,
-        "digest": _file_digest(path),
+        # This is the operator's SOURCE binding, not a generated downstream
+        # artifact. When a replacement is present locally its bytes must win
+        # immediately even if the prior source already has durable storage
+        # metadata. Cold workers fall back to the durable lineage digest.
+        "digest": _file_digest(path) or _artifact_digest(path, row),
         "exists": durable_artifact_exists(project_dir, row, rel=rel),
         "status": str(row.get("status") or ""),
     }
@@ -399453,7 +399531,7 @@ def resolve_bindings(project_dir: Path | str, package: dict[str, Any], *, state:
             if not rel:
                 rel = str(parent_row.get("image_artifact_id") or "").strip()
             pointer = {"role": "parent", "parent_package_id": parent_id, "path": rel,
-                       "digest": _file_digest(root / rel) if rel else "",
+                       "digest": _artifact_digest(root / rel, parent_row) if rel else "",
                        "exists": bool(rel and package_artifacts.get(parent_id)) or _durable_artifact_exists(root, rel, parent_row)}
         elif req.role == "supplied_root":
             asset = req.keys.get("asset") or ""; pointer = {"role": "supplied_root", "path": asset,
@@ -402535,6 +402613,146 @@ def _reference_ids(sa: StoryAtomGraph) -> tuple[str, ...]:
     return tuple(dict.fromkeys(cid for cid in ids if cid))
 
 
+def reference_package_status(sa: StoryAtomGraph) -> ProductionSetStatus | None:
+    """Canonical reference readiness from an explicit package handoff.
+
+    A revisioned handoff owns the complete reference set, including age/state
+    derivatives, prop modes, and authored location views that have no separate
+    graph-facing gate CID.  Recovery and gate progression must therefore read
+    the shared package planner rather than declaring completion from base
+    entity stamps alone.
+    """
+    try:
+        from pipeline.storyatom.packages import (
+            PackageRegistry,
+            packages_available,
+            plan_packages,
+        )
+    except Exception:
+        return None
+    if not packages_available(sa.project_dir):
+        return None
+    try:
+        registry = PackageRegistry.load(sa.project_dir)
+        manifest_revision = _text(getattr(registry.manifest, "authoring_revision", ""))
+        if manifest_revision and not registry.is_current:
+            registry = PackageRegistry.from_manifest(
+                registry.manifest,
+                current_authoring_revision=manifest_revision,
+            )
+        kinds = {
+            "cast_base",
+            "cast_variant",
+            "prop_base",
+            "prop_variant",
+            "location_base",
+            "location_variant",
+        }
+        records = registry.of_kind(*kinds)
+        planned = plan_packages(
+            sa.project_dir,
+            registry,
+            kinds=kinds,
+            state=sa.production,
+        )
+    except Exception as exc:
+        # A declared package handoff is the new authority boundary.  Once it
+        # exists, malformed or unreadable package data must never be silently
+        # reinterpreted through the legacy graph-field compatibility path.
+        return ProductionSetStatus(
+            lane="references",
+            expected_ids=("reference_packages",),
+            blocked_ids=("reference_packages",),
+            source="storyatom.packages",
+            details={
+                "source": "generation_packages",
+                "reason": "reference package handoff could not be consumed",
+                "errorType": type(exc).__name__,
+            },
+        )
+    if not records:
+        return ProductionSetStatus(
+            lane="references",
+            expected_ids=("reference_packages",),
+            missing_ids=("reference_packages",),
+            source="storyatom.packages",
+            details={
+                "source": "generation_packages",
+                "packageAuthoringRevision": manifest_revision or None,
+                "reason": "no reference packages authored",
+            },
+        )
+
+    complete: list[str] = []
+    missing: list[str] = []
+    failed: list[str] = []
+    stale: list[str] = []
+    blocked: list[str] = []
+    in_flight: list[str] = []
+    decisions: list[dict[str, Any]] = []
+    package_ids = {record.identity for record in records}
+    for item in planned:
+        readiness = _text(item.readiness) or "ready_for_generation"
+        identity = item.identity
+        if readiness == "complete":
+            complete.append(identity)
+        elif readiness == "failed":
+            failed.append(identity)
+        elif readiness == "stale":
+            stale.append(identity)
+        elif readiness in {"queued", "generating"}:
+            in_flight.append(identity)
+        elif (
+            readiness == "waiting_for_parent"
+            and _text(item.package.get("parent_package_id")) in package_ids
+        ):
+            # Internally blocked is still recoverable: the retry executor
+            # expands the exact parent chain and replans this child after the
+            # parent lands. Put it in retryTargets so the whole declared DAG is
+            # retained rather than stopping at the first currently-ready tier.
+            missing.append(identity)
+        elif readiness in {
+            "waiting_for_story_atom",
+            "waiting_for_reference",
+            "waiting_for_parent",
+            "awaiting_user_gate",
+        }:
+            blocked.append(identity)
+        else:
+            missing.append(identity)
+        decisions.append(
+            {
+                "packageId": identity,
+                "detail": item.why(),
+                **_safe_execution_contract(
+                    lane="references",
+                    readiness=readiness,
+                    reason_code=_READINESS_REASON_CODES.get(
+                        readiness, "artifact_missing"
+                    ),
+                    retryable=readiness in {"failed", "stale", "ready_for_generation"},
+                ),
+            }
+        )
+    expected = tuple(record.identity for record in records)
+    return ProductionSetStatus(
+        lane="references",
+        expected_ids=expected,
+        complete_ids=tuple(complete),
+        missing_ids=tuple(missing),
+        failed_ids=tuple(failed),
+        stale_ids=tuple(stale),
+        blocked_ids=tuple(blocked),
+        in_flight_ids=tuple(in_flight),
+        source="storyatom.packages",
+        details={
+            "source": "generation_packages",
+            "packageAuthoringRevision": manifest_revision or None,
+            "decisions": decisions,
+        },
+    )
+
+
 def _script(sa: StoryAtomGraph) -> ProductionSetStatus:
     """One canonical Script surface used by both the gate and workspace UI."""
     text = sa.script_markdown()
@@ -402611,9 +402829,11 @@ def reconcile_storyatom_production(
     sa = graph or open_story_atom_graph(project_dir)
     if not sa.ready:
         return {}
+    packaged_references = reference_package_status(sa)
     sets = {
         "script": _script(sa),
-        "references": _classify_simple(
+        "references": packaged_references
+        or _classify_simple(
             sa, "references", _reference_ids(sa), field="image_artifact_id"
         ),
         "frames": _frames(sa),
@@ -624827,7 +625047,12 @@ from pipeline.storyatom.packages import (
 )
 from pipeline.storyatom.packages.execute import execute_packages
 from pipeline.storyatom.packages.instruction import package_instruction
-from pipeline.storyatom.production_state import empty_state, save_production_state, stamp_package_execution
+from pipeline.storyatom.production_state import (
+    empty_state,
+    load_production_state,
+    save_production_state,
+    stamp_package_execution,
+)
 
 PIN = "3c1175b8993dd5c51f19f406ad56ee4cc7b4af63"
 
@@ -625169,6 +625394,157 @@ async def test_targeted_cast_state_executes_declared_parent_chain(
             project / "cast" / "composites" / "cast_ren_age_ren_adult_ref.png",
         ),
     ]
+
+
+@pytest.mark.asyncio
+async def test_reference_gate_and_recovery_use_complete_package_dag(
+    tmp_path: Path,
+) -> None:
+    from pipeline.storyatom.graph_handle import open_story_atom_graph
+    from pipeline.storyatom.recovery import reconcile_storyatom_production
+
+    project = _project_with_handoff(
+        tmp_path, _manifest(CAST_BASE, CAST_AGE, CAST_STATE)
+    )
+    graph_dir = project / "story_atom" / "handoff" / "graph"
+    (graph_dir / "project_graph.json").write_text(
+        json.dumps(
+            {
+                "schema": "storyatom.graph/v1.5",
+                "nodes": [
+                    {"cid": "cast_ren", "fields": {"name": "Ren"}},
+                    {
+                        "cid": "age_ren_adult",
+                        "fields": {"cast_id": "cast_ren", "band": "adult"},
+                    },
+                    {
+                        "cid": "state_ren_oilskin",
+                        "fields": {
+                            "cast_id": "cast_ren",
+                            "age_id": "age_ren_adult",
+                        },
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    calls: list[Path | None] = []
+
+    async def generate(name: str, payload: object) -> object:
+        calls.append(getattr(payload, "base_image", None))
+        out = project / "provider-stage" / f"call-{len(calls)}.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(f"image-{len(calls)}".encode())
+        return SimpleNamespace(image_path=out)
+
+    first = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["cast_base"],
+        scope="short-film",
+    )
+    assert first.completed == ["pkg_cast_ren"]
+
+    partial = open_story_atom_graph(project).gate_facts()
+    recovery = reconcile_storyatom_production(project)["references"]
+    assert partial["references_complete"] is False
+    assert partial["expected_reference_count"] == 3
+    assert partial["rendered_reference_count"] == 1
+    assert recovery["retryTargets"] == [
+        "pkg_cast_ren_age_ren_adult",
+        "pkg_cast_ren_state_ren_oilskin",
+    ]
+
+    repaired = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["cast_base", "cast_variant"],
+        only=recovery["retryTargets"],
+        scope="short-film",
+    )
+    assert repaired.failed == []
+    assert open_story_atom_graph(project).gate_facts()["references_complete"] is True
+
+
+@pytest.mark.asyncio
+async def test_package_binding_hash_survives_worker_local_media_eviction(
+    tmp_path: Path,
+) -> None:
+    project = _project_with_handoff(
+        tmp_path, _manifest(CAST_BASE, CAST_AGE, CAST_STATE)
+    )
+
+    async def generate(name: str, payload: object) -> object:
+        out = project / "provider-stage" / f"{getattr(payload, 'cast_id', 'ref')}.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(str(getattr(payload, "prompt", "image")).encode())
+        return SimpleNamespace(image_path=out)
+
+    report = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["cast_base", "cast_variant"],
+        scope="short-film",
+    )
+    assert report.failed == []
+    state = load_production_state(project)
+    for row in state["artifacts"].values():
+        if not isinstance(row, dict) or not row.get("image_artifact_id"):
+            continue
+        row["storage_bucket"] = "project-assets"
+        row["storage_object_path"] = f"project/{row['image_artifact_id']}"
+    save_production_state(project, state)
+    for rel in {
+        str(row.get("image_artifact_id"))
+        for row in state["artifacts"].values()
+        if isinstance(row, dict) and row.get("image_artifact_id")
+    }:
+        path = project / rel
+        if path.is_file():
+            path.unlink()
+
+    planned = plan_packages(
+        project,
+        PackageRegistry.load(project, scope="short-film"),
+        kinds={"cast_base", "cast_variant"},
+    )
+    assert [item.readiness for item in planned] == ["complete", "complete", "complete"]
+
+
+def test_malformed_declared_reference_packages_fail_closed(tmp_path: Path) -> None:
+    from pipeline.storyatom.graph_handle import open_story_atom_graph
+    from pipeline.storyatom.recovery import reconcile_storyatom_production
+
+    project = tmp_path / "project"
+    handoff = project / "story_atom" / "handoff"
+    graph_dir = handoff / "graph"
+    graph_dir.mkdir(parents=True)
+    (graph_dir / "project_graph.json").write_text(
+        json.dumps(
+            {
+                "schema": "storyatom.graph/v1.5",
+                "nodes": [{"cid": "cast_ren", "fields": {"name": "Ren"}}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    # Its presence declares the package-native contract, but it is not a
+    # consumable manifest and therefore must not reopen legacy CID inference.
+    (graph_dir / "generation_packages.json").write_text(
+        "{malformed", encoding="utf-8"
+    )
+
+    graph = open_story_atom_graph(project)
+    facts = graph.gate_facts()
+    recovery = reconcile_storyatom_production(project)["references"]
+    assert facts["references_complete"] is False
+    assert facts["expected_reference_count"] == 1
+    assert facts["rendered_reference_count"] == 0
+    assert recovery["ready"] is False
+    assert recovery["blocked"] == ["reference_packages"]
+    assert recovery["retryTargets"] == []
+    assert recovery["source"] == "storyatom.packages"
 
 
 @pytest.mark.asyncio

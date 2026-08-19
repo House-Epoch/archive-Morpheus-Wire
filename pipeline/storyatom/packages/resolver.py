@@ -48,6 +48,41 @@ def _file_digest(path: Path) -> str:
     return hasher.hexdigest()
 
 
+def _artifact_digest(path: Path, row: dict[str, Any]) -> str:
+    """Content identity from local bytes, or the durable lineage mirror.
+
+    Worker-local media may disappear after object-storage sync. A binding
+    fingerprint must therefore not change merely because the next worker sees
+    the same durable artifact through its storage row instead of its old local
+    file. New package outputs stamp ``artifact_content_hash``; older rows keep
+    a deterministic provenance fallback until they are naturally refreshed.
+    """
+    durable = str(row.get("artifact_content_hash") or "").strip()
+    if durable:
+        return durable
+    local = _file_digest(path)
+    has_storage_evidence = bool(
+        str(row.get("storage_bucket") or "").strip()
+        and str(row.get("storage_object_path") or "").strip()
+    )
+    if local and not has_storage_evidence:
+        return local
+    provenance = "|".join(
+        str(row.get(key) or "").strip()
+        for key in (
+            "image_artifact_id",
+            "video_artifact_id",
+            "storage_object_path",
+            "input_package_hash",
+            "reference_binding_hash",
+            "provider_request_id",
+        )
+    )
+    if provenance:
+        return hashlib.sha256(provenance.encode("utf-8")).hexdigest()
+    return local
+
+
 def _durable_artifact_exists(project_dir: Path, rel: str, row: dict[str, Any]) -> bool:
     """True when the still is on disk or already uploaded to project storage."""
     return durable_artifact_exists(project_dir, row, rel=rel)
@@ -58,7 +93,7 @@ def _artifact_pointer(project_dir: Path, state: dict[str, Any], cid: str, *, fie
     rel = str(row.get(field) or row.get("image_artifact_id") or row.get("video_artifact_id") or "").strip()
     if not rel: rel = str(row.get("storage_object_path") or "").strip()
     abs_path = (project_dir / rel) if rel and not Path(rel).is_absolute() else Path(rel) if rel else None
-    digest = _file_digest(abs_path) if abs_path is not None else ""
+    digest = _artifact_digest(abs_path, row) if abs_path is not None else ""
     exists = durable_artifact_exists(project_dir, row, rel=rel)
     return {"cid": cid, "path": rel, "digest": digest, "exists": exists, "status": str(row.get("status") or "")}
 
@@ -101,7 +136,11 @@ def _supplied_source_pointer(
     pointer = {
         "cid": entity_id,
         "path": rel,
-        "digest": _file_digest(path),
+        # This is the operator's SOURCE binding, not a generated downstream
+        # artifact. When a replacement is present locally its bytes must win
+        # immediately even if the prior source already has durable storage
+        # metadata. Cold workers fall back to the durable lineage digest.
+        "digest": _file_digest(path) or _artifact_digest(path, row),
         "exists": durable_artifact_exists(project_dir, row, rel=rel),
         "status": str(row.get("status") or ""),
     }
@@ -362,7 +401,7 @@ def resolve_bindings(project_dir: Path | str, package: dict[str, Any], *, state:
             if not rel:
                 rel = str(parent_row.get("image_artifact_id") or "").strip()
             pointer = {"role": "parent", "parent_package_id": parent_id, "path": rel,
-                       "digest": _file_digest(root / rel) if rel else "",
+                       "digest": _artifact_digest(root / rel, parent_row) if rel else "",
                        "exists": bool(rel and package_artifacts.get(parent_id)) or _durable_artifact_exists(root, rel, parent_row)}
         elif req.role == "supplied_root":
             asset = req.keys.get("asset") or ""; pointer = {"role": "supplied_root", "path": asset,
