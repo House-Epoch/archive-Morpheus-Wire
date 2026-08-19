@@ -543,6 +543,7 @@ class EnsembleMediaRuntime:
         report.skipped.extend(family.skipped)
         report.completed.extend(family.completed)
         report.failures.extend([*family.failed, *family.blocked_ids])
+        report.item_errors.update(family.item_errors)
         blocked_by_id = {
             item.identity: item.why()
             for item in family.planned

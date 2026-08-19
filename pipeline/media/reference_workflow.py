@@ -1448,7 +1448,12 @@ async def run_reference_generation(
             report.rendered.extend(family.rendered)
             report.skipped.extend(family.skipped)
             for failed_id in family.failed:
-                report.fail(failed_id, "package cast render failed")
+                report.fail(
+                    failed_id,
+                    family.item_errors.get(
+                        failed_id, "package reference render failed"
+                    ),
+                )
             reasons = {item.identity: item.why() for item in family.planned}
             for blocked_id in family.blocked_ids:
                 report.fail(

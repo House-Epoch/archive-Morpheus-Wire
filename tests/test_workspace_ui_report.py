@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 from web import workspace_api, workspace_ui_report
 
 
@@ -114,3 +116,82 @@ def test_ui_break_findings_flag_missing_approved_artifacts():
         "approved_without_frames",
         "approved_without_clips",
     }.issubset(codes)
+
+
+def test_production_errors_report_failed_canonical_artifacts_without_alias_duplicates(
+    tmp_path,
+):
+    state_path = tmp_path / "graph" / "production_state.json"
+    state_path.parent.mkdir(parents=True)
+    state_path.write_text(
+        json.dumps(
+            {
+                "artifacts": {
+                    "pkg_cast_campbell": {
+                        "package_id": "pkg_cast_campbell",
+                        "package_kind": "cast_base",
+                        "status": "failed",
+                        "error": "provider returned no usable artifact",
+                        "input_authoring_revision": "sha256:revision",
+                    },
+                    "cast_campbell": {
+                        "artifact_alias_of": "pkg_cast_campbell",
+                        "status": "failed",
+                    },
+                    "pkg_cast_bowen": {
+                        "package_id": "pkg_cast_bowen",
+                        "status": "complete",
+                    },
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert workspace_ui_report._production_errors(tmp_path) == [
+        {
+            "artifactId": "pkg_cast_campbell",
+            "packageId": "pkg_cast_campbell",
+            "kind": "cast_base",
+            "entityId": "",
+            "error": "provider returned no usable artifact",
+            "authoringRevision": "sha256:revision",
+        }
+    ]
+
+
+def test_ui_phase_report_counts_durable_provider_failures_as_errors(tmp_path):
+    (tmp_path / "source_files").mkdir()
+    (tmp_path / "source_files" / "onboarding_config.json").write_text(
+        '{"projectName":"Failure visibility"}', encoding="utf-8"
+    )
+    (tmp_path / "project_manifest.json").write_text(
+        '{"projectName":"Failure visibility"}', encoding="utf-8"
+    )
+    state_path = tmp_path / "graph" / "production_state.json"
+    state_path.parent.mkdir(parents=True)
+    state_path.write_text(
+        json.dumps(
+            {
+                "artifacts": {
+                    "pkg_cast_campbell": {
+                        "package_id": "pkg_cast_campbell",
+                        "package_kind": "cast_base",
+                        "status": "failed",
+                        "error": "provider returned no usable artifact",
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    report = workspace_ui_report.build_ui_phase_report("project-1", tmp_path)
+
+    assert report["eventSummary"]["routeErrorEvents"] == 0
+    assert report["eventSummary"]["productionErrorCount"] == 1
+    assert report["eventSummary"]["errorEvents"] == 1
+    assert report["productionErrors"][0]["packageId"] == "pkg_cast_campbell"
+    assert "production_artifact_failed" in {
+        finding["code"] for finding in report["breakFindings"]
+    }

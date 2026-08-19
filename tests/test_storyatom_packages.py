@@ -512,6 +512,71 @@ def test_cast_base_instruction_serializes_only_story_atom_packaged_identity_fiel
     ]
 
 
+@pytest.mark.asyncio
+async def test_package_native_base_retries_one_empty_provider_result(
+    tmp_path: Path,
+) -> None:
+    project = _project_with_handoff(tmp_path, _manifest(CAST_BASE))
+    calls = 0
+
+    async def generate(_name: str, _payload: object) -> object:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return SimpleNamespace(
+                image_path=None,
+                error="No output URL in prediction response",
+                error_detail={"failure_type": "empty_output", "retryable": True},
+            )
+        out = project / "provider-stage" / "retry-success.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"image")
+        return SimpleNamespace(image_path=out, error=None, error_detail=None)
+
+    report = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["cast_base"],
+        scope="short-film",
+    )
+
+    assert calls == 2
+    assert report.failed == []
+    assert report.item_errors == {}
+    assert report.completed == ["pkg_cast_ren"]
+
+
+@pytest.mark.asyncio
+async def test_package_native_base_preserves_provider_failure_detail(
+    tmp_path: Path,
+) -> None:
+    project = _project_with_handoff(tmp_path, _manifest(CAST_BASE))
+    calls = 0
+
+    async def generate(_name: str, _payload: object) -> object:
+        nonlocal calls
+        calls += 1
+        return SimpleNamespace(
+            image_path=None,
+            error="No output URL in prediction response",
+            error_detail={"failure_type": "empty_output", "retryable": True},
+        )
+
+    report = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["cast_base"],
+        scope="short-film",
+    )
+
+    assert calls == 2
+    assert report.failed == ["pkg_cast_ren"]
+    error = report.item_errors["pkg_cast_ren"]
+    assert "No output URL in prediction response" in error
+    assert '"failure_type": "empty_output"' in error
+    assert '"retryable": true' in error
+
+
 def test_crowd_base_uses_legacy_group_prefix_and_packaged_identity() -> None:
     package = {
         "package_kind": "cast_base",

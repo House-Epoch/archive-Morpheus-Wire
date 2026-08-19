@@ -258,6 +258,37 @@ def _ui_break_findings(workflow: dict[str, Any], artifacts: dict[str, Any], rout
     return findings
 
 
+def _production_errors(project_dir: Path) -> list[dict[str, Any]]:
+    """Expose canonical media failures, independently of HTTP route health."""
+    state = load_json(project_dir / "graph" / "production_state.json", {})
+    production_artifacts = state.get("artifacts") if isinstance(state, dict) else {}
+    if not isinstance(production_artifacts, dict):
+        return []
+    errors: list[dict[str, Any]] = []
+    for artifact_id, record in production_artifacts.items():
+        if not isinstance(record, dict):
+            continue
+        if str(record.get("artifact_alias_of") or "").strip():
+            continue
+        if str(record.get("status") or "").strip().lower() != "failed":
+            continue
+        errors.append(
+            {
+                "artifactId": str(artifact_id),
+                "packageId": str(record.get("package_id") or artifact_id),
+                "kind": str(record.get("package_kind") or record.get("kind") or ""),
+                "entityId": str(record.get("entity_id") or ""),
+                "error": str(record.get("error") or "unknown production failure"),
+                "authoringRevision": str(
+                    record.get("input_authoring_revision")
+                    or record.get("authoring_revision")
+                    or ""
+                ),
+            }
+        )
+    return errors
+
+
 def build_ui_phase_report(project_id: str, project_dir: Path) -> dict[str, Any]:
     manifest = load_json(project_dir / "project_manifest.json", {})
     onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
@@ -268,6 +299,22 @@ def build_ui_phase_report(project_id: str, project_dir: Path) -> dict[str, Any]:
     routes = _route_stats(events)
     artifacts = _artifact_stats(project_dir, graph, manifest)
     findings = _ui_break_findings(workflow, artifacts, routes)
+    production_errors = _production_errors(project_dir)
+    if production_errors:
+        first = production_errors[0]
+        findings.append(
+            {
+                "severity": "error",
+                "code": "production_artifact_failed",
+                "message": (
+                    f"{len(production_errors)} production artifact(s) failed. "
+                    f"{first['packageId']}: {first['error']}"
+                ),
+            }
+        )
+    route_error_count = sum(
+        1 for event in events if _safe_int(event.get("statusCode"), 0) >= 400
+    )
 
     return {
         "generatedAt": datetime.now(timezone.utc).isoformat(),
@@ -280,9 +327,12 @@ def build_ui_phase_report(project_id: str, project_dir: Path) -> dict[str, Any]:
         "artifacts": artifacts,
         "eventSummary": {
             "totalEvents": len(events),
-            "errorEvents": sum(1 for event in events if _safe_int(event.get("statusCode"), 0) >= 400),
+            "errorEvents": route_error_count + len(production_errors),
+            "routeErrorEvents": route_error_count,
+            "productionErrorCount": len(production_errors),
             "lastEventAt": events[-1].get("timestamp") if events else None,
         },
+        "productionErrors": production_errors,
         "routes": routes,
         "breakFindings": findings,
     }

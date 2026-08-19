@@ -83,10 +83,29 @@ class ExecutionReport:
     blocked: list[str] = field(default_factory=list)
     blocked_ids: list[str] = field(default_factory=list)
     failed: list[str] = field(default_factory=list)
+    item_errors: dict[str, str] = field(default_factory=dict)
     planned: list[PlannedItem] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     authoring_revision: str = ""
     execution_lane: str = ""
+
+
+_REFERENCE_BASE_RENDER_ATTEMPTS = 2
+
+
+def _provider_failure_message(kind: str, output: Any) -> str:
+    """Preserve provider diagnostics when a handler returns no artifact."""
+    error = str(getattr(output, "error", "") or "").strip()
+    detail = getattr(output, "error_detail", None)
+    detail_text = ""
+    if isinstance(detail, dict) and detail:
+        detail_text = json.dumps(detail, sort_keys=True, ensure_ascii=False)
+    parts = [f"{kind} provider returned no usable artifact"]
+    if error:
+        parts.append(error)
+    if detail_text:
+        parts.append(detail_text)
+    return ": ".join(parts)
 
 
 def _resolved_paths(project_dir: Path, item: PlannedItem, role: str | None = None) -> list[Path]:
@@ -1036,8 +1055,28 @@ async def execute_planned_item(
                 else ""
             ),
         )
-        output = await generate("cast_image", payload)
-        _copy_verified_output(root, getattr(output, "image_path", None), output_rel, kind=kind)
+        attempts = _REFERENCE_BASE_RENDER_ATTEMPTS if kind.endswith("_base") else 1
+        output = None
+        for attempt in range(1, attempts + 1):
+            output = await generate("cast_image", payload)
+            source = Path(getattr(output, "image_path", None) or "")
+            if source.is_file() and source.stat().st_size > 0:
+                break
+            if attempt < attempts:
+                if source.is_file() and source.stat().st_size <= 0:
+                    source.unlink(missing_ok=True)
+                LOGGER.warning(
+                    "package_reference_empty_retry id=%s kind=%s attempt=%s/%s error=%s",
+                    item.identity,
+                    kind,
+                    attempt,
+                    attempts,
+                    _provider_failure_message(kind, output),
+                )
+        source = getattr(output, "image_path", None)
+        if not source or not Path(source).is_file() or Path(source).stat().st_size <= 0:
+            raise RuntimeError(_provider_failure_message(kind, output))
+        _copy_verified_output(root, source, output_rel, kind=kind)
         parent_rel = str(parents[0].relative_to(root).as_posix()) if parents else ""
         lineage = _reference_lineage(item, prompt=prompt, parent=parent_rel, output=output)
         lineage["artifact_content_hash"] = _artifact_content_hash(root, output_rel)
@@ -1456,14 +1495,16 @@ async def execute_packages(
                 raise
             LOGGER.exception("package_execution_failed id=%s", item.identity)
             for failed_item in executing:
+                error = f"{type(exc).__name__}: {exc}"
                 _stamp(
                     state,
                     failed_item,
                     status="failed",
-                    extra={"error": f"{type(exc).__name__}: {exc}"},
+                    extra={"error": error},
                 )
                 if failed_item.identity not in report.failed:
                     report.failed.append(failed_item.identity)
+                report.item_errors[failed_item.identity] = error
             save_production_state(root, state)
 
     # Items that were current at the start of the batch are skipped, not
@@ -1517,14 +1558,16 @@ async def execute_packages(
                 raise
             LOGGER.exception("package_execution_failed id=%s", item.identity)
             for failed_item in executing:
+                error = f"{type(exc).__name__}: {exc}"
                 _stamp(
                     state,
                     failed_item,
                     status="failed",
-                    extra={"error": f"{type(exc).__name__}: {exc}"},
+                    extra={"error": error},
                 )
                 if failed_item.identity not in report.failed:
                     report.failed.append(failed_item.identity)
+                report.item_errors[failed_item.identity] = error
             save_production_state(root, state)
 
     save_production_state(root, state)
