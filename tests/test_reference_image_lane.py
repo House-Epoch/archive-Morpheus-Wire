@@ -82,6 +82,7 @@ def test_cast_state_img2img_route_is_nano_banana_only() -> None:
     route = MODEL_ROUTES["cast_state_img2img"]
     assert [route.primary, *route.fallback] == [
         "google/nano-banana-2-lite",
+        "google/nano-banana-2",
         "google/nano-banana-pro",
     ]
     # The p-image-upscale post-process is switched off for now. The handler
