@@ -24,6 +24,7 @@ def _reference_contract(
     *, entity_id: str, entity_kind: str, description: str,
     reference_assets: list[Any], primary_age_id: str = "",
     derivative_plan: dict[str, Any] | None = None,
+    generation_fields: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Package both authored ways an identity may enter production.
 
@@ -52,6 +53,11 @@ def _reference_contract(
             "generation": {
                 "role": f"{entity_kind}_identity",
                 "description": description,
+                **(
+                    {"fields": dict(generation_fields)}
+                    if generation_fields is not None
+                    else {}
+                ),
             },
         },
         "fallback_policy": "none" if assets else "generated_when_no_supplied_binding",
@@ -384,7 +390,10 @@ def frame_package(frames: list[dict[str, Any]]) -> PackageResult:
     return out
 
 
-def cast_base_package(cast: dict[str, Any], *, supplied: bool = False) -> PackageResult:
+def cast_base_package(
+    cast: dict[str, Any], *, supplied: bool = False,
+    primary_age: dict[str, Any] | None = None,
+) -> PackageResult:
     out = PackageResult(); cid = str(cast.get("cid") or "")
     if not cid:
         out.gaps.append(Gap("cast_without_id", "", "a cast entry has no cid")); return out
@@ -403,11 +412,43 @@ def cast_base_package(cast: dict[str, Any], *, supplied: bool = False) -> Packag
         ))
     description = cast.get("description")
     authored_description = description.strip() if isinstance(description, str) else ""
+    # This ordered collection is the cast agent's exact base-identity payload.
+    # Packaging copies authored values without interpreting which graph fields
+    # are visually important; Morpheus only serializes this package-owned data.
+    age = primary_age if isinstance(primary_age, dict) else {}
+    identity_fields: dict[str, Any] = {}
+    ordered_values: list[tuple[str, Any]] = [
+        ("name", cast.get("name")),
+        ("label", cast.get("label")),
+        ("description", cast.get("description")),
+        ("appearance", cast.get("appearance")),
+        ("physical_description", cast.get("physical_description")),
+    ]
+    ordered_values.append(
+        ("color", cast.get("color"))
+        if cast.get("color") not in (None, "", [], {})
+        else ("phenotype", cast.get("phenotype"))
+    )
+    ordered_values.extend([
+        ("build", age.get("build") or cast.get("build")),
+        ("face", age.get("face") or cast.get("face")),
+        ("hair", age.get("hair") or cast.get("hair")),
+        ("marks", age.get("marks") or cast.get("marks")),
+    ])
+    ordered_values.append(
+        ("genotype", cast.get("genotype"))
+        if cast.get("genotype") not in (None, "", [], {})
+        else ("species", cast.get("species"))
+    )
+    ordered_values.append(("gender", cast.get("gender")))
+    for key, value in ordered_values:
+        if value not in (None, "", [], {}):
+            identity_fields[key] = value
     assets = list(_as_list(cast.get("reference_assets")))
     contract = _reference_contract(
         entity_id=cid, entity_kind="cast", description=authored_description,
         reference_assets=assets, primary_age_id=primary,
-        derivative_plan={"ages": ages},
+        derivative_plan={"ages": ages}, generation_fields=identity_fields,
     )
     package: dict[str, Any] = {
         "package_kind": "cast_base", "package_id": f"pkg_{cid}", "cast_id": cid,
@@ -417,7 +458,7 @@ def cast_base_package(cast: dict[str, Any], *, supplied: bool = False) -> Packag
         "reference_contract": contract,
         "selected_branch": "supplied_reference" if supplied else "gen_reference",
         "reference_contract_type": "supplied_reference" if supplied else "gen_reference",
-        "description": authored_description,
+        "description": authored_description, "generation_fields": identity_fields,
     }
     if supplied:
         package["construction"] = None

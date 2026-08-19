@@ -202,7 +202,12 @@ def _compile_cast(store: Any, out: PackageResult) -> None:
             )
     for cast in casts:
         cast_id = str(cast.get("cid") or "")
-        base = cast_base_package(cast, supplied=bool(cast.get("reference_assets")))
+        primary_age_id = str(cast.get("primary_age_id") or "")
+        base = cast_base_package(
+            cast,
+            supplied=bool(cast.get("reference_assets")),
+            primary_age=ages.get(primary_age_id),
+        )
         if base.packages:
             plan = base.packages[0]["reference_contract"]["gen_reference"]["derivative_plan"]
             plan["states"] = [
