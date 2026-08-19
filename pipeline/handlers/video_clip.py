@@ -89,12 +89,28 @@ XAI_VIDEO_GENERATIONS_PATH = "/videos/generations"
 # tier. It is NOT a saving: the model bills one flat $0.080/sec at every
 # resolution, so this trades pixels for turnaround, nothing else.
 XAI_VIDEO_RESOLUTION = "480p"
+# xAI rejects video prompts longer than 4,096 characters. Enforce the
+# provider contract at the final request boundary so every caller (including
+# resumed Story Atom checkpoints) gets the same deterministic protection.
+XAI_VIDEO_PROMPT_MAX_CHARS = 4096
 # Documented statuses: pending / done / expired / failed. Only `done` yields a
 # video; `expired` and `failed` are terminal misses. Anything else — including
 # a status xAI adds later — means keep polling, because treating an unknown
 # status as terminal would abandon clips that are still rendering and still
 # billing. `cancelled` is not in the docs and is listed defensively.
 XAI_VIDEO_TERMINAL_FAILURE_STATUSES = frozenset({"expired", "failed", "cancelled", "canceled"})
+
+
+def _xai_video_prompt(prompt: str) -> str:
+    """Return a provider-safe prompt without changing valid prompts."""
+    if len(prompt) <= XAI_VIDEO_PROMPT_MAX_CHARS:
+        return prompt
+    logger.warning(
+        "xai_video_prompt_truncated original_chars=%s max_chars=%s",
+        len(prompt),
+        XAI_VIDEO_PROMPT_MAX_CHARS,
+    )
+    return prompt[: XAI_VIDEO_PROMPT_MAX_CHARS - 3].rstrip() + "..."
 
 
 def _xai_error_text(body: dict[str, Any]) -> str:
@@ -388,7 +404,7 @@ class VideoClipHandler(BaseHandler):
         """
         payload = {
             "model": model,
-            "prompt": prompt,
+            "prompt": _xai_video_prompt(prompt),
             "duration": duration,
             "aspect_ratio": "16:9",
             "resolution": XAI_VIDEO_RESOLUTION,

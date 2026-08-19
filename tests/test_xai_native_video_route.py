@@ -163,6 +163,20 @@ def test_the_request_carries_the_shape_the_lane_renders_at() -> None:
     assert payload["aspect_ratio"] == "16:9"
 
 
+def test_the_request_enforces_xai_video_prompt_limit() -> None:
+    prompt = "A" * 5000
+    payload = _payload(prompt=prompt)
+
+    assert len(payload["prompt"]) == 4096
+    assert payload["prompt"].endswith("...")
+
+
+def test_the_request_does_not_modify_valid_prompts() -> None:
+    prompt = "Dialogue first, then a precise camera move."
+
+    assert _payload(prompt=prompt)["prompt"] == prompt
+
+
 # ---------------------------------------------------------------------------
 # The response
 # ---------------------------------------------------------------------------
