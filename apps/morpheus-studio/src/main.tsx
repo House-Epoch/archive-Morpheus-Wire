@@ -4,6 +4,7 @@ import './index.css'
 import App from './App.tsx'
 import { ErrorBoundary, reportClientError } from './components/ErrorBoundary'
 import { Toaster } from './components/ui/sonner'
+import { PackageSmokeStudio } from './components/PackageSmokeStudio'
 
 // Global handlers for the two classes of error that previously
 // disappeared into the browser console with no user feedback and no
@@ -47,10 +48,12 @@ if (typeof window !== 'undefined') {
   });
 }
 
+const packageSmoke = new URL(window.location.href).searchParams.get('package-smoke') === '1';
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>
-      <App />
+      {packageSmoke ? <PackageSmokeStudio /> : <App />}
       {/* Toaster is mounted at the root so toast.error/.success calls
           from any component bubble up regardless of whether the
           component is inside an auth gate, modal, or workspace. */}

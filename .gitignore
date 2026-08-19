@@ -124,6 +124,8 @@ media/__pycache__/
 /tests/fixtures/*
 # Checked-in deterministic sandbox fixtures (story-atom adapter tests)
 !/tests/fixtures/storyatom_sandbox/
+# Frozen Story Atom package handoffs are canonical, provider-free CI inputs.
+!/tests/fixtures/storyatom_package_smoke/
 # Frozen graph-v5 checkpoint for the content-hash stability regression test
 !/tests/fixtures/graph_v5/
 

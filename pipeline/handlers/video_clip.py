@@ -169,7 +169,7 @@ def _authoritative_reference_input_error(inp: VideoClipInput) -> str:
         *inp.reference_images,
         *inp.owned_frame_images,
     ]
-    for path in dict.fromkeys(candidates):
+    for path in dict.fromkeys(path for path in candidates if path is not None):
         try:
             resolved = path.resolve(strict=True)
             resolved.relative_to(root)
@@ -383,14 +383,16 @@ class VideoClipHandler(BaseHandler):
         — `upload_to_replicate` yields the data-URI form, which is why this
         lane needs no file host of its own.
         """
-        return {
+        payload = {
             "model": model,
             "prompt": prompt,
-            "reference_images": [{"url": uri} for uri in reference_uris],
             "duration": duration,
             "aspect_ratio": "16:9",
             "resolution": XAI_VIDEO_RESOLUTION,
         }
+        if reference_uris:
+            payload["reference_images"] = [{"url": uri} for uri in reference_uris]
+        return payload
 
     async def _xai_video_submit(
         self,
@@ -567,8 +569,9 @@ class VideoClipHandler(BaseHandler):
             planned = 5
         duration = max(MIN_DURATION_S, min(MAX_DURATION_S, planned))
 
-        # Validate frame image exists
-        if not inp.frame_image_path.exists():
+        # A Story Atom opening frame is always semantic context. Its rendered
+        # image is optional and appears here only when the package selected it.
+        if inp.frame_image_path is not None and not inp.frame_image_path.exists():
             return VideoClipOutput(
                 success=False,
                 frame_id=inp.frame_id,
@@ -576,10 +579,14 @@ class VideoClipHandler(BaseHandler):
                 elapsed_s=time.monotonic() - t0,
             )
 
-        prepared_frame = self._prepare_video_input_frame(
-            inp.frame_image_path,
-            inp.output_dir,
-            inp.frame_id,
+        prepared_frame = (
+            self._prepare_video_input_frame(
+                inp.frame_image_path,
+                inp.output_dir,
+                inp.frame_id,
+            )
+            if inp.frame_image_path is not None
+            else None
         )
 
         # Build prompt: dialogue prefix + motion prompt
@@ -642,7 +649,7 @@ class VideoClipHandler(BaseHandler):
         # Story Atom declares which cast/location bindings belong to the clip;
         # Morpheus resolves and transports those concrete images rather than
         # assuming the composed frame alone is sufficient identity evidence.
-        reference_paths: list[Path] = [prepared_frame]
+        reference_paths: list[Path] = [prepared_frame] if prepared_frame is not None else []
         # Normalized scratch files we'll clean up at end of the request.
         scratch_normalized: list[Path] = []
         seen_refs: set[Path] = set()
@@ -660,15 +667,19 @@ class VideoClipHandler(BaseHandler):
         if (
             inp.authoritative_reference_plan
             and prompt_sheet_path is not None
-            and len(conditioning_refs) >= R2V_REFERENCE_IMAGE_LIMIT - 1
+            and len(conditioning_refs) >= R2V_REFERENCE_IMAGE_LIMIT - len(reference_paths)
         ):
-            # The opening image plus six authored references fill every
+            # The selected image references fill every
             # provider slot. A Morpheus-rendered prompt sheet is packaging
             # metadata, never authority to displace an agent-required image.
             with suppress(OSError):
                 prompt_sheet_path.unlink()
             prompt_sheet_path = None
-        middle_limit = R2V_REFERENCE_IMAGE_LIMIT - 1 - (1 if prompt_sheet_path else 0)
+        middle_limit = (
+            R2V_REFERENCE_IMAGE_LIMIT
+            - len(reference_paths)
+            - (1 if prompt_sheet_path else 0)
+        )
         for idx, ref_path in enumerate(conditioning_refs[:max(0, middle_limit)]):
             normalized = self._normalize_reference_to_16x9(
                 ref_path, inp.output_dir, inp.frame_id, slot=f"ref_{idx:02d}",
@@ -684,8 +695,12 @@ class VideoClipHandler(BaseHandler):
 
         try:
             reference_path_metadata = [file_metadata(path) for path in reference_paths]
-            prepared_frame_metadata = file_metadata(prepared_frame)
-            reference_uris = await self.upload_many(reference_paths)
+            prepared_frame_metadata = (
+                file_metadata(prepared_frame) if prepared_frame is not None else None
+            )
+            reference_uris = (
+                await self.upload_many(reference_paths) if reference_paths else []
+            )
         except Exception as exc:
             return VideoClipOutput(
                 success=False,
@@ -694,8 +709,9 @@ class VideoClipHandler(BaseHandler):
                 elapsed_s=time.monotonic() - t0,
             )
         finally:
-            with suppress(OSError):
-                prepared_frame.unlink()
+            if prepared_frame is not None:
+                with suppress(OSError):
+                    prepared_frame.unlink()
             if prompt_sheet_path:
                 with suppress(OSError):
                     prompt_sheet_path.unlink()
@@ -730,7 +746,11 @@ class VideoClipHandler(BaseHandler):
             "duration_normalized": duration,
         }
         _audit_files = {
-            "frame_image_path": file_metadata(inp.frame_image_path),
+            "frame_image_path": (
+                file_metadata(inp.frame_image_path)
+                if inp.frame_image_path is not None
+                else None
+            ),
             "prepared_frame_path": prepared_frame_metadata,
             "reference_source_paths": [file_metadata(path) for path in inp.reference_images],
             "reference_payload_paths": reference_path_metadata,
@@ -771,12 +791,14 @@ class VideoClipHandler(BaseHandler):
         # Generation ledger for the admin Debug View — the ordered reference
         # slots exactly as sent: composed frame first, conditioning refs in
         # the middle, prompt sheet in the reserved final slot.
-        ledger_assets: list[dict] = [{
-            "position": 1,
-            "label": inp.frame_image_path.stem,
-            "kind": "frame",
-            "source": str(inp.frame_image_path),
-        }]
+        ledger_assets: list[dict] = []
+        if inp.frame_image_path is not None:
+            ledger_assets.append({
+                "position": 1,
+                "label": inp.frame_image_path.stem,
+                "kind": "frame",
+                "source": str(inp.frame_image_path),
+            })
         for ref_path in conditioning_refs[:max(0, middle_limit)]:
             ledger_assets.append({
                 "position": len(ledger_assets) + 1,

@@ -143,7 +143,7 @@ def test_v2_opening_frame_only_clip_does_not_require_owned_siblings() -> None:
     assert all(row.role != "invalid_v2_reference_plan" for row in requirements)
 
 
-def test_v2_opening_anchor_must_be_first_required_reference() -> None:
+def test_v2_image_plan_need_not_repeat_the_semantic_opening_anchor() -> None:
     package = {
         "schema": "storyatom.video_generation.v2",
         "package_kind": "clip",
@@ -154,12 +154,7 @@ def test_v2_opening_anchor_must_be_first_required_reference() -> None:
                     "reference_id": "state_hero",
                     "role": "cast_state",
                     "required": True,
-                },
-                {
-                    "reference_id": "frame_001",
-                    "role": "opening_anchor",
-                    "required": True,
-                },
+                }
             ],
             "optional": [],
         },
@@ -167,11 +162,10 @@ def test_v2_opening_anchor_must_be_first_required_reference() -> None:
 
     requirements = binding_requirements(package)
 
-    assert any(
-        row.role == "invalid_v2_reference_plan"
-        and "required[0]" in row.keys.get("detail", "")
-        for row in requirements
-    )
+    assert len(requirements) == 1
+    assert requirements[0].role == "cast"
+    assert requirements[0].keys["reference_role"] == "cast_state"
+    assert all(row.role != "invalid_v2_reference_plan" for row in requirements)
 
 
 def _resolved_item(index: int, *, required: bool) -> dict:

@@ -26,6 +26,11 @@ def _package(*, extension_s: int = 11, extension_timeline: list[dict] | None = N
         "sequence": 1,
         "frames": [{"frame_id": "frame_scene_0001_0001", "role": "opening_anchor", "order": 1}],
         "frames_consumed": ["frame_scene_0001_0001"],
+        "opening_anchor_context": {
+            "frame_id": "frame_scene_0001_0001",
+            "role": "opening_anchor",
+            "authored_frame": {"composition": "The primary beat begins."},
+        },
         "duration_s": 6,
         "voices": [],
         "acting": {"dialogue": []},

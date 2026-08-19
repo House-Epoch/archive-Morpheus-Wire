@@ -1,0 +1,15 @@
+{
+  "scope": "short-film",
+  "frame_budget_guide": 24,
+  "frame_count": 134,
+  "clip_count": 30,
+  "gap_count": 272,
+  "drop_count": 0,
+  "contract_audit_complete": true,
+  "graph_handoff_complete": true,
+  "required_supplied_entity_kinds": [
+    "cast",
+    "prop",
+    "location"
+  ]
+}

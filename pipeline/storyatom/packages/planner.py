@@ -125,6 +125,12 @@ def plan_packages(
     produced: dict[str, str] = {}
     for record in records:
         existing = get_artifact(production, record.identity)
+        if _is_unmaterialized_operator_input(existing):
+            # A user upload is an input binding for the supplied-reference
+            # branch until a package operation has materialized/stamped the
+            # canonical base.  It is not itself proof that this package already
+            # completed under the current authoring revision.
+            existing = {}
         if existing.get("artifact_alias_of"):
             existing = {}
         if not existing:
@@ -134,12 +140,19 @@ def plan_packages(
                 record.package.get("page_id"),
                 record.package.get("clip_id"),
                 record.package.get("cast_id"),
+                record.package.get("prop_id"),
+                record.package.get("location_id"),
             ):
                 if alt:
                     candidate = get_artifact(production, str(alt))
                     # Frame aliases are UI lookup conveniences. They can point
                     # at a clip, but cannot prove the logical package current.
                     if candidate.get("artifact_alias_of"):
+                        continue
+                    if _is_unmaterialized_operator_input(candidate):
+                        # Resolver still sees this row in ``production`` and
+                        # binds it as ``supplied_root``.  Planner deliberately
+                        # does not reinterpret the same row as package output.
                         continue
                     if (
                         registry.authoring_revision
@@ -198,6 +211,33 @@ def plan_packages(
         if rel and readiness == COMPLETE:
             produced[record.identity] = rel
     return planned
+
+
+def _is_unmaterialized_operator_input(artifact: dict[str, Any]) -> bool:
+    """True when a durable row is a supplied input, not package output.
+
+    Upload routes predate package fingerprints and store the source image under
+    the entity CID.  Treating that row as a completed package makes a current
+    package look stale (and previously did so only for cast because the alias
+    lookup omitted prop/location).  Once canonical materialization records any
+    package fingerprint/package id, the row is ordinary production output.
+    """
+    if not artifact:
+        return False
+    supplied = bool(artifact.get("user_uploaded")) or str(
+        artifact.get("modified_by") or artifact.get("source") or ""
+    ).strip().lower() in {"ui_upload", "user_uploaded", "uploaded"}
+    if not supplied:
+        return False
+    return not any(
+        str(artifact.get(key) or "").strip()
+        for key in (
+            "package_id",
+            "input_package_hash",
+            "reference_binding_hash",
+            "input_authoring_revision",
+        )
+    )
 
 
 def package_scope_aliases(record: PackageRecord) -> frozenset[str]:

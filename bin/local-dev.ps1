@@ -86,6 +86,7 @@ $env:MORPHEUSWIRE_WORKER_ORIGIN = $workerOrigin
 $env:SCREENWIRE_WORKER_ORIGIN = $workerOrigin
 $env:MORPHEUSWIRE_WORKER_NAME = if ($env:MORPHEUSWIRE_WORKER_NAME) { $env:MORPHEUSWIRE_WORKER_NAME } else { "local-$env:USERNAME-$env:COMPUTERNAME-worker" }
 $env:SCREENWIRE_WORKER_NAME = $env:MORPHEUSWIRE_WORKER_NAME
+$env:MORPHEUSWIRE_ENABLE_PACKAGE_SMOKE = if ($env:MORPHEUSWIRE_ENABLE_PACKAGE_SMOKE) { $env:MORPHEUSWIRE_ENABLE_PACKAGE_SMOKE } else { '1' }
 
 function Resolve-Port([int]$ParameterValue, [string]$EnvironmentValue, [int]$DefaultValue) {
     if ($ParameterValue -gt 0) { return $ParameterValue }

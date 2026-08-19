@@ -63,6 +63,51 @@ def _artifact_pointer(project_dir: Path, state: dict[str, Any], cid: str, *, fie
     return {"cid": cid, "path": rel, "digest": digest, "exists": exists, "status": str(row.get("status") or "")}
 
 
+def _supplied_source_pointer(
+    project_dir: Path,
+    state: dict[str, Any],
+    entity_id: str,
+) -> dict[str, str] | None:
+    """Resolve the durable user input, never its materialized canonical copy.
+
+    A supplied base overwrites the entity alias with the canonical artifact
+    after materialization.  The original upload remains recorded as
+    ``source_asset_id``.  Fingerprinting the canonical alias on the next plan
+    changed the binding shape and made an unchanged supplied package
+    immediately stale; fingerprinting the durable source keeps the package
+    stable and makes an actual replacement change the digest deterministically.
+    """
+    row = get_artifact(state, entity_id)
+    marker = str(row.get("modified_by") or row.get("source") or "").lower()
+    source_asset = str(row.get("source_asset_id") or "").strip()
+    operator_supplied = (
+        row.get("user_uploaded") is True
+        or marker
+        in {
+            "user_uploaded",
+            "user-upload",
+            "uploaded",
+            "ui_upload",
+            "user_upload",
+        }
+        or (str(row.get("source_mode") or "").lower() == "supplied" and bool(source_asset))
+    )
+    if not operator_supplied:
+        return None
+    rel = source_asset or str(row.get("image_artifact_id") or "").strip()
+    if not rel:
+        return None
+    path = project_dir / rel if not Path(rel).is_absolute() else Path(rel)
+    pointer = {
+        "cid": entity_id,
+        "path": rel,
+        "digest": _file_digest(path),
+        "exists": durable_artifact_exists(project_dir, row, rel=rel),
+        "status": str(row.get("status") or ""),
+    }
+    return pointer if pointer["exists"] else None
+
+
 def _pick_cast_cid(binding: dict[str, Any]) -> str:
     return str(
         binding.get("cid")
@@ -214,28 +259,9 @@ def _v2_requirements(package: dict[str, Any]) -> list[BindingRequirement]:
             continue
         expected_anchors.append((frame_id.strip(), frame_role.strip()))
 
-    required_rows = refs.get("required")
-    first_required = (
-        required_rows[0]
-        if isinstance(required_rows, list) and required_rows
-        else None
-    )
-    if (
-        not expected_anchors
-        or not isinstance(first_required, dict)
-        or str(first_required.get("reference_id") or "").strip()
-        != expected_anchors[0][0]
-        or str(first_required.get("role") or "").strip() != "opening_anchor"
-        or first_required.get("required") is not True
-    ):
-        reqs.append(
-            _invalid_v2_reference(
-                "references.required[0] must be the first owned frame as opening_anchor"
-            )
-        )
-    # Additional owned frames, cast, props, and locations are required only
-    # when Story Atom listed them in references.required. An opening-frame-only
-    # clip is valid. Optional anchors stay optional.
+    # Frame ownership supplies semantic anchor context. It does not imply an
+    # image-conditioning requirement. Every actual provider image is selected
+    # explicitly in references.required/optional, and both lists may be empty.
     return reqs
 
 
@@ -322,18 +348,12 @@ def resolve_bindings(project_dir: Path | str, package: dict[str, Any], *, state:
             package.get("entity_id") or package.get("cast_id")
             or package.get("prop_id") or package.get("location_id") or ""
         )
-        row = get_artifact(production, entity_id)
-        marker = str(row.get("modified_by") or row.get("source") or "").lower()
-        operator_supplied = row.get("user_uploaded") is True or marker in {
-            "user_uploaded", "user-upload", "uploaded", "ui_upload", "user_upload",
-        }
-        if operator_supplied:
-            found = _artifact_pointer(root, production, entity_id)
-            if found.get("exists") and found.get("path"):
-                resolved.items.append({
-                    "role": "supplied_root", "asset": found["path"],
-                    **found, "binding_required": True,
-                })
+        found = _supplied_source_pointer(root, production, entity_id)
+        if found is not None:
+            resolved.items.append({
+                "role": "supplied_root", "asset": found["path"],
+                **found, "binding_required": True,
+            })
     for req in binding_requirements(package):
         pointer: dict[str, Any]
         if req.role == "parent":
@@ -347,6 +367,12 @@ def resolve_bindings(project_dir: Path | str, package: dict[str, Any], *, state:
         elif req.role == "supplied_root":
             asset = req.keys.get("asset") or ""; pointer = {"role": "supplied_root", "path": asset,
                 "digest": _file_digest(root / asset) if asset else "", "exists": bool(asset and (root / asset).is_file())}
+            if any(
+                row.get("role") == "supplied_root"
+                and str(row.get("path") or "") == str(pointer.get("path") or "")
+                for row in resolved.items
+            ):
+                continue
         elif req.role == "cast":
             found = _artifact_pointer(root, production, _pick_cast_cid(req.keys)); pointer = {"role": "cast", **req.keys, **found}
         elif req.role == "extra":

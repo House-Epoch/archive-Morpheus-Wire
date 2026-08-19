@@ -17,14 +17,20 @@ FIXTURE = (
     / "storyatom_package_smoke"
     / "orchid_wave4_20260818"
 )
-CURRENT_FIXTURE = (
+LOSSY_FIXTURE = (
     Path(__file__).resolve().parent
     / "fixtures"
     / "storyatom_package_smoke"
     / "orchid_reference_contract_20260818"
 )
-EXPECTED_TRACE_HASH = "b57323b0f9aa37c80cd3ad43d230602e4fed29ee950ca2ffbc32151047b9bba4"
-EXPECTED_CURRENT_TRACE_HASH = "f88e7e5c2391ddf10ae27a7d09de4dcc8000b848b21df07a42cfddd61782433f"
+CANONICAL_FIXTURE = (
+    Path(__file__).resolve().parent
+    / "fixtures"
+    / "storyatom_package_smoke"
+    / "orchid_confident_short_film_20260818"
+)
+EXPECTED_TRACE_HASH = "13fa1f8088aad20180010364fc02edcde5b49df8dc951327a964f3923781704f"
+EXPECTED_CURRENT_TRACE_HASH = "1fb83e8a045bd469c333378b7f2a9e90826aa25a4e1c6f544d8db53136eec4c9"
 
 
 def test_orchid_package_trace_is_deterministic_and_media_free(
@@ -123,10 +129,10 @@ def test_orchid_package_trace_preserves_exact_package_order_and_authored_payload
 
 def test_current_orchid_trace_exercises_supplied_and_generated_branches() -> None:
     state = json.loads(
-        (CURRENT_FIXTURE / "smoke_production_state.json").read_text(encoding="utf-8")
+        (LOSSY_FIXTURE / "smoke_production_state.json").read_text(encoding="utf-8")
     )
     trace = build_package_smoke_trace(
-        CURRENT_FIXTURE,
+        LOSSY_FIXTURE,
         scope="feature-length",
         state=state,
     )
@@ -139,6 +145,16 @@ def test_current_orchid_trace_exercises_supplied_and_generated_branches() -> Non
         "gen_reference": 50,
         "supplied_reference": 3,
     }
+    assert report["packages"]["byReadiness"] == {
+        "ready_for_generation": 44,
+        "waiting_for_parent": 206,
+    }
+    assert report["contractAudit"] == {
+        "complete": True,
+        "issueCount": 0,
+        "issues": [],
+    }
+    assert report["suppliedEntityKinds"] == ["cast", "location", "prop"]
     supplied = {
         row["packageId"]: row["suppliedAsset"]
         for row in trace["packages"]
@@ -172,6 +188,80 @@ def test_current_orchid_trace_exercises_supplied_and_generated_branches() -> Non
         },
     }
     assert set(report["drops"]) == {"castStates", "propModes"}
-    assert {path.suffix for path in (CURRENT_FIXTURE / "smoke_assets").iterdir()} == {
+    assert report["graphHandoffObservation"]["complete"] is False
+    assert report["graphHandoffObservation"]["issueCount"] == 204
+    assert report["graphHandoffObservation"]["dialogue"][
+        "claimedMoreThanOnce"
+    ] == [f"dlg_{number:04d}" for number in range(26, 41)]
+    assert report["graphHandoffObservation"]["scenePartition"]["unclaimed"] == [
+        "chr_0014", "chr_0015", "chr_0016",
+    ]
+    assert {path.suffix for path in (LOSSY_FIXTURE / "smoke_assets").iterdir()} == {
         ".txt"
     }
+
+
+def test_current_orchid_trace_fails_the_declared_short_film_handoff() -> None:
+    state = json.loads(
+        (LOSSY_FIXTURE / "smoke_production_state.json").read_text(encoding="utf-8")
+    )
+    expectations = json.loads(
+        (LOSSY_FIXTURE / "desired_short_film_handoff.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    report = build_package_smoke_trace(
+        LOSSY_FIXTURE,
+        scope="feature-length",
+        state=state,
+        expectations=expectations,
+    )["report"]
+
+    assert report["expectations"]["complete"] is False
+    assert {
+        failure["code"] for failure in report["expectations"]["failures"]
+    } == {
+        "scope_mismatch",
+        "clip_count_below_minimum",
+        "gap_count_mismatch",
+        "drop_count_mismatch",
+        "graph_handoff_incomplete",
+    }
+    assert report["expectations"]["frameGuideObservation"] == {
+        "guide": 24,
+        "actual": 0,
+        "delta": -24,
+    }
+
+
+def test_canonical_frozen_graph_is_the_complete_media_free_smoke_source() -> None:
+    state = json.loads(
+        (CANONICAL_FIXTURE / "smoke_production_state.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    expectations = json.loads(
+        (CANONICAL_FIXTURE / "expectations.json").read_text(encoding="utf-8")
+    )
+    trace = build_package_smoke_trace(
+        CANONICAL_FIXTURE,
+        scope="short-film",
+        state=state,
+        expectations=expectations,
+    )
+    report = trace["report"]
+
+    assert report["traceHash"] == "b9053054bd773a563799b37ee70bea5d48eba0014d44d630acccae5dbc25b7f8"
+    assert report["providerCalls"] == 0
+    assert {row["name"]: row["sha256"] for row in report["sourceFiles"]} == {
+        "generation_packages.json": "e5306196d8e2e2073f93e43365d66d8b949327a9e5896e6d13481a711ab4c5d4",
+        "project_graph.json": "57bafdff70c329960d597b1c0c894bb9e39cb8a45b473e77b0f350d600f07e76",
+    }
+    assert report["packages"]["declaredCount"] == 327
+    assert report["coverage"]["frames"]["authoredCount"] == 134
+    assert report["coverage"]["clips"]["authoredCount"] == 30
+    assert report["drops"] == {}
+    assert report["contractAudit"]["complete"] is True
+    assert report["graphHandoffObservation"]["complete"] is True
+    assert report["suppliedEntityKinds"] == ["cast", "location", "prop"]
+    assert report["expectations"]["complete"] is True

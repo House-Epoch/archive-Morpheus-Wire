@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 import os
 import socket
@@ -2020,6 +2021,38 @@ def _attach_alerts_to_registered_breakers() -> int:
 
 
 app = FastAPI(title="MorpheusWire Web Gateway", version="0.1.0")
+
+
+@app.get("/api/dev/storyatom-package-smoke")
+async def frozen_storyatom_package_smoke() -> dict[str, Any]:
+    """Return the canonical media-free gate walkthrough in explicit dev mode."""
+    if os.getenv("MORPHEUSWIRE_ENABLE_PACKAGE_SMOKE", "").strip().lower() not in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }:
+        raise HTTPException(status_code=404, detail="Package smoke is disabled")
+    from pipeline.storyatom.package_smoke_studio import (
+        build_smoke_studio_walkthrough,
+    )
+
+    fixture = (
+        APP_DIR
+        / "tests"
+        / "fixtures"
+        / "storyatom_package_smoke"
+        / "orchid_confident_short_film_20260818"
+    )
+    state_path = fixture / "smoke_production_state.json"
+    if not state_path.is_file():
+        raise HTTPException(status_code=503, detail="Frozen package smoke fixture is missing")
+    production_state = json.loads(state_path.read_text(encoding="utf-8"))
+    return build_smoke_studio_walkthrough(
+        fixture,
+        scope="short-film",
+        production_state=production_state,
+    )
 
 # Pillar 3.1 — Wrap every FastAPI route in an OTel span so the active
 # span context (and therefore traceparent / trace_id / span_id) is

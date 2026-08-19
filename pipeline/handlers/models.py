@@ -572,7 +572,7 @@ class RestyleImageOutput(HandlerOutput):
 
 class VideoClipInput(BaseModel):
     """
-    Input for video clip generation from a composed frame plus R2V references.
+    Input for text-to-video or reference-conditioned video generation.
 
     Model: grok-imagine-video-1.5 (native xAI reference-to-video).
     Resolution: 480p | Duration: suggested_duration clamped to 1-10s.
@@ -583,7 +583,9 @@ class VideoClipInput(BaseModel):
     frame_id: str
     dialogue_text: str  # Prefixed before motion prompt
     motion_prompt: str  # Motion/action description
-    frame_image_path: Path  # Composed frame image to animate
+    # Optional visual input. Story Atom always supplies semantic opening-frame
+    # context, but selects an actual image only through its reference plan.
+    frame_image_path: Optional[Path] = None
     reference_images: list[Path] = Field(default_factory=list)  # Cast/place/prop plates after frame slot
     owned_frame_images: list[Path] = Field(default_factory=list)  # Extra stills this clip owns, never prior shots
     authoritative_reference_plan: bool = False  # Exact package order; do not path-classify/re-rank
