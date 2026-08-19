@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-19T19:12:01.120374+00:00`
+- Generated at: `2026-08-19T19:25:48.530343+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2038`
 - Text files embedded: `1995`
 - Binary files summarized: `43`
-- Total bytes scanned: `32229465`
+- Total bytes scanned: `32231414`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -617187,6 +617187,30 @@ def test_retry_prefers_fresh_failure_evidence_over_previous_retry_scope(tmp_path
     ] == [("frames", ("frame-new-failure",))]
     spawn = next(payload for name, payload in calls if name == "spawn")
     assert spawn[2]["retry_targets"] == ("frame-new-failure",)
+
+
+def test_retry_recovers_qa_failed_clip_scope_from_terminal_message(tmp_path: Path) -> None:
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        failed_job={
+            "job_key": "video_generation",
+            "target_phase": 6,
+            "message": (
+                "Pipeline job failed: clip_scene_0006_0001 (clip): "
+                "RuntimeError: dialogue_check_failed: see transcript audit"
+            ),
+            "payload": {"failedItems": []},
+        },
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/video_generation/retry")
+
+    assert response.status_code == 200, response.json()
+    assert ("authorize_spend", ("clips", ("clip_scene_0006_0001",))) in calls
+    spawn = next(payload for name, payload in calls if name == "spawn")
+    assert spawn[2]["retry_targets"] == ("clip_scene_0006_0001",)
 
 
 def test_retry_of_an_unpaid_worker_records_no_spend(tmp_path: Path) -> None:

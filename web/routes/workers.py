@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -12,6 +13,12 @@ from fastapi import APIRouter, HTTPException, Request
 
 from web.sidecar_pipeline_jobs import target_phase_is_user_stoppable
 from web.sidecar_worker_payloads import WORKER_HEALTH_TABLE, positive_int_env
+
+
+_FAILED_MEDIA_MESSAGE_RE = re.compile(
+    r"\b(?P<id>(?:clip|frame|page|reference)_[A-Za-z0-9_-]+)\s+"
+    r"\((?P<kind>clip|frame|page|reference)\)\s*:"
+)
 
 
 # Payload keys /clear-failure deliberately removes. These are ALSO passed to
@@ -231,6 +238,18 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                         targets.append(target)
                 if targets:
                     return tuple(targets)
+        # Some media failures happen after the provider artifact is durable
+        # (for example dialogue transcript QA). The CLI's structured report
+        # can be outside the worker's bounded stdout tail, leaving
+        # ``failedItems`` empty, while the terminal message still carries the
+        # exact item id. Recover that explicit scope before durable-artifact
+        # reconciliation incorrectly concludes there is nothing to retry.
+        message = str(row.get("message") or "") if isinstance(row, dict) else ""
+        message_targets = tuple(
+            dict.fromkeys(match.group("id") for match in _FAILED_MEDIA_MESSAGE_RE.finditer(message))
+        )
+        if message_targets:
+            return message_targets
         # Older terminal rows predate failedItems. Reconstruct the exact media
         # scope from authored expectations versus durable artifacts rather than
         # widening that retry back to the whole paid stage.
