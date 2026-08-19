@@ -114,13 +114,21 @@ Rolling back is the same flow with an older `<sha>` in step 2.
   Graph projection follows explicit fields and edges mechanically; it does not
   infer owners, prompts, required references, semantic order, or creative
   defaults. Missing or malformed authored facts become package gaps. Bump only
-  via deliberate submodule update + MW translate tests. Must
-  match `STORY_ATOM_REF` in `Dockerfile`, `STORY_ATOM_PINNED_REF` in
-  `core/vendor_pins.py`, and the default in `scripts/restore_story_atom.sh`.
-  All four move together — `core.vendor_pins` compares the installed stamp
-  against `STORY_ATOM_PINNED_REF` at runtime, so a bump that misses that
-  constant fails phase 1 on `vendor lineage` rather than on anything that
-  points at the real cause.
+  via deliberate submodule update + MW translate tests.
+
+  **Pin source of truth (since 2026-08-19): `vendors/STORY_ATOM_REF`.** That
+  one file is what the image build reads (`scripts/restore_story_atom.sh`,
+  when no `STORY_ATOM_REF` deploy variable is set), what the runtime reads
+  (`core.vendor_pins.STORY_ATOM_PINNED_REF` is loaded from it), and what
+  `tests/test_story_atom_vendor_pin.py` compares to the submodule gitlink.
+  The Dockerfile `ARG STORY_ATOM_REF` is deliberately empty and the restore
+  script has no baked default — those used to be two further hand-edited
+  copies, and #530 bumped the submodule without them, shipping a stale vendor.
+  **A bump is exactly two edits: `git submodule update`/commit the gitlink, and
+  write the same sha into `vendors/STORY_ATOM_REF`.** `core.vendor_pins`
+  compares the installed stamp against that value at runtime, so a mismatch
+  fails phase 1 on `vendor lineage` rather than on anything that points at the
+  real cause.
 - This pin also retains the changes introduced after `d17dcce`. **`policy.py`
   did change in that earlier line** — the previous two bumps left it alone — but only by *deleting* the
   comic page budget. `PHASE_ORDER` and both `phase_plan`s below are byte-for-byte
@@ -172,8 +180,9 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
   **2026-08-07 (`b54fd35` bump): the variable is being DELETED on both
   services**, which is the preferred fix below rather than another hand-moved
-  value. Sequencing matters and is the safe direction: the code pins
-  (`ARG`, `STORY_ATOM_PINNED_REF`, `restore_story_atom.sh`) merge to `main`
+  value. Sequencing matters and is the safe direction: the code pin
+  (now `vendors/STORY_ATOM_REF`; at the time `ARG`, `STORY_ATOM_PINNED_REF`
+  and `restore_story_atom.sh`) merges to `main`
   first, and only then is the variable removed. The rebuild that the delete
   triggers installs whatever the `ARG` names, which by then is `b54fd35` — the
   sha the merged code expects — so there is no lineage window in that order.

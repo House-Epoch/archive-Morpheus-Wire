@@ -1,8 +1,27 @@
 #!/bin/sh
 set -eu
 
-story_atom_ref="${STORY_ATOM_REF:-eedc86d88dd68c9789f9bfd74174f81a8dc870d7}"
 story_atom_dir="/app/vendors/story_atom"
+pin_file="/app/vendors/STORY_ATOM_REF"
+
+# Single pin source: vendors/STORY_ATOM_REF, which tests keep equal to the
+# submodule gitlink and which core.vendor_pins reads at runtime. A deploy
+# variable STORY_ATOM_REF still overrides it (that is the documented escape
+# hatch, and also the documented way this has drifted before -- see
+# docs/VENDORS.md). Never bake a second default here.
+story_atom_ref="${STORY_ATOM_REF:-}"
+if [ -z "${story_atom_ref}" ]; then
+  if [ -f "${pin_file}" ]; then
+    story_atom_ref="$(tr -d '[:space:]' < "${pin_file}")"
+  fi
+fi
+case "${story_atom_ref}" in
+  [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) ;;
+  *)
+    echo "FATAL: no Story Atom pin: STORY_ATOM_REF is unset and ${pin_file} is missing or malformed." >&2
+    exit 1
+    ;;
+esac
 ref_stamp="${story_atom_dir}/.story_atom_ref"
 
 # The installed ref, however this tree got here. `.git` is stripped after a

@@ -37,9 +37,35 @@ STORY_SUBMODULE = "story_atom"
 # That gap cost four days: a deploy variable pinned the image to a Story Atom
 # from before the per-scope pipelines existed, so every trailer `cut` and comic
 # `pages` job died on an argparse usage string while the repo, the submodule and
-# the Dockerfile all agreed on a vendor that had them. Keep this equal to the
-# submodule pin and to Dockerfile ARG STORY_ATOM_REF; tests enforce all three.
-STORY_ATOM_PINNED_REF = "eedc86d88dd68c9789f9bfd74174f81a8dc870d7"
+# the Dockerfile all agreed on a vendor that had them.
+#
+# The pin then drifted a second time (2026-08-19, #530) when a bump moved the
+# submodule gitlink but not the Dockerfile ARG, this constant, or the restore
+# script default -- four hand-edited copies of one sha. There is now exactly
+# one authored copy, ``vendors/STORY_ATOM_REF``; the Dockerfile leaves its ARG
+# empty and ``scripts/restore_story_atom.sh`` reads the same file, so the only
+# thing left to keep in step is that file and the submodule gitlink, which
+# ``tests/test_story_atom_vendor_pin.py`` enforces.
+STORY_ATOM_PIN_FILE = "vendors/STORY_ATOM_REF"
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _read_story_atom_pin_file(repo_root: Path = _REPO_ROOT) -> str:
+    path = repo_root / STORY_ATOM_PIN_FILE
+    try:
+        value = path.read_text(encoding="utf-8").strip()
+    except OSError as exc:  # pragma: no cover - a checkout without the pin is broken
+        raise RuntimeError(
+            f"Story Atom pin file {path} is unreadable; the repo checkout is incomplete"
+        ) from exc
+    if not re.fullmatch(r"[0-9a-f]{40}", value):
+        raise RuntimeError(
+            f"Story Atom pin file {path} must hold one full 40-hex commit sha, got {value!r}"
+        )
+    return value
+
+
+STORY_ATOM_PINNED_REF = _read_story_atom_pin_file()
 
 # Written by scripts/restore_story_atom.sh, which strips .git from the runtime
 # image; in a container it is the only record of what was installed.
@@ -346,7 +372,7 @@ def vendor_lineage_summary(app_dir: Path | None = None) -> tuple[bool, str]:
             passed = False
             parts.append(
                 "story_atom drift: installed=%s expected=%s"
-                " (check Dockerfile ARG STORY_ATOM_REF and any deploy override)"
+                " (check vendors/STORY_ATOM_REF and any STORY_ATOM_REF deploy override)"
                 % (installed[:12] or "?", STORY_ATOM_PINNED_REF[:12])
             )
         elif story["pinMatches"]:
@@ -366,6 +392,7 @@ __all__ = [
     "SPATIAL_PROMPT_COPIES",
     "SPATIAL_SUBMODULE",
     "STORY_ATOM_PINNED_REF",
+    "STORY_ATOM_PIN_FILE",
     "STORY_ATOM_REF_STAMP",
     "STORY_SUBMODULE",
     "default_app_dir",

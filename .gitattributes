@@ -4,3 +4,5 @@ docs/morpheus_wire_v0.2.1.md -whitespace
 # hashes identical on Linux and Windows; supplied branch sentinels stay LF.
 tests/fixtures/storyatom_package_smoke/orchid_confident_short_film_20260818/story_atom/*/graph/*.json text eol=crlf
 tests/fixtures/storyatom_package_smoke/orchid_confident_short_film_20260818/smoke_assets/*.txt text eol=lf
+# The vendor pin is read by /bin/sh in the image build; keep it LF everywhere.
+vendors/STORY_ATOM_REF text eol=lf

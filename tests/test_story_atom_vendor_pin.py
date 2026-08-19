@@ -195,22 +195,32 @@ def test_restore_script_fails_rather_than_shipping_an_unpinned_tip() -> None:
     assert re.search(r'expected pin \$\{story_atom_ref\}.*\n\s*exit 1', script)
 
 
-def test_the_dockerfile_pin_matches_the_submodule_and_the_constant() -> None:
-    # The image restores from STORY_ATOM_REF, not from the submodule, so these
-    # drifting apart is the whole failure mode. Three places must agree: the
-    # Dockerfile the image builds from, the submodule this repo is written
-    # against, and the constant runtime compares to.
-    dockerfile = DOCKERFILE.read_text(encoding="utf-8")
-    match = re.search(r"ARG STORY_ATOM_REF=([0-9a-f]{40})", dockerfile)
-    assert match, "Dockerfile must pin STORY_ATOM_REF to a full sha"
-    assert match.group(1) == recorded_story_atom_ref()
-    assert match.group(1) == STORY_ATOM_PINNED_REF
+def test_the_pin_file_matches_the_submodule_gitlink() -> None:
+    # The image restores from vendors/STORY_ATOM_REF, not from the submodule,
+    # so these drifting apart is the whole failure mode. Two places must agree:
+    # the pin file the image and runtime read, and the submodule gitlink this
+    # repo is written against. (It used to be four hand-edited copies; #530
+    # bumped one of them and shipped a stale vendor.)
+    pin_file = REPO_ROOT / vendor_pins.STORY_ATOM_PIN_FILE
+    assert pin_file.is_file(), f"{pin_file} must exist"
+    file_ref = pin_file.read_text(encoding="utf-8").strip()
+    assert re.fullmatch(r"[0-9a-f]{40}", file_ref), f"pin file must hold one full sha, got {file_ref!r}"
+    assert file_ref == recorded_story_atom_ref()
+    assert file_ref == STORY_ATOM_PINNED_REF
 
 
-def test_the_restore_script_default_matches_the_dockerfile_pin() -> None:
+def test_the_dockerfile_and_restore_script_have_no_second_copy_of_the_pin() -> None:
+    # A baked default in either place is a second source of truth that can
+    # (and did) drift from the file. The ARG must stay empty and the script
+    # must read the pin file when the deploy variable is unset.
     dockerfile = DOCKERFILE.read_text(encoding="utf-8")
     script = RESTORE_SCRIPT.read_text(encoding="utf-8")
-    docker_ref = re.search(r"ARG STORY_ATOM_REF=([0-9a-f]{40})", dockerfile)
-    script_ref = re.search(r'story_atom_ref="\$\{STORY_ATOM_REF:-([0-9a-f]{40})\}"', script)
-    assert docker_ref and script_ref
-    assert docker_ref.group(1) == script_ref.group(1)
+    assert re.search(r"^ARG STORY_ATOM_REF=\s*$", dockerfile, re.MULTILINE), (
+        "Dockerfile must declare ARG STORY_ATOM_REF with no baked default"
+    )
+    assert not re.search(r"STORY_ATOM_REF:-[0-9a-f]{40}", script), (
+        "restore script must not bake a default sha; it reads vendors/STORY_ATOM_REF"
+    )
+    assert 'pin_file="/app/vendors/STORY_ATOM_REF"' in script
+    # Without a pin from either source the build must fail, not ship a tip.
+    assert re.search(r"no Story Atom pin.*\n\s*exit 1", script)

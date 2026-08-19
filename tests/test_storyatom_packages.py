@@ -32,7 +32,7 @@ from pipeline.storyatom.production_state import (
     stamp_package_execution,
 )
 
-PIN = "eedc86d88dd68c9789f9bfd74174f81a8dc870d7"
+PIN = STORY_ATOM_PINNED_REF
 
 CAST_BASE = {
     "package_kind": "cast_base",
@@ -199,11 +199,11 @@ def _project_with_handoff(tmp_path: Path, payload: dict, *, scope: str = "short-
 
 
 def test_pin_constant_is_required_story_atom_main() -> None:
-    assert STORY_ATOM_PINNED_REF == PIN
-    dockerfile = Path(__file__).resolve().parents[1] / "Dockerfile"
-    script = Path(__file__).resolve().parents[1] / "scripts" / "restore_story_atom.sh"
-    assert f"STORY_ATOM_REF={PIN}" in dockerfile.read_text(encoding="utf-8")
-    assert PIN in script.read_text(encoding="utf-8")
+    # The sha itself is owned by vendors/STORY_ATOM_REF and its agreement with
+    # the submodule gitlink is enforced in tests/test_story_atom_vendor_pin.py;
+    # here we only require that the runtime constant is that file's value.
+    pin_file = Path(__file__).resolve().parents[1] / "vendors" / "STORY_ATOM_REF"
+    assert STORY_ATOM_PINNED_REF == pin_file.read_text(encoding="utf-8").strip()
 
 
 def test_reader_accepts_current_handoff_and_preserves_gaps(tmp_path: Path) -> None:
