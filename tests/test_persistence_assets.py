@@ -208,6 +208,43 @@ def test_production_state_hydrate_keeps_dialogue_gate_over_stale_complete(
     assert row["storage_object_path"] == "project/video/frame_0002.mp4"
 
 
+def test_production_state_hydrate_prefers_a_newer_remote_same_cid_row(
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "graph" / "production_state.json"
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        json.dumps({
+            "schema": "morpheus.production_state/v1",
+            "artifacts": {
+                "export_film": {
+                    "artifact_id": "video/export/stale.mp4",
+                    "ordered_clip_ids": ["clip_1", "clip_3", "clip_2"],
+                    "local_only": "preserved",
+                    "updated_at": "2026-08-19T13:00:00+00:00",
+                }
+            },
+        }),
+        encoding="utf-8",
+    )
+    remote = json.dumps({
+        "schema": "morpheus.production_state/v1",
+        "artifacts": {
+            "export_film": {
+                "artifact_id": "video/export/correct.mp4",
+                "ordered_clip_ids": ["clip_1", "clip_2", "clip_3"],
+                "updated_at": "2026-08-19T14:00:00+00:00",
+            }
+        },
+    }).encode("utf-8")
+
+    row = json.loads(_merge_hydrated_production_state(target, remote))["artifacts"]["export_film"]
+
+    assert row["artifact_id"] == "video/export/correct.mp4"
+    assert row["ordered_clip_ids"] == ["clip_1", "clip_2", "clip_3"]
+    assert row["local_only"] == "preserved"
+
+
 def test_sync_project_tree_ensures_project_once_for_all_assets(
     tmp_path: Path,
 ):

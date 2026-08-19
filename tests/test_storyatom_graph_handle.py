@@ -321,6 +321,36 @@ def test_stale_production_state_save_merges_concurrent_artifact(tmp_path: Path) 
     )
 
 
+def test_stale_same_cid_save_cannot_replace_a_newer_artifact_row(tmp_path: Path) -> None:
+    project = tmp_path / "proj"
+    project.mkdir()
+    durable = empty_state()
+    durable["artifacts"] = {
+        "export_film": {
+            "status": "degraded",
+            "artifact_id": "video/export/correct.mp4",
+            "ordered_clip_ids": ["clip_1", "clip_2", "clip_3"],
+            "updated_at": "2026-08-19T14:00:00+00:00",
+        }
+    }
+    save_production_state(project, durable)
+
+    stale = empty_state()
+    stale["artifacts"] = {
+        "export_film": {
+            "status": "degraded",
+            "artifact_id": "video/export/stale.mp4",
+            "ordered_clip_ids": ["clip_1", "clip_3", "clip_2"],
+            "updated_at": "2026-08-19T13:00:00+00:00",
+        }
+    }
+    save_production_state(project, stale)
+
+    row = load_production_state(project)["artifacts"]["export_film"]
+    assert row["artifact_id"] == "video/export/correct.mp4"
+    assert row["ordered_clip_ids"] == ["clip_1", "clip_2", "clip_3"]
+
+
 def test_style_prefix_insertion_idempotent() -> None:
     prefix = resolve_media_style_prefix(None, "western_comic")
     body = "panel of a lighthouse at dawn"

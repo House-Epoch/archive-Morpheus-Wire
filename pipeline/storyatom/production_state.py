@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,19 @@ LOGGER = logging.getLogger(__name__)
 
 SCHEMA = "morpheus.production_state/v1"
 REL_PATH = Path("graph") / "production_state.json"
+
+
+def _row_updated_at(row: dict[str, Any] | None) -> datetime | None:
+    raw = str((row or {}).get("updated_at") or "").strip()
+    if not raw:
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
 
 
 def production_state_path(project_dir: Path | str) -> Path:
@@ -585,10 +599,18 @@ def save_production_state(project_dir: Path | str, state: dict[str, Any]) -> Pat
             if isinstance(row, dict)
         }
         for cid, row in (incoming.get("artifacts") or {}).items():
-            merged = dict(merged_artifacts.get(str(cid)) or {})
+            disk_row = dict(merged_artifacts.get(str(cid)) or {})
+            incoming_row = dict(row) if isinstance(row, dict) else {}
+            disk_updated = _row_updated_at(disk_row)
+            incoming_updated = _row_updated_at(incoming_row)
+            disk_wins = bool(
+                disk_updated
+                and (incoming_updated is None or disk_updated > incoming_updated)
+            )
+            merged = dict(incoming_row if disk_wins else disk_row)
             if isinstance(row, dict):
-                merged.update(row)
-                if _occupancy_explicitly_cleared(row):
+                merged.update(disk_row if disk_wins else incoming_row)
+                if not disk_wins and _occupancy_explicitly_cleared(row):
                     # Keep empty occupancy keys. Hydrate unions remote then
                     # local; a missing key lets the remote path come back.
                     for name in _OCCUPANCY_FIELDS:
@@ -787,6 +809,7 @@ def stamp_artifact(
         if value is None:
             continue
         row[name] = value
+    row["updated_at"] = datetime.now(timezone.utc).isoformat()
     artifacts[key] = row
     return row
 
