@@ -180,6 +180,46 @@ class PrimitiveTests(unittest.TestCase):
         self.assertEqual(package["selected_branch"], "gen_reference")
         self.assertNotIn("construction", contract["gen_reference"])
 
+    def test_cast_base_packages_exact_ordered_identity_fields(self) -> None:
+        found = cast_base_package({
+            "cid": "cast_lyra",
+            "ages": ["age_lyra_adult"],
+            "primary_age_id": "age_lyra_adult",
+            "name": "Lyra",
+            "label": "The navigator",
+            "description": "An unusually tall, narrow woman.",
+            "appearance": "A silver waist-length braid.",
+            "physical_description": "A prosthetic right forearm.",
+            "color": {"left_eye": "white", "right_eye": "dark green"},
+            "phenotype": {"ignored_when_color_exists": True},
+            "build": "cast fallback build",
+            "face": "cast fallback face",
+            "hair": "cast fallback hair",
+            "marks": "cast fallback marks",
+            "genotype": "spc_human",
+            "species": "ignored_when_genotype_exists",
+            "gender": "female",
+            "wardrobe": "must not enter the permanent base",
+            "condition": "must not enter the permanent base",
+        }, primary_age={
+            "cid": "age_lyra_adult",
+            "build": "unusually tall and narrow",
+            "face": "three diagonal scars",
+            "hair": "silver waist-length braid",
+            "marks": "three diagonal scars",
+        })
+        fields = found.packages[0]["reference_contract"]["gen_reference"]["generation"]["fields"]
+        self.assertEqual(list(fields), [
+            "name", "label", "description", "appearance", "physical_description",
+            "color", "build", "face", "hair", "marks", "genotype", "gender",
+        ])
+        self.assertNotIn("wardrobe", fields)
+        self.assertNotIn("condition", fields)
+        self.assertNotIn("phenotype", fields)
+        self.assertNotIn("species", fields)
+        self.assertEqual(fields["build"], "unusually tall and narrow")
+        self.assertEqual(fields["face"], "three diagonal scars")
+
     def test_supplied_reference_is_explicit_and_disallows_silent_fallback(self) -> None:
         found = entity_base_package({
             "cid": "prop_orchid_shears",
