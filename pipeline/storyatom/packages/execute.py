@@ -9,6 +9,7 @@ window remains a serialization of Story Atom-authored timing and Motion.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import math
@@ -299,6 +300,18 @@ def _copy_verified_output(root: Path, source: Any, rel: str, *, kind: str) -> st
     if not dest.is_file() or dest.stat().st_size <= 0:
         raise RuntimeError(f"{kind} artifact was not materialized at {rel}")
     return rel
+
+
+def _artifact_content_hash(root: Path, rel: str) -> str:
+    """Stable output identity that survives worker-local file eviction."""
+    target = root / rel
+    if not target.is_file():
+        return ""
+    digest = hashlib.sha256()
+    with target.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _primary_clip_duration(package: dict[str, Any]) -> int:
@@ -793,6 +806,7 @@ async def execute_planned_item(
                 "source_asset_id": asset,
                 "reference_contract_type": "supplied_reference",
                 "selected_branch": "supplied_reference",
+                "artifact_content_hash": _artifact_content_hash(root, canonical_rel),
             })
             _stamp(
                 state,
@@ -856,6 +870,7 @@ async def execute_planned_item(
         _copy_verified_output(root, getattr(output, "image_path", None), output_rel, kind=kind)
         parent_rel = str(parents[0].relative_to(root).as_posix()) if parents else ""
         lineage = _reference_lineage(item, prompt=prompt, parent=parent_rel, output=output)
+        lineage["artifact_content_hash"] = _artifact_content_hash(root, output_rel)
         _stamp(state, item, status=COMPLETE, artifact=output_rel, extra=lineage)
         _stamp_alias(
             state,
@@ -896,6 +911,7 @@ async def execute_planned_item(
             prompt=prompt,
             reference_images=refs,
         )
+        provider_evidence["artifact_content_hash"] = _artifact_content_hash(root, rel)
         provider_evidence["reference_packing"] = _reference_audit(item)
         _stamp(
             state,
@@ -939,13 +955,20 @@ async def execute_planned_item(
         output = await generate("frame", payload)
         rel = f"comic/pages/{page_id}.png"
         _copy_verified_output(root, getattr(output, "image_path", None), rel, kind=kind)
-        _stamp(state, item, status=COMPLETE, artifact=rel)
+        _stamp(
+            state,
+            item,
+            status=COMPLETE,
+            artifact=rel,
+            extra={"artifact_content_hash": _artifact_content_hash(root, rel)},
+        )
         _stamp_alias(
             state,
             item,
             page_id,
             status=COMPLETE,
             artifact=rel,
+            extra={"artifact_content_hash": _artifact_content_hash(root, rel)},
         )
         return rel
 

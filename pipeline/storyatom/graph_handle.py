@@ -1560,6 +1560,23 @@ class StoryAtomGraph:
         rendered_reference_cids = {
             cid for cid in reference_cids if self._artifact_available(cid, "image_artifact_id")
         }
+        package_reference_status = None
+        try:
+            from pipeline.storyatom.recovery import reference_package_status
+
+            package_reference_status = reference_package_status(self)
+        except Exception:  # noqa: BLE001 - legacy graph facts remain available
+            package_reference_status = None
+        if package_reference_status is not None:
+            references_complete = package_reference_status.ready
+            expected_reference_count = package_reference_status.expected
+            rendered_reference_count = package_reference_status.complete
+        else:
+            references_complete = bool(reference_cids) and len(
+                rendered_reference_cids
+            ) == len(reference_cids)
+            expected_reference_count = len(reference_cids)
+            rendered_reference_count = len(rendered_reference_cids)
         try:
             from pipeline.project_runtime_config import (
                 project_scopes_from_config,
@@ -1603,10 +1620,9 @@ class StoryAtomGraph:
             "clips_complete": clips_complete,
             "expected_clip_count": expected_clip_count,
             "rendered_clip_count": rendered_clip_count,
-            "references_complete": bool(reference_cids)
-            and len(rendered_reference_cids) == len(reference_cids),
-            "expected_reference_count": len(reference_cids),
-            "rendered_reference_count": len(rendered_reference_cids),
+            "references_complete": references_complete,
+            "expected_reference_count": expected_reference_count,
+            "rendered_reference_count": rendered_reference_count,
             "exports_done": exports_done,
             # Compatibility names retained for worker/read-model callers. The
             # value is the scope-specific Stage-3 contract, not a literal
