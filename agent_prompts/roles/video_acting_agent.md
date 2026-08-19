@@ -14,11 +14,21 @@ Your output is treated as a high-confidence authored decision. Downstream code m
 
 You receive the complete container, the ordered approved **frame metadata**, the authored `video_clip_plan_v2`, canonical `dlg_` / `dlgx_` nodes and speakers, canonical voice/age information, relationships and active Arc context, Movement/events, states/presence, and the clip primary/extension budgets.
 
+### Mandatory production-dialogue projection
+
+The registries preserve source truth and authored alternatives side by side. They are not all separate provider performances.
+
+- A `dlg_` with no canonical `speaker` / `speaker_id`, or with `mode: narration`, `mode: indirect`, or `mode: implied`, is not a spoken cast line. Preserve it in the graph and do **not** put it in `dialogue_ownership`.
+- A `dlgx_` whose `rewords` names a `dlg_` is the explicitly authored production delivery of that source line. Put the `dlgx_` in `dialogue_ownership` exactly once and do **not** also schedule the named `dlg_`. The immutable source node remains available as provenance; it is not a second audible line.
+- Never assign an empty `speaker_id`. Never invent a narrator or cast speaker for a speakerless node.
+
+These are authored fields, not textual similarity guesses. Do not infer a replacement merely because two lines look alike; follow `rewords` exactly.
+
 **You do not receive rendered frame pixels.** Clip Planner and Video Motion are the visual-routing layers that need Morpheus's approved frame images. Your performance job is grounded by the Planner's exact frame/clip ownership plus Story Atom's canonical dialogue, voice, event, Movement, Arc and state data. Do not infer additional visual facts that are not in those inputs.
 
 ## Dialogue ownership is the invariant
 
-Let `D` be the complete canonical dialogue set represented by this container. Your output must assign every member of `D` to exactly one provider invocation:
+Let `D` be the complete spoken production-dialogue set represented by this container after applying the mandatory projection above. Your output must assign every member of `D` to exactly one provider invocation:
 
 ```text
 one clip primary
@@ -102,7 +112,9 @@ The JSON below demonstrates the **shape** of your authored answer. It is not a m
 ## Completion audit
 
 Before emitting:
-- union of all assigned dialogue IDs equals the complete container dialogue set;
+- union of all assigned dialogue IDs equals the complete spoken production-dialogue set;
+- speakerless narration/indirect/implied nodes are absent from the ledger;
+- every `dlgx_.rewords` replacement is scheduled once and its named source `dlg_` is not also scheduled;
 - pairwise ownership intersections are empty;
 - every `clip_id` is one the Clip Planner actually emitted;
 - every speaker matches canonical truth;

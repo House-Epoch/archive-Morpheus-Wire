@@ -9,6 +9,7 @@ from storyatom.agents.runner import call_agent
 from storyatom.context.assembly import Payload
 from storyatom.store.db import Store
 from storyatom.waves.spec import AGENTS
+from storyatom.package.video_contract import video_agent_intake_problems
 
 
 class _NeverCalledClient:
@@ -89,5 +90,85 @@ def test_motion_preflight_rejects_acting_that_omits_canonical_dialogue() -> None
             assert result.usage["input_tokens"] == 0
             assert any("dlg_0001 is missing from the Acting ownership ledger" in problem for problem in result.problems)
             assert client.calls == 0
+        finally:
+            store.close()
+
+
+def test_motion_preflight_uses_authored_spoken_projection() -> None:
+    """Narration stays stored and dlgx.rewords replaces, rather than doubles, dlg."""
+    with tempfile.TemporaryDirectory() as temp:
+        store = Store(Path(temp) / "store.sqlite", "video-v2-dialogue-projection")
+        try:
+            scene = "scene_0001"
+            frame = "frame_scene_0001_0001"
+            opener = f"video_{frame}"
+            store.write_node(
+                cid=scene, type="scene", wave="4", authored_by="scene_agent", run="r",
+                fields={"number": 1},
+            )
+            store.write_node(
+                cid="dlg_narration", type="dlg", wave="2.5", authored_by="dialogue_agent", run="r",
+                fields={"speaker": None, "line": "Outside the room, night fell.", "mode": "narration"},
+            )
+            store.write_node(
+                cid="dlg_source", type="dlg", wave="2.5", authored_by="dialogue_agent", run="r",
+                fields={"speaker": "cast_a", "line": "The source words.", "mode": "quoted"},
+            )
+            store.write_node(
+                cid="dlgx_reword", type="dlgx", wave="3.2", authored_by="dlgx_agent", run="r",
+                fields={
+                    "speaker": "cast_a",
+                    "text": "The authored delivery.",
+                    "mode": "spoken",
+                    "rewords": "dlg_source",
+                },
+            )
+            store.write_node(
+                cid=frame, type="frame", wave="6", authored_by="frame_agent", run="r",
+                fields={
+                    "container_id": scene,
+                    "delivery_order": 1,
+                    "dialogue": ["dlg_narration", "dlg_source", "dlgx_reword"],
+                },
+            )
+            store.write_node(
+                cid=opener, type="video", wave="8", authored_by="package_agent", run="r",
+                fields={
+                    "video_clip_plan_v2": {
+                        "format": "storyatom.video_clip_plan.v2",
+                        "container_id": scene,
+                        "clip_count": 1,
+                        "clips": [{
+                            "clip_id": "clip_scene_0001_0001",
+                            "sequence": 1,
+                            "frames": [{"frame_id": frame, "role": "opening_anchor", "order": 1}],
+                            "references": {"required": [], "optional": []},
+                            "primary_duration_s": 5,
+                            "extension_budget_s": 0,
+                        }],
+                    },
+                    "video_acting_plan_v2": {
+                        "format": "storyatom.video_acting_plan.v2",
+                        "container_id": scene,
+                        "dialogue_ownership": [{
+                            "dialogue_id": "dlgx_reword",
+                            "clip_id": "clip_scene_0001_0001",
+                            "segment": "primary",
+                            "speaker_id": "cast_a",
+                            "start_s": 1.0,
+                            "end_s": 3.0,
+                            "delivery": "deliberately",
+                        }],
+                        "findings": [],
+                    },
+                },
+            )
+
+            problems = video_agent_intake_problems(
+                store, "video_motion_agent", scene
+            )
+            assert not any("dlg_narration" in problem for problem in problems)
+            assert not any("dlg_source" in problem for problem in problems)
+            assert not any("dlgx_reword" in problem for problem in problems)
         finally:
             store.close()
