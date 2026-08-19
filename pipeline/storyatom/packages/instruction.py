@@ -6,8 +6,10 @@ already-authored prompt string.
 
 from __future__ import annotations
 
+import hashlib
 from typing import Any
 
+from pipeline.ensemble.edit_presets import age_change_prompt, outfit_change_prompt
 from pipeline.media_style import compose_generation_prompt
 
 
@@ -71,6 +73,80 @@ def package_instruction(package: dict[str, Any]) -> str:
                     blocks.append(f"{speaker}: {text}".strip(": "))
         return "\n\n".join(blocks)
     return ""
+
+
+def reference_provider_preset(package: dict[str, Any]) -> str:
+    """Mechanical provider operation placed before Story Atom-authored truth."""
+    kind = str(package.get("package_kind") or "").strip()
+    if kind.endswith("_base") and str(package.get("source_mode") or "") == "supplied":
+        return ""
+    if kind == "cast_base":
+        return (
+            "One full-body identity reference, head to toe, one neutral pose, "
+            "plain background."
+        )
+    if kind == "prop_base":
+        return (
+            "One clear object identity reference, square composition, no people, "
+            "plain background."
+        )
+    if kind == "location_base":
+        return (
+            "One empty wide establishing identity reference, landscape 16:9, "
+            "no people."
+        )
+    if kind == "cast_variant":
+        if str(package.get("variant_kind") or "").strip() == "age":
+            return "\n".join(
+                (
+                    age_change_prompt("the exact age of life authored below"),
+                    "Edit only age-authorized physical characteristics. Preserve "
+                    "recognizable facial identity, species, permanent anatomy, marks, "
+                    "and canonical coloring. One full-body age identity reference, "
+                    "head to toe, neutral pose, plain background.",
+                )
+            )
+        return "\n".join(
+            (
+                outfit_change_prompt(),
+                "Use the supplied age identity as authority. Change only the exact "
+                "authored wardrobe, carried objects, surface condition, or temporary "
+                "appearance below. Preserve identity, age, face, species, permanent "
+                "anatomy, marks, and canonical coloring unless the authored state "
+                "explicitly changes it. One full-body wardrobe/state identity "
+                "reference, same person and age, neutral pose, plain background.",
+            )
+        )
+    if kind == "prop_variant":
+        return (
+            "Use the supplied canonical prop identity as authority. Change only the "
+            "exact authored mode below. One clear object-state identity reference, "
+            "square composition, no people, plain background."
+        )
+    if kind == "location_variant":
+        return (
+            "Use the supplied canonical location identity as authority. Render only "
+            "the exact authored view below. Preserve spatial and layout identity. "
+            "One empty wide location-view reference, landscape 16:9, no people."
+        )
+    return ""
+
+
+def reference_provider_preset_hash(package: dict[str, Any]) -> str:
+    """Fingerprint Morpheus mechanics without altering the Story Atom hash."""
+    kind = str(package.get("package_kind") or "").strip()
+    if kind not in {
+        "cast_base",
+        "cast_variant",
+        "prop_base",
+        "prop_variant",
+        "location_base",
+        "location_variant",
+    }:
+        return ""
+    preset = reference_provider_preset(package)
+    material = preset or "supplied_reference_provider_bypass"
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
 
 def enveloped_instruction(

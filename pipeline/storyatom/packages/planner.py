@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from pipeline.storyatom.packages.hashes import package_hash
+from pipeline.storyatom.packages.instruction import reference_provider_preset_hash
 from pipeline.storyatom.packages.registry import PackageRecord, PackageRegistry
 from pipeline.storyatom.packages.resolver import ResolvedBindings, resolve_bindings
 from pipeline.storyatom.production_state import (
@@ -391,10 +392,16 @@ def _readiness(
     prior_pkg = str(existing.get("input_package_hash") or "")
     prior_ref = str(existing.get("reference_binding_hash") or "")
     prior_revision = str(existing.get("input_authoring_revision") or "")
+    prior_provider_preset = str(
+        existing.get("provider_operation_preset_hash") or ""
+    )
     artifact = str(
         existing.get("image_artifact_id") or existing.get("video_artifact_id") or ""
     )
     revisioned = bool(registry.manifest.authoring_revision)
+    expected_provider_preset = (
+        reference_provider_preset_hash(record.package) if revisioned else ""
+    )
     if revisioned and not registry.is_current:
         return WAITING_FOR_STORY_ATOM, "package_authoring_revision_not_verified"
     durable = bool(artifact) and durable_artifact_exists(
@@ -463,6 +470,11 @@ def _readiness(
                 return STALE, "in_flight_package_hash_changed"
             if prior_ref != bindings.digest:
                 return STALE, "in_flight_reference_binding_hash_changed"
+            if (
+                expected_provider_preset
+                and prior_provider_preset != expected_provider_preset
+            ):
+                return STALE, "in_flight_provider_operation_preset_changed"
         return status, "already in flight with exact production fingerprints"
     successful = status in {COMPLETE, "succeeded", "success"}
     if revisioned and successful:
@@ -472,6 +484,11 @@ def _readiness(
             return STALE, "package_hash_changed"
         if prior_ref != bindings.digest:
             return STALE, "reference_binding_hash_changed"
+        if (
+            expected_provider_preset
+            and prior_provider_preset != expected_provider_preset
+        ):
+            return STALE, "provider_operation_preset_changed"
         if not durable:
             return STALE, "artifact_missing"
     current = (
@@ -479,6 +496,10 @@ def _readiness(
         and successful
         and prior_pkg == record.package_hash
         and prior_ref == bindings.digest
+        and (
+            not expected_provider_preset
+            or prior_provider_preset == expected_provider_preset
+        )
         and (not revisioned or prior_revision == registry.authoring_revision)
     )
     if current:
