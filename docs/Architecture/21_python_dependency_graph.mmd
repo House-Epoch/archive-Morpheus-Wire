@@ -931,6 +931,7 @@ graph TD
     tests_test_storyatom_cast_age_state_contract["tests.test_storyatom_cast_age_state_contract"]
     tests_test_storyatom_dialogue_fidelity["tests.test_storyatom_dialogue_fidelity"]
     tests_test_storyatom_frame_prompt["tests.test_storyatom_frame_prompt"]
+    tests_test_storyatom_frozen_production_rehearsal["tests.test_storyatom_frozen_production_rehearsal"]
     tests_test_storyatom_graph_handle["tests.test_storyatom_graph_handle"]
     tests_test_storyatom_graph_operations["tests.test_storyatom_graph_operations"]
     tests_test_storyatom_graph_read_scope["tests.test_storyatom_graph_read_scope"]
@@ -3933,6 +3934,10 @@ graph TD
     tests_test_storyatom_frame_prompt --> pipeline_frame_prompt_preset
     tests_test_storyatom_frame_prompt --> pipeline_graph_v5_models
     tests_test_storyatom_frame_prompt --> pipeline_storyatom_frame_prompt
+    tests_test_storyatom_frozen_production_rehearsal --> pipeline_storyatom_packages_execute
+    tests_test_storyatom_frozen_production_rehearsal --> pipeline_storyatom_packages_planner
+    tests_test_storyatom_frozen_production_rehearsal --> pipeline_storyatom_packages_registry
+    tests_test_storyatom_frozen_production_rehearsal --> pipeline_storyatom_production_state
     tests_test_storyatom_graph_handle --> pipeline_media_style
     tests_test_storyatom_graph_handle --> pipeline_storyatom_graph_handle
     tests_test_storyatom_graph_handle --> pipeline_storyatom_production_state

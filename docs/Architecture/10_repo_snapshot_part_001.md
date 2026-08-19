@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-19T04:24:46.477314+00:00`
+- Generated at: `2026-08-19T04:31:39.103547+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
-- Included files: `2035`
-- Text files embedded: `1992`
+- Included files: `2036`
+- Text files embedded: `1993`
 - Binary files summarized: `43`
-- Total bytes scanned: `32069398`
+- Total bytes scanned: `32077869`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -1104,7 +1104,7 @@ COPY --from=frontend-build /app/apps/morpheus-studio/dist /app/apps/morpheus-stu
 # are only visible to this RUN when declared as ARG (Railway maps matching
 # vars → build-args). Use GitHub's x-access-token HTTPS form — Bearer
 # extraHeader fails on Metal with "could not read Username for https://github.com".
-ARG STORY_ATOM_REF=417c5de43498518d956f46dd381c1e8068b98fa5
+ARG STORY_ATOM_REF=e53169f022a6da321620a7bc0bcd4dd5045c6edc
 ARG GITHUB_TOKEN
 ARG GH_TOKEN
 COPY scripts/restore_story_atom.sh /tmp/restore_story_atom.sh
@@ -137749,7 +137749,7 @@ STORY_SUBMODULE = "story_atom"
 # `pages` job died on an argparse usage string while the repo, the submodule and
 # the Dockerfile all agreed on a vendor that had them. Keep this equal to the
 # submodule pin and to Dockerfile ARG STORY_ATOM_REF; tests enforce all three.
-STORY_ATOM_PINNED_REF = "417c5de43498518d956f46dd381c1e8068b98fa5"
+STORY_ATOM_PINNED_REF = "e53169f022a6da321620a7bc0bcd4dd5045c6edc"
 
 # Written by scripts/restore_story_atom.sh, which strips .git from the runtime
 # image; in a container it is the only record of what was installed.
@@ -429590,7 +429590,7 @@ if __name__ == "__main__":
 #!/bin/sh
 set -eu
 
-story_atom_ref="${STORY_ATOM_REF:-417c5de43498518d956f46dd381c1e8068b98fa5}"
+story_atom_ref="${STORY_ATOM_REF:-e53169f022a6da321620a7bc0bcd4dd5045c6edc}"
 story_atom_dir="/app/vendors/story_atom"
 ref_stamp="${story_atom_dir}/.story_atom_ref"
 
@@ -621634,6 +621634,247 @@ def test_frame_packet_sheet_is_compact_and_structured() -> None:
     assert "PROP Brass compass" in sheet
 ```
 
+## `tests/test_storyatom_frozen_production_rehearsal.py`
+
+```python
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from pipeline.storyatom.packages.execute import execute_packages
+from pipeline.storyatom.packages.planner import (
+    COMPLETE,
+    STALE,
+    WAITING_FOR_REFERENCE,
+    plan_packages,
+)
+from pipeline.storyatom.packages.registry import PackageRegistry
+from pipeline.storyatom.production_state import (
+    load_production_state,
+    save_production_state,
+)
+
+
+FIXTURE = (
+    Path(__file__).resolve().parent
+    / "fixtures"
+    / "storyatom_package_smoke"
+    / "orchid_confident_short_film_20260818"
+)
+REVISION = "sha256:a9e64d5dabc96732d6dedcc84d80888a0f20ab5428a670b563c5230cab0b669d"
+REFERENCE_KINDS = [
+    "cast_base",
+    "cast_variant",
+    "prop_base",
+    "prop_variant",
+    "location_base",
+    "location_variant",
+]
+
+
+@pytest.mark.asyncio
+async def test_frozen_graph_rehearses_references_restart_frames_and_failures(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "orchid-production-rehearsal"
+    shutil.copytree(FIXTURE, project)
+    supplied_overlay = json.loads(
+        (project / "smoke_production_state.json").read_text(encoding="utf-8")
+    )
+    save_production_state(project, supplied_overlay)
+
+    provider_calls: list[tuple[str, object]] = []
+
+    async def recording_provider(name: str, payload: object) -> object:
+        provider_calls.append((name, payload))
+        request_number = len(provider_calls)
+        output = project / ".recording-provider" / f"request-{request_number:04d}.png"
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(f"deterministic-provider-output-{request_number}".encode())
+        return SimpleNamespace(
+            image_path=output,
+            provider="recording-fake",
+            request_id=f"request-{request_number:04d}",
+            cost_usd=0.0,
+            status="succeeded",
+        )
+
+    references = await execute_packages(
+        project,
+        generate=recording_provider,
+        kinds=REFERENCE_KINDS,
+        scope="short-film",
+        expected_authoring_revision=REVISION,
+        current_authoring_revision=REVISION,
+    )
+    assert len(references.completed) == 163
+    assert references.failed == []
+    assert references.blocked_ids == []
+    # Exactly three supplied bases materialize without a provider request.
+    assert len(provider_calls) == 160
+
+    durable = load_production_state(project)
+    for package_id in (
+        "pkg_cast_aqiao",
+        "pkg_prop_bronze_mirror",
+        "pkg_loc_carriage",
+    ):
+        row = durable["artifacts"][package_id]
+        assert row["reference_contract_type"] == "supplied_reference"
+        assert row["source_mode"] == "supplied"
+        assert row["source_asset_id"].startswith("smoke_assets/")
+        assert row["provider_request_id"] == ""
+        assert (project / row["image_artifact_id"]).is_file()
+
+    generated = durable["artifacts"]["pkg_cast_mei"]
+    assert generated["reference_contract_type"] == "gen_reference"
+    assert generated["authoring_revision"] == REVISION
+    assert generated["provider"] == "recording-fake"
+    assert generated["provider_request_id"]
+    assert generated["exact_provider_prompt"]
+    state_plate = durable["artifacts"][
+        "pkg_cast_mei_state_mei_pavilion_everyday"
+    ]
+    assert state_plate["parent_artifact_id"].endswith(
+        "cast_mei_age_mei_adult_ref.png"
+    )
+
+    # A second execution call deliberately has no in-memory state from the
+    # reference worker. It must hydrate exact durable artifacts from disk.
+    frame_call_start = len(provider_calls)
+    frames = await execute_packages(
+        project,
+        generate=recording_provider,
+        kinds=["frame"],
+        scope="short-film",
+        expected_authoring_revision=REVISION,
+        current_authoring_revision=REVISION,
+    )
+    assert len(frames.completed) == 134
+    assert frames.failed == []
+    assert frames.blocked_ids == []
+    assert len(provider_calls) - frame_call_start == 134
+    assert all(name == "frame" for name, _payload in provider_calls[frame_call_start:])
+    assert all(
+        all(path.is_file() for path in payload.reference_images)
+        for _name, payload in provider_calls[frame_call_start:]
+    )
+
+    durable = load_production_state(project)
+    frame_row = durable["artifacts"]["frame_scene_0001_0001"]
+    first_frame_payload = provider_calls[frame_call_start][1]
+    assert frame_row["exact_provider_prompt"] == first_frame_payload.prompt
+    assert frame_row["provider_reference_order"] == [
+        str(path) for path in first_frame_payload.reference_images
+    ]
+    assert frame_row["provider_request_id"]
+    assert frame_row["input_authoring_revision"] == REVISION
+
+    # The frozen graph intentionally preserves Story Atom's video gaps. The
+    # production executor must fail closed rather than invent clip semantics.
+    before_clips = len(provider_calls)
+    clips = await execute_packages(
+        project,
+        generate=recording_provider,
+        kinds=["clip"],
+        scope="short-film",
+        expected_authoring_revision=REVISION,
+        current_authoring_revision=REVISION,
+    )
+    assert clips.completed == []
+    assert clips.failed == []
+    assert len(clips.blocked_ids) == 30
+    assert all("package is not provider_ready" in row for row in clips.blocked)
+    assert len(provider_calls) == before_clips
+
+    registry = PackageRegistry.load(
+        project,
+        scope="short-film",
+        current_authoring_revision=REVISION,
+        expected_authoring_revision=REVISION,
+        require_current=True,
+    )
+    planned = {
+        row.identity: row
+        for row in plan_packages(
+            project,
+            registry,
+            kinds=set(REFERENCE_KINDS),
+            state=load_production_state(project),
+        )
+    }
+    assert planned["pkg_cast_aqiao"].readiness == COMPLETE
+
+    # Replacing one supplied source invalidates only its package tree. The base
+    # rematerializes without a provider call; age/state derivatives edit the
+    # replacement parent, and dependent frames become stale by fingerprint.
+    replacement = project / "smoke_assets" / "cast_aqiao.supplied.txt"
+    replacement.write_bytes(b"replacement-cast-aqiao")
+    replaced_plan = {
+        row.identity: row
+        for row in plan_packages(
+            project,
+            registry,
+            kinds=set(REFERENCE_KINDS),
+            state=load_production_state(project),
+        )
+    }
+    assert replaced_plan["pkg_cast_aqiao"].readiness == STALE
+    assert replaced_plan["pkg_cast_mei"].readiness == COMPLETE
+    replacement_call_start = len(provider_calls)
+    replacement_report = await execute_packages(
+        project,
+        generate=recording_provider,
+        kinds=REFERENCE_KINDS,
+        only=["cast_aqiao"],
+        scope="short-film",
+        expected_authoring_revision=REVISION,
+        current_authoring_revision=REVISION,
+    )
+    assert replacement_report.failed == []
+    replacement_calls = provider_calls[replacement_call_start:]
+    assert len(replacement_calls) == 2
+    assert all(payload.base_image is not None for _name, payload in replacement_calls)
+    post_replacement_frames = plan_packages(
+        project,
+        registry,
+        kinds={"frame"},
+        state=load_production_state(project),
+    )
+    assert any(row.readiness == STALE for row in post_replacement_frames)
+    assert any(row.readiness == COMPLETE for row in post_replacement_frames)
+
+    # Losing an explicitly bound state never falls back to a base, another
+    # state, another age, or prose-only generation.
+    durable = load_production_state(project)
+    missing_state = durable["artifacts"]["state_mei_pavilion_everyday"]
+    (project / missing_state["image_artifact_id"]).unlink()
+    missing_frame = plan_packages(
+        project,
+        registry,
+        kinds={"frame"},
+        only=["frame_scene_0001_0001"],
+        state=durable,
+    )[0]
+    assert missing_frame.readiness == WAITING_FOR_REFERENCE
+    assert missing_frame.reason.startswith("cast_state_reference_missing ")
+    for diagnostic in (
+        "frame_id=frame_scene_0001_0001",
+        "cast_id=cast_mei",
+        "age_id=age_mei_adult",
+        "state_id=state_mei_pavilion_everyday",
+        f"authoring_revision={REVISION}",
+        "retryable=true",
+        "upstream_operation=reference_generation",
+    ):
+        assert diagnostic in missing_frame.reason
+```
+
 ## `tests/test_storyatom_graph_handle.py`
 
 ```python
@@ -624442,7 +624683,7 @@ from pipeline.storyatom.packages.execute import execute_packages
 from pipeline.storyatom.packages.instruction import package_instruction
 from pipeline.storyatom.production_state import empty_state, save_production_state, stamp_package_execution
 
-PIN = "417c5de43498518d956f46dd381c1e8068b98fa5"
+PIN = "e53169f022a6da321620a7bc0bcd4dd5045c6edc"
 
 CAST_BASE = {
     "package_kind": "cast_base",
