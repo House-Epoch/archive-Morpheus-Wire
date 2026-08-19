@@ -235,6 +235,20 @@ def _compile_cast(store: Any, out: PackageResult) -> None:
                                          target_age_id=age_id, target_state_id=state_id, delta=_state_delta(state))
             out.packages.extend(found.packages); out.gaps.extend(found.gaps)
 
+    # Supporting people and crowds are authored identities too.  The roster
+    # agent writes their complete renderer-facing identity in ``appearance``;
+    # package that exact value into the established cast reference family.
+    # They do not own cast-agent age/state graphs, so no primary age or
+    # derivative is invented here.
+    for supporting in [*_rows(store, "xtr_"), *_rows(store, "crd_")]:
+        found = entity_base_package(
+            supporting,
+            entity_kind="cast",
+            description_field="appearance",
+            derivative_plan={"ages": [], "states": []},
+        )
+        out.packages.extend(found.packages); out.gaps.extend(found.gaps)
+
     # Props and locations share the same explicit two-branch identity
     # contract.  They live in the established reference/cast checkpoint so a
     # second handoff family or reader is not introduced.

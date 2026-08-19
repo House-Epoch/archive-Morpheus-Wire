@@ -81,6 +81,11 @@ Generated roots may carry canonical permanent construction truth. Supplied roots
 
 `cast_.primary_age_id` is required to identify the base depiction; packaging never chooses `ages[0]`. Variant `delta` contains exact renderer fields authored on the target `age_`/`state_` node. Missing renderer fields block the variant; ids are never humanized into generic transformation instructions.
 
+Supporting `xtr_` and `crd_` identities stay in the same cast reference family.
+Their body-roster-authored `appearance` value is wrapped unchanged as the
+generated-reference description. Packaging does not invent a primary age or
+age/state derivatives for these roster identities.
+
 ## Reference contract v1
 
 Every packaged cast, prop, and location base carries one
