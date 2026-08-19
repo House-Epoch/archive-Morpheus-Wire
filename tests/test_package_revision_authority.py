@@ -193,6 +193,51 @@ def test_revisioned_handoff_with_authored_gaps_fails_closed(tmp_path: Path) -> N
     assert inspected.registry.gaps() == tuple(payload["gaps"])
 
 
+def test_frame_execution_allows_only_future_clip_plan_gaps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pipeline.media import workflow as media_workflow
+
+    project, graph = _project(tmp_path)
+    payload = _manifest(_frame(), revision=REV_A)
+    payload["gaps"] = [{"kind": "clip_plan_missing", "where": "scene_0001"}]
+    _write(graph, payload)
+    observed: dict[str, object] = {}
+
+    async def fake_run_package_family(project_dir, **kwargs):
+        observed.update(kwargs)
+        return media_workflow.WorkflowReport(kind="image_generation", stage="frames")
+
+    monkeypatch.setattr(media_workflow, "_run_package_family", fake_run_package_family)
+
+    import asyncio
+
+    report = asyncio.run(
+        media_workflow.run_image_generation(
+            project,
+            handler=object(),
+            require_spend=False,
+            expected_authoring_revision=REV_A,
+        )
+    )
+
+    assert report.stage == "frames"
+    assert observed["kind"] == "frame"
+
+    payload["gaps"] = [{"kind": "frame_prompt_missing", "where": "frame_0001"}]
+    _write(graph, payload)
+    blocked = asyncio.run(
+        media_workflow.run_image_generation(
+            project,
+            handler=object(),
+            require_spend=False,
+            expected_authoring_revision=REV_A,
+        )
+    )
+    assert blocked.failed
+    assert "storyatom_package_incomplete" in str(blocked.failed)
+
+
 def test_unversioned_handoff_consume_uses_derived_fingerprint(tmp_path: Path) -> None:
     from pipeline.storyatom.consumption import (
         REVISION_SOURCE_PACKAGE_FINGERPRINT,

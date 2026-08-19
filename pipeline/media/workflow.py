@@ -914,6 +914,11 @@ async def run_image_generation(
         authority = resolve_package_authority(
             project_dir,
             expected_authoring_revision=expected_authoring_revision,
+            # Story Atom writes a progressive short-film handoff. Frames are
+            # executable before the scene fan-outs have authored clip plans.
+            # Only that explicitly future gap is tolerated here; malformed
+            # frame/reference packages still fail closed.
+            allowed_gap_kinds={"clip_plan_missing"},
         )
     except PackageReadError as exc:
         report = WorkflowReport(kind="image_generation", stage="frames")

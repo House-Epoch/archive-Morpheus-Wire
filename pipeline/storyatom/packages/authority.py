@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Collection
 
 from pipeline.storyatom.packages.reader import (
     PackageLegacyRevisionError,
@@ -84,6 +85,7 @@ def resolve_package_authority(
     expected_authoring_revision: str | None = None,
     current_authoring_revision: str | None = None,
     allow_incomplete: bool = False,
+    allowed_gap_kinds: Collection[str] = (),
 ) -> PackageAuthority:
     """Resolve current package authority or an explicit legacy lane."""
     root = Path(project_dir)
@@ -131,7 +133,11 @@ def resolve_package_authority(
             require_current=True,
             allow_legacy=False,
         )
-        _require_complete_handoff(registry, allow_incomplete=allow_incomplete)
+        _require_complete_handoff(
+            registry,
+            allow_incomplete=allow_incomplete,
+            allowed_gap_kinds=allowed_gap_kinds,
+        )
         return PackageAuthority(
             lane=registry.execution_lane,
             registry=registry,
@@ -145,7 +151,11 @@ def resolve_package_authority(
                 f"job expects Story Atom revision {expected!r}, but handoff is "
                 f"{inspected.authoring_revision!r}"
             )
-        _require_complete_handoff(inspected, allow_incomplete=allow_incomplete)
+        _require_complete_handoff(
+            inspected,
+            allow_incomplete=allow_incomplete,
+            allowed_gap_kinds=allowed_gap_kinds,
+        )
         return PackageAuthority(
             lane=inspected.execution_lane,
             registry=inspected,
@@ -170,9 +180,15 @@ def _require_complete_handoff(
     registry: PackageRegistry,
     *,
     allow_incomplete: bool,
+    allowed_gap_kinds: Collection[str] = (),
 ) -> None:
     """Reject current authored gaps without interpreting or repairing them."""
-    gaps = registry.gaps()
+    allowed = {str(kind).strip() for kind in allowed_gap_kinds if str(kind).strip()}
+    gaps = tuple(
+        gap
+        for gap in registry.gaps()
+        if str(gap.get("kind") or "").strip() not in allowed
+    )
     if allow_incomplete or not registry.file_authoring_revision or not gaps:
         return
     sample = "; ".join(
