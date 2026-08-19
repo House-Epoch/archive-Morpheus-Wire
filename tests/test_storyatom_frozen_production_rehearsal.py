@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from pipeline.media_style import MEDIA_STYLE_PREFIX
 from pipeline.storyatom.packages.execute import execute_packages
 from pipeline.storyatom.packages.planner import (
     COMPLETE,
@@ -117,7 +118,10 @@ async def test_frozen_graph_rehearses_references_restart_frames_and_failures(
     assert generated["authoring_revision"] == REVISION
     assert generated["provider"] == "recording-fake"
     assert generated["provider_request_id"]
-    assert generated["exact_provider_prompt"]
+    assert generated["exact_provider_prompt"].startswith(
+        MEDIA_STYLE_PREFIX["live_clear"].strip()
+    )
+    assert "name: Mei" in generated["exact_provider_prompt"]
     state_plate = durable["artifacts"][
         "pkg_cast_mei_state_mei_pavilion_everyday"
     ]

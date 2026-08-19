@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.vendor_pins import STORY_ATOM_PINNED_REF
+from pipeline.media_style import MEDIA_STYLE_PREFIX
 from pipeline.storyatom.packages import (
     HANDOFF_FORMAT,
     PackageReadError,
@@ -381,7 +382,19 @@ async def test_package_native_references_keep_provider_operation_prefixes(
     base = {
         **CAST_BASE,
         "description": "Ren has a narrow face and a permanent white forelock.",
-        "reference_contract": {"gen_reference": {"identity_authority": "story_atom"}},
+        "reference_contract": {
+            "gen_reference": {
+                "identity_authority": "story_atom",
+                "generation": {
+                    "fields": {
+                        "name": "Ren",
+                        "description": (
+                            "Ren has a narrow face and a permanent white forelock."
+                        ),
+                    },
+                },
+            },
+        },
     }
     age = {
         **CAST_AGE,
@@ -420,10 +433,10 @@ async def test_package_native_references_keep_provider_operation_prefixes(
         "White gray gradient background fullbody image of this character "
         "in safe undergarments, neutral pose."
     )
+    assert prompts[0].startswith(MEDIA_STYLE_PREFIX["live_clear"].strip())
     assert prompts[0].index("live action") < prompts[0].index(cast_base_prefix)
-    assert prompts[0].index(cast_base_prefix) < prompts[0].index(
-        "Ren has a narrow face"
-    )
+    assert prompts[0].index(cast_base_prefix) < prompts[0].index("name: Ren")
+    assert prompts[0].index("name: Ren") < prompts[0].index("Ren has a narrow face")
     assert prompts[1].index("Maintain identity of the reference image") < prompts[
         1
     ].index("Ren at the exact authored adult age")
