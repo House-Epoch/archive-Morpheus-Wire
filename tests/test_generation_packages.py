@@ -251,7 +251,15 @@ class CompilerTests(unittest.TestCase):
                 "carried": ["prop_ledger"], "applies": ["chr_0001"],
             }, scope=scope)
         self.write("dlg_0001", "dlg", "2.5", "dialogue_agent", {"speaker": "cast_ren", "line": "Stay."})
-        self.write("xtr_second_clerk", "xtr", "2.2", "body_roster_agent", {"label": "the second clerk"})
+        self.write("xtr_second_clerk", "xtr", "2.2", "body_roster_agent", {
+            "label": "the second clerk",
+            "appearance": "Narrow-shouldered, ink to the second knuckle, in a short dark wool coat.",
+        })
+        self.write("crd_qinbing", "crd", "2.2", "body_roster_agent", {
+            "label": "qīnbīng",
+            "appearance": "Six bodyguard officers in quilted training armor practicing dao forms.",
+            "how_many": "six",
+        })
 
         self.write("scene_0001", "scene", "4", "scene_agent", {"number": 1}, scope="short-film")
         self.write("scene_0001", "scene", "4", "scene_agent", {"number": 1}, scope="full-feature")
@@ -316,6 +324,36 @@ class CompilerTests(unittest.TestCase):
         self.assertEqual({p["package_kind"] for p in result["packages"]}, {"cast_base", "cast_variant"})
         state = next(p for p in result["packages"] if p.get("target_state_id") == "state_ren_oilskin")
         self.assertEqual(state["parent_package_id"], "pkg_cast_ren_age_ren_adult")
+
+    def test_supporting_cast_packages_exact_roster_appearance(self) -> None:
+        result = compile_packages(self.store, scope="short-film", families={"cast"})
+        by_id = {
+            package.get("cast_id"): package
+            for package in result["packages"]
+            if package.get("package_kind") == "cast_base"
+        }
+        for cid, description in (
+            (
+                "xtr_second_clerk",
+                "Narrow-shouldered, ink to the second knuckle, in a short dark wool coat.",
+            ),
+            (
+                "crd_qinbing",
+                "Six bodyguard officers in quilted training armor practicing dao forms.",
+            ),
+        ):
+            package = by_id[cid]
+            self.assertTrue(package["provider_ready"])
+            self.assertEqual(package["description"], description)
+            self.assertEqual(
+                package["reference_contract"]["gen_reference"]["generation"]["description"],
+                description,
+            )
+            self.assertEqual(package["primary_age_id"], None)
+            self.assertEqual(
+                package["reference_contract"]["gen_reference"]["derivative_plan"],
+                {"ages": [], "states": []},
+            )
 
     def test_malformed_authored_state_is_preserved_as_blocked_package(self) -> None:
         self.write("state_ghost_uniform", "state", "3.5", "states_agent", {
