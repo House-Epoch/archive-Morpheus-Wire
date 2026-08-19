@@ -9,6 +9,7 @@ from pathlib import Path
 from storyatom.package.compiler import compile_packages
 from storyatom.package.contracts import (
     cast_base_package,
+    cast_identity_fields,
     cast_variant_package,
     entity_base_package,
     clip_package,
@@ -207,11 +208,16 @@ class PrimitiveTests(unittest.TestCase):
             "face": "three diagonal scars",
             "hair": "silver waist-length braid",
             "marks": "three diagonal scars",
+        }, species={
+            "cid": "spc_human",
+            "name": "Human",
+            "general": "A terrestrial bipedal species.",
         })
         fields = found.packages[0]["reference_contract"]["gen_reference"]["generation"]["fields"]
         self.assertEqual(list(fields), [
             "name", "label", "description", "appearance", "physical_description",
             "color", "build", "face", "hair", "marks", "genotype", "gender",
+            "spc_name", "spc_general",
         ])
         self.assertNotIn("wardrobe", fields)
         self.assertNotIn("condition", fields)
@@ -219,6 +225,52 @@ class PrimitiveTests(unittest.TestCase):
         self.assertNotIn("species", fields)
         self.assertEqual(fields["build"], "unusually tall and narrow")
         self.assertEqual(fields["face"], "three diagonal scars")
+        self.assertEqual(fields["spc_name"], "Human")
+        self.assertEqual(fields["spc_general"], "A terrestrial bipedal species.")
+
+    def test_crowd_packages_cast_equivalent_fields_without_rewriting(self) -> None:
+        entity = {
+            "cid": "crd_qinbing",
+            "name": "Qinbing",
+            "label": "the qinbing",
+            "description": "The emperor's bodyguard corps.",
+            "appearance": "Six officers in quilted training armor.",
+            "physical_description": "Disciplined adult soldiers.",
+            "phenotype": "warm brown skin",
+            "build": "athletic",
+            "face": "varied faces",
+            "hair": "bound hair",
+            "marks": "no shared permanent marks",
+            "genotype": "spc_human",
+            "gender": "mixed",
+            "how_many": "six",
+        }
+        fields = cast_identity_fields(
+            entity,
+            species={"name": "Human", "general": "A terrestrial bipedal species."},
+            include_how_many=True,
+        )
+        found = entity_base_package(
+            entity,
+            entity_kind="cast",
+            description_field="appearance",
+            generation_fields=fields,
+            reference_role="crowd",
+        )
+        package = found.packages[0]
+        self.assertEqual(package["reference_role"], "crowd")
+        self.assertEqual(
+            package["reference_contract"]["gen_reference"]["generation"]["role"],
+            "crowd_identity",
+        )
+        self.assertEqual(
+            list(package["reference_contract"]["gen_reference"]["generation"]["fields"]),
+            [
+                "name", "label", "description", "appearance", "physical_description",
+                "phenotype", "build", "face", "hair", "marks", "genotype",
+                "gender", "how_many", "spc_name", "spc_general",
+            ],
+        )
 
     def test_supplied_reference_is_explicit_and_disallows_silent_fallback(self) -> None:
         found = entity_base_package({
@@ -276,6 +328,9 @@ class CompilerTests(unittest.TestCase):
                               run="test", fields=fields, scope=scope)
 
     def _write_graph(self) -> None:
+        self.write("spc_human", "species", "1", "world_agent", {
+            "name": "Human", "general": "A terrestrial bipedal species.",
+        })
         self.write("cast_ren", "cast", "2", "cast_agent", {
             "name": "Ren", "genotype": "spc_human", "color": {"eyes": "grey"},
             "description": "A tall human adult with a long weathered face, grey eyes, and heavy shoulders.",
@@ -294,13 +349,20 @@ class CompilerTests(unittest.TestCase):
             }, scope=scope)
         self.write("dlg_0001", "dlg", "2.5", "dialogue_agent", {"speaker": "cast_ren", "line": "Stay."})
         self.write("xtr_second_clerk", "xtr", "2.2", "body_roster_agent", {
+            "genotype": "spc_human",
             "label": "the second clerk",
             "appearance": "Narrow-shouldered, ink to the second knuckle, in a short dark wool coat.",
         })
         self.write("crd_qinbing", "crd", "2.2", "body_roster_agent", {
+            "genotype": "spc_human",
             "label": "qīnbīng",
             "appearance": "Six bodyguard officers in quilted training armor practicing dao forms.",
             "how_many": "six",
+        })
+        self.write("loc_counting_house", "location", "2", "location_agent", {
+            "name": "Counting House",
+            "label": "The Counting House",
+            "description": "A salt-stained counting room overlooking the quay.",
         })
 
         self.write("scene_0001", "scene", "4", "scene_agent", {"number": 1}, scope="short-film")
@@ -363,7 +425,10 @@ class CompilerTests(unittest.TestCase):
     def test_cast_checkpoint_uses_same_compiler(self) -> None:
         result = compile_packages(self.store, scope="short-film", families={"cast"})
         self.assertEqual(result["families"], ["cast"])
-        self.assertEqual({p["package_kind"] for p in result["packages"]}, {"cast_base", "cast_variant"})
+        self.assertEqual(
+            {p["package_kind"] for p in result["packages"]},
+            {"cast_base", "cast_variant", "location_base"},
+        )
         state = next(p for p in result["packages"] if p.get("target_state_id") == "state_ren_oilskin")
         self.assertEqual(state["parent_package_id"], "pkg_cast_ren_age_ren_adult")
 
@@ -396,6 +461,28 @@ class CompilerTests(unittest.TestCase):
                 package["reference_contract"]["gen_reference"]["derivative_plan"],
                 {"ages": [], "states": []},
             )
+            fields = package["reference_contract"]["gen_reference"]["generation"]["fields"]
+            self.assertEqual(fields["spc_name"], "Human")
+            self.assertEqual(fields["spc_general"], "A terrestrial bipedal species.")
+        self.assertEqual(by_id["xtr_second_clerk"]["reference_role"], "cast")
+        self.assertEqual(by_id["crd_qinbing"]["reference_role"], "crowd")
+        self.assertEqual(
+            by_id["crd_qinbing"]["reference_contract"]["gen_reference"]["generation"]["fields"]["how_many"],
+            "six",
+        )
+
+    def test_location_base_packages_exact_legacy_identity_fields(self) -> None:
+        result = compile_packages(self.store, scope="short-film", families={"cast"})
+        package = next(
+            item for item in result["packages"]
+            if item.get("location_id") == "loc_counting_house"
+        )
+        fields = package["reference_contract"]["gen_reference"]["generation"]["fields"]
+        self.assertEqual(fields, {
+            "name": "Counting House",
+            "label": "The Counting House",
+            "description": "A salt-stained counting room overlooking the quay.",
+        })
 
     def test_malformed_authored_state_is_preserved_as_blocked_package(self) -> None:
         self.write("state_ghost_uniform", "state", "3.5", "states_agent", {

@@ -13,6 +13,7 @@ from storyatom import canon
 
 __all__ = [
     "TILINGS", "Gap", "PackageResult", "cast_base_package",
+    "cast_identity_fields",
     "cast_variant_package", "entity_base_package", "entity_variant_package",
     "clip_package", "comic_page_package",
     "comic_pictures", "compile_packages", "frame_package", "frame_prompt",
@@ -25,6 +26,7 @@ def _reference_contract(
     reference_assets: list[Any], primary_age_id: str = "",
     derivative_plan: dict[str, Any] | None = None,
     generation_fields: dict[str, Any] | None = None,
+    generation_role: str = "",
 ) -> dict[str, Any]:
     """Package both authored ways an identity may enter production.
 
@@ -51,7 +53,7 @@ def _reference_contract(
             **common,
             "visual_identity": description,
             "generation": {
-                "role": f"{entity_kind}_identity",
+                "role": generation_role or f"{entity_kind}_identity",
                 "description": description,
                 **(
                     {"fields": dict(generation_fields)}
@@ -67,6 +69,8 @@ def _reference_contract(
 def entity_base_package(
     entity: dict[str, Any], *, entity_kind: str, description_field: str = "description",
     primary_age_id: str = "", derivative_plan: dict[str, Any] | None = None,
+    generation_fields: dict[str, Any] | None = None,
+    reference_role: str = "",
 ) -> PackageResult:
     """Serialize one complete Story Atom-authored visual identity."""
     out = PackageResult(); cid = str(entity.get("cid") or "")
@@ -78,7 +82,8 @@ def entity_base_package(
     contract = _reference_contract(
         entity_id=cid, entity_kind=entity_kind, description=authored,
         reference_assets=assets, primary_age_id=primary_age_id,
-        derivative_plan=derivative_plan,
+        derivative_plan=derivative_plan, generation_fields=generation_fields,
+        generation_role=(f"{reference_role}_identity" if reference_role else ""),
     )
     ready = bool(assets or authored)
     if not ready:
@@ -99,9 +104,55 @@ def entity_base_package(
         "reference_assets": assets,
         "description": authored,
         "primary_age_id": primary_age_id or None,
+        **({"generation_fields": dict(generation_fields)} if generation_fields is not None else {}),
+        **({"reference_role": reference_role} if reference_role else {}),
         "provider_ready": ready,
     })
     return out
+
+
+def cast_identity_fields(
+    entity: dict[str, Any], *, primary_age: dict[str, Any] | None = None,
+    species: dict[str, Any] | None = None, include_how_many: bool = False,
+) -> dict[str, Any]:
+    """Copy the exact cast-like base fields into their provider-facing order."""
+    age = primary_age if isinstance(primary_age, dict) else {}
+    spc = species if isinstance(species, dict) else {}
+    ordered_values: list[tuple[str, Any]] = [
+        ("name", entity.get("name")),
+        ("label", entity.get("label")),
+        ("description", entity.get("description")),
+        ("appearance", entity.get("appearance")),
+        ("physical_description", entity.get("physical_description")),
+    ]
+    ordered_values.append(
+        ("color", entity.get("color"))
+        if entity.get("color") not in (None, "", [], {})
+        else ("phenotype", entity.get("phenotype"))
+    )
+    ordered_values.extend([
+        ("build", age.get("build") or entity.get("build")),
+        ("face", age.get("face") or entity.get("face")),
+        ("hair", age.get("hair") or entity.get("hair")),
+        ("marks", age.get("marks") or entity.get("marks")),
+    ])
+    ordered_values.append(
+        ("genotype", entity.get("genotype"))
+        if entity.get("genotype") not in (None, "", [], {})
+        else ("species", entity.get("species"))
+    )
+    ordered_values.append(("gender", entity.get("gender")))
+    if include_how_many:
+        ordered_values.append(("how_many", entity.get("how_many")))
+    ordered_values.extend([
+        ("spc_name", spc.get("name")),
+        ("spc_general", spc.get("general")),
+    ])
+    return {
+        key: value
+        for key, value in ordered_values
+        if value not in (None, "", [], {})
+    }
 
 
 def entity_variant_package(
@@ -393,6 +444,7 @@ def frame_package(frames: list[dict[str, Any]]) -> PackageResult:
 def cast_base_package(
     cast: dict[str, Any], *, supplied: bool = False,
     primary_age: dict[str, Any] | None = None,
+    species: dict[str, Any] | None = None,
 ) -> PackageResult:
     out = PackageResult(); cid = str(cast.get("cid") or "")
     if not cid:
@@ -412,38 +464,9 @@ def cast_base_package(
         ))
     description = cast.get("description")
     authored_description = description.strip() if isinstance(description, str) else ""
-    # This ordered collection is the cast agent's exact base-identity payload.
-    # Packaging copies authored values without interpreting which graph fields
-    # are visually important; Morpheus only serializes this package-owned data.
-    age = primary_age if isinstance(primary_age, dict) else {}
-    identity_fields: dict[str, Any] = {}
-    ordered_values: list[tuple[str, Any]] = [
-        ("name", cast.get("name")),
-        ("label", cast.get("label")),
-        ("description", cast.get("description")),
-        ("appearance", cast.get("appearance")),
-        ("physical_description", cast.get("physical_description")),
-    ]
-    ordered_values.append(
-        ("color", cast.get("color"))
-        if cast.get("color") not in (None, "", [], {})
-        else ("phenotype", cast.get("phenotype"))
+    identity_fields = cast_identity_fields(
+        cast, primary_age=primary_age, species=species,
     )
-    ordered_values.extend([
-        ("build", age.get("build") or cast.get("build")),
-        ("face", age.get("face") or cast.get("face")),
-        ("hair", age.get("hair") or cast.get("hair")),
-        ("marks", age.get("marks") or cast.get("marks")),
-    ])
-    ordered_values.append(
-        ("genotype", cast.get("genotype"))
-        if cast.get("genotype") not in (None, "", [], {})
-        else ("species", cast.get("species"))
-    )
-    ordered_values.append(("gender", cast.get("gender")))
-    for key, value in ordered_values:
-        if value not in (None, "", [], {}):
-            identity_fields[key] = value
     assets = list(_as_list(cast.get("reference_assets")))
     contract = _reference_contract(
         entity_id=cid, entity_kind="cast", description=authored_description,

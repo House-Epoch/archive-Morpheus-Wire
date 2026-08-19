@@ -10,7 +10,8 @@ from typing import Any
 
 from storyatom import canon
 from storyatom.package.contracts import (
-    Gap, PackageResult, cast_base_package, cast_variant_package, clip_package,
+    Gap, PackageResult, cast_base_package, cast_identity_fields,
+    cast_variant_package, clip_package,
     comic_page_package, comic_pictures, entity_base_package,
     entity_variant_package, frame_package, frame_prompt,
     picture_reference_bindings,
@@ -65,6 +66,13 @@ def _rows(store: Any, prefix: str) -> list[dict[str, Any]]:
     rows = [{"cid": node.cid, **(node.fields or {})} for node in store.nodes(prefix=prefix)]
     rows.sort(key=lambda row: (_order(row) is None, _order(row) or 0, str(row.get("cid", ""))))
     return rows
+
+
+def _species_for(
+    entity: dict[str, Any], species_by_id: dict[str, dict[str, Any]],
+) -> dict[str, Any] | None:
+    pointers = _ids(entity.get("genotype") or entity.get("species"), "spc_")
+    return species_by_id.get(pointers[0]) if pointers else None
 
 
 def _frame_rows(store: Any) -> list[dict[str, Any]]:
@@ -187,6 +195,7 @@ def _append_blocked_state(
 
 def _compile_cast(store: Any, out: PackageResult) -> None:
     ages = {row["cid"]: row for row in _rows(store, "age_")}
+    species_by_id = {row["cid"]: row for row in _rows(store, "spc_")}
     states_by_cast: dict[str, list[dict[str, Any]]] = {}
     for state in _rows(store, "state_"):
         states_by_cast.setdefault(str(state.get("cast_id") or ""), []).append(state)
@@ -207,6 +216,7 @@ def _compile_cast(store: Any, out: PackageResult) -> None:
             cast,
             supplied=bool(cast.get("reference_assets")),
             primary_age=ages.get(primary_age_id),
+            species=_species_for(cast, species_by_id),
         )
         if base.packages:
             plan = base.packages[0]["reference_contract"]["gen_reference"]["derivative_plan"]
@@ -246,11 +256,18 @@ def _compile_cast(store: Any, out: PackageResult) -> None:
     # They do not own cast-agent age/state graphs, so no primary age or
     # derivative is invented here.
     for supporting in [*_rows(store, "xtr_"), *_rows(store, "crd_")]:
+        is_crowd = str(supporting.get("cid") or "").startswith("crd_")
         found = entity_base_package(
             supporting,
             entity_kind="cast",
             description_field="appearance",
             derivative_plan={"ages": [], "states": []},
+            generation_fields=cast_identity_fields(
+                supporting,
+                species=_species_for(supporting, species_by_id),
+                include_how_many=is_crowd,
+            ),
+            reference_role="crowd" if is_crowd else "cast",
         )
         out.packages.extend(found.packages); out.gaps.extend(found.gaps)
 
@@ -336,6 +353,11 @@ def _compile_cast(store: Any, out: PackageResult) -> None:
         found = entity_base_package(
             location, entity_kind="location",
             derivative_plan={"views": view_families},
+            generation_fields={
+                key: location[key]
+                for key in ("name", "label", "description")
+                if location.get(key) not in (None, "", [], {})
+            },
         )
         if found.packages and parent_id:
             found.packages[0]["parent_package_id"] = f"pkg_{parent_id}"
