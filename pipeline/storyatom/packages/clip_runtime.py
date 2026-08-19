@@ -18,9 +18,7 @@ _VOICE_MARKERS = ("speaker voice details", "audio fx")
 _V2_ANCHOR_ROLES = frozenset({"opening_anchor", "intermediate_anchor", "terminal_anchor"})
 
 VIDEO_V2_PROVIDER_PRESET = """[STORY ATOM VIDEO PACKAGE]
-Render one continuous clip from the supplied package.
-Apply the authored reference plan, Acting, Motion, dialogue, and timing exactly as labeled.
-Do not add, remove, reorder, paraphrase, or reassign package content."""
+Use the exact authored inputs below. Do not invent, rewrite, or reorder."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -393,23 +391,31 @@ def _v2_opening_context_block(package: dict[str, Any]) -> str:
     authored_frame = _v2_dict(
         context.get("authored_frame"), "opening_anchor_context.authored_frame"
     )
-    image_package = authored_frame.get("image_package")
+    # Current Story Atom packages place the renderer-ready image package next
+    # to ``authored_frame``.  A short-lived earlier shape nested it inside the
+    # frame, so retain that placement as package compatibility only.
+    image_package = context.get("image_package")
+    if not isinstance(image_package, dict):
+        image_package = authored_frame.get("image_package")
     if isinstance(image_package, dict):
         authored_prompt = image_package.get("prompt")
         if isinstance(authored_prompt, str) and authored_prompt.strip():
             # The frame package already contains Story Atom's renderer-ready
             # textual anchor. Transport it exactly once. Serializing the full
             # authored_frame as well duplicated every composition, staging,
-            # location, light, and style field (the same values are nested in
+            # location, light, and style field (the same values are already in
             # image_package.prompt) and exceeded xAI's 4096-character limit.
             # IDs remain explicit; no semantic selection or rewriting occurs.
             return "\n".join(
                 [
-                    "[OPENING ANCHOR CONTEXT — STORY ATOM]",
-                    f"frame_id={frame_id}",
-                    f"role={_v2_text(context.get('role'), 'opening_anchor_context.role')}",
-                    f"order={context.get('order')}",
-                    "[AUTHORED FRAME RENDERER TEXT — EXACT]",
+                    "[OPENING ANCHOR]",
+                    "; ".join(
+                        (
+                            f"frame_id={frame_id}",
+                            f"role={_v2_text(context.get('role'), 'opening_anchor_context.role')}",
+                            f"order={context.get('order')}",
+                        )
+                    ),
                     authored_prompt,
                 ]
             )

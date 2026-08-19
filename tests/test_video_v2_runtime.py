@@ -112,7 +112,7 @@ def test_v2_primary_request_contains_primary_dialogue_only() -> None:
 def test_v2_opening_anchor_uses_exact_renderer_text_once() -> None:
     package = _package()
     package["opening_anchor_context"]["order"] = 1
-    package["opening_anchor_context"]["authored_frame"]["image_package"] = {
+    package["opening_anchor_context"]["image_package"] = {
         "prompt": "Exact authored composition, light, location, and cast binding."
     }
     package["opening_anchor_context"]["authored_frame"]["light"] = (
