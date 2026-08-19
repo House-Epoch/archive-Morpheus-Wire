@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-19T19:02:37.850718+00:00`
+- Generated at: `2026-08-19T19:12:01.120374+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2038`
 - Text files embedded: `1995`
 - Binary files summarized: `43`
-- Total bytes scanned: `32228882`
+- Total bytes scanned: `32229465`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -254224,24 +254224,30 @@ XAI_VIDEO_TERMINAL_FAILURE_STATUSES = frozenset({"expired", "failed", "cancelled
 
 def _xai_video_prompt(prompt: str) -> str:
     """Return a provider-safe prompt without changing valid prompts."""
-    if len(prompt) <= XAI_VIDEO_PROMPT_MAX_CHARS:
+    encoded = prompt.encode("utf-8")
+    if len(encoded) <= XAI_VIDEO_PROMPT_MAX_CHARS:
         return prompt
     logger.warning(
         "xai_video_prompt_truncated original_chars=%s max_chars=%s",
-        len(prompt),
+        len(encoded),
         XAI_VIDEO_PROMPT_MAX_CHARS,
     )
-    return prompt[: XAI_VIDEO_PROMPT_MAX_CHARS - 3].rstrip() + "..."
+    prefix = encoded[: XAI_VIDEO_PROMPT_MAX_CHARS - 3].decode("utf-8", errors="ignore")
+    return prefix.rstrip() + "..."
 
 
 def _split_xai_video_prompt(prompt: str) -> tuple[str, str]:
     """Keep provider text within contract and return lossless image overflow."""
-    if len(prompt) <= XAI_VIDEO_PROMPT_MAX_CHARS:
+    encoded = prompt.encode("utf-8")
+    if len(encoded) <= XAI_VIDEO_PROMPT_MAX_CHARS:
         return prompt, ""
-    head_limit = XAI_VIDEO_PROMPT_MAX_CHARS - len(XAI_VIDEO_OVERFLOW_NOTICE)
+    head_limit = XAI_VIDEO_PROMPT_MAX_CHARS - len(
+        XAI_VIDEO_OVERFLOW_NOTICE.encode("utf-8")
+    )
+    head = encoded[:head_limit].decode("utf-8", errors="ignore")
     return (
-        prompt[:head_limit].rstrip() + XAI_VIDEO_OVERFLOW_NOTICE,
-        prompt[head_limit:].lstrip(),
+        head.rstrip() + XAI_VIDEO_OVERFLOW_NOTICE,
+        prompt[len(head):].lstrip(),
     )
 
 
@@ -650064,6 +650070,17 @@ def test_video_prompt_overflow_moves_losslessly_to_the_final_image() -> None:
     )
     assert prompt[:head_limit].rstrip() in provider_prompt
     assert overflow == prompt[head_limit:].lstrip()
+
+
+def test_video_prompt_overflow_enforces_utf8_byte_limit_without_loss() -> None:
+    prompt = "Opening dialogue. " + ("é🎬" * 1400)
+
+    provider_prompt, overflow = _split_xai_video_prompt(prompt)
+
+    assert len(provider_prompt.encode("utf-8")) <= XAI_VIDEO_PROMPT_MAX_CHARS
+    assert overflow
+    assert "�" not in provider_prompt
+    assert "�" not in overflow
 
 
 # ---------------------------------------------------------------------------

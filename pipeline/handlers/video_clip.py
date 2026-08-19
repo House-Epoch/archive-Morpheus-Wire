@@ -106,24 +106,30 @@ XAI_VIDEO_TERMINAL_FAILURE_STATUSES = frozenset({"expired", "failed", "cancelled
 
 def _xai_video_prompt(prompt: str) -> str:
     """Return a provider-safe prompt without changing valid prompts."""
-    if len(prompt) <= XAI_VIDEO_PROMPT_MAX_CHARS:
+    encoded = prompt.encode("utf-8")
+    if len(encoded) <= XAI_VIDEO_PROMPT_MAX_CHARS:
         return prompt
     logger.warning(
         "xai_video_prompt_truncated original_chars=%s max_chars=%s",
-        len(prompt),
+        len(encoded),
         XAI_VIDEO_PROMPT_MAX_CHARS,
     )
-    return prompt[: XAI_VIDEO_PROMPT_MAX_CHARS - 3].rstrip() + "..."
+    prefix = encoded[: XAI_VIDEO_PROMPT_MAX_CHARS - 3].decode("utf-8", errors="ignore")
+    return prefix.rstrip() + "..."
 
 
 def _split_xai_video_prompt(prompt: str) -> tuple[str, str]:
     """Keep provider text within contract and return lossless image overflow."""
-    if len(prompt) <= XAI_VIDEO_PROMPT_MAX_CHARS:
+    encoded = prompt.encode("utf-8")
+    if len(encoded) <= XAI_VIDEO_PROMPT_MAX_CHARS:
         return prompt, ""
-    head_limit = XAI_VIDEO_PROMPT_MAX_CHARS - len(XAI_VIDEO_OVERFLOW_NOTICE)
+    head_limit = XAI_VIDEO_PROMPT_MAX_CHARS - len(
+        XAI_VIDEO_OVERFLOW_NOTICE.encode("utf-8")
+    )
+    head = encoded[:head_limit].decode("utf-8", errors="ignore")
     return (
-        prompt[:head_limit].rstrip() + XAI_VIDEO_OVERFLOW_NOTICE,
-        prompt[head_limit:].lstrip(),
+        head.rstrip() + XAI_VIDEO_OVERFLOW_NOTICE,
+        prompt[len(head):].lstrip(),
     )
 
 
