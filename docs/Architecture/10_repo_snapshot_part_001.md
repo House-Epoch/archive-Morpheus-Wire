@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-19T06:41:45.768316+00:00`
+- Generated at: `2026-08-19T07:16:58.621189+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2036`
 - Text files embedded: `1993`
 - Binary files summarized: `43`
-- Total bytes scanned: `32117984`
+- Total bytes scanned: `32133273`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -251672,7 +251672,10 @@ def extract_equal_2x3_location_variants(
             (spec.column, spec.row): spec.key for spec in SPATIAL_TOUR_SPECS
         }
     role = str(grid_role or "").strip().lower()
-    key_prefix = "exterior_" if role == "exterior" else ""
+    # Authored degree-cell IDs are already canonical (for example orb_000).
+    # The exterior_ prefix belongs only to the legacy implicit six-direction
+    # keys; never rewrite explicit Story Atom IDs while mechanically cutting.
+    key_prefix = "exterior_" if role == "exterior" and not cell_keys else ""
     out: dict[str, dict[str, str]] = {}
     resolved_guide = guide_path
     if resolved_guide is None:
@@ -278779,23 +278782,27 @@ def reference_provider_call_items(
     )
     items: list[str] = []
     if package_authority is not None:
-        items.extend(
-            f"{item.kind}:{item.identity}"
-            for item in package_executable
-            # A supplied cast base materializes an existing authored asset and
-            # performs no provider call, so it is execution work but not a paid
-            # call item.
-            if not (
-                item.kind.endswith("_base")
-                and (
-                    _text(item.package.get("source_mode")) == "supplied"
-                    or any(
-                        row.get("role") == "supplied_root" and row.get("exists")
-                        for row in item.bindings.items
-                    )
+        for item in package_executable:
+            # A supplied base materializes an authored asset and performs no
+            # provider call.
+            if item.kind.endswith("_base") and (
+                _text(item.package.get("source_mode")) == "supplied"
+                or any(
+                    row.get("role") == "supplied_root" and row.get("exists")
+                    for row in item.bindings.items
                 )
-            )
-        )
+            ):
+                continue
+            if item.kind == "prop_variant":
+                items.append(f"prop_grid:{_text(item.package.get('prop_id'))}")
+                continue
+            if item.kind == "location_variant":
+                location_id = _text(item.package.get("location_id"))
+                family = _text(item.package.get("view_family"))
+                role = "interior" if family == "radial" else "exterior"
+                items.append(f"location_grid:{location_id}:{role}")
+                continue
+            items.append(f"{item.kind}:{item.identity}")
     for task in selected:
         if task.role != "location_tour":
             items.append(f"reference:{task.role}:{task.cid}")
@@ -278898,7 +278905,9 @@ async def run_reference_generation(
     async with AsyncExitStack() as stack:
         active_handler = await stack.enter_async_context(handler)
         grid_handler = active_handler
-        if any(task.role == "location_tour" for task in pending):
+        if any(task.role == "location_tour" for task in pending) or any(
+            item.kind == "location_variant" for item in package_executable
+        ):
             candidate = _grid_handler_for(active_handler)
             if candidate is not active_handler:
                 grid_handler = await stack.enter_async_context(candidate)
@@ -278922,7 +278931,8 @@ async def run_reference_generation(
                         update={"output_path": staged}
                     )
                 try:
-                    output = await active_handler.generate(provider_payload)
+                    selected_handler = grid_handler if _name == "location_grid" else active_handler
+                    output = await selected_handler.generate(provider_payload)
                     _require_expected_authoring_revision(
                         sa.project_dir, execution_revision or None
                     )
@@ -396203,15 +396213,17 @@ from typing import Any, Awaitable, Callable
 
 from media.paths import (
     cast_age_identity_path, cast_composite_path, cast_state_variant_rel,
-    frame_image_path, location_primary_path, location_variant_path,
-    prop_image_path, prop_variant_path,
+    frame_image_path, location_photo_grid_path, location_primary_path,
+    location_variant_path, prop_image_path, prop_state_grid_path,
+    prop_variant_path,
 )
 from pipeline.ensemble.edit_presets import (
     age_change_prompt,
     age_of_life_label,
     outfit_change_prompt,
 )
-from pipeline.handlers.models import CastImageInput, FrameInput, VideoClipInput
+from pipeline.handlers.models import CastImageInput, FrameInput, LocationGridInput, VideoClipInput
+from pipeline.media_style import compose_generation_prompt
 from pipeline.storyatom.graph_operations import execute_graph_reference_operations
 from pipeline.storyatom.packages.clip_runtime import (
     VIDEO_V2_PROVIDER_PRESET,
@@ -396324,6 +396336,167 @@ def _reference_output_rel(package: dict[str, Any]) -> str:
             str(package.get("variant_id") or ""),
         )
     raise RuntimeError(f"unsupported reference package kind {kind!r}")
+
+
+def _grid_group_key(package: dict[str, Any]) -> tuple[str, ...] | None:
+    kind = str(package.get("package_kind") or "")
+    if kind == "prop_variant":
+        return ("prop", str(package.get("prop_id") or ""))
+    if kind == "location_variant":
+        return (
+            "location",
+            str(package.get("location_id") or ""),
+            str(package.get("view_family") or ""),
+        )
+    return None
+
+
+def _grid_group_records(registry: PackageRegistry, item: PlannedItem) -> list[str]:
+    key = _grid_group_key(item.package)
+    if key is None:
+        return []
+    return [
+        identity
+        for identity in registry.order
+        if _grid_group_key(registry.records[identity].package) == key
+    ]
+
+
+async def _execute_reference_grid_group(
+    root: Path,
+    items: Sequence[PlannedItem],
+    *,
+    generate: GenerateFn,
+    state: dict[str, Any],
+    style: str,
+    style_prefix: str,
+) -> dict[str, str]:
+    """Execute authored prop modes or location views as one composite call."""
+    if not items:
+        return {}
+    first = items[0]
+    kind = first.kind
+    parents = _resolved_paths(root, first, "parent")
+    if not parents:
+        raise RuntimeError(
+            "location_reference_parent_missing"
+            if kind == "location_variant"
+            else "prop_reference_parent_missing"
+        )
+    parent = parents[0]
+    parent_rel = parent.relative_to(root).as_posix()
+    descriptions: list[tuple[str, str]] = []
+    for item in items:
+        package = item.package
+        variant_id = _exact_authored_text(package, "variant_id", package_kind=kind)
+        description = package_instruction(package).strip()
+        if not description:
+            raise RuntimeError(f"{kind} package has no authored renderer instruction")
+        descriptions.append((variant_id, description))
+    authored_cells = "\n".join(
+        f"CELL {index}: {variant_id}: {description}"
+        for index, (variant_id, description) in enumerate(descriptions, start=1)
+    )
+    prompt = compose_generation_prompt(
+        style_prefix or style,
+        reference_provider_preset(first.package),
+        authored_cells,
+    )
+
+    if kind == "prop_variant":
+        prop_id = _exact_authored_text(first.package, "prop_id", package_kind=kind)
+        variant_ids = [variant_id for variant_id, _ in descriptions]
+        output_rel = prop_state_grid_path(prop_id, variant_ids)
+        output = await generate(
+            "cast_image",
+            CastImageInput(
+                cast_id=prop_id,
+                prompt=prompt,
+                media_style=style,
+                media_style_prefix=style_prefix,
+                output_dir=root,
+                base_image=parent,
+                output_path=root / output_rel,
+                aspect_ratio="1:1",
+            ),
+        )
+        _copy_verified_output(root, getattr(output, "image_path", None), output_rel, kind=kind)
+        artifacts = {item.identity: output_rel for item in items}
+    else:
+        location_id = _exact_authored_text(first.package, "location_id", package_kind=kind)
+        family = _exact_authored_text(first.package, "view_family", package_kind=kind)
+        if family not in {"radial", "orbital"}:
+            raise RuntimeError("location grid has invalid authored view_family")
+        if len(items) != 6:
+            raise RuntimeError(
+                f"location grid requires six authored {family} views; received {len(items)}"
+            )
+        role = "interior" if family == "radial" else "exterior"
+        staging_key = hashlib.sha256(
+            "\n".join(item.identity for item in items).encode("utf-8")
+        ).hexdigest()[:16]
+        staging_root = root / ".morpheus-staging" / "reference-grids" / staging_key
+        output = await generate(
+            "location_grid",
+            LocationGridInput(
+                location_id=location_id,
+                prompt=authored_cells,
+                template_type=role,
+                grid_role=role,
+                media_style=style_prefix or style,
+                # The location handler derives all of its output paths from
+                # output_dir.  Keep the entire provider result (sheet, guide,
+                # and cuts) outside canonical project paths until the generate
+                # callback has revalidated the consumed authoring revision.
+                output_dir=staging_root,
+                location_seed={
+                    "degree_cells": [
+                        {"key": variant_id, "prose": description}
+                        for variant_id, description in descriptions
+                    ]
+                },
+                base_image=parent,
+            ),
+        )
+        grid_rel = location_photo_grid_path(location_id, view_class=role)
+        _copy_verified_output(root, getattr(output, "image_path", None), grid_rel, kind=kind)
+        variants = getattr(output, "variant_paths", None) or {}
+        artifacts = {}
+        for item, (variant_id, _description) in zip(items, descriptions, strict=True):
+            candidate = variants.get(variant_id)
+            cell_rel = location_variant_path(location_id, variant_id)
+            if candidate is not None:
+                _copy_verified_output(root, candidate, cell_rel, kind=kind)
+            elif not (root / cell_rel).is_file():
+                raise RuntimeError(f"location grid did not produce authored cell {variant_id}")
+            artifacts[item.identity] = cell_rel
+
+    for item in items:
+        artifact = artifacts[item.identity]
+        lineage = _reference_lineage(
+            item, prompt=prompt, parent=parent_rel, output=output
+        )
+        lineage.update(
+            {
+                "artifact_content_hash": _artifact_content_hash(root, artifact),
+                "shared_composite_artifact_id": (
+                    output_rel if kind == "prop_variant" else grid_rel
+                ),
+                "provider_reference_order": [parent_rel, "locations/grid_guide.png"]
+                if kind == "location_variant"
+                else [parent_rel],
+            }
+        )
+        _stamp(state, item, status=COMPLETE, artifact=artifact, extra=lineage)
+        _stamp_alias(
+            state,
+            item,
+            str(item.package.get("variant_id") or ""),
+            status=COMPLETE,
+            artifact=artifact,
+            extra=lineage,
+        )
+    return artifacts
 
 
 def _reference_lineage(item: PlannedItem, *, prompt: str = "", parent: str = "", output: Any = None) -> dict[str, Any]:
@@ -397367,7 +397540,47 @@ async def execute_packages(
             force and (not forced_identities or item.identity in forced_identities)
         )
 
+    async def _execute_one_or_grid(item: PlannedItem) -> tuple[list[PlannedItem], list[str]]:
+        group_ids = _grid_group_records(registry, item)
+        if not group_ids:
+            artifact = await execute_planned_item(
+                root,
+                item,
+                generate=generate,
+                state=state,
+                style=style,
+                style_prefix=prefix,
+            )
+            return [item], [artifact]
+        key = _grid_group_key(item.package)
+        group_plan = plan_packages(
+            root,
+            registry,
+            kinds=kinds,
+            only=group_ids,
+            state=state,
+            gate_required=False,
+            force=force,
+        )
+        group = [candidate for candidate in group_plan if _grid_group_key(candidate.package) == key]
+        if len(group) != len(group_ids):
+            raise RuntimeError(
+                f"reference grid group {key!r} is incomplete: "
+                f"expected {len(group_ids)}, resolved {len(group)}"
+            )
+        artifacts = await _execute_reference_grid_group(
+            root,
+            group,
+            generate=generate,
+            state=state,
+            style=style,
+            style_prefix=prefix,
+        )
+        return group, list(dict.fromkeys(artifacts.values()))
+
     for item in report.planned:
+        if item.identity in report.completed:
+            continue
         # A PlannedItem contains the exact parent binding hash observed when it
         # was created. Earlier items in this same batch may have just replaced
         # that parent. Replan before every execution so a child is stamped from
@@ -397421,29 +397634,29 @@ async def execute_packages(
                     and remaining.identity not in report.blocked_ids
                 )
                 break
+        executing = [item]
         try:
-            artifact = await execute_planned_item(
-                root,
-                item,
-                generate=generate,
-                state=state,
-                style=style,
-                style_prefix=prefix,
+            executing, artifacts = await _execute_one_or_grid(item)
+            report.rendered.extend(artifacts)
+            report.completed.extend(
+                candidate.identity
+                for candidate in executing
+                if candidate.identity not in report.completed
             )
-            report.rendered.append(artifact)
-            report.completed.append(item.identity)
             save_production_state(root, state)
         except Exception as exc:
             if bool(getattr(exc, "fatal_execution_fence", False)):
                 raise
             LOGGER.exception("package_execution_failed id=%s", item.identity)
-            _stamp(
-                state,
-                item,
-                status="failed",
-                extra={"error": f"{type(exc).__name__}: {exc}"},
-            )
-            report.failed.append(item.identity)
+            for failed_item in executing:
+                _stamp(
+                    state,
+                    failed_item,
+                    status="failed",
+                    extra={"error": f"{type(exc).__name__}: {exc}"},
+                )
+                if failed_item.identity not in report.failed:
+                    report.failed.append(failed_item.identity)
             save_production_state(root, state)
 
     # Items that were current at the start of the batch are skipped, not
@@ -397481,29 +397694,30 @@ async def execute_packages(
             report.blocked_ids.pop(index)
             if index < len(report.blocked):
                 report.blocked.pop(index)
+        executing = [item]
         try:
-            artifact = await execute_planned_item(
-                root,
-                item,
-                generate=generate,
-                state=state,
-                style=style,
-                style_prefix=prefix,
+            executing, artifacts = await _execute_one_or_grid(item)
+            report.rendered.extend(artifacts)
+            report.completed.extend(
+                candidate.identity
+                for candidate in executing
+                if candidate.identity not in report.completed
             )
-            report.rendered.append(artifact)
-            report.completed.append(item.identity)
+            executed.update(candidate.identity for candidate in executing)
             save_production_state(root, state)
         except Exception as exc:
             if bool(getattr(exc, "fatal_execution_fence", False)):
                 raise
             LOGGER.exception("package_execution_failed id=%s", item.identity)
-            _stamp(
-                state,
-                item,
-                status="failed",
-                extra={"error": f"{type(exc).__name__}: {exc}"},
-            )
-            report.failed.append(item.identity)
+            for failed_item in executing:
+                _stamp(
+                    state,
+                    failed_item,
+                    status="failed",
+                    extra={"error": f"{type(exc).__name__}: {exc}"},
+                )
+                if failed_item.identity not in report.failed:
+                    report.failed.append(failed_item.identity)
             save_production_state(root, state)
 
     save_production_state(root, state)
@@ -397846,15 +398060,17 @@ def reference_provider_preset(package: dict[str, Any]) -> str:
         )
     if kind == "prop_variant":
         return (
-            "Use the supplied canonical prop identity as authority. Change only the "
-            "exact authored mode below. One clear object-state identity reference, "
-            "square composition, no people, plain background."
+            "Use the supplied canonical prop identity as authority. Render one "
+            "square composite grid containing every exact authored mode supplied "
+            "below, one cell per mode in package order. Preserve object identity, "
+            "scale, material, and manufacture across cells. No people."
         )
     if kind == "location_variant":
         return (
-            "Use the supplied canonical location identity as authority. Render only "
-            "the exact authored view below. Preserve spatial and layout identity. "
-            "One empty wide location-view reference, landscape 16:9, no people."
+            "Use the supplied canonical location identity and segmented blank grid "
+            "guide as authority. Render one 21:9 2x3 composite containing the six "
+            "exact authored views supplied below, one view per fixed cell in package "
+            "order. Preserve spatial identity and grid boundaries. No people."
         )
     return ""
 
@@ -596073,7 +596289,7 @@ def test_location_grid_routes_to_nano_banana_chain() -> None:
     assert route.primary == "google/nano-banana-2-lite"
     assert route.fallback == ["google/nano-banana-pro"]
     spec = RESOLUTION_SPECS["location_grid"]
-    assert spec.aspect_ratio == "16:9"
+    assert spec.aspect_ratio == "21:9"
     assert spec.resolution == "1K"
     assert spec.quality is None  # gpt-image-2 tier knob no longer applies
 
@@ -596302,7 +596518,7 @@ def test_location_grid_handler_runs_nano_banana_chain(tmp_path: Path, monkeypatc
     assert output.resolution == "1K"
     assert record["route_key"] == "location_grid"
     pred = record["pred_input"]
-    assert pred["aspect_ratio"] == "16:9"
+    assert pred["aspect_ratio"] == "21:9"
     assert pred["resolution"] == "1K"
     assert "quality" not in pred
     assert "moderation" not in pred
@@ -622262,11 +622478,27 @@ async def test_frozen_graph_rehearses_references_restart_frames_and_failures(
     async def recording_provider(name: str, payload: object) -> object:
         provider_calls.append((name, payload))
         request_number = len(provider_calls)
-        output = project / ".recording-provider" / f"request-{request_number:04d}.png"
+        output_root = (
+            Path(payload.output_dir)
+            if name == "location_grid"
+            else project / ".recording-provider"
+        )
+        output = output_root / f"request-{request_number:04d}.png"
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(f"deterministic-provider-output-{request_number}".encode())
+        variants = {}
+        if name == "location_grid":
+            for cell in payload.location_seed["degree_cells"]:
+                variant_id = cell["key"]
+                cell_path = output_root / "locations" / "variants" / f"{variant_id}.txt"
+                cell_path.parent.mkdir(parents=True, exist_ok=True)
+                cell_path.write_text(
+                    f"{variant_id}\n{cell['prose']}", encoding="utf-8"
+                )
+                variants[variant_id] = cell_path
         return SimpleNamespace(
             image_path=output,
+            variant_paths=variants,
             provider="recording-fake",
             request_id=f"request-{request_number:04d}",
             cost_usd=0.0,
@@ -622285,7 +622517,11 @@ async def test_frozen_graph_rehearses_references_restart_frames_and_failures(
     assert references.failed == []
     assert references.blocked_ids == []
     # Exactly three supplied bases materialize without a provider request.
-    assert len(provider_calls) == 160
+    # 16 prop modes collapse to eight all-mode composites; 96 location
+    # cells collapse to sixteen authored-family grids. Three supplied bases
+    # materialize without provider work.
+    assert len(provider_calls) == 72
+    assert sum(name == "location_grid" for name, _payload in provider_calls) == 16
 
     durable = load_production_state(project)
     for package_id in (
@@ -625691,7 +625927,7 @@ async def test_package_native_references_keep_provider_operation_prefixes(
         ),
         (
             {"package_kind": "location_variant"},
-            "Render only the exact authored view below",
+            "Render one 21:9 2x3 composite",
         ),
     ],
 )
@@ -625699,6 +625935,117 @@ def test_prop_and_location_packages_retain_provider_operation_prefix(
     package: dict[str, str], expected: str
 ) -> None:
     assert expected in reference_provider_preset(package)
+
+
+@pytest.mark.asyncio
+async def test_prop_modes_and_location_views_batch_into_single_composite_calls(
+    tmp_path: Path,
+) -> None:
+    prop_base = {
+        "package_kind": "prop_base",
+        "package_id": "pkg_prop_box",
+        "prop_id": "prop_box",
+        "source_mode": "generated",
+        "description": "A black lacquered box.",
+        "provider_ready": True,
+    }
+    prop_modes = [
+        {
+            "package_kind": "prop_variant",
+            "package_id": f"pkg_prop_box_mode_{mode}",
+            "prop_id": "prop_box",
+            "variant_kind": "mode",
+            "variant_id": f"mode_{mode}",
+            "parent_package_id": "pkg_prop_box",
+            "description": description,
+            "provider_ready": True,
+        }
+        for mode, description in (("closed", "The box is closed."), ("open", "The box is open."))
+    ]
+    location_base = {
+        "package_kind": "location_base",
+        "package_id": "pkg_loc_hall",
+        "location_id": "loc_hall",
+        "source_mode": "generated",
+        "description": "An empty timber hall.",
+        "provider_ready": True,
+    }
+    location_views = [
+        {
+            "package_kind": "location_variant",
+            "package_id": f"pkg_loc_hall_rad_{degree:03d}",
+            "location_id": "loc_hall",
+            "variant_kind": "view",
+            "variant_id": f"rad_{degree:03d}",
+            "parent_package_id": "pkg_loc_hall",
+            "view_family": "radial",
+            "description": f"Authored interior view at {degree} degrees.",
+            "provider_ready": True,
+        }
+        for degree in (0, 60, 120, 180, 240, 300)
+    ]
+    project = _project_with_handoff(
+        tmp_path,
+        _manifest(prop_base, *prop_modes, location_base, *location_views),
+    )
+    calls: list[tuple[str, object]] = []
+
+    async def generate(name: str, payload: object) -> object:
+        calls.append((name, payload))
+        if name == "location_grid":
+            output_dir = getattr(payload, "output_dir")
+            grid = output_dir / "locations" / "loc_hall_interior_grid.png"
+            grid.parent.mkdir(parents=True, exist_ok=True)
+            grid.write_bytes(b"one-location-grid")
+            variants = {}
+            for degree in (0, 60, 120, 180, 240, 300):
+                variant_id = f"rad_{degree:03d}"
+                cell = output_dir / "locations" / "variants" / f"loc_hall_{variant_id}.png"
+                cell.parent.mkdir(parents=True, exist_ok=True)
+                cell.write_bytes(variant_id.encode())
+                variants[variant_id] = cell
+            return SimpleNamespace(image_path=grid, variant_paths=variants)
+        out = project / "provider-stage" / f"call-{len(calls)}.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(f"image-{len(calls)}".encode())
+        return SimpleNamespace(image_path=out)
+
+    report = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["prop_base", "prop_variant", "location_base", "location_variant"],
+        scope="short-film",
+    )
+
+    assert report.failed == []
+    assert [name for name, _payload in calls] == [
+        "cast_image",  # prop base
+        "cast_image",  # location base
+        "cast_image",  # one all-modes prop grid
+        "location_grid",  # one six-cell interior grid
+    ]
+    prop_grid = calls[2][1]
+    assert getattr(prop_grid, "base_image") == project / "props" / "generated" / "prop_box.png"
+    assert "CELL 1: mode_closed" in getattr(prop_grid, "prompt")
+    assert "CELL 2: mode_open" in getattr(prop_grid, "prompt")
+    location_grid = calls[3][1]
+    assert getattr(location_grid, "base_image") == project / "locations" / "primary" / "loc_hall.png"
+    assert str(getattr(location_grid, "output_dir")).startswith(
+        str(project / ".morpheus-staging" / "reference-grids")
+    )
+    assert getattr(location_grid, "grid_role") == "interior"
+    assert len(getattr(location_grid, "location_seed")["degree_cells"]) == 6
+    state = load_production_state(project)["artifacts"]
+    prop_artifacts = {
+        state[package["package_id"]]["image_artifact_id"] for package in prop_modes
+    }
+    assert len(prop_artifacts) == 1
+    assert next(iter(prop_artifacts)).startswith("props/variants/prop_box_state_grid_")
+    assert all(
+        state[package["package_id"]]["shared_composite_artifact_id"]
+        == "locations/loc_hall_interior_grid.png"
+        for package in location_views
+    )
 
 
 @pytest.mark.asyncio
@@ -630380,6 +630727,25 @@ def test_extract_2x3_can_cut_degree_keys(tmp_path: Path) -> None:
         "rad_300",
     }
     assert "northwest" not in cells
+
+
+def test_extract_exterior_2x3_preserves_authored_orbital_ids(tmp_path: Path) -> None:
+    from PIL import Image
+
+    grid = tmp_path / "locations" / "loc_x_exterior_grid.png"
+    grid.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (2100, 900), (20, 20, 20)).save(grid)
+    authored = [
+        "orb_000", "orb_060", "orb_120", "orb_180", "orb_240", "orb_300"
+    ]
+    cells = extract_equal_2x3_location_variants(
+        grid,
+        "loc_x",
+        grid_role="exterior",
+        cell_keys=authored,
+    )
+    assert list(cells) == authored
+    assert not any(key.startswith("exterior_") for key in cells)
 
 
 def test_extract_2x3_cuts_using_created_guide_dimensions(tmp_path: Path) -> None:

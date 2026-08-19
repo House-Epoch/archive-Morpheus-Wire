@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-19T06:41:45.827481+00:00`
+- Generated at: `2026-08-19T07:16:58.678192+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `2` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2036`
 - Text files embedded: `1993`
 - Binary files summarized: `43`
-- Total bytes scanned: `32117984`
+- Total bytes scanned: `32133273`
 
 ## `web/sidecar_app.py`
 

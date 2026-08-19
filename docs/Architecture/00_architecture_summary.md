@@ -1,20 +1,20 @@
 # Architecture Summary
 
-- Generated at: `2026-08-19T06:41:45.890228+00:00`
+- Generated at: `2026-08-19T07:16:58.739969+00:00`
 - Repo root: `REPO_ROOT`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 10_repo_snapshot_part_002.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
 - Files scanned: `2036`
 - Python modules indexed: `1195`
-- Internal dependency edges: `3738`
+- Internal dependency edges: `3739`
 - Repo snapshot parts: `2`
 - Repo snapshot max part size: `26214400` bytes
 
 ## Top-Level Directory Coverage
 
-- `tests`: `567` files, `7539837` bytes
-- `pipeline`: `549` files, `10545768` bytes
-- `apps`: `336` files, `7019801` bytes
+- `tests`: `567` files, `7545848` bytes
+- `pipeline`: `549` files, `10554933` bytes
+- `apps`: `336` files, `7019914` bytes
 - `web`: `154` files, `2661608` bytes
 - `supabase`: `123` files, `553841` bytes
 - `agent_prompts`: `105` files, `545985` bytes
@@ -61,12 +61,12 @@
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260819T064135Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260819T064135Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260819T064135Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260819T064135Z/10_repo_snapshot_part_002.md`
-- `docs/Architecture/0_archived/20260819T064135Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260819T064135Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260819T071643Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260819T071643Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260819T071643Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260819T071643Z/10_repo_snapshot_part_002.md`
+- `docs/Architecture/0_archived/20260819T071643Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260819T071643Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 

@@ -20,15 +20,17 @@ from typing import Any, Awaitable, Callable
 
 from media.paths import (
     cast_age_identity_path, cast_composite_path, cast_state_variant_rel,
-    frame_image_path, location_primary_path, location_variant_path,
-    prop_image_path, prop_variant_path,
+    frame_image_path, location_photo_grid_path, location_primary_path,
+    location_variant_path, prop_image_path, prop_state_grid_path,
+    prop_variant_path,
 )
 from pipeline.ensemble.edit_presets import (
     age_change_prompt,
     age_of_life_label,
     outfit_change_prompt,
 )
-from pipeline.handlers.models import CastImageInput, FrameInput, VideoClipInput
+from pipeline.handlers.models import CastImageInput, FrameInput, LocationGridInput, VideoClipInput
+from pipeline.media_style import compose_generation_prompt
 from pipeline.storyatom.graph_operations import execute_graph_reference_operations
 from pipeline.storyatom.packages.clip_runtime import (
     VIDEO_V2_PROVIDER_PRESET,
@@ -141,6 +143,167 @@ def _reference_output_rel(package: dict[str, Any]) -> str:
             str(package.get("variant_id") or ""),
         )
     raise RuntimeError(f"unsupported reference package kind {kind!r}")
+
+
+def _grid_group_key(package: dict[str, Any]) -> tuple[str, ...] | None:
+    kind = str(package.get("package_kind") or "")
+    if kind == "prop_variant":
+        return ("prop", str(package.get("prop_id") or ""))
+    if kind == "location_variant":
+        return (
+            "location",
+            str(package.get("location_id") or ""),
+            str(package.get("view_family") or ""),
+        )
+    return None
+
+
+def _grid_group_records(registry: PackageRegistry, item: PlannedItem) -> list[str]:
+    key = _grid_group_key(item.package)
+    if key is None:
+        return []
+    return [
+        identity
+        for identity in registry.order
+        if _grid_group_key(registry.records[identity].package) == key
+    ]
+
+
+async def _execute_reference_grid_group(
+    root: Path,
+    items: Sequence[PlannedItem],
+    *,
+    generate: GenerateFn,
+    state: dict[str, Any],
+    style: str,
+    style_prefix: str,
+) -> dict[str, str]:
+    """Execute authored prop modes or location views as one composite call."""
+    if not items:
+        return {}
+    first = items[0]
+    kind = first.kind
+    parents = _resolved_paths(root, first, "parent")
+    if not parents:
+        raise RuntimeError(
+            "location_reference_parent_missing"
+            if kind == "location_variant"
+            else "prop_reference_parent_missing"
+        )
+    parent = parents[0]
+    parent_rel = parent.relative_to(root).as_posix()
+    descriptions: list[tuple[str, str]] = []
+    for item in items:
+        package = item.package
+        variant_id = _exact_authored_text(package, "variant_id", package_kind=kind)
+        description = package_instruction(package).strip()
+        if not description:
+            raise RuntimeError(f"{kind} package has no authored renderer instruction")
+        descriptions.append((variant_id, description))
+    authored_cells = "\n".join(
+        f"CELL {index}: {variant_id}: {description}"
+        for index, (variant_id, description) in enumerate(descriptions, start=1)
+    )
+    prompt = compose_generation_prompt(
+        style_prefix or style,
+        reference_provider_preset(first.package),
+        authored_cells,
+    )
+
+    if kind == "prop_variant":
+        prop_id = _exact_authored_text(first.package, "prop_id", package_kind=kind)
+        variant_ids = [variant_id for variant_id, _ in descriptions]
+        output_rel = prop_state_grid_path(prop_id, variant_ids)
+        output = await generate(
+            "cast_image",
+            CastImageInput(
+                cast_id=prop_id,
+                prompt=prompt,
+                media_style=style,
+                media_style_prefix=style_prefix,
+                output_dir=root,
+                base_image=parent,
+                output_path=root / output_rel,
+                aspect_ratio="1:1",
+            ),
+        )
+        _copy_verified_output(root, getattr(output, "image_path", None), output_rel, kind=kind)
+        artifacts = {item.identity: output_rel for item in items}
+    else:
+        location_id = _exact_authored_text(first.package, "location_id", package_kind=kind)
+        family = _exact_authored_text(first.package, "view_family", package_kind=kind)
+        if family not in {"radial", "orbital"}:
+            raise RuntimeError("location grid has invalid authored view_family")
+        if len(items) != 6:
+            raise RuntimeError(
+                f"location grid requires six authored {family} views; received {len(items)}"
+            )
+        role = "interior" if family == "radial" else "exterior"
+        staging_key = hashlib.sha256(
+            "\n".join(item.identity for item in items).encode("utf-8")
+        ).hexdigest()[:16]
+        staging_root = root / ".morpheus-staging" / "reference-grids" / staging_key
+        output = await generate(
+            "location_grid",
+            LocationGridInput(
+                location_id=location_id,
+                prompt=authored_cells,
+                template_type=role,
+                grid_role=role,
+                media_style=style_prefix or style,
+                # The location handler derives all of its output paths from
+                # output_dir.  Keep the entire provider result (sheet, guide,
+                # and cuts) outside canonical project paths until the generate
+                # callback has revalidated the consumed authoring revision.
+                output_dir=staging_root,
+                location_seed={
+                    "degree_cells": [
+                        {"key": variant_id, "prose": description}
+                        for variant_id, description in descriptions
+                    ]
+                },
+                base_image=parent,
+            ),
+        )
+        grid_rel = location_photo_grid_path(location_id, view_class=role)
+        _copy_verified_output(root, getattr(output, "image_path", None), grid_rel, kind=kind)
+        variants = getattr(output, "variant_paths", None) or {}
+        artifacts = {}
+        for item, (variant_id, _description) in zip(items, descriptions, strict=True):
+            candidate = variants.get(variant_id)
+            cell_rel = location_variant_path(location_id, variant_id)
+            if candidate is not None:
+                _copy_verified_output(root, candidate, cell_rel, kind=kind)
+            elif not (root / cell_rel).is_file():
+                raise RuntimeError(f"location grid did not produce authored cell {variant_id}")
+            artifacts[item.identity] = cell_rel
+
+    for item in items:
+        artifact = artifacts[item.identity]
+        lineage = _reference_lineage(
+            item, prompt=prompt, parent=parent_rel, output=output
+        )
+        lineage.update(
+            {
+                "artifact_content_hash": _artifact_content_hash(root, artifact),
+                "shared_composite_artifact_id": (
+                    output_rel if kind == "prop_variant" else grid_rel
+                ),
+                "provider_reference_order": [parent_rel, "locations/grid_guide.png"]
+                if kind == "location_variant"
+                else [parent_rel],
+            }
+        )
+        _stamp(state, item, status=COMPLETE, artifact=artifact, extra=lineage)
+        _stamp_alias(
+            state,
+            item,
+            str(item.package.get("variant_id") or ""),
+            status=COMPLETE,
+            artifact=artifact,
+            extra=lineage,
+        )
+    return artifacts
 
 
 def _reference_lineage(item: PlannedItem, *, prompt: str = "", parent: str = "", output: Any = None) -> dict[str, Any]:
@@ -1184,7 +1347,47 @@ async def execute_packages(
             force and (not forced_identities or item.identity in forced_identities)
         )
 
+    async def _execute_one_or_grid(item: PlannedItem) -> tuple[list[PlannedItem], list[str]]:
+        group_ids = _grid_group_records(registry, item)
+        if not group_ids:
+            artifact = await execute_planned_item(
+                root,
+                item,
+                generate=generate,
+                state=state,
+                style=style,
+                style_prefix=prefix,
+            )
+            return [item], [artifact]
+        key = _grid_group_key(item.package)
+        group_plan = plan_packages(
+            root,
+            registry,
+            kinds=kinds,
+            only=group_ids,
+            state=state,
+            gate_required=False,
+            force=force,
+        )
+        group = [candidate for candidate in group_plan if _grid_group_key(candidate.package) == key]
+        if len(group) != len(group_ids):
+            raise RuntimeError(
+                f"reference grid group {key!r} is incomplete: "
+                f"expected {len(group_ids)}, resolved {len(group)}"
+            )
+        artifacts = await _execute_reference_grid_group(
+            root,
+            group,
+            generate=generate,
+            state=state,
+            style=style,
+            style_prefix=prefix,
+        )
+        return group, list(dict.fromkeys(artifacts.values()))
+
     for item in report.planned:
+        if item.identity in report.completed:
+            continue
         # A PlannedItem contains the exact parent binding hash observed when it
         # was created. Earlier items in this same batch may have just replaced
         # that parent. Replan before every execution so a child is stamped from
@@ -1238,29 +1441,29 @@ async def execute_packages(
                     and remaining.identity not in report.blocked_ids
                 )
                 break
+        executing = [item]
         try:
-            artifact = await execute_planned_item(
-                root,
-                item,
-                generate=generate,
-                state=state,
-                style=style,
-                style_prefix=prefix,
+            executing, artifacts = await _execute_one_or_grid(item)
+            report.rendered.extend(artifacts)
+            report.completed.extend(
+                candidate.identity
+                for candidate in executing
+                if candidate.identity not in report.completed
             )
-            report.rendered.append(artifact)
-            report.completed.append(item.identity)
             save_production_state(root, state)
         except Exception as exc:
             if bool(getattr(exc, "fatal_execution_fence", False)):
                 raise
             LOGGER.exception("package_execution_failed id=%s", item.identity)
-            _stamp(
-                state,
-                item,
-                status="failed",
-                extra={"error": f"{type(exc).__name__}: {exc}"},
-            )
-            report.failed.append(item.identity)
+            for failed_item in executing:
+                _stamp(
+                    state,
+                    failed_item,
+                    status="failed",
+                    extra={"error": f"{type(exc).__name__}: {exc}"},
+                )
+                if failed_item.identity not in report.failed:
+                    report.failed.append(failed_item.identity)
             save_production_state(root, state)
 
     # Items that were current at the start of the batch are skipped, not
@@ -1298,29 +1501,30 @@ async def execute_packages(
             report.blocked_ids.pop(index)
             if index < len(report.blocked):
                 report.blocked.pop(index)
+        executing = [item]
         try:
-            artifact = await execute_planned_item(
-                root,
-                item,
-                generate=generate,
-                state=state,
-                style=style,
-                style_prefix=prefix,
+            executing, artifacts = await _execute_one_or_grid(item)
+            report.rendered.extend(artifacts)
+            report.completed.extend(
+                candidate.identity
+                for candidate in executing
+                if candidate.identity not in report.completed
             )
-            report.rendered.append(artifact)
-            report.completed.append(item.identity)
+            executed.update(candidate.identity for candidate in executing)
             save_production_state(root, state)
         except Exception as exc:
             if bool(getattr(exc, "fatal_execution_fence", False)):
                 raise
             LOGGER.exception("package_execution_failed id=%s", item.identity)
-            _stamp(
-                state,
-                item,
-                status="failed",
-                extra={"error": f"{type(exc).__name__}: {exc}"},
-            )
-            report.failed.append(item.identity)
+            for failed_item in executing:
+                _stamp(
+                    state,
+                    failed_item,
+                    status="failed",
+                    extra={"error": f"{type(exc).__name__}: {exc}"},
+                )
+                if failed_item.identity not in report.failed:
+                    report.failed.append(failed_item.identity)
             save_production_state(root, state)
 
     save_production_state(root, state)
