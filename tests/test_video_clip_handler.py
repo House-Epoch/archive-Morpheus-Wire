@@ -187,7 +187,7 @@ async def test_video_clip_handler_drops_duplicate_dialogue_sections_when_prefixi
 
 
 @pytest.mark.asyncio
-async def test_video_clip_handler_keeps_state_prop_and_location_refs_not_cast_composites(tmp_path: Path) -> None:
+async def test_video_clip_handler_keeps_cast_prop_and_location_identity_refs(tmp_path: Path) -> None:
     frame_path = tmp_path / "frames" / "f_001.png"
     frame_path.parent.mkdir(parents=True)
     Image.new("RGB", (32, 18), color=(10, 20, 30)).save(frame_path)
@@ -240,9 +240,54 @@ async def test_video_clip_handler_keeps_state_prop_and_location_refs_not_cast_co
     )
 
     assert result.success is True
-    assert len(uploaded_paths) == 4
+    assert len(uploaded_paths) == 5
     assert normalized_sources == [
         "cast/variants/cast_nova_alert.png",
         "props/variants/prop_signal_pager_lit.png",
         "locations/primary/loc_rooftop_antenna_bay.png",
+        "cast/composites/cast_nova_ref.png",
     ]
+
+
+@pytest.mark.asyncio
+async def test_video_clip_handler_supports_storyatom_text_only_video(tmp_path: Path) -> None:
+    handler = VideoClipHandler(replicate_token="rep-token", xai_key="xai-key")
+    pred_inputs: list[dict] = []
+    upload_called = False
+
+    async def upload_many(paths: list[Path]) -> list[str]:
+        nonlocal upload_called
+        upload_called = True
+        return []
+
+    async def download_output(url: str, output_path: Path) -> Path:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(b"video")
+        return output_path
+
+    handler.upload_many = upload_many  # type: ignore[method-assign]
+    handler.download_output = download_output  # type: ignore[method-assign]
+    _capture_xai_calls(handler, pred_inputs)
+
+    result = await handler.generate(
+        VideoClipInput(
+            frame_id="clip_text_only",
+            dialogue_text="",
+            motion_prompt="A florist opens the shop in soft morning light.",
+            frame_image_path=None,
+            reference_images=[],
+            authoritative_reference_plan=True,
+            suggested_duration=4,
+            output_dir=tmp_path,
+        )
+    )
+
+    assert result.success is True
+    assert upload_called is False
+    assert pred_inputs == [{
+        "model": "grok-imagine-video-1.5",
+        "prompt": "A florist opens the shop in soft morning light.",
+        "duration": 4,
+        "aspect_ratio": "16:9",
+        "resolution": "480p",
+    }]

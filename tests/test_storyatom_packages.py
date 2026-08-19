@@ -23,7 +23,7 @@ from pipeline.storyatom.packages.execute import execute_packages
 from pipeline.storyatom.packages.instruction import package_instruction
 from pipeline.storyatom.production_state import empty_state, save_production_state, stamp_package_execution
 
-PIN = "3b778a04149e14012b85c164b31753d723add7df"
+PIN = "417c5de43498518d956f46dd381c1e8068b98fa5"
 
 CAST_BASE = {
     "package_kind": "cast_base",
@@ -581,6 +581,72 @@ async def test_clip_passes_cast_state_references(tmp_path: Path, monkeypatch: py
     assert report.rendered
     assert state_still in seen["refs"]
     assert extra in seen["owned"]
+
+
+@pytest.mark.asyncio
+async def test_video_v2_opening_context_does_not_require_an_image(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("REPLICATE_API_TOKEN", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("WHISPER_API_KEY", raising=False)
+    clip = {
+        "schema": "storyatom.video_generation.v2",
+        "package_kind": "clip",
+        "package_id": "clip_scene_0001_text_only",
+        "clip_id": "clip_scene_0001_text_only",
+        "frames": [
+            {"frame_id": "frame_scene_0001_0001", "role": "opening_anchor", "order": 1}
+        ],
+        "frames_consumed": ["frame_scene_0001_0001"],
+        "opening_anchor_context": {
+            "frame_id": "frame_scene_0001_0001",
+            "role": "opening_anchor",
+            "authored_frame": {
+                "composition": "A florist opens the shop in soft morning light.",
+                "shot": "wide",
+            },
+        },
+        "duration_s": 4,
+        "voices": [],
+        "acting": {"dialogue": []},
+        "motion": {"direction": "The door opens and orchids stir in the breeze.", "timeline": []},
+        "extension": {"budget_s": 0, "dialogue": [], "motion_direction": None, "timeline": None},
+        "references": {"required": [], "optional": []},
+        "provider_ready": True,
+    }
+    project = _project_with_handoff(tmp_path, _manifest(clip))
+    revision = PackageRegistry.load(project, scope="short-film").authoring_revision
+    seen: dict[str, object] = {}
+
+    async def generate(name: str, payload: object) -> object:
+        seen["name"] = name
+        seen["frame"] = payload.frame_image_path
+        seen["refs"] = list(payload.reference_images)
+        seen["owned"] = list(payload.owned_frame_images)
+        seen["prompt"] = payload.motion_prompt
+        out = project / "provider-stage" / "clip.mp4"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"mp4")
+        return SimpleNamespace(video_path=out)
+
+    report = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["clip"],
+        scope="short-film",
+        expected_authoring_revision=revision,
+        current_authoring_revision=revision,
+    )
+
+    assert report.rendered
+    assert seen["name"] == "video_clip"
+    assert seen["frame"] is None
+    assert seen["refs"] == []
+    assert seen["owned"] == []
+    assert "A florist opens the shop in soft morning light." in str(seen["prompt"])
+    assert "No image-conditioning references selected by Story Atom." in str(seen["prompt"])
 
 
 def test_stale_when_package_hash_changes(tmp_path: Path) -> None:

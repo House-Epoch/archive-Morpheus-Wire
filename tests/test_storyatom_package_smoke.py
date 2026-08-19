@@ -251,7 +251,7 @@ def test_canonical_frozen_graph_is_the_complete_media_free_smoke_source() -> Non
     )
     report = trace["report"]
 
-    assert report["traceHash"] == "56d91c34ded48afca8101c0c1da75ef9ae9deead67e8070b17e9dd761c681715"
+    assert report["traceHash"] == "b9053054bd773a563799b37ee70bea5d48eba0014d44d630acccae5dbc25b7f8"
     assert report["providerCalls"] == 0
     assert {row["name"]: row["sha256"] for row in report["sourceFiles"]} == {
         "generation_packages.json": "e5306196d8e2e2073f93e43365d66d8b949327a9e5896e6d13481a711ab4c5d4",

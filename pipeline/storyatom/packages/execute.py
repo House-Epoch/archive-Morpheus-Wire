@@ -176,6 +176,37 @@ def _reference_lineage(item: PlannedItem, *, prompt: str = "", parent: str = "",
     }
 
 
+def _provider_observability(
+    package: dict[str, Any],
+    output: Any,
+    *,
+    prompt: str,
+    reference_images: Sequence[Path],
+) -> dict[str, Any]:
+    """Serializable exact transport evidence shared by frames and clips."""
+    if hasattr(output, "model_dump"):
+        provider_result: Any = output.model_dump(mode="json")
+    else:
+        provider_result = {
+            key: str(getattr(output, key))
+            for key in ("image_path", "video_path", "error", "status")
+            if getattr(output, key, None) is not None
+        }
+    return {
+        "story_atom_package": package,
+        "exact_provider_prompt": prompt,
+        "provider_reference_order": [str(path) for path in reference_images],
+        "provider": str(getattr(output, "provider", "") or ""),
+        "provider_request_id": str(
+            getattr(output, "request_id", "")
+            or getattr(output, "provider_request_id", "")
+            or ""
+        ),
+        "provider_cost": getattr(output, "cost_usd", None),
+        "provider_result": provider_result,
+    }
+
+
 def _exact_authored_text(
     package: dict[str, Any], key: str, *, package_kind: str
 ) -> str:
@@ -859,13 +890,27 @@ async def execute_planned_item(
         output = await generate("frame", payload)
         rel = frame_image_path(frame_id)
         _copy_verified_output(root, getattr(output, "image_path", None), rel, kind=kind)
-        _stamp(state, item, status=COMPLETE, artifact=rel)
+        provider_evidence = _provider_observability(
+            package,
+            output,
+            prompt=prompt,
+            reference_images=refs,
+        )
+        provider_evidence["reference_packing"] = _reference_audit(item)
+        _stamp(
+            state,
+            item,
+            status=COMPLETE,
+            artifact=rel,
+            extra=provider_evidence,
+        )
         _stamp_alias(
             state,
             item,
             frame_id,
             status=COMPLETE,
             artifact=rel,
+            extra=provider_evidence,
         )
         return rel
 
@@ -914,18 +959,9 @@ async def execute_planned_item(
             package,
             allow_legacy_aliases=legacy_compat,
         )
-        frames = (
-            _v2_ordered_frame_paths(root, item)
-            if spec.is_v2
-            else _resolved_paths(root, item, "frame")
-        )
-        if not frames:
+        frames = _resolved_paths(root, item, "frame") if not spec.is_v2 else []
+        if not spec.is_v2 and not frames:
             raise RuntimeError(f"{item.identity} has no resolved frame artifacts")
-        if spec.is_v2 and len(frames) != len(spec.frame_ids):
-            raise RuntimeError(
-                f"{item.identity} resolved {len(frames)} of {len(spec.frame_ids)} authored anchors; "
-                "v2 refuses partial chronological conditioning"
-            )
         sanitized = dict(package)
         sanitized["prompt"] = clip_owned_prompt(
             package,
@@ -933,18 +969,18 @@ async def execute_planned_item(
         )
         prompt = enveloped_instruction(sanitized, style=style_prefix or style)
         if spec.is_v2:
-            refs, owned_later = _v2_reference_inputs(
-                frames,
-                _v2_ordered_reference_paths(root, item),
-            )
+            refs = _v2_ordered_reference_paths(root, item)
+            owned_later: list[Path] = []
+            opening_image: Path | None = None
         else:
             plates = _clip_reference_images(root, item)
             refs, owned_later = plates, frames[1:]
+            opening_image = frames[0]
         payload = VideoClipInput(
             frame_id=spec.primary_frame_id,
             dialogue_text=spec.primary_dialogue if spec.is_v2 else spec.owned_dialogue,
             motion_prompt=prompt,
-            frame_image_path=frames[0],
+            frame_image_path=opening_image,
             reference_images=refs,
             owned_frame_images=owned_later,
             authoritative_reference_plan=spec.is_v2,
@@ -989,6 +1025,15 @@ async def execute_planned_item(
             "provider_expected_included": [str(path) for path in expected_included],
             "provider_expected_dropped_optional": [str(path) for path in expected_dropped],
             "submitted_motion_prompt": prompt,
+            **_provider_observability(
+                package,
+                output,
+                prompt=prompt,
+                reference_images=[
+                    *([opening_image] if opening_image is not None else []),
+                    *expected_conditioning,
+                ],
+            ),
         }
         status = COMPLETE
         if spec.owned_dialogue or spec.extension_duration_s:
@@ -1155,7 +1200,13 @@ async def execute_packages(
             report.failed.append(item.identity)
             save_production_state(root, state)
 
-    executed = set(report.completed) | set(report.skipped) | set(report.failed)
+    # Items that were current at the start of the batch are skipped, not
+    # irrevocably executed. A stale upstream package may change their binding
+    # fingerprints during this same operation (notably supplied-base
+    # replacement -> age -> state). Keep skipped items eligible for the
+    # follow-up replan; unchanged COMPLETE items will naturally remain absent
+    # from ``follow`` while newly STALE descendants execute in dependency order.
+    executed = (set(report.completed) - set(report.skipped)) | set(report.failed)
     while True:
         follow = [
             item

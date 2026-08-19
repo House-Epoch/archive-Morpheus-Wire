@@ -373,8 +373,27 @@ def v2_reference_order_block(package: dict[str, Any]) -> str:
                 f"{bucket}[{index}] -> {slot}: role={role}; reference_id={reference_id}."
             )
     if position == 0:
-        raise RuntimeError("v2 references plan must not be empty")
+        lines.append("No image-conditioning references selected by Story Atom.")
     return "\n".join(lines)
+
+
+def _v2_opening_context_block(package: dict[str, Any]) -> str:
+    context = _v2_dict(package.get("opening_anchor_context"), "opening_anchor_context")
+    frame_id = _v2_text(
+        context.get("frame_id"), "opening_anchor_context.frame_id"
+    )
+    frames = _v2_list(package.get("frames"), "frames")
+    first = frames[0] if frames else None
+    if not isinstance(first, dict) or frame_id != _v2_text(
+        first.get("frame_id"), "frames[0].frame_id"
+    ):
+        raise RuntimeError(
+            "v2 opening_anchor_context.frame_id must match the first owned frame"
+        )
+    return (
+        "[OPENING ANCHOR CONTEXT — STORY ATOM]\n"
+        + json.dumps(context, ensure_ascii=False, sort_keys=False, default=str)
+    )
 
 
 def _v2_motion_prompt(package: dict[str, Any]) -> str:
@@ -387,6 +406,7 @@ def _v2_motion_prompt(package: dict[str, Any]) -> str:
     )
     parts = [
         VIDEO_V2_PROVIDER_PRESET,
+        _v2_opening_context_block(package),
         v2_reference_order_block(package),
         acting_timeline_block(package, segment="primary"),
         "[MOTION / VISIBLE PERFORMANCE]",

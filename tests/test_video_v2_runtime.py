@@ -33,6 +33,11 @@ def _package() -> dict:
             {"frame_id": "frame_002", "role": "intermediate_anchor", "order": 2},
             {"frame_id": "frame_003", "role": "terminal_anchor", "order": 3},
         ],
+        "opening_anchor_context": {
+            "frame_id": "frame_001",
+            "role": "opening_anchor",
+            "authored_frame": {"composition": "Lyra begins at the authored mark."},
+        },
         "duration_s": 8,
         "voices": [
             {"cast_id": "cast_lyra", "age_id": "age_lyra_adult", "pitch": "mid", "timbre": "clear", "tone": "warm", "delivery": "measured"},
