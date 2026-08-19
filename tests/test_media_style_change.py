@@ -8,7 +8,7 @@ Three separable contracts live here:
    house formula, and the video that CANNOT be restyled is re-rendered at full
    price along the same clip↔frame DAG.
 3. **Crowds** — a crowd's plate is recorded on the cast node itself, renders on
-   p-image, and is never billed twice.
+   Nano Banana 2 Lite like the other reference bases, and is never billed twice.
 """
 
 from __future__ import annotations
@@ -469,9 +469,10 @@ def test_crowd_prompt_carries_every_detail_and_asks_for_a_group(tmp_path: Path) 
     assert "no line-up" in prompt and "no hero figure" in prompt
 
 
-def test_crowd_plate_renders_on_p_image_at_square() -> None:
+def test_crowd_plate_renders_on_nano_banana_2_lite_at_square() -> None:
     route = MODEL_ROUTES["cast_crowd"]
-    assert route.primary == "prunaai/p-image"
+    assert route.primary == "google/nano-banana-2-lite"
+    assert route.fallback == ["google/nano-banana-pro"]
     assert RESOLUTION_SPECS["cast_crowd"].aspect_ratio == "1:1"
 
 

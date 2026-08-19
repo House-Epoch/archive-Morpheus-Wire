@@ -105,15 +105,13 @@ MODEL_ROUTES: dict[str, ModelRoute] = {
     "xai_image": ModelRoute(
         primary="grok-imagine-image-pro",
     ),
-    # A crowd is one group plate with no identity to preserve and nothing to
-    # condition on — no base composite, no age tree, no state variants (the
-    # graph strips all three from a crowd by contract). p-image's text-only
-    # schema is therefore not the liability it is on the state lanes, where it
-    # would silently drop the conditioning image; here there is no conditioning
-    # image, and the plate costs $0.005 instead of $0.034.
+    # A crowd is a canonical cast-like base plate too. Keep it on the same
+    # Nano Banana 2 Lite route as principal cast, extras, props, and location
+    # bases so reference quality and provider prompt behavior do not diverge
+    # merely because the authored entity represents a group.
     "cast_crowd": ModelRoute(
-        primary="prunaai/p-image",
-        fallback=["google/nano-banana-2-lite"],
+        primary="google/nano-banana-2-lite",
+        fallback=["google/nano-banana-pro"],
     ),
     # Style conversion of an image that already exists. Deliberately no
     # fallback: the nano-banana family would re-interpret the picture rather

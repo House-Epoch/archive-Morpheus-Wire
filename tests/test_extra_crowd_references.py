@@ -179,5 +179,6 @@ def test_extra_prompt_uses_cast_path_and_keeps_appearance(tmp_path: Path) -> Non
     assert "Identity pass only" not in prompt
 
 
-def test_crowd_route_stays_on_p_image() -> None:
-    assert MODEL_ROUTES["cast_crowd"].primary == "prunaai/p-image"
+def test_crowd_base_uses_nano_banana_2_lite() -> None:
+    assert MODEL_ROUTES["cast_crowd"].primary == "google/nano-banana-2-lite"
+    assert MODEL_ROUTES["cast_crowd"].fallback == ["google/nano-banana-pro"]
