@@ -1,9 +1,15 @@
 # Orchid reference-contract smoke fixture
 
-This is the media-free Story Atom graph/package capture from the 2026-08-18
-balanced, 24-frame Orchid development run. The graph and packages are preserved
-as authored. The package smoke reader does not repair their identifiers or
-semantic fields.
+This is the persistent media-free Story Atom graph/package capture from the
+final 2026-08-18 balanced, 24-frame Orchid development run. It is the last
+scoped output produced after the shared downstream identity mandate was active.
+The graph and packages are preserved exactly as authored. The package smoke
+reader does not repair their identifiers or semantic fields.
+
+The fixture intentionally retains the complete graph store projection, including
+historical state CIDs from earlier calls and the final exact-binding state CIDs.
+That makes rerun retention and transport drops observable rather than hiding
+them in a hand-edited fixture.
 
 `smoke_production_state.json` overlays three deterministic operator bindings:
 one cast, one prop and one location. Their `.txt` assets are existence markers,
