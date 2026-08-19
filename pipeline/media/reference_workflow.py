@@ -1134,7 +1134,31 @@ def _select_reference_tasks(
         package_authority is not None
         and _text(getattr(package_authority, "file_authoring_revision", ""))
     )
-    package_kinds = {item.kind for item in package_planned}
+    def package_owns(task: _ReferenceTask) -> bool:
+        for item in package_planned:
+            package = item.package
+            if task.role in {"cast", "crowd"} and item.kind == "cast_base":
+                if _text(package.get("cast_id") or package.get("entity_id")) == task.cid:
+                    return True
+            elif task.role == "cast_age" and item.kind == "cast_variant":
+                if _text(package.get("target_age_id")) == task.cid:
+                    return True
+            elif task.role == "cast_state" and item.kind == "cast_variant":
+                if _text(package.get("target_state_id")) == task.cid:
+                    return True
+            elif task.role == "prop" and item.kind == "prop_base":
+                if _text(package.get("prop_id") or package.get("entity_id")) == task.cid:
+                    return True
+            elif task.role == "prop_mode" and item.kind == "prop_variant":
+                if _text(package.get("variant_id")) == task.cid:
+                    return True
+            elif task.role == "location" and item.kind == "location_base":
+                if _text(package.get("location_id") or package.get("entity_id")) == task.cid:
+                    return True
+            elif task.role == "location_tour" and item.kind == "location_variant":
+                if _text(package.get("location_id") or package.get("entity_id")) == task.cid:
+                    return True
+        return False
     scheduled = _tasks(
         sa,
         include_prop_modes=strict_agent_authority,
@@ -1162,22 +1186,17 @@ def _select_reference_tasks(
             raise MediaWorkflowError(
                 f"{task.cid} has no agent-authored location tour family"
             )
-        package_owns_task = (
-            task.role in {"cast", "crowd", "cast_age", "cast_state"}
-            and bool(package_kinds & {"cast_base", "cast_variant"})
-        ) or (
-            task.role in {"prop", "prop_mode"}
-            and bool(package_kinds & {"prop_base", "prop_variant"})
-        ) or (
-            task.role in {"location", "location_tour"}
-            and bool(package_kinds & {"location_base", "location_variant"})
-        )
-        if package_authority is not None and package_owns_task:
+        package_owns_task = package_owns(task)
+        if package_authority is not None:
             # Revisioned package authority owns all named entity reference
-            # semantics. Never let a malformed package fall through to graph
-            # reconstruction.
-            skipped.append(task.cid)
-            continue
+            # semantics. Never let a malformed/incomplete package fall through
+            # to graph reconstruction or silently drop an unowned graph row.
+            if package_owns_task:
+                skipped.append(task.cid)
+                continue
+            raise MediaWorkflowError(
+                f"{task.cid} has no exact Story Atom {task.role} reference package"
+            )
         record = get_artifact(sa.production, task.cid)
         if _skip_existing_upload(sa, task):
             skipped.append(_text(record.get("image_artifact_id")) or task.cid)

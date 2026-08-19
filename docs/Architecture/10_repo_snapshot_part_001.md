@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-19T05:16:39.163780+00:00`
+- Generated at: `2026-08-19T05:27:27.069070+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2036`
 - Text files embedded: `1993`
 - Binary files summarized: `43`
-- Total bytes scanned: `32078815`
+- Total bytes scanned: `32081231`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -278531,7 +278531,31 @@ def _select_reference_tasks(
         package_authority is not None
         and _text(getattr(package_authority, "file_authoring_revision", ""))
     )
-    package_kinds = {item.kind for item in package_planned}
+    def package_owns(task: _ReferenceTask) -> bool:
+        for item in package_planned:
+            package = item.package
+            if task.role in {"cast", "crowd"} and item.kind == "cast_base":
+                if _text(package.get("cast_id") or package.get("entity_id")) == task.cid:
+                    return True
+            elif task.role == "cast_age" and item.kind == "cast_variant":
+                if _text(package.get("target_age_id")) == task.cid:
+                    return True
+            elif task.role == "cast_state" and item.kind == "cast_variant":
+                if _text(package.get("target_state_id")) == task.cid:
+                    return True
+            elif task.role == "prop" and item.kind == "prop_base":
+                if _text(package.get("prop_id") or package.get("entity_id")) == task.cid:
+                    return True
+            elif task.role == "prop_mode" and item.kind == "prop_variant":
+                if _text(package.get("variant_id")) == task.cid:
+                    return True
+            elif task.role == "location" and item.kind == "location_base":
+                if _text(package.get("location_id") or package.get("entity_id")) == task.cid:
+                    return True
+            elif task.role == "location_tour" and item.kind == "location_variant":
+                if _text(package.get("location_id") or package.get("entity_id")) == task.cid:
+                    return True
+        return False
     scheduled = _tasks(
         sa,
         include_prop_modes=strict_agent_authority,
@@ -278559,22 +278583,17 @@ def _select_reference_tasks(
             raise MediaWorkflowError(
                 f"{task.cid} has no agent-authored location tour family"
             )
-        package_owns_task = (
-            task.role in {"cast", "crowd", "cast_age", "cast_state"}
-            and bool(package_kinds & {"cast_base", "cast_variant"})
-        ) or (
-            task.role in {"prop", "prop_mode"}
-            and bool(package_kinds & {"prop_base", "prop_variant"})
-        ) or (
-            task.role in {"location", "location_tour"}
-            and bool(package_kinds & {"location_base", "location_variant"})
-        )
-        if package_authority is not None and package_owns_task:
+        package_owns_task = package_owns(task)
+        if package_authority is not None:
             # Revisioned package authority owns all named entity reference
-            # semantics. Never let a malformed package fall through to graph
-            # reconstruction.
-            skipped.append(task.cid)
-            continue
+            # semantics. Never let a malformed/incomplete package fall through
+            # to graph reconstruction or silently drop an unowned graph row.
+            if package_owns_task:
+                skipped.append(task.cid)
+                continue
+            raise MediaWorkflowError(
+                f"{task.cid} has no exact Story Atom {task.role} reference package"
+            )
         record = get_artifact(sa.production, task.cid)
         if _skip_existing_upload(sa, task):
             skipped.append(_text(record.get("image_artifact_id")) or task.cid)
@@ -619826,7 +619845,10 @@ def test_revisioned_cast_base_owns_crowd_without_raw_graph_prompt(
         tmp_path / "crd_qinbing_ref.png", "crd_qinbing",
     )
     authority = SimpleNamespace(file_authoring_revision="sha256:current")
-    planned = [SimpleNamespace(kind="cast_base")]
+    planned = [SimpleNamespace(
+        kind="cast_base",
+        package={"cast_id": "crd_qinbing", "entity_id": "crd_qinbing"},
+    )]
     monkeypatch.setattr(
         reference_workflow, "_package_cast_plan",
         lambda *_args, **_kwargs: (authority, planned, planned),
@@ -619839,6 +619861,36 @@ def test_revisioned_cast_base_owns_crowd_without_raw_graph_prompt(
 
     assert pending == []
     assert skipped == ["crd_qinbing"]
+
+
+def test_revisioned_cast_family_fails_closed_for_unowned_supporting_cast(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    from pipeline.media import reference_workflow
+
+    extra = reference_workflow._ReferenceTask(
+        "xtr_shop_boy", "cast",
+        {"cid": "xtr_shop_boy", "appearance": "Exact authored extra."},
+        tmp_path / "xtr_shop_boy_ref.png", "xtr_shop_boy",
+    )
+    authority = SimpleNamespace(file_authoring_revision="sha256:current")
+    planned = [SimpleNamespace(
+        kind="cast_base",
+        package={"cast_id": "cast_mei", "entity_id": "cast_mei"},
+    )]
+    monkeypatch.setattr(
+        reference_workflow, "_package_cast_plan",
+        lambda *_args, **_kwargs: (authority, planned, planned),
+    )
+    monkeypatch.setattr(reference_workflow, "_tasks", lambda *_args, **_kwargs: [extra])
+
+    with pytest.raises(
+        reference_workflow.MediaWorkflowError,
+        match="xtr_shop_boy has no exact Story Atom cast reference package",
+    ):
+        reference_workflow._select_reference_tasks(
+            SimpleNamespace(project_dir=tmp_path),
+        )
 
 
 @pytest.mark.parametrize("failure", ["corrupt", "stale"])
