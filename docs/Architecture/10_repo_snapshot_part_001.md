@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-19T06:04:33.095540+00:00`
+- Generated at: `2026-08-19T06:34:46.628989+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2036`
 - Text files embedded: `1993`
 - Binary files summarized: `43`
-- Total bytes scanned: `32103728`
+- Total bytes scanned: `32115009`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -396143,6 +396143,8 @@ from pipeline.storyatom.packages.clip_runtime import (
 from pipeline.storyatom.packages.instruction import (
     enveloped_instruction,
     package_instruction,
+    reference_provider_preset,
+    reference_provider_preset_hash,
 )
 from pipeline.storyatom.packages.planner import COMPLETE, READY_FOR_GENERATION, STALE, PlannedItem, plan_packages
 from pipeline.storyatom.packages.reader import (
@@ -396269,6 +396271,7 @@ def _reference_lineage(item: PlannedItem, *, prompt: str = "", parent: str = "",
         "view_id": str(package.get("variant_id") or "") if item.kind == "location_variant" else "",
         "source_asset_id": str((package.get("reference_assets") or [""])[0] or ""),
         "exact_provider_prompt": prompt,
+        "provider_operation_preset_hash": reference_provider_preset_hash(package),
         "reference_images_supplied": [parent] if parent else [],
         "provider": str(getattr(output, "provider", "") or "") if output is not None else "",
         "provider_request_id": str(getattr(output, "request_id", "") or getattr(output, "provider_request_id", "") or "") if output is not None else "",
@@ -396952,7 +396955,11 @@ async def execute_planned_item(
                 raise RuntimeError(
                     f"{kind} package has no authored renderer instruction"
                 )
-            prompt = enveloped_instruction(package, style=style_prefix or style)
+            prompt = enveloped_instruction(
+                package,
+                style=style_prefix or style,
+                preset=reference_provider_preset(package),
+            )
         output_rel = _reference_output_rel(package)
         parents = _resolved_paths(root, item, "parent")
         payload = CastImageInput(
@@ -397281,6 +397288,25 @@ async def execute_packages(
         )
 
     for item in report.planned:
+        # A PlannedItem contains the exact parent binding hash observed when it
+        # was created. Earlier items in this same batch may have just replaced
+        # that parent. Replan before every execution so a child is stamped from
+        # the parent that actually exists now, never from the pre-batch binding
+        # snapshot. This preserves topological execution without regenerating
+        # a child once with the old parent and again with the new one.
+        refreshed = {
+            candidate.identity: candidate
+            for candidate in plan_packages(
+                root,
+                registry,
+                kinds=kinds,
+                only=only,
+                state=state,
+                gate_required=gate_required,
+                force=force,
+            )
+        }
+        item = refreshed.get(item.identity, item)
         if item.readiness == COMPLETE and not _forced(item):
             report.skipped.append(item.identity)
             report.completed.append(item.identity)
@@ -397627,8 +397653,10 @@ already-authored prompt string.
 
 from __future__ import annotations
 
+import hashlib
 from typing import Any
 
+from pipeline.ensemble.edit_presets import age_change_prompt, outfit_change_prompt
 from pipeline.media_style import compose_generation_prompt
 
 
@@ -397694,6 +397722,80 @@ def package_instruction(package: dict[str, Any]) -> str:
     return ""
 
 
+def reference_provider_preset(package: dict[str, Any]) -> str:
+    """Mechanical provider operation placed before Story Atom-authored truth."""
+    kind = str(package.get("package_kind") or "").strip()
+    if kind.endswith("_base") and str(package.get("source_mode") or "") == "supplied":
+        return ""
+    if kind == "cast_base":
+        return (
+            "One full-body identity reference, head to toe, one neutral pose, "
+            "plain background."
+        )
+    if kind == "prop_base":
+        return (
+            "One clear object identity reference, square composition, no people, "
+            "plain background."
+        )
+    if kind == "location_base":
+        return (
+            "One empty wide establishing identity reference, landscape 16:9, "
+            "no people."
+        )
+    if kind == "cast_variant":
+        if str(package.get("variant_kind") or "").strip() == "age":
+            return "\n".join(
+                (
+                    age_change_prompt("the exact age of life authored below"),
+                    "Edit only age-authorized physical characteristics. Preserve "
+                    "recognizable facial identity, species, permanent anatomy, marks, "
+                    "and canonical coloring. One full-body age identity reference, "
+                    "head to toe, neutral pose, plain background.",
+                )
+            )
+        return "\n".join(
+            (
+                outfit_change_prompt(),
+                "Use the supplied age identity as authority. Change only the exact "
+                "authored wardrobe, carried objects, surface condition, or temporary "
+                "appearance below. Preserve identity, age, face, species, permanent "
+                "anatomy, marks, and canonical coloring unless the authored state "
+                "explicitly changes it. One full-body wardrobe/state identity "
+                "reference, same person and age, neutral pose, plain background.",
+            )
+        )
+    if kind == "prop_variant":
+        return (
+            "Use the supplied canonical prop identity as authority. Change only the "
+            "exact authored mode below. One clear object-state identity reference, "
+            "square composition, no people, plain background."
+        )
+    if kind == "location_variant":
+        return (
+            "Use the supplied canonical location identity as authority. Render only "
+            "the exact authored view below. Preserve spatial and layout identity. "
+            "One empty wide location-view reference, landscape 16:9, no people."
+        )
+    return ""
+
+
+def reference_provider_preset_hash(package: dict[str, Any]) -> str:
+    """Fingerprint Morpheus mechanics without altering the Story Atom hash."""
+    kind = str(package.get("package_kind") or "").strip()
+    if kind not in {
+        "cast_base",
+        "cast_variant",
+        "prop_base",
+        "prop_variant",
+        "location_base",
+        "location_variant",
+    }:
+        return ""
+    preset = reference_provider_preset(package)
+    material = preset or "supplied_reference_provider_bypass"
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
 def enveloped_instruction(
     package: dict[str, Any],
     *,
@@ -397720,6 +397822,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from pipeline.storyatom.packages.hashes import package_hash
+from pipeline.storyatom.packages.instruction import reference_provider_preset_hash
 from pipeline.storyatom.packages.registry import PackageRecord, PackageRegistry
 from pipeline.storyatom.packages.resolver import ResolvedBindings, resolve_bindings
 from pipeline.storyatom.production_state import (
@@ -398100,10 +398203,16 @@ def _readiness(
     prior_pkg = str(existing.get("input_package_hash") or "")
     prior_ref = str(existing.get("reference_binding_hash") or "")
     prior_revision = str(existing.get("input_authoring_revision") or "")
+    prior_provider_preset = str(
+        existing.get("provider_operation_preset_hash") or ""
+    )
     artifact = str(
         existing.get("image_artifact_id") or existing.get("video_artifact_id") or ""
     )
     revisioned = bool(registry.manifest.authoring_revision)
+    expected_provider_preset = (
+        reference_provider_preset_hash(record.package) if revisioned else ""
+    )
     if revisioned and not registry.is_current:
         return WAITING_FOR_STORY_ATOM, "package_authoring_revision_not_verified"
     durable = bool(artifact) and durable_artifact_exists(
@@ -398172,6 +398281,11 @@ def _readiness(
                 return STALE, "in_flight_package_hash_changed"
             if prior_ref != bindings.digest:
                 return STALE, "in_flight_reference_binding_hash_changed"
+            if (
+                expected_provider_preset
+                and prior_provider_preset != expected_provider_preset
+            ):
+                return STALE, "in_flight_provider_operation_preset_changed"
         return status, "already in flight with exact production fingerprints"
     successful = status in {COMPLETE, "succeeded", "success"}
     if revisioned and successful:
@@ -398181,6 +398295,11 @@ def _readiness(
             return STALE, "package_hash_changed"
         if prior_ref != bindings.digest:
             return STALE, "reference_binding_hash_changed"
+        if (
+            expected_provider_preset
+            and prior_provider_preset != expected_provider_preset
+        ):
+            return STALE, "provider_operation_preset_changed"
         if not durable:
             return STALE, "artifact_missing"
     current = (
@@ -398188,6 +398307,10 @@ def _readiness(
         and successful
         and prior_pkg == record.package_hash
         and prior_ref == bindings.digest
+        and (
+            not expected_provider_preset
+            or prior_provider_preset == expected_provider_preset
+        )
         and (not revisioned or prior_revision == registry.authoring_revision)
     )
     if current:
@@ -625046,7 +625169,10 @@ from pipeline.storyatom.packages import (
     resolve_bindings,
 )
 from pipeline.storyatom.packages.execute import execute_packages
-from pipeline.storyatom.packages.instruction import package_instruction
+from pipeline.storyatom.packages.instruction import (
+    package_instruction,
+    reference_provider_preset,
+)
 from pipeline.storyatom.production_state import (
     empty_state,
     load_production_state,
@@ -625394,6 +625520,173 @@ async def test_targeted_cast_state_executes_declared_parent_chain(
             project / "cast" / "composites" / "cast_ren_age_ren_adult_ref.png",
         ),
     ]
+
+
+@pytest.mark.asyncio
+async def test_package_native_references_keep_provider_operation_prefixes(
+    tmp_path: Path,
+) -> None:
+    revision = "sha256:" + "a" * 64
+    base = {
+        **CAST_BASE,
+        "description": "Ren has a narrow face and a permanent white forelock.",
+        "reference_contract": {"gen_reference": {"identity_authority": "story_atom"}},
+    }
+    age = {
+        **CAST_AGE,
+        "description": "Ren at the exact authored adult age; shoulders remain broad.",
+    }
+    state = {
+        **CAST_STATE,
+        "description": "Tarred oilskin coat over the adult identity.",
+    }
+    payload = {
+        **_manifest(base, age, state),
+        "authoring_revision": revision,
+    }
+    project = _project_with_handoff(tmp_path, payload)
+    prompts: list[str] = []
+
+    async def generate(name: str, provider_payload: object) -> object:
+        prompts.append(str(getattr(provider_payload, "prompt", "")))
+        out = project / "provider-stage" / f"call-{len(prompts)}.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(f"image-{len(prompts)}".encode())
+        return SimpleNamespace(image_path=out)
+
+    report = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["cast_base", "cast_variant"],
+        scope="short-film",
+        expected_authoring_revision=revision,
+        current_authoring_revision=revision,
+    )
+
+    assert report.failed == []
+    assert len(prompts) == 3
+    assert prompts[0].index("One full-body identity reference") < prompts[0].index(
+        "Ren has a narrow face"
+    )
+    assert prompts[1].index("Maintain identity of the reference image") < prompts[
+        1
+    ].index("Ren at the exact authored adult age")
+    assert prompts[2].index("Edit image: change the outfit") < prompts[2].index(
+        "Tarred oilskin coat"
+    )
+    production = load_production_state(project)
+    base_row = production["artifacts"]["pkg_cast_ren"]
+    assert base_row["provider_operation_preset_hash"]
+    base_row["provider_operation_preset_hash"] = ""
+    production["artifacts"]["cast_ren"]["provider_operation_preset_hash"] = ""
+    save_production_state(project, production)
+    stale_base = plan_packages(
+        project,
+        PackageRegistry.load(
+            project,
+            scope="short-film",
+            current_authoring_revision=revision,
+            expected_authoring_revision=revision,
+        ),
+        kinds={"cast_base"},
+    )[0]
+    assert stale_base.readiness == "stale"
+    assert stale_base.reason == "provider_operation_preset_changed"
+
+
+@pytest.mark.parametrize(
+    ("package", "expected"),
+    [
+        (
+            {"package_kind": "prop_base"},
+            "One clear object identity reference",
+        ),
+        (
+            {"package_kind": "prop_variant"},
+            "Use the supplied canonical prop identity as authority",
+        ),
+        (
+            {"package_kind": "location_base"},
+            "One empty wide establishing identity reference",
+        ),
+        (
+            {"package_kind": "location_variant"},
+            "Render only the exact authored view below",
+        ),
+    ],
+)
+def test_prop_and_location_packages_retain_provider_operation_prefix(
+    package: dict[str, str], expected: str
+) -> None:
+    assert expected in reference_provider_preset(package)
+
+
+@pytest.mark.asyncio
+async def test_batch_replans_child_binding_after_stale_parent_regeneration(
+    tmp_path: Path,
+) -> None:
+    supplied_base = {
+        **CAST_BASE,
+        "source_mode": "supplied",
+        "reference_assets": ["uploads/ren.png"],
+        "construction": None,
+        "reference_contract": {
+            "supplied_reference": {"asset_binding": {"asset_id": "uploads/ren.png"}}
+        },
+    }
+    project = _project_with_handoff(
+        tmp_path, _manifest(supplied_base, CAST_AGE, CAST_STATE)
+    )
+    upload = project / "uploads" / "ren.png"
+    upload.parent.mkdir(parents=True)
+    upload.write_bytes(b"first-supplied-identity")
+    calls: list[Path | None] = []
+    serial = 0
+
+    async def generate(name: str, payload: object) -> object:
+        nonlocal serial
+        serial += 1
+        calls.append(getattr(payload, "base_image", None))
+        out = project / "provider-stage" / f"call-{serial}.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(f"new-image-{serial}".encode())
+        return SimpleNamespace(image_path=out)
+
+    first = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["cast_base", "cast_variant"],
+        scope="short-film",
+    )
+    assert first.failed == []
+
+    # Replace the supplied source while retaining the old complete package
+    # ledger. The next targeted batch must rematerialize base -> age -> state,
+    # and every generated child must be current against its new parent.
+    upload.write_bytes(b"operator-replacement")
+    calls.clear()
+    repaired = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["cast_base", "cast_variant"],
+        only=[
+            "pkg_cast_ren_age_ren_adult",
+            "pkg_cast_ren_state_ren_oilskin",
+            "pkg_cast_ren",
+        ],
+        scope="short-film",
+    )
+    planned = plan_packages(
+        project,
+        PackageRegistry.load(project, scope="short-film"),
+        kinds={"cast_base", "cast_variant"},
+    )
+
+    assert repaired.failed == []
+    assert len(calls) == 2, [
+        (item.identity, item.readiness, item.reason) for item in planned
+    ]
+    assert [item.readiness for item in planned] == ["complete", "complete", "complete"]
 
 
 @pytest.mark.asyncio

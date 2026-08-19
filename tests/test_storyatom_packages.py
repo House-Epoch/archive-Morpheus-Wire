@@ -20,7 +20,10 @@ from pipeline.storyatom.packages import (
     resolve_bindings,
 )
 from pipeline.storyatom.packages.execute import execute_packages
-from pipeline.storyatom.packages.instruction import package_instruction
+from pipeline.storyatom.packages.instruction import (
+    package_instruction,
+    reference_provider_preset,
+)
 from pipeline.storyatom.production_state import (
     empty_state,
     load_production_state,
@@ -368,6 +371,173 @@ async def test_targeted_cast_state_executes_declared_parent_chain(
             project / "cast" / "composites" / "cast_ren_age_ren_adult_ref.png",
         ),
     ]
+
+
+@pytest.mark.asyncio
+async def test_package_native_references_keep_provider_operation_prefixes(
+    tmp_path: Path,
+) -> None:
+    revision = "sha256:" + "a" * 64
+    base = {
+        **CAST_BASE,
+        "description": "Ren has a narrow face and a permanent white forelock.",
+        "reference_contract": {"gen_reference": {"identity_authority": "story_atom"}},
+    }
+    age = {
+        **CAST_AGE,
+        "description": "Ren at the exact authored adult age; shoulders remain broad.",
+    }
+    state = {
+        **CAST_STATE,
+        "description": "Tarred oilskin coat over the adult identity.",
+    }
+    payload = {
+        **_manifest(base, age, state),
+        "authoring_revision": revision,
+    }
+    project = _project_with_handoff(tmp_path, payload)
+    prompts: list[str] = []
+
+    async def generate(name: str, provider_payload: object) -> object:
+        prompts.append(str(getattr(provider_payload, "prompt", "")))
+        out = project / "provider-stage" / f"call-{len(prompts)}.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(f"image-{len(prompts)}".encode())
+        return SimpleNamespace(image_path=out)
+
+    report = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["cast_base", "cast_variant"],
+        scope="short-film",
+        expected_authoring_revision=revision,
+        current_authoring_revision=revision,
+    )
+
+    assert report.failed == []
+    assert len(prompts) == 3
+    assert prompts[0].index("One full-body identity reference") < prompts[0].index(
+        "Ren has a narrow face"
+    )
+    assert prompts[1].index("Maintain identity of the reference image") < prompts[
+        1
+    ].index("Ren at the exact authored adult age")
+    assert prompts[2].index("Edit image: change the outfit") < prompts[2].index(
+        "Tarred oilskin coat"
+    )
+    production = load_production_state(project)
+    base_row = production["artifacts"]["pkg_cast_ren"]
+    assert base_row["provider_operation_preset_hash"]
+    base_row["provider_operation_preset_hash"] = ""
+    production["artifacts"]["cast_ren"]["provider_operation_preset_hash"] = ""
+    save_production_state(project, production)
+    stale_base = plan_packages(
+        project,
+        PackageRegistry.load(
+            project,
+            scope="short-film",
+            current_authoring_revision=revision,
+            expected_authoring_revision=revision,
+        ),
+        kinds={"cast_base"},
+    )[0]
+    assert stale_base.readiness == "stale"
+    assert stale_base.reason == "provider_operation_preset_changed"
+
+
+@pytest.mark.parametrize(
+    ("package", "expected"),
+    [
+        (
+            {"package_kind": "prop_base"},
+            "One clear object identity reference",
+        ),
+        (
+            {"package_kind": "prop_variant"},
+            "Use the supplied canonical prop identity as authority",
+        ),
+        (
+            {"package_kind": "location_base"},
+            "One empty wide establishing identity reference",
+        ),
+        (
+            {"package_kind": "location_variant"},
+            "Render only the exact authored view below",
+        ),
+    ],
+)
+def test_prop_and_location_packages_retain_provider_operation_prefix(
+    package: dict[str, str], expected: str
+) -> None:
+    assert expected in reference_provider_preset(package)
+
+
+@pytest.mark.asyncio
+async def test_batch_replans_child_binding_after_stale_parent_regeneration(
+    tmp_path: Path,
+) -> None:
+    supplied_base = {
+        **CAST_BASE,
+        "source_mode": "supplied",
+        "reference_assets": ["uploads/ren.png"],
+        "construction": None,
+        "reference_contract": {
+            "supplied_reference": {"asset_binding": {"asset_id": "uploads/ren.png"}}
+        },
+    }
+    project = _project_with_handoff(
+        tmp_path, _manifest(supplied_base, CAST_AGE, CAST_STATE)
+    )
+    upload = project / "uploads" / "ren.png"
+    upload.parent.mkdir(parents=True)
+    upload.write_bytes(b"first-supplied-identity")
+    calls: list[Path | None] = []
+    serial = 0
+
+    async def generate(name: str, payload: object) -> object:
+        nonlocal serial
+        serial += 1
+        calls.append(getattr(payload, "base_image", None))
+        out = project / "provider-stage" / f"call-{serial}.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(f"new-image-{serial}".encode())
+        return SimpleNamespace(image_path=out)
+
+    first = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["cast_base", "cast_variant"],
+        scope="short-film",
+    )
+    assert first.failed == []
+
+    # Replace the supplied source while retaining the old complete package
+    # ledger. The next targeted batch must rematerialize base -> age -> state,
+    # and every generated child must be current against its new parent.
+    upload.write_bytes(b"operator-replacement")
+    calls.clear()
+    repaired = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["cast_base", "cast_variant"],
+        only=[
+            "pkg_cast_ren_age_ren_adult",
+            "pkg_cast_ren_state_ren_oilskin",
+            "pkg_cast_ren",
+        ],
+        scope="short-film",
+    )
+    planned = plan_packages(
+        project,
+        PackageRegistry.load(project, scope="short-film"),
+        kinds={"cast_base", "cast_variant"},
+    )
+
+    assert repaired.failed == []
+    assert len(calls) == 2, [
+        (item.identity, item.readiness, item.reason) for item in planned
+    ]
+    assert [item.readiness for item in planned] == ["complete", "complete", "complete"]
 
 
 @pytest.mark.asyncio

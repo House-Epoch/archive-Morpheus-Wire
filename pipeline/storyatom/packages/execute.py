@@ -40,6 +40,8 @@ from pipeline.storyatom.packages.clip_runtime import (
 from pipeline.storyatom.packages.instruction import (
     enveloped_instruction,
     package_instruction,
+    reference_provider_preset,
+    reference_provider_preset_hash,
 )
 from pipeline.storyatom.packages.planner import COMPLETE, READY_FOR_GENERATION, STALE, PlannedItem, plan_packages
 from pipeline.storyatom.packages.reader import (
@@ -166,6 +168,7 @@ def _reference_lineage(item: PlannedItem, *, prompt: str = "", parent: str = "",
         "view_id": str(package.get("variant_id") or "") if item.kind == "location_variant" else "",
         "source_asset_id": str((package.get("reference_assets") or [""])[0] or ""),
         "exact_provider_prompt": prompt,
+        "provider_operation_preset_hash": reference_provider_preset_hash(package),
         "reference_images_supplied": [parent] if parent else [],
         "provider": str(getattr(output, "provider", "") or "") if output is not None else "",
         "provider_request_id": str(getattr(output, "request_id", "") or getattr(output, "provider_request_id", "") or "") if output is not None else "",
@@ -849,7 +852,11 @@ async def execute_planned_item(
                 raise RuntimeError(
                     f"{kind} package has no authored renderer instruction"
                 )
-            prompt = enveloped_instruction(package, style=style_prefix or style)
+            prompt = enveloped_instruction(
+                package,
+                style=style_prefix or style,
+                preset=reference_provider_preset(package),
+            )
         output_rel = _reference_output_rel(package)
         parents = _resolved_paths(root, item, "parent")
         payload = CastImageInput(
@@ -1178,6 +1185,25 @@ async def execute_packages(
         )
 
     for item in report.planned:
+        # A PlannedItem contains the exact parent binding hash observed when it
+        # was created. Earlier items in this same batch may have just replaced
+        # that parent. Replan before every execution so a child is stamped from
+        # the parent that actually exists now, never from the pre-batch binding
+        # snapshot. This preserves topological execution without regenerating
+        # a child once with the old parent and again with the new one.
+        refreshed = {
+            candidate.identity: candidate
+            for candidate in plan_packages(
+                root,
+                registry,
+                kinds=kinds,
+                only=only,
+                state=state,
+                gate_required=gate_required,
+                force=force,
+            )
+        }
+        item = refreshed.get(item.identity, item)
         if item.readiness == COMPLETE and not _forced(item):
             report.skipped.append(item.identity)
             report.completed.append(item.identity)
