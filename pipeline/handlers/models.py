@@ -574,15 +574,15 @@ class VideoClipInput(BaseModel):
 
     Model: grok-imagine-video-1.5 (native xAI reference-to-video).
     Resolution: 480p | Duration: suggested_duration clamped to 1-10s.
-    Prompt: dialogue text prefixed before the motion/action prompt.
+    Prompt: Morpheus mechanical prefix, then dialogue and motion/action.
     Audio: native generation — Grok synthesises dialogue + ambient.
     """
 
     frame_id: str
-    dialogue_text: str  # Prefixed before motion prompt
+    dialogue_text: str  # Leads authored content after the mechanical prefix
     motion_prompt: str  # Motion/action description
-    # Optional visual input. Story Atom always supplies semantic opening-frame
-    # context, but selects an actual image only through its reference plan.
+    # Required for package-native video: the first Story Atom clip frame and
+    # provider image1. Legacy callers may still omit it.
     frame_image_path: Optional[Path] = None
     reference_images: list[Path] = Field(default_factory=list)  # Cast/place/prop plates after frame slot
     owned_frame_images: list[Path] = Field(default_factory=list)  # Extra stills this clip owns, never prior shots

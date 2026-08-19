@@ -317,18 +317,26 @@ def test_storage_only_artifact_exists_without_local_file(tmp_path: Path) -> None
     assert durable_artifact_exists(tmp_path, {"image_artifact_id": "missing.png"}) is False
 
 
-def test_opening_frame_only_clip_is_valid() -> None:
+def test_every_authored_clip_frame_is_required_in_provider_order() -> None:
     package = _v2_clip()
     reqs = binding_requirements(package)
     required = [row for row in reqs if row.required]
     optional = [row for row in reqs if not row.required]
-    assert len(required) == 1
-    assert required[0].keys["reference_role"] == "opening_anchor"
+    assert [row.keys["provider_slot"] for row in required] == [
+        "image1",
+        "image2",
+        "image3",
+    ]
+    assert [row.keys["reference_role"] for row in required] == [
+        "opening_anchor",
+        "intermediate_anchor",
+        "terminal_anchor",
+    ]
     assert optional == []
     assert all(row.role != "invalid_v2_reference_plan" for row in reqs)
 
 
-def test_optional_terminal_frame_is_not_promoted_to_required() -> None:
+def test_optional_terminal_duplicate_does_not_change_authored_frame_transport() -> None:
     package = _v2_clip(
         optional=[
             {
@@ -341,8 +349,12 @@ def test_optional_terminal_frame_is_not_promoted_to_required() -> None:
     reqs = binding_requirements(package)
     required = [row for row in reqs if row.required]
     optional = [row for row in reqs if not row.required]
-    assert [row.keys.get("reference_role") for row in required] == ["opening_anchor"]
-    assert [row.keys.get("reference_role") for row in optional] == ["terminal_anchor"]
+    assert [row.keys.get("reference_role") for row in required] == [
+        "opening_anchor",
+        "intermediate_anchor",
+        "terminal_anchor",
+    ]
+    assert optional == []
 
 
 def test_packaged_cut_does_not_become_one_clip_per_frame(tmp_path: Path) -> None:

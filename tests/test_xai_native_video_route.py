@@ -44,6 +44,7 @@ from pipeline.handlers.video_clip import (
     VideoClipHandler,
     XAIVideoError,
 )
+from pipeline.video_clip_preset import VIDEO_CLIP_MECHANICAL_PREFIX
 
 NATIVE_MODEL = "grok-imagine-video-1.5"
 REPLICATE_MODEL = "xai/grok-imagine-r2v"
@@ -378,7 +379,8 @@ async def test_a_clip_renders_through_the_native_api(tmp_path: Path) -> None:
     assert sent and sent[0]["model"] == NATIVE_MODEL
     # The composed frame still leads the pack, exactly as on the old path.
     assert sent[0]["reference_uris"]
-    assert sent[0]["prompt"].startswith('Danny: "We wait here."')
+    assert sent[0]["prompt"].startswith(VIDEO_CLIP_MECHANICAL_PREFIX)
+    assert f'\n\nDanny: "We wait here."' in sent[0]["prompt"]
 
 
 @pytest.mark.asyncio

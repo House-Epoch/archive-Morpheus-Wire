@@ -298,10 +298,61 @@ def _v2_requirements(package: dict[str, Any]) -> list[BindingRequirement]:
             continue
         expected_anchors.append((frame_id.strip(), frame_role.strip()))
 
-    # Frame ownership supplies semantic anchor context. It does not imply an
-    # image-conditioning requirement. Every actual provider image is selected
-    # explicitly in references.required/optional, and both lists may be empty.
-    return reqs
+    if not expected_anchors:
+        return reqs
+    _opening_id, opening_role = expected_anchors[0]
+    if opening_role != "opening_anchor":
+        reqs.append(
+            _invalid_v2_reference(
+                "v2 frames[0] must be the authored opening_anchor"
+            )
+        )
+        return reqs
+
+    # Morpheus owns the provider transport rule: every Story Atom clip frame is
+    # transported first in authored order, with frames[0] as image1. Story Atom
+    # still owns which frames those are and their opening/intermediate/terminal
+    # roles. Repeated anchor rows in references are mechanical duplicates.
+    anchor_roles = dict(expected_anchors)
+    for bucket in ("required", "optional"):
+        for index, row in enumerate(refs.get(bucket) or []):
+            if not isinstance(row, dict):
+                continue
+            reference_id = str(row.get("reference_id") or "")
+            if reference_id not in anchor_roles:
+                continue
+            if row.get("role") != anchor_roles[reference_id]:
+                reqs.append(
+                    _invalid_v2_reference(
+                        f"Story Atom frame {reference_id!r} has contradictory reference role",
+                        bucket=bucket,
+                        index=index,
+                    )
+                )
+
+    reqs = [
+        req
+        for req in reqs
+        if not (
+            req.role == "frame"
+            and req.keys.get("reference_id") in anchor_roles
+        )
+    ]
+    frames = [
+        BindingRequirement(
+            "frame",
+            {
+                "reference_role": role,
+                "reference_id": frame_id,
+                "cid": frame_id,
+                "frame_id": frame_id,
+                "provider_slot": "image1" if index == 0 else f"image{index + 1}",
+            },
+            required=True,
+        )
+        for index, (frame_id, role) in enumerate(expected_anchors)
+    ]
+    return [*frames, *reqs]
 
 
 def binding_requirements(package: dict[str, Any]) -> list[BindingRequirement]:

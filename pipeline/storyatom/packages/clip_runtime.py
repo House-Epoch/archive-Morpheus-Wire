@@ -331,22 +331,30 @@ def speaker_voice_block(package: dict[str, Any]) -> str:
 
 
 def v2_reference_order_block(package: dict[str, Any]) -> str:
-    """Serialize Story Atom's exact required-then-optional reference plan."""
+    """Serialize Story Atom selections in Morpheus provider-slot order."""
     if not is_video_v2(package):
         return ""
-    # The reference plan cannot substitute for the authored frame contract.
-    # Validate each frame role here too because this serializer is callable
-    # independently of clip_runtime_spec.
+    authored_frames: list[tuple[str, str]] = []
     for index, row in enumerate(_v2_list(package.get("frames"), "frames")):
         if not isinstance(row, dict):
             raise RuntimeError(f"v2 frames[{index}] is not an authored object")
-        _v2_text(row.get("frame_id"), f"frames[{index}].frame_id")
+        frame_id = _v2_text(row.get("frame_id"), f"frames[{index}].frame_id")
         role = _v2_text(row.get("role"), f"frames[{index}].role")
         if role not in _V2_ANCHOR_ROLES:
             raise RuntimeError(f"v2 frames[{index}].role {role!r} is not valid")
+        authored_frames.append((frame_id, role))
+
     references = _v2_dict(package.get("references"), "references")
-    lines = ["[REFERENCE PLAN — STORY ATOM AUTHORITY]"]
+    lines = ["[REFERENCE PLAN — STORY ATOM SELECTION / MORPHEUS SLOT ORDER]"]
     position = 0
+    for index, (frame_id, role) in enumerate(authored_frames):
+        position += 1
+        lines.append(
+            f"frames[{index}] -> image{position}: role={role}; reference_id={frame_id}."
+        )
+
+    frame_roles = dict(authored_frames)
+    selected: list[tuple[str, int, str, str]] = []
     for bucket, required in (("required", True), ("optional", False)):
         rows = _v2_list(references.get(bucket), f"references.{bucket}")
         for index, row in enumerate(rows):
@@ -365,13 +373,36 @@ def v2_reference_order_block(package: dict[str, Any]) -> str:
                 raise RuntimeError(
                     f"v2 references.{bucket}[{index}].required must be {str(required).lower()}"
                 )
+            if reference_id in frame_roles:
+                if role != frame_roles[reference_id]:
+                    raise RuntimeError(
+                        f"v2 references.{bucket}[{index}] contradicts frame role for {reference_id}"
+                    )
+                continue
+            selected.append((bucket, index, role, reference_id))
+
+    role_groups = (
+        {"cast_state", "cast_identity", "extra_identity"},
+        {"prop_reference"},
+        {"location_reference"},
+    )
+    emitted: set[tuple[str, int]] = set()
+    for roles in role_groups:
+        for bucket, index, role, reference_id in selected:
+            if role not in roles:
+                continue
             position += 1
-            slot = "primary image" if position == 1 else f"reference image {position}"
+            emitted.add((bucket, index))
             lines.append(
-                f"{bucket}[{index}] -> {slot}: role={role}; reference_id={reference_id}."
+                f"{bucket}[{index}] -> image{position}: role={role}; reference_id={reference_id}."
             )
-    if position == 0:
-        lines.append("No image-conditioning references selected by Story Atom.")
+    for bucket, index, role, reference_id in selected:
+        if (bucket, index) in emitted:
+            continue
+        position += 1
+        lines.append(
+            f"{bucket}[{index}] -> image{position}: role={role}; reference_id={reference_id}."
+        )
     return "\n".join(lines)
 
 
