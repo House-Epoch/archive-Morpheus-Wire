@@ -90,7 +90,26 @@ class ExecutionReport:
     execution_lane: str = ""
 
 
-_REFERENCE_BASE_RENDER_ATTEMPTS = 2
+_REFERENCE_RENDER_ATTEMPTS = 2
+
+
+def _provider_failure_retryable(value: Any) -> bool:
+    """Honor the provider's retry classification without rewriting its prompt."""
+    detail = getattr(value, "error_detail", None)
+    if isinstance(detail, dict):
+        if bool(detail.get("is_retryable") or detail.get("retryable")):
+            return True
+    message = str(value or getattr(value, "error", "") or "").lower()
+    return any(
+        marker in message
+        for marker in (
+            '"is_retryable": true',
+            '"retryable": true',
+            "upstream_transient",
+            "modelratelimiterror",
+            "please try again later",
+        )
+    )
 
 
 def _provider_failure_message(kind: str, output: Any) -> str:
@@ -1055,14 +1074,40 @@ async def execute_planned_item(
                 else ""
             ),
         )
-        attempts = _REFERENCE_BASE_RENDER_ATTEMPTS if kind.endswith("_base") else 1
+        parent_rel = str(parents[0].relative_to(root).as_posix()) if parents else ""
+        # Persist the exact consumed package, revision, prompt and parent before
+        # provider spend.  A thrown provider exception must not erase the input
+        # evidence needed to distinguish authoring, resolution and provider
+        # failures.
+        _stamp(
+            state,
+            item,
+            status="running",
+            extra=_reference_lineage(item, prompt=prompt, parent=parent_rel),
+        )
+        save_production_state(root, state)
+
+        attempts = _REFERENCE_RENDER_ATTEMPTS
         output = None
         for attempt in range(1, attempts + 1):
-            output = await generate("cast_image", payload)
+            try:
+                output = await generate("cast_image", payload)
+            except Exception as exc:
+                if attempt >= attempts or not _provider_failure_retryable(exc):
+                    raise
+                LOGGER.warning(
+                    "package_reference_provider_retry id=%s kind=%s attempt=%s/%s error=%s",
+                    item.identity,
+                    kind,
+                    attempt,
+                    attempts,
+                    exc,
+                )
+                continue
             source = Path(getattr(output, "image_path", None) or "")
             if source.is_file() and source.stat().st_size > 0:
                 break
-            if attempt < attempts:
+            if attempt < attempts and _provider_failure_retryable(output):
                 if source.is_file() and source.stat().st_size <= 0:
                     source.unlink(missing_ok=True)
                 LOGGER.warning(
@@ -1073,11 +1118,12 @@ async def execute_planned_item(
                     attempts,
                     _provider_failure_message(kind, output),
                 )
+                continue
+            break
         source = getattr(output, "image_path", None)
         if not source or not Path(source).is_file() or Path(source).stat().st_size <= 0:
             raise RuntimeError(_provider_failure_message(kind, output))
         _copy_verified_output(root, source, output_rel, kind=kind)
-        parent_rel = str(parents[0].relative_to(root).as_posix()) if parents else ""
         lineage = _reference_lineage(item, prompt=prompt, parent=parent_rel, output=output)
         lineage["artifact_content_hash"] = _artifact_content_hash(root, output_rel)
         _stamp(state, item, status=COMPLETE, artifact=output_rel, extra=lineage)
