@@ -49,6 +49,25 @@ _READINESS_REASON_CODES = {
 }
 
 
+def _readiness_reason_code(readiness: str, reason: str = "") -> str:
+    """Reason code from the planner's exact reason, not readiness alone.
+
+    ``waiting_for_story_atom`` covers two very different situations: a package
+    that has not been authored yet (wait), and a package whose authored payload
+    mechanically violates the renderer contract (waiting will never fix it).
+    Flattening both to ``package_not_provider_ready`` hid a live phase-6 wedge:
+    seven clips authored with duration_s 12-14 against the 2..10 window showed
+    as "Waiting for the current story package." forever (2026-08-19).
+    """
+    if (
+        readiness == "waiting_for_story_atom"
+        and "_authored_" in reason
+        and "invalid" in reason
+    ):
+        return "authored_package_contract_invalid"
+    return _READINESS_REASON_CODES.get(readiness, "artifact_missing")
+
+
 def _safe_execution_contract(
     *,
     lane: str,
@@ -91,6 +110,13 @@ def _safe_execution_contract(
                 "waiting_for_parent": "Waiting for an earlier generated item.",
             }[readiness],
         )
+        if reason_code == "authored_package_contract_invalid":
+            # Not a wait: the authored payload itself violates the renderer
+            # contract and only re-authoring in Story Atom can change it.
+            message = (
+                "The authored package violates the renderer contract; "
+                "re-author this item in Story Atom."
+            )
     elif readiness == "queued":
         state, action, message = "queued", "wait", "Waiting in the generation queue."
     elif readiness == "generating":
@@ -418,7 +444,8 @@ def _clips_from_packages(sa: StoryAtomGraph) -> ProductionSetStatus | None:
         ) or _text(getattr(registry, "current_authoring_revision", ""))
         input_revision = _text(production.get("input_authoring_revision"))
         expected_revision = _text(production.get("expected_authoring_revision"))
-        reason_code = _READINESS_REASON_CODES.get(readiness, "artifact_missing")
+        item_reason = _text(getattr(item, "reason", ""))
+        reason_code = _readiness_reason_code(readiness, item_reason)
         if (
             readiness == "stale"
             and input_revision
@@ -438,6 +465,7 @@ def _clips_from_packages(sa: StoryAtomGraph) -> ProductionSetStatus | None:
             {
                 "packageId": record.identity,
                 "itemId": clip_id,
+                "detail": item_reason,
                 **_safe_execution_contract(
                     lane="clips",
                     readiness=readiness,
@@ -790,8 +818,8 @@ def reference_package_status(sa: StoryAtomGraph) -> ProductionSetStatus | None:
                 **_safe_execution_contract(
                     lane="references",
                     readiness=readiness,
-                    reason_code=_READINESS_REASON_CODES.get(
-                        readiness, "artifact_missing"
+                    reason_code=_readiness_reason_code(
+                        readiness, _text(getattr(item, "reason", ""))
                     ),
                     retryable=readiness in {"failed", "stale", "ready_for_generation"},
                 ),

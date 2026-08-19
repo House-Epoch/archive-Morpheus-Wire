@@ -707,3 +707,43 @@ def test_sublocation_placeholder_counts_by_rendered_edit_not_as_blocked(
     assert rendered.complete == 2
     assert rendered.missing_ids == ()
     assert rendered.blocked_ids == ()
+
+
+def test_authored_contract_violation_is_not_displayed_as_waiting() -> None:
+    # Live 2026-08-19: clips authored with duration_s 12-14 against the 2..10
+    # renderer window surfaced as "Waiting for the current story package."
+    # Waiting can never fix an authored payload; the row must say re-author.
+    from pipeline.storyatom.recovery import (
+        _readiness_reason_code,
+        _safe_execution_contract,
+    )
+
+    reason = (
+        "clip_authored_renderer_contract_invalid: clip duration_s 14 is "
+        "outside Story Atom window 2..10"
+    )
+    code = _readiness_reason_code("waiting_for_story_atom", reason)
+    assert code == "authored_package_contract_invalid"
+    row = _safe_execution_contract(
+        lane="clips",
+        readiness="waiting_for_story_atom",
+        reason_code=code,
+        retryable=False,
+    )
+    assert row["state"] == "blocked"
+    assert "re-author" in row["displayMessage"].lower()
+
+    # A genuinely unauthored package keeps the waiting message.
+    plain = _readiness_reason_code(
+        "waiting_for_story_atom", "package is not provider_ready"
+    )
+    assert plain == "package_not_provider_ready"
+    assert (
+        _safe_execution_contract(
+            lane="clips",
+            readiness="waiting_for_story_atom",
+            reason_code=plain,
+            retryable=False,
+        )["displayMessage"]
+        == "Waiting for the current story package."
+    )

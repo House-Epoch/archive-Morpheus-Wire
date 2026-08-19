@@ -195,3 +195,67 @@ def test_empty_story_atom_package_never_falls_through_to_absent_v5(
     assert issues
     assert "Story Atom authored package" in issues[0]
     assert "cannot complete" in issues[0]
+
+
+def test_native_gate_failure_names_the_unresolved_units(monkeypatch) -> None:
+    # "deliverable_lanes is still false" told the operator nothing while the
+    # real cause was seven clips authored outside the 2..10s renderer window
+    # (live 2026-08-19). The failure text must carry the recovery detail.
+    import pipeline.storyatom.recovery as recovery_module
+    from workers.supabase_pipeline_worker import _native_gate_unresolved_context
+
+    monkeypatch.setattr(
+        recovery_module,
+        "reconcile_storyatom_production",
+        lambda _project_dir, graph=None: {
+            "clips": {
+                "missing": [],
+                "failed": [],
+                "stale": [],
+                "blocked": [
+                    "clip_scene_0002_0001",
+                    "clip_scene_0003_phone_call",
+                ],
+                "details": {
+                    "decisions": [
+                        {
+                            "packageId": "clip_scene_0002_0001",
+                            "detail": (
+                                "clip_authored_renderer_contract_invalid: clip "
+                                "duration_s 14 is outside Story Atom window 2..10"
+                            ),
+                        },
+                        {
+                            "packageId": "clip_scene_0003_phone_call",
+                            "detail": (
+                                "clip_authored_renderer_contract_invalid: clip "
+                                "duration_s 12 is outside Story Atom window 2..10"
+                            ),
+                        },
+                    ]
+                },
+            },
+            "pages": {"missing": [], "failed": [], "stale": [], "blocked": []},
+        },
+    )
+
+    context = _native_gate_unresolved_context(
+        Path("unused"), object(), "deliverable_lanes"
+    )
+
+    assert "clip_scene_0002_0001" in context
+    assert "duration_s 14 is outside Story Atom window 2..10" in context
+    assert "clip_scene_0003_phone_call" in context
+
+
+def test_native_gate_context_is_best_effort(monkeypatch) -> None:
+    import pipeline.storyatom.recovery as recovery_module
+    from workers.supabase_pipeline_worker import _native_gate_unresolved_context
+
+    def _boom(*_args: Any, **_kwargs: Any) -> dict:
+        raise RuntimeError("recovery unavailable")
+
+    monkeypatch.setattr(recovery_module, "reconcile_storyatom_production", _boom)
+    assert _native_gate_unresolved_context(Path("unused"), object(), "deliverable_lanes") == ""
+    # Facts without a lane map stay silent rather than recomputing recovery.
+    assert _native_gate_unresolved_context(Path("unused"), object(), "beats_compiled") == ""

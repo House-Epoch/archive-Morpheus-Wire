@@ -2379,6 +2379,64 @@ _GATE_FACT_BY_TARGET_PHASE = {
     5: "frames_rendered",
     6: "deliverable_lanes",
 }
+def _native_gate_unresolved_context(project_dir: Path, story_atom: Any, required: str) -> str:
+    """Name the exact unresolved units (and why) behind a false native gate fact.
+
+    "deliverable_lanes is still false" told an operator nothing: live on
+    2026-08-19 the real cause was seven clips authored with duration_s 12-14
+    against the renderer's 2..10 window, displayed as "waiting for the story
+    package". The recovery decisions already know the unit ids and the
+    planner's exact reason -- put the first few in the failure text.
+    """
+    lanes = {
+        "references_rendered": ("references",),
+        "frames_rendered": ("frames", "pages"),
+        "deliverable_lanes": ("clips", "pages"),
+    }.get(required, ())
+    if not lanes:
+        return ""
+    try:
+        from pipeline.storyatom.recovery import reconcile_storyatom_production
+
+        recovery = reconcile_storyatom_production(project_dir, graph=story_atom)
+    except Exception:  # noqa: BLE001 - context is best-effort, never the failure
+        return ""
+    parts: list[str] = []
+    for lane in lanes:
+        row = recovery.get(lane) or {}
+        if not isinstance(row, dict):
+            continue
+        decisions = {
+            str(entry.get("packageId") or entry.get("itemId") or ""): entry
+            for entry in (row.get("details") or {}).get("decisions") or []
+            if isinstance(entry, dict)
+        }
+        for unit_id in (
+            *(row.get("missing") or ()),
+            *(row.get("failed") or ()),
+            *(row.get("stale") or ()),
+            *(row.get("blocked") or ()),
+        ):
+            entry = decisions.get(str(unit_id)) or {}
+            detail = str(entry.get("detail") or entry.get("reasonCode") or "unresolved")
+            parts.append(f"{unit_id}: {detail}"[:220])
+    if not parts:
+        return ""
+    shown = "; ".join(parts[:3])
+    more = f" (+{len(parts) - 3} more)" if len(parts) > 3 else ""
+    return f" -- unresolved: {shown}{more}"
+
+
+# Native-branch only. Deliberately NOT in _GATE_FACT_FAILURE_TEXT: the legacy
+# graph-v5 branch keys `required in _GATE_FACT_FAILURE_TEXT` to pick simple
+# facts, and deliverable_lanes there runs the Studio's per-lane predicate
+# (clips_done/pages_done) instead of one shared string.
+_NATIVE_DELIVERABLE_GATE_FAILURE_TEXT = (
+    "deliverable_lanes is still false after video_generation -- one or "
+    "more canonical Story Atom clips (or comic pages) have no current "
+    "durable artifact, so the deliverable gate can never open"
+)
+
 _GATE_FACT_FAILURE_TEXT = {
     "references_rendered": (
         "references_rendered is still false after reference_build -- rendered "
@@ -2523,7 +2581,15 @@ def _gate_fact_success_contract_issues(
                     not renders_video or bool(facts["clips_complete"])
                 ) and (not renders_comic or bool(facts["pages_rendered"])),
             }.get(required, True)
-            return [] if native_fact else [_GATE_FACT_FAILURE_TEXT.get(required, required)]
+            if native_fact:
+                return []
+            issue = _GATE_FACT_FAILURE_TEXT.get(required) or (
+                _NATIVE_DELIVERABLE_GATE_FAILURE_TEXT
+                if required == "deliverable_lanes"
+                else required
+            )
+            issue += _native_gate_unresolved_context(project_dir, story_atom, required)
+            return [issue]
         if story_atom.sandbox_dir is not None:
             # A Story Atom package exists but is empty/unreadable.  That is an
             # active native project with a broken authored graph, not an excuse
@@ -8258,6 +8324,11 @@ async def _run_claimed_job_body(
     # as failure_cause="unknown" with empty signature.
     stderr_tail: list[str] = []
     stdout_tail: list[str] = []
+    # True when the subprocess exited 0 but a success contract (phase-1
+    # skeleton or media gate fact) failed. The tails then describe a run that
+    # SUCCEEDED at the provider layer; classifying them by provider markers
+    # produced "xai_api" for a pure gate-fact failure (live 2026-08-19).
+    success_contract_failed = False
 
     stdout_task = asyncio.create_task(
         _stream_subprocess_output(
@@ -8933,6 +9004,7 @@ async def _run_claimed_job_body(
             contract_issues = _phase1_skeleton_success_contract_issues(project_dir)
             if contract_issues:
                 effective_returncode = 1
+                success_contract_failed = True
                 contract_summary = (
                     "FAIL: Phase 1 skeleton contract failed after subprocess success: "
                     + "; ".join(contract_issues[:8])
@@ -8956,6 +9028,7 @@ async def _run_claimed_job_body(
             )
             if gate_issues:
                 effective_returncode = 1
+                success_contract_failed = True
                 gate_summary = (
                     f"FAIL: Phase {target_phase} gate contract failed after subprocess "
                     "success: " + "; ".join(gate_issues[:8])
@@ -9757,8 +9830,12 @@ async def _run_claimed_job_body(
             # vocabulary defined on `_classify_failure_cause`; `failure_detail`
             # is populated only for pydantic_validation and may be None when
             # the stderr format doesn't match the v2 header regex.
-            failure_cause = _classify_failure_cause(
-                stderr_tail, effective_returncode, stdout_tail
+            failure_cause = (
+                "pipeline_fail"
+                if success_contract_failed
+                else _classify_failure_cause(
+                    stderr_tail, effective_returncode, stdout_tail
+                )
             )
             failure_detail: dict[str, str | None] | None = None
             if failure_cause == "pydantic_validation":
