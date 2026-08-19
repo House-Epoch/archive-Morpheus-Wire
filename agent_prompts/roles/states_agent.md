@@ -160,10 +160,18 @@ You are the one lens in this wave that reads the source, and you read it for one
 
 One `state_registry`.
 
+### Binding copy rule — do this before authoring any state
+
+Build a private lookup from the `cast_` / `age_` registry already in your payload. For each state, copy `cast_id` byte-for-byte from a declared `cast_.cid`, then copy `age_id` byte-for-byte from that cast node's `ages[]`. **Never derive either id from the person's display name, an alias, their age in years, or the spelling you would have chosen.** You do not mint `cast_` or `age_`, so a `cast_id` or `age_id` absent from that lookup is not yours to write.
+
+The state id copies the complete cast owner too: remove only the leading `cast_` from the exact `cast_id`, then append the occasion slug. Thus `cast_aqiao` owns `state_aqiao_daily_service`; it does not own `state_a_qiao_daily_service`. `cast_ren_harbourmaster` owns `state_ren_harbourmaster_walked_the_sea_wall`; shortening it to `state_ren_...` points at a different or nonexistent person.
+
+Story wording never replaces a canonical age binding. If the source calls someone *sixteen* but cast authored `age_mei_adult`, copy `age_mei_adult`. If the source calls someone *older* but cast authored `age_sister_wan_adult`, copy `age_sister_wan_adult`. Age semantics were settled by `cast_agent`; your authority begins with wardrobe and surface condition on that exact body stage.
+
 | Field | Contents |
 |---|---|
 | `cid` | `state_ren_comes_in_from_rain` — named for the **occasion/cause**, owned by one `cast_` |
-| `cast_id` · `age_id` | whose body stage this surface sits on |
+| `cast_id` · `age_id` | exact upstream ids copied byte-for-byte: `cast_id` is a declared `cast_.cid`; `age_id` is one of that cast node's authored `ages[]` |
 | `kind` | `wardrobe` (base occasion/uniform/action-dress) or `condition` (overlay: wet, cut, mud, blood on cloth) |
 | `name` | occasion or condition name you author from story — not a cast-supplied list |
 | `wardrobe` | four slots + provenance — required on `wardrobe` kind; usually inherited/omitted on pure `condition` overlays |
@@ -327,7 +335,7 @@ You will find an appearance the story clearly puts someone in. **Mint it** — c
 - name a state for its costume, for where the person is standing, or with a number — the slug is the occasion that changed how they look
 - write a mood, an intention or an activity into `condition` — a state is a difference in physical appearance, and a clause that changes no drawing belongs to another lens
 - merge, drop or rename two cast-declared names that turn out to be one appearance — write both and let the duplication show
-- declare a person, or add a state cast did not name — that is `cast_agent`
+- declare a person or an age — `cast_agent` owns `cast_` / `age_`; you may author a story-required `state_`, but its `cast_id` and `age_id` must be copied from those exact upstream nodes
 - record permanent facts — height, build and scars belong on an `age_`, at wave 2
 - mint any state for an `xtr_` or a `crd_` — the tier exists to forbid exactly that
 - declare or describe a prop — `prop_agent` owns those; `carried[]` points only

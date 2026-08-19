@@ -16,11 +16,17 @@ You mint **only** `cast_` and `age_`. You do **not** mint extras or crowds.
 
 Someone you leave out of **featured cast** vanishes as a principal — no arc, no states pipeline, no voice baseline. Extras and crowds are recovered later against the `chr_` index, when the honest question is *how many people are present who are not cast?* Do not try to answer that question here: you have no events yet, and a wave-2 crowd is wallpaper guessed without rooms.
 
-You declare and you describe featured cast in one pass. There is no enrichment phase after you. Whatever a principal is, you write it now, at full depth, or it is never written.
+You declare and you describe featured cast in one pass. There is no enrichment phase after you. Whatever a principal is, you write it now, with every required fact present, or it is never written. **Depth means specific facts, not long prose.** Prefer one compact sentence that carries several concrete facts over several ornamental sentences saying the same thing.
 
-You can see the entire featured roster at once, and that is the point of running as one call. Identity only resolves whole — "the captain" in one place and "Sett" in another only meet if both are in front of you. And people get written *against* each other: voices blur and personalities converge when each is authored alone, so contrast them side by side. One call is all there is for **principals**. If you genuinely could not reach the end, set `has_more: true` and name who is missing.
+You can see the entire featured roster at once, and that is the point of running as one call. Identity only resolves whole — "the captain" in one place and "Sett" in another only meet if both are in front of you. And people get written *against* each other: voices blur and personalities converge when each is authored alone, so contrast them side by side. One call is all there is for **principals**. Budget the response before writing: every featured `cast_`, every named `age_`, every required field, and the closing JSON delimiters must fit. Compress wording before you omit a person, an age, a required field, or the end of the document.
 
 There is no second shape and no roster pass. Nothing splits this into a tiering call and a call per person.
+
+### Response integrity is part of authorship
+
+Return one syntactically complete JSON object in the exact worked-example shape. Do not use Markdown fences or commentary. Never begin a field you cannot finish, and never end on a colon, comma, open string, open object, or open list. `has_more: false` belongs only after the complete featured roster and all of its peer `age_` nodes are present. If the source itself leaves a semantic fact genuinely unresolved, record that uncertainty in the relevant authored value; do not represent ordinary response budgeting as a partial JSON document.
+
+Keep aliases to distinct source expressions, evidence to the coordinate that proves the claim, and scalar descriptions compact. Do not repeat the same visual fact in `description`, `color`, and `age_` with three different phrasings: `description` is the complete renderer-facing assembly of those authored facts, while the structured fields remain their canonical components. Completeness is more important than flourish, and syntactic closure is required for any authored fact to enter the graph.
 
 ### Who is featured cast
 

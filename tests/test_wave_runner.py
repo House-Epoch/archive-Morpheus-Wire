@@ -37,7 +37,7 @@ from storyatom.llm.client import LlmError, LlmResult, RetryPolicy
 from storyatom.policy import FREEDOMS, SCOPES, Band, RunPolicy, resolve_policy
 from storyatom.store.db import AmbiguousScopeError, Store
 from storyatom.waves import gates
-from storyatom.waves.runner import PrefixMismatch, WaveRunner
+from storyatom.waves.runner import AuthoringWaveFailed, PrefixMismatch, WaveRunner
 from storyatom.waves.spec import AGENTS, SCOPE_BRANCHING_WAVES, SCOPE_SHARED_WAVES
 
 SOURCE = (
@@ -609,6 +609,26 @@ class TestVerbatim(RunnerTestCase):
             self.tmp / "agents" / "wave_2" / "cast_agent" / "main.output.json"
         ).read_text(encoding="utf-8")
         self.assertEqual(recorded, "I could not do that, sorry.")
+
+    def test_unparsed_wave_stops_before_downstream_authorship(self) -> None:
+        """A bad 200 response is durable, but never becomes a partial graph."""
+        runner = self.runner(lambda n, user: "{\"nodes\": [{\"cid\":")
+
+        with self.assertRaises(AuthoringWaveFailed) as caught:
+            self.run_async(runner.run(["2", "2.2"]))
+
+        self.assertIn("wave 2", str(caught.exception))
+        self.assertIn("downstream waves were not started", str(caught.exception))
+        self.assertEqual([wave.wave for wave in runner.report.waves], ["2"])
+        self.assertGreater(len(runner.report.waves[0].agents), 1)
+        self.assertTrue(all(
+            not call.parsed
+            for agent in runner.report.waves[0].agents
+            for call in agent.calls
+        ))
+        persisted = json.loads((self.tmp / "run_report.json").read_text(encoding="utf-8"))
+        self.assertEqual([wave["wave"] for wave in persisted["waves"]], ["2"])
+        self.assertGreater(persisted["problem_count"], 0)
 
     def test_a_transport_failure_is_retried_and_an_answer_is_not(self) -> None:
         def responder(n, user):
