@@ -28,6 +28,7 @@ XAI_RESCUE_CELL = 512
 XAI_RESCUE_MAX_TILES = 6
 PROMPT_SHEET_SIZE = (2048, 2048)
 PROMPT_SHEET_FONT = 32
+PROMPT_OVERFLOW_FONT = 10
 PROMPT_SHEET_MARGIN = 72
 PROMPT_IMAGE_TRIGGER_CHARS = 3200
 SHEET_BG = (18, 18, 18)
@@ -170,12 +171,12 @@ def _sheet_image(paths: list[Path], dst: Path, *, cell: int, columns: int) -> Pa
     return dst
 
 
-def _prompt_sheet(prompt_text: str, dst: Path) -> Path:
+def _prompt_sheet(prompt_text: str, dst: Path, *, font_size: int = PROMPT_SHEET_FONT) -> Path:
     dst.parent.mkdir(parents=True, exist_ok=True)
     width, height = PROMPT_SHEET_SIZE
     image = Image.new("RGB", (width, height), SHEET_BG)
     draw = ImageDraw.Draw(image)
-    font = _load_font(PROMPT_SHEET_FONT)
+    font = _load_font(font_size)
     usable_width = width - PROMPT_SHEET_MARGIN * 2
     avg_char_width = max(8, int(font.size * 0.62)) if hasattr(font, "size") else 18
     wrap_chars = max(40, usable_width // avg_char_width)
@@ -188,20 +189,25 @@ def _prompt_sheet(prompt_text: str, dst: Path) -> Path:
         wrapped_lines.extend(textwrap.wrap(paragraph, width=wrap_chars) or [""])
 
     y = PROMPT_SHEET_MARGIN
-    line_height = PROMPT_SHEET_FONT + 10
+    line_height = font_size + max(4, font_size // 3)
     for line in wrapped_lines:
         if y + line_height > height - PROMPT_SHEET_MARGIN:
             break
         draw.text((PROMPT_SHEET_MARGIN, y), line, fill=SHEET_FG, font=font)
         y += line_height
 
-    image.save(dst, format="PNG")
+    image.save(dst, format="PNG", dpi=(72, 72))
     return dst
 
 
 def prompt_sheet_image(prompt_text: str, dst: Path) -> Path:
     """Render structured prompt text as a PNG reference sheet."""
     return _prompt_sheet(prompt_text, dst)
+
+
+def prompt_overflow_image(prompt_text: str, dst: Path) -> Path:
+    """Render provider-overflow instructions at 2K and 10 pt."""
+    return _prompt_sheet(prompt_text, dst, font_size=PROMPT_OVERFLOW_FONT)
 
 
 def _split_prompt_for_image(prompt_text: str) -> tuple[str, str]:

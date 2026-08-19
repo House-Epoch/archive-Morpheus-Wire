@@ -55,7 +55,7 @@ from .models import (
     VideoClipInput,
     VideoClipOutput,
 )
-from .reference_pack import prompt_sheet_image
+from .reference_pack import prompt_overflow_image, prompt_sheet_image
 
 try:
     from observability.api_call_logger import generation_ledger
@@ -93,6 +93,9 @@ XAI_VIDEO_RESOLUTION = "480p"
 # provider contract at the final request boundary so every caller (including
 # resumed Story Atom checkpoints) gets the same deterministic protection.
 XAI_VIDEO_PROMPT_MAX_CHARS = 4096
+XAI_VIDEO_OVERFLOW_NOTICE = (
+    "\n\nAdditional instructions continue in the final reference image prompt.png."
+)
 # Documented statuses: pending / done / expired / failed. Only `done` yields a
 # video; `expired` and `failed` are terminal misses. Anything else — including
 # a status xAI adds later — means keep polling, because treating an unknown
@@ -111,6 +114,17 @@ def _xai_video_prompt(prompt: str) -> str:
         XAI_VIDEO_PROMPT_MAX_CHARS,
     )
     return prompt[: XAI_VIDEO_PROMPT_MAX_CHARS - 3].rstrip() + "..."
+
+
+def _split_xai_video_prompt(prompt: str) -> tuple[str, str]:
+    """Keep provider text within contract and return lossless image overflow."""
+    if len(prompt) <= XAI_VIDEO_PROMPT_MAX_CHARS:
+        return prompt, ""
+    head_limit = XAI_VIDEO_PROMPT_MAX_CHARS - len(XAI_VIDEO_OVERFLOW_NOTICE)
+    return (
+        prompt[:head_limit].rstrip() + XAI_VIDEO_OVERFLOW_NOTICE,
+        prompt[head_limit:].lstrip(),
+    )
 
 
 def _xai_error_text(body: dict[str, Any]) -> str:
@@ -645,6 +659,7 @@ class VideoClipHandler(BaseHandler):
             or (inp.motion_prompt or "").strip()
             or "Cinematic motion clip with native audio."
         )
+        provider_prompt, overflow_prompt = _split_xai_video_prompt(full_prompt)
 
         prompt_sheet_path: Path | None = None
         prompt_sheet_video_text = inp.prompt_sheet_video_text
@@ -654,6 +669,12 @@ class VideoClipHandler(BaseHandler):
             prompt_sheet_path = prompt_sheet_image(
                 prompt_sheet_video_text,
                 inp.output_dir / "video" / "ref_packs" / inp.frame_id / "prompt_sheet_video.png",
+            )
+        overflow_prompt_path: Path | None = None
+        if overflow_prompt:
+            overflow_prompt_path = prompt_overflow_image(
+                overflow_prompt,
+                inp.output_dir / "video" / "ref_packs" / inp.frame_id / "prompt.png",
             )
 
         # R2V only needs these reference image classes:
@@ -686,7 +707,11 @@ class VideoClipHandler(BaseHandler):
         if (
             inp.authoritative_reference_plan
             and prompt_sheet_path is not None
-            and len(conditioning_refs) >= R2V_REFERENCE_IMAGE_LIMIT - len(reference_paths)
+            and len(conditioning_refs) >= (
+                R2V_REFERENCE_IMAGE_LIMIT
+                - len(reference_paths)
+                - (1 if overflow_prompt_path else 0)
+            )
         ):
             # The selected image references fill every
             # provider slot. A Morpheus-rendered prompt sheet is packaging
@@ -698,6 +723,7 @@ class VideoClipHandler(BaseHandler):
             R2V_REFERENCE_IMAGE_LIMIT
             - len(reference_paths)
             - (1 if prompt_sheet_path else 0)
+            - (1 if overflow_prompt_path else 0)
         )
         for idx, ref_path in enumerate(conditioning_refs[:max(0, middle_limit)]):
             normalized = self._normalize_reference_to_16x9(
@@ -711,6 +737,10 @@ class VideoClipHandler(BaseHandler):
             )
             scratch_normalized.append(normalized_sheet)
             reference_paths.append(normalized_sheet)
+        if overflow_prompt_path:
+            # Keep the requested 2048x2048 PNG intact: normalizing this text
+            # sheet to the 16:9 photo-reference shape would reduce legibility.
+            reference_paths.append(overflow_prompt_path)
 
         try:
             reference_path_metadata = [file_metadata(path) for path in reference_paths]
@@ -734,13 +764,16 @@ class VideoClipHandler(BaseHandler):
             if prompt_sheet_path:
                 with suppress(OSError):
                     prompt_sheet_path.unlink()
+            if overflow_prompt_path:
+                with suppress(OSError):
+                    overflow_prompt_path.unlink()
             for scratch in scratch_normalized:
                 with suppress(OSError):
                     scratch.unlink()
 
         pred_input = self.xai_video_payload(
             model=model,
-            prompt=full_prompt,
+            prompt=provider_prompt,
             reference_uris=reference_uris,
             duration=duration,
         )
@@ -761,6 +794,8 @@ class VideoClipHandler(BaseHandler):
             "original_prompt_sheet_video_text": inp.prompt_sheet_video_text or "",
             "prompt_parts": prompt_parts,
             "full_prompt": full_prompt,
+            "provider_prompt": provider_prompt,
+            "overflow_prompt": overflow_prompt,
             "duration_requested": inp.suggested_duration,
             "duration_normalized": duration,
         }
@@ -779,6 +814,7 @@ class VideoClipHandler(BaseHandler):
             "conditioning": len(conditioning_refs),
             "sent_to_provider": len(reference_uris),
             "prompt_sheet_included": bool(prompt_sheet_path),
+            "prompt_overflow_included": bool(overflow_prompt_path),
         }
 
         def _write_audit() -> None:
@@ -832,6 +868,13 @@ class VideoClipHandler(BaseHandler):
                 "kind": "prompt_sheet",
                 "source": "video/ref_packs/" + inp.frame_id + "/prompt_sheet_video.png",
             })
+        if overflow_prompt_path:
+            ledger_assets.append({
+                "position": len(ledger_assets) + 1,
+                "label": "prompt",
+                "kind": "prompt_overflow",
+                "source": "video/ref_packs/" + inp.frame_id + "/prompt.png",
+            })
 
         _write_audit()
 
@@ -842,12 +885,12 @@ class VideoClipHandler(BaseHandler):
         try:
             with generation_ledger(
                 input_assets=ledger_assets,
-                prompt_text=full_prompt,
+                prompt_text=provider_prompt,
                 output_asset_path=str(output_path.relative_to(inp.output_dir)),
             ):
                 pred_input, completed = await self._xai_video_generate(
                     model=model,
-                    prompt=full_prompt,
+                    prompt=provider_prompt,
                     reference_uris=reference_uris,
                     duration=duration,
                     extra_headers=request_headers,
