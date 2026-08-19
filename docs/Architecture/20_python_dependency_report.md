@@ -1,6 +1,6 @@
 # Python Dependency Report
 
-- Generated at: `2026-08-19T20:27:18.524833+00:00`
+- Generated at: `2026-08-19T20:32:42.345697+00:00`
 - Repo root: `REPO_ROOT`
 - Python modules indexed: `1196`
 - Internal dependency edges: `3749`
@@ -25,14 +25,14 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.phases.phase_6_video` -> `28` internal imports
 - `pipeline.spatial.worldform.worldform` -> `26` internal imports
 - `web.workspace_api` -> `22` internal imports
-- `web.workspace_snapshot` -> `22` internal imports
 - `pipeline.phases.phase_3_graph` -> `22` internal imports
+- `web.workspace_snapshot` -> `22` internal imports
 - `pipeline.phases.phase_5_frames` -> `20` internal imports
-- `pipeline.llm.media_tools_agent` -> `19` internal imports
-- `tests.test_storyatom_packages` -> `19` internal imports
 - `tests.test_media_tools_review_regressions` -> `19` internal imports
+- `tests.test_storyatom_packages` -> `19` internal imports
+- `pipeline.llm.media_tools_agent` -> `19` internal imports
 - `pipeline.handlers.location_grid` -> `18` internal imports
-- `pipeline.phases.phase_1_outline` -> `17` internal imports
+- `pipeline.graph.phase2_node_rep` -> `17` internal imports
 
 ## Highest Fan-In Modules
 
@@ -48,10 +48,10 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.storyatom.production_state` <- `43` internal dependents
 - `pipeline.project_runtime_config` <- `41` internal dependents
 - `web.workspace_graph_v5` <- `40` internal dependents
-- `core.usage_tracking` <- `38` internal dependents
 - `pipeline.storyatom.v15_graph` <- `38` internal dependents
-- `pipeline.ensemble.media_runtime` <- `37` internal dependents
+- `core.usage_tracking` <- `38` internal dependents
 - `pipeline.graph.schema_support` <- `37` internal dependents
+- `pipeline.ensemble.media_runtime` <- `37` internal dependents
 - `web` <- `35` internal dependents
 - `pipeline.handlers.models` <- `35` internal dependents
 - `web.workspace_api` <- `33` internal dependents

@@ -896,6 +896,10 @@ def test_graph_reference_missing_agent_visual_fields_fails_closed() -> None:
 def test_named_sublocation_without_description_uses_parent_edit_context() -> None:
     class _SublocationSA(_PromptSA):
         @staticmethod
+        def locations() -> list[dict]:
+            return [{"cid": "loc_studio", "name": "United Western Recorders"}]
+
+        @staticmethod
         def node(cid: str) -> dict | None:
             if cid == "loc_studio":
                 return {
@@ -910,7 +914,6 @@ def test_named_sublocation_without_description_uses_parent_edit_context() -> Non
         {
             "cid": "subloc_studio_vocal_booth",
             "name": "Vocal booth",
-            "edges": [{"type": "belongs_to", "to": "loc_studio"}],
         },
         role="location",
         strict_agent_authority=True,
