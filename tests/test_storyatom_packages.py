@@ -577,6 +577,66 @@ async def test_package_native_base_preserves_provider_failure_detail(
     assert '"retryable": true' in error
 
 
+@pytest.mark.asyncio
+async def test_package_reference_retries_a_classified_provider_exception(
+    tmp_path: Path,
+) -> None:
+    project = _project_with_handoff(tmp_path, _manifest(CAST_BASE))
+    calls = 0
+
+    async def generate(_name: str, _payload: object) -> object:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError(
+                'ModelRateLimitError: high demand '
+                '{"failure_type":"UPSTREAM_TRANSIENT","is_retryable":true}'
+            )
+        out = project / "provider-stage" / "retry-after-exception.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"image")
+        return SimpleNamespace(image_path=out, error=None, error_detail=None)
+
+    report = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["cast_base"],
+        scope="short-film",
+    )
+
+    assert calls == 2
+    assert report.failed == []
+    assert report.completed == ["pkg_cast_ren"]
+
+
+@pytest.mark.asyncio
+async def test_failed_reference_retains_exact_pre_spend_inputs(
+    tmp_path: Path,
+) -> None:
+    project = _project_with_handoff(tmp_path, _manifest(CAST_BASE))
+
+    async def generate(_name: str, _payload: object) -> object:
+        raise RuntimeError(
+            'provider unavailable '
+            '{"failure_type":"UPSTREAM_TRANSIENT","is_retryable":true}'
+        )
+
+    report = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["cast_base"],
+        scope="short-film",
+    )
+
+    row = load_production_state(project)["artifacts"]["pkg_cast_ren"]
+    assert report.failed == ["pkg_cast_ren"]
+    assert row["status"] == "failed"
+    assert row["story_atom_package"]["package_id"] == "pkg_cast_ren"
+    assert row["exact_provider_prompt"]
+    assert row["authoring_revision"] == row["input_authoring_revision"]
+    assert "UPSTREAM_TRANSIENT" in row["error"]
+
+
 def test_crowd_base_uses_legacy_group_prefix_and_packaged_identity() -> None:
     package = {
         "package_kind": "cast_base",
