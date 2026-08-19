@@ -947,7 +947,9 @@ def _story_atom_verdict(
             # A -> B handoff from ever funding its media-only frame claim.
             authority = resolve_package_authority(
                 project_dir,
-                allow_incomplete=True,
+                allowed_gap_kinds=(
+                    {"clip_plan_missing"} if stage == "frames" else set()
+                ),
             )
         except PackageReadError:
             # Same stale-handoff case as references: the Store/graph still
