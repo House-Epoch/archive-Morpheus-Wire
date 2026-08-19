@@ -132,6 +132,52 @@ async def test_video_clip_handler_quotes_dialogue_in_the_video_prompt(tmp_path: 
 
 
 @pytest.mark.asyncio
+async def test_video_clip_handler_sends_2k_prompt_overflow_png_last(tmp_path: Path) -> None:
+    frame_path = tmp_path / "frames" / "f_001.png"
+    frame_path.parent.mkdir(parents=True)
+    Image.new("RGB", (32, 18), color=(10, 20, 30)).save(frame_path)
+
+    handler = VideoClipHandler(replicate_token="rep-token", xai_key="xai-key")
+    uploaded_paths: list[Path] = []
+    pred_inputs: list[dict] = []
+
+    async def upload_many(paths: list[Path]) -> list[str]:
+        uploaded_paths.extend(paths)
+        with Image.open(paths[-1]) as overflow_image:
+            assert paths[-1].name == "prompt.png"
+            assert overflow_image.size == (2048, 2048)
+        return [f"data:image/png;base64,{path.name.encode().hex()}" for path in paths]
+
+    async def download_output(url: str, output_path: Path) -> Path:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(b"video")
+        return output_path
+
+    handler.upload_many = upload_many  # type: ignore[method-assign]
+    handler.download_output = download_output  # type: ignore[method-assign]
+    _capture_xai_calls(handler, pred_inputs)
+
+    result = await handler.generate(
+        VideoClipInput(
+            frame_id="f_001",
+            dialogue_text="",
+            motion_prompt="Motion: " + ("precise instruction " * 400),
+            frame_image_path=frame_path,
+            reference_images=[],
+            suggested_duration=1,
+            output_dir=tmp_path,
+        )
+    )
+
+    assert result.success is True
+    assert uploaded_paths[-1].name == "prompt.png"
+    assert len(pred_inputs[0]["prompt"]) <= 4096
+    assert pred_inputs[0]["reference_images"][-1]["url"].endswith(
+        "70726f6d70742e706e67"
+    )
+
+
+@pytest.mark.asyncio
 async def test_video_clip_handler_drops_duplicate_dialogue_sections_when_prefixing_dialogue(tmp_path: Path) -> None:
     frame_path = tmp_path / "frames" / "f_001.png"
     frame_path.parent.mkdir(parents=True)

@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-19T18:59:16.253186+00:00`
+- Generated at: `2026-08-19T19:02:37.850718+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2038`
 - Text files embedded: `1995`
 - Binary files summarized: `43`
-- Total bytes scanned: `32224317`
+- Total bytes scanned: `32228882`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -253311,6 +253311,7 @@ XAI_RESCUE_CELL = 512
 XAI_RESCUE_MAX_TILES = 6
 PROMPT_SHEET_SIZE = (2048, 2048)
 PROMPT_SHEET_FONT = 32
+PROMPT_OVERFLOW_FONT = 10
 PROMPT_SHEET_MARGIN = 72
 PROMPT_IMAGE_TRIGGER_CHARS = 3200
 SHEET_BG = (18, 18, 18)
@@ -253453,12 +253454,12 @@ def _sheet_image(paths: list[Path], dst: Path, *, cell: int, columns: int) -> Pa
     return dst
 
 
-def _prompt_sheet(prompt_text: str, dst: Path) -> Path:
+def _prompt_sheet(prompt_text: str, dst: Path, *, font_size: int = PROMPT_SHEET_FONT) -> Path:
     dst.parent.mkdir(parents=True, exist_ok=True)
     width, height = PROMPT_SHEET_SIZE
     image = Image.new("RGB", (width, height), SHEET_BG)
     draw = ImageDraw.Draw(image)
-    font = _load_font(PROMPT_SHEET_FONT)
+    font = _load_font(font_size)
     usable_width = width - PROMPT_SHEET_MARGIN * 2
     avg_char_width = max(8, int(font.size * 0.62)) if hasattr(font, "size") else 18
     wrap_chars = max(40, usable_width // avg_char_width)
@@ -253471,20 +253472,25 @@ def _prompt_sheet(prompt_text: str, dst: Path) -> Path:
         wrapped_lines.extend(textwrap.wrap(paragraph, width=wrap_chars) or [""])
 
     y = PROMPT_SHEET_MARGIN
-    line_height = PROMPT_SHEET_FONT + 10
+    line_height = font_size + max(4, font_size // 3)
     for line in wrapped_lines:
         if y + line_height > height - PROMPT_SHEET_MARGIN:
             break
         draw.text((PROMPT_SHEET_MARGIN, y), line, fill=SHEET_FG, font=font)
         y += line_height
 
-    image.save(dst, format="PNG")
+    image.save(dst, format="PNG", dpi=(72, 72))
     return dst
 
 
 def prompt_sheet_image(prompt_text: str, dst: Path) -> Path:
     """Render structured prompt text as a PNG reference sheet."""
     return _prompt_sheet(prompt_text, dst)
+
+
+def prompt_overflow_image(prompt_text: str, dst: Path) -> Path:
+    """Render provider-overflow instructions at 2K and 10 pt."""
+    return _prompt_sheet(prompt_text, dst, font_size=PROMPT_OVERFLOW_FONT)
 
 
 def _split_prompt_for_image(prompt_text: str) -> tuple[str, str]:
@@ -254167,7 +254173,7 @@ from .models import (
     VideoClipInput,
     VideoClipOutput,
 )
-from .reference_pack import prompt_sheet_image
+from .reference_pack import prompt_overflow_image, prompt_sheet_image
 
 try:
     from observability.api_call_logger import generation_ledger
@@ -254205,6 +254211,9 @@ XAI_VIDEO_RESOLUTION = "480p"
 # provider contract at the final request boundary so every caller (including
 # resumed Story Atom checkpoints) gets the same deterministic protection.
 XAI_VIDEO_PROMPT_MAX_CHARS = 4096
+XAI_VIDEO_OVERFLOW_NOTICE = (
+    "\n\nAdditional instructions continue in the final reference image prompt.png."
+)
 # Documented statuses: pending / done / expired / failed. Only `done` yields a
 # video; `expired` and `failed` are terminal misses. Anything else — including
 # a status xAI adds later — means keep polling, because treating an unknown
@@ -254223,6 +254232,17 @@ def _xai_video_prompt(prompt: str) -> str:
         XAI_VIDEO_PROMPT_MAX_CHARS,
     )
     return prompt[: XAI_VIDEO_PROMPT_MAX_CHARS - 3].rstrip() + "..."
+
+
+def _split_xai_video_prompt(prompt: str) -> tuple[str, str]:
+    """Keep provider text within contract and return lossless image overflow."""
+    if len(prompt) <= XAI_VIDEO_PROMPT_MAX_CHARS:
+        return prompt, ""
+    head_limit = XAI_VIDEO_PROMPT_MAX_CHARS - len(XAI_VIDEO_OVERFLOW_NOTICE)
+    return (
+        prompt[:head_limit].rstrip() + XAI_VIDEO_OVERFLOW_NOTICE,
+        prompt[head_limit:].lstrip(),
+    )
 
 
 def _xai_error_text(body: dict[str, Any]) -> str:
@@ -254757,6 +254777,7 @@ class VideoClipHandler(BaseHandler):
             or (inp.motion_prompt or "").strip()
             or "Cinematic motion clip with native audio."
         )
+        provider_prompt, overflow_prompt = _split_xai_video_prompt(full_prompt)
 
         prompt_sheet_path: Path | None = None
         prompt_sheet_video_text = inp.prompt_sheet_video_text
@@ -254766,6 +254787,12 @@ class VideoClipHandler(BaseHandler):
             prompt_sheet_path = prompt_sheet_image(
                 prompt_sheet_video_text,
                 inp.output_dir / "video" / "ref_packs" / inp.frame_id / "prompt_sheet_video.png",
+            )
+        overflow_prompt_path: Path | None = None
+        if overflow_prompt:
+            overflow_prompt_path = prompt_overflow_image(
+                overflow_prompt,
+                inp.output_dir / "video" / "ref_packs" / inp.frame_id / "prompt.png",
             )
 
         # R2V only needs these reference image classes:
@@ -254798,7 +254825,11 @@ class VideoClipHandler(BaseHandler):
         if (
             inp.authoritative_reference_plan
             and prompt_sheet_path is not None
-            and len(conditioning_refs) >= R2V_REFERENCE_IMAGE_LIMIT - len(reference_paths)
+            and len(conditioning_refs) >= (
+                R2V_REFERENCE_IMAGE_LIMIT
+                - len(reference_paths)
+                - (1 if overflow_prompt_path else 0)
+            )
         ):
             # The selected image references fill every
             # provider slot. A Morpheus-rendered prompt sheet is packaging
@@ -254810,6 +254841,7 @@ class VideoClipHandler(BaseHandler):
             R2V_REFERENCE_IMAGE_LIMIT
             - len(reference_paths)
             - (1 if prompt_sheet_path else 0)
+            - (1 if overflow_prompt_path else 0)
         )
         for idx, ref_path in enumerate(conditioning_refs[:max(0, middle_limit)]):
             normalized = self._normalize_reference_to_16x9(
@@ -254823,6 +254855,10 @@ class VideoClipHandler(BaseHandler):
             )
             scratch_normalized.append(normalized_sheet)
             reference_paths.append(normalized_sheet)
+        if overflow_prompt_path:
+            # Keep the requested 2048x2048 PNG intact: normalizing this text
+            # sheet to the 16:9 photo-reference shape would reduce legibility.
+            reference_paths.append(overflow_prompt_path)
 
         try:
             reference_path_metadata = [file_metadata(path) for path in reference_paths]
@@ -254846,13 +254882,16 @@ class VideoClipHandler(BaseHandler):
             if prompt_sheet_path:
                 with suppress(OSError):
                     prompt_sheet_path.unlink()
+            if overflow_prompt_path:
+                with suppress(OSError):
+                    overflow_prompt_path.unlink()
             for scratch in scratch_normalized:
                 with suppress(OSError):
                     scratch.unlink()
 
         pred_input = self.xai_video_payload(
             model=model,
-            prompt=full_prompt,
+            prompt=provider_prompt,
             reference_uris=reference_uris,
             duration=duration,
         )
@@ -254873,6 +254912,8 @@ class VideoClipHandler(BaseHandler):
             "original_prompt_sheet_video_text": inp.prompt_sheet_video_text or "",
             "prompt_parts": prompt_parts,
             "full_prompt": full_prompt,
+            "provider_prompt": provider_prompt,
+            "overflow_prompt": overflow_prompt,
             "duration_requested": inp.suggested_duration,
             "duration_normalized": duration,
         }
@@ -254891,6 +254932,7 @@ class VideoClipHandler(BaseHandler):
             "conditioning": len(conditioning_refs),
             "sent_to_provider": len(reference_uris),
             "prompt_sheet_included": bool(prompt_sheet_path),
+            "prompt_overflow_included": bool(overflow_prompt_path),
         }
 
         def _write_audit() -> None:
@@ -254944,6 +254986,13 @@ class VideoClipHandler(BaseHandler):
                 "kind": "prompt_sheet",
                 "source": "video/ref_packs/" + inp.frame_id + "/prompt_sheet_video.png",
             })
+        if overflow_prompt_path:
+            ledger_assets.append({
+                "position": len(ledger_assets) + 1,
+                "label": "prompt",
+                "kind": "prompt_overflow",
+                "source": "video/ref_packs/" + inp.frame_id + "/prompt.png",
+            })
 
         _write_audit()
 
@@ -254954,12 +255003,12 @@ class VideoClipHandler(BaseHandler):
         try:
             with generation_ledger(
                 input_assets=ledger_assets,
-                prompt_text=full_prompt,
+                prompt_text=provider_prompt,
                 output_asset_path=str(output_path.relative_to(inp.output_dir)),
             ):
                 pred_input, completed = await self._xai_video_generate(
                     model=model,
-                    prompt=full_prompt,
+                    prompt=provider_prompt,
                     reference_uris=reference_uris,
                     duration=duration,
                     extra_headers=request_headers,
@@ -638371,6 +638420,52 @@ async def test_video_clip_handler_quotes_dialogue_in_the_video_prompt(tmp_path: 
 
 
 @pytest.mark.asyncio
+async def test_video_clip_handler_sends_2k_prompt_overflow_png_last(tmp_path: Path) -> None:
+    frame_path = tmp_path / "frames" / "f_001.png"
+    frame_path.parent.mkdir(parents=True)
+    Image.new("RGB", (32, 18), color=(10, 20, 30)).save(frame_path)
+
+    handler = VideoClipHandler(replicate_token="rep-token", xai_key="xai-key")
+    uploaded_paths: list[Path] = []
+    pred_inputs: list[dict] = []
+
+    async def upload_many(paths: list[Path]) -> list[str]:
+        uploaded_paths.extend(paths)
+        with Image.open(paths[-1]) as overflow_image:
+            assert paths[-1].name == "prompt.png"
+            assert overflow_image.size == (2048, 2048)
+        return [f"data:image/png;base64,{path.name.encode().hex()}" for path in paths]
+
+    async def download_output(url: str, output_path: Path) -> Path:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(b"video")
+        return output_path
+
+    handler.upload_many = upload_many  # type: ignore[method-assign]
+    handler.download_output = download_output  # type: ignore[method-assign]
+    _capture_xai_calls(handler, pred_inputs)
+
+    result = await handler.generate(
+        VideoClipInput(
+            frame_id="f_001",
+            dialogue_text="",
+            motion_prompt="Motion: " + ("precise instruction " * 400),
+            frame_image_path=frame_path,
+            reference_images=[],
+            suggested_duration=1,
+            output_dir=tmp_path,
+        )
+    )
+
+    assert result.success is True
+    assert uploaded_paths[-1].name == "prompt.png"
+    assert len(pred_inputs[0]["prompt"]) <= 4096
+    assert pred_inputs[0]["reference_images"][-1]["url"].endswith(
+        "70726f6d70742e706e67"
+    )
+
+
+@pytest.mark.asyncio
 async def test_video_clip_handler_drops_duplicate_dialogue_sections_when_prefixing_dialogue(tmp_path: Path) -> None:
     frame_path = tmp_path / "frames" / "f_001.png"
     frame_path.parent.mkdir(parents=True)
@@ -649817,9 +649912,11 @@ from pipeline.handlers.base import video_model_provider
 from pipeline.handlers.models import MODEL_ROUTES, VideoClipInput
 from pipeline.handlers.video_clip import (
     R2V_REFERENCE_IMAGE_LIMIT,
+    XAI_VIDEO_PROMPT_MAX_CHARS,
     XAI_VIDEO_RESOLUTION,
     VideoClipHandler,
     XAIVideoError,
+    _split_xai_video_prompt,
 )
 from pipeline.video_clip_preset import VIDEO_CLIP_MECHANICAL_PREFIX
 
@@ -649952,6 +650049,21 @@ def test_the_request_does_not_modify_valid_prompts() -> None:
     prompt = "Dialogue first, then a precise camera move."
 
     assert _payload(prompt=prompt)["prompt"] == prompt
+
+
+def test_video_prompt_overflow_moves_losslessly_to_the_final_image() -> None:
+    prompt = "start " + ("instruction " * 600)
+
+    provider_prompt, overflow = _split_xai_video_prompt(prompt)
+
+    assert len(provider_prompt) <= XAI_VIDEO_PROMPT_MAX_CHARS
+    assert provider_prompt.endswith("final reference image prompt.png.")
+    assert overflow
+    head_limit = XAI_VIDEO_PROMPT_MAX_CHARS - len(
+        "\n\nAdditional instructions continue in the final reference image prompt.png."
+    )
+    assert prompt[:head_limit].rstrip() in provider_prompt
+    assert overflow == prompt[head_limit:].lstrip()
 
 
 # ---------------------------------------------------------------------------

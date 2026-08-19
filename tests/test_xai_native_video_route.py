@@ -40,9 +40,11 @@ from pipeline.handlers.base import video_model_provider
 from pipeline.handlers.models import MODEL_ROUTES, VideoClipInput
 from pipeline.handlers.video_clip import (
     R2V_REFERENCE_IMAGE_LIMIT,
+    XAI_VIDEO_PROMPT_MAX_CHARS,
     XAI_VIDEO_RESOLUTION,
     VideoClipHandler,
     XAIVideoError,
+    _split_xai_video_prompt,
 )
 from pipeline.video_clip_preset import VIDEO_CLIP_MECHANICAL_PREFIX
 
@@ -175,6 +177,21 @@ def test_the_request_does_not_modify_valid_prompts() -> None:
     prompt = "Dialogue first, then a precise camera move."
 
     assert _payload(prompt=prompt)["prompt"] == prompt
+
+
+def test_video_prompt_overflow_moves_losslessly_to_the_final_image() -> None:
+    prompt = "start " + ("instruction " * 600)
+
+    provider_prompt, overflow = _split_xai_video_prompt(prompt)
+
+    assert len(provider_prompt) <= XAI_VIDEO_PROMPT_MAX_CHARS
+    assert provider_prompt.endswith("final reference image prompt.png.")
+    assert overflow
+    head_limit = XAI_VIDEO_PROMPT_MAX_CHARS - len(
+        "\n\nAdditional instructions continue in the final reference image prompt.png."
+    )
+    assert prompt[:head_limit].rstrip() in provider_prompt
+    assert overflow == prompt[head_limit:].lstrip()
 
 
 # ---------------------------------------------------------------------------
