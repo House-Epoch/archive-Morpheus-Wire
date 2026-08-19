@@ -115,7 +115,49 @@ def _video_graph_context(store: Store, subject: str | None, scope: str | None, u
         f"Container: `{subject}`. These are the approved pictures and package leaves "
         "the layered video agents share. Later layers also see prior v2 plan fields "
         "on the canonical opening video leaf.",
+        "",
+        "## EXACT FRAME CLOSURE LEDGER — copy, do not reinterpret",
+        "These rows expose the edges packaging will gather mechanically after "
+        "you choose frame ownership. Do not duplicate event_ids or movement_ids "
+        "in the authored clip plan.",
     ]
+    closure_rows: list[str] = []
+    for picture in pictures:
+        fields = dict(picture.fields or {})
+        movement_ids: list[str] = []
+
+        def collect_movement_ids(value: Any) -> None:
+            if isinstance(value, str):
+                for _start, _end, cid in canon.find_cids(value):
+                    if cid.startswith("mov_") and cid not in movement_ids:
+                        movement_ids.append(cid)
+            elif isinstance(value, dict):
+                for child in value.values():
+                    collect_movement_ids(child)
+            elif isinstance(value, (list, tuple)):
+                for child in value:
+                    collect_movement_ids(child)
+
+        collect_movement_ids(
+            [
+                fields.get("motion_phase"),
+                fields.get("movement"),
+                fields.get("movements"),
+            ]
+        )
+        closure_rows.append(
+            json.dumps(
+                {
+                    "frame_id": picture.cid,
+                    "delivery_order": fields.get("delivery_order"),
+                    "event_ids": [fields["evt_id"]] if isinstance(fields.get("evt_id"), str) and fields["evt_id"].strip() else [],
+                    "movement_ids": movement_ids,
+                },
+                ensure_ascii=False,
+                sort_keys=False,
+            )
+        )
+    lines.extend(closure_rows)
     for order, picture in enumerate(pictures, start=1):
         lines.extend(
             [
@@ -147,6 +189,17 @@ def _video_graph_context(store: Store, subject: str | None, scope: str | None, u
         lines.append(
             "No approved frame/panel resolves under this container. "
             "Author no v2 plan and report the absence."
+        )
+    elif closure_rows:
+        lines.extend(
+            [
+                "",
+                "# FINAL EXACT OUTPUT LEDGER — immediately before your answer",
+                "These are observability rows that package code gathers from exact owned "
+                "frames. Do not emit event_ids or movement_ids. Every frames[].order "
+                "restarts at 1. primary_duration_s is an integer from 2 through 15.",
+                *closure_rows,
+            ]
         )
     return user_text + "\n\n" + "\n".join(lines)
 

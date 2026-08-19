@@ -194,6 +194,45 @@ def _video_v2_manifest(store: Any, payload: dict[str, Any], scope: str | None) -
         else:
             clip_rows.extend(rows)
 
+    # A dialogue id is one canonical performed line across the entire handoff,
+    # not merely inside one scene compiler call. Preserve all authored rows for
+    # observability, but fail every affected clip closed if separate packages
+    # would send the same line to the provider twice.
+    dialogue_packages: dict[str, set[int]] = {}
+    for index, row in enumerate(clip_rows):
+        if row.get("schema") != "storyatom.video_generation.v2":
+            continue
+        primary = row.get("acting") if isinstance(row.get("acting"), dict) else {}
+        extension = row.get("extension") if isinstance(row.get("extension"), dict) else {}
+        dialogue_rows = [
+            *(primary.get("dialogue") if isinstance(primary.get("dialogue"), list) else []),
+            *(extension.get("dialogue") if isinstance(extension.get("dialogue"), list) else []),
+        ]
+        for dialogue in dialogue_rows:
+            if not isinstance(dialogue, dict):
+                continue
+            dialogue_id = str(dialogue.get("dialogue_id") or "").strip()
+            if dialogue_id:
+                dialogue_packages.setdefault(dialogue_id, set()).add(index)
+    for dialogue_id, indices in dialogue_packages.items():
+        if len(indices) < 2:
+            continue
+        clip_ids = [str(clip_rows[index].get("clip_id") or "") for index in sorted(indices)]
+        finding = {
+            "kind": "video_v2_dialogue_cross_clip_duplicate",
+            "where": dialogue_id,
+            "detail": f"{dialogue_id} would be sent by multiple clips: {', '.join(clip_ids)}",
+        }
+        gaps.append(finding)
+        for index in indices:
+            row = dict(clip_rows[index])
+            row["provider_ready"] = False
+            row["blocking_findings"] = [
+                *(row.get("blocking_findings") or []),
+                finding,
+            ]
+            clip_rows[index] = row
+
     packages = [row for row in original_packages if row.get("package_kind") != "clip"]
     comic_at = next(
         (index for index, row in enumerate(packages) if row.get("package_kind") == "comic_page"),

@@ -155,12 +155,16 @@ def _seed_v2_container(
     container: str,
     number: int,
     clip_id: str,
+    dialogue_id: str = "",
+    speaker_id: str = "",
 ) -> None:
     frame_id = f"frame_{container}_0001"
     _write(store, container, "4", {"number": number})
     _write(store, frame_id, "6", {
         "container_id": container,
         "delivery_order": 1,
+        "evt_id": f"evt_{container}_0001",
+        "dialogue": [dialogue_id] if dialogue_id else [],
         "composition": f"Exact authored composition for {container}.",
     })
     _write(store, f"video_{frame_id}", "11", {
@@ -177,13 +181,11 @@ def _seed_v2_container(
                     "order": 1,
                 }],
                 "references": {
-                    "required": [{
-                        "reference_id": frame_id,
-                        "role": "opening_anchor",
-                        "required": True,
-                    }],
+                    "required": [],
                     "optional": [],
                 },
+                "event_ids": [f"evt_{container}_0001"],
+                "movement_ids": [],
                 "primary_duration_s": 4,
                 "extension_budget_s": 0,
             }],
@@ -191,7 +193,14 @@ def _seed_v2_container(
         "video_acting_plan_v2": {
             "format": "storyatom.video_acting_plan.v2",
             "container_id": container,
-            "dialogue_ownership": [],
+            "dialogue_ownership": ([{
+                "dialogue_id": dialogue_id,
+                "clip_id": clip_id,
+                "segment": "primary",
+                "speaker_id": speaker_id,
+                "start_s": 0.5,
+                "end_s": 1.5,
+            }] if dialogue_id else []),
         },
         "video_motion_plan_v2": {
             "format": "storyatom.video_motion_plan.v2",
@@ -224,5 +233,31 @@ def test_manifest_list_composes_authored_container_order_and_local_sequence(tmp_
         assert [row["sequence"] for row in clips] == [1, 1]
         assert [row["logical_sequence"] for row in clips] == [1, 1]
         assert all(row["provider_ready"] for row in clips)
+    finally:
+        store.close()
+
+
+def test_cross_container_dialogue_duplication_fails_every_affected_clip(tmp_path) -> None:
+    store = Store(tmp_path / "store.sqlite", "authority")
+    try:
+        _write(store, "dlg_0001", "2.5", {
+            "speaker": "xtr_flower_buyer",
+            "line": "The one canonical line.",
+        })
+        _seed_v2_container(
+            store, container="scene_0001", number=1,
+            clip_id="clip_scene_0001_0001", dialogue_id="dlg_0001",
+            speaker_id="xtr_flower_buyer",
+        )
+        _seed_v2_container(
+            store, container="scene_0002", number=2,
+            clip_id="clip_scene_0002_0001", dialogue_id="dlg_0001",
+            speaker_id="xtr_flower_buyer",
+        )
+        payload = compile_generation_handoff(store)
+        clips = [row for row in payload["packages"] if row.get("package_kind") == "clip"]
+        assert len(clips) == 2
+        assert not any(row["provider_ready"] for row in clips)
+        assert "video_v2_dialogue_cross_clip_duplicate" in _gap_kinds(payload)
     finally:
         store.close()

@@ -10,6 +10,7 @@ from pathlib import Path
 from storyatom.agents.runner import _rendered_video_context, _write_patches, call_agent
 from storyatom.context.assembly import Payload
 from storyatom.llm.client import LlmResult
+from storyatom.package.video_contract import video_agent_intake_problems
 from storyatom.store.db import Store
 from storyatom.waves.spec import AGENTS
 
@@ -58,7 +59,11 @@ class VideoV2IntakeTests(unittest.TestCase):
         for index, frame_id in enumerate(self.frames, start=1):
             self.store.write_node(
                 cid=frame_id, type="frame", wave="6", authored_by="frame_agent", run="r",
-                fields={"container_id": "scene_0001", "delivery_order": index},
+                fields={
+                    "container_id": "scene_0001",
+                    "delivery_order": index,
+                    "evt_id": f"evt_{index:04d}",
+                },
             )
             self.store.write_node(
                 cid=f"video_{frame_id}", type="video", wave="8", authored_by="package_agent", run="r",
@@ -87,6 +92,8 @@ class VideoV2IntakeTests(unittest.TestCase):
                     ],
                     "optional": [],
                 },
+                "event_ids": ["evt_0001", "evt_0002"],
+                "movement_ids": [],
                 "primary_duration_s": 6,
                 "extension_budget_s": 0,
             }],
@@ -150,6 +157,19 @@ class VideoV2IntakeTests(unittest.TestCase):
         ))
         self.assertTrue(any("video_acting_plan_v2 is missing" in item for item in result.problems))
         self.assertEqual(client.calls, 0)
+
+    def test_redundant_planner_event_hints_do_not_block_acting(self) -> None:
+        opener = f"video_{self.frames[0]}"
+        plan = self._clip_plan()
+        plan["clips"][0]["event_ids"] = ["evt_0001"]
+        self.store.patch_field(
+            opener, "video_clip_plan_v2", plan,
+            author="clip_planner_agent", run="r",
+        )
+        problems = video_agent_intake_problems(
+            self.store, "video_acting_agent", "scene_0001"
+        )
+        self.assertFalse(any("event_ids" in item for item in problems))
 
     def test_emit_with_wrong_format_is_refused_before_storage(self) -> None:
         problems: list[str] = []

@@ -216,10 +216,10 @@ def _clip_plan_problems(plan: dict[str, Any], frames: list[Any]) -> list[str]:
                 problems.append(f"{clip_id}: {frame_id} is outside the canonical container")
             if not isinstance(authored_order, int) or isinstance(authored_order, bool) or authored_order <= 0:
                 problems.append(f"{clip_id}: {frame_id} has no authored positive integer order")
-            elif frame_id in frame_orders and authored_order != frame_orders[frame_id]:
+            elif authored_order != len(frame_ids):
                 problems.append(
                     f"{clip_id}: {frame_id} order {authored_order} does not match "
-                    f"Frame delivery_order {frame_orders[frame_id]}"
+                    f"its one-based clip-local order {len(frame_ids)}"
                 )
             if role not in _ANCHOR_ROLES:
                 problems.append(f"{clip_id}: {role or '(missing role)'} is not a legal anchor role")
@@ -229,7 +229,6 @@ def _clip_plan_problems(plan: dict[str, Any], frames: list[Any]) -> list[str]:
             problems.append(f"{clip_id}: references must be an agent-authored object")
         else:
             frame_roles = dict(zip(frame_ids, roles))
-            required_frame_counts: Counter[str] = Counter()
             seen_references: set[str] = set()
             for bucket, required in (("required", True), ("optional", False)):
                 reference_rows = references.get(bucket)
@@ -254,12 +253,6 @@ def _clip_plan_problems(plan: dict[str, Any], frames: list[Any]) -> list[str]:
                     elif role not in _REFERENCE_ROLES:
                         problems.append(f"{label} carries unknown reference role {role!r}")
                     if reference_id in frame_roles:
-                        if bucket != "required":
-                            problems.append(
-                                f"{label} names an owned frame and must be in references.required"
-                            )
-                        else:
-                            required_frame_counts[reference_id] += 1
                         if role and role != frame_roles[reference_id]:
                             problems.append(
                                 f"{label} role {role!r} does not match authored clip role "
@@ -269,28 +262,6 @@ def _clip_plan_problems(plan: dict[str, Any], frames: list[Any]) -> list[str]:
                         problems.append(
                             f"{label}.required must be the authored boolean {str(required).lower()}"
                         )
-            for frame_id in frame_roles:
-                if required_frame_counts[frame_id] != 1:
-                    problems.append(
-                        f"{clip_id}: {frame_id} must appear exactly once in references.required; "
-                        f"got {required_frame_counts[frame_id]}"
-                    )
-            opening_ids = [
-                frame_id for frame_id, role in frame_roles.items()
-                if role == "opening_anchor"
-            ]
-            required_rows = references.get("required")
-            first_required_id = ""
-            if (
-                isinstance(required_rows, list)
-                and required_rows
-                and isinstance(required_rows[0], dict)
-            ):
-                first_required_id = _text(required_rows[0].get("reference_id"))
-            if len(opening_ids) != 1 or first_required_id != (opening_ids[0] if opening_ids else ""):
-                problems.append(
-                    f"{clip_id}: references.required[0] must be the one opening_anchor frame"
-                )
 
         valid_positions = [position[cid] for cid in frame_ids if cid in position]
         if valid_positions and valid_positions != list(range(valid_positions[0], valid_positions[0] + len(valid_positions))):
@@ -302,10 +273,23 @@ def _clip_plan_problems(plan: dict[str, Any], frames: list[Any]) -> list[str]:
         if len(roles) > 2 and any(role != "intermediate_anchor" for role in roles[1:-1]):
             problems.append(f"{clip_id}: interior clip frames must be intermediate_anchor")
 
+        # Event/Movement closure is a mechanical projection of the exact
+        # frames the Planner selected, not a second creative decision the
+        # agent must duplicate. Package compilation gathers those edges from
+        # the owned frames. Keep only the source binding check here.
+        for frame_id in frame_ids:
+            frame = next((item for item in frames if item.cid == frame_id), None)
+            if frame is None:
+                continue
+            fields = dict(frame.fields or {})
+            event_id = _text(fields.get("evt_id"))
+            if not event_id:
+                problems.append(f"{clip_id}: {frame_id} has no exact authored evt_id/picture-unit binding")
+
         primary = row.get("primary_duration_s")
         extension = row.get("extension_budget_s")
-        if not isinstance(primary, int) or isinstance(primary, bool) or not 2 <= primary <= 10:
-            problems.append(f"{clip_id}: primary_duration_s must be authored integer 2..10")
+        if not isinstance(primary, int) or isinstance(primary, bool) or not 2 <= primary <= 15:
+            problems.append(f"{clip_id}: primary_duration_s must be authored integer 2..15")
         if not isinstance(extension, int) or isinstance(extension, bool) or (extension != 0 and not 2 <= extension <= 15):
             problems.append(f"{clip_id}: extension_budget_s must be authored 0 or integer 2..15")
 
