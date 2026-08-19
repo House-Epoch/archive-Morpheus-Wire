@@ -8,11 +8,12 @@ Atom or call a media provider.
 - `project_graph.json`: exact scoped graph export, SHA-256
   `57bafdff70c329960d597b1c0c894bb9e39cb8a45b473e77b0f350d600f07e76`
 - `generation_packages.json`: exact scoped package export, SHA-256
-  `e5306196d8e2e2073f93e43365d66d8b949327a9e5896e6d13481a711ab4c5d4`
+  `c73184f635b7f536b04544affc805b21ffe03753737e98819fa5239832e7f585`
 - authoring revision:
-  `sha256:a9e64d5dabc96732d6dedcc84d80888a0f20ab5428a670b563c5230cab0b669d`
+  `sha256:31653bbfd95f91db405e9f9f63379d395f865e2588898f66bc7b3d424b0d19d8`
 
-The Story Atom export contains 134 authored frames and 30 clip packages. Any
+The Story Atom export contains 328 packages, including 134 authored frames and
+30 clip packages. Any
 authored package gaps are preserved verbatim as test input; the transport smoke
 must expose them and must not repair, reinterpret, or drop their data.
 

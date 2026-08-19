@@ -473,6 +473,8 @@ def test_cast_base_instruction_serializes_only_story_atom_packaged_identity_fiel
                         "marks": "three diagonal scars",
                         "genotype": "spc_human",
                         "gender": "female",
+                        "spc_name": "Human",
+                        "spc_general": "A terrestrial bipedal species.",
                     },
                 }
             },
@@ -492,6 +494,67 @@ def test_cast_base_instruction_serializes_only_story_atom_packaged_identity_fiel
         "marks: three diagonal scars",
         "genotype: spc_human",
         "gender: female",
+        "spc_name: Human",
+        "spc_general: A terrestrial bipedal species.",
+    ]
+
+
+def test_crowd_base_uses_legacy_group_prefix_and_packaged_identity() -> None:
+    package = {
+        "package_kind": "cast_base",
+        "source_mode": "generated",
+        "reference_role": "crowd",
+        "reference_contract": {
+            "gen_reference": {
+                "generation": {
+                    "role": "crowd_identity",
+                    "fields": {
+                        "label": "the qinbing",
+                        "appearance": "Six officers in quilted armor.",
+                        "how_many": "six",
+                        "spc_name": "Human",
+                        "spc_general": "A terrestrial bipedal species.",
+                    },
+                },
+            },
+        },
+    }
+
+    assert reference_provider_preset(package) == (
+        "One group identity reference, many bodies as a single visual mass, "
+        "no named faces, no location."
+    )
+    assert package_instruction(package).splitlines() == [
+        "label: the qinbing",
+        "appearance: Six officers in quilted armor.",
+        "how_many: six",
+        "spc_name: Human",
+        "spc_general: A terrestrial bipedal species.",
+    ]
+
+
+def test_location_base_serializes_exact_legacy_packaged_fields() -> None:
+    package = {
+        "package_kind": "location_base",
+        "source_mode": "generated",
+        "description": "compatibility description",
+        "reference_contract": {
+            "gen_reference": {
+                "generation": {
+                    "fields": {
+                        "name": "Counting House",
+                        "label": "The Counting House",
+                        "description": "A salt-stained counting room overlooking the quay.",
+                    },
+                },
+            },
+        },
+    }
+
+    assert package_instruction(package).splitlines() == [
+        "name: Counting House",
+        "label: The Counting House",
+        "description: A salt-stained counting room overlooking the quay.",
     ]
 
 

@@ -251,13 +251,13 @@ def test_canonical_frozen_graph_is_the_complete_media_free_smoke_source() -> Non
     )
     report = trace["report"]
 
-    assert report["traceHash"] == "b9053054bd773a563799b37ee70bea5d48eba0014d44d630acccae5dbc25b7f8"
+    assert report["traceHash"] == "ea02bcda7cddea6556df3fed2c8fdcb33e0777031be5b1449941491c3fdf3b5b"
     assert report["providerCalls"] == 0
     assert {row["name"]: row["sha256"] for row in report["sourceFiles"]} == {
-        "generation_packages.json": "e5306196d8e2e2073f93e43365d66d8b949327a9e5896e6d13481a711ab4c5d4",
+        "generation_packages.json": "c73184f635b7f536b04544affc805b21ffe03753737e98819fa5239832e7f585",
         "project_graph.json": "57bafdff70c329960d597b1c0c894bb9e39cb8a45b473e77b0f350d600f07e76",
     }
-    assert report["packages"]["declaredCount"] == 327
+    assert report["packages"]["declaredCount"] == 328
     assert report["coverage"]["frames"]["authoredCount"] == 134
     assert report["coverage"]["clips"]["authoredCount"] == 30
     assert report["drops"] == {}
@@ -265,3 +265,31 @@ def test_canonical_frozen_graph_is_the_complete_media_free_smoke_source() -> Non
     assert report["graphHandoffObservation"]["complete"] is True
     assert report["suppliedEntityKinds"] == ["cast", "location", "prop"]
     assert report["expectations"]["complete"] is True
+    packages = {
+        row["packageId"]: row["authoredPackage"]
+        for row in trace["packages"]
+    }
+    mei_fields = packages["pkg_cast_mei"]["reference_contract"]["gen_reference"][
+        "generation"
+    ]["fields"]
+    assert mei_fields["spc_name"] == "human"
+    assert mei_fields["spc_general"].startswith("Adults stand between five and six feet.")
+    extra = packages["pkg_xtr_xiao_hong"]
+    assert extra["reference_role"] == "cast"
+    assert extra["reference_contract"]["gen_reference"]["generation"]["fields"] == {
+        "label": "Xiao Hong",
+        "appearance": (
+            "A girl two years older than Mei, barefoot when dragged out, later "
+            "begging in the lane."
+        ),
+        "genotype": "spc_human",
+        "gender": "female",
+        "spc_name": "human",
+        "spc_general": mei_fields["spc_general"],
+    }
+    assert packages["pkg_loc_carriage"]["reference_contract"]["gen_reference"][
+        "generation"
+    ]["fields"] == {
+        "name": "the carriage",
+        "description": packages["pkg_loc_carriage"]["description"],
+    }

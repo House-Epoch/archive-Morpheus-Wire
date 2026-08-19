@@ -43,21 +43,20 @@ def package_instruction(package: dict[str, Any]) -> str:
     if kind in {"cast_base", "prop_base", "location_base"}:
         if str(package.get("source_mode") or "") == "supplied":
             return ""
-        if kind == "cast_base":
-            contract = package.get("reference_contract")
-            generated = (
-                contract.get("gen_reference")
-                if isinstance(contract, dict)
-                else None
-            )
-            generation = (
-                generated.get("generation")
-                if isinstance(generated, dict)
-                else None
-            )
-            fields = generation.get("fields") if isinstance(generation, dict) else None
-            if isinstance(fields, dict):
-                return _dict_lines(fields)
+        contract = package.get("reference_contract")
+        generated = (
+            contract.get("gen_reference")
+            if isinstance(contract, dict)
+            else None
+        )
+        generation = (
+            generated.get("generation")
+            if isinstance(generated, dict)
+            else None
+        )
+        fields = generation.get("fields") if isinstance(generation, dict) else None
+        if isinstance(fields, dict):
+            return _dict_lines(fields)
         description = str(package.get("description") or "")
         if description:
             return description
@@ -96,6 +95,11 @@ def reference_provider_preset(package: dict[str, Any]) -> str:
     if kind.endswith("_base") and str(package.get("source_mode") or "") == "supplied":
         return ""
     if kind == "cast_base":
+        if str(package.get("reference_role") or "").strip() == "crowd":
+            return (
+                "One group identity reference, many bodies as a single visual mass, "
+                "no named faces, no location."
+            )
         return (
             "White gray gradient background fullbody image of this character "
             "in safe undergarments, neutral pose."
