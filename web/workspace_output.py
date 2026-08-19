@@ -197,14 +197,16 @@ def build_workspace_output(
     video_scopes = [scope for scope in scopes if scope in _VIDEO_EXPORT_SCOPES]
     for scope in video_scopes:
         node = exports.get(f"export_{scope}") or {}
+        partial = bool(node.get("partial")) and node.get("status") == "degraded"
+        ordered_clip_count = len(node.get("ordered_clip_ids") or [])
+        omitted_clip_count = len(node.get("omitted_clip_ids") or [])
         rel = str(
             node.get("artifact_id")
             or node.get("video_artifact_id")
             or ""
-        ) if node.get("status") == "complete" else ""
-        # A complete native export stamp is durable evidence. The web pod need
-        # not hydrate the large MP4; its file route signs the indexed Storage
-        # object from this logical path.
+        ) if node.get("status") in {"complete", "degraded"} else ""
+        # A complete export or explicitly degraded partial preview is durable
+        # evidence. The web pod signs the indexed Storage object directly.
         url = _project_file_url(project_dir, rel) if rel else None
         if url is None and scope == video_scopes[0]:
             # Legacy lane: phase-7 writes video/export/*_final.mp4 with no
@@ -220,12 +222,17 @@ def build_workspace_output(
                     "film": "Final film",
                     "short_story": "Short story film",
                     "trailer": "Trailer cut",
-                }[scope],
-                description={
-                    "film": "Full assembled program — every approved clip stitched in timeline order.",
-                    "short_story": "Concise short-film assembly from the approved story timeline.",
-                    "trailer": "Trailer assembly from the authored trailer cut.",
-                }[scope],
+                }[scope] if not partial else "Preview cut",
+                description=(
+                    f"Partial preview — {ordered_clip_count} rendered clips assembled in "
+                    f"authored order; {omitted_clip_count} authored clips remain omitted."
+                    if partial
+                    else {
+                        "film": "Full assembled program — every approved clip stitched in timeline order.",
+                        "short_story": "Concise short-film assembly from the approved story timeline.",
+                        "trailer": "Trailer assembly from the authored trailer cut.",
+                    }[scope]
+                ),
                 url=url,
                 error=str(node.get("error") or "") if node.get("status") == "failed" else None,
             )
