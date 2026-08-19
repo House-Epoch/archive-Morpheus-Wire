@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-19T06:34:46.628989+00:00`
+- Generated at: `2026-08-19T06:41:45.768316+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2036`
 - Text files embedded: `1993`
 - Binary files summarized: `43`
-- Total bytes scanned: `32115009`
+- Total bytes scanned: `32117984`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -70578,6 +70578,56 @@ describe('Navigation revision recovery precedence', () => {
       expect(API.workers.retry).toHaveBeenCalledWith('project_1', 'preproduction_build');
     });
   });
+
+  it('resumes a paused reference build from the main progress control', async () => {
+    const pausedReferenceWorker: WorkerStatus = {
+      id: 'reference_build',
+      name: 'Reference build',
+      status: 'paused',
+      progress: 100,
+      message: 'Generation is paused.',
+      execution: {
+        state: 'paused',
+        readiness: 'ready',
+        reasonCode: 'job_cancelled',
+        displayMessage: 'Generation is paused.',
+        action: 'resume',
+        retryable: true,
+        jobKey: 'reference_build',
+        statusClass: 'cancelled',
+      },
+    };
+    const referenceProject = {
+      ...project,
+      status: 'generating_references' as const,
+      progress: 58,
+    };
+    useMorpheusStore.setState({
+      currentProject: referenceProject,
+      workers: [pausedReferenceWorker],
+      executionState: pausedReferenceWorker.execution ?? null,
+    });
+    vi.mocked(API.workers.getStatus).mockResolvedValue([pausedReferenceWorker]);
+    vi.mocked(API.workspace.get).mockResolvedValue({
+      ...refreshedWorkspace(),
+      project: referenceProject,
+      workers: [pausedReferenceWorker],
+    });
+
+    render(<Navigation />);
+
+    const button = screen.getByTestId('workflow-continue-button') as HTMLButtonElement;
+    expect(button.textContent).toContain('resume');
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute('aria-label')).toContain('resume');
+
+    fireEvent.click(button);
+
+    await waitFor(() => {
+      expect(API.workers.retry).toHaveBeenCalledWith('project_1', 'reference_build');
+    });
+    expect(API.workers.cancelAll).not.toHaveBeenCalled();
+  });
 });
 ```
 
@@ -70831,16 +70881,18 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     revisionRetryWorkerId ||
     failedWorker?.id ||
     null;
-  // Frame stills + film render: ProgressButton play/pause transport.
+  // Frame stills + film render can be paused while running. Any operation the
+  // backend explicitly reports as paused can be resumed from the same control.
   const isFrameOrVideoStage =
     projectStatus === 'generating_frames' || projectStatus === 'generating_video';
   const pausedWorker =
     visibleWorkers.find((w) => {
       const st = String(w?.status || '').toLowerCase();
       const kind = String(w?.subProgress?.kind || '').toLowerCase();
-      return st === 'paused' || kind === 'paused';
+      const executionState = String(w?.execution?.state || '').toLowerCase();
+      return st === 'paused' || kind === 'paused' || executionState === 'paused';
     }) || null;
-  const isStagePaused = isFrameOrVideoStage && Boolean(pausedWorker);
+  const isStagePaused = Boolean(pausedWorker);
   const transportWorker =
     pausedWorker ||
     visibleWorkers.find((w) => {
@@ -71098,7 +71150,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   };
 
   const handleTransportToggle = async () => {
-    if (!currentProject || !isFrameOrVideoStage) {
+    if (!currentProject || (!isStagePaused && !isFrameOrVideoStage)) {
       return;
     }
     const projectId = currentProject.id;
@@ -71108,7 +71160,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
       if (isStagePaused) {
         const workerId = pausedWorker?.id || transportWorker?.id;
         if (!workerId) {
-          throw new Error('No paused frame/video job to resume.');
+          throw new Error('No paused job to resume.');
         }
         await API.workers.retry(projectId, workerId);
       } else {
@@ -71131,7 +71183,12 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     } catch (error) {
       console.error('ProgressButton transport toggle failed:', error);
       const action = isStagePaused ? 'resume' : 'pause';
-      showFullErrorToast(`Could not ${action} ${projectStatus === 'generating_video' ? 'video' : 'frame'} stage`, error, {
+      const stageLabel = isStagePaused
+        ? 'project'
+        : projectStatus === 'generating_video'
+          ? 'video stage'
+          : 'frame stage';
+      showFullErrorToast(`Could not ${action} ${stageLabel}`, error, {
         fallback: `The ${action} request failed.`,
         id: `progress-transport:${projectId}:${action}`,
       });
@@ -71185,7 +71242,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
       return;
     }
     // Frame/video progress: play head ↔ pause transport (not gate approve).
-    if (isFrameOrVideoStage && (isStagePaused || hasInflightWorker)) {
+    if (isStagePaused || (isFrameOrVideoStage && hasInflightWorker)) {
       void handleTransportToggle();
       return;
     }
@@ -71318,9 +71375,11 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   disabled={
                     hasRevisionRetryAction
                       ? isRetrying
-                      : hasFailed && !gateOpen && !isStagePaused
+                      : isStagePaused
+                        ? isTransportBusy
+                      : hasFailed && !gateOpen
                       ? !retryWorkerId || isRetrying
-                      : isFrameOrVideoStage && (isStagePaused || hasInflightWorker)
+                      : isFrameOrVideoStage && hasInflightWorker
                         ? isTransportBusy
                         : continueDisabled
                   }
@@ -75244,8 +75303,8 @@ export interface ProgressButtonProps {
   isExport?: boolean;
   exportReady?: boolean;
   /**
-   * Frame/video stages only: user paused the job. Shows pause icon next to
-   * progress text; click resumes (play).
+   * Backend-authoritative resumable pause. Shows pause icon next to a Resume
+   * label; click re-queues the exact paused operation.
    */
   isPaused?: boolean;
   execution?: ExecutionState | null;
@@ -113899,7 +113958,7 @@ describe('progressButtonState', () => {
     expect(state.transport).toBe('playing');
   });
 
-  it('freezes paused frame/video stage with pause transport', () => {
+  it('freezes paused frame/video stage with a resume transport', () => {
     const state = progressButtonState({
       status: 'generating_frames',
       projectProgress: 72,
@@ -113911,7 +113970,7 @@ describe('progressButtonState', () => {
     expect(state.transport).toBe('paused');
     // 72 sits in the framing slice 70–75 → 40% of the word.
     expect(state.fillPercent).toBe(40);
-    expect(state.label).toBe('framing');
+    expect(state.label).toBe('resume');
     expect(state.indeterminate).toBe(false);
   });
 
@@ -113926,6 +113985,25 @@ describe('progressButtonState', () => {
     expect(state.transport).toBe('paused');
     // Paused is not "waiting for a first report" — no motion treatment.
     expect(state.indeterminate).toBe(false);
+  });
+
+  it('offers resume for a paused reference build without making casting pausable while running', () => {
+    const paused = progressButtonState({
+      status: 'generating_references',
+      workerProgress: 100,
+      isPaused: true,
+    });
+    expect(paused.mode).toBe('progress');
+    expect(paused.wave).toBe('casting');
+    expect(paused.label).toBe('resume');
+    expect(paused.transport).toBe('paused');
+    expect(paused.indeterminate).toBe(false);
+
+    const running = progressButtonState({
+      status: 'generating_references',
+      workerProgress: 50,
+    });
+    expect(running.transport).toBeNull();
   });
 
   it('does not offer transport on scripting generation', () => {
@@ -114503,8 +114581,9 @@ export type ProgressWave = 'outlining' | 'casting' | 'scripting' | 'framing' | '
 export type ProgressButtonMode = 'progress' | 'approve' | 'export' | 'retry';
 
 /**
- * Transport control for long media stages (frame images + film clips).
- * Icon reflects current state: play head while actioning, pause while stopped.
+ * Transport control for long media stages plus resumable paused work.
+ * Icon reflects current state: play head while media is actioning, pause while
+ * any explicitly resumable operation is stopped.
  */
 export type ProgressTransport = 'playing' | 'paused' | null;
 
@@ -114521,7 +114600,8 @@ export interface ProgressButtonViewState {
   indeterminate: boolean;
   label: string;
   /**
-   * Frame/video stages only. Null for outline/cast/script (no pause control).
+   * Playing is frame/video-only. Paused can represent any operation the
+   * backend explicitly stopped and marked resumable.
    * - playing: generation is actioning (show play head)
    * - paused: user stopped the stage (show pause icon; click resumes)
    */
@@ -115039,8 +115119,8 @@ export function progressButtonState(input: {
    */
   forceRetry?: boolean;
   /**
-   * User-paused frame/video job. Only applied on generating_frames /
-   * generating_video so earlier waves stay non-interactive progress.
+   * User-paused resumable job. Earlier waves never expose a pause action while
+   * running, but they must expose resume after the backend reports a pause.
    */
   isPaused?: boolean;
   /**
@@ -115132,16 +115212,16 @@ export function progressButtonState(input: {
     };
   }
 
-  // Paused frame/video: stay on progress chrome (fill freezes) with pause icon.
-  // Do not flip to approve while the stage is intentionally stopped mid-run.
+  // Paused work: stay on progress chrome (fill freezes) with a resume action.
+  // Do not flip to approve while the operation is intentionally stopped.
   // A paused stage is not "waiting on a first report", so never indeterminate.
-  if (frameOrVideo && input.isPaused) {
+  if (input.isPaused) {
     return {
       wave,
       mode: 'progress',
       fillPercent: sliced,
       indeterminate: false,
-      label: WAVE_LABEL[wave],
+      label: 'resume',
       transport: 'paused',
     };
   }

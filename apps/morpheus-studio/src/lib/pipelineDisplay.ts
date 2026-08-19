@@ -237,8 +237,9 @@ export type ProgressWave = 'outlining' | 'casting' | 'scripting' | 'framing' | '
 export type ProgressButtonMode = 'progress' | 'approve' | 'export' | 'retry';
 
 /**
- * Transport control for long media stages (frame images + film clips).
- * Icon reflects current state: play head while actioning, pause while stopped.
+ * Transport control for long media stages plus resumable paused work.
+ * Icon reflects current state: play head while media is actioning, pause while
+ * any explicitly resumable operation is stopped.
  */
 export type ProgressTransport = 'playing' | 'paused' | null;
 
@@ -255,7 +256,8 @@ export interface ProgressButtonViewState {
   indeterminate: boolean;
   label: string;
   /**
-   * Frame/video stages only. Null for outline/cast/script (no pause control).
+   * Playing is frame/video-only. Paused can represent any operation the
+   * backend explicitly stopped and marked resumable.
    * - playing: generation is actioning (show play head)
    * - paused: user stopped the stage (show pause icon; click resumes)
    */
@@ -773,8 +775,8 @@ export function progressButtonState(input: {
    */
   forceRetry?: boolean;
   /**
-   * User-paused frame/video job. Only applied on generating_frames /
-   * generating_video so earlier waves stay non-interactive progress.
+   * User-paused resumable job. Earlier waves never expose a pause action while
+   * running, but they must expose resume after the backend reports a pause.
    */
   isPaused?: boolean;
   /**
@@ -866,16 +868,16 @@ export function progressButtonState(input: {
     };
   }
 
-  // Paused frame/video: stay on progress chrome (fill freezes) with pause icon.
-  // Do not flip to approve while the stage is intentionally stopped mid-run.
+  // Paused work: stay on progress chrome (fill freezes) with a resume action.
+  // Do not flip to approve while the operation is intentionally stopped.
   // A paused stage is not "waiting on a first report", so never indeterminate.
-  if (frameOrVideo && input.isPaused) {
+  if (input.isPaused) {
     return {
       wave,
       mode: 'progress',
       fillPercent: sliced,
       indeterminate: false,
-      label: WAVE_LABEL[wave],
+      label: 'resume',
       transport: 'paused',
     };
   }
