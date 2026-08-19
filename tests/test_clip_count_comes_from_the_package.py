@@ -207,6 +207,60 @@ def test_unsequenced_clips_sort_last_in_manifest_order(tmp_path: Path) -> None:
     assert ordered == ["clip_b", "clip_x"], "sequenced first, unsequenced trailing"
 
 
+def test_global_logical_sequence_wins_when_scene_local_sequences_restart(
+    tmp_path: Path,
+) -> None:
+    from pipeline.storyatom.packages import PackageRegistry
+
+    packages = [
+        _clip_package("clip_scene_0001_0001", ["frame_1"], sequence=1),
+        _clip_package("clip_scene_0001_0002", ["frame_2"], sequence=2),
+        _clip_package("clip_scene_0002_0001", ["frame_3"], sequence=1),
+    ]
+    packages[0]["logical_sequence"] = 1
+    packages[1]["logical_sequence"] = 2
+    packages[2]["logical_sequence"] = 3
+    project = _project(tmp_path, packages)
+
+    ordered = [
+        record.package["clip_id"]
+        for record in PackageRegistry.load(project).clips_in_order()
+    ]
+
+    assert ordered == [
+        "clip_scene_0001_0001",
+        "clip_scene_0001_0002",
+        "clip_scene_0002_0001",
+    ]
+
+
+def test_duplicate_logical_sequences_preserve_authored_manifest_order(
+    tmp_path: Path,
+) -> None:
+    from pipeline.storyatom.packages import PackageRegistry
+
+    packages = [
+        _clip_package("clip_scene_0001_0001", ["frame_1"], sequence=1),
+        _clip_package("clip_scene_0001_0002", ["frame_2"], sequence=2),
+        _clip_package("clip_scene_0002_0001", ["frame_3"], sequence=1),
+    ]
+    packages[0]["logical_sequence"] = 1
+    packages[1]["logical_sequence"] = 2
+    packages[2]["logical_sequence"] = 1
+    project = _project(tmp_path, packages)
+
+    ordered = [
+        record.package["clip_id"]
+        for record in PackageRegistry.load(project).clips_in_order()
+    ]
+
+    assert ordered == [
+        "clip_scene_0001_0001",
+        "clip_scene_0001_0002",
+        "clip_scene_0002_0001",
+    ]
+
+
 def test_a_handoff_with_frames_but_no_clips_refuses_the_legacy_planner(
     tmp_path: Path,
 ) -> None:

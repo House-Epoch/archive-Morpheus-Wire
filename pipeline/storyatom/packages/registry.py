@@ -245,13 +245,29 @@ class PackageRegistry:
         return [self.records[key] for key in self.order if self.records[key].kind in wanted]
 
     def clips_in_order(self) -> list[PackageRecord]:
-        """Clip packages in authored ``sequence``, then remaining list order.
+        """Clip packages in Story Atom's authored cut order.
 
-        ``sequence`` is the agent-authored cut. Unsequenced rows trail in the
-        order Story Atom emitted them. This is lookup of an authored field,
-        not a Morpheus-invented ranking.
+        Current Video v2 packages carry global ``logical_sequence`` as well as
+        a container-local ``sequence`` that restarts for every scene. Prefer
+        the global authored field when every clip has it. Older packages keep
+        their historical ``sequence`` ordering with unsequenced rows trailing.
+        No ordering is inferred from clip IDs or scene names.
         """
         clips = self.of_kind("clip")
+        logical = [record.package.get("logical_sequence") for record in clips]
+        if clips and all(
+            isinstance(value, int) and not isinstance(value, bool) and value > 0
+            for value in logical
+        ):
+            if len(set(logical)) == len(logical):
+                return sorted(
+                    clips,
+                    key=lambda record: int(record.package["logical_sequence"]),
+                )
+            # Some Story Atom versions emitted ``logical_sequence`` within
+            # each scene as well. Duplicate values cannot define a global
+            # order; the manifest is the authored cross-container ordering.
+            return clips
         sequenced = [record for record in clips if record.sequence is not None]
         trailing = [record for record in clips if record.sequence is None]
         sequenced.sort(key=lambda record: int(record.sequence or 0))
