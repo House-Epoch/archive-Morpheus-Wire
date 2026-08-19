@@ -22,6 +22,7 @@ from pipeline.ensemble.spend import (
 from pipeline.storyatom.packages import (
     HANDOFF_FORMAT,
     PackageAuthority,
+    PackageIncompleteError,
     PackageLegacyRevisionError,
     PackageRegistry,
     PackageStaleError,
@@ -169,6 +170,27 @@ def test_store_backed_unversioned_handoff_gets_a_derived_revision(tmp_path: Path
     assert authority.file_authoring_revision == ""
     assert authority.package_native is True
     assert authority.registry.execution_lane == "legacy_package"
+
+
+def test_revisioned_handoff_with_authored_gaps_fails_closed(tmp_path: Path) -> None:
+    project, graph = _project(tmp_path)
+    payload = _manifest(_frame(), revision=REV_A)
+    payload["gaps"] = [{
+        "kind": "state_cast_missing",
+        "where": "state_mei_working",
+        "detail": "state names a cast identity that was not authored",
+    }]
+    _write(graph, payload)
+
+    with pytest.raises(PackageIncompleteError) as caught:
+        resolve_package_authority(project)
+
+    assert caught.value.code == "storyatom_package_incomplete"
+    assert "state_cast_missing@state_mei_working" in str(caught.value)
+
+    inspected = resolve_package_authority(project, allow_incomplete=True)
+    assert inspected.registry is not None
+    assert inspected.registry.gaps() == tuple(payload["gaps"])
 
 
 def test_unversioned_handoff_consume_uses_derived_fingerprint(tmp_path: Path) -> None:

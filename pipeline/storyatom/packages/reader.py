@@ -59,6 +59,10 @@ class PackageStaleError(PackageReadError):
     code = "package_stale"
 
 
+class PackageIncompleteError(PackageReadError):
+    code = "storyatom_package_incomplete"
+
+
 class PackageCurrentRevisionError(PackageReadError):
     code = "package_current_revision_unavailable"
 
@@ -78,6 +82,10 @@ _PACKAGE_PRICING_RECOVERY = {
     "package_stale": (
         "The job revision does not match the current package handoff. "
         "Refresh the project from Story Atom and retry."
+    ),
+    "storyatom_package_incomplete": (
+        "Story Atom recorded unresolved authored-package gaps. Repair or re-run "
+        "the failed authoring operation, then package the resulting graph again."
     ),
     "package_corrupt": (
         "The generation-package handoff is unreadable. Re-run Story Atom packaging."

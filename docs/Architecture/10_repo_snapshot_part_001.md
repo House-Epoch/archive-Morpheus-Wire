@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-18T23:36:14.733495+00:00`
+- Generated at: `2026-08-19T00:05:14.213815+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2030`
 - Text files embedded: `1987`
 - Binary files summarized: `43`
-- Total bytes scanned: `32003094`
+- Total bytes scanned: `32009420`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -1050,7 +1050,7 @@ COPY --from=frontend-build /app/apps/morpheus-studio/dist /app/apps/morpheus-stu
 # are only visible to this RUN when declared as ARG (Railway maps matching
 # vars → build-args). Use GitHub's x-access-token HTTPS form — Bearer
 # extraHeader fails on Metal with "could not read Username for https://github.com".
-ARG STORY_ATOM_REF=58a24074d4b57457a2b3b0782f49ae7a45271d84
+ARG STORY_ATOM_REF=3b778a04149e14012b85c164b31753d723add7df
 ARG GITHUB_TOKEN
 ARG GH_TOKEN
 COPY scripts/restore_story_atom.sh /tmp/restore_story_atom.sh
@@ -137338,7 +137338,7 @@ STORY_SUBMODULE = "story_atom"
 # `pages` job died on an argparse usage string while the repo, the submodule and
 # the Dockerfile all agreed on a vendor that had them. Keep this equal to the
 # submodule pin and to Dockerfile ARG STORY_ATOM_REF; tests enforce all three.
-STORY_ATOM_PINNED_REF = "58a24074d4b57457a2b3b0782f49ae7a45271d84"
+STORY_ATOM_PINNED_REF = "3b778a04149e14012b85c164b31753d723add7df"
 
 # Written by scripts/restore_story_atom.sh, which strips .git from the runtime
 # image; in a container it is the only record of what was installed.
@@ -388612,6 +388612,7 @@ def consume_package_authority(
     *,
     scope: str | None = None,
     expected_authoring_revision: str | None = None,
+    allow_incomplete: bool = False,
 ) -> Any:
     """Canonical execution-authority entrypoint for downstream consumers.
 
@@ -388625,6 +388626,7 @@ def consume_package_authority(
         project_dir,
         scope=scope,
         expected_authoring_revision=expected_authoring_revision,
+        allow_incomplete=allow_incomplete,
     )
 
 
@@ -393658,22 +393660,40 @@ def build_package_smoke_trace(
     project_dir: Path | str,
     *,
     scope: str | None = None,
+    state: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Return stable report/package/gap text without executing media work."""
     root = Path(project_dir).resolve()
-    authority = consume_package_authority(root, scope=scope)
+    # Inspection is the one caller allowed to open an incomplete package-native
+    # handoff. Production authority uses the default fail-closed path.
+    authority = consume_package_authority(root, scope=scope, allow_incomplete=True)
     registry = authority.registry
     if registry is None:
         raise RuntimeError(
             f"package smoke requires a package-native handoff, got {authority.lane}"
         )
     consumed = consume_handoff(root, scope=scope)
-    planned = plan_packages(root, registry, state={"artifacts": {}})
+    production = state if state is not None else {"artifacts": {}}
+    planned = plan_packages(root, registry, state=production)
     graph = load_project_graph(find_sandbox_dir(root) or root) or {"nodes": []}
     packages = [dict(record.package) for record in registry.iter_records()]
 
     package_rows: list[dict[str, Any]] = []
     for sequence, item in enumerate(planned, start=1):
+        supplied = next(
+            (
+                binding
+                for binding in item.bindings.items
+                if binding.get("role") == "supplied_root"
+                and binding.get("exists")
+            ),
+            None,
+        )
+        authored_branch = str(
+            item.package.get("selected_branch")
+            or item.package.get("reference_contract_type")
+            or ""
+        ) or None
         package_rows.append(
             {
                 "sequence": sequence,
@@ -393684,6 +393704,15 @@ def build_package_smoke_trace(
                 "providerReady": item.provider_ready,
                 "readiness": item.readiness,
                 "reason": item.reason,
+                "authoredSelectedBranch": authored_branch,
+                "effectiveSelectedBranch": (
+                    "supplied_reference" if supplied is not None else authored_branch
+                ),
+                "suppliedAsset": (
+                    str(supplied.get("path") or supplied.get("asset") or "")
+                    if supplied is not None
+                    else None
+                ),
                 "bindingDigest": item.bindings.digest or None,
                 "resolvedBindings": list(item.bindings.items),
                 "missingBindings": list(item.bindings.missing),
@@ -393709,6 +393738,7 @@ def build_package_smoke_trace(
         "schema": TRACE_SCHEMA,
         "mediaExecution": "disabled",
         "providerCalls": 0,
+        "operatorStateHash": digest_text(canonical_dumps(production)),
         "sourceFiles": source_rows,
         "authority": {
             "lane": authority.lane,
@@ -393723,6 +393753,9 @@ def build_package_smoke_trace(
             "byKind": _counts(row["packageKind"] for row in package_rows),
             "byReadiness": _counts(row["readiness"] for row in package_rows),
             "byReason": _counts(row["reason"] for row in package_rows),
+            "byEffectiveBranch": _counts(
+                str(row["effectiveSelectedBranch"] or "") for row in package_rows
+            ),
             "orderedIds": [row["packageId"] for row in package_rows],
         },
         "bindings": {
@@ -393769,6 +393802,10 @@ def _summary(report: dict[str, Any]) -> str:
     readiness = ", ".join(
         f"{state}={count}" for state, count in report["packages"]["byReadiness"].items()
     )
+    branches = ", ".join(
+        f"{branch}={count}"
+        for branch, count in report["packages"]["byEffectiveBranch"].items()
+    )
     drops = ", ".join(
         f"{family}={len(ids)}" for family, ids in report["drops"].items()
     ) or "none"
@@ -393780,6 +393817,7 @@ def _summary(report: dict[str, Any]) -> str:
             f"lane: {report['authority']['lane']}",
             f"provider calls: {report['providerCalls']}",
             f"packages: {report['packages']['consumedCount']} ({package_counts})",
+            f"reference branches: {branches}",
             f"readiness: {readiness}",
             f"gaps: {report['gaps']['count']}",
             f"drops: {drops}",
@@ -393794,9 +393832,10 @@ def write_package_smoke_trace(
     output_dir: Path | str,
     *,
     scope: str | None = None,
+    state: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Write a deterministic text-only trace and return its in-memory form."""
-    trace = build_package_smoke_trace(project_dir, scope=scope)
+    trace = build_package_smoke_trace(project_dir, scope=scope, state=state)
     target = Path(output_dir)
     target.mkdir(parents=True, exist_ok=True)
     (target / "report.json").write_text(
@@ -393814,18 +393853,33 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("project_dir", type=Path)
     parser.add_argument("output_dir", type=Path)
     parser.add_argument("--scope", default=None)
+    parser.add_argument(
+        "--state",
+        type=Path,
+        help="optional production-state JSON containing operator-supplied asset bindings",
+    )
     parser.add_argument("--expect-trace-hash", default="")
     parser.add_argument("--verify-repeat", action="store_true")
     args = parser.parse_args(argv)
 
+    state = None
+    if args.state is not None:
+        state = json.loads(args.state.read_text(encoding="utf-8"))
+        if not isinstance(state, dict):
+            raise SystemExit("package smoke state must be a JSON object")
     trace = write_package_smoke_trace(
         args.project_dir,
         args.output_dir,
         scope=args.scope,
+        state=state,
     )
     trace_hash = str(trace["report"]["traceHash"])
     if args.verify_repeat:
-        repeated = build_package_smoke_trace(args.project_dir, scope=args.scope)
+        repeated = build_package_smoke_trace(
+            args.project_dir,
+            scope=args.scope,
+            state=state,
+        )
         if canonical_dumps(trace) != canonical_dumps(repeated):
             raise SystemExit("package smoke trace changed between identical reads")
     if args.expect_trace_hash and trace_hash != args.expect_trace_hash:
@@ -393862,6 +393916,7 @@ from pipeline.storyatom.packages.reader import (
     PackageCorruptError,
     PackageCurrentRevisionError,
     PackageLegacyRevisionError,
+    PackageIncompleteError,
     PackageManifest,
     PackageMissingError,
     PackageReadError,
@@ -393904,6 +393959,7 @@ __all__ = [
     "PackageCorruptError",
     "PackageCurrentRevisionError",
     "PackageLegacyRevisionError",
+    "PackageIncompleteError",
     "PackageManifest",
     "PackageMissingError",
     "PackageReadError",
@@ -393942,6 +393998,7 @@ from pathlib import Path
 
 from pipeline.storyatom.packages.reader import (
     PackageLegacyRevisionError,
+    PackageIncompleteError,
     PackageMissingError,
     PackageReadError,
     PackageStaleError,
@@ -394012,6 +394069,7 @@ def resolve_package_authority(
     scope: str | None = None,
     expected_authoring_revision: str | None = None,
     current_authoring_revision: str | None = None,
+    allow_incomplete: bool = False,
 ) -> PackageAuthority:
     """Resolve current package authority or an explicit legacy lane."""
     root = Path(project_dir)
@@ -394059,6 +394117,7 @@ def resolve_package_authority(
             require_current=True,
             allow_legacy=False,
         )
+        _require_complete_handoff(registry, allow_incomplete=allow_incomplete)
         return PackageAuthority(
             lane=registry.execution_lane,
             registry=registry,
@@ -394072,6 +394131,7 @@ def resolve_package_authority(
                 f"job expects Story Atom revision {expected!r}, but handoff is "
                 f"{inspected.authoring_revision!r}"
             )
+        _require_complete_handoff(inspected, allow_incomplete=allow_incomplete)
         return PackageAuthority(
             lane=inspected.execution_lane,
             registry=inspected,
@@ -394089,6 +394149,26 @@ def resolve_package_authority(
     return PackageAuthority(
         lane=LANE_LEGACY_PACKAGE,
         registry=inspected,
+    )
+
+
+def _require_complete_handoff(
+    registry: PackageRegistry,
+    *,
+    allow_incomplete: bool,
+) -> None:
+    """Reject current authored gaps without interpreting or repairing them."""
+    gaps = registry.gaps()
+    if allow_incomplete or not registry.file_authoring_revision or not gaps:
+        return
+    sample = "; ".join(
+        f"{gap.get('kind') or 'unknown'}@{gap.get('where') or '?'}"
+        for gap in gaps[:8]
+    )
+    suffix = f"; first gaps: {sample}" if sample else ""
+    raise PackageIncompleteError(
+        f"Story Atom package revision {registry.authoring_revision!r} declares "
+        f"{len(gaps)} unresolved handoff gap(s){suffix}"
     )
 
 
@@ -396943,6 +397023,10 @@ class PackageStaleError(PackageReadError):
     code = "package_stale"
 
 
+class PackageIncompleteError(PackageReadError):
+    code = "storyatom_package_incomplete"
+
+
 class PackageCurrentRevisionError(PackageReadError):
     code = "package_current_revision_unavailable"
 
@@ -396962,6 +397046,10 @@ _PACKAGE_PRICING_RECOVERY = {
     "package_stale": (
         "The job revision does not match the current package handoff. "
         "Refresh the project from Story Atom and retry."
+    ),
+    "storyatom_package_incomplete": (
+        "Story Atom recorded unresolved authored-package gaps. Repair or re-run "
+        "the failed authoring operation, then package the resulting graph again."
     ),
     "package_corrupt": (
         "The generation-package handoff is unreadable. Re-run Story Atom packaging."
@@ -428297,7 +428385,7 @@ if __name__ == "__main__":
 #!/bin/sh
 set -eu
 
-story_atom_ref="${STORY_ATOM_REF:-58a24074d4b57457a2b3b0782f49ae7a45271d84}"
+story_atom_ref="${STORY_ATOM_REF:-3b778a04149e14012b85c164b31753d723add7df}"
 story_atom_dir="/app/vendors/story_atom"
 ref_stamp="${story_atom_dir}/.story_atom_ref"
 
@@ -572724,6 +572812,7 @@ from pipeline.ensemble.spend import (
 from pipeline.storyatom.packages import (
     HANDOFF_FORMAT,
     PackageAuthority,
+    PackageIncompleteError,
     PackageLegacyRevisionError,
     PackageRegistry,
     PackageStaleError,
@@ -572871,6 +572960,27 @@ def test_store_backed_unversioned_handoff_gets_a_derived_revision(tmp_path: Path
     assert authority.file_authoring_revision == ""
     assert authority.package_native is True
     assert authority.registry.execution_lane == "legacy_package"
+
+
+def test_revisioned_handoff_with_authored_gaps_fails_closed(tmp_path: Path) -> None:
+    project, graph = _project(tmp_path)
+    payload = _manifest(_frame(), revision=REV_A)
+    payload["gaps"] = [{
+        "kind": "state_cast_missing",
+        "where": "state_mei_working",
+        "detail": "state names a cast identity that was not authored",
+    }]
+    _write(graph, payload)
+
+    with pytest.raises(PackageIncompleteError) as caught:
+        resolve_package_authority(project)
+
+    assert caught.value.code == "storyatom_package_incomplete"
+    assert "state_cast_missing@state_mei_working" in str(caught.value)
+
+    inspected = resolve_package_authority(project, allow_incomplete=True)
+    assert inspected.registry is not None
+    assert inspected.registry.gaps() == tuple(payload["gaps"])
 
 
 def test_unversioned_handoff_consume_uses_derived_fingerprint(tmp_path: Path) -> None:
@@ -622734,6 +622844,7 @@ def test_orchid_source_sandbox_matches_fixture_when_present() -> None:
 ```python
 from __future__ import annotations
 
+import json
 import socket
 import subprocess
 from pathlib import Path
@@ -622750,7 +622861,14 @@ FIXTURE = (
     / "storyatom_package_smoke"
     / "orchid_wave4_20260818"
 )
-EXPECTED_TRACE_HASH = "15b8ad6c7778803b836e3c704314b29d0945720d913850ef001582c738af65c6"
+CURRENT_FIXTURE = (
+    Path(__file__).resolve().parent
+    / "fixtures"
+    / "storyatom_package_smoke"
+    / "orchid_reference_contract_20260818"
+)
+EXPECTED_TRACE_HASH = "b57323b0f9aa37c80cd3ad43d230602e4fed29ee950ca2ffbc32151047b9bba4"
+EXPECTED_CURRENT_TRACE_HASH = "f6f97ed7c527b71572448cdc9e28bde6240d5babe5576fc378c1f952ed3bd0e6"
 
 
 def test_orchid_package_trace_is_deterministic_and_media_free(
@@ -622845,6 +622963,52 @@ def test_orchid_package_trace_preserves_exact_package_order_and_authored_payload
     assert rows[0]["authoredPackage"]["package_id"] == rows[0]["packageId"]
     assert all(row["packageHash"] for row in rows)
     assert len({row["packageHash"] for row in rows}) == 149
+
+
+def test_current_orchid_trace_exercises_supplied_and_generated_branches() -> None:
+    state = json.loads(
+        (CURRENT_FIXTURE / "smoke_production_state.json").read_text(encoding="utf-8")
+    )
+    trace = build_package_smoke_trace(
+        CURRENT_FIXTURE,
+        scope="feature-length",
+        state=state,
+    )
+    report = trace["report"]
+
+    assert report["traceHash"] == EXPECTED_CURRENT_TRACE_HASH
+    assert report["providerCalls"] == 0
+    assert report["packages"]["declaredCount"] == 246
+    assert report["packages"]["byEffectiveBranch"] == {
+        "gen_reference": 50,
+        "supplied_reference": 3,
+    }
+    supplied = {
+        row["packageId"]: row["suppliedAsset"]
+        for row in trace["packages"]
+        if row["effectiveSelectedBranch"] == "supplied_reference"
+    }
+    assert supplied == {
+        "pkg_cast_mei": "smoke_assets/cast_mei.supplied.txt",
+        "pkg_loc_alley": "smoke_assets/loc_alley.supplied.txt",
+        "pkg_prop_carriage": "smoke_assets/prop_carriage.supplied.txt",
+    }
+    assert all(
+        row["authoredSelectedBranch"] == "gen_reference"
+        for row in trace["packages"]
+        if row["packageId"] in supplied
+    )
+    assert report["gaps"] == {
+        "count": 5,
+        "byKind": {
+            "state_age_variant_missing": 4,
+            "state_cast_missing": 1,
+        },
+    }
+    assert set(report["drops"]) == {"castStates", "propModes"}
+    assert {path.suffix for path in (CURRENT_FIXTURE / "smoke_assets").iterdir()} == {
+        ".txt"
+    }
 ```
 
 ## `tests/test_storyatom_packages.py`
@@ -622875,7 +623039,7 @@ from pipeline.storyatom.packages.execute import execute_packages
 from pipeline.storyatom.packages.instruction import package_instruction
 from pipeline.storyatom.production_state import empty_state, save_production_state, stamp_package_execution
 
-PIN = "58a24074d4b57457a2b3b0782f49ae7a45271d84"
+PIN = "3b778a04149e14012b85c164b31753d723add7df"
 
 CAST_BASE = {
     "package_kind": "cast_base",

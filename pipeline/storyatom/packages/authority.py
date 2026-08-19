@@ -12,6 +12,7 @@ from pathlib import Path
 
 from pipeline.storyatom.packages.reader import (
     PackageLegacyRevisionError,
+    PackageIncompleteError,
     PackageMissingError,
     PackageReadError,
     PackageStaleError,
@@ -82,6 +83,7 @@ def resolve_package_authority(
     scope: str | None = None,
     expected_authoring_revision: str | None = None,
     current_authoring_revision: str | None = None,
+    allow_incomplete: bool = False,
 ) -> PackageAuthority:
     """Resolve current package authority or an explicit legacy lane."""
     root = Path(project_dir)
@@ -129,6 +131,7 @@ def resolve_package_authority(
             require_current=True,
             allow_legacy=False,
         )
+        _require_complete_handoff(registry, allow_incomplete=allow_incomplete)
         return PackageAuthority(
             lane=registry.execution_lane,
             registry=registry,
@@ -142,6 +145,7 @@ def resolve_package_authority(
                 f"job expects Story Atom revision {expected!r}, but handoff is "
                 f"{inspected.authoring_revision!r}"
             )
+        _require_complete_handoff(inspected, allow_incomplete=allow_incomplete)
         return PackageAuthority(
             lane=inspected.execution_lane,
             registry=inspected,
@@ -159,6 +163,26 @@ def resolve_package_authority(
     return PackageAuthority(
         lane=LANE_LEGACY_PACKAGE,
         registry=inspected,
+    )
+
+
+def _require_complete_handoff(
+    registry: PackageRegistry,
+    *,
+    allow_incomplete: bool,
+) -> None:
+    """Reject current authored gaps without interpreting or repairing them."""
+    gaps = registry.gaps()
+    if allow_incomplete or not registry.file_authoring_revision or not gaps:
+        return
+    sample = "; ".join(
+        f"{gap.get('kind') or 'unknown'}@{gap.get('where') or '?'}"
+        for gap in gaps[:8]
+    )
+    suffix = f"; first gaps: {sample}" if sample else ""
+    raise PackageIncompleteError(
+        f"Story Atom package revision {registry.authoring_revision!r} declares "
+        f"{len(gaps)} unresolved handoff gap(s){suffix}"
     )
 
 
