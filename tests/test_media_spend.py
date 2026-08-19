@@ -676,6 +676,72 @@ def test_frames_price_from_graph_when_package_handoff_is_stale(
     assert plan.estimated_max_usd > 0
 
 
+def test_frames_price_current_packages_before_later_clip_plans_exist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A frame-stage revision may truthfully declare future clip gaps."""
+    from types import SimpleNamespace
+
+    from pipeline.ensemble import spend
+    from pipeline.storyatom.packages.reader import HANDOFF_FORMAT
+
+    project = tmp_path / "progressive_frame_handoff"
+    source = project / "source_files"
+    source.mkdir(parents=True)
+    (source / "onboarding_config.json").write_text(
+        json.dumps({"projectScope": "short_story", "projectScopes": ["short_story"]}),
+        encoding="utf-8",
+    )
+    graph = project / "story_atom" / "handoff" / "graph"
+    graph.mkdir(parents=True)
+    revision = "sha256:" + "c" * 64
+    (graph / "generation_packages.short-film.json").write_text(
+        json.dumps(
+            {
+                "format": HANDOFF_FORMAT,
+                "authoring_revision": revision,
+                "families": ["frame"],
+                "package_count": 1,
+                "gaps": [
+                    {
+                        "kind": "clip_plan_missing",
+                        "where": "scene_0001",
+                    }
+                ],
+                "packages": [
+                    {
+                        "package_kind": "frame",
+                        "frame_id": "frame_scene_0001_0001",
+                        "provider_ready": True,
+                        "prompt": "The singer reaches the microphone.",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    class Graph:
+        ready = True
+        project_dir = project
+
+        def authoring_hash(self, _stage: str) -> str:
+            return "d" * 64
+
+        def frames(self):
+            return [SimpleNamespace(cid="frame_scene_0001_0001", video_prompt="")]
+
+        def beats(self):
+            return [SimpleNamespace(cid="beat_0001")]
+
+    monkeypatch.setattr(spend, "_open_story_atom_for_spend", lambda *_a, **_k: Graph())
+
+    plan = build_spend_plan(None, "frames", project_dir=project)
+
+    assert plan.authoring_revision == revision
+    assert plan.expected_items == ("frame:frame_scene_0001_0001",)
+
+
 def test_job_ceiling_prices_frames_when_package_handoff_is_stale(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
