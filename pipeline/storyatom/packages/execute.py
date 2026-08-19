@@ -1096,6 +1096,7 @@ async def execute_packages(
     only: Sequence[str] | None = None,
     scope: str | None = None,
     force: bool = False,
+    force_only: Sequence[str] | None = None,
     gate_required: bool = False,
     expected_authoring_revision: str | None = None,
     current_authoring_revision: str | None = None,
@@ -1140,15 +1141,28 @@ async def execute_packages(
             force=force,
         )
     )
+    forced_identities = {
+        str(identity).strip() for identity in (force_only or ()) if str(identity).strip()
+    }
+
+    def _forced(item: PlannedItem) -> bool:
+        # No force_only preserves the historical whole-scope force contract.
+        # A populated force_only lets targeted retries redraw only the units
+        # the operator/recovery ledger named, while auto-added DAG parents are
+        # reused when already current.
+        return bool(
+            force and (not forced_identities or item.identity in forced_identities)
+        )
+
     for item in report.planned:
-        if item.readiness == COMPLETE and not force:
+        if item.readiness == COMPLETE and not _forced(item):
             report.skipped.append(item.identity)
             report.completed.append(item.identity)
             continue
         can_execute = item.readiness == READY_FOR_GENERATION or (
             not gate_required and item.readiness == STALE
         ) or (
-            force and not gate_required and item.readiness == COMPLETE
+            _forced(item) and not gate_required and item.readiness == COMPLETE
         )
         if not can_execute:
             report.blocked.append(item.why())
@@ -1223,7 +1237,7 @@ async def execute_packages(
             and (
                 item.readiness == READY_FOR_GENERATION
                 or (not gate_required and item.readiness == STALE)
-                or (force and not gate_required and item.readiness == COMPLETE)
+                or (_forced(item) and not gate_required and item.readiness == COMPLETE)
             )
         ]
         if not follow:

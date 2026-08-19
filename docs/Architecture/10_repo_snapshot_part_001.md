@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-19T05:27:27.069070+00:00`
+- Generated at: `2026-08-19T05:45:30.701732+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2036`
 - Text files embedded: `1993`
 - Binary files summarized: `43`
-- Total bytes scanned: `32081231`
+- Total bytes scanned: `32087265`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -183654,6 +183654,7 @@ class EnsembleMediaRuntime:
             QUEUED,
             READY_FOR_GENERATION,
             STALE,
+            WAITING_FOR_PARENT,
             plan_packages,
         )
 
@@ -183688,9 +183689,23 @@ class EnsembleMediaRuntime:
             only=tuple(str(item) for item in only) if only is not None else None,
             force=force,
         )
+        explicit_force_ids: list[str] = []
+        if force and only is not None:
+            explicit_force_ids = [
+                item.identity
+                for item in plan_packages(
+                    self.project_dir,
+                    registry,
+                    kinds=kinds,
+                    only=tuple(str(value) for value in only),
+                    force=force,
+                    include_parent_dependencies=False,
+                )
+            ]
         chargeable = []
         preflight = MediaRenderReport(operation=operation)
         preflight.expected.extend(item.identity for item in planned)
+        planned_ids = {item.identity for item in planned}
         for item in planned:
             if item.readiness in {READY_FOR_GENERATION, STALE}:
                 chargeable.append(item)
@@ -183700,6 +183715,14 @@ class EnsembleMediaRuntime:
                 preflight.skipped.append(item.identity)
                 if item.readiness == COMPLETE:
                     preflight.completed.append(item.identity)
+            elif (
+                item.readiness == WAITING_FOR_PARENT
+                and str(item.package.get("parent_package_id") or "") in planned_ids
+            ):
+                # The parent is part of this exact package batch. Execution
+                # replans after each materialized parent and will promote the
+                # child when its declared binding resolves.
+                continue
             else:
                 preflight.fail(item.identity, item.why())
         if not chargeable:
@@ -183734,6 +183757,11 @@ class EnsembleMediaRuntime:
                 )
                 return preflight
         chargeable_ids = [item.identity for item in chargeable]
+        execution_ids = (
+            [item.identity for item in planned]
+            if operation == "reference_build"
+            else chargeable_ids
+        )
 
         stage = {
             "frame_generation": "frames",
@@ -183755,8 +183783,9 @@ class EnsembleMediaRuntime:
             self.project_dir,
             generate=generate,
             kinds=kinds,
-            only=chargeable_ids,
+            only=execution_ids,
             force=force,
+            force_only=explicit_force_ids or None,
             expected_authoring_revision=authority.authoring_revision or None,
         )
         report = preflight
@@ -184886,7 +184915,14 @@ class EnsembleMediaRuntime:
     ) -> MediaRenderReport:
         packaged = await self._render_packages(
             "reference_build",
-            ["cast_base", "cast_variant"],
+            [
+                "cast_base",
+                "cast_variant",
+                "prop_base",
+                "prop_variant",
+                "location_base",
+                "location_variant",
+            ],
             force=bool(dirty_only or only),
             only=only,
         )
@@ -397147,6 +397183,7 @@ async def execute_packages(
     only: Sequence[str] | None = None,
     scope: str | None = None,
     force: bool = False,
+    force_only: Sequence[str] | None = None,
     gate_required: bool = False,
     expected_authoring_revision: str | None = None,
     current_authoring_revision: str | None = None,
@@ -397191,15 +397228,28 @@ async def execute_packages(
             force=force,
         )
     )
+    forced_identities = {
+        str(identity).strip() for identity in (force_only or ()) if str(identity).strip()
+    }
+
+    def _forced(item: PlannedItem) -> bool:
+        # No force_only preserves the historical whole-scope force contract.
+        # A populated force_only lets targeted retries redraw only the units
+        # the operator/recovery ledger named, while auto-added DAG parents are
+        # reused when already current.
+        return bool(
+            force and (not forced_identities or item.identity in forced_identities)
+        )
+
     for item in report.planned:
-        if item.readiness == COMPLETE and not force:
+        if item.readiness == COMPLETE and not _forced(item):
             report.skipped.append(item.identity)
             report.completed.append(item.identity)
             continue
         can_execute = item.readiness == READY_FOR_GENERATION or (
             not gate_required and item.readiness == STALE
         ) or (
-            force and not gate_required and item.readiness == COMPLETE
+            _forced(item) and not gate_required and item.readiness == COMPLETE
         )
         if not can_execute:
             report.blocked.append(item.why())
@@ -397274,7 +397324,7 @@ async def execute_packages(
             and (
                 item.readiness == READY_FOR_GENERATION
                 or (not gate_required and item.readiness == STALE)
-                or (force and not gate_required and item.readiness == COMPLETE)
+                or (_forced(item) and not gate_required and item.readiness == COMPLETE)
             )
         ]
         if not follow:
@@ -397709,20 +397759,49 @@ def plan_packages(
     state: dict[str, Any] | None = None,
     gate_required: bool = False,
     force: bool = False,
+    include_parent_dependencies: bool = True,
 ) -> list[PlannedItem]:
     root = Path(project_dir)
     production = state if state is not None else load_production_state(root)
     wanted = set(kinds) if kinds is not None else None
-    records = list(registry.iter_records())
+    all_records = list(registry.iter_records())
+    records = list(all_records)
     if wanted is not None:
         records = [record for record in records if record.kind in wanted]
-    scoped = None if only is None else {str(item).strip() for item in only if str(item).strip()}
+    scoped = (
+        None
+        if only is None
+        else {str(item).strip() for item in only if str(item).strip()}
+    )
     if scoped is not None:
-        records = [
+        selected = [
             record
             for record in records
             if scoped.intersection(package_scope_aliases(record))
         ]
+        if include_parent_dependencies and selected:
+            # A targeted retry names the failed production unit (commonly a
+            # state or mode CID), while reference execution is a declared DAG.
+            # Include the exact parent_package_id chain mechanically so a
+            # child is never scheduled without the package that materializes
+            # its required parent artifact.  This adds no semantic inference:
+            # every edge comes directly from Story Atom's package contract.
+            by_identity = {record.identity: record for record in all_records}
+            included = {record.identity: record for record in selected}
+            frontier = list(selected)
+            while frontier:
+                child = frontier.pop()
+                parent_id = str(child.parent_package_id or "").strip()
+                if not parent_id or parent_id in included:
+                    continue
+                parent = by_identity.get(parent_id)
+                if parent is None or (wanted is not None and parent.kind not in wanted):
+                    continue
+                included[parent.identity] = parent
+                frontier.append(parent)
+            records = list(included.values())
+        else:
+            records = selected
     if any(record.kind.endswith(("_base", "_variant")) for record in records):
         records = _reference_order(_cast_order(records))
     elif records and all(record.kind in {"frame", "clip", "comic_page"} for record in records):
@@ -568064,16 +568143,7 @@ def test_reference_gate_and_queued_runtime_share_package_native_plan_hash(
     )
     project = _project(
         tmp_path,
-        [
-            {"cid": "cast_lira", "fields": {"name": "Raw graph Lira"}},
-            {
-                "cid": "prop_key",
-                "fields": {
-                    "name": "brass key",
-                    "description": "A complete agent-authored brass key renderer description.",
-                },
-            },
-        ],
+        [{"cid": "cast_lira", "fields": {"name": "Raw graph Lira"}}],
     )
     _write_cast_handoff(project)
     gate_plan = build_spend_plan(None, "references", project_dir=project)
@@ -568095,14 +568165,12 @@ def test_reference_gate_and_queued_runtime_share_package_native_plan_hash(
     )
 
     assert report.plan_hash == gate_plan.plan_hash
-    assert gate_plan.expected_items == (
-        "cast_base:pkg_cast_lira",
-        "reference:prop:prop_key",
-    )
-    assert len(handler.calls) == 2
+    assert gate_plan.expected_items == ("cast_base:pkg_cast_lira",)
+    assert len(handler.calls) == 1
     assert (handler.entered, handler.exited) == (1, 1)
     # The featured cast call is produced by the package executor and stamps
-    # the package identity/fingerprint; raw graph execution remains for props.
+    # the package identity/fingerprint. A revisioned handoff never mixes in
+    # raw graph semantics for an unowned entity family.
     state = json.loads(
         (project / "graph/production_state.json").read_text(encoding="utf-8")
     )
@@ -625040,6 +625108,104 @@ def test_cast_tree_waits_for_parent_then_executes(tmp_path: Path) -> None:
     assert planned[1].readiness in {"waiting_for_parent", "waiting_for_reference"}
 
 
+def test_targeted_cast_state_plan_includes_exact_parent_package_closure(
+    tmp_path: Path,
+) -> None:
+    project = _project_with_handoff(
+        tmp_path, _manifest(CAST_BASE, CAST_AGE, CAST_STATE)
+    )
+    registry = PackageRegistry.load(project, scope="short-film")
+
+    planned = plan_packages(
+        project,
+        registry,
+        kinds={"cast_base", "cast_variant"},
+        only=("state_ren_oilskin",),
+    )
+
+    assert [item.identity for item in planned] == [
+        "pkg_cast_ren",
+        "pkg_cast_ren_age_ren_adult",
+        "pkg_cast_ren_state_ren_oilskin",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_targeted_cast_state_executes_declared_parent_chain(
+    tmp_path: Path,
+) -> None:
+    project = _project_with_handoff(
+        tmp_path, _manifest(CAST_BASE, CAST_AGE, CAST_STATE)
+    )
+    calls: list[tuple[str, Path | None]] = []
+
+    async def generate(name: str, payload: object) -> object:
+        calls.append((name, getattr(payload, "base_image", None)))
+        out = project / "provider-stage" / f"call-{len(calls)}.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(f"image-{len(calls)}".encode())
+        return SimpleNamespace(image_path=out)
+
+    report = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["cast_base", "cast_variant"],
+        only=["state_ren_oilskin"],
+        scope="short-film",
+    )
+
+    assert report.failed == []
+    assert report.blocked_ids == []
+    assert report.completed == [
+        "pkg_cast_ren",
+        "pkg_cast_ren_age_ren_adult",
+        "pkg_cast_ren_state_ren_oilskin",
+    ]
+    assert calls == [
+        ("cast_image", None),
+        ("cast_image", project / "cast" / "composites" / "cast_ren_ref.png"),
+        (
+            "cast_image",
+            project / "cast" / "composites" / "cast_ren_age_ren_adult_ref.png",
+        ),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_reference_runtime_submits_every_package_reference_family(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pipeline.ensemble.media_runtime import EnsembleMediaRuntime, MediaRenderReport
+
+    runtime = object.__new__(EnsembleMediaRuntime)
+    runtime.project_dir = tmp_path
+    calls: list[tuple[str, tuple[str, ...]]] = []
+
+    async def render_packages(operation, kinds, *, force=False, only=None):
+        calls.append((operation, tuple(kinds)))
+        return MediaRenderReport(operation=operation)
+
+    monkeypatch.setattr(runtime, "_render_packages", render_packages)
+    monkeypatch.setattr(runtime, "_launch_project_cover_after_references", lambda: None)
+
+    await runtime.render_references()
+
+    assert calls == [
+        (
+            "reference_build",
+            (
+                "cast_base",
+                "cast_variant",
+                "prop_base",
+                "prop_variant",
+                "location_base",
+                "location_variant",
+            ),
+        )
+    ]
+
+
 @pytest.mark.asyncio
 async def test_supplied_cast_does_not_reconstruct_identity(tmp_path: Path) -> None:
     supplied = dict(CAST_BASE)
@@ -625514,7 +625680,7 @@ def test_package_spend_scopes_retry_to_ready_target(tmp_path: Path) -> None:
     ]
 
 
-def test_package_spend_alias_selects_blocked_cast_state_without_charging(
+def test_package_spend_alias_includes_ready_parent_for_blocked_cast_state(
     tmp_path: Path,
 ) -> None:
     from pipeline.storyatom.packages.spend import package_spend_census
@@ -625530,8 +625696,8 @@ def test_package_spend_alias_selects_blocked_cast_state_without_charging(
         only=("state_ren_oilskin",),
     )
 
-    assert census.authored == 1
-    assert census.payable == ()
+    assert census.authored == 3
+    assert [row["id"] for row in census.payable] == ["pkg_cast_ren"]
 
 
 def test_package_recovery_reports_only_missing_media_dependencies(tmp_path: Path) -> None:

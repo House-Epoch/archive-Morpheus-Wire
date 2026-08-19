@@ -404,6 +404,7 @@ class EnsembleMediaRuntime:
             QUEUED,
             READY_FOR_GENERATION,
             STALE,
+            WAITING_FOR_PARENT,
             plan_packages,
         )
 
@@ -438,9 +439,23 @@ class EnsembleMediaRuntime:
             only=tuple(str(item) for item in only) if only is not None else None,
             force=force,
         )
+        explicit_force_ids: list[str] = []
+        if force and only is not None:
+            explicit_force_ids = [
+                item.identity
+                for item in plan_packages(
+                    self.project_dir,
+                    registry,
+                    kinds=kinds,
+                    only=tuple(str(value) for value in only),
+                    force=force,
+                    include_parent_dependencies=False,
+                )
+            ]
         chargeable = []
         preflight = MediaRenderReport(operation=operation)
         preflight.expected.extend(item.identity for item in planned)
+        planned_ids = {item.identity for item in planned}
         for item in planned:
             if item.readiness in {READY_FOR_GENERATION, STALE}:
                 chargeable.append(item)
@@ -450,6 +465,14 @@ class EnsembleMediaRuntime:
                 preflight.skipped.append(item.identity)
                 if item.readiness == COMPLETE:
                     preflight.completed.append(item.identity)
+            elif (
+                item.readiness == WAITING_FOR_PARENT
+                and str(item.package.get("parent_package_id") or "") in planned_ids
+            ):
+                # The parent is part of this exact package batch. Execution
+                # replans after each materialized parent and will promote the
+                # child when its declared binding resolves.
+                continue
             else:
                 preflight.fail(item.identity, item.why())
         if not chargeable:
@@ -484,6 +507,11 @@ class EnsembleMediaRuntime:
                 )
                 return preflight
         chargeable_ids = [item.identity for item in chargeable]
+        execution_ids = (
+            [item.identity for item in planned]
+            if operation == "reference_build"
+            else chargeable_ids
+        )
 
         stage = {
             "frame_generation": "frames",
@@ -505,8 +533,9 @@ class EnsembleMediaRuntime:
             self.project_dir,
             generate=generate,
             kinds=kinds,
-            only=chargeable_ids,
+            only=execution_ids,
             force=force,
+            force_only=explicit_force_ids or None,
             expected_authoring_revision=authority.authoring_revision or None,
         )
         report = preflight
@@ -1636,7 +1665,14 @@ class EnsembleMediaRuntime:
     ) -> MediaRenderReport:
         packaged = await self._render_packages(
             "reference_build",
-            ["cast_base", "cast_variant"],
+            [
+                "cast_base",
+                "cast_variant",
+                "prop_base",
+                "prop_variant",
+                "location_base",
+                "location_variant",
+            ],
             force=bool(dirty_only or only),
             only=only,
         )
