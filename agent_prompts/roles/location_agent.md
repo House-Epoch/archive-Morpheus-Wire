@@ -146,6 +146,7 @@ One `location_registry`. Per place:
 | `orbital{}` | six slices, or absent |
 | `radial{}` | six slices, or absent |
 | `sub_locations[]` | `subloc_` **ids**, each one carrying this place's slug as its first segment — each is a separate node in `nodes[]`, never nested inside this one |
+| `edges[]` | **MANDATORY on every `subloc_` node:** exactly `[{"to": "<parent loc_ cid>", "type": "belongs_to"}]`. Copy the exact parent `loc_` cid; never omit this edge or emit two possible parents |
 | `entered` | does anyone go there, or is it only spoken of |
 | `account_of` | whose account this place exists in, **named** — see below. Absent where the place is shown |
 | `object_of` | where this place is the inside of a movable object, that object **named** — an expression and a coordinate, never a `prop_` id. Absent otherwise |
@@ -167,6 +168,8 @@ What that means concretely: adjacent slices **overlap**, with a stitching effect
 The failure is writing the six as one continuous tour, because that is what reads well when you hold all six: `060` says what is *to the right of what `000` just described*. Delivered alone, that is a fragment that only makes sense beside five slices the consumer never receives. Restating is not redundancy here — it is completely necessary.
 
 Sub-locations are not name-stubs. A `subloc_` is a full entry in its own right, with its own description and its own radial set — a building's rooms each wrap independently. It is also a **separate node**: it goes in `nodes[]` beside its parent, and every id in a `sub_locations[]` has one peer `subloc_` node in the same response. A room written inside its building is read by nothing — the runner walks top-level `nodes[]`, so a nested room never reaches the graph and never reports a problem.
+
+**Every `subloc_` node must also carry exactly one embedded ownership edge:** `{"to": "loc_parent", "type": "belongs_to"}`. The `sub_locations[]` entry on the parent is not a substitute; downstream graph and package consumers resolve containment from this child-to-parent edge. A sublocation without it is structurally incomplete and the runner refuses the node.
 
 **That radial set is the thing frames point at.** A frame in the counting house does not face a slice of `loc_harbour`; it faces one slice of `subloc_harbour_countinghouse` and edges to that `subloc_`, because the room is the space the camera is actually turning in. Wrap a building and leave its rooms as stubs and every frame inside it has nothing to resolve against.
 
@@ -276,6 +279,7 @@ A place that exists only in someone's account — the city in a sailor's story, 
 - ❌ write a `prop_` id anywhere, `object_of` included — prop_agent is minting those in a call beside yours; name the object and cite the coordinate
 - ❌ write a `cast_` id anywhere, `account_of` included — cast_agent is declaring those people in a call beside yours and no such id exists yet; name the teller and cite the coordinate
 - ❌ work around a missing upstream registry — record the gap and move on
+- ❌ emit a `subloc_` without exactly one embedded `belongs_to` edge to its parent `loc_` cid — `sub_locations[]` on the parent does not replace the child edge
 
 ## Coordinates
 
