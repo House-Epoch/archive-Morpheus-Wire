@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-19T05:11:24.741744+00:00`
+- Generated at: `2026-08-19T05:16:39.163780+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2036`
 - Text files embedded: `1993`
 - Binary files summarized: `43`
-- Total bytes scanned: `32077869`
+- Total bytes scanned: `32078815`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -278560,7 +278560,7 @@ def _select_reference_tasks(
                 f"{task.cid} has no agent-authored location tour family"
             )
         package_owns_task = (
-            task.role in {"cast", "cast_age", "cast_state"}
+            task.role in {"cast", "crowd", "cast_age", "cast_state"}
             and bool(package_kinds & {"cast_base", "cast_variant"})
         ) or (
             task.role in {"prop", "prop_mode"}
@@ -619813,6 +619813,32 @@ def test_store_project_missing_package_handoff_never_builds_raw_reference_tasks(
             },
             allow_legacy_aliases=False,
         )
+
+
+def test_revisioned_cast_base_owns_crowd_without_raw_graph_prompt(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    from pipeline.media import reference_workflow
+
+    crowd = reference_workflow._ReferenceTask(
+        "crd_qinbing", "crowd",
+        {"cid": "crd_qinbing", "appearance": "Exact authored crowd."},
+        tmp_path / "crd_qinbing_ref.png", "crd_qinbing",
+    )
+    authority = SimpleNamespace(file_authoring_revision="sha256:current")
+    planned = [SimpleNamespace(kind="cast_base")]
+    monkeypatch.setattr(
+        reference_workflow, "_package_cast_plan",
+        lambda *_args, **_kwargs: (authority, planned, planned),
+    )
+    monkeypatch.setattr(reference_workflow, "_tasks", lambda *_args, **_kwargs: [crowd])
+
+    pending, skipped = reference_workflow._select_reference_tasks(
+        SimpleNamespace(project_dir=tmp_path),
+    )
+
+    assert pending == []
+    assert skipped == ["crd_qinbing"]
 
 
 @pytest.mark.parametrize("failure", ["corrupt", "stale"])

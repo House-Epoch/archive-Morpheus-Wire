@@ -217,6 +217,32 @@ def test_store_project_missing_package_handoff_never_builds_raw_reference_tasks(
         )
 
 
+def test_revisioned_cast_base_owns_crowd_without_raw_graph_prompt(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    from pipeline.media import reference_workflow
+
+    crowd = reference_workflow._ReferenceTask(
+        "crd_qinbing", "crowd",
+        {"cid": "crd_qinbing", "appearance": "Exact authored crowd."},
+        tmp_path / "crd_qinbing_ref.png", "crd_qinbing",
+    )
+    authority = SimpleNamespace(file_authoring_revision="sha256:current")
+    planned = [SimpleNamespace(kind="cast_base")]
+    monkeypatch.setattr(
+        reference_workflow, "_package_cast_plan",
+        lambda *_args, **_kwargs: (authority, planned, planned),
+    )
+    monkeypatch.setattr(reference_workflow, "_tasks", lambda *_args, **_kwargs: [crowd])
+
+    pending, skipped = reference_workflow._select_reference_tasks(
+        SimpleNamespace(project_dir=tmp_path),
+    )
+
+    assert pending == []
+    assert skipped == ["crd_qinbing"]
+
+
 @pytest.mark.parametrize("failure", ["corrupt", "stale"])
 def test_store_project_bad_current_handoff_never_builds_raw_reference_tasks(
     monkeypatch: pytest.MonkeyPatch,
