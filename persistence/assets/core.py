@@ -219,7 +219,22 @@ def _merge_hydrated_production_state(target: Path, remote: bytes) -> bytes:
     }
     for cid, row in (local_state.get("artifacts") or {}).items():
         if isinstance(row, dict) and str(cid).strip():
-            merged_row = {**artifacts.get(str(cid), {}), **row}
+            remote_row = dict(artifacts.get(str(cid), {}))
+            remote_updated = _parse_iso_timestamp_seconds(
+                str(remote_row.get("updated_at") or "")
+            )
+            local_updated = _parse_iso_timestamp_seconds(
+                str(row.get("updated_at") or "")
+            )
+            remote_wins = bool(
+                remote_updated is not None
+                and (local_updated is None or remote_updated > local_updated)
+            )
+            merged_row = (
+                {**row, **remote_row}
+                if remote_wins
+                else {**remote_row, **row}
+            )
             dialogue_status = str(merged_row.get("dialogue_status") or "").strip().lower()
             if (
                 dialogue_status
@@ -1293,10 +1308,22 @@ class Assets(Economy):
 
     async def download_storage_object(self, bucket: str, object_path: str) -> bytes:
         encoded = quote(object_path, safe="/")
+        # Project coordination objects are mutable at stable logical paths.
+        # Supabase's Storage edge can otherwise return the previous object
+        # immediately after a successful overwrite even though the asset row
+        # already advertises the new checksum. That split-brain response let a
+        # fresh pod hydrate stale production_state.json and write old lineage
+        # back over a newer export. Every authenticated server-side download
+        # therefore gets a unique cache key and explicit revalidation headers.
+        cache_bust = str(time.time_ns())
         response = await self._request(
             "GET",
-            f"/storage/v1/object/authenticated/{bucket}/{encoded}",
-            headers=self._headers(),
+            f"/storage/v1/object/authenticated/{bucket}/{encoded}?cache_bust={cache_bust}",
+            headers={
+                **self._headers(),
+                "Cache-Control": "no-cache, no-store, max-age=0",
+                "Pragma": "no-cache",
+            },
         )
         return response.content
 
