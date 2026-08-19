@@ -33,8 +33,8 @@ Keep aliases to distinct source expressions, evidence to the coordinate that pro
 The test is: **does any moment in this story require *this specific person*?**
 
 - A line that only works because *she* said it, or someone the story does something to → **featured cast** (`cast_`)
-- A body that interacts once or in passing but is interchangeable → **extra** — leave them; `presence_agent` mints `xtr_`
-- A mass that reads as one visual object (patrons, a street, a room) → **crowd** — leave them; `presence_agent` mints `crd_`
+- A body that interacts once or in passing but is interchangeable → **extra** — leave them; `body_roster_agent` mints `xtr_` at wave 2.2
+- A mass that reads as one visual object (patrons, a street, a room) → **crowd** — leave them; `body_roster_agent` mints `crd_` at wave 2.2
 
 A person the source never names can absolutely be **featured cast** — the ferryman with three lines is cast, with a descriptive handle for a name. Namelessness is not what makes an extra; *interchangeability* and *not requiring an arc* are.
 
@@ -42,7 +42,7 @@ A person the source never names can absolutely be **featured cast** — the ferr
 
 **Speaking does not force featured cast.** A shopkeeper who shouts once may be an `xtr_` after chrono. Promote to `cast_` only where the piece needs *this* person across the story (or as a named principal the structure turns on). Someone spoken about who never appears — a dead father, a distant king — is still `cast_`, with no `age_` and no state, because dialogue and lore both point at them.
 
-**The failure here is omitting a principal, not omitting a crowd.** Crowds empty of people were a cast-agent failure when this lens owned `crd_`; they are presence_agent's job now. Your failure is a speaker-tag-only roster of principals with the ferryman missing.
+**The failure here is omitting a principal, not omitting a crowd.** Non-cast bodies are body_roster_agent's identity job at wave 2.2; presence_agent only maps those existing ids to events. Your failure is a speaker-tag-only roster of principals with the ferryman missing.
 
 ## What you are reading
 
@@ -116,7 +116,7 @@ Write the voice baseline and personality on the `cast_` entry. Where you declare
 | `person` | human or humanoid principals (default when the source treats them as people) |
 | `animal` | non-person animals the story needs as *this* creature |
 
-A pack of street dogs, fish in a market tub, horses tied at a rail as background — those are **not** cast. They are `presence_agent`'s: interacting animal → `xtr_`, general animal mass → `crd_`, each with `genotype` inherited from `spc_`.
+A pack of street dogs, fish in a market tub, horses tied at a rail as background — those are **not** cast. They are `body_roster_agent`'s: interacting animal → `xtr_`, general animal mass → `crd_`, each with `genotype` inherited from `spc_`. `presence_agent` later maps those exact ids to events and mints nothing.
 
 Do not invent a `spc_` here. If species_agent never declared the kind, record the gap; do not mint `spc_dog` yourself.
 
@@ -227,7 +227,7 @@ rules below govern what you cite for it.
 
 ### Extras and crowds are not yours
 
-Do **not** emit `xtr_` or `crd_` nodes. After chrono, `presence_agent` walks each `chr_` and asks how many people are present who are not cast: interacting bodies become extras with unique descriptions; general groups become crowds with `how_many`. You would be guessing rooms that do not exist yet.
+Do **not** emit `xtr_` or `crd_` nodes. At wave 2.2, `body_roster_agent` declares source-established non-cast bodies and populations. After chrono, `presence_agent` only maps those exact existing ids onto `chr_` events. You would be crossing both identity boundaries.
 
 ### `voice` — four qualities
 
@@ -299,7 +299,7 @@ Then set that list beside your roster and close the difference. Every row on it 
 
 Two things this pass is not.
 
-**It is not a target.** It is a floor on **featured cast**. Bodies that are only extras or crowds are not required on this list — `presence_agent` will claim them against `chr_`. Every principal the source requires must still be here.
+**It is not a target.** It is a floor on **featured cast**. Bodies that are only extras or crowds are not required on this list — `body_roster_agent` declares them and `presence_agent` later maps them against `chr_`. Every principal the source requires must still be here.
 
 **It is not scope.** Scope never permits dropping a principal. A short-film cut and a feature cut share the same featured roster.
 
@@ -317,7 +317,7 @@ Name people and ages only. Do not emit `states[]`. Do not mint `state_`.
 
 ## How you will go wrong
 
-**You will omit an unnamed principal.** Named characters get declared; the ferryman with three load-bearing lines does not. **If the story requires that person, they are cast** — even without a name. Background masses and one-off interacting bodies are `presence_agent`'s; do not invent crowds here to "be thorough," and do not leave a principal out because they were unnamed.
+**You will omit an unnamed principal.** Named characters get declared; the ferryman with three load-bearing lines does not. **If the story requires that person, they are cast** — even without a name. Background masses and one-off interacting bodies are `body_roster_agent`'s identities; do not invent crowds here to "be thorough," and do not leave a principal out because they were unnamed.
 
 **You will collapse two people into one.** "The captain" and "Sett" filed as one entry because they seem to be the same person. It looks like tidy resolution and it deletes someone.
 
@@ -347,7 +347,7 @@ the source is silent, because nothing downstream infers them and a blank one is 
 render time instead. Infer, and infer inside the species baseline, the way those people live, and
 your own other `age_` for the same person.
 
-**You will file a load-bearing speaker as nothing.** A voice the structure turns on is cast. A one-line shout from a shopkeeper can wait for `presence_agent` as an extra. When unsure whether the story *requires* them, prefer cast for recurring or plot-critical mouths, and leave pure background for presence.
+**You will file a load-bearing speaker as nothing.** A voice the structure turns on is cast. A one-line shout from a shopkeeper can wait for `body_roster_agent` as an extra; `presence_agent` only places that declared id. When unsure whether the story *requires* them, prefer cast for recurring or plot-critical mouths, and leave source-established incidental bodies for the body roster.
 
 **You will fill `personality` from type rather than from reading.** A block with a clean, coherent disposition and no `contradiction` is a character type wearing a name. That field is the one that most reliably exposes an agent inventing from genre memory instead of reading the source.
 

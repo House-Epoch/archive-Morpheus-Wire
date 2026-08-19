@@ -298,6 +298,19 @@ remains `cast_ren_harbourmaster`. Copy an existing `age_id`, `mode_id`, `view_id
 or other binding from the registry; never infer a replacement from age words,
 story prose, ordering, or preference. If the required upstream identity is not
 present, do not invent a near match.
+
+## You own every identity error in your answer
+
+Before emitting, read every `cid` and every outbound id-valued field in your
+answer back against the registries in this payload. An upstream id must occur
+there exactly. An owned child id must copy its complete owner slug from the
+owner's exact `cid`, and its explicit owner field must name that same owner.
+
+Your answer is unfinished while any one of those checks fails. Correct your own
+answer before returning it. Do not emit a near match and expect packaging,
+Morpheus, a retry, or a later agent to repair it: they preserve what you wrote
+and report the unresolved pointer. This is a mandatory completion audit, not a
+request for deterministic code to normalize or discard authored data.
 """
 
 

@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
+import re
 import shutil
 import tempfile
 import unittest
@@ -197,6 +198,133 @@ class RunnerTestCase(unittest.TestCase):
 
     def run_async(self, coro):
         return asyncio.run(coro)
+
+
+# --------------------------------------------------------------------------- #
+# Presence's exact near-ask working set
+# --------------------------------------------------------------------------- #
+
+class TestPresenceWorkingSet(RunnerTestCase):
+
+    def test_nonempty_roster_and_scoped_events_are_repeated_without_field_loss(self) -> None:
+        self.store.write_node(
+            cid="xtr_clerk", type="extra", wave="2.2",
+            authored_by="body_roster_agent", run="run1",
+            fields={"label": "Second clerk", "appearance": "ink on both cuffs"},
+        )
+        self.store.write_node(
+            cid="chr_0001", type="chrono", wave="3",
+            authored_by="chrono_agent", run="run1", scope="full-feature",
+            fields={"line": "The second clerk carries the ledger.", "participants": ["xtr_clerk"]},
+        )
+        runner = self.runner(
+            lambda _n, _user: json.dumps({"patches": [], "has_more": False})
+        )
+
+        self.run_async(runner.run_agent(AGENTS["presence_agent"]))
+
+        prompt = self.client.prompts[0][1]
+        slice_text = prompt.split("# YOUR SLICE\n", 1)[1].split(
+            "# YOUR JOB, RESTATED", 1
+        )[0]
+        self.assertIn("EXACT PRESENCE WORKING SET", slice_text)
+        self.assertIn("Canonical roster (1)", slice_text)
+        self.assertIn("xtr_clerk", slice_text)
+        self.assertIn("appearance: ink on both cuffs", slice_text)
+        self.assertIn("Scoped chrono index (1)", slice_text)
+        self.assertIn("chr_0001", slice_text)
+        self.assertIn("The second clerk carries the ledger.", slice_text)
+
+
+class TestChronoWorkingSet(RunnerTestCase):
+
+    def test_exact_entity_and_dialogue_vocabularies_are_repeated_without_rewriting(self) -> None:
+        for cid, node_type, author, fields in (
+            ("cast_lyra", "cast", "cast_agent", {"name": "Lyra"}),
+            ("xtr_sister_wan", "extra", "body_roster_agent", {"name": "Sister Wan"}),
+            ("crd_festival", "crowd", "body_roster_agent", {"name": "Festival crowd"}),
+            ("dlg_0001", "dlg", "dialogue_agent", {"line": "Wait for me.", "extent": [3, 3]}),
+        ):
+            self.store.write_node(
+                cid=cid, type=node_type, wave="2.5" if cid.startswith("dlg_") else "2",
+                authored_by=author, run="run1", fields=fields,
+            )
+        runner = self.runner(lambda _n, _user: answer([]))
+
+        self.run_async(runner.run_agent(AGENTS["chrono_agent"]))
+
+        prompt = self.client.prompts[0][1]
+        slice_text = prompt.split("# YOUR SLICE\n", 1)[1].split(
+            "# YOUR JOB, RESTATED", 1
+        )[0]
+        self.assertIn("EXACT CHRONO HANDOFF", slice_text)
+        self.assertIn("cast_lyra", slice_text)
+        self.assertIn("xtr_sister_wan", slice_text)
+        self.assertIn("crd_festival", slice_text)
+        self.assertIn("dlg_0001", slice_text)
+        self.assertIn("line: Wait for me.", slice_text)
+        self.assertIn("Required dialogue claim checklist", slice_text)
+        self.assertIn("dlg_0001 @ [3, 3]", slice_text)
+        self.assertIn("every dlg_ id printed above must occur exactly once", slice_text)
+        self.assertIn("including narration", self.client.asks()[0])
+
+
+class TestStateAndBeatIdentityWorkingSets(RunnerTestCase):
+
+    def seed_identity(self) -> None:
+        self.store.write_node(
+            cid="cast_lyra", type="cast", wave="2", authored_by="cast_agent",
+            run="run1", fields={"name": "Lyra", "ages": ["age_lyra_adult"]},
+        )
+        self.store.write_node(
+            cid="age_lyra_adult", type="age", wave="2", authored_by="cast_agent",
+            run="run1", fields={"band": "adult"},
+        )
+        self.store.write_node(
+            cid="chr_0001", type="chr", wave="3", authored_by="chrono_agent",
+            run="run1", scope="full-feature",
+            fields={"participants": ["cast_lyra"], "dialogue": []},
+        )
+
+    def test_states_receives_exact_cast_age_and_event_coverage_set(self) -> None:
+        self.seed_identity()
+        runner = self.runner(lambda _n, _user: answer([]))
+
+        self.run_async(runner.run_agent(AGENTS["states_agent"]))
+
+        prompt = self.client.prompts[0][1]
+        self.assertIn("EXACT STATE COVERAGE WORKING SET", prompt)
+        self.assertIn("cast_lyra", prompt)
+        self.assertIn("age_lyra_adult", prompt)
+        self.assertIn("chr_0001", prompt)
+        self.assertIn("chr_0001 + cast_lyra", prompt)
+
+    def test_beat_receives_exact_production_identity_ledger(self) -> None:
+        self.seed_identity()
+        self.store.write_node(
+            cid="state_lyra_ceremony", type="state", wave="3.5",
+            authored_by="states_agent", run="run1", scope="full-feature",
+            fields={
+                "cast_id": "cast_lyra", "age_id": "age_lyra_adult",
+                "applies": ["chr_0001"],
+            },
+        )
+        self.store.write_node(
+            cid="scene_0001", type="scene", wave="4", authored_by="scene_agent",
+            run="run1", scope="full-feature", fields={"events": ["chr_0001"]},
+        )
+        runner = self.runner(lambda _n, _user: answer([]))
+
+        self.run_async(runner.run_agent(AGENTS["beat_agent"]))
+
+        prompt = self.client.prompts[0][1]
+        self.assertIn("EXACT AUTHORED IDENTITY LEDGER", prompt)
+        self.assertIn("state_lyra_ceremony", prompt)
+        self.assertIn("applies:", prompt)
+        self.assertIn("chr_0001", prompt)
+        self.assertIn(
+            "chr_0001 + cast_lyra -> state_lyra_ceremony", prompt
+        )
 
 
 # --------------------------------------------------------------------------- #
@@ -396,36 +524,35 @@ class TestOneCallPerTarget(RunnerTestCase):
         # What it did write is still written — the flag reports, it does not undo.
         self.assertEqual(report.cid_writes, ["chr_0001"])
 
-    def test_an_abandoned_dialogue_sweep_harvests_without_a_second_llm_call(self) -> None:
-        """The live Interknotted shape: ten lines, `stop`, source still unread.
+    def test_dialogue_uses_disjoint_agent_authored_source_slices_without_repair(self) -> None:
+        self.grid = Grid(
+            rows=reflow("\n".join(f"Short source row {n}." for n in range(1, 206)), "pitch.md"),
+            files=["pitch.md"],
+        )
 
-        The runner must not ask the model again. It harvests leftover quotes
-        from the grid so the graph is not mute.
-        """
-        padding = "\n".join(f"They walked in silence on the path numbered {n}." for n in range(80))
-        spoken = (
-            'Kirya leaned in. "I told you the High Forest throws the best parties!"\n'
-            '"Yeah!" Lyra shouted. "You got me!"\n'
-            '"Lyra - wait!"\n'
-        )
-        self.grid = Grid(rows=reflow(spoken + padding, "pitch.md"), files=["pitch.md"])
-        runner = self.runner(
-            lambda n, user: answer([{
-                "cid": "dlg_0001",
-                "line": "I told you the High Forest throws the best parties!",
-                "extent": [1, 1],
-            }])
-        )
+        def respond(_n, user):
+            match = re.search(r"Owned id space: dlg_(\d+) through dlg_(\d+)", user)
+            self.assertIsNotNone(match)
+            cid = f"dlg_{int(match.group(1)):04d}"
+            return answer([{"cid": cid, "line": f"authored in {cid}", "extent": [1, 1]}])
+
+        runner = self.runner(respond)
         report = self.run_async(runner.run_agent(AGENTS["dialogue_agent"]))
 
-        self.assertEqual(self.client.attempts, 1)
-        self.assertTrue(report.calls[0].has_more)
-        self.assertIn("dlg_0001", report.cid_writes)
-        self.assertGreater(len(report.cid_writes), 1)
-        self.assertIn("You got me!", {
-            node.fields.get("line") for node in self.store.nodes(prefix="dlg_")
-        })
-        self.assertIn("harvested", " ".join(report.problems))
+        self.assertEqual(len(report.calls), 2)
+        self.assertEqual([call.target for call in report.calls], [
+            "source_rows_0001_0200_dlg_0001_1000",
+            "source_rows_0201_0205_dlg_1001_2000",
+        ])
+        prompts = [user for _system, user in self.client.prompts]
+        self.assertIn("DIALOGUE SOURCE SLICE — r0001-r0200", prompts[0])
+        self.assertIn("DIALOGUE SOURCE SLICE — r0201-r0205", prompts[1])
+        self.assertEqual(report.cid_writes, ["dlg_0001", "dlg_1001"])
+        self.assertEqual(
+            {node.fields.get("line") for node in self.store.nodes(prefix="dlg_")},
+            {"authored in dlg_0001", "authored in dlg_1001"},
+        )
+        self.assertFalse(any(node.authored_by == "dialogue_sweep" for node in self.store.nodes(prefix="dlg_")))
 
     def test_every_target_of_a_fanout_reports_its_own_unfinished_call(self) -> None:
         self.seed_cast("ren", "sett")
@@ -2606,12 +2733,12 @@ class TestIdSpace(RunnerTestCase):
         self.assertIn("mint mov_chr_0114_0001 upward", ask)
         self.assertNotIn("delivery_order", ask)
 
-    def test_an_agent_with_no_fanout_is_told_nothing_about_an_id_space(self) -> None:
+    def test_dialogue_slice_is_told_its_exclusive_id_space(self) -> None:
         runner = self.runner(lambda n, user: answer([]))
 
         self.run_async(runner.run_agent(AGENTS["dialogue_agent"]))
 
-        self.assertNotIn("Your id space", self.client.asks()[0])
+        self.assertIn("dlg ordinal space printed in the slice", self.client.asks()[0])
 
     # ---- the ledger ------------------------------------------------------
 

@@ -65,6 +65,22 @@ REAL_FRAME = {
 
 
 class PrimitiveTests(unittest.TestCase):
+    def test_structured_frame_binding_is_preserved_without_reconstruction(self) -> None:
+        frame = dict(REAL_FRAME)
+        frame.pop("subjects", None)
+        frame["cast_age_state"] = [{
+            "cast_id": "cast_ren",
+            "age_id": "age_ren_adult",
+            "state_id": "state_ren_oilskin",
+            "condition_state_ids": ["state_ren_bleeding"],
+        }]
+        frame["prop_state"] = [{
+            "prop_id": "prop_ledger", "mode_id": "mode_ledger_closed",
+        }]
+        package = frame_package([frame]).packages[0]
+        self.assertEqual(package["reference_bindings"]["cast"], frame["cast_age_state"])
+        self.assertEqual(package["reference_bindings"]["props"], frame["prop_state"])
+
     def test_resolved_surface_drives_reference_bindings(self) -> None:
         frame = dict(REAL_FRAME)
         frame["resolved_surface"] = {
@@ -300,6 +316,45 @@ class CompilerTests(unittest.TestCase):
         self.assertEqual({p["package_kind"] for p in result["packages"]}, {"cast_base", "cast_variant"})
         state = next(p for p in result["packages"] if p.get("target_state_id") == "state_ren_oilskin")
         self.assertEqual(state["parent_package_id"], "pkg_cast_ren_age_ren_adult")
+
+    def test_malformed_authored_state_is_preserved_as_blocked_package(self) -> None:
+        self.write("state_ghost_uniform", "state", "3.5", "states_agent", {
+            "cast_id": "cast_ghost", "age_id": "age_ghost_adult",
+            "wardrobe": {"top": "grey uniform"}, "applies": ["chr_0001"],
+        }, scope="short-film")
+
+        result = compile_packages(self.store, scope="short-film", families={"cast"})
+        package = next(
+            item for item in result["packages"]
+            if item.get("target_state_id") == "state_ghost_uniform"
+        )
+        self.assertFalse(package["provider_ready"])
+        self.assertEqual(package["cast_id"], "cast_ghost")
+        self.assertEqual(package["target_age_id"], "age_ghost_adult")
+        self.assertEqual(package["parent_package_id"], "pkg_cast_ghost_age_ghost_adult")
+        self.assertIn("state_cast_missing", {gap["kind"] for gap in result["gaps"]})
+
+    def test_unlisted_authored_mode_is_preserved_as_blocked_package(self) -> None:
+        self.write("prop_signal_bell", "prop", "2", "prop_agent", {
+            "description": "A palm-sized bronze signal bell.", "modes": [],
+        })
+        self.write("mode_signal_bell_rung", "mode", "2", "prop_agent", {
+            "appearance": "The bronze bell vibrating after one strike.",
+            "cause": "rung at the gate",
+        })
+
+        result = compile_packages(self.store, scope="short-film", families={"cast"})
+        package = next(
+            item for item in result["packages"]
+            if item.get("variant_id") == "mode_signal_bell_rung"
+        )
+        self.assertFalse(package["provider_ready"])
+        self.assertEqual(package["prop_id"], "prop_signal_bell")
+        self.assertEqual(package["parent_package_id"], "pkg_prop_signal_bell")
+        self.assertIn(
+            "prop_mode_not_declared_by_parent",
+            {gap["kind"] for gap in result["gaps"]},
+        )
 
     def test_scoped_clip_compilation_uses_short_film_branch_and_resolved_surface(self) -> None:
         result = compile_packages(self.store, scope="short-film", families={"clip"})

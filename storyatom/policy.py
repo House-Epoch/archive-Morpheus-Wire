@@ -564,7 +564,7 @@ class RunPolicy:
             if name == "frame":
                 if band.ceiling > 1:
                     out.append(name)
-            elif name == _ALLOWANCE_CONTAINER:
+            elif name in (_ALLOWANCE_CONTAINER, "evt"):
                 if self.allows_beat_budget():
                     out.append(name)
             elif name in _PICTURE_TOTAL_BANDS:
@@ -599,69 +599,28 @@ class RunPolicy:
         return self.budget.beats_per_scene(scenes)
 
     def beat_allowance_block(self, scenes: int) -> str:
-        """The wave-5 fan-out call's own cap — segment 9, and only segment 9.
+        """A neutral whole-budget orientation beside each wave-5 scene slice.
 
-        Empty where no budget was submitted, where the scope's wave 5 is not the
-        tier this budget caps, or where wave 4 made no scenes at all. An empty
-        string is how a caller says *print nothing*: an allowance of zero rendered
-        as a number reads as a cap of nothing rather than as no cap.
-
-        It is not in `directive_block` and it must not be. Segment 2.5 is inside
-        the cached prefix that every call of a fan-out has to hash identically,
-        and this figure is only knowable once wave 4 has closed — so it goes where
-        per-call material goes, beside the scene it is an allowance for.
+        This is deliberately not an authored scene allocation and not a cap. The
+        arithmetic has no story knowledge; it only prevents a fan-out call from
+        treating a 24-frame short as though production scale were unbounded.
         """
-        allowance = self.beat_allowance(scenes)
-        if allowance <= 0:
+        if not self.allows_beat_budget() or scenes <= 0:
             return ""
         assert self.budget is not None
-        budget = self.budget
+        neutral = self.budget.frame_budget / scenes
         return "\n".join(
             [
-                f"## YOUR BEAT ALLOWANCE FOR THIS SCENE — about {allowance:.0f} beats",
+                "## GLOBAL FRAME-BUDGET ORIENTATION",
                 "",
-                "**This is the only cap in this system and it is yours.** The division "
-                "is printed so you can check it:",
-                "",
-                f"- {budget.frame_budget} frames x {budget.beat_share:g} = "
-                f"**{budget.beats_total} beats** for the whole piece.",
-                f"- Wave 4 cut **{scenes} scenes**. "
-                f"{budget.beats_total} / {scenes} = **{allowance:.1f} beats** for this "
-                f"one.",
-                f"- The divisor is the scene count wave 4 **actually made**, counted out "
-                f"of the graph after wave 4 closed. Not a prediction, not the scene band, "
-                f"not a figure chosen to make the arithmetic come out.",
-                f"- What comes back out: wave 6 draws **one frame per beat, plus a second "
-                f"only where the moment earns one**, so the {budget.beats_total} beats "
-                f"come to about {budget.frames_expected} pictures across the piece and "
-                f"the {allowance:.0f} you write here come to about "
-                f"{allowance * (1.0 + budget.emphasis_share):.0f}. That is the whole "
-                f"chain: frames bought beats, the scenes divided them, and the beats buy "
-                f"the frames back. Nothing in it is a second cap on you.",
-                "",
-                "**It is an allowance for this scene and an average across the piece, "
-                "never a quota.** The arithmetic divided evenly because it has no way to "
-                "know which scene is which — it knows how many scenes there are and "
-                "nothing whatever about what happens inside them. A scene the story "
-                "turns on earns more than its share and an incidental one earns less, "
-                "and the two cancel across the piece rather than inside your call. You "
-                "cannot take that average yourself: the other scenes are being authored "
-                "at this moment by calls you cannot see. Open this one out at the weight "
-                "it actually carries and let the average be whatever the piece comes to.",
-                "",
-                "**The failure this names is a piece that comes out flat while sitting "
-                "inside every number it was given.** Spend the allowance evenly across "
-                "scenes of very different weight and every scene lands on its share, "
-                "every beat is individually defensible, the run reports clean — and the "
-                "moment the story turns on got exactly as much room as the man crossing "
-                "the yard. The same amount of room is what *not important* looks like "
-                "once the pictures are drawn, and nothing downstream can see it: a band "
-                "counts containers and this is a distribution inside them.",
-                "",
-                "Coming in over it or under it is reported after the run and never "
-                "repaired. Nothing counts you against it while you write and nothing "
-                "trims a list that runs past it. It bounds how finely you open this "
-                "scene; it never bounds whether you reach the end of it.",
+                f"The submitted whole-piece guide is {self.budget.frame_budget} frames. "
+                f"Wave 4 found {scenes} natural scenes, so neutral arithmetic is about "
+                f"{neutral:.1f} frames per scene. This is orientation only: it is not "
+                "a cap, quota, authored allocation, or field on the scene. A pivotal "
+                "scene may use more and a connective scene less. Every `evt_` buys at "
+                "least one frame, so subdivide only when the story genuinely needs a "
+                "distinct photographable instant. Program code never trims, pads, "
+                "rebalances or repairs the answer.",
                 "",
             ]
         )
@@ -855,6 +814,29 @@ class RunPolicy:
         budget = self.budget
         if budget is None:
             return []
+        if self.allows_beat_budget():
+            return [
+                f"## THE FRAME BUDGET — {budget.frame_budget} frames (submitted with this job)",
+                "",
+                "This is an authored pacing guide for film scopes, not a mandatory landing "
+                "spot or gate. It does not authorize program code to invent, distribute, "
+                "trim, pad or repair story truth.",
+                "",
+                "- `scene_agent` still claims every `chr_` into clean natural-scene "
+                "containers. It also authors `showcase_chr_ids[]`: approximately the "
+                "strongest story-bearing `chr_` moments the whole-piece guide can show. "
+                "This is editorial selection, not an exact quota, and it never removes "
+                "a `chr_` from the complete `events[]` partition.",
+                "- `beat_agent` receives one natural scene plus its authored showcase "
+                "selection and opens those selected `chr_` moments at truthful event grain. "
+                "The orientation is not a scene allocation.",
+                "- `frame_agent` draws every assigned `evt_` and may give an exceptional "
+                "moment a second earned picture. It compares its result to the guide but "
+                "never pads or suppresses truth to hit it.",
+                "- Every agent owns auditing its part of this handoff before emission. A "
+                "miss remains visible and is never silently reconstructed downstream.",
+                "",
+            ]
         scope = self.scope
         unit = scope.frame_unit
         noun = _FRAME_UNIT_NOUNS.get(unit, unit)

@@ -17,7 +17,11 @@ FANOUT_NONE = "none"
 FANOUT_ROSTER_THEN_EACH = "roster_then_each"
 FANOUT_PER_ENTITY = "per_entity"
 FANOUT_PER_CHUNK = "per_chunk"
-FANOUT_SHAPES = (FANOUT_NONE, FANOUT_ROSTER_THEN_EACH, FANOUT_PER_ENTITY, FANOUT_PER_CHUNK)
+FANOUT_PER_SOURCE_CHUNK = "per_source_chunk"
+FANOUT_SHAPES = (
+    FANOUT_NONE, FANOUT_ROSTER_THEN_EACH, FANOUT_PER_ENTITY,
+    FANOUT_PER_CHUNK, FANOUT_PER_SOURCE_CHUNK,
+)
 HANDOFF_NONE = "none"
 HANDOFF_BOUNDARY_FRAME = "boundary_frame"
 HANDOFF_EXIT_STATE = "exit_state"
@@ -119,7 +123,8 @@ _TABLE = (
     _spec("body_roster_agent","2.2","declare",("xtr_","crd_"),
           (SOURCE,"cast_","spc_","cul_","aes_")),
 
-    _spec("dialogue_agent","2.5","extract",("dlg_",),(SOURCE,"cast_","xtr_")),
+    _spec("dialogue_agent","2.5","extract",("dlg_",),(SOURCE,"cast_","xtr_"),
+          fanout=FANOUT_PER_SOURCE_CHUNK,fanout_over=SOURCE),
     _spec("thematic_agent","2.7","interpret",("nar_","ke_","cfl_","thm_"),
           (SOURCE,"cast_","loc_","prop_","dlg_")),
     _spec("choreography_agent","2.7","extract",("cho_",),
@@ -141,7 +146,8 @@ _TABLE = (
           ("chr_","arc_","loc_","subloc_","cast_","xtr_","crd_","prop_","rel_","dlg_","dlgx_"),
           fanout=FANOUT_PER_ENTITY,fanout_over="chr_",scope_sensitive=True),
     _spec("states_agent","3.5","compose",("state_","state_trigger_"),
-          ("cast_","age_","cul_","fac_","lane_","chr_","prop_",SOURCE),scope_sensitive=True),
+          ("cast_","age_","cul_","fac_","lane_","chr_","prop_",SOURCE),
+          fanout=FANOUT_PER_ENTITY,fanout_over="cast_",scope_sensitive=True),
     _spec("presence_agent","3.5","compose",(),
           (SOURCE,"chr_","lane_","cast_","xtr_","crd_","spc_","loc_","subloc_","dlg_"),
           scope_sensitive=True,patches_field="applies"),
@@ -224,6 +230,6 @@ __all__ = [
     "AgentSpec","AGENTS","WAVE_ORDER","SCOPE_BRANCHING_WAVES","SCOPE_SHARED_WAVES","DEEPSEEK_WAVES","IMAGE_WAVES","VIDEO_WAVES","VIDEO_AGENT_NAMES",
     "FRAME_WAVE","PATCH_WAVE","PATCH_TARGETS","PATCH_FIELDS","GATED_WAVE","NODES","PATCHES","HANDOFF_NONE",
     "HANDOFF_BOUNDARY_FRAME","HANDOFF_EXIT_STATE","CHUNK_HANDOFFS","CHAINED_HANDOFFS","FANOUT_NONE","FANOUT_ROSTER_THEN_EACH",
-    "FANOUT_PER_ENTITY","FANOUT_PER_CHUNK","FANOUT_SHAPES","ROSTER_PLAN","ROSTER_SHAPES","SOURCE","SCOPE","PICTURE_NAMESPACES",
+    "FANOUT_PER_ENTITY","FANOUT_PER_CHUNK","FANOUT_PER_SOURCE_CHUNK","FANOUT_SHAPES","ROSTER_PLAN","ROSTER_SHAPES","SOURCE","SCOPE","PICTURE_NAMESPACES",
     "agents_for","agents_at","fanout_over_for","owner_of_namespace","patch_targets_for","picture_wave_for",
 ]

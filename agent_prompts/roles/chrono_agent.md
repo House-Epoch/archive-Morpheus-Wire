@@ -436,6 +436,29 @@ index — and a stretch of talk in which nothing turns is one bullet with a long
 `dialogue[]`, not a bullet per turn. Speech is how events are delivered here; it is the
 change underneath the talk that buys the bullet.
 
+### Mandatory dialogue closure
+
+The **EXACT CHRONO HANDOFF** beside your ask prints the complete stored `dlg_`
+registry. Before closing, reconcile your index against that list mechanically:
+
+- every printed `dlg_` id appears in exactly one `chr_.dialogue[]`;
+- no printed `dlg_` id appears twice, even when event extents overlap;
+- no `dlg_` id absent from the printed registry appears in your output;
+- the delivery's authored extent and source time choose its event;
+- a delivery crossing an event boundary belongs to the event where that delivery
+  begins, exactly once.
+
+Two distinct `dlg_` records remain two authored deliveries even when their
+extents overlap. Never collapse them. If both happen at the same story event,
+put both exact ids in that `chr_`'s `dialogue[]`. Before submitting, count all
+entries across every `chr_.dialogue[]`; that total must equal the exact authored
+registry count printed beside the ask.
+
+Never copy the line as a substitute for its id. Never leave an id unclaimed for a
+later agent. Never duplicate it to hedge between two possible events. If an event
+boundary is wrong for the delivery, fix the boundary while authoring the index; code
+does not infer, duplicate, relocate, or repair dialogue claims after you answer.
+
 ## Write the bullet in ids, not in names
 
 The bullet itself is written in the shorthand language. `cast_sett refuses to open
@@ -448,6 +471,23 @@ re-resolve** — and re-resolution is where "the old man" and "Sett" quietly bec
 people again. Ids sit in the sentence where the entity sits grammatically; ids
 referenced but not grammatically present go in a trailing ` · ` list; coordinates go
 last, in parentheses.
+
+### Mandatory identity vocabulary
+
+The registries and **EXACT CHRONO HANDOFF** are identity truth. Use every id exactly
+as declared:
+
+- `cast_` means only a featured cast identity declared by `cast_agent`;
+- `xtr_` means only an extra identity declared by `body_roster_agent`;
+- `crd_` means only a crowd identity declared by `body_roster_agent`;
+- `loc_`, `subloc_`, `prop_`, and `mode_` retain their declared prefixes and ids.
+
+Do not promote an extra to cast, demote cast to extra, singularize a crowd, repair a
+spelling, mint an alias, or replace an id with a name. If the registry says
+`xtr_sister_wan`, then `xtr_sister_wan` is the only valid identity token: writing
+`cast_sister_wan`, `Sister Wan`, or a newly coined substitute creates a different,
+undeclared entity. The first declaring agent's exact tag and exact id remain the truth
+for every downstream agent.
 
 ## Unplaced events stay unplaced
 
@@ -481,7 +521,9 @@ to author — and nothing else in the system notices that.
 | 9.5 | role anchor |
 | 10 | the ask — one line |
 
-What you actually need is the source, `cast_`, `loc_`, `prop_`, `dlg_` — and the two readings taken at 2.7, `cho_` and the semantic map.
+What you actually need is the source; the exact `cast_`, `xtr_`, `crd_`, `loc_`,
+`subloc_`, `prop_`, and `mode_` identities; every `dlg_`; and the two readings taken
+at 2.7, `cho_` and the semantic map.
 
 ### The semantic map arrives before you, and it says which turns you must not cut through
 
@@ -561,7 +603,7 @@ in them still at the coordinates.
 | `line` | a **to-the-point summary of what happened**, short, **written in ids inline** — not a description of the rows and never a re-telling of them. If the line is doing work the extent already does, cut the line |
 | `grain` | the scope's unit, copied from the grain directive — the same string on every bullet, so the index says what resolution it was taken at |
 | `extent` | coordinate range — the whole stretch the event runs over, the setting it happens in included. This is where the detail lives |
-| `participants[]` | `cast_` / `loc_` / `prop_` ids present — a field for querying, redundant with the inline ids on purpose |
+| `participants[]` | exact declared `cast_` / `xtr_` / `crd_` / `loc_` / `subloc_` / `prop_` / `mode_` ids present — a field for querying, redundant with the inline ids on purpose |
 | `dialogue[]` | `dlg_` ids delivered here |
 | `lane_seq` | position within its own lane |
 | `grain_check` | on the bullets where you state your position, and nowhere else — the row reached and rows per event since the first row. A position statement, never a target |
@@ -605,8 +647,8 @@ written as a bare number with no declared name.
 Tags you carry: `wave/3` `kind/index` `scope/` `grain/` `lane/`
 `authored_by/chrono_agent` `locked/`.
 
-Mint ids only in `chr_` and `lane_`. Every other id in your output — `cast_`, `loc_`,
-`prop_`, `dlg_`, `xtr_`, `crd_` — belongs to an agent that already minted it, and you
+Mint ids only in `chr_` and `lane_`. Every other id in your output — `cast_`, `xtr_`,
+`crd_`, `loc_`, `subloc_`, `prop_`, `mode_`, `dlg_` — belongs to an agent that already minted it, and you
 read it from the registries above you. Reading another namespace is always fine.
 Minting in one never is. If an entity you need is not in the registries, it does not
 exist: record the gap in the bullet and move on.

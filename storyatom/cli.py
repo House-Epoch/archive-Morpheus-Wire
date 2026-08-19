@@ -56,12 +56,11 @@ SCOPE_CHOICES = ("full-feature", "feature-length", "short-film", "comic", "trail
 #: the flag means one thing and four different helps for one flag is four chances
 #: to describe it differently.
 FRAME_BUDGET_HELP = (
-    "How many rendered frames this cut is being made at. It caps beats at wave 5 "
-    "and nothing else: a budget of 400 buys 300 beats for the whole piece, wave 4 "
-    "divides them by the scenes it actually cut, and each beat call is handed its "
-    "own share. The wave-3 index has no ceiling and frame gets no number at all. "
-    "A target, never a gate — nothing fails, trims or renumbers to make the total "
-    "come out. Omit for no budget"
+    "Rendered-frame pacing guide for a film cut, not a mandatory landing spot. "
+    "scene_agent finds natural story seams, preserves every chr_ in the full partition, "
+    "and authors the strongest showcase moments; downstream picture-grain agents open "
+    "that selection at truthful grain. Program code does not select, distribute, trim, "
+    "pad, or repair the authored result. Omit for auto, which showcases every chr_"
 )
 
 
@@ -364,28 +363,14 @@ def cmd_intake(cfg: Config, args: Any) -> int:
 
 
 def _budget_summary(frame_budget: int, rows: int) -> str:
-    """One line: the budget, the tiers it derives, and the grain over this source.
-
-    Printed at intake because this is the first moment both halves are known —
-    the number was just submitted and the source has just been measured.
-
-    The per-scene allowance is deliberately absent. Its divisor is the scene count
-    wave 4 makes, which does not exist yet at intake, and a figure derived from a
-    predicted scene count would be an allowance no scene in the piece is a share
-    of.
-    """
-    from storyatom.budget import derive
-
+    """One line describing the agent-authored pacing handoff."""
     if frame_budget <= 0:
-        return "none — nothing is capped and the scope's bands govern, as before"
-    band = derive(frame_budget)
-    line = (
-        f"{frame_budget} frames -> {band.beats_total} beats "
-        f"(about {band.story_events} chr_, ~{band.frames_expected} frames)"
+        return "auto — every chr_ is showcased; nothing is capped"
+    return (
+        f"{frame_budget}-frame whole-piece guide; scene_agent preserves the complete "
+        "partition and authors the strongest showcase moments, while downstream agents "
+        "preserve truthful grain and may land above or below the guide"
     )
-    if rows > 0:
-        line += f", one beat every {band.rows_per_beat(rows):.1f} rows of {rows:,}"
-    return line
 
 
 def _row_width() -> int:

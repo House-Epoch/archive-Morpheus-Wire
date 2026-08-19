@@ -7,7 +7,8 @@ from storyatom.canon import NAMESPACES, TAG_VOCABULARY
 from storyatom.policy import SCOPE_KEYS, resolve_policy
 from storyatom.waves.spec import (
     AGENTS, CHAINED_HANDOFFS, CHUNK_HANDOFFS, DEEPSEEK_WAVES,
-    FANOUT_NONE, FANOUT_PER_CHUNK, FANOUT_PER_ENTITY, FANOUT_ROSTER_THEN_EACH,
+    FANOUT_NONE, FANOUT_PER_CHUNK, FANOUT_PER_ENTITY, FANOUT_PER_SOURCE_CHUNK,
+    FANOUT_ROSTER_THEN_EACH,
     FANOUT_SHAPES, FRAME_WAVE, GATED_WAVE, HANDOFF_BOUNDARY_FRAME, IMAGE_WAVES,
     NODES, PATCHES, PATCH_FIELDS, ROSTER_PLAN, ROSTER_SHAPES, SCOPE,
     SCOPE_SHARED_WAVES, SOURCE, VIDEO_AGENT_NAMES, VIDEO_WAVES, WAVE_ORDER,
@@ -104,6 +105,7 @@ class CausalOrderTests(unittest.TestCase):
         self.assertLess(WAVE_ORDER.index("2.2"), WAVE_ORDER.index("2.5"))
         self.assertLess(WAVE_ORDER.index("2.5"), WAVE_ORDER.index("2.7"))
         self.assertIn("xtr_", AGENTS["dialogue_agent"].load_bearing)
+        self.assertEqual(AGENTS["dialogue_agent"].fanout, FANOUT_PER_SOURCE_CHUNK)
 
     def test_prechrono_siblings_are_independent(self) -> None:
         thematic = AGENTS["thematic_agent"]; choreography = AGENTS["choreography_agent"]
@@ -208,6 +210,7 @@ class FanoutTests(unittest.TestCase):
     def test_declared_entity_fanouts(self) -> None:
         expected = {
             "location_agent": "loc_", "arc_agent": "cast_",
+            "states_agent": "cast_",
             "movement_action_agent": "chr_", "beat_agent": "scene_",
             "panel_agent": "page_",
         }

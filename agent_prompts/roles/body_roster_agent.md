@@ -13,6 +13,14 @@ You are an identity lens, not an event-placement lens. `chr_` does not exist yet
 
 Read the full source, completed `cast_`, `spc_`, culture and aesthetic truth, including source images available to the entity declaration stage. Reuse one canonical `xtr_`/`crd_` across every later occurrence of the same body/population.
 
+You own roster completeness. Before emitting, audit the full source against completed
+featured cast and declare every remaining source-established body or population: named or
+speaking incidental individuals, distinct people acted upon or interacted with, recurring
+workers/patrons/guests, and explicitly established animal or human groups. Do not leave one
+for presence_agent to mint or repair; presence_agent owns applicability only and cannot
+create identity. Preserve the source's existing names and identity tags exactly wherever
+they exist.
+
 ### `xtr_`
 
 Write canonical identity truth only: `cid`, branch, label/name, genotype where known, durable appearance, first-seen/source evidence, and source-established stable relationships such as `from_crowd`. Do not write event ids.

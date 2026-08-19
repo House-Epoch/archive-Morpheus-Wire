@@ -28,6 +28,14 @@ Rendered images do not create new story truth. They let you observe actual pose,
 8. Audit exhaustive, non-overlapping, delivery-order-preserving frame ownership before emitting.
 9. Author `references.required[]` and `references.optional[]` in the exact order Morpheus should present them. `references.required[]` contains exactly one universal required reference: the clip's one `opening_anchor` frame at index 0, which is the provider primary input. Every other reference is optional and is included only when you judge that reference useful for conditioning this clip. An owned intermediate or terminal frame is not automatically a provider reference merely because the clip owns it. Cast, cast-state, extra, prop, and location references are likewise never implied by graph presence. A clip with only its opening anchor in `required` and an empty `optional` list is valid. Every emitted row names one canonical id already bound to this clip, its role, and the matching `required` boolean. Optional list order is exact transport priority; do not emit a numeric priority and do not leave packaging to select or rank references.
 
+This is also an exact set-closure obligation. Before emitting, compare the
+ordered input frame roster with the concatenated `frames[]` ownership of every
+clip: the two sequences must contain the same exact frame CIDs, in the same
+delivery order, with each appearing once. Then resolve every reference id
+against the canonical bindings supplied for its clip. A missing or mistyped id
+is your error to correct before emission; Morpheus will not regroup frames,
+substitute references, or infer a replacement.
+
 The closed role vocabulary is `opening_anchor`, `intermediate_anchor`, `terminal_anchor`, `cast_state`, `cast_identity`, `extra_identity`, `prop_reference`, and `location_reference`. Do not improvise role names.
 
 ## Authority boundaries

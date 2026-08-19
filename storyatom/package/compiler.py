@@ -166,6 +166,25 @@ def _state_delta(state: dict[str, Any]) -> dict[str, Any]:
     return {key:state[key] for key in ("wardrobe","condition","carried") if state.get(key) not in (None,"",[],{})}
 
 
+def _append_blocked_state(
+    out: PackageResult, state: dict[str, Any], *, cast_id: str, age_id: str,
+) -> None:
+    """Keep malformed authored state truth inspectable without executing it."""
+    state_id = str(state.get("cid") or "")
+    found = cast_variant_package(
+        cast_id,
+        variant_kind="state",
+        parent_package_id=f"pkg_{cast_id}_{age_id}" if cast_id and age_id else "",
+        target_age_id=age_id,
+        target_state_id=state_id,
+        delta=_state_delta(state),
+    )
+    for package in found.packages:
+        package["provider_ready"] = False
+    out.packages.extend(found.packages)
+    out.gaps.extend(found.gaps)
+
+
 def _compile_cast(store: Any, out: PackageResult) -> None:
     ages = {row["cid"]: row for row in _rows(store, "age_")}
     states_by_cast: dict[str, list[dict[str, Any]]] = {}
@@ -177,6 +196,10 @@ def _compile_cast(store: Any, out: PackageResult) -> None:
         for state in orphan_states:
             out.gaps.append(Gap("state_cast_missing", str(state.get("cid") or ""),
                                 f"{cast_id or '(none)'} is named by this state but no cast_ node exists"))
+            _append_blocked_state(
+                out, state, cast_id=cast_id,
+                age_id=str(state.get("age_id") or ""),
+            )
     for cast in casts:
         cast_id = str(cast.get("cid") or "")
         base = cast_base_package(cast, supplied=bool(cast.get("reference_assets")))
@@ -200,10 +223,14 @@ def _compile_cast(store: Any, out: PackageResult) -> None:
         for state in states_by_cast.get(cast_id, []):
             state_id = str(state.get("cid") or ""); age_id = str(state.get("age_id") or "")
             if not age_id:
-                out.gaps.append(Gap("state_without_age", state_id, "state variant has no canonical age_id")); continue
+                out.gaps.append(Gap("state_without_age", state_id, "state variant has no canonical age_id"))
+                _append_blocked_state(out, state, cast_id=cast_id, age_id="")
+                continue
             if age_id not in produced:
                 out.gaps.append(Gap("state_age_variant_missing", state_id,
-                                    f"required parent age variant pkg_{cast_id}_{age_id} does not exist")); continue
+                                    f"required parent age variant pkg_{cast_id}_{age_id} does not exist"))
+                _append_blocked_state(out, state, cast_id=cast_id, age_id=age_id)
+                continue
             found = cast_variant_package(cast_id, variant_kind="state", parent_package_id=f"pkg_{cast_id}_{age_id}",
                                          target_age_id=age_id, target_state_id=state_id, delta=_state_delta(state))
             out.packages.extend(found.packages); out.gaps.extend(found.gaps)
@@ -212,7 +239,10 @@ def _compile_cast(store: Any, out: PackageResult) -> None:
     # contract.  They live in the established reference/cast checkpoint so a
     # second handoff family or reader is not introduced.
     modes = {row["cid"]: row for row in _rows(store, "mode_")}
-    for prop in _rows(store, "prop_"):
+    props = _rows(store, "prop_")
+    known_props = {str(prop.get("cid") or "") for prop in props}
+    packaged_modes: set[str] = set()
+    for prop in props:
         prop_id = str(prop.get("cid") or "")
         declared_modes = [
             str(value) for value in _as_list(prop.get("modes"))
@@ -233,6 +263,45 @@ def _compile_cast(store: Any, out: PackageResult) -> None:
                 description=str(mode.get("appearance") or ""),
             )
             out.packages.extend(variant.packages); out.gaps.extend(variant.gaps)
+            packaged_modes.add(mode_id)
+
+    # A top-level mode omitted from its owner's modes[] is malformed authorship,
+    # but omitting it from the handoff would be a second, mechanical data loss.
+    # Preserve it as a blocked package when its exact authored owner pointer is
+    # unambiguous; never add it to the parent's derivative plan.
+    for mode_id, mode in modes.items():
+        if mode_id in packaged_modes:
+            continue
+        owner_ids = [
+            cid for cid in _ids([mode.get("prop_id"), mode.get("edges")], "prop_")
+            if cid in known_props
+        ]
+        parsed = canon.parse(
+            mode_id,
+            owner_slugs=[canon.owner_slug_of(prop_id) for prop_id in known_props],
+        )
+        if parsed is not None and parsed.owner_cid in known_props:
+            owner_ids.append(str(parsed.owner_cid))
+        owner_ids = list(dict.fromkeys(owner_ids))
+        if len(owner_ids) != 1:
+            out.gaps.append(Gap(
+                "prop_mode_owner_missing", mode_id,
+                "top-level mode is not listed by a prop and has no one exact authored prop owner",
+            ))
+            continue
+        prop_id = owner_ids[0]
+        out.gaps.append(Gap(
+            "prop_mode_not_declared_by_parent", mode_id,
+            f"{prop_id}.modes[] does not list this exact authored mode",
+        ))
+        variant = entity_variant_package(
+            prop_id, entity_kind="prop", variant_kind="mode",
+            parent_package_id=f"pkg_{prop_id}", variant_id=mode_id,
+            description=str(mode.get("appearance") or ""),
+        )
+        for package in variant.packages:
+            package["provider_ready"] = False
+        out.packages.extend(variant.packages); out.gaps.extend(variant.gaps)
 
     locations = [*_rows(store, "loc_"), *_rows(store, "subloc_")]
     for location in locations:

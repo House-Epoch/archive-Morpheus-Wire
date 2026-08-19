@@ -160,6 +160,12 @@ class FrameExampleEmphasisTests(unittest.TestCase):
         assert raw is not None
         doc = json.loads(raw)
         frames = [n for n in doc["nodes"] if n["cid"].startswith("frame_")]
+        self.assertTrue(frames)
+        self.assertEqual({fr.get("container_id") for fr in frames}, {"scene_0012"})
+        self.assertEqual(
+            [fr.get("delivery_order") for fr in frames],
+            list(range(1, len(frames) + 1)),
+        )
         by_evt: dict[str, list] = {}
         for fr in frames:
             by_evt.setdefault(fr["evt_id"], []).append(fr)

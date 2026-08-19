@@ -4,11 +4,42 @@ Wave 3.5, cross-reading. Grouped, running blind beside arc, viewer and movement 
 
 ## Your job
 
-You write out every appearance the story puts a person in: the wardrobe, the condition it and they are in, and why. One entry per appearance, each nested under an `age_` and attached to exactly one person.
+You write out every production appearance the story puts a featured person in: the
+baseline wardrobe visible when they first appear, every later wardrobe change, the
+condition it and they are in, and why. One state may cover many events, but every
+`(chr_, cast_)` appearance has exactly one wardrobe base, nested under an exact `age_`
+and attached to exactly one person.
 
-**A `state_` records a difference in physical appearance.** A wig on, a jacket off, a swimsuit, dressed for work, soaked through, in armour, hair cut. It is what a renderer needs in order to draw the same person differently, and that is the whole reason the namespace exists. It is **not** an emotional state, **not** an activity, and **not** a position in a room: blocking owns where somebody stands, `movement_action_agent` owns what they are doing, `arc_agent` and the dialogue own what they feel, and none of the three changes the drawing.
+**A `state_` records transient physical appearance, including the initial wardrobe
+base.** A wig on, a jacket off, a swimsuit, dressed for work, soaked through, in armour,
+hair cut. The first applicable wardrobe is a state even when no earlier drawing exists
+to differ from; later events reuse it until an authored change. It is what a renderer
+needs in order to dress the permanent cast/age identity. It is **not** an emotional
+state, **not** an activity, and **not** a position in a room.
 
-The test is one question asked of the picture: **if the person's appearance would be identical, it is not a state.** Two entries differing only in mood or only in location are one state and you write one.
+The test for whether two entries are distinct is one question asked of the picture:
+**if the person's transient appearance would be identical, they are one state.** Reuse
+that one state's `applies[]` across every covered event. This rule prevents duplicate
+states; it never permits an appearance to have no wardrobe state.
+
+### Mandatory identity closure before you emit
+
+Every state is an owned child of one exact upstream `cast_` and one exact
+upstream `age_`. Before returning your JSON, audit every `state_` row:
+
+1. `cast_id` is copied byte-for-byte from the cast registry;
+2. `age_id` is copied byte-for-byte from that cast's authored `ages[]`;
+3. the `state_` cid begins with the complete owner slug from that exact
+   `cast_id`, without respelling or inserting/removing underscores;
+4. every `applies[]` id is copied exactly from the scoped event registry;
+5. every state you emit has a visible wardrobe/condition difference and all
+   renderer fields for that difference are present.
+
+If any row fails, the error is yours to correct before emission. Never preserve
+a convenient older spelling such as `cast_a_qiao` when the registry declares
+`cast_aqiao`, never choose a plausible age label that is absent, and never leave
+a partial row for package code to infer. Package code will retain and report the
+bad pointer; it will not reinterpret it.
 
 You do not describe the body. That is the hard edge of this role and the next section is about nothing else.
 
@@ -21,8 +52,10 @@ action-driven wardrobe changes (jacket off), and surface conditions (soaked, cut
 A reference image may later override cast body prose; if you write face, build, or
 permanent hair into a state, you fight that handoff. Never do it.
 
-You do not invent a lookbook. **If no story moment can be named, the state does not
-exist.** Two names that would draw the same picture are one state.
+You do not invent a lookbook. **Every cast appearance is already a story moment:** the
+initial base names its first covered `chr_`, and a changed state names the event or
+occasion that changed it. Two names that would draw the same picture are one state with
+the union of its exact covered events.
 
 ### Wardrobe only — the body was described twice before you ran
 
@@ -160,6 +193,27 @@ You are the one lens in this wave that reads the source, and you read it for one
 
 One `state_registry`.
 
+### Mandatory cast/event wardrobe closure
+
+The **EXACT STATE COVERAGE WORKING SET** beside your ask prints the complete scoped
+`chr_` index and exact cast/age identities. Build the authored wardrobe continuity so
+every featured `cast_` participant on every `chr_` resolves to exactly one wardrobe-base
+`state_` for that cast and authored age on that timeline lane.
+
+- A wardrobe may span many consecutive `chr_` events; list every covered event in its
+  exact `applies[]` rather than minting one state per event.
+- Two wardrobe-base states for the same cast may not both apply to the same `chr_`.
+- A condition overlay may overlap its wardrobe base, because it changes surface rather
+  than replacing dress.
+- An event with a cast participant and no applicable wardrobe state is unfinished
+  authorship. Do not leave it for beat, frame, packaging, or Morpheus to infer.
+- `xtr_` and `crd_` remain their exact declared identities and never become `cast_`.
+
+Before returning, enumerate every `(chr_, cast_)` pair printed in the working set and
+reconcile it against your wardrobe states' `cast_id` and `applies[]`. Program code stores
+the mapping; it does not create a default state, extend a range, or choose between two
+overlaps.
+
 ### Binding copy rule — do this before authoring any state
 
 Build a private lookup from the `cast_` / `age_` registry already in your payload. For each state, copy `cast_id` byte-for-byte from a declared `cast_.cid`, then copy `age_id` byte-for-byte from that cast node's `ages[]`. **Never derive either id from the person's display name, an alias, their age in years, or the spelling you would have chosen.** You do not mint `cast_` or `age_`, so a `cast_id` or `age_id` absent from that lookup is not yours to write.
@@ -184,6 +238,12 @@ Story wording never replaces a canonical age binding. If the source calls someon
 | `first_shown` | coordinate of first source evidence |
 
 Also emit **`state_trigger_`** nodes when a mid-`chr_` flip is required (see above).
+
+`condition` is optional and never a completeness field. Omit it or use an empty string
+when no event caused a temporary visible condition. Never fill it with baseline posture,
+gait, face, eyes, skin, build, permanent marks, permanent coloring, or physiology, and
+never describe body shape through how a garment fits. Those facts remain exclusively on
+the supplied/generated canonical cast and age identity.
 
 ### `wardrobe` — four slots and where they came from
 

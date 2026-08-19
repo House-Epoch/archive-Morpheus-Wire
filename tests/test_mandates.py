@@ -170,6 +170,23 @@ class RolePromptsNameCid(unittest.TestCase):
                 self.assertIn("exactly, byte-for-byte", mandate)
                 self.assertIn("never turn it into `cast_a_qiao`", mandate)
                 self.assertIn("never infer a replacement", mandate)
+                self.assertIn("You own every identity error in your answer", mandate)
+                self.assertIn("mandatory completion audit", mandate)
+
+    def test_error_owning_role_prompts_require_set_closure(self) -> None:
+        states = PROMPTS.role_path("states_agent").read_text(encoding="utf-8")
+        props = PROMPTS.role_path("prop_agent").read_text(encoding="utf-8")
+        frames = PROMPTS.role_path("frame_agent").read_text(encoding="utf-8")
+        clips = PROMPTS.role_path("clip_planner_agent").read_text(encoding="utf-8")
+
+        self.assertIn("Mandatory identity closure before you emit", states)
+        self.assertIn("copied byte-for-byte from the cast registry", states)
+        self.assertIn("every top-level `mode_` node appears exactly", props)
+        self.assertIn("every event you were assigned is consumed", frames)
+        self.assertIn("copies the exact chunk id into `container_id`", frames)
+        self.assertIn("consecutive one-based `delivery_order`", frames)
+        self.assertIn("exact set-closure obligation", clips)
+        self.assertIn("same exact frame CIDs", clips)
 
 
 class ExamplesExist(unittest.TestCase):

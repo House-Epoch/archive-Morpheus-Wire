@@ -122,7 +122,6 @@ from typing import Any
 
 from storyatom import canon
 from storyatom.agents.runner import AgentResult, MintLedger, call_agent
-from storyatom.dialogue_sweep import complete_dialogue_sweep
 from storyatom.config import DEFAULT_GATE_WAVES
 from storyatom.context import assembly, working_set
 from storyatom.context.assembly import Payload, Segment
@@ -136,6 +135,7 @@ from storyatom.waves.spec import (
     FANOUT_NONE,
     FANOUT_PER_CHUNK,
     FANOUT_PER_ENTITY,
+    FANOUT_PER_SOURCE_CHUNK,
     FANOUT_ROSTER_THEN_EACH,
     HANDOFF_EXIT_STATE,
     HANDOFF_NONE,
@@ -195,6 +195,9 @@ FRAME_UNIT_FIELD = "evt_id"
 #: `location_agent`'s one place and `dlgx_agent`'s exchange roster in scope,
 #: neither of which promised anything more than they were given.
 WORKING_SET_WAVES: tuple[str, ...] = ("5", "6", "7", "9")
+
+DIALOGUE_SOURCE_CHUNK_ROWS = 200
+DIALOGUE_IDS_PER_CHUNK = 1000
 
 
 class PrefixMismatch(RuntimeError):
@@ -642,11 +645,9 @@ class WaveRunner:
         finish, and a container that came back over its band. Neither of them
         changes what was written or asks for anything more.
 
-        `dialogue_agent` is the one exception that is not an ask. When its last
-        extent stops far short of the source, the runner harvests leftover
-        quoted lines mechanically — same call, no second LLM payload. Asking
-        again was how seven passes reached 60%. Reading the quote marks the
-        model walked past is not asking.
+        Dialogue completeness comes from mechanically disjoint source slices,
+        each authored by the dialogue agent. This runner never extracts,
+        repairs, or invents a line.
 
         The result is returned rather than only recorded, because a roster call
         whose roster is a plan writes no cids and leaves no trace in
@@ -778,14 +779,6 @@ class WaveRunner:
                         call=_call_label(ctx.spec, target),
                         subject=target,
                     )
-                    if ctx.spec.name == "dialogue_agent":
-                        result = complete_dialogue_sweep(
-                            store=self.store,
-                            grid=self.grid,
-                            result=result,
-                            run=self.run_id,
-                            spec=ctx.spec,
-                        )
                 finally:
                     self._in_flight = max(0, self._in_flight - 1)
         finally:
@@ -858,6 +851,18 @@ class WaveRunner:
         """
         if spec.fanout in (FANOUT_NONE, FANOUT_ROSTER_THEN_EACH):
             return ([None], "")
+        if spec.fanout == FANOUT_PER_SOURCE_CHUNK:
+            targets: list[str] = []
+            for index, lo in enumerate(
+                range(1, len(self.grid.rows) + 1, DIALOGUE_SOURCE_CHUNK_ROWS)
+            ):
+                hi = min(len(self.grid.rows), lo + DIALOGUE_SOURCE_CHUNK_ROWS - 1)
+                id_lo = index * DIALOGUE_IDS_PER_CHUNK + 1
+                id_hi = id_lo + DIALOGUE_IDS_PER_CHUNK - 1
+                targets.append(
+                    f"source_rows_{lo:04d}_{hi:04d}_dlg_{id_lo:04d}_{id_hi:04d}"
+                )
+            return (targets, "")
         if spec.fanout not in (FANOUT_PER_ENTITY, FANOUT_PER_CHUNK):
             return ([None], f"{spec.name}: unknown fan-out shape {spec.fanout!r}")
         prefix = spec.fanout_over
@@ -1040,13 +1045,19 @@ class WaveRunner:
         property the paragraph above states is unchanged: nothing this method
         returns reaches segments 1..8.
 
-        The wave-5 fan-out also carries **its own beat allowance** here, ahead of
-        the working set — see `_beat_allowance_lines`. It is the one cap a frame
-        budget sets and it is per-scene data, so this is where it belongs: its
-        divisor is the scene count wave 4 actually made, which nothing knows while
-        the shared prefix is being composed.
+        The wave-5 fan-out also carries neutral whole-piece frame-guide
+        orientation here, ahead of the working set. It is not an authored scene
+        allocation, quota, or cap.
         """
+        if spec.fanout == FANOUT_PER_SOURCE_CHUNK and target:
+            return self._dialogue_source_slice(target)
+        if spec.name == "states_agent" and target:
+            return self._states_working_set(target)
         if not target:
+            if spec.name == "presence_agent":
+                return self._presence_working_set()
+            if spec.name == "chrono_agent":
+                return self._chrono_working_set()
             return ""
         planned = self._plans.get((spec.name, target))
         if planned is not None:
@@ -1095,6 +1106,9 @@ class WaveRunner:
         if allowance:
             lines.append("")
             lines.extend(allowance)
+        if spec.name == "beat_agent":
+            lines.append("")
+            lines.extend(self._beat_identity_ledger(roots))
         lines.extend(self._working_set_lines(spec, roots))
         if handoff:
             # Last inside segment 9, which is where the role prompts say it is:
@@ -1103,28 +1117,268 @@ class WaveRunner:
             lines.extend(handoff)
         return "\n".join(lines)
 
+    def _dialogue_source_slice(self, target: str) -> str:
+        """Exact non-overlapping source rows and collision-free dlg ordinal space."""
+        match = re.fullmatch(
+            r"source_rows_(\d+)_(\d+)_dlg_(\d+)_(\d+)", target
+        )
+        if match is None:
+            return f"{target}\n  (invalid mechanical dialogue slice label)"
+        lo, hi, id_lo, id_hi = (int(value) for value in match.groups())
+        return "\n".join(
+            [
+                f"## DIALOGUE SOURCE SLICE — r{lo:04d}-r{hi:04d}",
+                f"Owned id space: dlg_{id_lo:04d} through dlg_{id_hi:04d}",
+                "Only deliveries whose extent begins inside this inclusive row range "
+                "belong to this call. The slices beside you are non-overlapping.",
+                "",
+                self.grid.slice(lo, hi),
+            ]
+        )
+
+    def _presence_working_set(self) -> str:
+        """Repeat the exact roster and scoped index next to presence's ask.
+
+        Presence is a whole-scope patch call, so it has no ordinary fan-out target and
+        historically received no segment-9 slice. The canonical roster and chrono index
+        existed in the shared registries, but hundreds of thousands of characters away
+        from the ask; a live call returned an empty patch list for a non-empty roster.
+
+        This is mechanical proximity only. Every stored field is rendered by
+        ``_node_lines`` unchanged; no field selection, inference, validation, filtering,
+        or identity repair occurs here.
+        """
+        scope = self.policy.scope.name
+        roster = [
+            node
+            for prefix in ("xtr_", "crd_")
+            for node in registry(self.store, prefix, scope=scope)
+        ]
+        events = registry(self.store, "chr_", scope=scope)
+        lines = [
+            "## EXACT PRESENCE WORKING SET",
+            "",
+            f"Canonical roster ({len(roster)}):",
+        ]
+        if roster:
+            for node in roster:
+                lines.extend(self._node_lines(node))
+                lines.append("")
+        else:
+            lines.append("(empty)")
+            lines.append("")
+        lines.append(f"Scoped chrono index ({len(events)}):")
+        for node in events:
+            lines.extend(self._node_lines(node))
+            lines.append("")
+        return "\n".join(lines).rstrip()
+
+    def _chrono_working_set(self) -> str:
+        """Repeat exact identity and dialogue registries beside Chrono's ask.
+
+        This is mechanical proximity only. Every stored field and id is rendered
+        unchanged, with no validation, selection, inference, renaming, or repair.
+        """
+        scope = self.policy.scope.name
+        identities = [
+            node
+            for prefix in (
+                "cast_", "xtr_", "crd_", "loc_", "subloc_", "prop_", "mode_",
+            )
+            for node in registry(self.store, prefix, scope=scope)
+        ]
+        dialogue = registry(self.store, "dlg_", scope=scope)
+        lines = [
+            "## EXACT CHRONO HANDOFF",
+            "Stored ids and fields below are immutable authored vocabulary. Copy ids "
+            "exactly; never re-prefix, promote, merge, rename, or repair them.",
+            "",
+            f"Canonical entity identities ({len(identities)}):",
+        ]
+        if identities:
+            for node in identities:
+                lines.extend(self._node_lines(node))
+                lines.append("")
+        else:
+            lines.extend(["(empty)", ""])
+        lines.append(f"Complete source-dialogue registry ({len(dialogue)}):")
+        if dialogue:
+            for node in dialogue:
+                lines.extend(self._node_lines(node))
+                lines.append("")
+        else:
+            lines.append("(empty)")
+        lines.extend(
+            [
+                "",
+                "Required dialogue claim checklist (copy each id exactly once):",
+                *[
+                    f"  {node.cid} @ {node.fields.get('extent')}"
+                    for node in dialogue
+                ],
+                "",
+                "Closure obligation: every dlg_ id printed above must occur exactly "
+                "once across the chrono index's dialogue[] fields, on the chr_ event "
+                "where that delivery happens in source time. Distinct dlg_ records "
+                "remain distinct claims even when their source extents overlap; put "
+                "both ids on the same chr_ when they happen at the same event rather "
+                "than collapsing either authored delivery.",
+            ]
+        )
+        return "\n".join(lines).rstrip()
+
+    def _beat_identity_ledger(self, roots: list[Any]) -> list[str]:
+        """Exact authored production identities beside each beat call.
+
+        Beat authors composite pointers but owns none of their component
+        namespaces. This repeats every eligible stored identity without ranking
+        or filtering fields, so the agent copies rather than reconstructs ids.
+        """
+        scope = self.policy.scope.name
+        nodes = [
+            node
+            for prefix in (
+                "cast_", "age_", "state_", "xtr_", "crd_", "loc_", "subloc_",
+                "prop_", "mode_",
+            )
+            for node in registry(self.store, prefix, scope=scope)
+        ]
+        events: list[Any] = []
+        event_ids = {
+            value
+            for root in roots
+            for value in (
+                (getattr(root, "fields", {}) or {}).get("showcase_chr_ids")
+                or (getattr(root, "fields", {}) or {}).get("events", [])
+            )
+            if isinstance(value, str) and value.startswith("chr_")
+        }
+        for cid in sorted(event_ids):
+            node = self.store.node(cid, scope=scope) or self.store.node(cid)
+            if node is not None:
+                events.append(node)
+        state_nodes = [node for node in nodes if node.cid.startswith("state_")]
+        lines = [
+            f"## EXACT AUTHORED IDENTITY LEDGER — {len(nodes)} nodes",
+            "Copy only ids printed below. An absent state, prop, mode, location, age, "
+            "extra, or crowd remains absent; never mint a plausible production binding.",
+            "Every stored field is repeated unchanged. In particular, state event/age "
+            "bindings and prop-mode ownership are authored truth, not suggestions.",
+            "",
+        ]
+        lines.append("Exact applicable wardrobe states for this scene:")
+        for event in events:
+            cast_ids = [
+                value
+                for value in (event.fields.get("participants") or [])
+                if isinstance(value, str) and value.startswith("cast_")
+            ]
+            for cast_id in cast_ids:
+                matches = [
+                    state.cid
+                    for state in state_nodes
+                    if state.fields.get("cast_id") == cast_id
+                    and event.cid in (state.fields.get("applies") or [])
+                ]
+                lines.append(
+                    f"  {event.cid} + {cast_id} -> "
+                    + (", ".join(matches) if matches else "(none authored; expose gap)")
+                )
+        lines.append("")
+        if not nodes:
+            lines.append("(empty)")
+            return lines
+        for node in nodes:
+            lines.extend(self._node_lines(node))
+            lines.append("")
+        return lines
+
+    def _frame_view_ledger(self, scene_id: str) -> str:
+        """Repeat exact authored location view cells for one frame call.
+
+        This is a mechanical join from scene -> beat -> evt -> location. It
+        ranks and selects nothing; the frame agent receives the complete set of
+        authored view ids and remains responsible for choosing one exact cell.
+        """
+        scope = self.policy.scope.name
+        beats = [
+            node for node in registry(self.store, "beat_", scope=scope)
+            if node.fields.get("scene_id") == scene_id
+        ]
+        event_ids = [
+            event_id for beat in beats for event_id in (beat.fields.get("events") or [])
+            if isinstance(event_id, str) and event_id.startswith("evt_")
+        ]
+        lines = ["## EXACT EVENT LOCATION VIEW LEDGER"]
+        for event_id in event_ids:
+            event = self.store.node(event_id, scope=scope) or self.store.node(event_id)
+            location_id = str(event.fields.get("location") or "") if event else ""
+            location = (
+                self.store.node(location_id, scope=scope) or self.store.node(location_id)
+                if location_id else None
+            )
+            authored: list[str] = []
+            if location is not None:
+                for family, prefix in (("orbital", "orb"), ("radial", "rad")):
+                    wrap = location.fields.get(family)
+                    if isinstance(wrap, dict):
+                        authored.extend(f"{prefix}_{key}" for key in wrap)
+            lines.append(
+                f"  {event_id} -> {location_id or '(missing location)'} -> "
+                + (", ".join(authored) if authored else "(no authored view cells)")
+            )
+        return "\n".join(lines)
+
+    def _states_working_set(self, cast_id: str) -> str:
+        """One cast's exact age and appearance events beside its state ask."""
+        scope = self.policy.scope.name
+        cast_node = self.store.node(cast_id, scope=scope) or self.store.node(cast_id)
+        age_ids = set()
+        if cast_node is not None:
+            age_ids = {
+                value
+                for value in cast_node.fields.get("ages") or []
+                if isinstance(value, str) and value.startswith("age_")
+            }
+        identities = [cast_node] if cast_node is not None else []
+        identities.extend(
+            node
+            for node in registry(self.store, "age_", scope=scope)
+            if node.cid in age_ids
+        )
+        events = [
+            node
+            for node in registry(self.store, "chr_", scope=scope)
+            if cast_id in (node.fields.get("participants") or [])
+        ]
+        lines = [
+            "## EXACT STATE COVERAGE WORKING SET",
+            "Copy identity and event ids exactly. Author wardrobe/state semantics; do "
+            "not rename ids, and do not leave a cast/event appearance for downstream "
+            "code to infer.",
+            "",
+            f"Exact subject: {cast_id}",
+            f"Cast and authored ages ({len(identities)}):",
+        ]
+        for node in identities:
+            lines.extend(self._node_lines(node))
+            lines.append("")
+        lines.append(f"Scoped chrono events ({len(events)}):")
+        for node in events:
+            lines.extend(self._node_lines(node))
+            lines.append("")
+        lines.append("Required featured cast/event wardrobe pairs:")
+        for event in events:
+            lines.append(f"  {event.cid} + {cast_id}")
+        return "\n".join(lines).rstrip()
+
     def _beat_allowance_lines(self, spec: AgentSpec) -> list[str]:
-        """The wave-5 call's own cap — segment 9, and only segment 9.
+        """Neutral whole-piece frame-guide orientation for a wave-5 scene call.
 
-        Empty unless three things are all true: this is the scope's wave-5 agent,
-        the job carried a frame budget, and wave 4 actually cut some scenes.
-        `RunPolicy.beat_allowance_block` decides the last two and returns an empty
-        string for either, so nothing is rendered where nothing was budgeted — an
-        allowance of zero printed as a figure reads as a cap of nothing rather
-        than as no cap at all, which is the opposite of what it means.
-
-        **The divisor is counted, never predicted.** It is the number of wave-4
-        containers standing in the store at the moment this call is assembled, and
-        wave 4 has closed by then. The scene band in the policy block is a
-        different number about the same objects — what a piece of this size ought
-        to divide into — and dividing by that instead would hand every scene an
-        allowance that no scene in this piece is a share of.
-
-        It renders here rather than in the resolved run policy because the run
-        policy is segment 2.5, inside the prefix every call of a fan-out must hash
-        identically, and this figure does not exist until wave 4 is done. It is
-        also why only one agent in the system ever sees it: the ask can say *this
-        is yours* only to the call that spends it.
+        The scene count is read only to show production scale. The result is not
+        a per-scene allocation and does not constrain authored beat/event count.
+        It lives in segment 9 because the natural scene count does not exist until
+        wave 4 closes and therefore cannot be part of the shared prefix.
         """
         scope = self.policy.scope
         if not spec.name or spec.name != getattr(scope, "wave5_agent", None):
@@ -1611,6 +1865,73 @@ class WaveRunner:
         and the run that skipped this sentence lost 142 of 212 frames to it. See
         `_id_space`.
         """
+        if spec.name == "states_agent" and target:
+            return (
+                f"Author {target}'s complete transient appearance registry now. Enumerate every "
+                "(chr_, cast_) pair in the EXACT STATE COVERAGE WORKING SET and make "
+                "each resolve to exactly one wardrobe-base state for the exact authored "
+                "age; reuse a state's applies[] across unchanged events, author changes "
+                "semantically, and leave no pair for later code to infer. State content "
+                "is transient dress/surface only: never repeat or rewrite face, build, "
+                "physiology, species, permanent hair, permanent marks, or permanent "
+                "coloring from prose. `condition` is only an event-caused temporary "
+                "change; when none exists, omit it or leave it empty rather than filling "
+                "it with baseline body, posture, gait, face, skin, eyes, or build. "
+                "Garment fit never licenses body description. Mint nothing outside "
+                "state_/state_trigger_. This "
+                "is the only call for this cast. Every emitted state cid must retain "
+                "this exact cast owner."
+                + _id_space(spec, target)
+            )
+        if spec.name == "chrono_agent" and target is None:
+            dialogue_count = len(
+                registry(self.store, "dlg_", scope=self.policy.scope.name)
+            )
+            return (
+                "Author the complete chronological event index and then reconcile it "
+                "against the Required dialogue claim checklist beside this ask. Every "
+                "listed dlg_—including narration—must occur exactly once across "
+                "chr_.dialogue[] at its source-time event; emit no duplicate, unknown, "
+                f"or omitted claim. The dialogue[] arrays must contain exactly "
+                f"{dialogue_count} total dlg_ entries because the authored registry "
+                "contains that many distinct ids. Overlapping extents do not merge "
+                "records: preserve every distinct dlg_ id, placing both on the same "
+                "chr_ when appropriate. Use every entity id with its exact declared prefix "
+                "and spelling. This is your only call; there is no second one, and no "
+                "code repairs the answer."
+            )
+        if spec.name == "scene_agent" and target is None:
+            if self.policy.frame_budget > 0:
+                showcase = (
+                    f"The submitted whole-piece guide is {self.policy.frame_budget} "
+                    "frames. In addition to partitioning every chr_ exactly once across "
+                    "scene.events[], author showcase_chr_ids[] on each scene. Across the "
+                    "piece, select approximately the strongest story-bearing chr_ moments "
+                    "that this guide can comfortably show; the number is editorial "
+                    "guidance, not an exact quota. Keep every selected id inside that "
+                    "same scene's events[]."
+                )
+            else:
+                showcase = (
+                    "No frame guide was submitted (auto). Author showcase_chr_ids[] on "
+                    "each scene as an exact copy of that scene's complete events[] list, "
+                    "in the same order, so every authored chr_ proceeds to visual planning."
+                )
+            return (
+                "Find the natural story seams and partition every authored chr_ exactly "
+                "once across scene.events[]; omit, duplicate, rename, and invent none. "
+                + showcase
+                + " This is your only call; there is no second one, and no code selects "
+                "or repairs the answer."
+            )
+        if target and spec.fanout == FANOUT_PER_SOURCE_CHUNK:
+            return (
+                f"Extract every source-authored delivery owned by {target} and nothing "
+                "outside it. Sweep every row in the exact slice, emit each delivery "
+                "once in source order, and use only the dlg ordinal space printed in "
+                "the slice. Do not copy a delivery whose extent begins in a sibling "
+                "slice, and do not stop early."
+            )
         if target and spec.roster_emits == ROSTER_PLAN:
             # A plan target is not an entity, so it is not asked for as one. The
             # whole roster is in the slice above it because the unit next door is
@@ -1624,6 +1945,42 @@ class WaveRunner:
                 + _id_space(spec, target)
             )
         if target:
+            if spec.name == "beat_agent":
+                return (
+                    f"Your subject is {target}. Open every chr_ named in the scene's "
+                    "showcase_chr_ids[] and no unselected chr_ into beats/events, without "
+                    "inventing or renaming any production identity: every cast/age/state, "
+                    "prop/mode, location, extra, and crowd id must be copied exactly from "
+                    "the EXACT AUTHORED IDENTITY LEDGER and must be applicable to the "
+                    "source chr_. If no applicable authored binding exists, expose the "
+                    "gap rather than manufacturing an id. Emit cast_age_state[] and "
+                    "prop_state[] only as the structured object arrays mandated by the "
+                    "role—never as prose. Before submitting, reconcile ownership in both "
+                    "directions: every id in every beat.events[] has exactly one top-level "
+                    "evt_ peer, every top-level evt_ is named by exactly one beat, and "
+                    "every evt_ carries an explicit belongs_to edge to that exact beat. "
+                    "Omitting those edges is an unfinished answer; no code adds them."
+                    + _id_space(spec, target)
+                )
+            if spec.name == "frame_agent":
+                return (
+                    f"Your subject is {target}. Draw every assigned evt_ at least once "
+                    "and name no event outside this chunk. Copy cast_age_state[] and "
+                    "prop_state[] only as exact structured rows from the assigned event; "
+                    "never rewrite them as prose or substitute another binding. Every "
+                    "location and view must be copied from one authored wrap cell on that "
+                    "exact location: orb_NNN means the location has a non-null orbital "
+                    "map containing key NNN, and rad_NNN means it has a non-null radial "
+                    "map containing key NNN. Never use rad_ for an orbital-only exterior "
+                    "or orb_ for a radial-only room. Before submitting, reconcile every "
+                    "frame against its event binding and exact location wrap; no code "
+                    "infers or repairs either. Copy this call's exact assigned container "
+                    f"id `{target}` into container_id on every frame and use a consecutive "
+                    "one-based delivery_order; never derive ownership from a frame id."
+                    + "\n\n"
+                    + self._frame_view_ledger(target)
+                    + _id_space(spec, target)
+                )
             return (
                 f"Your subject for this call is {target}, in the slice above. Answer "
                 f"for it and for nothing else. The rest of the registry is context you "

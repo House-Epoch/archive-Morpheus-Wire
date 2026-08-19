@@ -97,6 +97,14 @@ same response.** Write the mode inside the prop and it is read by nothing: the r
 top-level `nodes[]`, so a nested mode is a description that never reaches the graph and never
 reports a problem.
 
+The reverse is equally mandatory: **every top-level `mode_` node appears exactly
+once in exactly one emitted prop's `modes[]`.** Before returning, compare the two
+sets in both directions. There may be no listed mode without a peer node, no
+peer mode omitted from its parent list, and no mode listed by two props. Copy
+the complete parent slug from the exact `prop_` cid into the mode cid. This
+set-closure audit belongs to you; packaging preserves the mismatch as a visible
+gap and never decides which mode should be kept or discarded.
+
 | Field | Contents |
 |---|---|
 | `cid` | `mode_lantern_broken` — the id you mint. The design note calls this the `mode_id`; the key you write is `cid` |

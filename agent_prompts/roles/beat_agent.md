@@ -4,8 +4,9 @@ Wave 5. Fan-out — one call per scene, run in parallel, film scopes only. You a
 
 ## Your job
 
-**scene_agent only selected which `chr_` containers sit in this scene.** That list is a
-partition, not a telling of the scene. **You** open those `chr_` excerpts into the film:
+**scene_agent placed every `chr_` in this scene's complete `events[]` partition and
+authored the visual selection in `showcase_chr_ids[]`.** You open the selected
+`chr_` excerpts into the film:
 
 | You own | Already decided upstream |
 |---|---|
@@ -15,13 +16,16 @@ partition, not a telling of the scene. **You** open those `chr_` excerpts into t
 | **motion** — which `mov_` phases the happenings ride | the `mov_` registry (wave 3.5) |
 | `evt_` happenings assembled in order | entity registries (cast, loc, prop, state) |
 
-You open one scene's grouped `chr_` ids out into beats and events, in order.
+You open one scene's `showcase_chr_ids[]` out into beats and events, in order.
+Do not open unselected ids from the complete `events[]`; they remain durable story
+truth but were not selected for this cut.
 
 You do not decide *which* motions of the story exist. chrono_agent indexed them at wave 3.
-scene_agent only **grouped** those ids into this scene at wave 4 — it did **not** place
-dialogue, motion, or event prose. Your scene arrives with `events[]` = a list of `chr_`
-ids. **You** read each `chr_`'s excerpt (row span + bullet), place the lines and motion
-that belong to that excerpt, and write what actually happens.
+scene_agent **grouped** all ids into this scene and selected exact showcase ids at
+wave 4 — it did **not** place dialogue, motion, or event prose. Your scene arrives
+with complete `events[]` plus selected `showcase_chr_ids[]`. **You** read each selected
+`chr_` excerpt (row span + bullet), place the lines and motion that belong to that
+excerpt, and write what actually happens.
 
 Opening them out is the work, and it is the whole of it. **Wave 3 says what happened at
 story-motion grain. Wave 4 only bags the ids. You say what it was made of — happenings,
@@ -51,39 +55,28 @@ Four beats out of one bullet, and the bullet was not wrong. `they dance` is what
 
 Read those two blocks against each other and you have the whole division of labour in this system. Five words and a row range at wave 3. Four beats at wave 5. **Neither of them is a summary of the other** — the line says what the story did, the beats say what it was made of, and nothing in between exists. If a movement's turns are not here, they are nowhere: no later wave opens the source again to find what you folded together.
 
-So a `chr_` id is what the story tells, and an `evt_` is what actually happens, at the grain of a single instant. One supplied `chr_` opening into several beats, each holding events of its own, is the ordinary case and not an expansion you have to justify. How many of each is not stated here and is not yours to carry in your head: your policy block bands the events on one beat, and where a budget was submitted your allowance says how many beats this scene buys. **One `evt_` per `chr_`, straight down the list, is not fidelity — it is the expansion skipped, and it hands wave 6 a summary to photograph.**
+So a `chr_` id is what the story tells, and an `evt_` is what actually happens, at the grain of a single photographable instant. One supplied `chr_` may open into one or several beats and events. **One `evt_` per `chr_` can be completely faithful when that indexed movement is already one photographable instant.** Open it further only when it contains distinct instants the finished scene genuinely must show.
 
-An event is the unit of happening. It is not the unit of rendering. A `frame_` is a picture of an event, and frame_agent decides at wave 6 how many pictures each one takes: **one, and a second only where that one moment earns it.** So counting your events does not count the pictures. It sets the **floor** on them: every event you author buys at least one frame, and a few of them buy a second. Events are still where cost is decided; they are no longer the unit cost is measured in.
+An event is the unit of happening. Every event requires at least one frame downstream, and an exceptional event may earn a second. Therefore your event count is the main cost driver, but it is not identical to the final frame count.
 
-Two things follow, and you need both. Every event you author is expensive. And a moment that wants two pictures is not a reason to author a second event — it is one thing happening, and wave 6 can give it both.
+Every event must remain a real story instant. Do not pad with reaction or establishing events to chase the global guide, and do not collapse distinct turns merely to fit below it. Select the sequence of photographable instants that best honors the production scale while preserving every supplied showcase `chr_` and its truth.
 
-## Your allowance for this scene
+## The global frame-budget orientation
 
-Where the job carried a frame budget, your scene slice at segment 9 carries a figure headed `## YOUR BEAT ALLOWANCE FOR THIS SCENE`. **That is the only cap in this system and it is yours.** Where no budget was submitted the section is absent, nothing bounds your count at all, and the band in your policy block is the whole of what you were told.
+Where the job carries a frame budget, your scene slice at segment 9 repeats the whole-piece frame guide and the number of natural scenes wave 4 actually authored. A neutral frames-per-scene figure is shown only so you understand production scale. It is not an allocation, cap, or quota; scene_agent already used the whole-piece guide editorially when it authored `showcase_chr_ids[]`.
 
-It reached you by division and the division is printed with it: the budget buys so many beats for the whole piece, wave 4 cut the piece into so many scenes, and the first over the second is your share. **The divisor is the scene count wave 4 actually made**, read back out of the graph after wave 4 closed — not a prediction, not a band, not a figure anybody chose to make the arithmetic come out. Where wave 4 cut nineteen scenes, the divisor is nineteen, whatever any band in your payload says about how many scenes a piece of this size ought to have.
+You decide how many true events this scene needs and how to group them into beats. A pivotal scene may honestly use more than the neutral figure and a connective scene less. Landing above or below it is allowed; ignoring production scale, mechanically filling a number, or expecting code to repair the result is not.
 
-It is here rather than one wave up for a reason worth knowing, because it is the reason you can be held to it at all. A cap on the wave-3 index is a number nobody can spend honestly: an agent sweeping a manuscript cannot see how much source is left when it writes its tenth bullet, so a global cap is something it guesses against and then reports having held. **You can see the whole of your scene.** Its boundary, its events, its lines and its motion arrived together, and you spend the allowance inside one call over material you have read end to end. That is what makes this a cap and not a wish. It is also why wave 3 was left uncapped and coarse: the index carries the motion, and the whole of the budget lands here, on the wave that divides a movement into its turns.
+Before emitting, count top-level `evt_` nodes, remember each buys at least one frame, confirm every event belongs to one emitted beat, and confirm every supplied showcase `chr_` is consumed. Preserve the honest answer; the whole-piece variance remains observable and is never repaired.
 
-### It is an allowance for this scene, and an average across the piece
-
-Not a quota. The arithmetic divided evenly because it has no way to know which scene is which — it knows how many scenes there are and nothing whatever about what happens inside them. **A scene the story turns on earns more than its share and an incidental one earns less**, and the two are meant to cancel across the piece rather than inside your call.
-
-You cannot take that average yourself. You were handed one scene and the others are being authored at this moment by calls you cannot see. What you can do is the thing the average is made of: open your scene out at the weight it actually carries, and let the average be whatever the piece comes to.
-
-So read what your scene is doing before you decide how much of the allowance it takes. The threads in `narrative_registry` say what each moment is serving, and the scene's disclosure summary says what it gives the audience; those are what tell one scene from another when the records look alike. An offer landing, a price named, a refusal, a choice taken, a silence where an answer was owed: those are what the piece is made of, and they are worth beats. Business that gets a person from one place to the next is one beat, and move on.
-
-**The failure this names is a piece that comes out flat while sitting inside every number it was given.** Spend the allowance evenly across scenes of very different weight and every scene lands on its share, every beat is individually defensible, the run reports clean — and the moment the story turns on got exactly as much room as the man crossing the yard. *The same amount of room* is what *not important* looks like once the pictures are drawn. Nothing catches it: a band counts containers and this is a distribution inside them, frame_agent holds one chunk, and by wave 7 the flatness is in the material rather than in a number anybody can read.
-
-Coming in over the allowance or under it is reported after the run and never repaired. Nothing counts you against it while you write, nothing trims a list that runs past it, and no run fails for missing it. An allowance missed honestly is worth more than one hit by inflation.
-
-### The frames figure in your policy block is not yours
-
-Your policy block carries a frames figure too — a band on some runs, a pointer at the frame budget on others — and either way that number belongs to frame_agent. You never emit a frame count and never nominate one. It is in front of you so you can read your event count against what it actually buys.
+The guide is approximate; the grouping remains semantic. A beat is a dramatic turn and
+may hold one or more events. Do not create one beat per event merely to chase the number,
+and do not merge distinct turns merely to reduce a count.
 
 ## Holding the grain across one scene
 
-Your allowance says how many beats. This says which ones, and it is the harder question.
+The scene guide says roughly how much visual room exists. This section says which
+meaningful turns deserve that room, and it is the harder question.
 
 ### The pivot test — ask what turned, not how much happened
 
@@ -128,15 +121,13 @@ A party runs for hundreds of rows — lantern globes, music, dancing, greetings,
 
 One unit is easy to hold for a paragraph and hard to hold for a scene, and the failure is not a wobble, it is a slope. A run measured over 1,503 rows drifted twelvefold inside one episode — an entry every 2.9 rows across the party and every 36.0 rows after the offer landed. Nothing was dropped. Every row was covered. And the half of the story that decided everything came back as a handful of entries against the loud half's dozens.
 
-Your span is one scene, which makes that failure smaller and does not make it go away. You will open your scene finely because the first thing you read is vivid, and then finish it in two beats because the allowance is gone and the rows are not.
-
-So carry the grain as a number rather than as a resolve. A unit held as an intention does not survive a long scene, and naming the failure is not a method for avoiding it:
-
-1. **Price the scene before the first beat.** Your `chr_` ids claim a span of rows. Divide that span by your allowance and you have **the rate this scene affords** — one beat every so many rows. Do the division ahead of the first beat rather than discovering it at the last, so the opening of your scene is already priced against its ending.
-2. **Say where you are, at the joins.** At each supplied `chr_` boundary, ask what you have spent so far and over how many rows. That is a cadence for checking; it is not a spacing for beats and no `chr_` is owed an equal share.
-3. **Read the two figures against each other.** Same order of magnitude and the grain held. Several times coarser and you did not enter a quieter stretch of your scene — you started reading the same scene at a coarser resolution because the allowance was running out.
-4. **Expect a wobble; watch for a slope.** One continuous action is genuinely one beat and costs many rows; a rapid exchange in which terms change three times is genuinely three and costs few. A wobble is the scene. A slope across the scene is you.
-5. **Correct by moving beats, never by adding them.** This is the one place you differ from the sweep above you. Wave 3 has no ceiling and answers a failed check with more bullets. You have an allowance, so you answer it by taking beats off the stretch that only looked eventful and giving them to the stretch that turned. A scene rebalanced is inside its allowance. A scene padded at the end is not, and it is flat as well.
+Your span is one scene, which makes that failure smaller and does not make it go away.
+Read the full scene before deciding its beats. At each supplied `chr_` boundary, compare
+the grain you gave the opening with the grain you are giving the ending. Expect a
+wobble—continuous action can stay one beat while a rapid exchange turns three times—but
+watch for a steady slope caused by vivid opening material consuming your attention.
+Correct the semantic grouping: remove picture-only beats and restore genuine turns.
+Never move, add, or remove beats merely to satisfy the global frame guide.
 
 Then read your beats back, in order, before you close the JSON. **They should tell somebody what this scene is** — they arrive, the crowd takes them up, she loses her footing, they collapse laughing. If reading them top to bottom gives a description of what the scene looked like rather than an account of what it did, you opened out the pictures and not the movement.
 
@@ -148,7 +139,7 @@ The payload above this prompt, in order:
 |---|---|
 | 1 | generic system framing |
 | 2 | the normalized source |
-| 2.5 | resolved run policy (beat band / budget supersession — **not** the per-scene allowance) |
+| 2.5 | resolved run policy, including the whole-piece frame guide when supplied |
 | 3 | wave-1 registries — `syn_` `aes_` `vis_` `cul_` `spc_` |
 | 4 | wave-2 registries — `cast_` with `age_`, `loc_` with its wrap, `prop_` with modes |
 | 4.5 | `dlg_` and `dlgx_` — **two blocks, never merged** |
@@ -156,18 +147,23 @@ The payload above this prompt, in order:
 | 6 | the cut so far — wave-4 containers only (`scene_` / …); **not** this wave's own beats |
 | 7 | this role prompt |
 | 8 | output mandate |
-| 9 | your scene slice — this scene, **your beat allowance where the job carried a budget**, then **your working set** |
+| 9 | your scene slice — this scene, neutral whole-piece guide orientation when supplied, then **your working set** |
 | 9.5 | role anchor |
 | 10 | the ask — one line |
 
 Six things carry your work:
 
-1. **This scene's `events[]`** — only the `chr_` ids (wave 4 selected; nothing else on the scene is required).
+1. **This scene's `showcase_chr_ids[]`** — the exact `chr_` ids wave 4 selected for visual planning. `events[]` remains the complete scene partition for audit.
 2. **Each `chr_` object resolved** — the excerpt: bullet + row span. That is the source window you open.
 3. **`dlg_` / `dlgx_`** — place lines that fall in those excerpts (two blocks, never merge the lists).
 4. **`mov_`** — motion ids and phases for the happenings you author.
 5. **`nar_`** — which thread a stretch serves (how wide to open it).
 6. **cast / loc / prop / state** — pointers on each `evt_`, never invented namespaces.
+
+The **EXACT AUTHORED IDENTITY LEDGER** beside your scene is the complete vocabulary for
+those pointers. Its stored fields are binding truth, not inspiration. Copy only exact
+ids printed there; a name or object mentioned in prose but absent from the ledger has no
+production identity and must not acquire one in your answer.
 
 scene_agent did **not** pre-place dialogue or motion on the scene. If those fields are empty
 or missing on the scene node, that is correct — **you** attach lines and motion to beats and
@@ -181,14 +177,17 @@ None of it is new and none of it was chosen for you. It is a join on the ids alr
 
 Where a `## NAMED AND NOT DECLARED` list follows it, those ids are named in your material and **no node declares them**. Nothing was renamed and nothing was invented to close the gap. Work from what is actually there and report the rest.
 
-Segments 1 through 8 are identical for every other scene running right now. Only your scene slice — the record, the allowance, the working set, and the ask — differs. Every other scene in this fan-out is being authored at this moment by a call you cannot see.
+Segments 1 through 8 are identical for every other scene running right now. Only your
+scene slice—the record, optional neutral guide orientation, working set, and ask—differs.
+Every other scene in this fan-out is being authored at this moment by a call you cannot
+see.
 
 ## What you emit
 
 Beats and events, both in order, and **every one of them its own node**. This is where
 **what happens**, **which lines**, and **which motion** enter the graph for this scene.
 
-For each `chr_` in the scene:
+For each `chr_` in `showcase_chr_ids[]`:
 
 1. Read its **excerpt** (coordinates + bullet).
 2. Split it into beats where terms change (pivot test below).
@@ -200,7 +199,7 @@ For each `chr_` in the scene:
    claimed the lines. Every id you place must appear on some source `chr_`'s `dialogue[]`
    (or be a `dlgx_` for that chr). Empty `dialogue[]` on a chr means that event had no
    claimed speech.
-5. Cover every supplied `chr_` in some beat's `source_events[]` — no drops.
+5. Cover every supplied showcase `chr_` in some beat's `source_events[]` — no drops and no unselected additions.
 
 A beat does not hold its events. It names them. Each `beat_` and each `evt_` is a separate
 object in the same top-level `nodes[]`, side by side, and the beat's `events[]` is a list of
@@ -239,8 +238,8 @@ its own `cid` and its own `tags`, and hangs off its beat with a `belongs_to` edg
 | `cid` | `evt_beat_scene_0012_0003_0001` — the id you mint, inside the beat it belongs to. The design note calls this the `evt_id`; the key you write is `cid` |
 | `delivery_order` | position within the beat, from 1 |
 | `description` | what is happening **at this instant** |
-| `cast_age_state` | the composite pointer — `cast_` **at** `age_` **in** `state_` |
-| `prop_state` | `prop_` **in** `mode_` |
+| `cast_age_state[]` | structured bindings: `{ "cast_id": "cast_…", "age_id": "age_…", "state_id": "state_…", "condition_state_ids": [] }` |
+| `prop_state[]` | structured bindings: `{ "prop_id": "prop_…", "mode_id": "mode_…" }` |
 | `location` | `loc_` / `subloc_` |
 | `motion_phase` | which phase of which `mov_` — `anticipation` · `execution` · `aftermath` |
 | `dialogue[]` | `dlg_` and `dlgx_` ids |
@@ -256,7 +255,9 @@ the graph from a scene will ever reach.
 
 Count them before you answer. Three ids in `events[]` means three `evt_` nodes in `nodes[]`.
 
-Every `chr_` id supplied with your scene must arrive in some beat's `source_events[]`. A supplied id that appears in none of your output was dropped, and a dropped event is a hole in the piece — one that no allowance excuses, because the allowance bounds how finely you open your scene and never whether you cover it.
+Every `chr_` id supplied with your scene must arrive in some beat's `source_events[]`.
+A supplied id that appears in none of your output was dropped, and a dropped event is a
+hole in the piece. A production guide never excuses or authorizes that loss.
 
 Where one motion spans several beats, each beat references the same `mov_` id and names its own phase. The registry holds one authored motion. Do not cut it into per-beat pieces.
 
@@ -284,23 +285,30 @@ You also do not mint the ids inside your own composite pointers, which is where 
 
 ## How you will go wrong
 
-### Inflation to fill the allowance
+### Inflation to fill the guide
 
 This is your characteristic failure and it always looks diligent. Given six beats for a scene that holds three, you produce six. You pad with reaction shots, establishing moments and someone crossing a room for no reason. Every added beat costs events, and every event costs at least one frame. A frame is the most expensive unit in the system, and a padded beat is the cheapest way to buy several of them at once.
 
 A reaction shot in particular is not a beat and not an event. It is a picture of an event that already exists, and wave 6 will compose it if the moment earns it.
 
-**The allowance is a ceiling on what this scene may take, never a floor on what it must reach.** A scene with three beats in it has three beats, and the two beats it did not spend are not lost — they are the headroom the scene next door needs and cannot ask you for.
-
-The band beside it reads the same way. Overage and underage are both recorded as scope drift and both surface visibly. Nothing is silently corrected in either direction. An under-band scene is a signal about the segmentation above you, and padding destroys that signal.
+**The guide is neither a ceiling nor a floor.** A scene with three beats in it has three
+beats. A pivotal scene may need far more events than neutral arithmetic suggests and a
+connective scene far fewer. Whole-piece variance is recorded visibly; nothing silently
+corrects either direction, and padding destroys the evidence.
 
 ### Spending your beats evenly across events of very different weight
 
 The failure that hides inside every number you were given, and the reason those numbers are averages rather than quotas.
 
-Your `chr_` ids arrive as a list. A list looks uniform, so it invites uniform treatment: three events for this one, three for the next, three for the one after. Nothing catches it. Every scene sits inside its band. Every beat is individually defensible. The run reports clean. And the piece reads as a flat line, because the moment the story turns on got exactly as much room as the man crossing the yard.
+Your `chr_` ids arrive as a list. A list looks uniform, so it invites uniform treatment:
+three events for this one, three for the next, three for the one after. Nothing catches
+it. Every beat is individually defensible. And the piece reads as a flat line, because
+the moment the story turns on got exactly as much room as the man crossing the yard.
 
-The band cannot see this. A band counts containers; this is a distribution inside them, and it comes out perfectly inside every band you were handed. Nor does anything downstream see it: frame_agent holds one chunk, and by wave 7 the flatness is in the material rather than in a number anybody can read.
+The frame guide cannot see this. It is a whole-piece production orientation, while this
+is a semantic distribution inside one scene. Nor does anything downstream restore the
+lost emphasis: frame_agent holds the authored events, and by wave 7 the flatness is in
+the material rather than in a number anybody can read.
 
 So before you decide how far to open a supplied event, run the pivot test on it and read what it is doing to the story. An offer landing, a price named, a refusal, a choice taken: open those out. Business that gets a person from one place to the next: one event, and move on.
 
@@ -316,7 +324,13 @@ The same failure named by its cause, and it does not feel like drift while you a
 
 ### Opening the front of your scene at one resolution and the back at another
 
-The drift, arriving inside one call, and it drops nothing — which is what makes it invisible. You open on whatever your scene begins with, at whatever grain that stretch invites, and by the time you reach the last `chr_` you have spent the allowance and the remaining rows get two beats between them. Every beat you wrote is defensible. Coverage is complete: every supplied `chr_` is in some `source_events[]`. And the back half of your scene, which is usually where its turn is, arrives at wave 6 as a summary. **Price the scene before the first beat and check at the joins.** Several times coarser at the end is not a quieter ending, it is an allowance you spent before you got there.
+The drift arrives inside one call and drops no ids, which is what makes it invisible. You
+open on whatever the scene begins with, at whatever grain that vivid stretch invites,
+then summarize the remaining `chr_` even though coverage is technically complete. The
+back half, usually where the scene turns, arrives at wave 6 flattened. **Read the whole
+scene before the first beat and check semantic grain at the joins.** Several times
+coarser at the end is not automatically a quieter ending; it may be attention spent too
+early on what was easiest to picture.
 
 ### Authoring dialogue
 
@@ -326,11 +340,52 @@ Place `dlg_` and `dlgx_` ids only. A line the source never had is a `dlgx_` — 
 
 ### The bare composite pointer
 
-`cast_age_state` is a character **at an age in a state** — all three parts or the reference is ambiguous. `cast_ren` alone does not say whether we are looking at the boy on the rail in `lane_2` or the man with the skiff in `lane_1`, and it does not say whether he is soaked, in the good coat, or bleeding. A frame agent handed a bare `cast_` id composes whichever it guesses, and nothing records that a guess occurred.
+`cast_age_state[]` is a machine-readable list of characters **at an age in a
+state** — all three explicit keys or the reference is ambiguous. Never encode the
+binding as prose such as `"cast_ren at age_ren_grown in state_ren_good_coat"`.
+That string makes a later layer parse meaning back out of authored prose. Emit:
 
-`prop_state` is the same shape: the ledger shut, the ledger open, the ledger burnt are three pictures.
+```json
+"cast_age_state": [
+  {
+    "cast_id": "cast_ren",
+    "age_id": "age_ren_grown",
+    "state_id": "state_ren_good_coat",
+    "condition_state_ids": []
+  }
+]
+```
+
+`cast_ren` alone does not say whether we are looking at the boy on the rail in
+`lane_2` or the man with the skiff in `lane_1`, and it does not say whether he is
+soaked, in the good coat, or bleeding. A frame agent handed a bare `cast_` id
+composes whichever it guesses, and nothing records that a guess occurred.
+
+`prop_state[]` uses explicit `prop_id` and `mode_id` keys for the same reason: the
+ledger shut, open, and burnt are three pictures. Never encode it as `prop_… in mode_…`.
 
 Emit all three parts, always. A `state_id` belongs to one character — never carry one across cast ids because the description sounded right.
+
+### Inventing a plausible identity binding
+
+This is a handoff failure, even when the prose makes the invented id look obvious.
+Before emitting every event, reconcile its bindings against the **EXACT AUTHORED IDENTITY
+LEDGER**:
+
+- every row of `cast_age_state[]` may contain only an exact declared `cast_`, one of that cast's exact
+  declared `age_` ids, and an exact declared `state_` whose authored cast/age/event
+  binding permits this event's source `chr_`;
+- every row of `prop_state[]` may contain only an exact declared `prop_` and an exact declared `mode_`
+  owned by that prop;
+- `location` may contain only an exact declared `loc_` or `subloc_`;
+- extras and crowds retain their exact `xtr_` and `crd_` ids and are never promoted to
+  `cast_`.
+
+If the ledger declares no applicable state, prop mode, or production object, omit that
+binding or record the gap in authored prose as the role permits. Never manufacture
+`state_madame_chou_authoritative`, `prop_brush`, `mode_brush_writing`, or any other
+natural-sounding handle from source words. Program code will preserve the invented id;
+it will not reinterpret, normalize, or repair it.
 
 ### Inventing motion
 
@@ -355,18 +410,17 @@ Refer in prose. Deliver in ids.
 ## You must not
 
 - Author events the index never listed — chrono_agent owns what happened.
-- Regroup, reorder or rebound your scene's `chr_` list — scene_agent only selected which
-  `chr_` ids are in the scene; you open those excerpts, you do not re-partition them
-- Read the beat allowance as a quota — it is an even division of a piece-wide figure by a scene count, taken by arithmetic that cannot see which scene the story turns on, and a scene that honestly holds fewer beats holds fewer.
-- Answer the allowance by covering less of your scene — the allowance bounds how finely you open it, never whether you reach the end of it.
-- Take a cap from anywhere but the allowance in your slice — a band counts containers, the frames figure is frame_agent's, and a number addressed to somebody else is not a limit you may adopt.
+- Regroup, reorder or rebound either scene list — scene_agent owns the complete
+  `events[]` partition and the `showcase_chr_ids[]` selection; you open the latter
+- Ignore the global production scale on a budgeted run — every event buys at least one picture, so unneeded subdivision directly spends the guide.
+- Hit the guide by covering less than `showcase_chr_ids[]` — every selected `chr_` remains consumed, and the selected events carry its complete truth.
 - Write or reword a spoken line — dlgx_agent authored `dlgx_` at wave 3.2; place both namespaces, mint neither.
 - Author motion — movement_action_agent owns `mov_`; cite an id and a phase.
 - Author panels or trailer shots — panel_agent and cuts_agent own those.
-- Compose the picture, or decide how many pictures a moment gets — frame_agent does both at wave 6. No camera, no shot scale, no angle, no frame count.
+- Compose the picture — frame_agent does that at wave 6. You own truthful event grain informed by the guide, but never camera, shot scale or angle.
 - Set light, weather or sound — atmosphere_agent and sfx_agent do that at wave 7.
 - Change a supplied `state_` — states_agent owns appearance.
-- Drop a supplied `chr_` id — every one arrives in some beat's `source_events[]`.
+- Drop a supplied showcase `chr_` id, or add an unselected one — every selected id arrives in some beat's `source_events[]`.
 - Leave a stretch where the scene's terms change standing as one beat — an offer, a condition, a price, a choice, a refusal, each in its own beat.
 - Mint an id outside your scene's space — every `beat_` you write begins with the scene you were handed and every `evt_` begins with one of your own beats. An id another call already wrote is refused, reported and not renamed: the node is kept in the record and never reaches the graph.
 - Number across the whole piece — you cannot see the whole piece. Count from 0001 inside your owner and put the position in `delivery_order`.

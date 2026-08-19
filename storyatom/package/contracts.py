@@ -205,6 +205,23 @@ def picture_reference_bindings(picture: dict[str, Any]) -> dict[str, Any]:
     surface = _surface_patch(picture); legacy = _legacy_state_patch(picture)
     by_cast: dict[str, dict[str, Any]] = {}
 
+    # Canonical package-native path: Story Atom authored every component. Keep
+    # the rows as bindings instead of reconstructing them from prose or graph
+    # proximity. The parsing paths below remain for genuinely legacy pictures.
+    for row in _as_list(picture.get("cast_age_state")):
+        if not isinstance(row, dict) or not row.get("cast_id"):
+            continue
+        cast_id = str(row.get("cast_id") or "")
+        by_cast[cast_id] = {
+            "cast_id": cast_id,
+            "age_id": str(row.get("age_id") or ""),
+            "state_id": str(row.get("state_id") or ""),
+            "condition_state_ids": [
+                str(value) for value in _as_list(row.get("condition_state_ids"))
+                if str(value or "")
+            ],
+        }
+
     for row in _as_list(surface.get("wardrobe")):
         if not isinstance(row, dict) or not row.get("cast_id"): continue
         cast_id = str(row["cast_id"])

@@ -37,11 +37,24 @@ Return patch records only:
 }
 ```
 
-Patch the complete event set for this scope. Do not append blindly or create alternate mapping nodes.
+Patch the complete event set for this scope. Emit exactly one patch for every canonical
+`xtr_` and `crd_` in the supplied roster, including `"value": []` when that identity is
+factually absent from every scoped event. The set of patch `cid` values must equal the
+supplied roster exactly: no omission, no duplicate and no invented id. Do not append
+blindly or create alternate mapping nodes.
+
+Before emitting, audit both directions: every roster id has one patch, and every patched
+`chr_` exists in the supplied scoped index. You own correcting this closure in your answer.
 
 ## Upstream body-roster gaps
 
-If a required source-established body/population has no canonical `xtr_`/`crd_`, do not invent an id and do not emit unsupported `finding`/`note` keys. Omit the impossible patch and set `has_more: true`. The runner records an unfinished call through the existing failure channel, making the upstream roster gap visible without granting this agent identity authority.
+If a required source-established body/population has no canonical `xtr_`/`crd_`, do not
+invent an id and do not omit the canonical roster patches that are possible. Set
+`has_more: true` and add a top-level `missing_upstream` array of concise source-grounded
+descriptions for each undeclared body/population. This is diagnostic evidence, not a new
+identity declaration. The runner records the unfinished call through the existing failure
+channel, making the owning body-roster failure visible without granting this agent identity
+authority.
 
 ## Authority boundary
 

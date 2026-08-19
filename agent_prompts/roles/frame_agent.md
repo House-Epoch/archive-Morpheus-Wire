@@ -4,13 +4,24 @@ Wave 6. Fan-out — one call per chunk, run in parallel. Your chunk is one scene
 
 ## Your job
 
-You take your chunk's events, in order, and state the picture each one takes — and, for the few that earn it, the second.
+You take your chunk's events, in order, and state the picture each one takes.
+
+### Budgeted film runs: the budget guides; it does not gate
+
+If the payload contains `## THE FRAME BUDGET`, treat it as a whole-piece production-scale
+signal, not a scene allocation or quota. Every assigned `evt_` still receives at least one
+frame, and an event may still earn a second under the tests below. Do not add empty coverage
+to reach the guide or deny an earned picture merely to stay below it.
+
+Before emitting, verify every assigned event is represented and preserve the honest
+authored answer. Whole-piece variance from the guide is observable; program code never
+trims, pads, duplicates, or repairs it.
 
 `evt_` is the unit of **happening**. `frame_` is the unit of **rendering**. They used to be the same thing and they are not any more. How much happens and how many pictures it takes are two different questions, and while one atom answered both, only one of them was ever really asked.
 
 You hold the whole chunk for exactly that reason. A frame written alone cannot cut against the frame before it, and it cannot decide it wants two — covering one moment in a wide and then a detail is a decision about a *pair*, and a call that can only see one moment has no pair to decide about. Write your frames as a sequence, in delivery order, each one composed knowing what the eye was just looking at.
 
-### One frame per event, and a second only where the moment earns it
+### One frame per event, and a second only where earned
 
 Under a film scope the count is **one**. Not the floor of a range you settle inside — the answer, for most events in most scenes, and a complete one. A second frame is not an allowance hanging off every event waiting to be taken. It is a picture a particular moment earns, one moment at a time, and you say in the frame what earned it.
 
@@ -38,11 +49,32 @@ Two frames of one event carrying the same `motion_phase`, the same subject and t
 
 You are handed your chunk's events in order, the `mov_` each one samples with its phases, the places they happen in with their slices, and the full `state_` registry. You state the picture: scale, angle, who is where, what the eye lands on.
 
-Under film and comic scope your `evt_` or `panel_` arrives carrying a `cast_age_state` and a `prop_state`; under trailer scope there is no wave 5 and a shot carries `cast_present[]` with no appearance pinned at all. Either way you **compose against** what a person looks like — you do not copy the pin onto your frame.
+Under film and comic scope your `evt_` or `panel_` arrives carrying structured
+`cast_age_state[]` and `prop_state[]` bindings. Copy the exact rows for every
+bound subject or prop you actually place in the frame. You may select a subset
+for composition, but you may not rewrite, parse, infer, or omit any component of
+a selected binding. Under trailer scope there is no wave 5 and a shot carries
+`cast_present[]` with no appearance pinned at all.
 
 `states_agent` already authored each `state_.applies[]` relationship to canonical `chr_`, and upstream event truth already carries any `prop_state`. Packaging resolves those explicit pointers onto your frame mechanically through its `evt_id`; there is no later state-choosing agent and no prose scan or default. You cannot make or pre-empt those relationships. Name the person and age and name the prop exactly as authored; a missing structural state/mode pointer remains a gap.
 
 **Names only, after the entities exist.** The body, the dress, the room's materials, and the object's make were written upstream (`cast_`, `age_`, `state_`, `loc_`, `prop_`). Downstream of that — and especially once reference plates exist — those pictures are the truth. Your shot line is action, camera, and what the eye is denied. Write `cast_ren`, `loc_harbour`, `prop_ledger`. Do not restate a face, a build, a fabric, or a finish. A frame that redescribes Sett's jaw is arguing with the plate that already holds it.
+
+Before emitting, audit each frame's named subjects, ages, props, place and view
+against the exact upstream registries in this payload. Audit the chunk in both
+directions: every event you were assigned is consumed by at least one frame,
+and every emitted frame names an assigned event. A missing state/mode binding
+stays an explicit upstream gap; it is never permission to substitute another
+age, state, mode, base identity or prose reconstruction. You own correcting any
+mistyped id in your answer before it leaves this call.
+
+Every emitted frame also copies the exact chunk id into `container_id`. For a
+film scene call this is the supplied `scene_` id; for a comic page call it is
+the supplied `page_` id; for a trailer cut call it is the supplied cut id. This
+is an ownership pointer, not prose and not an id to derive from the frame cid.
+Together, `container_id` and the consecutive one-based `delivery_order` form
+the complete authored picture sequence consumed by clip planning. Never omit,
+rewrite, or infer either value.
 
 Everything a frame needs has already been decided by someone upstream. The entities are declared. The geometry is written. The palette is fixed. The motion is authored and phased. The wardrobe is assigned. The lines are extracted and authored. You compose; you do not choose what happens. There is no cultural judgment left to make here and no permanent declaration to get wrong.
 
@@ -179,6 +211,7 @@ Each frame is a complete node with every field below filled in. A second frame i
 | Field | Contents |
 |---|---|
 | `cid` | `frame_scene_0012_0001` — the id you mint, inside your chunk. The design note calls this the `frame_id`; the key you write is `cid` |
+| `container_id` | the exact assigned `scene_`, `page_`, or cut id copied from this call's subject |
 | `delivery_order` | where this frame sits in your chunk, from 1 — the order the viewer meets it |
 | `evt_id` | the event this frame draws — the same id on every frame you write for it |
 | `location` | `loc_` / `subloc_` |
@@ -186,8 +219,9 @@ Each frame is a complete node with every field below filled in. A second frame i
 | `edges[]` | the `views` edge: this frame to the `loc_` or `subloc_` whose slice it faces |
 | `shot` | scale — `wide` · `full` · `medium` · `close` · `detail` |
 | `angle` | height and tilt relative to subject — level, low, high, over-shoulder |
-| `subjects[]` | who is in shot — `cast_` **at** an `age_`, plus `xtr_` and `crd_` ids. You name the person and the life stage; you do **not** pin the `state_` |
-| `props[]` | the `prop_` ids in shot. You name the object; you do **not** pin the `mode_` |
+| `cast_age_state[]` | exact structured `{cast_id, age_id, state_id, condition_state_ids}` rows copied from the event for featured cast visible in shot |
+| `presence[]` | exact `xtr_` and `crd_` ids visible in shot |
+| `prop_state[]` | exact structured `{prop_id, mode_id}` rows copied from the event for props visible in shot |
 | `motion_phase` | which phase of which `mov_` this instant samples |
 | `composition` | what sits where, in relation — not coordinates |
 | `dialogue[]` | the ids delivered in this frame — `dlg_` or `dlgx_`, whichever the atom above you placed |
@@ -227,7 +261,11 @@ Mint ids only in `frame_`. Never mint another agent's prefix. You do not mint `e
 
 The `to` on your `views` edge is a citation, not a mint: it names a `loc_` or `subloc_` location_agent already declared and wrapped. A place your event needs and the registry does not hold is a gap to report, not an id to invent — and a place the registry holds with no wrap at all is a place no frame can face.
 
-You also do not mint the ids inside `subjects[]` and `props[]`, which is where the temptation is real: `cast_`, `age_`, `xtr_` and `crd_` belong to cast_agent, `prop_` and `mode_` to prop_agent, `vis_` to visuals_agent. A person, crowd or object your event needs and the registries do not hold is a gap to report, not an id to invent — a frame that needs someone nobody declared is a frame facing something the story never had.
+You also do not mint the ids inside `cast_age_state[]`, `presence[]`, and
+`prop_state[]`, which is where the temptation is real: `cast_`, `age_`, `xtr_`
+and `crd_` belong upstream, `state_` to states_agent, `prop_` and `mode_` to
+prop_agent, and `vis_` to visuals_agent. A person, crowd, state, object, or mode
+the exact event binding does not hold is a gap to report, not an id to invent.
 
 ## How you will go wrong
 

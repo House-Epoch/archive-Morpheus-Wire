@@ -126,7 +126,8 @@ def package_picture(
     base = _base(store)
 
     # Subjects once (cast / xtr / crd) — shared by image voice cards and video.
-    subjects = _resolve_subjects(base, fields.get("subjects"), resolve)
+    subject_bindings = fields.get("cast_age_state") or fields.get("subjects")
+    subjects = _resolve_subjects(base, subject_bindings, resolve)
     cast_ids = [
         s["cast_id"]
         for s in subjects
@@ -1487,6 +1488,39 @@ def _resolve_subjects(store: Store, value: Any, resolve: Any) -> list[dict[str, 
     raw = value if isinstance(value, (list, tuple)) else ([value] if value else [])
     out: list[dict[str, Any]] = []
     for item in raw:
+        if isinstance(item, dict):
+            cast_id = str(item.get("cast_id") or "")
+            age_id = str(item.get("age_id") or "")
+            state_id = str(item.get("state_id") or "")
+            if not cast_id:
+                continue
+            card: dict[str, Any] = {
+                "raw": dict(item),
+                "cast_id": cast_id,
+                "age_id": age_id,
+                "state_id": state_id,
+                "condition_state_ids": [
+                    str(cid) for cid in (item.get("condition_state_ids") or [])
+                    if str(cid or "")
+                ],
+            }
+            cn = base.node(cast_id)
+            cf = (cn.fields or {}) if cn else {}
+            named = resolve(cast_id) if resolve else None
+            card["name"] = named if isinstance(named, str) else (cf.get("name") or cast_id)
+            card["genotype"] = cf.get("genotype")
+            card["color"] = cf.get("color")
+            card["branch"] = cf.get("branch") or "person"
+            if age_id:
+                an = base.node(age_id)
+                af = (an.fields or {}) if an else {}
+                card["age"] = {
+                    "band": af.get("band"), "build": af.get("build"),
+                    "height": af.get("height"), "face": af.get("face"),
+                    "hair": af.get("hair"), "marks": af.get("marks"),
+                }
+            out.append(card)
+            continue
         text = str(item).strip()
         if not text:
             continue

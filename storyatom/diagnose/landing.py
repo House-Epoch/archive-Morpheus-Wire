@@ -228,7 +228,7 @@ class Landing:
         where nothing bought beats — no budget, or a scope with no wave 5.
         """
         if not self.beats_expected:
-            return UNMEASURED if not self.budgeted else UNCAPPED
+            return UNMEASURED if not self.budgeted else UNBANDED
         if self.beat_actual < self.beats_expected:
             return "under the allowance"
         if self.beat_actual > self.beats_expected:
@@ -351,13 +351,19 @@ class Landing:
             ]
         else:
             out += [
-                f"- Budget: **{self.frame_budget} frames**",
-                f"- What it bought: **{self.beats_expected} beats** for the whole "
-                f"piece, divided by the scenes wave 4 made and spent one scene at a "
-                f"time. That per-scene share was the only cap on this run — nothing "
-                f"banded `chr_` and nothing banded `{unit}_` for the piece.",
+                f"- Whole-piece guide: **{self.frame_budget} frames** — an orientation, "
+                "not a mandatory landing spot or gate.",
+                "- `scene_agent` found natural story seams, preserved every `chr_` in "
+                "the complete scene partition, and authored the strongest showcase "
+                "moments against this guide. No beat, event, or scene count was capped.",
             ]
-            out.append(self._allowance_line(container, beat))
+            if self.wave4_actual:
+                out.append(
+                    f"- Neutral observation only: {self.frame_budget} / "
+                    f"{self.wave4_actual} natural `{container}_` containers is "
+                    f"{self.frame_budget / self.wave4_actual:.1f} frames per container. "
+                    "This is neutral arithmetic, not a mandatory allocation."
+                )
             out.append("")
         out += [
             "| | asked | made | |",
@@ -365,7 +371,7 @@ class Landing:
             f"| `chr_` | {self._asked(self.chr_floor, self.chr_ceiling)} | "
             f"{self.chr_actual} | {self.chr_placement} |",
             f"| `{container}_` | — | {self.wave4_actual} | "
-            f"the divisor, never a target |",
+            f"natural fan-out containers |",
         ]
         if beat:
             out.append(
@@ -387,8 +393,8 @@ class Landing:
             _rate_line(
                 "Units per story event",
                 self.units_per_story_event,
-                f"one `chr_` became this many `{unit}_`. The arithmetic the budget "
-                f"is built on assumes about {self.events_per_story_event or 4}.",
+                f"one `chr_` became this many `{unit}_`, realised. No required ratio "
+                "is inferred from the frame guide.",
                 f"no `chr_` was written, so there is nothing to have expanded into "
                 f"`{unit}_`.",
             ),
@@ -405,12 +411,8 @@ class Landing:
                 _rate_line(
                     f"Frames per {beat}",
                     self.frames_per_beat,
-                    f"pictures per `{beat}_`. The budget's own arithmetic models "
-                    f"this at about {1.0 + _EMPHASIS_SHARE:.2f} — one picture per "
-                    f"`{beat}_` plus the share expected to earn a second. Read it "
-                    f"beside the emphasis rate below rather than instead of it: "
-                    f"this hangs a frame off a `{beat}_`, that one hangs a frame off "
-                    f"a single `{unit}_`, and the two tiers are not the same object.",
+                    f"pictures per `{beat}_`, realised. This is an observation only; "
+                    f"the frame guide sets no required beat-to-frame ratio.",
                     f"no `{beat}_` was written, so nothing was drawn per `{beat}_`.",
                 ),
             ]
@@ -468,17 +470,11 @@ class Landing:
         )
 
     def _beats_per_scene_gloss(self, beat: str, container: str) -> str:
-        """The realised spend, said against the allowance where there was one."""
-        base = (
-            f"`{beat}_` per `{container}_`, realised. This is the one figure in this "
-            f"report that answers a cap rather than an expectation"
+        """The realised semantic grouping density; never a cap comparison."""
+        return (
+            f"`{beat}_` per natural `{container}_`, realised. This is an observation "
+            "of the authored grouping; no per-scene beat quota was issued."
         )
-        if self.beats_allowed_per_scene > 0:
-            return (
-                f"{base} — the allowance was "
-                f"{self.beats_allowed_per_scene:.1f}, and this is what was spent."
-            )
-        return f"{base}, and on this run there was no cap for it to answer."
 
     @staticmethod
     def _asked(floor: int, ceiling: int) -> str:
@@ -547,26 +543,10 @@ def read(
             return 0
 
     wave4_actual = count(f"{wave4}_")
-    # The allowance is derived against the scenes wave 4 ACTUALLY cut, which is
-    # the same divisor the wave-5 call was handed at run time. Deriving it here
-    # from a band or a prediction would report an allowance nobody was given.
-    try:
-        allowed = float(policy.beat_allowance(wave4_actual))
-    except Exception:  # noqa: BLE001 - a diagnostic never raises
-        allowed = 0.0
-    # Beats bought is a figure about this scope's wave 5, so it is zero where the
-    # budget buys none there. `budget.beats_total` is non-zero on every budgeted
-    # run regardless of medium, and reporting "300 beats bought" against a comic
-    # that authors panels would be a number nothing on the run was ever told.
-    #
-    # It is gated on the SCOPE and never on the scene count. A budgeted feature
-    # that came back with no scenes at all still bought its beats — what it lacks
-    # is a divisor, which is a different failure and is reported as one.
-    try:
-        buys_beats = bool(policy.allows_beat_budget())
-    except Exception:  # noqa: BLE001 - a diagnostic never raises
-        buys_beats = budget is not None and wave5 == "beat"
-    beats_expected = budget.beats_total if (budget is not None and buys_beats) else 0
+    # The frame budget is a whole-piece guide. It does not buy or cap beats and
+    # is never converted into an authored per-scene allocation by diagnostics.
+    allowed = 0.0
+    beats_expected = 0
 
     return Landing(
         scope=getattr(scope_policy, "name", "") or "",
@@ -577,9 +557,7 @@ def read(
         frame_budget=budget.frame_budget if budget is not None else 0,
         # No band is passed at either tier, on purpose. See the field comments:
         # the budget caps one thing and it caps it per scene.
-        events_per_story_event=(
-            budget.events_per_story_event if budget is not None else 0
-        ),
+        events_per_story_event=0,
         beats_expected=beats_expected,
         beats_allowed_per_scene=allowed,
         chr_actual=count("chr_"),
