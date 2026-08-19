@@ -54,11 +54,27 @@ async def test_frozen_graph_rehearses_references_restart_frames_and_failures(
     async def recording_provider(name: str, payload: object) -> object:
         provider_calls.append((name, payload))
         request_number = len(provider_calls)
-        output = project / ".recording-provider" / f"request-{request_number:04d}.png"
+        output_root = (
+            Path(payload.output_dir)
+            if name == "location_grid"
+            else project / ".recording-provider"
+        )
+        output = output_root / f"request-{request_number:04d}.png"
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(f"deterministic-provider-output-{request_number}".encode())
+        variants = {}
+        if name == "location_grid":
+            for cell in payload.location_seed["degree_cells"]:
+                variant_id = cell["key"]
+                cell_path = output_root / "locations" / "variants" / f"{variant_id}.txt"
+                cell_path.parent.mkdir(parents=True, exist_ok=True)
+                cell_path.write_text(
+                    f"{variant_id}\n{cell['prose']}", encoding="utf-8"
+                )
+                variants[variant_id] = cell_path
         return SimpleNamespace(
             image_path=output,
+            variant_paths=variants,
             provider="recording-fake",
             request_id=f"request-{request_number:04d}",
             cost_usd=0.0,
@@ -77,7 +93,11 @@ async def test_frozen_graph_rehearses_references_restart_frames_and_failures(
     assert references.failed == []
     assert references.blocked_ids == []
     # Exactly three supplied bases materialize without a provider request.
-    assert len(provider_calls) == 160
+    # 16 prop modes collapse to eight all-mode composites; 96 location
+    # cells collapse to sixteen authored-family grids. Three supplied bases
+    # materialize without provider work.
+    assert len(provider_calls) == 72
+    assert sum(name == "location_grid" for name, _payload in provider_calls) == 16
 
     durable = load_production_state(project)
     for package_id in (

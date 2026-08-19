@@ -1266,23 +1266,27 @@ def reference_provider_call_items(
     )
     items: list[str] = []
     if package_authority is not None:
-        items.extend(
-            f"{item.kind}:{item.identity}"
-            for item in package_executable
-            # A supplied cast base materializes an existing authored asset and
-            # performs no provider call, so it is execution work but not a paid
-            # call item.
-            if not (
-                item.kind.endswith("_base")
-                and (
-                    _text(item.package.get("source_mode")) == "supplied"
-                    or any(
-                        row.get("role") == "supplied_root" and row.get("exists")
-                        for row in item.bindings.items
-                    )
+        for item in package_executable:
+            # A supplied base materializes an authored asset and performs no
+            # provider call.
+            if item.kind.endswith("_base") and (
+                _text(item.package.get("source_mode")) == "supplied"
+                or any(
+                    row.get("role") == "supplied_root" and row.get("exists")
+                    for row in item.bindings.items
                 )
-            )
-        )
+            ):
+                continue
+            if item.kind == "prop_variant":
+                items.append(f"prop_grid:{_text(item.package.get('prop_id'))}")
+                continue
+            if item.kind == "location_variant":
+                location_id = _text(item.package.get("location_id"))
+                family = _text(item.package.get("view_family"))
+                role = "interior" if family == "radial" else "exterior"
+                items.append(f"location_grid:{location_id}:{role}")
+                continue
+            items.append(f"{item.kind}:{item.identity}")
     for task in selected:
         if task.role != "location_tour":
             items.append(f"reference:{task.role}:{task.cid}")
@@ -1385,7 +1389,9 @@ async def run_reference_generation(
     async with AsyncExitStack() as stack:
         active_handler = await stack.enter_async_context(handler)
         grid_handler = active_handler
-        if any(task.role == "location_tour" for task in pending):
+        if any(task.role == "location_tour" for task in pending) or any(
+            item.kind == "location_variant" for item in package_executable
+        ):
             candidate = _grid_handler_for(active_handler)
             if candidate is not active_handler:
                 grid_handler = await stack.enter_async_context(candidate)
@@ -1409,7 +1415,8 @@ async def run_reference_generation(
                         update={"output_path": staged}
                     )
                 try:
-                    output = await active_handler.generate(provider_payload)
+                    selected_handler = grid_handler if _name == "location_grid" else active_handler
+                    output = await selected_handler.generate(provider_payload)
                     _require_expected_authoring_revision(
                         sa.project_dir, execution_revision or None
                     )

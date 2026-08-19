@@ -148,6 +148,25 @@ def test_extract_2x3_can_cut_degree_keys(tmp_path: Path) -> None:
     assert "northwest" not in cells
 
 
+def test_extract_exterior_2x3_preserves_authored_orbital_ids(tmp_path: Path) -> None:
+    from PIL import Image
+
+    grid = tmp_path / "locations" / "loc_x_exterior_grid.png"
+    grid.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (2100, 900), (20, 20, 20)).save(grid)
+    authored = [
+        "orb_000", "orb_060", "orb_120", "orb_180", "orb_240", "orb_300"
+    ]
+    cells = extract_equal_2x3_location_variants(
+        grid,
+        "loc_x",
+        grid_role="exterior",
+        cell_keys=authored,
+    )
+    assert list(cells) == authored
+    assert not any(key.startswith("exterior_") for key in cells)
+
+
 def test_extract_2x3_cuts_using_created_guide_dimensions(tmp_path: Path) -> None:
     from PIL import Image, ImageDraw
 

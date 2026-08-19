@@ -2566,7 +2566,10 @@ def extract_equal_2x3_location_variants(
             (spec.column, spec.row): spec.key for spec in SPATIAL_TOUR_SPECS
         }
     role = str(grid_role or "").strip().lower()
-    key_prefix = "exterior_" if role == "exterior" else ""
+    # Authored degree-cell IDs are already canonical (for example orb_000).
+    # The exterior_ prefix belongs only to the legacy implicit six-direction
+    # keys; never rewrite explicit Story Atom IDs while mechanically cutting.
+    key_prefix = "exterior_" if role == "exterior" and not cell_keys else ""
     out: dict[str, dict[str, str]] = {}
     resolved_guide = guide_path
     if resolved_guide is None:

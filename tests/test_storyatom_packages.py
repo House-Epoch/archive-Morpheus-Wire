@@ -462,7 +462,7 @@ async def test_package_native_references_keep_provider_operation_prefixes(
         ),
         (
             {"package_kind": "location_variant"},
-            "Render only the exact authored view below",
+            "Render one 21:9 2x3 composite",
         ),
     ],
 )
@@ -470,6 +470,117 @@ def test_prop_and_location_packages_retain_provider_operation_prefix(
     package: dict[str, str], expected: str
 ) -> None:
     assert expected in reference_provider_preset(package)
+
+
+@pytest.mark.asyncio
+async def test_prop_modes_and_location_views_batch_into_single_composite_calls(
+    tmp_path: Path,
+) -> None:
+    prop_base = {
+        "package_kind": "prop_base",
+        "package_id": "pkg_prop_box",
+        "prop_id": "prop_box",
+        "source_mode": "generated",
+        "description": "A black lacquered box.",
+        "provider_ready": True,
+    }
+    prop_modes = [
+        {
+            "package_kind": "prop_variant",
+            "package_id": f"pkg_prop_box_mode_{mode}",
+            "prop_id": "prop_box",
+            "variant_kind": "mode",
+            "variant_id": f"mode_{mode}",
+            "parent_package_id": "pkg_prop_box",
+            "description": description,
+            "provider_ready": True,
+        }
+        for mode, description in (("closed", "The box is closed."), ("open", "The box is open."))
+    ]
+    location_base = {
+        "package_kind": "location_base",
+        "package_id": "pkg_loc_hall",
+        "location_id": "loc_hall",
+        "source_mode": "generated",
+        "description": "An empty timber hall.",
+        "provider_ready": True,
+    }
+    location_views = [
+        {
+            "package_kind": "location_variant",
+            "package_id": f"pkg_loc_hall_rad_{degree:03d}",
+            "location_id": "loc_hall",
+            "variant_kind": "view",
+            "variant_id": f"rad_{degree:03d}",
+            "parent_package_id": "pkg_loc_hall",
+            "view_family": "radial",
+            "description": f"Authored interior view at {degree} degrees.",
+            "provider_ready": True,
+        }
+        for degree in (0, 60, 120, 180, 240, 300)
+    ]
+    project = _project_with_handoff(
+        tmp_path,
+        _manifest(prop_base, *prop_modes, location_base, *location_views),
+    )
+    calls: list[tuple[str, object]] = []
+
+    async def generate(name: str, payload: object) -> object:
+        calls.append((name, payload))
+        if name == "location_grid":
+            output_dir = getattr(payload, "output_dir")
+            grid = output_dir / "locations" / "loc_hall_interior_grid.png"
+            grid.parent.mkdir(parents=True, exist_ok=True)
+            grid.write_bytes(b"one-location-grid")
+            variants = {}
+            for degree in (0, 60, 120, 180, 240, 300):
+                variant_id = f"rad_{degree:03d}"
+                cell = output_dir / "locations" / "variants" / f"loc_hall_{variant_id}.png"
+                cell.parent.mkdir(parents=True, exist_ok=True)
+                cell.write_bytes(variant_id.encode())
+                variants[variant_id] = cell
+            return SimpleNamespace(image_path=grid, variant_paths=variants)
+        out = project / "provider-stage" / f"call-{len(calls)}.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(f"image-{len(calls)}".encode())
+        return SimpleNamespace(image_path=out)
+
+    report = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["prop_base", "prop_variant", "location_base", "location_variant"],
+        scope="short-film",
+    )
+
+    assert report.failed == []
+    assert [name for name, _payload in calls] == [
+        "cast_image",  # prop base
+        "cast_image",  # location base
+        "cast_image",  # one all-modes prop grid
+        "location_grid",  # one six-cell interior grid
+    ]
+    prop_grid = calls[2][1]
+    assert getattr(prop_grid, "base_image") == project / "props" / "generated" / "prop_box.png"
+    assert "CELL 1: mode_closed" in getattr(prop_grid, "prompt")
+    assert "CELL 2: mode_open" in getattr(prop_grid, "prompt")
+    location_grid = calls[3][1]
+    assert getattr(location_grid, "base_image") == project / "locations" / "primary" / "loc_hall.png"
+    assert str(getattr(location_grid, "output_dir")).startswith(
+        str(project / ".morpheus-staging" / "reference-grids")
+    )
+    assert getattr(location_grid, "grid_role") == "interior"
+    assert len(getattr(location_grid, "location_seed")["degree_cells"]) == 6
+    state = load_production_state(project)["artifacts"]
+    prop_artifacts = {
+        state[package["package_id"]]["image_artifact_id"] for package in prop_modes
+    }
+    assert len(prop_artifacts) == 1
+    assert next(iter(prop_artifacts)).startswith("props/variants/prop_box_state_grid_")
+    assert all(
+        state[package["package_id"]]["shared_composite_artifact_id"]
+        == "locations/loc_hall_interior_grid.png"
+        for package in location_views
+    )
 
 
 @pytest.mark.asyncio

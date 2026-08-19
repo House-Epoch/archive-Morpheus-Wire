@@ -119,15 +119,17 @@ def reference_provider_preset(package: dict[str, Any]) -> str:
         )
     if kind == "prop_variant":
         return (
-            "Use the supplied canonical prop identity as authority. Change only the "
-            "exact authored mode below. One clear object-state identity reference, "
-            "square composition, no people, plain background."
+            "Use the supplied canonical prop identity as authority. Render one "
+            "square composite grid containing every exact authored mode supplied "
+            "below, one cell per mode in package order. Preserve object identity, "
+            "scale, material, and manufacture across cells. No people."
         )
     if kind == "location_variant":
         return (
-            "Use the supplied canonical location identity as authority. Render only "
-            "the exact authored view below. Preserve spatial and layout identity. "
-            "One empty wide location-view reference, landscape 16:9, no people."
+            "Use the supplied canonical location identity and segmented blank grid "
+            "guide as authority. Render one 21:9 2x3 composite containing the six "
+            "exact authored views supplied below, one view per fixed cell in package "
+            "order. Preserve spatial identity and grid boundaries. No people."
         )
     return ""
 

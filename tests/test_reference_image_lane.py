@@ -98,7 +98,7 @@ def test_location_grid_routes_to_nano_banana_chain() -> None:
     assert route.primary == "google/nano-banana-2-lite"
     assert route.fallback == ["google/nano-banana-pro"]
     spec = RESOLUTION_SPECS["location_grid"]
-    assert spec.aspect_ratio == "16:9"
+    assert spec.aspect_ratio == "21:9"
     assert spec.resolution == "1K"
     assert spec.quality is None  # gpt-image-2 tier knob no longer applies
 
@@ -327,7 +327,7 @@ def test_location_grid_handler_runs_nano_banana_chain(tmp_path: Path, monkeypatc
     assert output.resolution == "1K"
     assert record["route_key"] == "location_grid"
     pred = record["pred_input"]
-    assert pred["aspect_ratio"] == "16:9"
+    assert pred["aspect_ratio"] == "21:9"
     assert pred["resolution"] == "1K"
     assert "quality" not in pred
     assert "moderation" not in pred
