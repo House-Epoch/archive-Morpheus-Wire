@@ -67,7 +67,19 @@ def _fake_app(tmp_path: Path, *, commit: str = "a" * 40) -> Path:
     _fake_submodule_git(spatial, commit)
     story = app / "vendors" / "story_atom"
     _write(story / "storyatom" / "__init__.py", b"")
-    (story / "agent_prompts").mkdir(parents=True, exist_ok=True)
+    for rel in (
+        "agent_prompts/agents/cast_agent/1_role.md",
+        "agent_prompts/agents/cast_agent/2_emit.md",
+        "agent_prompts/agents/cast_agent/3_thinking.md",
+        "agent_prompts/shared_context/scope/comic.md",
+        "agent_prompts/shared_context/scope/short_film.md",
+        "agent_prompts/shared_context/scope/feature_length.md",
+        "agent_prompts/shared_context/scope/trailer.md",
+        "agent_prompts/shared_context/creative_freedom/strict.md",
+        "agent_prompts/shared_context/creative_freedom/balanced.md",
+        "agent_prompts/shared_context/creative_freedom/creative.md",
+    ):
+        _write(story / rel, b"# p2\n")
     # A "consistent tree" now means the story_atom checkout is at the pin the
     # repo is written against, the same way spatial_lang must match its
     # manifest commit. An arbitrary sha here is drift, and drift must fail.
