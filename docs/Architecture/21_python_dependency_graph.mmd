@@ -413,6 +413,7 @@ graph TD
     pipeline_storyatom_packages["pipeline.storyatom.packages"]
     pipeline_storyatom_packages_authority["pipeline.storyatom.packages.authority"]
     pipeline_storyatom_packages_clip_runtime["pipeline.storyatom.packages.clip_runtime"]
+    pipeline_storyatom_packages_clip_transport["pipeline.storyatom.packages.clip_transport"]
     pipeline_storyatom_packages_execute["pipeline.storyatom.packages.execute"]
     pipeline_storyatom_packages_export["pipeline.storyatom.packages.export"]
     pipeline_storyatom_packages_hashes["pipeline.storyatom.packages.hashes"]
@@ -535,6 +536,7 @@ graph TD
     tests_test_clip_plan["tests.test_clip_plan"]
     tests_test_clip_runtime_compatibility["tests.test_clip_runtime_compatibility"]
     tests_test_clip_sublocation_refs["tests.test_clip_sublocation_refs"]
+    tests_test_clip_transport["tests.test_clip_transport"]
     tests_test_closest_sequence_still["tests.test_closest_sequence_still"]
     tests_test_color_index["tests.test_color_index"]
     tests_test_comic_frames_gate_skip["tests.test_comic_frames_gate_skip"]
@@ -1531,14 +1533,17 @@ graph TD
     pipeline_ensemble_spend --> pipeline_storyatom_adapter
     pipeline_ensemble_spend --> pipeline_storyatom_graph_handle
     pipeline_ensemble_spend --> pipeline_storyatom_packages
+    pipeline_ensemble_spend --> pipeline_storyatom_packages_clip_transport
     pipeline_ensemble_spend --> pipeline_storyatom_packages_hashes
     pipeline_ensemble_spend --> pipeline_storyatom_packages_spend
     pipeline_ensemble_spend --> pipeline_storyatom_v15_graph
     pipeline_ensemble_worker_bridge --> pipeline_ensemble_spec
     pipeline_ensemble_worker_bridge --> pipeline_ensemble_spend
     pipeline_ensemble_worker_bridge --> pipeline_media_items
+    pipeline_ensemble_worker_bridge --> pipeline_phase_schedule
     pipeline_ensemble_worker_bridge --> pipeline_runtime_processes
     pipeline_ensemble_worker_bridge --> pipeline_storyatom_adapter
+    pipeline_ensemble_worker_bridge --> web_workspace_progress_v5
     pipeline_export_archives --> core_pdf_report
     pipeline_export_archives --> pipeline_ensemble_media_plan
     pipeline_export_archives --> pipeline_graph_v5_models
@@ -1955,6 +1960,7 @@ graph TD
     pipeline_media_workflow --> pipeline_storyatom_graph_handle
     pipeline_media_workflow --> pipeline_storyatom_packages
     pipeline_media_workflow --> pipeline_storyatom_packages_clip_runtime
+    pipeline_media_workflow --> pipeline_storyatom_packages_clip_transport
     pipeline_media_workflow --> pipeline_storyatom_packages_execute
     pipeline_media_workflow --> pipeline_storyatom_packages_planner
     pipeline_media_workflow --> pipeline_storyatom_packages_registry
@@ -2543,6 +2549,8 @@ graph TD
     pipeline_storyatom_packages_authority --> pipeline_storyatom_packages_reader
     pipeline_storyatom_packages_authority --> pipeline_storyatom_packages_registry
     pipeline_storyatom_packages_authority --> pipeline_storyatom_v15_graph
+    pipeline_storyatom_packages_clip_transport --> pipeline_storyatom_packages_registry
+    pipeline_storyatom_packages_clip_transport --> pipeline_storyatom_packages_video_capabilities
     pipeline_storyatom_packages_execute --> media_image_tagger
     pipeline_storyatom_packages_execute --> media_paths
     pipeline_storyatom_packages_execute --> pipeline_ensemble_clip_dialogue
@@ -2552,6 +2560,7 @@ graph TD
     pipeline_storyatom_packages_execute --> pipeline_storyatom_graph_handle
     pipeline_storyatom_packages_execute --> pipeline_storyatom_graph_operations
     pipeline_storyatom_packages_execute --> pipeline_storyatom_packages_clip_runtime
+    pipeline_storyatom_packages_execute --> pipeline_storyatom_packages_clip_transport
     pipeline_storyatom_packages_execute --> pipeline_storyatom_packages_instruction
     pipeline_storyatom_packages_execute --> pipeline_storyatom_packages_planner
     pipeline_storyatom_packages_execute --> pipeline_storyatom_packages_reader
@@ -2825,6 +2834,8 @@ graph TD
     tests_test_clip_plan --> pipeline_media_clip_plan
     tests_test_clip_runtime_compatibility --> pipeline_storyatom_packages_clip_runtime
     tests_test_clip_sublocation_refs --> pipeline_ensemble_media_plan
+    tests_test_clip_transport --> pipeline_ensemble_spend
+    tests_test_clip_transport --> pipeline_storyatom_packages_clip_transport
     tests_test_closest_sequence_still --> pipeline_ensemble_media_runtime
     tests_test_color_index --> pipeline_graph_color_index
     tests_test_comic_frames_gate_skip --> pipeline_ensemble_spend
@@ -4130,6 +4141,7 @@ graph TD
     tests_test_video_v2_review_regressions --> pipeline_storyatom_packages_resolver
     tests_test_video_v2_runtime --> pipeline_storyatom_adapter
     tests_test_video_v2_runtime --> pipeline_storyatom_packages_clip_runtime
+    tests_test_video_v2_runtime --> pipeline_storyatom_packages_clip_transport
     tests_test_video_v2_runtime --> pipeline_storyatom_packages_execute
     tests_test_visual_reference_source_freeze --> core_visual_references
     tests_test_visual_reference_source_freeze --> pipeline_ensemble_runner
@@ -4142,6 +4154,7 @@ graph TD
     tests_test_worker_failed_items_summary --> workers_supabase_pipeline_worker
     tests_test_worker_gate_contract_by_operation --> pipeline_ensemble_spec
     tests_test_worker_gate_contract_by_operation --> pipeline_graph_v5_models
+    tests_test_worker_gate_contract_by_operation --> pipeline_storyatom_recovery
     tests_test_worker_gate_contract_by_operation --> workers_supabase_pipeline_worker
     tests_test_worker_pause_hold --> web_sidecar_queue_jobs
     tests_test_worker_pause_hold --> workers_supabase_pipeline_worker
@@ -4936,6 +4949,7 @@ graph TD
     workers_supabase_pipeline_worker --> pipeline_storyatom_packages
     workers_supabase_pipeline_worker --> pipeline_storyatom_packages_planner
     workers_supabase_pipeline_worker --> pipeline_storyatom_production_state
+    workers_supabase_pipeline_worker --> pipeline_storyatom_recovery
     workers_supabase_pipeline_worker --> pipeline_storyatom_v15_graph
     workers_supabase_pipeline_worker --> web_media_style_service
     workers_supabase_pipeline_worker --> web_sidecar_pipeline_jobs

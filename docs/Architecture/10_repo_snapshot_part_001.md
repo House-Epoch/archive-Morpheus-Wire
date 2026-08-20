@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-19T21:57:21.650316+00:00`
+- Generated at: `2026-08-20T23:46:14.526272+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
-- Included files: `2039`
-- Text files embedded: `1996`
+- Included files: `2041`
+- Text files embedded: `1998`
 - Binary files summarized: `43`
-- Total bytes scanned: `32257339`
+- Total bytes scanned: `32314135`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -127303,6 +127303,32 @@ stop_maintenance_loop() {
   fi
 }
 
+# Ticket 3: worker/web boot preflight. A cached/stale image can pass the
+# Docker restore-or-fail stage and still boot without the pinned vendor.
+# Fail closed here so a drifted or empty vendor dies at boot, not mid-job.
+preflight_story_atom_vendor() {
+  local app_root
+  app_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  local vendor_init="${app_root}/vendors/story_atom/storyatom/__init__.py"
+  local pin_file="${app_root}/vendors/STORY_ATOM_REF"
+  local ref_stamp="${app_root}/vendors/story_atom/.story_atom_ref"
+  local pin=""
+  local installed=""
+  if [[ -f "${pin_file}" ]]; then
+    pin="$(tr -d '[:space:]' < "${pin_file}")"
+  fi
+  if [[ -f "${ref_stamp}" ]]; then
+    installed="$(tr -d '[:space:]' < "${ref_stamp}")"
+  fi
+  if [[ ! -f "${vendor_init}" || -z "${pin}" || "${installed}" != "${pin}" ]]; then
+    log_jsonl error story_atom_vendor_missing \
+      "story_atom_vendor_missing: vendor package missing or .story_atom_ref does not equal vendors/STORY_ATOM_REF"
+    printf 'story_atom_vendor_missing\n' >&2
+    exit 1
+  fi
+}
+
+preflight_story_atom_vendor
 start_maintenance_loop
 
 if [[ "${ROLE}" == "worker" ]]; then
@@ -138102,6 +138128,29 @@ def story_atom_installed_ref(app_dir: Path | None = None) -> str:
     return read_submodule_head(submodule)
 
 
+def _prompt_library_present(submodule: Path, package_present: bool) -> bool:
+    """True only when packagePresent and the locked P2 prompt-module files exist.
+
+    An empty ``agent_prompts/``, a dlgx-only tree, a missing pack file, or a
+    pre-module roles-only tree must not count as present.
+    """
+    if not package_present:
+        return False
+    required = (
+        "agent_prompts/agents/cast_agent/1_role.md",
+        "agent_prompts/agents/cast_agent/2_emit.md",
+        "agent_prompts/agents/cast_agent/3_thinking.md",
+        "agent_prompts/shared_context/scope/comic.md",
+        "agent_prompts/shared_context/scope/short_film.md",
+        "agent_prompts/shared_context/scope/feature_length.md",
+        "agent_prompts/shared_context/scope/trailer.md",
+        "agent_prompts/shared_context/creative_freedom/strict.md",
+        "agent_prompts/shared_context/creative_freedom/balanced.md",
+        "agent_prompts/shared_context/creative_freedom/creative.md",
+    )
+    return all((submodule / rel).is_file() for rel in required)
+
+
 def story_vendor_status(app_dir: Path | None = None) -> dict[str, Any]:
     base = Path(app_dir).resolve() if app_dir is not None else default_app_dir()
     submodule = vendors_root(base) / STORY_SUBMODULE
@@ -138118,7 +138167,7 @@ def story_vendor_status(app_dir: Path | None = None) -> dict[str, Any]:
         # as "it matches" — an unknown vendor must never look aligned.
         "pinMatches": (installed == STORY_ATOM_PINNED_REF) if installed else None,
         "packagePresent": package_present,
-        "promptLibraryPresent": (submodule / "agent_prompts").is_dir() if package_present else False,
+        "promptLibraryPresent": _prompt_library_present(submodule, package_present),
     }
 
 
@@ -181541,9 +181590,11 @@ canonical clip, and only then uses Whisper to verify spoken coverage.
 
 Legacy clip extension prompts retain their historical meaning: they are motion
 preprompts available to the transcript-driven repair loop and run only when
-Whisper says canonical dialogue is still missing. V2 transport segments carry an
-explicit ``[CONTINUATION WINDOW]`` marker; callers may also force the same
-semantics with ``authored_extensions_required=True``.
+Whisper says canonical dialogue is still missing. Story Atom v2 authored
+transport segments carry an explicit ``[CONTINUATION WINDOW]`` marker; callers
+may also force the same semantics with ``authored_extensions_required=True``.
+Morpheus provider-window overflow uses ``[PROVIDER DURATION WINDOW]`` instead and
+must not take the typed-v2 path, or Whisper repair is skipped after the stitch.
 """
 
 from __future__ import annotations
@@ -181851,6 +181902,51 @@ def _verify_completed_dialogue(
     )
     return ClipDialogueOutcome(
         "incomplete", clip_path, segments=segments, detail=detail
+    )
+
+
+def apply_provider_continuations(
+    frame_id: str,
+    clip_path: Path,
+    prompts: Sequence[str],
+    durations: Sequence[float] = (),
+    *,
+    context: DialogueExtensionContext | None = None,
+    project_dir: Path | None = None,
+    log: Callable[..., None] = _default_log,
+    dry_run: bool = False,
+) -> ClipDialogueOutcome:
+    """Apply Morpheus transport continuations, then leave dialogue QA to its own path.
+
+    Primary overflow above one Grok request is a provider-window stitch, not a
+    Story Atom authored extension. Marking it with ``[CONTINUATION WINDOW]``
+    made ``complete_clip_dialogue`` treat it as typed v2 and refuse Whisper
+    repair after the stitch — live 12s/14s clips rendered but failed closed on
+    remaining dialogue.
+    """
+    if not clip_path.exists() and not dry_run:
+        return ClipDialogueOutcome("skipped:missing_clip", clip_path)
+    try:
+        base = context or build_dialogue_extension_context(
+            Path(project_dir or clip_path.parent), log=log
+        )
+    except Exception as exc:  # noqa: BLE001
+        return ClipDialogueOutcome("failed", clip_path, detail=str(exc))
+    segments, error = _run_authored_extensions(
+        frame_id,
+        clip_path,
+        prompts,
+        durations,
+        context=base,
+        log=log,
+        dry_run=dry_run,
+    )
+    if error:
+        return ClipDialogueOutcome("failed", clip_path, segments=segments, detail=error)
+    return ClipDialogueOutcome(
+        "extended" if segments else "skipped:no_dialogue",
+        clip_path,
+        segments=segments,
     )
 
 
@@ -195827,11 +195923,8 @@ _STAGE_ROUTE_KEYS: dict[str, str] = {
 # retry is funded when it happens instead of held up front.
 _IMAGE_RETRY_HEADROOM = 2.0
 
-# Upper clamp on the seconds a single clip may request, mirroring the render
-# clamp in pipeline/ensemble/media_plan. Used as the per-clip fallback when a
-# beat carries no usable duration_target -- NOT as a flat assumption for every
-# clip, which is what quoted a 40-beat trailer of 5s clips at twice its real
-# ceiling (see _clip_seconds).
+# Seconds billed for one clip whose duration is unknown. One Grok request
+# window, not a cap on authored length: known 14s clips bill 14s.
 _WORST_CASE_CLIP_SECONDS = 10.0
 
 
@@ -195934,9 +196027,10 @@ def _clip_second_price() -> float | None:
 def _clip_seconds(beat: Any) -> float:
     """Seconds this beat's clip will actually request.
 
-    Mirrors the render clamp in ``pipeline.ensemble.media_plan`` so the ceiling
-    prices the duration the runtime asks for. A beat with no usable target
-    falls back to the full clamp.
+    Morpheus prices the authored duration. The 10s Grok ceiling is a transport
+    window, not a billing cap: a 14s clip is one 10s generate plus a 4s
+    continuation, still 14 billed seconds. Unknown duration still falls back
+    to one full provider window so a missing target cannot render unpaid.
     """
     try:
         target = float(getattr(beat, "duration_target", 0.0) or 0.0)
@@ -195944,7 +196038,7 @@ def _clip_seconds(beat: Any) -> float:
         return _WORST_CASE_CLIP_SECONDS
     if target <= 0:
         return _WORST_CASE_CLIP_SECONDS
-    return max(1.0, min(_WORST_CASE_CLIP_SECONDS, target))
+    return max(1.0, target)
 
 
 def _price(stage: MediaStage) -> float:
@@ -196360,12 +196454,19 @@ def build_spend_plan(
         )
         raise SpendAuthorizationError(f"{stage} plan has no payable items")
     if verdict.source.startswith("storyatom"):
+        clip_seconds = None
+        if stage == "clips" and project_dir is not None:
+            from pipeline.storyatom.packages.clip_transport import clip_seconds_for_spend_items
+
+            mapped = clip_seconds_for_spend_items(project_dir, verdict.items)
+            clip_seconds = mapped or None
         return finalize_spend_plan(
             project_id=Path(project_dir).name,  # type: ignore[arg-type]
             stage=stage,
             authoring_hash=verdict.authoring_hash,
             authoring_revision=verdict.authoring_revision,
             items=verdict.items,
+            clip_seconds=clip_seconds,
         )
     graph = stamp_content_hash(graph)  # type: ignore[arg-type]
     return finalize_spend_plan(
@@ -197539,14 +197640,22 @@ RENDER_BY_OPERATION = {
     "media_style_change": None,
 }
 # UI target-phase fallback (jobs enqueued without an explicit operation).
+# Job/operation key is authoritative. Bare target 5 is omitted on purpose:
+# script_generation and frame_generation share that number, so the fallback
+# must fail closed instead of defaulting to frames.
 OPERATION_BY_UI_TARGET = {
     1: "atom_outline",
+    2: "preproduction_build",
     3: "preproduction_build",
     4: "reference_build",
-    5: "frame_generation",
     6: "video_generation",
     7: "export",
 }
+# Validated no-child parks. preproduction_build exits 0 only after the
+# entity-review park fact is recorded or confirmed. media_style_change is
+# already finished inside the durable prelaunch fence.
+PARK_ONLY_OPERATIONS = frozenset({"preproduction_build"})
+FENCE_COMPLETED_OPERATIONS = frozenset({"media_style_change"})
 
 
 def normalize_pipeline_operation(operation: str | None) -> str | None:
@@ -197597,7 +197706,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def _operation(args: argparse.Namespace) -> str | None:
     if args.operation:
         return normalize_pipeline_operation(args.operation)
-    return OPERATION_BY_UI_TARGET.get(args.target_phase)
+    return _operation_from_ui_target(args.target_phase)
+
+
+def _operation_from_ui_target(target_phase: int) -> str | None:
+    """Phase-only fallback through resolve_rung (both numbering schemes)."""
+    from pipeline.phase_schedule import resolve_rung
+
+    if int(target_phase) == 5:
+        return None
+    mapped = OPERATION_BY_UI_TARGET.get(int(target_phase))
+    if not mapped:
+        return None
+    rung = resolve_rung(mapped, int(target_phase))
+    return rung.job if rung is not None else mapped
 
 
 def _require_expected_authoring_revision(args: argparse.Namespace) -> str:
@@ -197800,6 +197922,51 @@ async def _run_child(command: list[str], active: dict[str, asyncio.subprocess.Pr
         active.pop("process", None)
 
 
+
+def _complete_entity_review_park(args: argparse.Namespace) -> int:
+    """Exit 0 only after the entity-review park is valid and will not re-queue.
+
+    ``spatial_ready`` is true when spatial is bypassed. Stamp the park fact
+    only if spatial is enabled, so ``ensemble_next_operation`` cannot enqueue
+    ``preproduction_build`` again. Never runs the retired phase-2 writer.
+    """
+    from web.workspace_progress_v5 import spatial_bypassed
+
+    if not spatial_bypassed():
+        try:
+            _stamp_entity_park_fact(args.project_dir)
+        except Exception as exc:  # noqa: BLE001 - deterministic worker signal
+            print(f"FAIL: entity_review_park_unconfirmed: {exc}", flush=True)
+            return 2
+    print(
+        f"SUBSTAGE phase={args.target_phase} stage={PIPELINE_ENGINE} "
+        "label=Entity_review_park",
+        flush=True,
+    )
+    return 0
+
+
+def _stamp_entity_park_fact(project_dir: Path) -> None:
+    """Make spatial_ready true without reviving the spatial writer."""
+    import json
+
+    path = Path(project_dir) / "graph" / "narrative_graph.v5.json"
+    if not path.is_file():
+        raise RuntimeError("graph missing; cannot stamp entity-review park")
+    graph = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(graph, dict):
+        raise RuntimeError("graph unreadable; cannot stamp entity-review park")
+    world = graph.get("spatial_world")
+    world = dict(world) if isinstance(world, dict) else {}
+    if str(world.get("status") or "") not in {"built", "failed"}:
+        world["status"] = "failed"
+        graph["spatial_world"] = world
+        payload = json.dumps(graph, indent=2, ensure_ascii=False) + "\n"
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(payload, encoding="utf-8")
+        tmp.replace(path)
+
+
 async def _main_async(args: argparse.Namespace) -> int:
     os.environ["MORPHEUSWIRE_ENSEMBLE_BRIDGE_ACTIVE"] = "1"
     active: dict[str, asyncio.subprocess.Process] = {}
@@ -197826,14 +197993,26 @@ async def _main_async(args: argparse.Namespace) -> int:
                 pass
 
     plan = build_command_plan(args)
+    operation = _operation(args) or ""
     if not plan:
+        if operation in PARK_ONLY_OPERATIONS:
+            return _complete_entity_review_park(args)
+        if operation in FENCE_COMPLETED_OPERATIONS:
+            print(
+                f"SUBSTAGE phase={args.target_phase} stage={PIPELINE_ENGINE} "
+                "label=Fence_completed_no_child",
+                flush=True,
+            )
+            return 0
+        if not args.operation and int(args.target_phase) == 5:
+            print("FAIL: ambiguous_ui_target_phase", flush=True)
+            return 2
         print(
-            f"SUBSTAGE phase={args.target_phase} stage={PIPELINE_ENGINE} "
-            "label=No_ensemble_work_for_target",
+            f"FAIL: unmapped_empty_command_plan operation={operation or 'missing'} "
+            f"target_phase={args.target_phase}",
             flush=True,
         )
-        return 0
-    operation = _operation(args) or ""
+        return 2
     for index, (stage_label, command) in enumerate(plan):
         if operation == "atom_outline":
             stage_label = f"{stage_label}_atom_outline_story_atom_1_4"
@@ -197912,7 +198091,9 @@ if __name__ == "__main__":
 
 __all__ = [
     "DIRECT_PHASE_BY_OPERATION",
+    "FENCE_COMPLETED_OPERATIONS",
     "OPERATION_BY_UI_TARGET",
+    "PARK_ONLY_OPERATIONS",
     "RENDER_BY_OPERATION",
     "build_command_plan",
     "normalize_pipeline_operation",
@@ -281337,6 +281518,7 @@ async def _run_package_family(
 ) -> WorkflowReport:
     """Plan, authorize, and execute one authoritative package family."""
     from pipeline.storyatom.packages.clip_runtime import clip_runtime_spec
+    from pipeline.storyatom.packages.clip_transport import billed_clip_seconds
     from pipeline.storyatom.packages.execute import execute_packages
     from pipeline.storyatom.packages.registry import LANE_LEGACY_PACKAGE
     from pipeline.storyatom.packages.planner import (
@@ -281400,7 +281582,9 @@ async def _run_package_family(
             except Exception as exc:
                 report.fail(item.identity, f"{type(exc).__name__}: {exc}")
                 continue
-            clip_seconds[spec.clip_id] = float(spec.duration_s)
+            billed = billed_clip_seconds(item.package)
+            clip_seconds[spec.clip_id] = billed
+            clip_seconds[item.identity] = billed
             valid_payable.append(item)
         payable = valid_payable
         if not payable:
@@ -300019,7 +300203,7 @@ if __name__ == "__main__":
   "genre": [],
   "mood": [],
   "extraDetails": "",
-  "sourceFiles": ["source_files/pitch.md"]
+  "sourceFiles": []
 }
 ```
 
@@ -300754,17 +300938,33 @@ QUALITY_GATES = {
 }
 
 
-def run_quality_gate(phase_num: int, base: Path) -> bool:
-    """Quality gates disabled — not paired with current pipeline system.
+QUALITY_GATE_NONBLOCKING = True
 
-    The legacy quality gates were designed for the retired multi-overlay
-    pipeline and flag errors falsely against the new graph structure.
-    Returns True unconditionally so the pipeline never blocks on a
-    stale validation check.  Gate functions and QUALITY_GATES dict are
-    retained for backwards compatibility with callers that pass
-    ``run_quality_gate`` as a callback.
+
+def run_quality_gate(phase_num: int, base: Path) -> bool:
+    """Advisory quality check. Never the hosted blocker.
+
+    Hosted jobs enforce completion via the worker gate-fact contract, not
+    this callback. Invoke the phase body so issues are visible, then return
+    the named non-blocking constant.
     """
-    return True
+    gate = QUALITY_GATES.get(int(phase_num))
+    issues: list[str] = []
+    if gate is not None:
+        try:
+            issues = list(gate(base) or [])
+        except Exception as exc:  # noqa: BLE001 - advisory only
+            issues = [f"{type(exc).__name__}: {exc}"]
+    if issues:
+        joined = "; ".join(str(item) for item in issues)
+        if len(joined) > 500:
+            joined = f"{len(issues)} issue(s); {joined[:500]}…"
+        print(
+            f"ADVISORY quality_gate phase={phase_num} issues={joined}",
+            flush=True,
+        )
+        log_warn(f"quality_gate phase={phase_num} advisory: {joined}")
+    return QUALITY_GATE_NONBLOCKING
 ```
 
 ## `pipeline/rep_health_coordinator.py`
@@ -394027,7 +394227,7 @@ def write_agent_output_envelope(
         "call": asdict(call),
         "promptModules": [
             {
-                "path": f"vendors/story_atom/agent_prompts/{call.role}",
+                "path": f"vendors/story_atom/agent_prompts/agents/{call.role}",
                 "sha256": call.stack_hash,
             }
         ],
@@ -395929,6 +396129,14 @@ VIDEO_V2_SCHEMA = "storyatom.video_generation.v2"
 _VOICE_FIELDS = ("pitch", "timbre", "tone", "delivery")
 _VOICE_MARKERS = ("speaker voice details", "audio fx")
 _V2_ANCHOR_ROLES = frozenset({"opening_anchor", "intermediate_anchor", "terminal_anchor"})
+# Story Atom video_generation.v2 authors primary_duration_s as 2..15. The
+# xAI Grok Imagine 1.5 request is still 1..10s; execute.py partitions the
+# overflow into continuation windows. Rejecting 12-14s here left live clips
+# waiting_for_story_atom forever while provider_ready stayed true.
+STORYATOM_V2_PRIMARY_MIN_S = 2
+STORYATOM_V2_PRIMARY_MAX_S = 15
+STORYATOM_V2_EXTENSION_MIN_S = 2
+STORYATOM_V2_EXTENSION_MAX_S = 15
 
 VIDEO_V2_PROVIDER_PRESET = """[STORY ATOM VIDEO PACKAGE]
 Use the exact authored inputs below. Do not invent, rewrite, or reorder."""
@@ -396579,7 +396787,10 @@ def _v2_runtime_spec(package: dict[str, Any]) -> ClipRuntimeSpec:
         raise RuntimeError("v2 frames_consumed does not exactly match Story Atom frames[] order")
 
     duration_s = _int_in_window(
-        package.get("duration_s"), minimum=2, maximum=10, label="clip duration_s"
+        package.get("duration_s"),
+        minimum=STORYATOM_V2_PRIMARY_MIN_S,
+        maximum=STORYATOM_V2_PRIMARY_MAX_S,
+        label="clip duration_s",
     )
     extension = _v2_dict(package.get("extension"), "extension")
     budget = extension.get("budget_s")
@@ -396588,8 +396799,8 @@ def _v2_runtime_spec(package: dict[str, Any]) -> ClipRuntimeSpec:
     else:
         extension_duration_s = _int_in_window(
             budget,
-            minimum=2,
-            maximum=15,
+            minimum=STORYATOM_V2_EXTENSION_MIN_S,
+            maximum=STORYATOM_V2_EXTENSION_MAX_S,
             label="clip extension budget_s",
         )
 
@@ -396754,6 +396965,123 @@ __all__ = [
 ]
 ```
 
+## `pipeline/storyatom/packages/clip_transport.py`
+
+```python
+"""Morpheus clip plan: provider windows and billed seconds.
+
+Story Atom emits logical clips with duration, owned frames, and prompts. It
+does not know Grok's 10s request ceiling, continuation stitching, or the rate
+card. Morpheus reads those authored seconds and turns them into the provider
+calls it will actually make, then prices those seconds.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from pipeline.storyatom.packages.video_capabilities import default_video_capabilities
+
+# Grok continuation is useless below 2s; shrink the first request instead.
+_MIN_CONTINUATION_S = 2
+
+
+def _as_seconds(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 0
+    return max(0, value)
+
+
+def authored_clip_seconds(package: Mapping[str, Any]) -> tuple[int, int]:
+    """Return (primary_s, extension_s) exactly as Story Atom authored them."""
+    primary = _as_seconds(package.get("duration_s"))
+    extension = package.get("extension")
+    extra = 0
+    if isinstance(extension, Mapping):
+        if "budget_s" in extension:
+            extra = _as_seconds(extension.get("budget_s"))
+        else:
+            extra = _as_seconds(extension.get("duration_s"))
+    return primary, extra
+
+
+def billed_clip_seconds(package: Mapping[str, Any]) -> float:
+    """Seconds Morpheus will request from the video provider for one logical clip.
+
+    A 14s primary is 10s generate + 4s continuation, still 14 billed seconds.
+    An authored extension adds its own seconds on top. Unknown duration is 0
+    so the spend sealer can fall back to the unknown-clip worst case.
+    """
+    primary, extra = authored_clip_seconds(package)
+    return float(primary + extra)
+
+
+def provider_primary_duration_s(duration_s: int) -> tuple[int, int]:
+    """Split one authored primary into a Grok generate plus overflow seconds.
+
+    Story Atom may author 2..15s primaries. The live xAI route accepts 1..10s
+    per request. The extra seconds stay on the same logical clip as a
+    continuation; Morpheus does not re-author or reject the duration.
+    """
+    capabilities = default_video_capabilities()
+    max_primary = int(capabilities.max_primary_duration_s)
+    if duration_s <= max_primary:
+        return duration_s, 0
+    overflow = duration_s - max_primary
+    if overflow < _MIN_CONTINUATION_S:
+        primary = duration_s - _MIN_CONTINUATION_S
+        if primary < _MIN_CONTINUATION_S:
+            raise RuntimeError(
+                f"v2 primary {duration_s}s cannot be partitioned into provider-safe windows"
+            )
+        return primary, _MIN_CONTINUATION_S
+    if overflow > int(capabilities.max_continuation_duration_s):
+        raise RuntimeError(
+            f"v2 primary overflow {overflow}s exceeds one provider continuation window"
+        )
+    return max_primary, overflow
+
+
+def clip_seconds_for_spend_items(
+    project_dir: Path | str,
+    items: Sequence[str],
+) -> dict[str, float]:
+    """Map spend item tails (package id / clip id) to billed provider seconds."""
+    wanted = {str(item).split(":", 1)[-1].strip() for item in items if str(item).strip()}
+    if not wanted:
+        return {}
+    try:
+        from pipeline.storyatom.packages.registry import PackageRegistry
+
+        registry = PackageRegistry.load(project_dir)
+    except Exception:
+        return {}
+    seconds: dict[str, float] = {}
+    for identity, record in registry.records.items():
+        if record.kind != "clip":
+            continue
+        clip_id = str(record.package.get("clip_id") or identity).strip()
+        if identity not in wanted and clip_id not in wanted:
+            continue
+        billed = billed_clip_seconds(record.package)
+        if billed <= 0:
+            continue
+        seconds[identity] = billed
+        if clip_id:
+            seconds[clip_id] = billed
+    return seconds
+
+
+__all__ = [
+    "authored_clip_seconds",
+    "billed_clip_seconds",
+    "clip_seconds_for_spend_items",
+    "provider_primary_duration_s",
+]
+```
+
 ## `pipeline/storyatom/packages/execute.py`
 
 ```python
@@ -396762,8 +397090,9 @@ __all__ = [
 V2 Story Atom clips arrive already planned. Morpheus resolves artifacts, applies
 provider conditioning, transports the exact Acting/Motion contract, verifies,
 stitches, persists and aliases. It does not reopen Story Atom or invent another
-semantic cut. Provider transport may segment a logical extension, but each
-window remains a serialization of Story Atom-authored timing and Motion.
+semantic cut. Provider transport may segment a logical primary or extension
+that exceeds one Grok request, but each window remains a serialization of
+Story Atom-authored timing and Motion.
 """
 from __future__ import annotations
 
@@ -396817,6 +397146,7 @@ from pipeline.storyatom.packages.registry import (
     LANE_VIDEO_V2_PACKAGE,
     PackageRegistry,
 )
+from pipeline.storyatom.packages.clip_transport import provider_primary_duration_s
 from pipeline.storyatom.packages.video_capabilities import default_video_capabilities
 from pipeline.storyatom.production_state import (
     ensure_production_style,
@@ -397647,6 +397977,104 @@ def _dialogue_rows(extension: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
+def _acting_dialogue_rows(package: dict[str, Any]) -> list[dict[str, Any]]:
+    acting = package.get("acting")
+    if not isinstance(acting, dict):
+        return []
+    value = acting.get("dialogue")
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise RuntimeError("v2 acting.dialogue must be the authored Story Atom list")
+    rows: list[dict[str, Any]] = []
+    for index, row in enumerate(value):
+        if not isinstance(row, dict):
+            raise RuntimeError(f"v2 acting.dialogue[{index}] is not an authored object")
+        start = _number(row.get("start_s"), f"acting.dialogue[{index}].start_s")
+        end = _number(row.get("end_s"), f"acting.dialogue[{index}].end_s")
+        if start < 0 or end <= start:
+            raise RuntimeError(f"v2 acting.dialogue[{index}] has invalid authored timing")
+        rows.append(row)
+    return rows
+
+
+def _format_v2_primary_overflow_segment(
+    package: dict[str, Any], start_s: float, end_s: float
+) -> str:
+    """Serialize the authored primary Motion/Acting that falls after one Grok request."""
+    motion = package.get("motion")
+    if not isinstance(motion, dict):
+        raise RuntimeError("v2 motion must be the authored Story Atom object")
+    direction = motion.get("direction")
+    if not isinstance(direction, str) or not direction.strip():
+        raise RuntimeError("v2 motion.direction must be the authored Story Atom string")
+    motion_rows = _timeline_rows(motion.get("timeline"), "motion.timeline")
+    timeline = _timeline_block(
+        motion_rows,
+        title="[CONTINUATION MOTION TIMELINE — THIS WINDOW ONLY]",
+        window_start=start_s,
+        window_end=end_s,
+    )
+    lines = [
+        VIDEO_V2_PROVIDER_PRESET,
+        (
+            "[PROVIDER DURATION WINDOW] Continue the same logical clip from authored "
+            f"primary t={start_s:.2f}s through t={end_s:.2f}s. Do not replay "
+            "earlier dialogue or action."
+        ),
+        "[CONTINUATION OVERALL MOTION — STORY ATOM]",
+        direction.strip(),
+    ]
+    if timeline:
+        lines.append(timeline)
+    elif motion_rows:
+        lines.append(
+            "[CONTINUATION MOTION TIMELINE — THIS WINDOW ONLY]\n"
+            "No authored Motion row overlaps this provider window; do not invent a new event."
+        )
+
+    dialogue_lines: list[str] = []
+    for index, row in enumerate(_acting_dialogue_rows(package)):
+        line_start = _number(row.get("start_s"), f"acting.dialogue[{index}].start_s")
+        line_end = _number(row.get("end_s"), f"acting.dialogue[{index}].end_s")
+        if line_end <= start_s or line_start >= end_s:
+            continue
+        if line_start < start_s or line_end > end_s:
+            # Crossing speech already travelled with the primary request prompt.
+            # Do not duplicate or truncate it on the overflow window.
+            continue
+        local_start = line_start - start_s
+        local_end = line_end - start_s
+        speaker = str(row.get("speaker_id") or "").strip()
+        delivery = str(row.get("delivery") or "").strip()
+        text = str(row.get("text") or "")
+        meta = " | ".join(
+            part for part in (f"{local_start:.2f}-{local_end:.2f}", speaker, delivery) if part
+        )
+        dialogue_lines.append(f"{meta}\n\"{text}\"")
+    if dialogue_lines:
+        lines.extend(
+            [
+                "[DIALOGUE / SPOKEN PERFORMANCE — THIS WINDOW ONLY]",
+                "\n".join(dialogue_lines),
+            ]
+        )
+    return "\n\n".join(part for part in lines if part).strip()
+
+
+def _v2_primary_overflow_transport(
+    package: dict[str, Any], duration_s: int
+) -> tuple[int, tuple[str, ...], tuple[float, ...]]:
+    """Keep the first Grok call inside 10s and continue the same authored primary."""
+    primary_s, overflow_s = provider_primary_duration_s(duration_s)
+    if overflow_s <= 0:
+        return primary_s, (), ()
+    start_s = float(primary_s)
+    end_s = float(primary_s + overflow_s)
+    prompt = _format_v2_primary_overflow_segment(package, start_s, end_s)
+    return primary_s, (prompt,), (float(overflow_s),)
+
+
 def _format_v2_extension_segment(package: dict[str, Any], start_s: float, end_s: float) -> str:
     extension = package.get("extension")
     if not isinstance(extension, dict):
@@ -398202,6 +398630,13 @@ async def execute_planned_item(
             plates = _clip_reference_images(root, item)
             refs, owned_later = plates, frames[1:]
             opening_image = frames[0]
+        overflow_prompts: tuple[str, ...] = ()
+        overflow_durations: tuple[float, ...] = ()
+        provider_primary_s = spec.duration_s
+        if spec.is_v2:
+            provider_primary_s, overflow_prompts, overflow_durations = (
+                _v2_primary_overflow_transport(package, spec.duration_s)
+            )
         payload = VideoClipInput(
             frame_id=spec.primary_frame_id,
             dialogue_text=spec.primary_dialogue if spec.is_v2 else spec.owned_dialogue,
@@ -398210,7 +398645,7 @@ async def execute_planned_item(
             reference_images=refs,
             owned_frame_images=owned_later,
             authoritative_reference_plan=spec.is_v2,
-            suggested_duration=spec.duration_s,
+            suggested_duration=provider_primary_s,
             output_dir=root,
         )
         output = await generate("video_clip", payload)
@@ -398231,22 +398666,25 @@ async def execute_planned_item(
 
         extension_prompts: tuple[str, ...] = ()
         extension_durations: tuple[float, ...] = ()
+        transport_prompts: tuple[str, ...] = ()
+        if overflow_prompts:
+            transport_prompts = tuple(
+                lead_with_video_clip_prefix(item) for item in overflow_prompts
+            )
         if spec.extension_duration_s:
             if spec.is_v2:
-                extension_prompts, extension_durations = _v2_extension_transport(
+                authored_prompts, authored_durations = _v2_extension_transport(
                     package, spec.extension_duration_s
                 )
                 extension_prompts = tuple(
-                    lead_with_video_clip_prefix(item)
-                    for item in extension_prompts
+                    lead_with_video_clip_prefix(item) for item in authored_prompts
                 )
+                extension_durations = authored_durations
             else:
-                extension_prompts = (spec.extension_prompt,) if spec.extension_prompt else ()
-                extension_durations = (
-                    (float(spec.extension_duration_s),)
-                    if spec.extension_duration_s
-                    else ()
-                )
+                if spec.extension_prompt:
+                    extension_prompts = (spec.extension_prompt,)
+                if spec.extension_duration_s:
+                    extension_durations = (float(spec.extension_duration_s),)
 
         expected_conditioning = list(dict.fromkeys(refs))
         available_after_opening = max(0, _XAI_R2V_MAX_IMAGES - 1)
@@ -398265,6 +398703,8 @@ async def execute_planned_item(
             "frame_ids": list(spec.frame_ids),
             "video_schema": spec.schema or "legacy",
             "primary_clip_duration_sec": spec.duration_s,
+            "provider_primary_duration_sec": provider_primary_s,
+            "primary_overflow_duration_sec": overflow_durations[0] if overflow_durations else None,
             "extension_duration_sec": spec.extension_duration_s or None,
             "provider_preset": VIDEO_V2_PROVIDER_PRESET if spec.is_v2 else None,
             "storyatom_motion": package.get("motion") if spec.is_v2 else None,
@@ -398282,19 +398722,42 @@ async def execute_planned_item(
             ),
         }
         status = COMPLETE
-        if spec.owned_dialogue or spec.extension_duration_s:
+        transport_segments = 0
+        if transport_prompts:
+            from pipeline.ensemble.clip_dialogue import apply_provider_continuations
+
+            transport = await asyncio.to_thread(
+                apply_provider_continuations,
+                spec.primary_frame_id,
+                dest,
+                transport_prompts,
+                overflow_durations,
+                project_dir=root,
+            )
+            if transport.status == "failed":
+                raise RuntimeError(
+                    f"provider_duration_window_failed: {transport.detail or 'see audit'}"
+                )
+            transport_segments = transport.segments
+            dialogue_extra["provider_overflow_segments"] = transport_segments
+        if spec.owned_dialogue or spec.primary_dialogue or spec.extension_duration_s:
             from pipeline.ensemble.clip_dialogue import complete_clip_dialogue
 
+            dialogue_text = (
+                spec.owned_dialogue
+                if (extension_prompts or not spec.is_v2)
+                else (spec.primary_dialogue or spec.owned_dialogue)
+            )
             outcome = await asyncio.to_thread(
                 complete_clip_dialogue,
                 spec.primary_frame_id,
                 dest,
-                spec.owned_dialogue,
+                dialogue_text,
                 project_dir=root,
                 motion_prompt=prompt,
                 extension_prompts=extension_prompts,
                 extension_durations=extension_durations,
-                clip_seconds=float(spec.duration_s),
+                clip_seconds=float(provider_primary_s + sum(overflow_durations)),
             )
             if outcome.extended:
                 dest.write_bytes(outcome.video_path.read_bytes())
@@ -398302,7 +398765,7 @@ async def execute_planned_item(
                 {
                     "dialogue_status": outcome.status,
                     "dialogue_detail": outcome.detail or None,
-                    "dialogue_segments": outcome.segments,
+                    "dialogue_segments": outcome.segments + transport_segments,
                 }
             )
             if outcome.status in {"incomplete", "failed"}:
@@ -398321,6 +398784,8 @@ async def execute_planned_item(
                 raise RuntimeError(
                     f"{status}: {outcome.detail or 'see transcript audit'}"
                 )
+        elif transport_segments:
+            dialogue_extra["dialogue_segments"] = transport_segments
         _stamp_clip_aliases(
             state,
             item,
@@ -403455,6 +403920,25 @@ _READINESS_REASON_CODES = {
 }
 
 
+def _readiness_reason_code(readiness: str, reason: str = "") -> str:
+    """Reason code from the planner's exact reason, not readiness alone.
+
+    ``waiting_for_story_atom`` covers two very different situations: a package
+    that has not been authored yet (wait), and a package whose authored payload
+    mechanically violates the renderer contract (waiting will never fix it).
+    Flattening both to ``package_not_provider_ready`` hid a live phase-6 wedge:
+    seven clips authored with duration_s 12-14 against the 2..10 window showed
+    as "Waiting for the current story package." forever (2026-08-19).
+    """
+    if (
+        readiness == "waiting_for_story_atom"
+        and "_authored_" in reason
+        and "invalid" in reason
+    ):
+        return "authored_package_contract_invalid"
+    return _READINESS_REASON_CODES.get(readiness, "artifact_missing")
+
+
 def _safe_execution_contract(
     *,
     lane: str,
@@ -403497,6 +403981,13 @@ def _safe_execution_contract(
                 "waiting_for_parent": "Waiting for an earlier generated item.",
             }[readiness],
         )
+        if reason_code == "authored_package_contract_invalid":
+            # Not a wait: the authored payload itself violates the renderer
+            # contract and only re-authoring in Story Atom can change it.
+            message = (
+                "The authored package violates the renderer contract; "
+                "re-author this item in Story Atom."
+            )
     elif readiness == "queued":
         state, action, message = "queued", "wait", "Waiting in the generation queue."
     elif readiness == "generating":
@@ -403824,7 +404315,8 @@ def _clips_from_packages(sa: StoryAtomGraph) -> ProductionSetStatus | None:
         ) or _text(getattr(registry, "current_authoring_revision", ""))
         input_revision = _text(production.get("input_authoring_revision"))
         expected_revision = _text(production.get("expected_authoring_revision"))
-        reason_code = _READINESS_REASON_CODES.get(readiness, "artifact_missing")
+        item_reason = _text(getattr(item, "reason", ""))
+        reason_code = _readiness_reason_code(readiness, item_reason)
         if (
             readiness == "stale"
             and input_revision
@@ -403844,6 +404336,7 @@ def _clips_from_packages(sa: StoryAtomGraph) -> ProductionSetStatus | None:
             {
                 "packageId": record.identity,
                 "itemId": clip_id,
+                "detail": item_reason,
                 **_safe_execution_contract(
                     lane="clips",
                     readiness=readiness,
@@ -404196,8 +404689,8 @@ def reference_package_status(sa: StoryAtomGraph) -> ProductionSetStatus | None:
                 **_safe_execution_contract(
                     lane="references",
                     readiness=readiness,
-                    reason_code=_READINESS_REASON_CODES.get(
-                        readiness, "artifact_missing"
+                    reason_code=_readiness_reason_code(
+                        readiness, _text(getattr(item, "reason", ""))
                     ),
                     retryable=readiness in {"failed", "stale", "ready_for_generation"},
                 ),
@@ -421608,8 +422101,6 @@ def create_project(
     source_files = []
     if seed_file:
         source_files.append(f"source_files/{Path(seed_file).name}")
-    else:
-        source_files.append("source_files/pitch.md")
 
     # Write onboarding config with full detail
     freedom = creative_freedom_contract(creative_freedom)
@@ -431460,8 +431951,8 @@ rm -rf "${story_atom_dir}"
 # helper invocation, not an expanded secret-bearing RUN command.
 token="${GITHUB_TOKEN:-${GH_TOKEN:-}}"
 if [ -z "${token}" ]; then
-  echo "FATAL: vendors/story_atom empty and GITHUB_TOKEN not set." >&2
-  echo "Railway does not checkout git submodules; set GITHUB_TOKEN on web/worker." >&2
+  echo "FATAL: vendors/story_atom empty and GITHUB_TOKEN/GH_TOKEN not set." >&2
+  echo "Railway does not checkout git submodules; set GITHUB_TOKEN or GH_TOKEN on web/worker." >&2
   exit 1
 fi
 
@@ -526906,6 +527397,62 @@ def test_unknown_location_yields_no_refs_rather_than_raising() -> None:
     assert _beat_location_refs(_graph(), _Beat("loc_missing", "")) == []
 ```
 
+## `tests/test_clip_transport.py`
+
+```python
+"""Morpheus owns clip pricing: Story Atom duration in, billed provider seconds out."""
+
+from __future__ import annotations
+
+import pytest
+
+from pipeline.ensemble.spend import _clip_second_price, finalize_spend_plan
+from pipeline.storyatom.packages.clip_transport import (
+    billed_clip_seconds,
+    provider_primary_duration_s,
+)
+
+
+def test_billed_seconds_are_authored_duration_not_one_grok_window() -> None:
+    assert billed_clip_seconds({"duration_s": 4}) == 4.0
+    assert billed_clip_seconds({"duration_s": 14}) == 14.0
+    assert billed_clip_seconds({"duration_s": 8, "extension": {"budget_s": 6}}) == 14.0
+    assert billed_clip_seconds({"duration_s": 8, "extension": {"duration_s": 6}}) == 14.0
+    assert billed_clip_seconds({"duration_s": 8, "extension": {"budget_s": 0, "duration_s": 6}}) == 8.0
+    assert billed_clip_seconds({}) == 0.0
+
+
+def test_provider_windows_split_long_primaries_without_dropping_seconds() -> None:
+    assert provider_primary_duration_s(4) == (4, 0)
+    assert sum(provider_primary_duration_s(12)) == 12
+    assert sum(provider_primary_duration_s(14)) == 14
+    assert sum(provider_primary_duration_s(11)) == 11
+
+
+def test_clip_spend_plan_prices_the_seconds_morpheus_will_request() -> None:
+    per_second = _clip_second_price()
+    assert per_second is not None
+    plan = finalize_spend_plan(
+        project_id="brandon_test",
+        stage="clips",
+        authoring_hash="ab" * 32,
+        items=("clip:clip_scene_0002_0001", "clip:clip_scene_0001_0001"),
+        clip_seconds={
+            "clip_scene_0002_0001": 14.0,
+            "clip_scene_0001_0001": 4.0,
+        },
+    )
+    assert plan.estimated_max_usd == pytest.approx(per_second * 18.0)
+    worst = finalize_spend_plan(
+        project_id="brandon_test",
+        stage="clips",
+        authoring_hash="cd" * 32,
+        items=("clip:clip_scene_0002_0001",),
+    )
+    assert worst.estimated_max_usd == pytest.approx(per_second * 10.0)
+    assert plan.estimated_max_usd > worst.estimated_max_usd
+```
+
 ## `tests/test_closest_sequence_still.py`
 
 ```python
@@ -536855,6 +537402,7 @@ from pipeline import whisper_check
 from pipeline.ensemble.clip_dialogue import (
     ClipDialogueOutcome,
     DialogueExtensionContext,
+    apply_provider_continuations,
     complete_clip_dialogue,
 )
 from pipeline.graph.v5.models import DialogueLine, NarrativeGraphV5
@@ -536996,6 +537544,51 @@ def test_incomplete_dialogue_extends_and_merges(monkeypatch, tmp_path: Path) -> 
     assert "thirteen" in calls["extend"][0]["prompt"]
     # The recheck loop transcribes again after the extension lands.
     assert len(calls["transcribe"]) == 2
+
+
+def test_provider_duration_window_does_not_block_whisper_repair(
+    monkeypatch, tmp_path: Path
+) -> None:
+    """Overflow stitches must not be treated as typed Story Atom continuations."""
+    _allow_tracking(monkeypatch)
+    clip = _clip(tmp_path)
+    context, calls = _fake_context(
+        tmp_path,
+        transcripts=[
+            "One two three four five six seven eight nine ten eleven twelve",
+            DIALOGUE,
+        ],
+    )
+    provider_prompt = (
+        "[PROVIDER DURATION WINDOW] Continue the same logical clip from authored "
+        "primary t=10.00s through t=12.00s."
+    )
+
+    transport = apply_provider_continuations(
+        "f_001",
+        clip,
+        (provider_prompt,),
+        (2.0,),
+        context=context,
+    )
+    outcome = complete_clip_dialogue(
+        "f_001",
+        clip,
+        DIALOGUE,
+        project_dir=tmp_path,
+        motion_prompt="MOTION:\nKeep the phone call going.",
+        extension_prompts=(),
+        clip_seconds=12.0,
+        context=context,
+    )
+
+    assert transport.status == "extended"
+    assert transport.segments == 1
+    assert outcome.status == "extended"
+    assert outcome.segments == 1
+    assert any("[PROVIDER DURATION WINDOW]" in row["prompt"] for row in calls["extend"])
+    assert len(calls["transcribe"]) >= 1
+    assert clip.read_bytes().startswith(b"mp4:base+ext")
 
 
 def test_wave9_extension_prompt_supplies_motion_but_whisper_supplies_words() -> None:
@@ -616687,7 +617280,7 @@ async def test_worker_runtime_syncs_job_state_to_supabase(tmp_path: Path) -> Non
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -617131,6 +617724,182 @@ def test_retry_clears_stale_failure_diagnostics_without_a_breaker(tmp_path: Path
     assert payload["prior_failure_cause"] == "project_path_too_long"
     assert "failure_cause" not in payload
     assert "stderr_excerpt" not in payload
+
+
+def test_retry_409s_while_cancel_row_is_still_draining(tmp_path: Path) -> None:
+    now = datetime.now(timezone.utc)
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        failed_job=None,
+        jobs_persistence=FakeJobsPersistence(
+            {
+                "job_key": "video_generation",
+                "status": "cancel_requested",
+                "cancel_requested": True,
+                "target_phase": 6,
+                "progress": 12,
+                "message": "Stopped by user",
+                "updated_at": now.isoformat(),
+                "project_fence_expires_at": (now + timedelta(hours=1)).isoformat(),
+                "payload": {"cancelRequested": True},
+                "worker_name": "worker:pod-a",
+            }
+        ),
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/video_generation/retry")
+
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert detail["error"] == "cancel_in_progress"
+    assert "still stopping" in detail["message"]
+    assert not any(name == "spawn" for name, _ in calls)
+
+
+def test_retry_finalizes_stale_cancel_then_requeues(tmp_path: Path) -> None:
+    now = datetime.now(timezone.utc)
+    recovers: list[dict[str, Any]] = []
+    updates: list[dict[str, Any]] = []
+
+    class RecordingJobsPersistence(FakeJobsPersistence):
+        async def recover_stale_pipeline_claim(self, **kwargs: Any) -> bool:
+            recovers.append(kwargs)
+            return True
+
+        async def update_pipeline_job(self, **kwargs: Any) -> dict[str, Any]:
+            updates.append(kwargs)
+            return {"status": kwargs.get("status")}
+
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        failed_job=None,
+        jobs_persistence=RecordingJobsPersistence(
+            {
+                "job_key": "video_generation",
+                "status": "cancel_requested",
+                "cancel_requested": True,
+                "target_phase": 6,
+                "active_phase": 6,
+                "progress": 12,
+                "message": "Stopped by user",
+                "updated_at": (now - timedelta(minutes=10)).isoformat(),
+                "payload": {"cancelRequested": True},
+                "result": {},
+                "worker_name": "worker:pod-a",
+            }
+        ),
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/video_generation/retry")
+
+    assert response.status_code == 200, response.json()
+    assert not updates
+    assert len(recovers) == 1
+    recover = recovers[0]
+    assert recover["status"] == "error"
+    assert recover["cancel_requested"] is True
+    payload = recover["payload"]
+    assert payload["cancelRequested"] is True
+    assert payload["cancel_finalized_by"] == "retry_worker"
+    assert payload["cancel_finalized_reason"] == "cancel_requested_without_worker_heartbeat"
+    assert payload["cancel_prior_worker_name"] == "worker:pod-a"
+    assert "cancel_finalized_at" in payload
+    assert any(name == "spawn" for name, _ in calls)
+
+
+def test_retry_finalizes_held_unexpired_cancel_via_transition(tmp_path: Path) -> None:
+    now = datetime.now(timezone.utc)
+    transitions: list[dict[str, Any]] = []
+    recovers: list[dict[str, Any]] = []
+
+    class RecordingJobsPersistence(FakeJobsPersistence):
+        async def transition_pipeline_job_if_owned(self, **kwargs: Any) -> bool:
+            transitions.append(kwargs)
+            return True
+
+        async def recover_stale_pipeline_claim(self, **kwargs: Any) -> bool:
+            recovers.append(kwargs)
+            return True
+
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        failed_job=None,
+        jobs_persistence=RecordingJobsPersistence(
+            {
+                "job_key": "video_generation",
+                "status": "cancel_requested",
+                "cancel_requested": True,
+                "target_phase": 6,
+                "active_phase": 6,
+                "progress": 12,
+                "message": "Stopped by user",
+                "updated_at": (now - timedelta(seconds=100)).isoformat(),
+                "project_fence_expires_at": (now + timedelta(hours=1)).isoformat(),
+                "project_fence_token": "fence-token-a",
+                "project_fence_version": 3,
+                "payload": {"cancelRequested": True},
+                "result": {},
+                "worker_name": "worker:pod-a",
+            }
+        ),
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/video_generation/retry")
+
+    assert response.status_code == 200, response.json()
+    assert not recovers
+    assert len(transitions) == 1
+    transition = transitions[0]
+    assert transition["worker_name"] == "worker:pod-a"
+    assert transition["project_fence_token"] == "fence-token-a"
+    assert transition["project_fence_version"] == 3
+    assert transition["status"] == "error"
+    assert transition["cancel_requested"] is True
+    assert any(name == "spawn" for name, _ in calls)
+
+
+def test_retry_409s_when_fenced_finalize_declines(tmp_path: Path) -> None:
+    now = datetime.now(timezone.utc)
+    recovers: list[dict[str, Any]] = []
+
+    class DecliningJobsPersistence(FakeJobsPersistence):
+        async def recover_stale_pipeline_claim(self, **kwargs: Any) -> bool:
+            recovers.append(kwargs)
+            return False
+
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        failed_job=None,
+        jobs_persistence=DecliningJobsPersistence(
+            {
+                "job_key": "video_generation",
+                "status": "cancel_requested",
+                "cancel_requested": True,
+                "target_phase": 6,
+                "progress": 12,
+                "message": "Stopped by user",
+                "updated_at": (now - timedelta(minutes=10)).isoformat(),
+                "payload": {"cancelRequested": True},
+                "result": {},
+                "worker_name": "worker:pod-a",
+            }
+        ),
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/video_generation/retry")
+
+    assert response.status_code == 409
+    assert response.status_code != 500
+    assert recovers
+    assert not any(name == "spawn" for name, _ in calls)
 
 
 def test_clear_failure_refuses_while_the_owning_worker_is_heartbeating(tmp_path: Path) -> None:
@@ -619191,8 +619960,11 @@ def test_clip_seconds_track_the_beat_not_the_clamp():
 
     assert _clip_seconds(_Beat(5.0)) == 5.0
     assert _clip_seconds(_Beat(3.25)) == 3.25
-    # Clamped at both ends, mirroring pipeline.ensemble.media_plan.
-    assert _clip_seconds(_Beat(45.0)) == _WORST_CASE_CLIP_SECONDS
+    # Unknown duration still falls back to one provider window. A known
+    # 14s or 45s clip is priced at those seconds: Grok's 10s ceiling is a
+    # transport window, not a billing cap.
+    assert _clip_seconds(_Beat(45.0)) == 45.0
+    assert _clip_seconds(_Beat(14.0)) == 14.0
     assert _clip_seconds(_Beat(0.1)) == 1.0
     # No usable target falls back to the full clamp rather than free.
     assert _clip_seconds(_Beat(0)) == _WORST_CASE_CLIP_SECONDS
@@ -620006,7 +620778,7 @@ def test_repair_wedged_cancel_requested_jobs_preserves_the_existing_result(monke
     assert persistence.updates[0]["result"] == {"clip_count": 2, "last_clip": "clip_002.mp4"}
 
 
-def test_repair_wedged_cancel_requested_jobs_skips_heartbeating_worker(monkeypatch) -> None:
+def test_repair_wedged_cancel_requested_jobs_finalizes_stale_row_even_if_worker_heartbeating(monkeypatch) -> None:
     monkeypatch.setattr(worker, "CANCEL_REQUESTED_FINALIZE_SECONDS", 300.0)
     monkeypatch.setattr(worker, "CANCEL_REQUESTED_REPAIR_LIMIT", 5)
     monkeypatch.setattr(worker, "WORKER_ORIGIN", "deploy-hermetic-v2")
@@ -620034,8 +620806,10 @@ def test_repair_wedged_cancel_requested_jobs_skips_heartbeating_worker(monkeypat
 
     repaired = asyncio.run(worker.repair_wedged_cancel_requested_jobs(persistence))
 
-    assert repaired == 0
-    assert persistence.updates == []
+    assert repaired == 1
+    assert len(persistence.updates) == 1
+    assert persistence.updates[0]["status"] == "error"
+    assert persistence.updates[0]["cancel_requested"] is True
 ```
 
 ## `tests/test_state_continuity_audit.py`
@@ -631227,6 +632001,46 @@ def test_sublocation_placeholder_counts_by_rendered_edit_not_as_blocked(
     assert rendered.complete == 2
     assert rendered.missing_ids == ()
     assert rendered.blocked_ids == ()
+
+
+def test_authored_contract_violation_is_not_displayed_as_waiting() -> None:
+    # Live 2026-08-19: clips authored with duration_s 12-14 against the 2..10
+    # renderer window surfaced as "Waiting for the current story package."
+    # Waiting can never fix an authored payload; the row must say re-author.
+    from pipeline.storyatom.recovery import (
+        _readiness_reason_code,
+        _safe_execution_contract,
+    )
+
+    reason = (
+        "clip_authored_renderer_contract_invalid: clip duration_s 14 is "
+        "outside Story Atom window 2..10"
+    )
+    code = _readiness_reason_code("waiting_for_story_atom", reason)
+    assert code == "authored_package_contract_invalid"
+    row = _safe_execution_contract(
+        lane="clips",
+        readiness="waiting_for_story_atom",
+        reason_code=code,
+        retryable=False,
+    )
+    assert row["state"] == "blocked"
+    assert "re-author" in row["displayMessage"].lower()
+
+    # A genuinely unauthored package keeps the waiting message.
+    plain = _readiness_reason_code(
+        "waiting_for_story_atom", "package is not provider_ready"
+    )
+    assert plain == "package_not_provider_ready"
+    assert (
+        _safe_execution_contract(
+            lane="clips",
+            readiness="waiting_for_story_atom",
+            reason_code=plain,
+            retryable=False,
+        )["displayMessage"]
+        == "Waiting for the current story package."
+    )
 ```
 
 ## `tests/test_storyatom_rehydration_merge.py`
@@ -635142,6 +635956,17 @@ def test_job_ownership_lost_detection(monkeypatch) -> None:
     assert worker._job_ownership_lost(
         {"status": "running", "worker_name": "worker:pod-a"}
     ) is False
+    # Owned cancel_requested is still this worker (heartbeat already accepts it).
+    assert worker._job_ownership_lost(
+        {"status": "cancel_requested", "worker_name": "worker:pod-a"}
+    ) is False
+    # Terminal / requeued statuses remain loss.
+    assert worker._job_ownership_lost(
+        {"status": "error", "worker_name": "worker:pod-a"}
+    ) is True
+    assert worker._job_ownership_lost(
+        {"status": "complete", "worker_name": "worker:pod-a"}
+    ) is True
     # Re-claimed by another worker after our heartbeats failed.
     assert worker._job_ownership_lost(
         {"status": "running", "worker_name": "worker:pod-b"}
@@ -638739,7 +639564,19 @@ def _fake_app(tmp_path: Path, *, commit: str = "a" * 40) -> Path:
     _fake_submodule_git(spatial, commit)
     story = app / "vendors" / "story_atom"
     _write(story / "storyatom" / "__init__.py", b"")
-    (story / "agent_prompts").mkdir(parents=True, exist_ok=True)
+    for rel in (
+        "agent_prompts/agents/cast_agent/1_role.md",
+        "agent_prompts/agents/cast_agent/2_emit.md",
+        "agent_prompts/agents/cast_agent/3_thinking.md",
+        "agent_prompts/shared_context/scope/comic.md",
+        "agent_prompts/shared_context/scope/short_film.md",
+        "agent_prompts/shared_context/scope/feature_length.md",
+        "agent_prompts/shared_context/scope/trailer.md",
+        "agent_prompts/shared_context/creative_freedom/strict.md",
+        "agent_prompts/shared_context/creative_freedom/balanced.md",
+        "agent_prompts/shared_context/creative_freedom/creative.md",
+    ):
+        _write(story / rel, b"# p2\n")
     # A "consistent tree" now means the story_atom checkout is at the pin the
     # repo is written against, the same way spatial_lang must match its
     # manifest commit. An arbitrary sha here is drift, and drift must fail.
@@ -638886,6 +639723,36 @@ from core.vendor_pins import (
 from pipeline.storyatom.adapter import StoryAtomUnavailableError, SubprocessStoryAtomEngine
 
 
+def _vendor_package(tmp_path: Path) -> Path:
+    vendor = tmp_path / STORY_SUBMODULE
+    (vendor / "storyatom").mkdir(parents=True)
+    (vendor / "storyatom" / "__init__.py").write_text("# package\n", encoding="utf-8")
+    return vendor
+
+
+_P2_PROMPT_RELPATHS = (
+    "agent_prompts/agents/cast_agent/1_role.md",
+    "agent_prompts/agents/cast_agent/2_emit.md",
+    "agent_prompts/agents/cast_agent/3_thinking.md",
+    "agent_prompts/shared_context/scope/comic.md",
+    "agent_prompts/shared_context/scope/short_film.md",
+    "agent_prompts/shared_context/scope/feature_length.md",
+    "agent_prompts/shared_context/scope/trailer.md",
+    "agent_prompts/shared_context/creative_freedom/strict.md",
+    "agent_prompts/shared_context/creative_freedom/balanced.md",
+    "agent_prompts/shared_context/creative_freedom/creative.md",
+)
+
+
+def _p2_prompt_tree(vendor: Path, *, omit: str | None = None) -> None:
+    for rel in _P2_PROMPT_RELPATHS:
+        if omit is not None and rel.endswith(omit):
+            continue
+        path = vendor / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("# p2\n", encoding="utf-8")
+
+
 def test_submodule_initialized_accepts_package_tree_without_git(tmp_path: Path) -> None:
     vendor = tmp_path / STORY_SUBMODULE
     (vendor / "storyatom").mkdir(parents=True)
@@ -638903,15 +639770,109 @@ def test_story_vendor_status_reports_package_without_git(
     tmp_path: Path, monkeypatch
 ) -> None:
     monkeypatch.setenv("MORPHEUSWIRE_VENDORS_ROOT", str(tmp_path))
-    vendor = tmp_path / STORY_SUBMODULE
-    (vendor / "storyatom").mkdir(parents=True)
-    (vendor / "storyatom" / "__init__.py").write_text("# package\n", encoding="utf-8")
-    (vendor / "agent_prompts").mkdir()
+    vendor = _vendor_package(tmp_path)
+    _p2_prompt_tree(vendor)
     status = story_vendor_status(tmp_path)
     assert status["initialized"] is True
     assert status["packagePresent"] is True
     assert status["promptLibraryPresent"] is True
     assert status["head"] == ""
+
+
+def test_prompt_library_absent_when_agent_prompts_empty(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_VENDORS_ROOT", str(tmp_path))
+    vendor = _vendor_package(tmp_path)
+    (vendor / "agent_prompts").mkdir()
+    status = story_vendor_status(tmp_path)
+    assert status["packagePresent"] is True
+    assert status["promptLibraryPresent"] is False
+
+
+def test_prompt_library_absent_on_old_roles_only_tree(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_VENDORS_ROOT", str(tmp_path))
+    vendor = _vendor_package(tmp_path)
+    (vendor / "agent_prompts" / "roles").mkdir(parents=True)
+    (vendor / "agent_prompts" / "roles" / "cast_agent.md").write_text("# old\n", encoding="utf-8")
+    (vendor / "agent_prompts" / "scope").mkdir()
+    (vendor / "agent_prompts" / "creative").mkdir()
+    status = story_vendor_status(tmp_path)
+    assert status["packagePresent"] is True
+    assert status["promptLibraryPresent"] is False
+
+
+def test_prompt_library_absent_on_dlgx_only_tree(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_VENDORS_ROOT", str(tmp_path))
+    vendor = _vendor_package(tmp_path)
+    agents = vendor / "agent_prompts" / "agents" / "dlgx_agent"
+    shared = vendor / "agent_prompts" / "shared_context"
+    agents.mkdir(parents=True)
+    shared.mkdir(parents=True)
+    (agents / "1_role.md").write_text("# role\n", encoding="utf-8")
+    status = story_vendor_status(tmp_path)
+    assert status["promptLibraryPresent"] is False
+
+
+def test_prompt_library_absent_when_shared_context_empty(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_VENDORS_ROOT", str(tmp_path))
+    vendor = _vendor_package(tmp_path)
+    agents = vendor / "agent_prompts" / "agents" / "cast_agent"
+    shared = vendor / "agent_prompts" / "shared_context"
+    agents.mkdir(parents=True)
+    shared.mkdir(parents=True)
+    (agents / "1_role.md").write_text("# role\n", encoding="utf-8")
+    (agents / "2_emit.md").write_text("# emit\n", encoding="utf-8")
+    (agents / "3_thinking.md").write_text("# thinking\n", encoding="utf-8")
+    status = story_vendor_status(tmp_path)
+    assert status["promptLibraryPresent"] is False
+
+
+def test_prompt_library_absent_when_trailer_missing(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_VENDORS_ROOT", str(tmp_path))
+    vendor = _vendor_package(tmp_path)
+    _p2_prompt_tree(vendor, omit="trailer.md")
+    status = story_vendor_status(tmp_path)
+    assert status["promptLibraryPresent"] is False
+
+
+def test_prompt_library_absent_when_2_emit_missing(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_VENDORS_ROOT", str(tmp_path))
+    vendor = _vendor_package(tmp_path)
+    _p2_prompt_tree(vendor, omit="2_emit.md")
+    status = story_vendor_status(tmp_path)
+    assert status["promptLibraryPresent"] is False
+
+
+def test_prompt_library_absent_when_3_thinking_missing(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_VENDORS_ROOT", str(tmp_path))
+    vendor = _vendor_package(tmp_path)
+    _p2_prompt_tree(vendor, omit="3_thinking.md")
+    status = story_vendor_status(tmp_path)
+    assert status["promptLibraryPresent"] is False
+
+
+def test_prompt_library_present_on_full_p2_tree(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_VENDORS_ROOT", str(tmp_path))
+    vendor = _vendor_package(tmp_path)
+    _p2_prompt_tree(vendor)
+    status = story_vendor_status(tmp_path)
+    assert status["packagePresent"] is True
+    assert status["promptLibraryPresent"] is True
 
 
 def test_storyatom_engine_vendor_dir_without_git(tmp_path: Path, monkeypatch) -> None:
@@ -640676,9 +641637,11 @@ from pipeline.storyatom.packages.clip_runtime import (
     overlay_clip_plan_row,
     v2_reference_order_block,
 )
+from pipeline.storyatom.packages.clip_transport import provider_primary_duration_s
 from pipeline.storyatom.packages.execute import (
     _v2_extension_transport,
     _v2_ordered_reference_paths,
+    _v2_primary_overflow_transport,
     _v2_reference_inputs,
 )
 
@@ -640770,6 +641733,45 @@ def test_v2_primary_request_contains_primary_dialogue_only() -> None:
     assert "Primary words only." not in motion
     assert "Extension words only." not in motion
     assert "cast_lyra: pitch mid" in motion
+
+
+def test_v2_runtime_accepts_story_atom_primary_durations_above_one_grok_request() -> None:
+    package = _package()
+    package["duration_s"] = 14
+    spec = clip_runtime_spec(package)
+    assert spec.duration_s == 14
+    package["duration_s"] = 16
+    with pytest.raises(RuntimeError, match="outside Story Atom window 2..15"):
+        clip_runtime_spec(package)
+
+
+def test_v2_primary_overflow_is_transported_not_rejected() -> None:
+    assert provider_primary_duration_s(10) == (10, 0)
+    assert provider_primary_duration_s(12) == (10, 2)
+    assert provider_primary_duration_s(14) == (10, 4)
+    assert provider_primary_duration_s(11) == (9, 2)
+
+    package = _package()
+    package["duration_s"] = 14
+    package["acting"]["dialogue"].append(
+        {
+            "dialogue_id": "dlg_overflow",
+            "speaker_id": "cast_lyra",
+            "text": "Keep going.",
+            "start_s": 11.0,
+            "end_s": 12.5,
+            "delivery": "quietly",
+        }
+    )
+    primary_s, prompts, durations = _v2_primary_overflow_transport(package, 14)
+    assert primary_s == 10
+    assert durations == (4.0,)
+    assert len(prompts) == 1
+    assert "[PROVIDER DURATION WINDOW]" in prompts[0]
+    assert "[CONTINUATION WINDOW]" not in prompts[0]
+    assert "t=10.00s through t=14.00s" in prompts[0]
+    assert "Keep going." in prompts[0]
+    assert "Primary words only." not in prompts[0]
 
 
 def test_v2_opening_anchor_uses_exact_renderer_text_once() -> None:
@@ -641836,6 +642838,70 @@ def test_empty_story_atom_package_never_falls_through_to_absent_v5(
     assert issues
     assert "Story Atom authored package" in issues[0]
     assert "cannot complete" in issues[0]
+
+
+def test_native_gate_failure_names_the_unresolved_units(monkeypatch) -> None:
+    # "deliverable_lanes is still false" told the operator nothing while the
+    # real cause was seven clips authored outside the 2..10s renderer window
+    # (live 2026-08-19). The failure text must carry the recovery detail.
+    import pipeline.storyatom.recovery as recovery_module
+    from workers.supabase_pipeline_worker import _native_gate_unresolved_context
+
+    monkeypatch.setattr(
+        recovery_module,
+        "reconcile_storyatom_production",
+        lambda _project_dir, graph=None: {
+            "clips": {
+                "missing": [],
+                "failed": [],
+                "stale": [],
+                "blocked": [
+                    "clip_scene_0002_0001",
+                    "clip_scene_0003_phone_call",
+                ],
+                "details": {
+                    "decisions": [
+                        {
+                            "packageId": "clip_scene_0002_0001",
+                            "detail": (
+                                "clip_authored_renderer_contract_invalid: clip "
+                                "duration_s 14 is outside Story Atom window 2..10"
+                            ),
+                        },
+                        {
+                            "packageId": "clip_scene_0003_phone_call",
+                            "detail": (
+                                "clip_authored_renderer_contract_invalid: clip "
+                                "duration_s 12 is outside Story Atom window 2..10"
+                            ),
+                        },
+                    ]
+                },
+            },
+            "pages": {"missing": [], "failed": [], "stale": [], "blocked": []},
+        },
+    )
+
+    context = _native_gate_unresolved_context(
+        Path("unused"), object(), "deliverable_lanes"
+    )
+
+    assert "clip_scene_0002_0001" in context
+    assert "duration_s 14 is outside Story Atom window 2..10" in context
+    assert "clip_scene_0003_phone_call" in context
+
+
+def test_native_gate_context_is_best_effort(monkeypatch) -> None:
+    import pipeline.storyatom.recovery as recovery_module
+    from workers.supabase_pipeline_worker import _native_gate_unresolved_context
+
+    def _boom(*_args: Any, **_kwargs: Any) -> dict:
+        raise RuntimeError("recovery unavailable")
+
+    monkeypatch.setattr(recovery_module, "reconcile_storyatom_production", _boom)
+    assert _native_gate_unresolved_context(Path("unused"), object(), "deliverable_lanes") == ""
+    # Facts without a lane map stay silent rather than recomputing recovery.
+    assert _native_gate_unresolved_context(Path("unused"), object(), "beats_compiled") == ""
 ```
 
 ## `tests/test_worker_pause_hold.py`
@@ -651061,7 +652127,7 @@ async def test_a_completed_response_with_no_clip_is_a_failure_not_a_success(
 ## `vendors/STORY_ATOM_REF`
 
 ```
-392e0aa32948015776e712faa707725c66412828
+f123905baa4bc84144c1b62071187b6ab55c6c13
 ```
 
 ## `web/__init__.py`
@@ -670378,9 +671444,24 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
 
         pitch_path = project_dir / "source_files" / "pitch.md"
         pitch_path.parent.mkdir(parents=True, exist_ok=True)
-        source_text = payload.get("sourceText") or payload.get("synopsis") or ""
-        if source_text:
+        source_text = (
+            payload.get("sourceText")
+            or payload.get("synopsis")
+            or payload.get("extraDetails")
+            or payload.get("description")
+            or ""
+        )
+        if str(source_text).strip():
             pitch_path.write_text(str(source_text).strip() + "\n", encoding="utf-8")
+            rel_pitch = pitch_path.relative_to(project_dir)
+            rel_pitch_text = rel_pitch.as_posix()
+            source_files = [
+                str(item)
+                for item in (onboarding.get("sourceFiles") or [])
+                if isinstance(item, str) and item.strip()
+            ]
+            if rel_pitch_text not in source_files:
+                onboarding["sourceFiles"] = [*source_files, rel_pitch_text]
             normalized_source = persist_normalized_source(
                 project_dir, pitch_path, pitch_path.read_text(encoding="utf-8")
             )
@@ -670392,7 +671473,6 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
             ]
             onboarding["normalizedSources"] = [*normalized_sources, normalized_source]
             onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
-            rel_pitch = pitch_path.relative_to(project_dir)
             deps.mark_project_file_change(project_dir, rel_pitch, source="ui_concept_update")
             await deps.sync_project_asset_if_needed(project_dir, rel_pitch)
             await deps.sync_project_asset_if_needed(
@@ -674422,6 +675502,21 @@ def _active_story_atom_project(project_dir: Path) -> bool:
         return False
 
 
+
+def _mirror_create_retry(message: str) -> HTTPException:
+    """502-with-retry used when create-time storage mirror is not durable."""
+    return HTTPException(
+        status_code=502,
+        detail={
+            "code": "mirror_create_failed",
+            "message": message,
+            "state": "failed",
+            "action": "retry",
+            "retryable": True,
+        },
+    )
+
+
 async def bridge_create_project(
     payload: BridgeCreateProjectRequest,
     request: Request,
@@ -674544,8 +675639,21 @@ async def bridge_create_project(
         current_gate=summary.get("currentGate"),
     )
 
-    required_rel_paths = {"project_manifest.json", "source_files/onboarding_config.json"}
-    if deps.media_mirror.is_available():
+    required_rel_paths = ("project_manifest.json", "source_files/onboarding_config.json")
+    cloud_create = bool(deps.should_force_cloud_scaffold())
+    if not deps.media_mirror.is_available():
+        if cloud_create:
+            deps.gateway_log(
+                logging.ERROR,
+                "mirror_create_failed",
+                project_id=project_id,
+                reason="mirror_unavailable",
+            )
+            raise _mirror_create_retry(
+                "Project storage is not available; the worker will not be able "
+                "to claim this project. Retry the create."
+            )
+    else:
         try:
             mirror_result = await deps.media_mirror.upload_project_tree(
                 owner_user_id, project_id, project_dir
@@ -674554,7 +675662,7 @@ async def bridge_create_project(
                 item.split(":", 1)[0] if isinstance(item, str) else ""
                 for item in (mirror_result.get("failed") or [])
             }
-            required_missing = required_rel_paths & failed_rel_paths
+            required_missing = set(required_rel_paths) & failed_rel_paths
             if required_missing:
                 deps.gateway_log(
                     logging.ERROR,
@@ -674562,13 +675670,9 @@ async def bridge_create_project(
                     project_id=project_id,
                     missing=sorted(required_missing),
                 )
-                raise HTTPException(
-                    status_code=502,
-                    detail=(
-                        "Project scaffold did not fully sync to storage; the worker "
-                        f"will not be able to claim this project (missing: {', '.join(sorted(required_missing))}). "
-                        "Retry the create to regenerate the tree."
-                    ),
+                raise _mirror_create_retry(
+                    "Project scaffold did not fully sync to storage; the worker "
+                    "will not be able to claim this project. Retry the create."
                 )
             deps.gateway_log(
                 logging.INFO,
@@ -674582,29 +675686,74 @@ async def bridge_create_project(
             raise
         except Exception as exc:
             deps.gateway_log(
-                logging.WARNING,
+                logging.ERROR,
                 "mirror_create_failed",
                 project_id=project_id,
                 error_type=type(exc).__name__,
                 error=str(exc),
             )
+            raise _mirror_create_retry(
+                "Project scaffold did not fully sync to storage; the worker "
+                "will not be able to claim this project. Retry the create."
+            ) from None
 
     persistence = deps.get_assets_persistence(None)
-    if persistence is not None:
-        for rel_path in sorted(required_rel_paths):
-            local_path = project_dir / rel_path
-            if local_path.is_file():
-                try:
-                    await persistence.ensure_asset_synced(project_dir, rel_path, local_path=local_path)
-                except Exception as exc:
-                    deps.gateway_log(
-                        logging.WARNING,
-                        "required_asset_sync_failed",
-                        project_id=project_id,
-                        rel_path=rel_path,
-                        error_type=type(exc).__name__,
-                        error=str(exc),
-                    )
+    if persistence is None:
+        if cloud_create or deps.media_mirror.is_available():
+            deps.gateway_log(
+                logging.ERROR,
+                "mirror_create_failed",
+                project_id=project_id,
+                reason="assets_persistence_unavailable",
+            )
+            raise _mirror_create_retry(
+                "Project scaffold could not be confirmed in storage; retry the create."
+            )
+        return summary
+
+    for rel_path in required_rel_paths:
+        local_path = project_dir / rel_path
+        if not local_path.is_file():
+            deps.gateway_log(
+                logging.ERROR,
+                "required_asset_sync_failed",
+                project_id=project_id,
+                rel_path=rel_path,
+                reason="local_file_missing",
+            )
+            raise _mirror_create_retry(
+                "Project scaffold could not be confirmed in storage; retry the create."
+            )
+        try:
+            row = await persistence.ensure_asset_synced(
+                project_dir, rel_path, local_path=local_path
+            )
+        except Exception as exc:
+            deps.gateway_log(
+                logging.ERROR,
+                "required_asset_sync_failed",
+                project_id=project_id,
+                rel_path=rel_path,
+                error_type=type(exc).__name__,
+                error=str(exc),
+            )
+            raise _mirror_create_retry(
+                "Project scaffold could not be confirmed in storage; retry the create."
+            ) from None
+        storage_path = ""
+        if isinstance(row, dict):
+            storage_path = str(row.get("storage_object_path") or "").strip()
+        if not storage_path:
+            deps.gateway_log(
+                logging.ERROR,
+                "required_asset_sync_failed",
+                project_id=project_id,
+                rel_path=rel_path,
+                reason="remote_object_unconfirmed",
+            )
+            raise _mirror_create_retry(
+                "Project scaffold could not be confirmed in storage; retry the create."
+            )
     return summary
 
 
@@ -680900,1088 +682049,4 @@ def create_output_router(deps: OutputRouteDependencies) -> APIRouter:
         )
 
     return router
-```
-
-## `web/routes/project_files.py`
-
-```python
-from __future__ import annotations
-
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Any
-
-from fastapi import APIRouter, Query
-
-
-@dataclass(frozen=True)
-class ProjectFileRouteDependencies:
-    ensure_default_project_dir: Callable[[], Awaitable[Path]]
-    assert_project: Callable[[str], Path]
-    set_project_context: Callable[[Path], Any]
-    reset_project_context: Callable[[Any], None]
-    project_file_response: Callable[[Path, str], Awaitable[Any]]
-    get_assets_persistence: Callable[[Any], Any | None]
-    get_http_client: Callable[[], Any]
-    should_persist_rel_path: Callable[[str], bool]
-    thumbnail_response: Callable[..., Any]
-
-
-def create_project_file_router(deps: ProjectFileRouteDependencies) -> APIRouter:
-    router = APIRouter()
-
-    async def thumbnail_for_project(
-        project_dir: Path,
-        requested_path: str,
-        *,
-        width: int | None,
-        height: int | None,
-        fit: str,
-        fmt: str,
-        quality: int | None,
-    ) -> Any:
-        normalized = Path(requested_path).as_posix().lstrip("./")
-        local_target = (project_dir / normalized).resolve()
-        target = local_target
-        persistence = deps.get_assets_persistence(deps.get_http_client())
-        if (
-            not target.exists()
-            and persistence is not None
-            and deps.should_persist_rel_path(normalized)
-        ):
-            try:
-                target = await persistence.mirror_remote_asset_to_cache(project_dir, normalized)
-            except FileNotFoundError:
-                pass
-        thumbnail_root = (
-            project_dir
-            if target == local_target
-            else project_dir / ".cache" / "supabase_mirror"
-        )
-        return deps.thumbnail_response(
-            thumbnail_root,
-            normalized,
-            width=width,
-            height=height,
-            fit=fit,
-            fmt=fmt,
-            quality=quality,
-        )
-
-    @router.get("/api/project/file/{requested_path:path}")
-    async def get_project_file(requested_path: str) -> Any:
-        project_dir = await deps.ensure_default_project_dir()
-        token = deps.set_project_context(project_dir)
-        try:
-            return await deps.project_file_response(project_dir, requested_path)
-        finally:
-            deps.reset_project_context(token)
-
-    @router.get("/api/project/thumbnail/{requested_path:path}")
-    async def get_project_thumbnail(
-        requested_path: str,
-        w: int | None = Query(default=None),
-        h: int | None = Query(default=None),
-        fit: str = Query(default="cover"),
-        format: str = Query(default="webp"),
-        q: int | None = Query(default=None),
-    ) -> Any:
-        project_dir = await deps.ensure_default_project_dir()
-        token = deps.set_project_context(project_dir)
-        try:
-            return await thumbnail_for_project(
-                project_dir,
-                requested_path,
-                width=w,
-                height=h,
-                fit=fit,
-                fmt=format,
-                quality=q,
-            )
-        finally:
-            deps.reset_project_context(token)
-
-    @router.get("/api/projects/{project_id}/file/{requested_path:path}")
-    async def get_project_scoped_file(project_id: str, requested_path: str) -> Any:
-        project_dir = deps.assert_project(project_id)
-        return await deps.project_file_response(project_dir, requested_path)
-
-    @router.get("/api/projects/{project_id}/thumbnail/{requested_path:path}")
-    async def get_project_scoped_thumbnail(
-        project_id: str,
-        requested_path: str,
-        w: int | None = Query(default=None),
-        h: int | None = Query(default=None),
-        fit: str = Query(default="cover"),
-        format: str = Query(default="webp"),
-        q: int | None = Query(default=None),
-    ) -> Any:
-        project_dir = deps.assert_project(project_id)
-        return await thumbnail_for_project(
-            project_dir,
-            requested_path,
-            width=w,
-            height=h,
-            fit=fit,
-            fmt=format,
-            quality=q,
-        )
-
-    return router
-```
-
-## `web/routes/project_ws.py`
-
-```python
-from __future__ import annotations
-
-import asyncio
-import logging
-import os
-import time
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Any
-
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-
-
-def _interval_env(name: str, default: float) -> float:
-    try:
-        value = float(str(os.getenv(name) or "").strip() or default)
-    except ValueError:
-        return default
-    return value if value > 0 else default
-
-
-# Shared poll cadence. These used to be per-connection: every websocket client
-# ran its own 1s worker poll and 5s snapshot poll, and each worker poll fanned
-# out to 6 Supabase reads on morpheuswire_pipeline_jobs plus one on
-# worker_health_signals. N clients therefore multiplied identical queries
-# N-fold. Measured live on railway-dev 2026-07-24: 8-14 pipeline_jobs reads/sec
-# for two projects, which exhausted the Supabase connection pool and took the
-# whole web pod down (even /healthz timed out).
-#
-# The poll now runs ONCE per project in a shared feed regardless of how many
-# sockets are attached, so Supabase load is O(projects), not O(clients).
-_WORKER_POLL_INTERVAL = _interval_env("MORPHEUSWIRE_WS_WORKER_POLL_SECONDS", 2.0)
-_SNAPSHOT_POLL_INTERVAL = _interval_env("MORPHEUSWIRE_WS_SNAPSHOT_POLL_SECONDS", 30.0)
-# How often a connected client wakes to check the feed. Pure in-memory check,
-# no network, so this stays tight for responsiveness.
-_CLIENT_TICK_SECONDS = 1.0
-
-
-@dataclass(frozen=True)
-class ProjectWebSocketDependencies:
-    ensure_project_dir: Callable[[str], Awaitable[Path]]
-    set_project_context: Callable[[Path], Any]
-    reset_project_context: Callable[[Any], None]
-    log: Callable[..., None]
-    workspace_snapshot: Callable[[str], Awaitable[dict[str, Any]]]
-    project_workers_payload: Callable[[str], Awaitable[list[dict[str, Any]]]]
-    get_project_asset_revision: Callable[[], int]
-    get_project_asset_event: Callable[[], dict[str, Any] | None]
-
-
-class _ProjectFeed:
-    """One polling loop per project, shared by every attached websocket.
-
-    Holds the latest workspace snapshot and worker payload plus a monotonic
-    `version` that increments whenever either changes. Clients read the cached
-    values and never issue their own queries.
-    """
-
-    def __init__(self, project_id: str, project_dir: Path, deps: ProjectWebSocketDependencies) -> None:
-        self._project_id = project_id
-        self._project_dir = project_dir
-        self._deps = deps
-        self._refcount = 0
-        self._task: asyncio.Task[None] | None = None
-        self._ready = asyncio.Event()
-
-        self.version = 0
-        self.snapshot: dict[str, Any] | None = None
-        self.workers: list[dict[str, Any]] | None = None
-        self.asset_event: dict[str, Any] | None = None
-        self.asset_revision: int | None = None
-        # Bumped only when a full snapshot lands, so clients can tell a
-        # workspace_update apart from a worker-only refresh.
-        self.snapshot_version = 0
-
-    async def _refresh_snapshot(self) -> None:
-        snapshot = await self._deps.workspace_snapshot(self._project_id)
-        self.snapshot = snapshot
-        self.workers = snapshot["workers"]
-        self.snapshot_version += 1
-        self.version += 1
-
-    async def _run(self) -> None:
-        # The snapshot/worker builders read the active project via a ContextVar,
-        # so the shared task must establish it itself -- it does not inherit the
-        # context of whichever connection happened to start the feed.
-        token = self._deps.set_project_context(self._project_dir)
-        try:
-            last_worker_poll = 0.0
-            last_snapshot_poll = 0.0
-            while True:
-                try:
-                    now = time.monotonic()
-                    revision = self._deps.get_project_asset_revision()
-
-                    if self.asset_revision is None or revision != self.asset_revision:
-                        # Local assets changed: refresh everything immediately.
-                        self.asset_revision = revision
-                        await self._refresh_snapshot()
-                        self.asset_event = self._deps.get_project_asset_event()
-                        last_snapshot_poll = now
-                        last_worker_poll = now
-                    elif now - last_snapshot_poll >= _SNAPSHOT_POLL_INTERVAL:
-                        await self._refresh_snapshot()
-                        last_snapshot_poll = now
-                        last_worker_poll = now
-                    elif now - last_worker_poll >= _WORKER_POLL_INTERVAL:
-                        workers = await self._deps.project_workers_payload(self._project_id)
-                        last_worker_poll = now
-                        if workers != self.workers:
-                            self.workers = workers
-                            self.version += 1
-
-                    self._ready.set()
-                except asyncio.CancelledError:
-                    raise
-                except Exception:
-                    # A transient Supabase failure must not kill the feed for
-                    # every attached client; keep the last good values and retry
-                    # on the next tick.
-                    logging.getLogger("WebSocket").warning(
-                        "Project feed poll failed",
-                        exc_info=True,
-                        extra={"event": "ws_feed_poll_failed", "project_id": self._project_id},
-                    )
-                    self._ready.set()
-                await asyncio.sleep(_CLIENT_TICK_SECONDS)
-        finally:
-            self._deps.reset_project_context(token)
-
-    async def wait_until_ready(self) -> None:
-        await self._ready.wait()
-
-
-_feeds: dict[str, _ProjectFeed] = {}
-_feeds_lock: asyncio.Lock | None = None
-
-
-def _get_feeds_lock() -> asyncio.Lock:
-    global _feeds_lock
-    if _feeds_lock is None:
-        _feeds_lock = asyncio.Lock()
-    return _feeds_lock
-
-
-async def _acquire_feed(
-    project_id: str, project_dir: Path, deps: ProjectWebSocketDependencies
-) -> _ProjectFeed:
-    async with _get_feeds_lock():
-        feed = _feeds.get(project_id)
-        if feed is None:
-            feed = _ProjectFeed(project_id, project_dir, deps)
-            _feeds[project_id] = feed
-        feed._refcount += 1
-        if feed._task is None or feed._task.done():
-            feed._task = asyncio.create_task(feed._run())
-        return feed
-
-
-async def _release_feed(project_id: str) -> None:
-    async with _get_feeds_lock():
-        feed = _feeds.get(project_id)
-        if feed is None:
-            return
-        feed._refcount -= 1
-        if feed._refcount > 0:
-            return
-        # Last client gone: stop polling so an idle project costs nothing.
-        _feeds.pop(project_id, None)
-        task = feed._task
-        feed._task = None
-    if task is not None:
-        task.cancel()
-        try:
-            await task
-        except (asyncio.CancelledError, Exception):  # noqa: BLE001
-            pass
-
-
-def reset_project_feeds() -> None:
-    """Cancel and drop all feed state (tests).
-
-    Clearing the registry alone orphaned any running poll task: it kept polling
-    against the previous test's fakes and could outlive the process fixture.
-    """
-    for feed in list(_feeds.values()):
-        task = feed._task
-        feed._task = None
-        feed._refcount = 0
-        if task is not None and not task.done():
-            task.cancel()
-    _feeds.clear()
-
-
-def create_project_ws_router(deps: ProjectWebSocketDependencies) -> APIRouter:
-    router = APIRouter()
-
-    @router.websocket("/ws/projects/{project_id}")
-    async def project_events_socket(websocket: WebSocket, project_id: str) -> None:
-        project_dir = await deps.ensure_project_dir(project_id)
-        token = deps.set_project_context(project_dir)
-        feed: _ProjectFeed | None = None
-        try:
-            await websocket.accept()
-            deps.log("WebSocket", "Accepted project websocket", project_id=project_id)
-            await websocket.send_json({"type": "connected", "data": {"projectId": project_id}})
-
-            feed = await _acquire_feed(project_id, project_dir, deps)
-            await feed.wait_until_ready()
-
-            ws_seq_counter = 0
-            snapshot = feed.snapshot
-            if snapshot is None:
-                # Feed's first poll failed; fall back to a direct read so the
-                # client still gets an initial paint.
-                snapshot = await deps.workspace_snapshot(project_id)
-            worker_snapshot = feed.workers if feed.workers is not None else snapshot["workers"]
-            ws_seq_counter += 1
-            await websocket.send_json(
-                {"type": "workspace_update", "data": snapshot, "seq": ws_seq_counter}
-            )
-            await websocket.send_json({"type": "worker_snapshot", "data": worker_snapshot})
-            await websocket.send_json({"type": "project_update", "data": snapshot["project"]})
-
-            seen_version = feed.version
-            seen_snapshot_version = feed.snapshot_version
-            last_worker_snapshot = worker_snapshot
-            last_asset_event = feed.asset_event
-
-            while True:
-                try:
-                    await asyncio.wait_for(
-                        websocket.receive_text(), timeout=_CLIENT_TICK_SECONDS
-                    )
-                except asyncio.TimeoutError:
-                    pass
-
-                if feed.version == seen_version:
-                    continue
-                seen_version = feed.version
-
-                if feed.snapshot_version != seen_snapshot_version and feed.snapshot is not None:
-                    seen_snapshot_version = feed.snapshot_version
-                    snapshot = feed.snapshot
-                    worker_snapshot = snapshot["workers"]
-                    ws_seq_counter += 1
-                    await websocket.send_json(
-                        {"type": "workspace_update", "data": snapshot, "seq": ws_seq_counter}
-                    )
-                    await websocket.send_json(
-                        {"type": "worker_snapshot", "data": worker_snapshot}
-                    )
-                    await websocket.send_json(
-                        {"type": "project_update", "data": snapshot["project"]}
-                    )
-                    for worker in worker_snapshot:
-                        await websocket.send_json({"type": "worker_update", "data": worker})
-                    if feed.asset_event is not None and feed.asset_event is not last_asset_event:
-                        last_asset_event = feed.asset_event
-                        await websocket.send_json(feed.asset_event)
-                    last_worker_snapshot = worker_snapshot
-                    continue
-
-                worker_snapshot = feed.workers or []
-                if worker_snapshot != last_worker_snapshot:
-                    await websocket.send_json(
-                        {"type": "worker_snapshot", "data": worker_snapshot}
-                    )
-                    for worker in worker_snapshot:
-                        await websocket.send_json({"type": "worker_update", "data": worker})
-                    last_worker_snapshot = worker_snapshot
-        except WebSocketDisconnect:
-            deps.log("WebSocket", "Project websocket disconnected", project_id=project_id)
-            return
-        except Exception:
-            logging.getLogger("WebSocket").exception(
-                "Project websocket failed",
-                extra={"event": "websocket_failed", "project_id": project_id},
-            )
-            return
-        finally:
-            if feed is not None:
-                await _release_feed(project_id)
-            deps.reset_project_context(token)
-
-    return router
-```
-
-## `web/routes/r2v.py`
-
-```python
-from __future__ import annotations
-
-import logging
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Any
-
-from fastapi import APIRouter
-
-
-@dataclass(frozen=True)
-class R2VRouteDependencies:
-    assert_project: Callable[[str], Path]
-    downsample_many: Callable[..., list[Any]]
-    sync_project_asset_if_needed: Callable[[Path, str | Path], Awaitable[dict[str, Any] | None]]
-
-
-def create_r2v_router(deps: R2VRouteDependencies) -> APIRouter:
-    router = APIRouter()
-
-    @router.post("/api/projects/{project_id}/r2v/downsample")
-    async def post_r2v_downsample(project_id: str) -> dict[str, Any]:
-        project_dir = deps.assert_project(project_id)
-
-        composed = project_dir / "frames" / "composed"
-        cast_composites = project_dir / "cast" / "composites"
-
-        composed_out = project_dir / "frames" / "composed_video_input"
-        cast_out = project_dir / "cast" / "composites_video_input"
-
-        composed_sources = sorted(composed.glob("*.png")) + sorted(composed.glob("*.jpg"))
-        cast_sources = sorted(cast_composites.glob("*.png")) + sorted(cast_composites.glob("*.jpg"))
-
-        composed_results = deps.downsample_many(composed_sources, composed_out, letterbox=False)
-        cast_results = deps.downsample_many(cast_sources, cast_out, letterbox=True)
-
-        applied = 0
-        for result in composed_results + cast_results:
-            if result.applied:
-                applied += 1
-                try:
-                    await deps.sync_project_asset_if_needed(
-                        project_dir,
-                        result.dest.relative_to(project_dir).as_posix(),
-                    )
-                except Exception as exc:  # noqa: BLE001 - best-effort asset mirror
-                    logging.getLogger("R2VDownsample").warning(
-                        "Sync failed for %s: %s",
-                        result.dest,
-                        exc,
-                        extra={"event": "r2v_downsample_sync_failed", "project_id": project_id},
-                    )
-
-        return {
-            "applied": applied,
-            "composed": [result.to_dict() for result in composed_results],
-            "cast": [result.to_dict() for result in cast_results],
-            "summary": (
-                f"Downsampled {applied} asset"
-                f"{'s' if applied != 1 else ''} for r2v video generation."
-            ),
-        }
-
-    return router
-```
-
-## `web/routes/reports.py`
-
-```python
-from __future__ import annotations
-
-from collections.abc import Callable
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Any
-
-from fastapi import APIRouter
-
-
-@dataclass(frozen=True)
-class ReportRouteDependencies:
-    assert_project: Callable[[str], Path]
-    write_ui_phase_report: Callable[[str, Path], Path]
-    load_ui_phase_report: Callable[[Path], dict[str, Any]]
-    project_file_url: Callable[[str | Path | None], str | None]
-
-
-def create_report_router(deps: ReportRouteDependencies) -> APIRouter:
-    router = APIRouter()
-
-    def report_payload(project_id: str, *, agent: str | None = None) -> dict[str, Any]:
-        project_dir = deps.assert_project(project_id)
-        path = deps.write_ui_phase_report(project_id, project_dir)
-        payload = deps.load_ui_phase_report(project_dir) | {
-            "path": deps.project_file_url(path.relative_to(project_dir).as_posix())
-        }
-        if agent is not None:
-            payload["agent"] = agent
-        return payload
-
-    @router.get("/api/projects/{project_id}/diagnostics")
-    async def get_workspace_diagnostics(project_id: str) -> dict[str, Any]:
-        return report_payload(project_id)
-
-    @router.get("/api/projects/{project_id}/greenlight")
-    async def get_greenlight_report(project_id: str) -> dict[str, Any]:
-        return report_payload(project_id, agent="greenlight")
-
-    return router
-```
-
-## `web/routes/schema.py`
-
-```python
-from __future__ import annotations
-
-import logging
-import sys
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Any
-
-from fastapi import APIRouter
-
-
-@dataclass(frozen=True)
-class SchemaRouteDependencies:
-    assert_project: Callable[[str], Path]
-    detect_schema_staleness: Callable[[Path], dict[str, Any]]
-    refresh_schema: Callable[[Path], dict[str, Any]]
-    get_persistence_bundle: Callable[[Any], Any | None]
-    get_http_client: Callable[[], Any]
-    log_exception: Callable[..., None]
-    # Optional because this router historically served a free schema lift and
-    # several narrow route tests construct the dependency bundle directly.
-    # The video-plan migration is different: clicking Update is explicit consent
-    # to a brand-new full clip render, so it must create the same paid-stage
-    # authorization used by the Timeline gate before any old media is invalidated.
-    authorize_video_update_spend: Callable[[Path], Awaitable[Any]] | None = None
-    # Queue the ordinary video_generation operation after the migration is armed.
-    # The worker owns Wave 9, provider calls, retries, settlement, and progress;
-    # this HTTP route must never do long-running model work itself.
-    spawn_video_update_job: Callable[[], Awaitable[dict[str, Any]]] | None = None
-
-
-def _sidecar_video_update_callbacks(
-    deps: SchemaRouteDependencies,
-) -> tuple[
-    Callable[[Path], Awaitable[Any]] | None,
-    Callable[[], Awaitable[dict[str, Any]]] | None,
-]:
-    """Resolve the normal paid-video callbacks when the sidecar owns this router.
-
-    ``sidecar_app`` historically constructed :class:`SchemaRouteDependencies`
-    before this migration needed paid work. Keep that construction compatible
-    while still routing production through the exact same spend authorization,
-    economy hold, prelaunch and queue code as Timeline approval. We deliberately
-    look up the already-loaded module instead of importing it: importing the app
-    from a route module would create a circular application boot path.
-    """
-    authorize = deps.authorize_video_update_spend
-    spawn = deps.spawn_video_update_job
-    if authorize is not None and spawn is not None:
-        return authorize, spawn
-
-    sidecar = sys.modules.get("web.sidecar_app")
-    if sidecar is None:
-        return authorize, spawn
-
-    if authorize is None:
-        paid_stage = getattr(sidecar, "_authorize_paid_stage_spend", None)
-        if callable(paid_stage):
-            async def _authorize(project_dir: Path) -> Any:
-                return await paid_stage(
-                    project_dir,
-                    "clips",
-                    gate_name="video_plan_update",
-                )
-            authorize = _authorize
-
-    if spawn is None:
-        spawn_job = getattr(sidecar, "_spawn_pipeline_phase_job", None)
-        spawn_kwargs = getattr(sidecar, "_pipeline_spawn_kwargs", None)
-        if callable(spawn_job) and callable(spawn_kwargs):
-            async def _spawn() -> dict[str, Any]:
-                return await spawn_job(
-                    "video_generation",
-                    6,
-                    display_name="Video Plan Update & Full Regeneration",
-                    force_phase6_regeneration=True,
-                    **spawn_kwargs("video_generation", 6),
-                )
-            spawn = _spawn
-
-    return authorize, spawn
-
-
-def create_schema_router(deps: SchemaRouteDependencies) -> APIRouter:
-    router = APIRouter()
-
-    @router.get("/api/projects/{project_id}/schema/staleness")
-    async def get_schema_staleness(project_id: str) -> dict[str, Any]:
-        project_dir = deps.assert_project(project_id)
-        return deps.detect_schema_staleness(project_dir)
-
-    @router.post("/api/projects/{project_id}/schema/refresh")
-    async def post_schema_refresh(project_id: str) -> dict[str, Any]:
-        project_dir = deps.assert_project(project_id)
-        before = deps.detect_schema_staleness(project_dir)
-        video_update = str(before.get("kind") or "") == "video_plan_update" and bool(
-            before.get("stale") or before.get("inProgress")
-        )
-        authorize_video_update, spawn_video_update = _sidecar_video_update_callbacks(deps)
-
-        # Authorization comes first. If the spend-plan gate refuses the full
-        # clip set, the project remains untouched and every old render stays
-        # current. This is deliberately a *new* authorization, not reuse of the
-        # historical render's grant: the operator is buying a new generation pass.
-        # The queue spawn below performs the normal wallet/economy preflight and
-        # places the settleable hold against this fresh authorization.
-        will_queue = bool(video_update and (before.get("stale") or before.get("inProgress")))
-        # Spend authorization writes a gate voucher, not a wallet hold. The
-        # hold is placed when the job is spawned. Still: do not authorize a
-        # brand-new pass unless we are about to mutate-and-queue. An already
-        # armed retry (inProgress) authorizes so spawn can recover.
-        if video_update and will_queue:
-            if authorize_video_update is None:
-                raise RuntimeError("video-plan update spend authorization is not configured")
-            await authorize_video_update(project_dir)
-
-        result = deps.refresh_schema(project_dir)
-        queued_this_request = bool(
-            video_update and (result.get("applied") or before.get("inProgress"))
-        )
-        if not result.get("applied"):
-            # An already-armed migration may reach this endpoint again after a
-            # transient queue failure. Recover it only when inProgress.
-            if not queued_this_request:
-                return result
-
-        persistence = deps.get_persistence_bundle(deps.get_http_client())
-        if persistence is not None and result.get("applied"):
-            # Legacy schema refreshes named two fixed files. Project migrations
-            # can now return the exact durable files they changed (production /
-            # gate state here; Wave 9 files are produced later by the worker).
-            # Persist those as one logical update so a web-pod restart cannot
-            # resurrect the old plan before the queued worker claims it.
-            rels = ["graph/narrative_graph.json", "project_manifest.json"]
-            declared = result.get("persistPaths")
-            if isinstance(declared, list):
-                rels.extend(str(item) for item in declared if str(item).strip())
-            seen: set[str] = set()
-            for rel in rels:
-                rel = Path(str(rel)).as_posix().lstrip("./")
-                if not rel or rel in seen:
-                    continue
-                seen.add(rel)
-                target = (project_dir / rel).resolve()
-                if not target.exists():
-                    continue
-                try:
-                    await persistence.assets.ensure_asset_synced(
-                        project_dir,
-                        rel,
-                        local_path=target,
-                    )
-                except Exception as exc:  # noqa: BLE001 - best-effort persistence mirror
-                    deps.log_exception(
-                        "SchemaRefresh",
-                        "schema_refresh_persist_failed",
-                        exc,
-                        level=logging.WARNING,
-                        project_id=project_dir.name,
-                        asset_path=rel,
-                    )
-                    result.setdefault("warnings", []).append(
-                        f"persist_layer_failed:{rel}:{type(exc).__name__}"
-                    )
-
-            try:
-                await persistence.graph_snapshots.upsert_graph_snapshot(
-                    project_dir,
-                    reason=(
-                        "video_plan_contract_upgrade"
-                        if result.get("kind") == "video_plan_update"
-                        else "schema_refresh_lift"
-                    ),
-                )
-            except Exception as exc:  # noqa: BLE001 - best-effort snapshot refresh
-                deps.log_exception(
-                    "SchemaRefresh",
-                    "schema_refresh_snapshot_upsert_failed",
-                    exc,
-                    level=logging.WARNING,
-                    project_id=project_dir.name,
-                )
-                result.setdefault("warnings", []).append(
-                    f"snapshot_upsert_failed:{type(exc).__name__}"
-                )
-
-        if queued_this_request:
-            if spawn_video_update is None:
-                raise RuntimeError("video-plan update worker spawn is not configured")
-            job = await spawn_video_update()
-            result = {
-                **result,
-                "kind": "video_plan_update",
-                "spendAuthorized": True,
-                "job": job,
-                "queued": True,
-                "rebill": True,
-            }
-        return result
-
-    return router
-```
-
-## `web/routes/skeleton.py`
-
-```python
-from __future__ import annotations
-
-import asyncio
-import json
-import logging
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
-from datetime import datetime, timezone
-from pathlib import Path
-from typing import Any
-
-from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
-
-
-class UIApprovalRequest(BaseModel):
-    gate: str
-
-
-class UIChangeRequest(BaseModel):
-    gate: str
-    feedback: str
-
-
-@dataclass(frozen=True)
-class SkeletonRouteDependencies:
-    assert_project: Callable[[str], Path]
-    load_json: Callable[[Path, Any], Any]
-    workspace_snapshot: Callable[[str], dict[str, Any]]
-    workspace_snapshot_async: Callable[[str], Awaitable[dict[str, Any]]]
-    spawn_pipeline_phase_job: Callable[..., Awaitable[dict[str, Any]]]
-    continue_workflow_gate: Callable[[str, str], Awaitable[dict[str, Any]]]
-    workspace_state: Callable[[], dict[str, Any]]
-    save_workspace_state_file: Callable[[dict[str, Any]], None]
-    sync_checkpoint_state_to_supabase: Callable[..., Awaitable[None]]
-    approval_key: Callable[[str], str]
-    approval_keys_to_revoke: Callable[[str], tuple[str, ...]]
-    current_gate_for_approval_gate: Callable[[str], str | None]
-    target_phase_threshold_for_gate_revoke: Callable[[str], int | None]
-    mark_pipeline_invalidation: Callable[..., Any]
-    record_approval_revocations: Callable[..., Any]
-    active_queue_jobs: Callable[[str], Awaitable[list[dict[str, Any]] | None]]
-    cancel_queue_job: Callable[..., Awaitable[None]]
-    log_exception: Callable[..., None]
-    log_event: Callable[..., None]
-    # Executes a review-gate change request through the Morpheus agent
-    # (pre-approved execute tier) and records the exchange in chat.
-    # Optional so tests and minimal wiring keep working.
-    run_checkpoint_change_request: Callable[[str, str], Any] | None = None
-
-
-def _assert_skeleton_ready(project_dir: Path, load_json: Callable[[Path, Any], Any]) -> None:
-    """Reject skeleton runs when no source script can be resolved."""
-    onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
-    declared = onboarding.get("sourceFiles") or []
-    for rel_path in declared:
-        if not isinstance(rel_path, str) or not rel_path:
-            continue
-        if (project_dir / rel_path).exists():
-            return
-    for legacy in ("source_files/story_seed.txt", "source_files/pitch.md"):
-        legacy_path = project_dir / legacy
-        if legacy_path.exists() and legacy_path.stat().st_size > 0:
-            return
-    source_dir = project_dir / "source_files"
-    if source_dir.is_dir():
-        for entry in source_dir.iterdir():
-            if not entry.is_file():
-                continue
-            if entry.name in {"onboarding_config.json", "scene_map.json", "context_review.md"}:
-                continue
-            if entry.stat().st_size == 0:
-                continue
-            return
-    raise HTTPException(
-        status_code=400,
-        detail=(
-            "No story source found. Upload a script, treatment, or seed "
-            "file (or set onboarding_config.json:sourceFiles) before "
-            "starting the creative outline."
-        ),
-    )
-
-
-def create_skeleton_router(deps: SkeletonRouteDependencies) -> APIRouter:
-    router = APIRouter()
-
-    @router.get("/api/projects/{project_id}/skeleton")
-    async def get_project_skeleton(project_id: str) -> Any:
-        return deps.workspace_snapshot(project_id)["skeletonPlan"]
-
-    @router.post("/api/projects/{project_id}/skeleton/generate")
-    async def generate_project_skeleton(project_id: str) -> dict[str, Any]:
-        project_dir = deps.assert_project(project_id)
-        _assert_skeleton_ready(project_dir, deps.load_json)
-        job = await deps.spawn_pipeline_phase_job(
-            "atom_outline",
-            1,
-            display_name="Atom Outline",
-            skeleton_only=True,
-        )
-        return {
-            "jobId": job["id"],
-            "status": job["status"],
-            "message": job["message"],
-        }
-
-    @router.post("/api/projects/{project_id}/skeleton/approve")
-    async def approve_project_skeleton(project_id: str) -> dict[str, Any]:
-        return await deps.continue_workflow_gate(project_id, "skeleton")
-
-    @router.post("/api/projects/{project_id}/approve")
-    async def approve_project_gate(project_id: str, req: UIApprovalRequest) -> dict[str, Any]:
-        gate = str(req.gate or "").strip().lower()
-        return await deps.continue_workflow_gate(project_id, gate)
-
-    @router.post("/api/projects/{project_id}/request-changes")
-    async def request_project_changes(
-        project_id: str,
-        req: UIChangeRequest,
-        request: Request,
-    ) -> dict[str, Any]:
-        project_dir = deps.assert_project(project_id)
-        normalized_gate = str(req.gate).strip().lower()
-        approval_keys_to_revoke = deps.approval_keys_to_revoke(req.gate)
-        # The immutable ledger is the readiness authority. Persist the whole
-        # cascade before changing workspace state or queue jobs; a real ledger
-        # write failure must abort this request.
-        deps.record_approval_revocations(
-            project_id,
-            normalized_gate,
-            approval_keys_to_revoke,
-            str(req.feedback).strip(),
-        )
-        state = deps.workspace_state()
-        requests = list(state.get("changeRequests") or [])
-        request_timestamp = datetime.now(timezone.utc).isoformat()
-        requests.append(
-            {
-                "gate": normalized_gate,
-                "feedback": str(req.feedback).strip(),
-                "timestamp": request_timestamp,
-            }
-        )
-        state["changeRequests"] = requests
-        approvals = dict(state.get("approvals") or {})
-        for approval_key in approval_keys_to_revoke:
-            approvals.pop(approval_key, None)
-        state["approvals"] = approvals
-        deps.save_workspace_state_file(state)
-        threshold = deps.target_phase_threshold_for_gate_revoke(req.gate)
-        if threshold is not None:
-            deps.mark_pipeline_invalidation(
-                project_dir,
-                threshold,
-                f"Approval revoked: {normalized_gate}",
-                source="checkpoint_change_request",
-                subject_type="approval_gate",
-                subject_id=normalized_gate,
-                clear_approvals=approval_keys_to_revoke,
-            )
-            deps.log_event(
-                logging.getLogger("PipelineApproval"),
-                logging.WARNING,
-                "approval_ladder_revoked",
-                project_id=project_id,
-                gate=normalized_gate,
-                dirty_from_phase=threshold,
-                cleared_approval_keys=list(approval_keys_to_revoke),
-            )
-        await deps.sync_checkpoint_state_to_supabase(
-            project_id,
-            approvals,
-            current_gate=deps.current_gate_for_approval_gate(req.gate),
-        )
-
-        if threshold is not None:
-            try:
-                active_jobs = await deps.active_queue_jobs(project_id) or []
-            except Exception as exc:  # noqa: BLE001 - queue cleanup is advisory
-                deps.log_exception(
-                    "Queue",
-                    "request_changes_active_jobs_lookup_failed",
-                    exc,
-                    level=logging.WARNING,
-                    project_id=project_id,
-                    gate=str(req.gate),
-                )
-                active_jobs = []
-            cancelled_keys: list[str] = []
-            for job in active_jobs:
-                target_phase = int(job.get("target_phase") or 0)
-                if target_phase < threshold:
-                    continue
-                try:
-                    await deps.cancel_queue_job(
-                        job,
-                        reason=f"Approval revoked: {normalized_gate}",
-                        request=request,
-                    )
-                    cancelled_keys.append(str(job.get("job_key") or ""))
-                except Exception as exc:  # noqa: BLE001 - queue cleanup is advisory
-                    deps.log_exception(
-                        "Queue",
-                        "request_changes_cancel_failed",
-                        exc,
-                        level=logging.WARNING,
-                        project_id=project_id,
-                        gate=str(req.gate),
-                        job_key=str(job.get("job_key") or ""),
-                        target_phase=target_phase,
-                    )
-            if cancelled_keys:
-                deps.log_event(
-                    logging.getLogger("Queue"),
-                    logging.WARNING,
-                    "request_changes_jobs_cancelled",
-                    project_id=project_id,
-                    gate=normalized_gate,
-                    threshold_target_phase=threshold,
-                    cancelled_job_keys=cancelled_keys,
-                )
-
-        # Fire the change request through the agent's execute tier so the
-        # requested edit actually happens. Before this, the feedback was
-        # persisted to workspace state and never consumed by anything —
-        # the UI acknowledged an edit that never fired. The agent runs
-        # BEFORE the snapshot is built so the response reflects the edit.
-        agent_response_text: str | None = None
-        if deps.run_checkpoint_change_request is not None and str(req.feedback).strip():
-            try:
-                result = await asyncio.to_thread(
-                    deps.run_checkpoint_change_request,
-                    str(req.gate),
-                    str(req.feedback),
-                )
-                agent_response_text = str(getattr(result, "text", "") or "") or None
-            except Exception as exc:  # noqa: BLE001 — surface, but keep the gate flow intact
-                deps.log_exception(
-                    "Chat",
-                    "request_changes_agent_failed",
-                    exc,
-                    level=logging.WARNING,
-                    project_id=project_id,
-                    gate=str(req.gate),
-                )
-        snapshot = await deps.workspace_snapshot_async(project_id)
-        if agent_response_text:
-            snapshot["checkpointEditResponse"] = agent_response_text
-        return snapshot
-
-    @router.post("/api/projects/{project_id}/skeleton/edit-request")
-    async def request_project_skeleton_edit(project_id: str, payload: dict[str, Any]) -> Any:
-        project_dir = deps.assert_project(project_id)
-        feedback = str(payload.get("feedback") or "").strip()
-        requests_path = project_dir / "logs" / "ui_skeleton_feedback.json"
-        existing = deps.load_json(requests_path, [])
-        if not isinstance(existing, list):
-            existing = []
-        existing.append(
-            {
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "feedback": feedback,
-            }
-        )
-        requests_path.parent.mkdir(parents=True, exist_ok=True)
-        requests_path.write_text(json.dumps(existing, indent=2) + "\n", encoding="utf-8")
-        # Apply the outline edit through the agent (pre-approved execute tier);
-        # the feedback log above is an audit trail, not the execution path.
-        if deps.run_checkpoint_change_request is not None and feedback:
-            try:
-                await asyncio.to_thread(deps.run_checkpoint_change_request, "skeleton", feedback)
-            except Exception as exc:  # noqa: BLE001 — keep the gate flow intact
-                deps.log_exception(
-                    "Chat",
-                    "skeleton_edit_request_agent_failed",
-                    exc,
-                    level=logging.WARNING,
-                    project_id=project_id,
-                )
-        return deps.workspace_snapshot(project_id)["skeletonPlan"]
-
-    return router
-```
-
-## `web/routes/static.py`
-
-```python
-from __future__ import annotations
-
-from pathlib import Path
-
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
-from fastapi.staticfiles import StaticFiles
-
-
-def mount_static_web(app: FastAPI, web_dist_dir: Path) -> bool:
-    if not web_dist_dir.exists():
-        return False
-
-    assets_dir = web_dist_dir / "assets"
-    if assets_dir.exists():
-        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="web-assets")
-
-    @app.get("/", include_in_schema=False)
-    async def serve_root_index() -> FileResponse:
-        return FileResponse(web_dist_dir / "index.html")
-
-    @app.get("/{full_path:path}", include_in_schema=False)
-    async def serve_web_app(full_path: str) -> FileResponse:
-        normalized = str(full_path or "").lstrip("/")
-        # Keep in sync with web.routes.gateway_static._API_PREFIXES — API/infra
-        # paths must 404 as JSON-ish errors, never return the SPA shell.
-        blocked_prefixes = (
-            "api/",
-            "bridge/",
-            "runtime/",
-            "auth/",
-            "internal/",
-            "ws/",
-            "admin/",
-            "health",
-            "healthz",
-            "ready",
-            "metrics",
-        )
-        lower = normalized.lower()
-        if any(lower == p.rstrip("/") or lower.startswith(p) for p in blocked_prefixes):
-            raise HTTPException(status_code=404, detail="Route not found")
-        candidate = (web_dist_dir / normalized).resolve()
-        if str(candidate).startswith(str(web_dist_dir)) and candidate.exists() and candidate.is_file():
-            return FileResponse(candidate)
-        return FileResponse(web_dist_dir / "index.html")
-
-    return True
 ```

@@ -1,13 +1,1097 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-19T21:57:21.781372+00:00`
+- Generated at: `2026-08-20T23:46:14.670443+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `2` of `2`
 - Max part size: `26214400` bytes
-- Included files: `2039`
-- Text files embedded: `1996`
+- Included files: `2041`
+- Text files embedded: `1998`
 - Binary files summarized: `43`
-- Total bytes scanned: `32257339`
+- Total bytes scanned: `32314135`
+
+## `web/routes/project_files.py`
+
+```python
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Query
+
+
+@dataclass(frozen=True)
+class ProjectFileRouteDependencies:
+    ensure_default_project_dir: Callable[[], Awaitable[Path]]
+    assert_project: Callable[[str], Path]
+    set_project_context: Callable[[Path], Any]
+    reset_project_context: Callable[[Any], None]
+    project_file_response: Callable[[Path, str], Awaitable[Any]]
+    get_assets_persistence: Callable[[Any], Any | None]
+    get_http_client: Callable[[], Any]
+    should_persist_rel_path: Callable[[str], bool]
+    thumbnail_response: Callable[..., Any]
+
+
+def create_project_file_router(deps: ProjectFileRouteDependencies) -> APIRouter:
+    router = APIRouter()
+
+    async def thumbnail_for_project(
+        project_dir: Path,
+        requested_path: str,
+        *,
+        width: int | None,
+        height: int | None,
+        fit: str,
+        fmt: str,
+        quality: int | None,
+    ) -> Any:
+        normalized = Path(requested_path).as_posix().lstrip("./")
+        local_target = (project_dir / normalized).resolve()
+        target = local_target
+        persistence = deps.get_assets_persistence(deps.get_http_client())
+        if (
+            not target.exists()
+            and persistence is not None
+            and deps.should_persist_rel_path(normalized)
+        ):
+            try:
+                target = await persistence.mirror_remote_asset_to_cache(project_dir, normalized)
+            except FileNotFoundError:
+                pass
+        thumbnail_root = (
+            project_dir
+            if target == local_target
+            else project_dir / ".cache" / "supabase_mirror"
+        )
+        return deps.thumbnail_response(
+            thumbnail_root,
+            normalized,
+            width=width,
+            height=height,
+            fit=fit,
+            fmt=fmt,
+            quality=quality,
+        )
+
+    @router.get("/api/project/file/{requested_path:path}")
+    async def get_project_file(requested_path: str) -> Any:
+        project_dir = await deps.ensure_default_project_dir()
+        token = deps.set_project_context(project_dir)
+        try:
+            return await deps.project_file_response(project_dir, requested_path)
+        finally:
+            deps.reset_project_context(token)
+
+    @router.get("/api/project/thumbnail/{requested_path:path}")
+    async def get_project_thumbnail(
+        requested_path: str,
+        w: int | None = Query(default=None),
+        h: int | None = Query(default=None),
+        fit: str = Query(default="cover"),
+        format: str = Query(default="webp"),
+        q: int | None = Query(default=None),
+    ) -> Any:
+        project_dir = await deps.ensure_default_project_dir()
+        token = deps.set_project_context(project_dir)
+        try:
+            return await thumbnail_for_project(
+                project_dir,
+                requested_path,
+                width=w,
+                height=h,
+                fit=fit,
+                fmt=format,
+                quality=q,
+            )
+        finally:
+            deps.reset_project_context(token)
+
+    @router.get("/api/projects/{project_id}/file/{requested_path:path}")
+    async def get_project_scoped_file(project_id: str, requested_path: str) -> Any:
+        project_dir = deps.assert_project(project_id)
+        return await deps.project_file_response(project_dir, requested_path)
+
+    @router.get("/api/projects/{project_id}/thumbnail/{requested_path:path}")
+    async def get_project_scoped_thumbnail(
+        project_id: str,
+        requested_path: str,
+        w: int | None = Query(default=None),
+        h: int | None = Query(default=None),
+        fit: str = Query(default="cover"),
+        format: str = Query(default="webp"),
+        q: int | None = Query(default=None),
+    ) -> Any:
+        project_dir = deps.assert_project(project_id)
+        return await thumbnail_for_project(
+            project_dir,
+            requested_path,
+            width=w,
+            height=h,
+            fit=fit,
+            fmt=format,
+            quality=q,
+        )
+
+    return router
+```
+
+## `web/routes/project_ws.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import time
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+
+
+def _interval_env(name: str, default: float) -> float:
+    try:
+        value = float(str(os.getenv(name) or "").strip() or default)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+# Shared poll cadence. These used to be per-connection: every websocket client
+# ran its own 1s worker poll and 5s snapshot poll, and each worker poll fanned
+# out to 6 Supabase reads on morpheuswire_pipeline_jobs plus one on
+# worker_health_signals. N clients therefore multiplied identical queries
+# N-fold. Measured live on railway-dev 2026-07-24: 8-14 pipeline_jobs reads/sec
+# for two projects, which exhausted the Supabase connection pool and took the
+# whole web pod down (even /healthz timed out).
+#
+# The poll now runs ONCE per project in a shared feed regardless of how many
+# sockets are attached, so Supabase load is O(projects), not O(clients).
+_WORKER_POLL_INTERVAL = _interval_env("MORPHEUSWIRE_WS_WORKER_POLL_SECONDS", 2.0)
+_SNAPSHOT_POLL_INTERVAL = _interval_env("MORPHEUSWIRE_WS_SNAPSHOT_POLL_SECONDS", 30.0)
+# How often a connected client wakes to check the feed. Pure in-memory check,
+# no network, so this stays tight for responsiveness.
+_CLIENT_TICK_SECONDS = 1.0
+
+
+@dataclass(frozen=True)
+class ProjectWebSocketDependencies:
+    ensure_project_dir: Callable[[str], Awaitable[Path]]
+    set_project_context: Callable[[Path], Any]
+    reset_project_context: Callable[[Any], None]
+    log: Callable[..., None]
+    workspace_snapshot: Callable[[str], Awaitable[dict[str, Any]]]
+    project_workers_payload: Callable[[str], Awaitable[list[dict[str, Any]]]]
+    get_project_asset_revision: Callable[[], int]
+    get_project_asset_event: Callable[[], dict[str, Any] | None]
+
+
+class _ProjectFeed:
+    """One polling loop per project, shared by every attached websocket.
+
+    Holds the latest workspace snapshot and worker payload plus a monotonic
+    `version` that increments whenever either changes. Clients read the cached
+    values and never issue their own queries.
+    """
+
+    def __init__(self, project_id: str, project_dir: Path, deps: ProjectWebSocketDependencies) -> None:
+        self._project_id = project_id
+        self._project_dir = project_dir
+        self._deps = deps
+        self._refcount = 0
+        self._task: asyncio.Task[None] | None = None
+        self._ready = asyncio.Event()
+
+        self.version = 0
+        self.snapshot: dict[str, Any] | None = None
+        self.workers: list[dict[str, Any]] | None = None
+        self.asset_event: dict[str, Any] | None = None
+        self.asset_revision: int | None = None
+        # Bumped only when a full snapshot lands, so clients can tell a
+        # workspace_update apart from a worker-only refresh.
+        self.snapshot_version = 0
+
+    async def _refresh_snapshot(self) -> None:
+        snapshot = await self._deps.workspace_snapshot(self._project_id)
+        self.snapshot = snapshot
+        self.workers = snapshot["workers"]
+        self.snapshot_version += 1
+        self.version += 1
+
+    async def _run(self) -> None:
+        # The snapshot/worker builders read the active project via a ContextVar,
+        # so the shared task must establish it itself -- it does not inherit the
+        # context of whichever connection happened to start the feed.
+        token = self._deps.set_project_context(self._project_dir)
+        try:
+            last_worker_poll = 0.0
+            last_snapshot_poll = 0.0
+            while True:
+                try:
+                    now = time.monotonic()
+                    revision = self._deps.get_project_asset_revision()
+
+                    if self.asset_revision is None or revision != self.asset_revision:
+                        # Local assets changed: refresh everything immediately.
+                        self.asset_revision = revision
+                        await self._refresh_snapshot()
+                        self.asset_event = self._deps.get_project_asset_event()
+                        last_snapshot_poll = now
+                        last_worker_poll = now
+                    elif now - last_snapshot_poll >= _SNAPSHOT_POLL_INTERVAL:
+                        await self._refresh_snapshot()
+                        last_snapshot_poll = now
+                        last_worker_poll = now
+                    elif now - last_worker_poll >= _WORKER_POLL_INTERVAL:
+                        workers = await self._deps.project_workers_payload(self._project_id)
+                        last_worker_poll = now
+                        if workers != self.workers:
+                            self.workers = workers
+                            self.version += 1
+
+                    self._ready.set()
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    # A transient Supabase failure must not kill the feed for
+                    # every attached client; keep the last good values and retry
+                    # on the next tick.
+                    logging.getLogger("WebSocket").warning(
+                        "Project feed poll failed",
+                        exc_info=True,
+                        extra={"event": "ws_feed_poll_failed", "project_id": self._project_id},
+                    )
+                    self._ready.set()
+                await asyncio.sleep(_CLIENT_TICK_SECONDS)
+        finally:
+            self._deps.reset_project_context(token)
+
+    async def wait_until_ready(self) -> None:
+        await self._ready.wait()
+
+
+_feeds: dict[str, _ProjectFeed] = {}
+_feeds_lock: asyncio.Lock | None = None
+
+
+def _get_feeds_lock() -> asyncio.Lock:
+    global _feeds_lock
+    if _feeds_lock is None:
+        _feeds_lock = asyncio.Lock()
+    return _feeds_lock
+
+
+async def _acquire_feed(
+    project_id: str, project_dir: Path, deps: ProjectWebSocketDependencies
+) -> _ProjectFeed:
+    async with _get_feeds_lock():
+        feed = _feeds.get(project_id)
+        if feed is None:
+            feed = _ProjectFeed(project_id, project_dir, deps)
+            _feeds[project_id] = feed
+        feed._refcount += 1
+        if feed._task is None or feed._task.done():
+            feed._task = asyncio.create_task(feed._run())
+        return feed
+
+
+async def _release_feed(project_id: str) -> None:
+    async with _get_feeds_lock():
+        feed = _feeds.get(project_id)
+        if feed is None:
+            return
+        feed._refcount -= 1
+        if feed._refcount > 0:
+            return
+        # Last client gone: stop polling so an idle project costs nothing.
+        _feeds.pop(project_id, None)
+        task = feed._task
+        feed._task = None
+    if task is not None:
+        task.cancel()
+        try:
+            await task
+        except (asyncio.CancelledError, Exception):  # noqa: BLE001
+            pass
+
+
+def reset_project_feeds() -> None:
+    """Cancel and drop all feed state (tests).
+
+    Clearing the registry alone orphaned any running poll task: it kept polling
+    against the previous test's fakes and could outlive the process fixture.
+    """
+    for feed in list(_feeds.values()):
+        task = feed._task
+        feed._task = None
+        feed._refcount = 0
+        if task is not None and not task.done():
+            task.cancel()
+    _feeds.clear()
+
+
+def create_project_ws_router(deps: ProjectWebSocketDependencies) -> APIRouter:
+    router = APIRouter()
+
+    @router.websocket("/ws/projects/{project_id}")
+    async def project_events_socket(websocket: WebSocket, project_id: str) -> None:
+        project_dir = await deps.ensure_project_dir(project_id)
+        token = deps.set_project_context(project_dir)
+        feed: _ProjectFeed | None = None
+        try:
+            await websocket.accept()
+            deps.log("WebSocket", "Accepted project websocket", project_id=project_id)
+            await websocket.send_json({"type": "connected", "data": {"projectId": project_id}})
+
+            feed = await _acquire_feed(project_id, project_dir, deps)
+            await feed.wait_until_ready()
+
+            ws_seq_counter = 0
+            snapshot = feed.snapshot
+            if snapshot is None:
+                # Feed's first poll failed; fall back to a direct read so the
+                # client still gets an initial paint.
+                snapshot = await deps.workspace_snapshot(project_id)
+            worker_snapshot = feed.workers if feed.workers is not None else snapshot["workers"]
+            ws_seq_counter += 1
+            await websocket.send_json(
+                {"type": "workspace_update", "data": snapshot, "seq": ws_seq_counter}
+            )
+            await websocket.send_json({"type": "worker_snapshot", "data": worker_snapshot})
+            await websocket.send_json({"type": "project_update", "data": snapshot["project"]})
+
+            seen_version = feed.version
+            seen_snapshot_version = feed.snapshot_version
+            last_worker_snapshot = worker_snapshot
+            last_asset_event = feed.asset_event
+
+            while True:
+                try:
+                    await asyncio.wait_for(
+                        websocket.receive_text(), timeout=_CLIENT_TICK_SECONDS
+                    )
+                except asyncio.TimeoutError:
+                    pass
+
+                if feed.version == seen_version:
+                    continue
+                seen_version = feed.version
+
+                if feed.snapshot_version != seen_snapshot_version and feed.snapshot is not None:
+                    seen_snapshot_version = feed.snapshot_version
+                    snapshot = feed.snapshot
+                    worker_snapshot = snapshot["workers"]
+                    ws_seq_counter += 1
+                    await websocket.send_json(
+                        {"type": "workspace_update", "data": snapshot, "seq": ws_seq_counter}
+                    )
+                    await websocket.send_json(
+                        {"type": "worker_snapshot", "data": worker_snapshot}
+                    )
+                    await websocket.send_json(
+                        {"type": "project_update", "data": snapshot["project"]}
+                    )
+                    for worker in worker_snapshot:
+                        await websocket.send_json({"type": "worker_update", "data": worker})
+                    if feed.asset_event is not None and feed.asset_event is not last_asset_event:
+                        last_asset_event = feed.asset_event
+                        await websocket.send_json(feed.asset_event)
+                    last_worker_snapshot = worker_snapshot
+                    continue
+
+                worker_snapshot = feed.workers or []
+                if worker_snapshot != last_worker_snapshot:
+                    await websocket.send_json(
+                        {"type": "worker_snapshot", "data": worker_snapshot}
+                    )
+                    for worker in worker_snapshot:
+                        await websocket.send_json({"type": "worker_update", "data": worker})
+                    last_worker_snapshot = worker_snapshot
+        except WebSocketDisconnect:
+            deps.log("WebSocket", "Project websocket disconnected", project_id=project_id)
+            return
+        except Exception:
+            logging.getLogger("WebSocket").exception(
+                "Project websocket failed",
+                extra={"event": "websocket_failed", "project_id": project_id},
+            )
+            return
+        finally:
+            if feed is not None:
+                await _release_feed(project_id)
+            deps.reset_project_context(token)
+
+    return router
+```
+
+## `web/routes/r2v.py`
+
+```python
+from __future__ import annotations
+
+import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter
+
+
+@dataclass(frozen=True)
+class R2VRouteDependencies:
+    assert_project: Callable[[str], Path]
+    downsample_many: Callable[..., list[Any]]
+    sync_project_asset_if_needed: Callable[[Path, str | Path], Awaitable[dict[str, Any] | None]]
+
+
+def create_r2v_router(deps: R2VRouteDependencies) -> APIRouter:
+    router = APIRouter()
+
+    @router.post("/api/projects/{project_id}/r2v/downsample")
+    async def post_r2v_downsample(project_id: str) -> dict[str, Any]:
+        project_dir = deps.assert_project(project_id)
+
+        composed = project_dir / "frames" / "composed"
+        cast_composites = project_dir / "cast" / "composites"
+
+        composed_out = project_dir / "frames" / "composed_video_input"
+        cast_out = project_dir / "cast" / "composites_video_input"
+
+        composed_sources = sorted(composed.glob("*.png")) + sorted(composed.glob("*.jpg"))
+        cast_sources = sorted(cast_composites.glob("*.png")) + sorted(cast_composites.glob("*.jpg"))
+
+        composed_results = deps.downsample_many(composed_sources, composed_out, letterbox=False)
+        cast_results = deps.downsample_many(cast_sources, cast_out, letterbox=True)
+
+        applied = 0
+        for result in composed_results + cast_results:
+            if result.applied:
+                applied += 1
+                try:
+                    await deps.sync_project_asset_if_needed(
+                        project_dir,
+                        result.dest.relative_to(project_dir).as_posix(),
+                    )
+                except Exception as exc:  # noqa: BLE001 - best-effort asset mirror
+                    logging.getLogger("R2VDownsample").warning(
+                        "Sync failed for %s: %s",
+                        result.dest,
+                        exc,
+                        extra={"event": "r2v_downsample_sync_failed", "project_id": project_id},
+                    )
+
+        return {
+            "applied": applied,
+            "composed": [result.to_dict() for result in composed_results],
+            "cast": [result.to_dict() for result in cast_results],
+            "summary": (
+                f"Downsampled {applied} asset"
+                f"{'s' if applied != 1 else ''} for r2v video generation."
+            ),
+        }
+
+    return router
+```
+
+## `web/routes/reports.py`
+
+```python
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter
+
+
+@dataclass(frozen=True)
+class ReportRouteDependencies:
+    assert_project: Callable[[str], Path]
+    write_ui_phase_report: Callable[[str, Path], Path]
+    load_ui_phase_report: Callable[[Path], dict[str, Any]]
+    project_file_url: Callable[[str | Path | None], str | None]
+
+
+def create_report_router(deps: ReportRouteDependencies) -> APIRouter:
+    router = APIRouter()
+
+    def report_payload(project_id: str, *, agent: str | None = None) -> dict[str, Any]:
+        project_dir = deps.assert_project(project_id)
+        path = deps.write_ui_phase_report(project_id, project_dir)
+        payload = deps.load_ui_phase_report(project_dir) | {
+            "path": deps.project_file_url(path.relative_to(project_dir).as_posix())
+        }
+        if agent is not None:
+            payload["agent"] = agent
+        return payload
+
+    @router.get("/api/projects/{project_id}/diagnostics")
+    async def get_workspace_diagnostics(project_id: str) -> dict[str, Any]:
+        return report_payload(project_id)
+
+    @router.get("/api/projects/{project_id}/greenlight")
+    async def get_greenlight_report(project_id: str) -> dict[str, Any]:
+        return report_payload(project_id, agent="greenlight")
+
+    return router
+```
+
+## `web/routes/schema.py`
+
+```python
+from __future__ import annotations
+
+import logging
+import sys
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter
+
+
+@dataclass(frozen=True)
+class SchemaRouteDependencies:
+    assert_project: Callable[[str], Path]
+    detect_schema_staleness: Callable[[Path], dict[str, Any]]
+    refresh_schema: Callable[[Path], dict[str, Any]]
+    get_persistence_bundle: Callable[[Any], Any | None]
+    get_http_client: Callable[[], Any]
+    log_exception: Callable[..., None]
+    # Optional because this router historically served a free schema lift and
+    # several narrow route tests construct the dependency bundle directly.
+    # The video-plan migration is different: clicking Update is explicit consent
+    # to a brand-new full clip render, so it must create the same paid-stage
+    # authorization used by the Timeline gate before any old media is invalidated.
+    authorize_video_update_spend: Callable[[Path], Awaitable[Any]] | None = None
+    # Queue the ordinary video_generation operation after the migration is armed.
+    # The worker owns Wave 9, provider calls, retries, settlement, and progress;
+    # this HTTP route must never do long-running model work itself.
+    spawn_video_update_job: Callable[[], Awaitable[dict[str, Any]]] | None = None
+
+
+def _sidecar_video_update_callbacks(
+    deps: SchemaRouteDependencies,
+) -> tuple[
+    Callable[[Path], Awaitable[Any]] | None,
+    Callable[[], Awaitable[dict[str, Any]]] | None,
+]:
+    """Resolve the normal paid-video callbacks when the sidecar owns this router.
+
+    ``sidecar_app`` historically constructed :class:`SchemaRouteDependencies`
+    before this migration needed paid work. Keep that construction compatible
+    while still routing production through the exact same spend authorization,
+    economy hold, prelaunch and queue code as Timeline approval. We deliberately
+    look up the already-loaded module instead of importing it: importing the app
+    from a route module would create a circular application boot path.
+    """
+    authorize = deps.authorize_video_update_spend
+    spawn = deps.spawn_video_update_job
+    if authorize is not None and spawn is not None:
+        return authorize, spawn
+
+    sidecar = sys.modules.get("web.sidecar_app")
+    if sidecar is None:
+        return authorize, spawn
+
+    if authorize is None:
+        paid_stage = getattr(sidecar, "_authorize_paid_stage_spend", None)
+        if callable(paid_stage):
+            async def _authorize(project_dir: Path) -> Any:
+                return await paid_stage(
+                    project_dir,
+                    "clips",
+                    gate_name="video_plan_update",
+                )
+            authorize = _authorize
+
+    if spawn is None:
+        spawn_job = getattr(sidecar, "_spawn_pipeline_phase_job", None)
+        spawn_kwargs = getattr(sidecar, "_pipeline_spawn_kwargs", None)
+        if callable(spawn_job) and callable(spawn_kwargs):
+            async def _spawn() -> dict[str, Any]:
+                return await spawn_job(
+                    "video_generation",
+                    6,
+                    display_name="Video Plan Update & Full Regeneration",
+                    force_phase6_regeneration=True,
+                    **spawn_kwargs("video_generation", 6),
+                )
+            spawn = _spawn
+
+    return authorize, spawn
+
+
+def create_schema_router(deps: SchemaRouteDependencies) -> APIRouter:
+    router = APIRouter()
+
+    @router.get("/api/projects/{project_id}/schema/staleness")
+    async def get_schema_staleness(project_id: str) -> dict[str, Any]:
+        project_dir = deps.assert_project(project_id)
+        return deps.detect_schema_staleness(project_dir)
+
+    @router.post("/api/projects/{project_id}/schema/refresh")
+    async def post_schema_refresh(project_id: str) -> dict[str, Any]:
+        project_dir = deps.assert_project(project_id)
+        before = deps.detect_schema_staleness(project_dir)
+        video_update = str(before.get("kind") or "") == "video_plan_update" and bool(
+            before.get("stale") or before.get("inProgress")
+        )
+        authorize_video_update, spawn_video_update = _sidecar_video_update_callbacks(deps)
+
+        # Authorization comes first. If the spend-plan gate refuses the full
+        # clip set, the project remains untouched and every old render stays
+        # current. This is deliberately a *new* authorization, not reuse of the
+        # historical render's grant: the operator is buying a new generation pass.
+        # The queue spawn below performs the normal wallet/economy preflight and
+        # places the settleable hold against this fresh authorization.
+        will_queue = bool(video_update and (before.get("stale") or before.get("inProgress")))
+        # Spend authorization writes a gate voucher, not a wallet hold. The
+        # hold is placed when the job is spawned. Still: do not authorize a
+        # brand-new pass unless we are about to mutate-and-queue. An already
+        # armed retry (inProgress) authorizes so spawn can recover.
+        if video_update and will_queue:
+            if authorize_video_update is None:
+                raise RuntimeError("video-plan update spend authorization is not configured")
+            await authorize_video_update(project_dir)
+
+        result = deps.refresh_schema(project_dir)
+        queued_this_request = bool(
+            video_update and (result.get("applied") or before.get("inProgress"))
+        )
+        if not result.get("applied"):
+            # An already-armed migration may reach this endpoint again after a
+            # transient queue failure. Recover it only when inProgress.
+            if not queued_this_request:
+                return result
+
+        persistence = deps.get_persistence_bundle(deps.get_http_client())
+        if persistence is not None and result.get("applied"):
+            # Legacy schema refreshes named two fixed files. Project migrations
+            # can now return the exact durable files they changed (production /
+            # gate state here; Wave 9 files are produced later by the worker).
+            # Persist those as one logical update so a web-pod restart cannot
+            # resurrect the old plan before the queued worker claims it.
+            rels = ["graph/narrative_graph.json", "project_manifest.json"]
+            declared = result.get("persistPaths")
+            if isinstance(declared, list):
+                rels.extend(str(item) for item in declared if str(item).strip())
+            seen: set[str] = set()
+            for rel in rels:
+                rel = Path(str(rel)).as_posix().lstrip("./")
+                if not rel or rel in seen:
+                    continue
+                seen.add(rel)
+                target = (project_dir / rel).resolve()
+                if not target.exists():
+                    continue
+                try:
+                    await persistence.assets.ensure_asset_synced(
+                        project_dir,
+                        rel,
+                        local_path=target,
+                    )
+                except Exception as exc:  # noqa: BLE001 - best-effort persistence mirror
+                    deps.log_exception(
+                        "SchemaRefresh",
+                        "schema_refresh_persist_failed",
+                        exc,
+                        level=logging.WARNING,
+                        project_id=project_dir.name,
+                        asset_path=rel,
+                    )
+                    result.setdefault("warnings", []).append(
+                        f"persist_layer_failed:{rel}:{type(exc).__name__}"
+                    )
+
+            try:
+                await persistence.graph_snapshots.upsert_graph_snapshot(
+                    project_dir,
+                    reason=(
+                        "video_plan_contract_upgrade"
+                        if result.get("kind") == "video_plan_update"
+                        else "schema_refresh_lift"
+                    ),
+                )
+            except Exception as exc:  # noqa: BLE001 - best-effort snapshot refresh
+                deps.log_exception(
+                    "SchemaRefresh",
+                    "schema_refresh_snapshot_upsert_failed",
+                    exc,
+                    level=logging.WARNING,
+                    project_id=project_dir.name,
+                )
+                result.setdefault("warnings", []).append(
+                    f"snapshot_upsert_failed:{type(exc).__name__}"
+                )
+
+        if queued_this_request:
+            if spawn_video_update is None:
+                raise RuntimeError("video-plan update worker spawn is not configured")
+            job = await spawn_video_update()
+            result = {
+                **result,
+                "kind": "video_plan_update",
+                "spendAuthorized": True,
+                "job": job,
+                "queued": True,
+                "rebill": True,
+            }
+        return result
+
+    return router
+```
+
+## `web/routes/skeleton.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
+
+
+class UIApprovalRequest(BaseModel):
+    gate: str
+
+
+class UIChangeRequest(BaseModel):
+    gate: str
+    feedback: str
+
+
+@dataclass(frozen=True)
+class SkeletonRouteDependencies:
+    assert_project: Callable[[str], Path]
+    load_json: Callable[[Path, Any], Any]
+    workspace_snapshot: Callable[[str], dict[str, Any]]
+    workspace_snapshot_async: Callable[[str], Awaitable[dict[str, Any]]]
+    spawn_pipeline_phase_job: Callable[..., Awaitable[dict[str, Any]]]
+    continue_workflow_gate: Callable[[str, str], Awaitable[dict[str, Any]]]
+    workspace_state: Callable[[], dict[str, Any]]
+    save_workspace_state_file: Callable[[dict[str, Any]], None]
+    sync_checkpoint_state_to_supabase: Callable[..., Awaitable[None]]
+    approval_key: Callable[[str], str]
+    approval_keys_to_revoke: Callable[[str], tuple[str, ...]]
+    current_gate_for_approval_gate: Callable[[str], str | None]
+    target_phase_threshold_for_gate_revoke: Callable[[str], int | None]
+    mark_pipeline_invalidation: Callable[..., Any]
+    record_approval_revocations: Callable[..., Any]
+    active_queue_jobs: Callable[[str], Awaitable[list[dict[str, Any]] | None]]
+    cancel_queue_job: Callable[..., Awaitable[None]]
+    log_exception: Callable[..., None]
+    log_event: Callable[..., None]
+    # Executes a review-gate change request through the Morpheus agent
+    # (pre-approved execute tier) and records the exchange in chat.
+    # Optional so tests and minimal wiring keep working.
+    run_checkpoint_change_request: Callable[[str, str], Any] | None = None
+
+
+def _assert_skeleton_ready(project_dir: Path, load_json: Callable[[Path, Any], Any]) -> None:
+    """Reject skeleton runs when no source script can be resolved."""
+    onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
+    declared = onboarding.get("sourceFiles") or []
+    for rel_path in declared:
+        if not isinstance(rel_path, str) or not rel_path:
+            continue
+        if (project_dir / rel_path).exists():
+            return
+    for legacy in ("source_files/story_seed.txt", "source_files/pitch.md"):
+        legacy_path = project_dir / legacy
+        if legacy_path.exists() and legacy_path.stat().st_size > 0:
+            return
+    source_dir = project_dir / "source_files"
+    if source_dir.is_dir():
+        for entry in source_dir.iterdir():
+            if not entry.is_file():
+                continue
+            if entry.name in {"onboarding_config.json", "scene_map.json", "context_review.md"}:
+                continue
+            if entry.stat().st_size == 0:
+                continue
+            return
+    raise HTTPException(
+        status_code=400,
+        detail=(
+            "No story source found. Upload a script, treatment, or seed "
+            "file (or set onboarding_config.json:sourceFiles) before "
+            "starting the creative outline."
+        ),
+    )
+
+
+def create_skeleton_router(deps: SkeletonRouteDependencies) -> APIRouter:
+    router = APIRouter()
+
+    @router.get("/api/projects/{project_id}/skeleton")
+    async def get_project_skeleton(project_id: str) -> Any:
+        return deps.workspace_snapshot(project_id)["skeletonPlan"]
+
+    @router.post("/api/projects/{project_id}/skeleton/generate")
+    async def generate_project_skeleton(project_id: str) -> dict[str, Any]:
+        project_dir = deps.assert_project(project_id)
+        _assert_skeleton_ready(project_dir, deps.load_json)
+        job = await deps.spawn_pipeline_phase_job(
+            "atom_outline",
+            1,
+            display_name="Atom Outline",
+            skeleton_only=True,
+        )
+        return {
+            "jobId": job["id"],
+            "status": job["status"],
+            "message": job["message"],
+        }
+
+    @router.post("/api/projects/{project_id}/skeleton/approve")
+    async def approve_project_skeleton(project_id: str) -> dict[str, Any]:
+        return await deps.continue_workflow_gate(project_id, "skeleton")
+
+    @router.post("/api/projects/{project_id}/approve")
+    async def approve_project_gate(project_id: str, req: UIApprovalRequest) -> dict[str, Any]:
+        gate = str(req.gate or "").strip().lower()
+        return await deps.continue_workflow_gate(project_id, gate)
+
+    @router.post("/api/projects/{project_id}/request-changes")
+    async def request_project_changes(
+        project_id: str,
+        req: UIChangeRequest,
+        request: Request,
+    ) -> dict[str, Any]:
+        project_dir = deps.assert_project(project_id)
+        normalized_gate = str(req.gate).strip().lower()
+        approval_keys_to_revoke = deps.approval_keys_to_revoke(req.gate)
+        # The immutable ledger is the readiness authority. Persist the whole
+        # cascade before changing workspace state or queue jobs; a real ledger
+        # write failure must abort this request.
+        deps.record_approval_revocations(
+            project_id,
+            normalized_gate,
+            approval_keys_to_revoke,
+            str(req.feedback).strip(),
+        )
+        state = deps.workspace_state()
+        requests = list(state.get("changeRequests") or [])
+        request_timestamp = datetime.now(timezone.utc).isoformat()
+        requests.append(
+            {
+                "gate": normalized_gate,
+                "feedback": str(req.feedback).strip(),
+                "timestamp": request_timestamp,
+            }
+        )
+        state["changeRequests"] = requests
+        approvals = dict(state.get("approvals") or {})
+        for approval_key in approval_keys_to_revoke:
+            approvals.pop(approval_key, None)
+        state["approvals"] = approvals
+        deps.save_workspace_state_file(state)
+        threshold = deps.target_phase_threshold_for_gate_revoke(req.gate)
+        if threshold is not None:
+            deps.mark_pipeline_invalidation(
+                project_dir,
+                threshold,
+                f"Approval revoked: {normalized_gate}",
+                source="checkpoint_change_request",
+                subject_type="approval_gate",
+                subject_id=normalized_gate,
+                clear_approvals=approval_keys_to_revoke,
+            )
+            deps.log_event(
+                logging.getLogger("PipelineApproval"),
+                logging.WARNING,
+                "approval_ladder_revoked",
+                project_id=project_id,
+                gate=normalized_gate,
+                dirty_from_phase=threshold,
+                cleared_approval_keys=list(approval_keys_to_revoke),
+            )
+        await deps.sync_checkpoint_state_to_supabase(
+            project_id,
+            approvals,
+            current_gate=deps.current_gate_for_approval_gate(req.gate),
+        )
+
+        if threshold is not None:
+            try:
+                active_jobs = await deps.active_queue_jobs(project_id) or []
+            except Exception as exc:  # noqa: BLE001 - queue cleanup is advisory
+                deps.log_exception(
+                    "Queue",
+                    "request_changes_active_jobs_lookup_failed",
+                    exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                    gate=str(req.gate),
+                )
+                active_jobs = []
+            cancelled_keys: list[str] = []
+            for job in active_jobs:
+                target_phase = int(job.get("target_phase") or 0)
+                if target_phase < threshold:
+                    continue
+                try:
+                    await deps.cancel_queue_job(
+                        job,
+                        reason=f"Approval revoked: {normalized_gate}",
+                        request=request,
+                    )
+                    cancelled_keys.append(str(job.get("job_key") or ""))
+                except Exception as exc:  # noqa: BLE001 - queue cleanup is advisory
+                    deps.log_exception(
+                        "Queue",
+                        "request_changes_cancel_failed",
+                        exc,
+                        level=logging.WARNING,
+                        project_id=project_id,
+                        gate=str(req.gate),
+                        job_key=str(job.get("job_key") or ""),
+                        target_phase=target_phase,
+                    )
+            if cancelled_keys:
+                deps.log_event(
+                    logging.getLogger("Queue"),
+                    logging.WARNING,
+                    "request_changes_jobs_cancelled",
+                    project_id=project_id,
+                    gate=normalized_gate,
+                    threshold_target_phase=threshold,
+                    cancelled_job_keys=cancelled_keys,
+                )
+
+        # Fire the change request through the agent's execute tier so the
+        # requested edit actually happens. Before this, the feedback was
+        # persisted to workspace state and never consumed by anything —
+        # the UI acknowledged an edit that never fired. The agent runs
+        # BEFORE the snapshot is built so the response reflects the edit.
+        agent_response_text: str | None = None
+        if deps.run_checkpoint_change_request is not None and str(req.feedback).strip():
+            try:
+                result = await asyncio.to_thread(
+                    deps.run_checkpoint_change_request,
+                    str(req.gate),
+                    str(req.feedback),
+                )
+                agent_response_text = str(getattr(result, "text", "") or "") or None
+            except Exception as exc:  # noqa: BLE001 — surface, but keep the gate flow intact
+                deps.log_exception(
+                    "Chat",
+                    "request_changes_agent_failed",
+                    exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                    gate=str(req.gate),
+                )
+        snapshot = await deps.workspace_snapshot_async(project_id)
+        if agent_response_text:
+            snapshot["checkpointEditResponse"] = agent_response_text
+        return snapshot
+
+    @router.post("/api/projects/{project_id}/skeleton/edit-request")
+    async def request_project_skeleton_edit(project_id: str, payload: dict[str, Any]) -> Any:
+        project_dir = deps.assert_project(project_id)
+        feedback = str(payload.get("feedback") or "").strip()
+        requests_path = project_dir / "logs" / "ui_skeleton_feedback.json"
+        existing = deps.load_json(requests_path, [])
+        if not isinstance(existing, list):
+            existing = []
+        existing.append(
+            {
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "feedback": feedback,
+            }
+        )
+        requests_path.parent.mkdir(parents=True, exist_ok=True)
+        requests_path.write_text(json.dumps(existing, indent=2) + "\n", encoding="utf-8")
+        # Apply the outline edit through the agent (pre-approved execute tier);
+        # the feedback log above is an audit trail, not the execution path.
+        if deps.run_checkpoint_change_request is not None and feedback:
+            try:
+                await asyncio.to_thread(deps.run_checkpoint_change_request, "skeleton", feedback)
+            except Exception as exc:  # noqa: BLE001 — keep the gate flow intact
+                deps.log_exception(
+                    "Chat",
+                    "skeleton_edit_request_agent_failed",
+                    exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                )
+        return deps.workspace_snapshot(project_id)["skeletonPlan"]
+
+    return router
+```
+
+## `web/routes/static.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+
+def mount_static_web(app: FastAPI, web_dist_dir: Path) -> bool:
+    if not web_dist_dir.exists():
+        return False
+
+    assets_dir = web_dist_dir / "assets"
+    if assets_dir.exists():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="web-assets")
+
+    @app.get("/", include_in_schema=False)
+    async def serve_root_index() -> FileResponse:
+        return FileResponse(web_dist_dir / "index.html")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def serve_web_app(full_path: str) -> FileResponse:
+        normalized = str(full_path or "").lstrip("/")
+        # Keep in sync with web.routes.gateway_static._API_PREFIXES — API/infra
+        # paths must 404 as JSON-ish errors, never return the SPA shell.
+        blocked_prefixes = (
+            "api/",
+            "bridge/",
+            "runtime/",
+            "auth/",
+            "internal/",
+            "ws/",
+            "admin/",
+            "health",
+            "healthz",
+            "ready",
+            "metrics",
+        )
+        lower = normalized.lower()
+        if any(lower == p.rstrip("/") or lower.startswith(p) for p in blocked_prefixes):
+            raise HTTPException(status_code=404, detail="Route not found")
+        candidate = (web_dist_dir / normalized).resolve()
+        if str(candidate).startswith(str(web_dist_dir)) and candidate.exists() and candidate.is_file():
+            return FileResponse(candidate)
+        return FileResponse(web_dist_dir / "index.html")
+
+    return True
+```
 
 ## `web/routes/timeline.py`
 
@@ -650,7 +1734,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
-from web.sidecar_pipeline_jobs import target_phase_is_user_stoppable
+from web.sidecar_pipeline_jobs import parse_utc_datetime, target_phase_is_user_stoppable
 from web.sidecar_worker_payloads import WORKER_HEALTH_TABLE, positive_int_env
 
 
@@ -779,6 +1863,21 @@ def _cancel_row_owner(row: dict[str, Any], payload: dict[str, Any]) -> str:
         or str(payload.get("last_worker_host") or "").strip()
         or str(payload.get("workerName") or "").strip()
     )
+
+
+def _cancel_row_still_draining(row: dict[str, Any]) -> bool:
+    """True only while a cancel_requested row is still a live drain."""
+    grace = max(60, positive_int_env("MORPHEUSWIRE_CANCEL_DRAIN_GRACE_SECONDS", default=90))
+    updated_at = parse_utc_datetime(row.get("updated_at"))
+    if updated_at is None:
+        return False
+    now = datetime.now(timezone.utc)
+    if (now - updated_at).total_seconds() >= grace:
+        return False
+    expires_at = parse_utc_datetime(row.get("project_fence_expires_at"))
+    if expires_at is None:
+        return False
+    return expires_at > now
 
 
 async def _worker_is_heartbeating(persistence: Any, worker_name: str) -> bool:
@@ -1591,22 +2690,140 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                 # bug to anyone who just pressed Stop; say what is actually
                 # happening so the Studio can surface a wait, not a failure.
                 if str(job.get("status") or "").strip().lower() == "cancel_requested":
+                    if _cancel_row_still_draining(job):
+                        raise HTTPException(
+                            status_code=409,
+                            detail={
+                                "error": "cancel_in_progress",
+                                "job_key": worker_id,
+                                "status": "cancel_requested",
+                                "message": (
+                                    f"Worker '{worker_id}' is still stopping. Wait a moment "
+                                    "and resume again."
+                                ),
+                            },
+                        )
+                    payload = (
+                        dict(job.get("payload") or {})
+                        if isinstance(job.get("payload"), dict)
+                        else {}
+                    )
+                    now = datetime.now(timezone.utc)
+                    updated_at = parse_utc_datetime(job.get("updated_at"))
+                    wedged_age_seconds = (
+                        int((now - updated_at).total_seconds()) if updated_at else None
+                    )
+                    finalize_payload = dict(payload)
+                    finalize_payload.update(
+                        {
+                            "cancelRequested": True,
+                            "cancel_finalized_at": now.isoformat(),
+                            "cancel_finalized_by": "retry_worker",
+                            "cancel_finalized_reason": "cancel_requested_without_worker_heartbeat",
+                            "cancel_prior_worker_name": _cancel_row_owner(job, payload) or None,
+                            "cancel_prior_updated_at": job.get("updated_at"),
+                            "cancel_wedged_age_seconds": wedged_age_seconds,
+                        }
+                    )
+                    fence_expires_at = parse_utc_datetime(
+                        job.get("project_fence_expires_at")
+                    )
+                    fence_token = str(job.get("project_fence_token") or "").strip() or None
+                    try:
+                        fence_version = (
+                            int(job.get("project_fence_version"))
+                            if job.get("project_fence_version") is not None
+                            else None
+                        )
+                    except (TypeError, ValueError):
+                        fence_version = None
+                    progress = int(job.get("progress") or 0)
+                    message = str(job.get("message") or "").strip() or "Stopped by user"
+                    active_phase = (
+                        int(job.get("active_phase") or job.get("target_phase") or 0)
+                        or None
+                    )
+                    target_phase = int(job.get("target_phase") or 0) or None
+                    result = (
+                        dict(job.get("result") or {})
+                        if isinstance(job.get("result"), dict)
+                        else {}
+                    )
+                    held_unexpired = (
+                        fence_expires_at is not None and fence_expires_at > now
+                    )
+                    try:
+                        if held_unexpired:
+                            transition = getattr(
+                                persistence, "transition_pipeline_job_if_owned", None
+                            )
+                            if not callable(transition):
+                                raise HTTPException(
+                                    status_code=503,
+                                    detail="Queue persistence is unavailable",
+                                )
+                            finalized = await transition(
+                                project_id=project_id,
+                                job_key=worker_id,
+                                worker_name=_cancel_row_owner(job, payload),
+                                project_fence_token=fence_token,
+                                project_fence_version=fence_version,
+                                status="error",
+                                progress=progress,
+                                message=message,
+                                active_phase=active_phase,
+                                target_phase=target_phase,
+                                cancel_requested=True,
+                                payload=finalize_payload,
+                                result=result,
+                            )
+                        else:
+                            recover = getattr(
+                                persistence, "recover_stale_pipeline_claim", None
+                            )
+                            if not callable(recover):
+                                raise HTTPException(
+                                    status_code=503,
+                                    detail="Queue persistence is unavailable",
+                                )
+                            finalized = await recover(
+                                project_id=project_id,
+                                job_key=worker_id,
+                                observed_lease_token=fence_token,
+                                observed_fence_version=fence_version,
+                                stale_before=now.isoformat(),
+                                status="error",
+                                progress=progress,
+                                message=message,
+                                cancel_requested=True,
+                                payload=finalize_payload,
+                                result=result,
+                            )
+                    except HTTPException:
+                        raise
+                    except Exception:
+                        # Fence RPCs return false on decline; a raised 40001
+                        # (or any other write failure) must still be 409.
+                        raise HTTPException(
+                            status_code=409,
+                            detail=f"Worker '{worker_id}' is not in a retryable failed state",
+                        ) from None
+                    if not finalized:
+                        raise HTTPException(
+                            status_code=409,
+                            detail=f"Worker '{worker_id}' is not in a retryable failed state",
+                        )
+                    failed_job = dict(job)
+                    failed_job["status"] = "error"
+                    failed_job["cancel_requested"] = True
+                    failed_job["payload"] = finalize_payload
+                    if job.get("target_phase") is not None:
+                        failed_job["target_phase"] = job.get("target_phase")
+                if failed_job is None:
                     raise HTTPException(
                         status_code=409,
-                        detail={
-                            "error": "cancel_in_progress",
-                            "job_key": worker_id,
-                            "status": "cancel_requested",
-                            "message": (
-                                f"Worker '{worker_id}' is still stopping. Wait a moment "
-                                "and resume again."
-                            ),
-                        },
+                        detail=f"Worker '{worker_id}' is not in a retryable failed state",
                     )
-                raise HTTPException(
-                    status_code=409,
-                    detail=f"Worker '{worker_id}' is not in a retryable failed state",
-                )
 
             target_phase = int(failed_job.get("target_phase") or 0)
             if target_phase <= 0:
@@ -36297,10 +37514,10 @@ async def repair_wedged_cancel_requested_jobs(persistence) -> int:
     the flag, `/retry` and `/cancel` both 409, and the (project_id, job_key)
     primary key blocks re-enqueue of that job key for the project.
 
-    This sweeper reuses the `worker_health_signals` freshness check from
-    :func:`repair_stale_running_jobs` so a cancel that a healthy worker is
-    still draining is left alone, and re-reads each row before writing so a
-    worker that finalized between the listing and the write is not stomped.
+    The listing gate (``CANCEL_REQUESTED_FINALIZE_SECONDS``, 300s) is the
+    drain window. A stale row is finalized even if that worker name is still
+    heartbeating idle. Each row is re-read before writing so a worker that
+    finalized between the listing and the write is not stomped.
     """
     if CANCEL_REQUESTED_FINALIZE_SECONDS <= 0:
         return 0
@@ -36338,10 +37555,6 @@ async def repair_wedged_cancel_requested_jobs(persistence) -> int:
     rows = [row for row in rows if _job_matches_worker_origin(row)]
     if not rows:
         return 0
-    fresh_names = await _fresh_worker_names(
-        persistence,
-        stale_seconds=max(90.0, CANCEL_REQUESTED_FINALIZE_SECONDS / 2),
-    )
     repaired = 0
     now_iso = now.isoformat()
     for row in rows:
@@ -36358,8 +37571,6 @@ async def repair_wedged_cancel_requested_jobs(persistence) -> int:
             or str(payload.get("last_worker_host") or "").strip()
             or str(payload.get("workerName") or "").strip()
         )
-        if prior_worker and prior_worker in fresh_names:
-            continue
         updated_at = _parse_utc_datetime(row.get("updated_at"))
         wedged_age_seconds = int((now - updated_at).total_seconds()) if updated_at else None
         # Same fail-closed re-read as the stale-running repair: a worker may
@@ -36400,9 +37611,6 @@ async def repair_wedged_cancel_requested_jobs(persistence) -> int:
             continue
         fresh_updated = _parse_utc_datetime(fresh.get("updated_at"))
         if fresh_updated and (now - fresh_updated).total_seconds() < CANCEL_REQUESTED_FINALIZE_SECONDS:
-            continue
-        fresh_worker = str(fresh.get("worker_name") or fresh.get("claimed_by") or "").strip()
-        if fresh_worker and fresh_worker in fresh_names:
             continue
         # Drop the build pin so the operator's follow-up /retry (or a fresh
         # catch-up enqueue) is claimable by whatever worker revision is live.
@@ -37191,6 +38399,13 @@ def _build_pipeline_command(
     ]
     if operation in PIPELINE_OPERATIONS:
         command.extend(["--operation", operation])
+    elif operation:
+        LOGGER.warning(
+            "worker_operation_dropped project_id=%s operation=%s target_phase=%s",
+            project_id,
+            operation,
+            target_phase,
+        )
     if str(expected_authoring_revision or "").strip():
         command.extend(
             [
@@ -37584,6 +38799,64 @@ _GATE_FACT_BY_TARGET_PHASE = {
     5: "frames_rendered",
     6: "deliverable_lanes",
 }
+def _native_gate_unresolved_context(project_dir: Path, story_atom: Any, required: str) -> str:
+    """Name the exact unresolved units (and why) behind a false native gate fact.
+
+    "deliverable_lanes is still false" told an operator nothing: live on
+    2026-08-19 the real cause was seven clips authored with duration_s 12-14
+    against the renderer's 2..10 window, displayed as "waiting for the story
+    package". The recovery decisions already know the unit ids and the
+    planner's exact reason -- put the first few in the failure text.
+    """
+    lanes = {
+        "references_rendered": ("references",),
+        "frames_rendered": ("frames", "pages"),
+        "deliverable_lanes": ("clips", "pages"),
+    }.get(required, ())
+    if not lanes:
+        return ""
+    try:
+        from pipeline.storyatom.recovery import reconcile_storyatom_production
+
+        recovery = reconcile_storyatom_production(project_dir, graph=story_atom)
+    except Exception:  # noqa: BLE001 - context is best-effort, never the failure
+        return ""
+    parts: list[str] = []
+    for lane in lanes:
+        row = recovery.get(lane) or {}
+        if not isinstance(row, dict):
+            continue
+        decisions = {
+            str(entry.get("packageId") or entry.get("itemId") or ""): entry
+            for entry in (row.get("details") or {}).get("decisions") or []
+            if isinstance(entry, dict)
+        }
+        for unit_id in (
+            *(row.get("missing") or ()),
+            *(row.get("failed") or ()),
+            *(row.get("stale") or ()),
+            *(row.get("blocked") or ()),
+        ):
+            entry = decisions.get(str(unit_id)) or {}
+            detail = str(entry.get("detail") or entry.get("reasonCode") or "unresolved")
+            parts.append(f"{unit_id}: {detail}"[:220])
+    if not parts:
+        return ""
+    shown = "; ".join(parts[:3])
+    more = f" (+{len(parts) - 3} more)" if len(parts) > 3 else ""
+    return f" -- unresolved: {shown}{more}"
+
+
+# Native-branch only. Deliberately NOT in _GATE_FACT_FAILURE_TEXT: the legacy
+# graph-v5 branch keys `required in _GATE_FACT_FAILURE_TEXT` to pick simple
+# facts, and deliverable_lanes there runs the Studio's per-lane predicate
+# (clips_done/pages_done) instead of one shared string.
+_NATIVE_DELIVERABLE_GATE_FAILURE_TEXT = (
+    "deliverable_lanes is still false after video_generation -- one or "
+    "more canonical Story Atom clips (or comic pages) have no current "
+    "durable artifact, so the deliverable gate can never open"
+)
+
 _GATE_FACT_FAILURE_TEXT = {
     "references_rendered": (
         "references_rendered is still false after reference_build -- rendered "
@@ -37728,7 +39001,15 @@ def _gate_fact_success_contract_issues(
                     not renders_video or bool(facts["clips_complete"])
                 ) and (not renders_comic or bool(facts["pages_rendered"])),
             }.get(required, True)
-            return [] if native_fact else [_GATE_FACT_FAILURE_TEXT.get(required, required)]
+            if native_fact:
+                return []
+            issue = _GATE_FACT_FAILURE_TEXT.get(required) or (
+                _NATIVE_DELIVERABLE_GATE_FAILURE_TEXT
+                if required == "deliverable_lanes"
+                else required
+            )
+            issue += _native_gate_unresolved_context(project_dir, story_atom, required)
+            return [issue]
         if story_atom.sandbox_dir is not None:
             # A Story Atom package exists but is empty/unreadable.  That is an
             # active native project with a broken authored graph, not an excuse
@@ -39435,7 +40716,7 @@ def _job_ownership_lost(row: dict | None, claimed_job: dict | None = None) -> bo
     if claimed and claimed != WORKER_NAME:
         return True
     row_status = str(row.get("status") or "").strip().lower()
-    if row_status and row_status != "running":
+    if row_status and row_status not in {"running", "cancel_requested"}:
         return True
     expected_token, expected_version = _job_fence_binding(claimed_job)
     current_token, current_version = _job_fence_binding(row)
@@ -42673,6 +43954,25 @@ async def _run_claimed_job_body(
         # classifies this deterministically instead of letting the
         # subprocess fail at a downstream step with a confusing
         # "pydantic_validation" or "unknown" cause.
+        absent_remote_objects: list[str] = []
+        failed_downloads: list[str] = []
+        getter = getattr(persistence, "get_asset_by_rel_path", None)
+        for rel in missing_paths:
+            row = None
+            if callable(getter):
+                try:
+                    row = await getter(project_id, rel)
+                except Exception:  # noqa: BLE001 - classification only
+                    row = None
+            storage_path = (
+                str(row.get("storage_object_path") or "").strip()
+                if isinstance(row, dict)
+                else ""
+            )
+            if storage_path:
+                failed_downloads.append(rel)
+            else:
+                absent_remote_objects.append(rel)
         try:
             await persistence.append_pipeline_event(
                 project_id=project_id,
@@ -42685,6 +43985,8 @@ async def _run_claimed_job_body(
                 ),
                 details={
                     "missing_paths": missing_paths,
+                    "absent_remote_objects": absent_remote_objects,
+                    "failed_downloads": failed_downloads,
                     "target_phase": target_phase,
                     "worker_name": WORKER_NAME,
                     "project_dir": str(project_dir),
@@ -43463,6 +44765,11 @@ async def _run_claimed_job_body(
     # as failure_cause="unknown" with empty signature.
     stderr_tail: list[str] = []
     stdout_tail: list[str] = []
+    # True when the subprocess exited 0 but a success contract (phase-1
+    # skeleton or media gate fact) failed. The tails then describe a run that
+    # SUCCEEDED at the provider layer; classifying them by provider markers
+    # produced "xai_api" for a pure gate-fact failure (live 2026-08-19).
+    success_contract_failed = False
 
     stdout_task = asyncio.create_task(
         _stream_subprocess_output(
@@ -44138,6 +45445,7 @@ async def _run_claimed_job_body(
             contract_issues = _phase1_skeleton_success_contract_issues(project_dir)
             if contract_issues:
                 effective_returncode = 1
+                success_contract_failed = True
                 contract_summary = (
                     "FAIL: Phase 1 skeleton contract failed after subprocess success: "
                     + "; ".join(contract_issues[:8])
@@ -44161,6 +45469,7 @@ async def _run_claimed_job_body(
             )
             if gate_issues:
                 effective_returncode = 1
+                success_contract_failed = True
                 gate_summary = (
                     f"FAIL: Phase {target_phase} gate contract failed after subprocess "
                     "success: " + "; ".join(gate_issues[:8])
@@ -44962,8 +46271,12 @@ async def _run_claimed_job_body(
             # vocabulary defined on `_classify_failure_cause`; `failure_detail`
             # is populated only for pydantic_validation and may be None when
             # the stderr format doesn't match the v2 header regex.
-            failure_cause = _classify_failure_cause(
-                stderr_tail, effective_returncode, stdout_tail
+            failure_cause = (
+                "pipeline_fail"
+                if success_contract_failed
+                else _classify_failure_cause(
+                    stderr_tail, effective_returncode, stdout_tail
+                )
             )
             failure_detail: dict[str, str | None] | None = None
             if failure_cause == "pydantic_validation":
