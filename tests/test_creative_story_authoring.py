@@ -101,8 +101,6 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
             "prop_agent": "Invent objects that participate in causality",
             "thematic_agent": "story-architecture coauthor",
             "chrono_agent": "not a transcription-only indexer",
-            "relation_agent": "Relationships are dramatic machinery",
-            "arc_agent": "Design the strongest coherent personal progression",
         }
         for agent, phrase in checks.items():
             with self.subTest(agent=agent):

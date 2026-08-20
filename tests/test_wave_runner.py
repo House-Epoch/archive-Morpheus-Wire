@@ -2274,9 +2274,6 @@ class TestRolePrompt(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="storyatom-prompts-"))
         self.addCleanup(shutil.rmtree, self.tmp, True)
-        agent = self.tmp / "agents" / "cast_agent"
-        agent.mkdir(parents=True)
-        (agent / "1_role.md").write_text("ROLE TEXT", encoding="utf-8")
         (self.tmp / "shared_context" / "creative_freedom").mkdir(parents=True)
         (self.tmp / "shared_context" / "scope").mkdir(parents=True)
         (self.tmp / "shared_context" / "creative_freedom" / "balanced.md").write_text(
@@ -2285,18 +2282,39 @@ class TestRolePrompt(unittest.TestCase):
         (self.tmp / "shared_context" / "scope" / "feature_length.md").write_text(
             "OVERLAY TEXT", encoding="utf-8"
         )
+        for name, body in (
+            ("cast_agent", "ROLE TEXT"),
+            ("chrono_agent", "CHRONO ROLE"),
+            ("dialogue_agent", "DIALOGUE ROLE"),
+        ):
+            folder = self.tmp / "agents" / name
+            folder.mkdir(parents=True)
+            (folder / "1_role.md").write_text(body, encoding="utf-8")
         self.prompts = PromptSet(prompts_dir=self.tmp)
         self.policy = resolve_policy("balanced", "full-feature")
 
     def test_segment_seven_is_assembled_in_one_order(self) -> None:
-        text = self.prompts.role_prompt("cast_agent", self.policy)
+        text = self.prompts.role_prompt("chrono_agent", self.policy)
         positions = [
-            text.index("ROLE TEXT"),
+            text.index("CHRONO ROLE"),
             text.index("OVERLAY TEXT"),
             text.index("FREEDOM TEXT"),
             text.index("How to read your payload"),
         ]
         self.assertEqual(positions, sorted(positions))
+
+    def test_cast_agent_gets_freedom_without_the_scope_pack(self) -> None:
+        text = self.prompts.role_prompt("cast_agent", self.policy)
+        self.assertIn("ROLE TEXT", text)
+        self.assertIn("FREEDOM TEXT", text)
+        self.assertNotIn("OVERLAY TEXT", text)
+
+    def test_dialogue_agent_still_assembles_with_neither_pack(self) -> None:
+        text = self.prompts.role_prompt("dialogue_agent", self.policy)
+        self.assertIn("DIALOGUE ROLE", text)
+        self.assertIn("How to read your payload", text)
+        self.assertNotIn("OVERLAY TEXT", text)
+        self.assertNotIn("FREEDOM TEXT", text)
 
     def test_the_run_policy_is_not_in_segment_seven(self) -> None:
         """It is composed from the policy and the source size and from nothing
@@ -2314,15 +2332,16 @@ class TestRolePrompt(unittest.TestCase):
 
     def test_a_missing_role_file_raises_and_names_the_file(self) -> None:
         with self.assertRaises(MissingRolePrompt) as caught:
-            self.prompts.role_prompt("chrono_agent", self.policy)
+            self.prompts.role_prompt("lore_agent", self.policy)
         message = str(caught.exception)
         self.assertIn("1_role.md", message)
         self.assertIn(str(self.tmp), message)
 
     def test_a_scope_with_no_overlay_simply_has_none(self) -> None:
         policy = resolve_policy("balanced", "trailer")
-        text = self.prompts.role_prompt("cast_agent", policy)
-        self.assertIn("ROLE TEXT", text)
+        text = self.prompts.role_prompt("chrono_agent", policy)
+        self.assertIn("CHRONO ROLE", text)
+        self.assertIn("FREEDOM TEXT", text)
         self.assertNotIn("OVERLAY TEXT", text)
 
     def test_the_role_anchor_is_derived_from_the_prompt_it_ships_with(self) -> None:

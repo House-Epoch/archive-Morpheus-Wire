@@ -30,12 +30,16 @@ if TYPE_CHECKING:
 
 __all__ = [
     "BODY_KEY",
+    "BOTH_PACKS_AGENTS",
     "CID_KEY",
     "EDGES_KEY",
+    "FREEDOM_ONLY_AGENTS",
+    "FREEDOM_PACK",
     "HAS_MORE_KEY",
     "NODES_KEY",
     "PATCHES_KEY",
     "ROSTER_KEY",
+    "SCOPE_PACK",
     "TAGS_KEY",
     "MalformedExample",
     "MissingRolePrompt",
@@ -45,6 +49,7 @@ __all__ = [
     "output_mandate",
     "role_anchor",
     "role_prompt",
+    "seat7_packs",
 ]
 
 NODES_KEY = "nodes"
@@ -66,6 +71,40 @@ _SCOPE_PACK = {
     "full-feature": "feature_length",
     "trailer": "trailer",
 }
+SCOPE_PACK = "scope"
+FREEDOM_PACK = "freedom"
+# Seat 7 only. Packs never ride in the shared cache (seats 1–6). An agent
+# that is not named here gets neither pack; the role still assembles.
+FREEDOM_ONLY_AGENTS = frozenset({
+    "synopsis_agent",
+    "aesthetic_agent",
+    "visuals_agent",
+    "cultures_agent",
+    "species_agent",
+    "cast_agent",
+    "location_agent",
+    "prop_agent",
+    "body_roster_agent",
+})
+BOTH_PACKS_AGENTS = frozenset({
+    "thematic_agent",
+    "chrono_agent",
+    "dlgx_agent",
+    "movement_action_agent",
+})
+
+
+def seat7_packs(agent: str) -> frozenset[str]:
+    """Which shared-context packs attach in segment 7 for this agent.
+
+    Named lists only. Unnamed agents — including ``dialogue_agent`` — return
+    empty and still receive a role, emit, thinking, and standing instruction.
+    """
+    if agent in BOTH_PACKS_AGENTS:
+        return frozenset({SCOPE_PACK, FREEDOM_PACK})
+    if agent in FREEDOM_ONLY_AGENTS:
+        return frozenset({FREEDOM_PACK})
+    return frozenset()
 _WORKED_ANSWER_HEADING = "## A worked answer —"
 _JSON_FENCE = re.compile(r"```json\s*\n(.*?)```", re.DOTALL)
 
@@ -119,7 +158,8 @@ class PromptSet:
         """Authored role as ``1_role`` + ``3_thinking`` + ``2_emit`` (example stripped).
 
         Speak-order of the payload is unchanged: this blob is still segment 7's
-        first piece, then overlay, freedom, standing.
+        first piece, then the routed packs (scope and/or freedom, when named),
+        then standing.
         """
         role = _read(self.role_path(agent))
         if role is None:
@@ -136,7 +176,11 @@ class PromptSet:
         return _JOIN.join(part.strip() for part in parts if part.strip())
 
     def role_prompt(self, agent: str, policy: "RunPolicy") -> str:
-        """Assemble the agent role, scope overlay, freedom text, and standing rule."""
+        """Assemble the agent role, routed packs, and standing rule.
+
+        Scope and creative-freedom packs attach here only, and only for the
+        agents named by ``seat7_packs``. They are not shared-cache material.
+        """
         role = self.role_text(agent)
         if role is None:
             raise MissingRolePrompt(
@@ -145,12 +189,15 @@ class PromptSet:
                 "that says what the agent is for."
             )
         parts: list[str] = [role]
-        overlay = _read(self.overlay_path(agent, policy))
-        if overlay:
-            parts.append(overlay)
-        freedom = _read(self.freedom_path(policy))
-        if freedom:
-            parts.append(freedom)
+        packs = seat7_packs(agent)
+        if SCOPE_PACK in packs:
+            overlay = _read(self.overlay_path(agent, policy))
+            if overlay:
+                parts.append(overlay)
+        if FREEDOM_PACK in packs:
+            freedom = _read(self.freedom_path(policy))
+            if freedom:
+                parts.append(freedom)
         parts.append(
             "# THE STANDING INSTRUCTION (identical for every agent in this system)\n\n"
             + STANDING_INSTRUCTION

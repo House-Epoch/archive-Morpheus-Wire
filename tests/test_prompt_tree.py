@@ -1,7 +1,7 @@
 """The live prompt home is the locked tree, and the runner reads it.
 
-Success is a load, not folders sitting unused. Segment order is unchanged:
-role blob, then shared scope, then creative freedom, then standing.
+Success is a load, not folders sitting unused. Segment 7 is still the role
+blob, then any routed packs, then standing. Packs are named-agent only.
 """
 from __future__ import annotations
 
@@ -128,13 +128,16 @@ class LoaderReadsTheNewTreeTests(unittest.TestCase):
         self.assertIn("What you emit", segment7)
         self.assertLess(segment7.index(opening), segment7.index("What you are reading"))
         self.assertLess(segment7.index("What you are reading"), segment7.index("What you emit"))
-        self.assertLess(segment7.index("What you emit"), segment7.index("SCOPE = FULL-FEATURE"))
-        self.assertLess(segment7.index("SCOPE = FULL-FEATURE"), segment7.index(freedom.strip().splitlines()[0]))
+        self.assertLess(
+            segment7.index("What you emit"),
+            segment7.index(freedom.strip().splitlines()[0]),
+        )
         self.assertTrue(segment7.rstrip().endswith("What you write is what the graph holds."))
         self.assertNotIn("```json", segment7)
         self.assertIn(thinking.strip().splitlines()[0], segment7)
         self.assertIn("SCOPE = FEATURE-LENGTH", overlay)
-        self.assertIn("SCOPE = FEATURE-LENGTH", segment7)
+        self.assertNotIn("SCOPE = FEATURE-LENGTH", segment7)
+        self.assertNotIn("SCOPE = FULL-FEATURE", segment7)
 
         example = self.prompts.example_document("cast_agent")
         self.assertIsNotNone(example)
@@ -143,6 +146,31 @@ class LoaderReadsTheNewTreeTests(unittest.TestCase):
         mandate = self.prompts.output_mandate("cast_agent")
         self.assertIn(example or "", mandate)
         self.assertIn("## A worked answer — `cast_agent`", emit)
+
+    def test_a_run_loads_chrono_agent_with_both_packs(self) -> None:
+        overlay = (PROMPTS / "shared_context" / "scope" / "feature_length.md").read_text(
+            encoding="utf-8"
+        )
+        freedom = (PROMPTS / "shared_context" / "creative_freedom" / "balanced.md").read_text(
+            encoding="utf-8"
+        )
+        segment7 = self.prompts.role_prompt("chrono_agent", self.policy)
+        opening = next(
+            line
+            for line in (PROMPTS / "agents" / "chrono_agent" / "1_role.md")
+            .read_text(encoding="utf-8")
+            .splitlines()
+            if line.strip() and not line.startswith("#")
+        )
+        self.assertIn(opening, segment7)
+        self.assertLess(segment7.index(opening), segment7.index("SCOPE = FULL-FEATURE"))
+        self.assertLess(
+            segment7.index("SCOPE = FULL-FEATURE"),
+            segment7.index(freedom.strip().splitlines()[0]),
+        )
+        self.assertIn("SCOPE = FEATURE-LENGTH", overlay)
+        self.assertIn("SCOPE = FEATURE-LENGTH", segment7)
+        self.assertTrue(segment7.rstrip().endswith("What you write is what the graph holds."))
 
     def test_feature_length_and_full_feature_share_one_pack(self) -> None:
         feature = resolve_policy("balanced", "feature-length")
