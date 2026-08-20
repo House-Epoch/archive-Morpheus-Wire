@@ -73,7 +73,7 @@ def emit_section(agent: str) -> str:
     will go wrong" is discussion, and what is being checked is the table an agent
     reads to decide what keys to write.
     """
-    text = PROMPTS.emit_path(agent).read_text(encoding="utf-8")
+    text = PROMPTS.role_text(agent) or PROMPTS.emit_path(agent).read_text(encoding="utf-8")
     out: list[str] = []
     inside = False
     fenced = False

@@ -572,7 +572,11 @@ def _without_worked_example(text: str) -> str:
     start = text.find(_WORKED_ANSWER_HEADING)
     if start < 0:
         return text.strip()
-    return text[:start].strip()
+    rest = text[start:]
+    match = _JSON_FENCE.search(rest)
+    if match is None:
+        return text[:start].strip()
+    return (text[:start] + rest[match.end():]).strip()
 
 
 def _example_json(text: str | None) -> str | None:

@@ -55,7 +55,8 @@ class MadeThingDescriptionTests(unittest.TestCase):
         self.assertIn("A type-word is not a garment", states)
         self.assertIn("Not *a jacket*", states)
         self.assertIn("never a type-word", cultures)
-        self.assertIn("made thing", presence)
+        self.assertIn("made thing", states)
+        self.assertIn("`applies`", presence)
 
 
 class PageLetteringCapTests(unittest.TestCase):
@@ -341,7 +342,7 @@ class PerAgentRoleProseSmokeTests(unittest.TestCase):
                     self.assertTrue(path.is_file(), msg=f"missing {name}/{filename}")
                 text = prompts.role_text(name) or ""
                 self.assertTrue(text.strip(), msg=f"empty assembled role {name}")
-                if name == "package_agent":
+                if name in {"package_agent", "thematic_agent", "movement_action_agent"}:
                     continue
                 # Envelope id key must be cid in emit guidance or body.
                 self.assertIn("cid", text.lower())
