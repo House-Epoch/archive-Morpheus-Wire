@@ -110,7 +110,7 @@ class Envelope(unittest.TestCase):
         self.assertEqual(len(found), 1, "one instruction, not one per node")
         self.assertEqual(found[0].offending, "vw_id")
         self.assertEqual(found[0].count, 2)
-        self.assertIn("viewer_agent.md", found[0].prompt)
+        self.assertIn("agents/viewer_agent/", found[0].prompt)
 
     def test_the_wrong_id_key_is_a_prompt_edit_where_the_example_shows_cid(self):
         """`roles/viewer_agent.md` NAMES `vw_id` — in the sentence forbidding it.
@@ -789,7 +789,7 @@ class Tags(unittest.TestCase):
         found = [f for f in C.check_tags(run)
                  if f.check == C.TAGS_PROVENANCE_REEMITTED]
         self.assertEqual(found[0].fix_class, C.FIX_MISSING_EXAMPLE)
-        self.assertIn("examples/viewer_agent.json", found[0].prompt)
+        self.assertIn("agents/viewer_agent/2_emit.md", found[0].prompt)
 
 
 # --------------------------------------------------------------------------- #

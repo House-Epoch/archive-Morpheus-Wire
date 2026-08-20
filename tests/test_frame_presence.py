@@ -31,6 +31,7 @@ import json
 import unittest
 from pathlib import Path
 
+from storyatom.agents.roles import default_prompts, example_document
 from storyatom.context import working_set
 from storyatom.graph.derive import APPLIES_OVER, POINTERS, applies_fields
 from storyatom.store.db import Store
@@ -289,8 +290,7 @@ class TestLoadBearingContract(unittest.TestCase):
                 self.assertIn(f"`{prefix}`", row)
 
     def test_the_role_prompt_states_the_presence_contract(self) -> None:
-        text = (self.ROOT / "agent_prompts" / "roles"
-                / "frame_agent.md").read_text(encoding="utf-8")
+        text = default_prompts().role_text("frame_agent") or ""
         # The three questions, the relation they arrive by, and the line that
         # keeps applicability from being read as an instruction to render.
         self.assertIn("applies", text)
@@ -299,8 +299,7 @@ class TestLoadBearingContract(unittest.TestCase):
 
     def test_the_working_set_promise_names_what_the_join_delivers(self) -> None:
         """Row 6's prompt lists what arrives at segment 9; it now lists presence."""
-        text = (self.ROOT / "agent_prompts" / "roles"
-                / "frame_agent.md").read_text(encoding="utf-8")
+        text = default_prompts().role_text("frame_agent") or ""
         promise = text.split("## YOUR WORKING SET", 1)[1].split("##", 1)[0]
         for prefix in PRESENCE:
             with self.subTest(prefix=prefix):
@@ -393,16 +392,10 @@ class TestComicBranch(unittest.TestCase):
     def test_the_panel_records_what_it_drew_for_the_package_to_bind(self) -> None:
         """The page package unions final panel manifestations, so a body drawn
         and not recorded is a body no reference can be bound for."""
-        text = (self.ROOT / "agent_prompts" / "roles" / "panel_agent.md").read_text(
-            encoding="utf-8"
-        )
+        text = default_prompts().role_text("panel_agent") or ""
         self.assertIn("presence[]", text)
         self.assertIn("union", text)
-        example = json.loads(
-            (self.ROOT / "agent_prompts" / "examples" / "panel_agent.json").read_text(
-                encoding="utf-8"
-            )
-        )
+        example = json.loads(example_document("panel_agent") or "{}")
         drawn = [n for n in example["nodes"] if "presence" in n]
         self.assertTrue(drawn)
         for node in drawn:
@@ -411,9 +404,7 @@ class TestComicBranch(unittest.TestCase):
                     self.assertTrue(cid.startswith(("xtr_", "crd_")))
 
     def test_the_panel_prompt_carries_the_same_authority_line(self) -> None:
-        text = (self.ROOT / "agent_prompts" / "roles" / "panel_agent.md").read_text(
-            encoding="utf-8"
-        )
+        text = default_prompts().role_text("panel_agent") or ""
         self.assertIn("Applicability is what is in the space", text)
         self.assertIn("mass", text)
         # And no size-based visibility rule, which is the comic form of the

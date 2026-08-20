@@ -155,10 +155,9 @@ class VideoV2ContractTests(unittest.TestCase):
         self.assertEqual(AGENTS["video_motion_agent"].patch_fields, ("video_motion_plan_v2",))
 
     def test_clip_planner_prompt_owns_primary_and_ordered_reference_wire(self) -> None:
-        root = Path(__file__).resolve().parents[1]
-        prompt = (root / "agent_prompts" / "roles" / "clip_planner_agent.md").read_text(
-            encoding="utf-8"
-        )
+        from storyatom.agents.roles import default_prompts
+
+        prompt = default_prompts().role_text("clip_planner_agent") or ""
         self.assertIn("opening frame's authored details always enter the package", prompt)
         self.assertIn("Both lists may be empty", prompt)
         self.assertIn("The closed role vocabulary is", prompt)

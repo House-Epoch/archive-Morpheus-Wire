@@ -108,4 +108,6 @@ def test_page_schema_uses_current_agent_envelope() -> None:
 def test_alignment_roles_exist_for_every_new_or_changed_agent() -> None:
     root = Path(__file__).resolve().parents[1]
     for name in ("body_roster_agent", "presence_agent", "choreography_agent", "movement_action_agent"):
-        assert (root / "agent_prompts" / "roles" / f"{name}.md").is_file()
+        folder = root / "agent_prompts" / "agents" / name
+        for filename in ("1_role.md", "2_emit.md", "3_thinking.md"):
+            assert (folder / filename).is_file()

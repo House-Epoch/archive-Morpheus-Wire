@@ -20,6 +20,7 @@ from storyatom.package.video_prompt import (
     clip_for_frame,
     validate_agent_clip_plan,
 )
+from storyatom.agents.roles import default_prompts, example_document
 from storyatom.store.db import Store
 
 
@@ -281,8 +282,8 @@ class WorkedExampleTests(unittest.TestCase):
     """
 
     def plan(self) -> dict:
-        raw = ROOT / "agent_prompts" / "examples" / "video_prompt_agent.json"
-        for patch in json.loads(raw.read_text(encoding="utf-8"))["patches"]:
+        raw = example_document("video_prompt_agent")
+        for patch in json.loads(raw or "{}")["patches"]:
             if patch["field"] == "video_prompt_plan":
                 return patch["value"]
         self.fail("the example emits no video_prompt_plan")
@@ -334,8 +335,7 @@ class RolePromptShapeTests(unittest.TestCase):
     """
 
     def role(self) -> str:
-        path = ROOT / "agent_prompts" / "roles" / "video_prompt_agent.md"
-        return path.read_text(encoding="utf-8")
+        return default_prompts().role_text("video_prompt_agent") or ""
 
     def test_the_role_keeps_the_headings_the_mandates_slice_on(self) -> None:
         for heading in ("## Your job", "## What you emit", "## You must not"):

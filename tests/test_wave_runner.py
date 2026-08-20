@@ -2274,12 +2274,15 @@ class TestRolePrompt(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="storyatom-prompts-"))
         self.addCleanup(shutil.rmtree, self.tmp, True)
-        (self.tmp / "roles").mkdir()
-        (self.tmp / "creative").mkdir()
-        (self.tmp / "scope" / "full-feature").mkdir(parents=True)
-        (self.tmp / "roles" / "cast_agent.md").write_text("ROLE TEXT", encoding="utf-8")
-        (self.tmp / "creative" / "balanced.md").write_text("FREEDOM TEXT", encoding="utf-8")
-        (self.tmp / "scope" / "full-feature" / "cast_agent.md").write_text(
+        agent = self.tmp / "agents" / "cast_agent"
+        agent.mkdir(parents=True)
+        (agent / "1_role.md").write_text("ROLE TEXT", encoding="utf-8")
+        (self.tmp / "shared_context" / "creative_freedom").mkdir(parents=True)
+        (self.tmp / "shared_context" / "scope").mkdir(parents=True)
+        (self.tmp / "shared_context" / "creative_freedom" / "balanced.md").write_text(
+            "FREEDOM TEXT", encoding="utf-8"
+        )
+        (self.tmp / "shared_context" / "scope" / "feature_length.md").write_text(
             "OVERLAY TEXT", encoding="utf-8"
         )
         self.prompts = PromptSet(prompts_dir=self.tmp)
@@ -2313,7 +2316,7 @@ class TestRolePrompt(unittest.TestCase):
         with self.assertRaises(MissingRolePrompt) as caught:
             self.prompts.role_prompt("chrono_agent", self.policy)
         message = str(caught.exception)
-        self.assertIn("chrono_agent.md", message)
+        self.assertIn("1_role.md", message)
         self.assertIn(str(self.tmp), message)
 
     def test_a_scope_with_no_overlay_simply_has_none(self) -> None:

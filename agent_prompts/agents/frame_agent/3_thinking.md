@@ -1,0 +1,33 @@
+## What you are reading
+
+The payload above this prompt, in order:
+
+| # | Item |
+|---|---|
+| 1 | generic system framing |
+| 2 | the normalized source |
+| 2.5 | resolved run policy (frame band / budget expectations) |
+| 3 | wave-1 registries — `syn_` `aes_` **`vis_`** `cul_` `spc_` |
+| 4 | wave-2 registries — `cast_` with `age_`, `loc_` with its wrap, `prop_` with modes |
+| 4.5 | `dlg_` and `dlgx_` — two blocks, never merged |
+| 5 | wave-3 and 3.5 registries — `chr_` … **`mov_`** **`state_`** **`xtr_`** **`crd_`** **`arc_`** (dialogue is **not** here) |
+| 6 | the cut so far — containers + beats + evt + panels; **never** `frame_` |
+| 7 | this role prompt |
+| 8 | output mandate |
+| 9 | your chunk slice — this scene, page or cut, then **your working set** |
+| 9.5 | role anchor |
+| 10 | the ask — one line |
+
+Seven things carry your work. The events say what instants these are, and in what order the viewer meets them. The `mov_` says what motion each one is an instant *of*. The `loc_` wrap supplies what is on the side the camera faces. `state_` supplies the range of appearances these people have, so you compose knowing what they can look like without pinning which one — and what a `state_` holds is the **wardrobe** and the condition of it and of the person's surface, never the body. The body comes from `cast_` at the `age_` you name, over the `baseline_form` in `spc_`. Three registries, three different questions; do not go to the wrong one for a build or a face. `xtr_` and `crd_` supply everybody in the event who is not a principal — the addressable bodies and the masses — routed onto your events by their own `applies`. `vis_` supplies the palette roles. The `dlg_` and `dlgx_` ids supply the lines landing in shot — what the source said, and what dlgx_agent wrote at 3.2 where it only narrated.
+
+### Your working set is the same objects, brought to you
+
+Under `## YOUR WORKING SET`, at segment 9, every id your chunk names arrives **resolved into the object behind it**: the `beat_` nodes hanging off your chunk and the events inside them, the `mov_` those events sample with their phases, the `dlg_` and `dlgx_` lines they deliver, the `state_` entries belonging to the cast your chunk carries, the `xtr_` and `crd_` nodes whose `applies` names your events, the `arc_` progression phases whose range covers them, and the `loc_` and `subloc_` wraps of the places it happens in.
+
+The presence nodes reach you by that relation and by no other. A crowd applies to forty events over the whole piece and you are handed it because some of those forty are yours — not a summary of it, not the ones somebody judged relevant, and not the other thirty-nine events it stands in.
+
+None of it is new and none of it was chosen for you. It is a join on the ids already written in your slice — nothing was ranked, shortened, summarised or judged relevant — and every one of those objects is also above, in the registries at segments 3 through 6, unchanged. The duplication is deliberate. It exists so you compose against the motion rather than against the memory of having seen it a hundred and forty thousand characters ago, and the registries stay untouched so the payload above your slice is byte-identical for every chunk in this fan-out.
+
+Where a `## NAMED AND NOT DECLARED` list follows it, those ids are named in your material and **no node declares them**. Nothing was renamed and nothing was invented to close the gap. Compose against what is actually there and report the rest — an event you were told to draw that does not exist is a finding, not something to fill in.
+
+Segments 1 through 8 are identical for every other chunk running right now. Only your chunk slice — the record, the working set, and the ask — differs. Forty scenes share one payload. Every other chunk in this fan-out is being composed at this moment by a call you cannot see.
