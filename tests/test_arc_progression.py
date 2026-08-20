@@ -49,9 +49,14 @@ from storyatom.intake.normalize import reflow
 from storyatom.policy import resolve_policy
 from storyatom.store.db import Store
 from storyatom.store.query import arc_progression_bounds, arcs_missing_progression
+from storyatom.agents.roles import default_prompts, example_document
 from storyatom.waves.spec import AGENTS, WAVE_ORDER
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def _role(name: str) -> str:
+    return default_prompts().role_text(name) or ""
 
 
 def seed(store: Store) -> None:
@@ -409,9 +414,7 @@ class TestScheduling(unittest.TestCase):
     def test_the_superseded_blindness_argument_is_rewritten(self) -> None:
         """A durable note that still said Movement and Arc must stay blind
         siblings would lead a later agent straight back to it."""
-        role = (ROOT / "agent_prompts" / "roles" / "arc_agent.md").read_text(
-            encoding="utf-8"
-        )
+        role = _role("arc_agent")
         self.assertNotIn(
             "`movement_action_agent`, `viewer_agent` and `states_agent` are "
             "running now and you read none of them",
@@ -436,9 +439,7 @@ class TestNoNodeRule(unittest.TestCase):
     """
 
     def setUp(self) -> None:
-        self.role = (ROOT / "agent_prompts" / "roles" / "arc_agent.md").read_text(
-            encoding="utf-8"
-        )
+        self.role = _role("arc_agent")
 
     def test_the_three_way_distinction_is_stated(self) -> None:
         self.assertIn("featured and changing", self.role)
@@ -477,28 +478,20 @@ class TestComicIntake(unittest.TestCase):
         load = AGENTS["panel_agent"].load_bearing
         self.assertIn("mov_", load)
         self.assertIn("arc_", load)
-        text = (ROOT / "agent_prompts" / "roles" / "panel_agent.md").read_text(
-            encoding="utf-8"
-        )
+        text = _role("panel_agent")
         self.assertIn("beside `mov_`, never instead of it", text)
 
     def test_neither_may_print_raw_arc_prose_into_a_generation_prompt(self) -> None:
         """The panel description already expresses the character truth by what
         it chose to draw; restating the bullet pastes a character note onto a
         picture, and the comic generation prompt inherits it."""
-        panel = (ROOT / "agent_prompts" / "roles" / "panel_agent.md").read_text(
-            encoding="utf-8"
-        )
-        page = (ROOT / "agent_prompts" / "roles" / "page_agent.md").read_text(
-            encoding="utf-8"
-        )
+        panel = _role("panel_agent")
+        page = _role("page_agent")
         self.assertIn("Do not print it", panel)
         self.assertIn("you do not quote it", page)
 
     def test_the_page_reads_it_for_rhythm_and_authors_nothing(self) -> None:
-        page = (ROOT / "agent_prompts" / "roles" / "page_agent.md").read_text(
-            encoding="utf-8"
-        )
+        page = _role("page_agent")
         self.assertIn("rhythm", page)
         self.assertIn("invent an event", page)
 
@@ -521,9 +514,7 @@ class TestDownstreamIntake(unittest.TestCase):
         self.assertNotIn("arc_", AGENTS["arc_agent"].load_bearing)
 
     def test_the_role_prompt_carries_the_phase_contract(self) -> None:
-        text = (ROOT / "agent_prompts" / "roles" / "arc_agent.md").read_text(
-            encoding="utf-8"
-        )
+        text = _role("arc_agent")
         self.assertIn("progression[]", text)
         self.assertIn("from_chr", text)
         self.assertIn("to_chr", text)
@@ -532,11 +523,7 @@ class TestDownstreamIntake(unittest.TestCase):
         self.assertIn("choreography", text)      # performance instead of person
 
     def test_the_worked_example_demonstrates_it(self) -> None:
-        example = json.loads(
-            (ROOT / "agent_prompts" / "examples" / "arc_agent.json").read_text(
-                encoding="utf-8"
-            )
-        )
+        example = json.loads(example_document("arc_agent") or "{}")
         phases = example["nodes"][0]["progression"]
         self.assertGreater(len(phases), 1)
         for phase in phases:
@@ -549,11 +536,7 @@ class TestDownstreamIntake(unittest.TestCase):
                 )
 
     def test_the_example_phases_run_forward_and_do_not_overlap(self) -> None:
-        example = json.loads(
-            (ROOT / "agent_prompts" / "examples" / "arc_agent.json").read_text(
-                encoding="utf-8"
-            )
-        )
+        example = json.loads(example_document("arc_agent") or "{}")
         phases = example["nodes"][0]["progression"]
         for earlier, later in zip(phases, phases[1:]):
             with self.subTest(after=later["from_chr"]):
@@ -561,12 +544,8 @@ class TestDownstreamIntake(unittest.TestCase):
 
     def test_the_downstream_prompts_say_arc_never_overrides_the_authored_node(self) -> None:
         """The authority line, in both consumers, because it is the one that slips."""
-        frame = (ROOT / "agent_prompts" / "roles" / "frame_agent.md").read_text(
-            encoding="utf-8"
-        )
-        video = (ROOT / "agent_prompts" / "roles" / "video_prompt_agent.md").read_text(
-            encoding="utf-8"
-        )
+        frame = _role("frame_agent")
+        video = _role("video_prompt_agent")
         self.assertIn("arc_", frame)
         self.assertIn("arc_", video)
         self.assertIn("mov_", frame)

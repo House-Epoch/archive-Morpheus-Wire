@@ -73,7 +73,7 @@ def emit_section(agent: str) -> str:
     will go wrong" is discussion, and what is being checked is the table an agent
     reads to decide what keys to write.
     """
-    text = PROMPTS.role_path(agent).read_text(encoding="utf-8")
+    text = PROMPTS.emit_path(agent).read_text(encoding="utf-8")
     out: list[str] = []
     inside = False
     fenced = False
@@ -106,7 +106,10 @@ def emit_names(agent: str) -> set[str]:
 
 
 def load(agent: str) -> dict[str, Any]:
-    return json.loads(PROMPTS.example_path(agent).read_text(encoding="utf-8"))
+    raw = example_document(agent)
+    if raw is None:
+        raise FileNotFoundError(PROMPTS.emit_path(agent))
+    return json.loads(raw)
 
 
 def node_agents() -> list[str]:
@@ -174,10 +177,10 @@ class RolePromptsNameCid(unittest.TestCase):
                 self.assertIn("mandatory completion audit", mandate)
 
     def test_error_owning_role_prompts_require_set_closure(self) -> None:
-        states = PROMPTS.role_path("states_agent").read_text(encoding="utf-8")
-        props = PROMPTS.role_path("prop_agent").read_text(encoding="utf-8")
-        frames = PROMPTS.role_path("frame_agent").read_text(encoding="utf-8")
-        clips = PROMPTS.role_path("clip_planner_agent").read_text(encoding="utf-8")
+        states = PROMPTS.role_text("states_agent") or ""
+        props = PROMPTS.role_text("prop_agent") or ""
+        frames = PROMPTS.role_text("frame_agent") or ""
+        clips = PROMPTS.role_text("clip_planner_agent") or ""
 
         self.assertIn("Mandatory identity closure before you emit", states)
         self.assertIn("copied byte-for-byte from the cast registry", states)
@@ -210,14 +213,16 @@ class ExamplesExist(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "examples").mkdir()
-            (root / "examples" / "viewer_agent.json").write_text(
-                '{"nodes": [', encoding="utf-8"
+            emit = root / "agents" / "viewer_agent"
+            emit.mkdir(parents=True)
+            (emit / "2_emit.md").write_text(
+                "## A worked answer — `viewer_agent`\n\n```json\n{\"nodes\": [\n```\n",
+                encoding="utf-8",
             )
             broken = PromptSet(prompts_dir=root)
             with self.assertRaises(MalformedExample) as caught:
                 broken.example_document("viewer_agent")
-            self.assertIn("viewer_agent.json", str(caught.exception))
+            self.assertIn("2_emit.md", str(caught.exception))
 
 
 class ExampleEnvelopes(unittest.TestCase):
@@ -661,7 +666,7 @@ class RolePromptsDescribeTheFanOutTheyHave(unittest.TestCase):
         for agent in sorted(AGENTS):
             if AGENTS[agent].fanout == FANOUT_ROSTER_THEN_EACH:
                 continue
-            text = PROMPTS.role_path(agent).read_text(encoding="utf-8").lower()
+            text = (PROMPTS.role_text(agent) or "").lower()
             with self.subTest(agent=agent):
                 self.assertNotIn(
                     "roster call",

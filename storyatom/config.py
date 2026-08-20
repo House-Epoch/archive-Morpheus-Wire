@@ -166,14 +166,14 @@ class Config:
     # prompt set.
 
     @property
-    def roles_dir(self) -> Path:
-        """`agent_prompts/roles/<agent>.md` — segment 7, the role prompt."""
-        return self.prompts_dir / "roles"
+    def agents_dir(self) -> Path:
+        """`agent_prompts/agents/<agent>/{1_role,2_emit,3_thinking}.md`."""
+        return self.prompts_dir / "agents"
 
     @property
-    def notes_dir(self) -> Path:
-        """`agent_prompts/notes/<agent>.md` — the design note a role is written from."""
-        return self.prompts_dir / "notes"
+    def shared_context_dir(self) -> Path:
+        """`agent_prompts/shared_context/` — creative freedom and scope packs."""
+        return self.prompts_dir / "shared_context"
 
     @property
     def design_dir(self) -> Path:

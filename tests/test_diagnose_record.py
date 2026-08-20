@@ -470,14 +470,19 @@ class PromptSet(Fixture):
 
     def prompts(self, name: str, body: str) -> Prompts:
         root = self.tmp / name
-        (root / "roles").mkdir(parents=True, exist_ok=True)
-        (root / "examples").mkdir(parents=True, exist_ok=True)
-        (root / "roles" / "cast_agent.md").write_text(body, encoding="utf-8")
-        (root / "roles" / "beat_agent.md").write_text(
-            "## What you emit\nnodes\n", encoding="utf-8"
+        cast = root / "agents" / "cast_agent"
+        beat = root / "agents" / "beat_agent"
+        cast.mkdir(parents=True, exist_ok=True)
+        beat.mkdir(parents=True, exist_ok=True)
+        (cast / "1_role.md").write_text(body, encoding="utf-8")
+        (cast / "2_emit.md").write_text(
+            "## A worked answer — `cast_agent`\n\n```json\n"
+            + json.dumps({"nodes": [{"cid": "cast_lyra"}]})
+            + "\n```\n",
+            encoding="utf-8",
         )
-        (root / "examples" / "cast_agent.json").write_text(
-            json.dumps({"nodes": [{"cid": "cast_lyra"}]}), encoding="utf-8"
+        (beat / "1_role.md").write_text(
+            "## What you emit\nnodes\n", encoding="utf-8"
         )
         return Prompts(root=root)
 
@@ -516,12 +521,13 @@ class PromptSet(Fixture):
         )
 
     def test_the_hash_covers_the_overlays_too(self):
-        """Not just `roles/`. A scope overlay is in the payload as much as the
+        """Not just `agents/`. A scope overlay is in the payload as much as the
         role file is, and an edit to one is an edit to what the agent was told."""
         prompts = self.prompts("overlay", "## What you emit\nnodes\n")
         first, _, _ = R.prompt_hashes(prompts.root)
-        (prompts.root / "scope").mkdir(parents=True, exist_ok=True)
-        (prompts.root / "scope" / "trailer.md").write_text("short", encoding="utf-8")
+        dest = prompts.root / "shared_context" / "scope"
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / "trailer.md").write_text("short", encoding="utf-8")
         second, _, _ = R.prompt_hashes(prompts.root)
         self.assertNotEqual(first, second)
 

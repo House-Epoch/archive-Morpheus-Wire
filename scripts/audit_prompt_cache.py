@@ -134,7 +134,7 @@ def report_static(freedom: str, scope: str) -> int:
     if missing:
         print(
             f"\n  no role prompt on disk for: {', '.join(sorted(missing))}\n"
-            f"  (agent_prompts/roles/<agent>.md — segment 7 has no substitute)"
+            f"  (agent_prompts/agents/<agent>/1_role.md — segment 7 has no substitute)"
         )
 
     if rows:

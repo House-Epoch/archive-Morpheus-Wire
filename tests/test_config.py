@@ -102,14 +102,16 @@ class ModelMapTests(unittest.TestCase):
 class PathTests(unittest.TestCase):
     def test_prompt_dirs_hang_off_prompts_dir(self) -> None:
         cfg = make_config()
-        self.assertEqual(cfg.roles_dir, cfg.prompts_dir / "roles")
-        self.assertEqual(cfg.notes_dir, cfg.prompts_dir / "notes")
+        self.assertEqual(cfg.agents_dir, cfg.prompts_dir / "agents")
+        self.assertEqual(cfg.shared_context_dir, cfg.prompts_dir / "shared_context")
         self.assertEqual(cfg.design_dir, cfg.prompts_dir / "design")
 
     def test_prompt_dirs_exist_in_the_repo(self) -> None:
         cfg = make_config()
-        for path in (cfg.roles_dir, cfg.notes_dir, cfg.design_dir):
+        for path in (cfg.agents_dir, cfg.shared_context_dir, cfg.design_dir):
             self.assertTrue(path.is_dir(), f"missing prompt directory: {path}")
+        self.assertTrue((cfg.agents_dir / "cast_agent" / "1_role.md").is_file())
+        self.assertTrue((cfg.shared_context_dir / "scope" / "feature_length.md").is_file())
 
     def test_store_path_is_per_project(self) -> None:
         cfg = make_config(sandbox_root=Path("/tmp/sandboxes"))

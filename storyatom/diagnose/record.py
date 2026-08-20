@@ -638,10 +638,10 @@ def prompt_hashes(root: Path) -> tuple[str, dict[str, str], dict[str, str]]:
         whole.update(b"\0")
         whole.update(digest.encode("ascii"))
         whole.update(b"\n")
-        if relative.startswith("roles/") and path.suffix == ".md":
-            roles[path.stem] = digest
-        elif relative.startswith("examples/") and path.suffix == ".json":
-            examples[path.stem] = digest
+        if relative.startswith("agents/") and path.name == "1_role.md":
+            roles[path.parent.name] = digest
+        elif relative.startswith("agents/") and path.name == "2_emit.md":
+            examples[path.parent.name] = digest
     return whole.hexdigest(), roles, examples
 
 

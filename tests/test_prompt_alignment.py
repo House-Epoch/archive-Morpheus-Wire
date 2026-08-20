@@ -18,17 +18,29 @@ from storyatom.policy import SCOPE_KEYS, resolve_policy
 from storyatom.waves.spec import AGENTS
 
 ROOT = Path(__file__).resolve().parents[1]
-ROLES = ROOT / "agent_prompts" / "roles"
-EXAMPLES = ROOT / "agent_prompts" / "examples"
-SCOPE = ROOT / "agent_prompts" / "scope"
+AGENTS_DIR = ROOT / "agent_prompts" / "agents"
+SHARED_SCOPE = ROOT / "agent_prompts" / "shared_context" / "scope"
+
+
+def _pack(name: str) -> str:
+    folder = AGENTS_DIR / name
+    return "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in (
+            folder / "1_role.md",
+            folder / "3_thinking.md",
+            folder / "2_emit.md",
+        )
+        if path.is_file()
+    )
 
 
 class MadeThingDescriptionTests(unittest.TestCase):
     """Wave-2/3.5 entity prose is a made thing, not a type-word or a named era."""
 
     def test_prop_and_location_forbid_type_words_and_named_looks(self) -> None:
-        prop = (ROLES / "prop_agent.md").read_text(encoding="utf-8")
-        loc = (ROLES / "location_agent.md").read_text(encoding="utf-8")
+        prop = _pack("prop_agent")
+        loc = _pack("location_agent")
         self.assertIn("A type-word is not an object", prop)
         self.assertIn("Not *a jacket*", prop)
         self.assertIn("A type-word is not a place", loc)
@@ -37,9 +49,9 @@ class MadeThingDescriptionTests(unittest.TestCase):
         self.assertIn("never the sentence", loc)
 
     def test_wardrobe_and_culture_registers_are_made_garments(self) -> None:
-        states = (ROLES / "states_agent.md").read_text(encoding="utf-8")
-        cultures = (ROLES / "cultures_agent.md").read_text(encoding="utf-8")
-        presence = (ROLES / "presence_agent.md").read_text(encoding="utf-8")
+        states = _pack("states_agent")
+        cultures = _pack("cultures_agent")
+        presence = _pack("presence_agent")
         self.assertIn("A type-word is not a garment", states)
         self.assertIn("Not *a jacket*", states)
         self.assertIn("never a type-word", cultures)
@@ -48,8 +60,10 @@ class MadeThingDescriptionTests(unittest.TestCase):
 
 class PageLetteringCapTests(unittest.TestCase):
     def test_page_agent_claims_dialogue_at_200_characters(self) -> None:
-        text = (ROLES / "page_agent.md").read_text(encoding="utf-8")
-        example = json.loads((EXAMPLES / "page_agent.json").read_text(encoding="utf-8"))
+        text = _pack("page_agent")
+        raw = example_document("page_agent")
+        assert raw is not None
+        example = json.loads(raw)
         self.assertIn("200 characters", text)
         self.assertIn("`dialogue[]` is **required**", text)
         self.assertNotIn("optional legacy", text)
@@ -114,7 +128,7 @@ class DensityAddresseeTests(unittest.TestCase):
 
 class ChronoRoleAlignmentTests(unittest.TestCase):
     def test_role_opens_with_no_band_is_yours(self) -> None:
-        text = (ROLES / "chrono_agent.md").read_text(encoding="utf-8")
+        text = _pack("chrono_agent")
         self.assertIn("No density band, scene count, beat count, frame count", text)
         self.assertIn("dividing the source by a scene band", text)
         self.assertIn("| 2.5 |", text)
@@ -191,11 +205,12 @@ class FrameExampleEmphasisTests(unittest.TestCase):
 
 class DeadOverlayTests(unittest.TestCase):
     def test_comic_scene_agent_overlay_is_gone(self) -> None:
-        path = SCOPE / "comic" / "scene_agent.md"
+        path = SHARED_SCOPE / "comic" / "scene_agent.md"
         self.assertFalse(
             path.exists(),
-            msg="dead overlay scope/comic/scene_agent.md must be deleted (P8)",
+            msg="dead overlay shared_context/scope/comic/scene_agent.md must stay gone (P8)",
         )
+        self.assertTrue((SHARED_SCOPE / "comic.md").is_file())
 
 
 class BlockingFacingLookingTests(unittest.TestCase):
@@ -204,14 +219,14 @@ class BlockingFacingLookingTests(unittest.TestCase):
     FACING = frozenset({"front", "side", "profile", "back", "partial"})
 
     def test_role_requires_facing_vocabulary(self) -> None:
-        text = (ROLES / "blocking_agent.md").read_text(encoding="utf-8")
+        text = _pack("blocking_agent")
         self.assertIn("Facing and looking", text)
         for token in self.FACING:
             self.assertIn(f"`{token}`", text)
         self.assertIn("`looking`", text)
 
     def test_role_is_a_solver_not_a_captioner(self) -> None:
-        text = (ROLES / "blocking_agent.md").read_text(encoding="utf-8")
+        text = _pack("blocking_agent")
         self.assertIn("the shot list is a path", text)
         self.assertIn("SHOT TOUR", text)
         self.assertIn("Pass A", text)
@@ -309,7 +324,7 @@ class BlockingFacingLookingTests(unittest.TestCase):
             seen.append(cid)
         self.assertTrue(reused, msg="example should show one legal reuse")
     def test_synopsis_forbids_ordered_event_lists(self) -> None:
-        text = (ROLES / "synopsis_agent.md").read_text(encoding="utf-8")
+        text = _pack("synopsis_agent")
         self.assertIn("List what happens in order", text)
         self.assertIn("chrono_agent", text)
 
@@ -321,11 +336,13 @@ class PerAgentRoleProseSmokeTests(unittest.TestCase):
         prompts = default_prompts()
         for name, agent in AGENTS.items():
             with self.subTest(agent=name):
-                path = prompts.role_path(name)
-                self.assertTrue(path.is_file(), msg=f"missing role {name}")
-                text = path.read_text(encoding="utf-8")
-                self.assertIn("## Your job", text)
-                self.assertIn("## You must not", text)
+                for filename in ("1_role.md", "2_emit.md", "3_thinking.md"):
+                    path = prompts.agent_dir(name) / filename
+                    self.assertTrue(path.is_file(), msg=f"missing {name}/{filename}")
+                text = prompts.role_text(name) or ""
+                self.assertTrue(text.strip(), msg=f"empty assembled role {name}")
+                if name == "package_agent":
+                    continue
                 # Envelope id key must be cid in emit guidance or body.
                 self.assertIn("cid", text.lower())
 

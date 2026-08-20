@@ -25,8 +25,8 @@ from the thing that already says it:
   `canon`               id grammar, NAMESPACES, TAG_VOCABULARY, validate, find_cids
   `agents.roles`        the envelope keys — `cid`, `nodes`, `patches`, `roster`
   `store.query`         EXTENT_PREFIXES: which namespaces can claim source at all
-  `agent_prompts/roles` the coordinate mode, and the section a finding points at
-  `agent_prompts/examples` whether the declared shape is actually demonstrated
+  `agent_prompts/agents` the coordinate mode, and the section a finding points at
+  `agent_prompts/agents/<agent>/2_emit.md` whether the declared shape is demonstrated
 
 A harness that hardcoded what `cast_agent` emits would be a second source of
 truth, and it would drift the first time somebody edited the roster. Where a fact
@@ -40,7 +40,7 @@ headings, which is what makes the section mechanical rather than a guess.
 `fix_class` routes the work:
 
   `prompt_wording`   an edit to the named section
-  `missing_example`  `agent_prompts/examples/<agent>.json` does not demonstrate
+  `missing_example`  `agent_prompts/agents/<agent>/2_emit.md` does not demonstrate
                      the case — checked by reading the file, never assumed
   `schema_gap`       the contract itself does not say; the prompt and the
                      machine-readable half disagree
@@ -143,7 +143,7 @@ FIX_CLASSES: tuple[str, ...] = (
     FIX_ENGINE_BUG,
 )
 
-# The seven `##` headings every role prompt in `agent_prompts/roles/` carries.
+# The seven `##` headings every agent pack in `agent_prompts/agents/` carries.
 # All thirty files have exactly these, which is the property that makes `prompt`
 # derivable rather than authored: a check knows which part of the contract it
 # tests, and the section is a lookup from that. A role file that renames one of
@@ -349,13 +349,19 @@ class Prompts:
     _cache: dict[str, Any] = field(default_factory=dict, compare=False, repr=False)
 
     def role_path(self, agent: str) -> Path:
-        return self.root / "roles" / f"{agent}.md"
+        return self.root / "agents" / agent / "1_role.md"
+
+    def emit_path(self, agent: str) -> Path:
+        return self.root / "agents" / agent / "2_emit.md"
+
+    def thinking_path(self, agent: str) -> Path:
+        return self.root / "agents" / agent / "3_thinking.md"
 
     def example_path(self, agent: str) -> Path:
-        return self.root / "examples" / f"{agent}.json"
+        return self.emit_path(agent)
 
     def role(self, agent: str) -> str:
-        """The role prompt's text, or "" where there is no file.
+        """The assembled role text, or "" where there is no ``1_role.md``.
 
         "" rather than a raise. A missing role file is `roles.MissingRolePrompt`
         at call time and the run already stopped over it; a diagnostic that
@@ -364,25 +370,30 @@ class Prompts:
         """
         key = f"role:{agent}"
         if key not in self._cache:
-            path = self.role_path(agent)
-            self._cache[key] = (
-                path.read_text(encoding="utf-8") if path.is_file() else ""
-            )
+            from storyatom.agents.roles import PromptSet
+
+            text = PromptSet(prompts_dir=self.root).role_text(agent)
+            self._cache[key] = text or ""
         return self._cache[key]
 
     def example(self, agent: str) -> Any:
         """The worked example parsed, or None where there is no file or no JSON."""
         key = f"example:{agent}"
         if key not in self._cache:
-            path = self.example_path(agent)
+            from storyatom.agents.roles import MalformedExample, PromptSet
+
             value: Any = None
-            if path.is_file():
+            try:
+                raw = PromptSet(prompts_dir=self.root).example_document(agent)
+            except MalformedExample:
+                # `roles.example_document` raises over this before the wave
+                # runs. Here it means only that this file cannot answer a
+                # routing question, so it does not.
+                raw = None
+            if raw is not None:
                 try:
-                    value = json.loads(path.read_text(encoding="utf-8"))
-                except (OSError, json.JSONDecodeError):
-                    # `roles.example_document` raises `MalformedExample` over
-                    # this before the wave runs. Here it means only that this
-                    # file cannot answer a routing question, so it does not.
+                    value = json.loads(raw)
+                except json.JSONDecodeError:
                     value = None
             self._cache[key] = value
         return self._cache[key]
@@ -405,13 +416,25 @@ def default_prompts() -> Prompts:
 # Deriving the routing
 # --------------------------------------------------------------------------- #
 
+_SECTION_FILE = {
+    SECTION_JOB: "1_role.md",
+    SECTION_READING: "3_thinking.md",
+    SECTION_EMIT: "2_emit.md",
+    SECTION_CANON: "2_emit.md",
+    SECTION_FAILURE: "2_emit.md",
+    SECTION_MUST_NOT: "2_emit.md",
+    SECTION_COORDINATES: "2_emit.md",
+}
+
+
 def _prompt_at(agent: str, section: str) -> str:
     """`prompt` — the file and the heading, in a form that opens."""
-    return f"agent_prompts/roles/{agent}.md — '## {section}'"
+    name = _SECTION_FILE.get(section, "1_role.md")
+    return f"agent_prompts/agents/{agent}/{name} — '## {section}'"
 
 
 def _example_ref(agent: str) -> str:
-    return f"agent_prompts/examples/{agent}.json"
+    return f"agent_prompts/agents/{agent}/2_emit.md"
 
 
 def _example_cids(prompts: Prompts | None, agent: str) -> frozenset[str]:
@@ -1178,7 +1201,7 @@ def _cid_key_class(prompts: Prompts | None, agent: str, key: str) -> str:
     contract that names the other spelling in order to refuse it, and routing on
     one sends a reader to reconcile a contract that is already reconciled.
 
-    So the question is put to `agent_prompts/examples/<agent>.json`, which states
+    So the question is put to `agent_prompts/agents/<agent>/2_emit.md`, which states
     the shape rather than describing it:
 
       the example keys a node under the wrong spelling   `schema_gap` — the two

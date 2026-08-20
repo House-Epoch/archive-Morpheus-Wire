@@ -349,11 +349,8 @@ class TestRoleAnchor(ContextTestCase):
         for name, wave in (("lore_agent", "3"), ("beat_agent", "5"),
                            ("location_agent", "2"), ("blocking_agent", "7")):
             with self.subTest(agent=name):
-                text = roles.role_anchor(
-                    name, (Path("agent_prompts/roles") / f"{name}.md").read_text(
-                        encoding="utf-8"
-                    )
-                )
+                assembled = roles.default_prompts().role_text(name) or ""
+                text = roles.role_anchor(name, assembled)
                 self.assertLessEqual(len(text), 1600)
                 self.assertGreater(len(text), 400)
 
@@ -723,12 +720,7 @@ class TestSynopsis(ContextTestCase):
         territory it brushes. The worked example is the artifact that has to hold
         the line, because it is the shape every call of this lens is taught.
         """
-        example = json.loads(
-            (
-                Path(__file__).resolve().parents[1]
-                / "agent_prompts" / "examples" / "synopsis_agent.json"
-            ).read_text(encoding="utf-8")
-        )
+        example = json.loads(roles.example_document("synopsis_agent") or "{}")
         (node,) = example["nodes"]
         self.assertEqual(node["cid"], "syn_main")
         self.assertEqual(example["edges"], [])

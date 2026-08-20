@@ -9,6 +9,7 @@ or deterministic layer repairs that authored plan after the fact.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -58,6 +59,15 @@ _JOIN = "\n\n"
 _LAYERED_VIDEO_PATCHERS = frozenset(
     {"clip_planner_agent", "video_acting_agent", "video_motion_agent"}
 )
+_SCOPE_PACK = {
+    "comic": "comic",
+    "short-film": "short_film",
+    "feature-length": "feature_length",
+    "full-feature": "feature_length",
+    "trailer": "trailer",
+}
+_WORKED_ANSWER_HEADING = "## A worked answer —"
+_JSON_FENCE = re.compile(r"```json\s*\n(.*?)```", re.DOTALL)
 
 
 class MalformedExample(ValueError):
@@ -73,28 +83,61 @@ class PromptSet:
     prompts_dir: Path
 
     @property
-    def roles_dir(self) -> Path:
-        return self.prompts_dir / "roles"
+    def agents_dir(self) -> Path:
+        return self.prompts_dir / "agents"
 
     @property
-    def examples_dir(self) -> Path:
-        return self.prompts_dir / "examples"
+    def shared_context_dir(self) -> Path:
+        return self.prompts_dir / "shared_context"
+
+    def agent_dir(self, agent: str) -> Path:
+        return self.agents_dir / agent
 
     def role_path(self, agent: str) -> Path:
-        return self.roles_dir / f"{agent}.md"
+        return self.agent_dir(agent) / "1_role.md"
+
+    def emit_path(self, agent: str) -> Path:
+        return self.agent_dir(agent) / "2_emit.md"
+
+    def thinking_path(self, agent: str) -> Path:
+        return self.agent_dir(agent) / "3_thinking.md"
 
     def example_path(self, agent: str) -> Path:
-        return self.examples_dir / f"{agent}.json"
+        """Worked examples live in ``2_emit.md``, not a sibling JSON tree."""
+        return self.emit_path(agent)
 
     def overlay_path(self, agent: str, policy: "RunPolicy") -> Path:
-        return self.prompts_dir / "scope" / policy.scope.overlay_dir() / f"{agent}.md"
+        # Shared pack — one file per scope, not a leftover per-agent overlay.
+        del agent
+        pack = _SCOPE_PACK.get(policy.scope.name, policy.scope.name.replace("-", "_"))
+        return self.shared_context_dir / "scope" / f"{pack}.md"
 
     def freedom_path(self, policy: "RunPolicy") -> Path:
-        return self.prompts_dir / "creative" / f"{policy.freedom.tier}.md"
+        return self.shared_context_dir / "creative_freedom" / f"{policy.freedom.tier}.md"
+
+    def role_text(self, agent: str) -> str | None:
+        """Authored role as ``1_role`` + ``3_thinking`` + ``2_emit`` (example stripped).
+
+        Speak-order of the payload is unchanged: this blob is still segment 7's
+        first piece, then overlay, freedom, standing.
+        """
+        role = _read(self.role_path(agent))
+        if role is None:
+            return None
+        parts = [role]
+        thinking = _read(self.thinking_path(agent))
+        if thinking:
+            parts.append(thinking)
+        emit = _read(self.emit_path(agent))
+        if emit:
+            stripped = _without_worked_example(emit)
+            if stripped:
+                parts.append(stripped)
+        return _JOIN.join(part.strip() for part in parts if part.strip())
 
     def role_prompt(self, agent: str, policy: "RunPolicy") -> str:
         """Assemble the agent role, scope overlay, freedom text, and standing rule."""
-        role = _read(self.role_path(agent))
+        role = self.role_text(agent)
         if role is None:
             raise MissingRolePrompt(
                 f"segment 7 for {agent} is {self.role_path(agent)}, and that file is "
@@ -115,14 +158,14 @@ class PromptSet:
         return _JOIN.join(part.strip() for part in parts if part.strip())
 
     def example_document(self, agent: str) -> str | None:
-        raw = _read(self.example_path(agent))
+        raw = _example_json(_read(self.emit_path(agent)))
         if raw is None:
             return None
         try:
             json.loads(raw)
         except json.JSONDecodeError as exc:
             raise MalformedExample(
-                f"{self.example_path(agent)} is the worked example embedded in "
+                f"{self.emit_path(agent)} is the worked example embedded in "
                 f"{agent}'s output mandate, and it does not parse: {exc}."
             ) from exc
         return raw
@@ -523,3 +566,21 @@ def _read(path: Path) -> str | None:
     if not path.is_file():
         return None
     return path.read_text(encoding="utf-8").strip()
+
+
+def _without_worked_example(text: str) -> str:
+    start = text.find(_WORKED_ANSWER_HEADING)
+    if start < 0:
+        return text.strip()
+    return text[:start].strip()
+
+
+def _example_json(text: str | None) -> str | None:
+    if not text:
+        return None
+    start = text.find(_WORKED_ANSWER_HEADING)
+    search = text[start:] if start >= 0 else ""
+    match = _JSON_FENCE.search(search)
+    if match is None:
+        return None
+    return match.group(1).strip()

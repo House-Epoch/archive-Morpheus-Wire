@@ -95,11 +95,14 @@ def main(argv: list[str] | None = None) -> int:
 
     print("\nPATHS")
     print(f"  sandboxes   {cfg.sandbox_root}")
-    print(f"  roles       {cfg.roles_dir}")
-    roles = len(list(cfg.roles_dir.glob('*.md'))) if cfg.roles_dir.exists() else 0
-    examples = ROOT / "agent_prompts" / "examples"
-    n_ex = len(list(examples.glob('*.json'))) if examples.exists() else 0
-    print(f"  role prompts {roles:>3}   output examples {n_ex:>3}   agents {len(AGENTS):>3}")
+    print(f"  agents      {cfg.agents_dir}")
+    roles = (
+        len(list(cfg.agents_dir.glob("*/1_role.md"))) if cfg.agents_dir.exists() else 0
+    )
+    n_ex = (
+        len(list(cfg.agents_dir.glob("*/2_emit.md"))) if cfg.agents_dir.exists() else 0
+    )
+    print(f"  role prompts {roles:>3}   emit packs {n_ex:>3}   agents {len(AGENTS):>3}")
     if roles < len(AGENTS) or n_ex < len(AGENTS):
         ok = False
         print("  WARNING: an agent without a role prompt cannot run, and one without an")
