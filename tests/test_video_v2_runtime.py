@@ -145,7 +145,8 @@ def test_v2_primary_overflow_is_transported_not_rejected() -> None:
     assert primary_s == 10
     assert durations == (4.0,)
     assert len(prompts) == 1
-    assert "[CONTINUATION WINDOW]" in prompts[0]
+    assert "[PROVIDER DURATION WINDOW]" in prompts[0]
+    assert "[CONTINUATION WINDOW]" not in prompts[0]
     assert "t=10.00s through t=14.00s" in prompts[0]
     assert "Keep going." in prompts[0]
     assert "Primary words only." not in prompts[0]

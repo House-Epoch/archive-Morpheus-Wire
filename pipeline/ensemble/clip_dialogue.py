@@ -8,9 +8,11 @@ canonical clip, and only then uses Whisper to verify spoken coverage.
 
 Legacy clip extension prompts retain their historical meaning: they are motion
 preprompts available to the transcript-driven repair loop and run only when
-Whisper says canonical dialogue is still missing. V2 transport segments carry an
-explicit ``[CONTINUATION WINDOW]`` marker; callers may also force the same
-semantics with ``authored_extensions_required=True``.
+Whisper says canonical dialogue is still missing. Story Atom v2 authored
+transport segments carry an explicit ``[CONTINUATION WINDOW]`` marker; callers
+may also force the same semantics with ``authored_extensions_required=True``.
+Morpheus provider-window overflow uses ``[PROVIDER DURATION WINDOW]`` instead and
+must not take the typed-v2 path, or Whisper repair is skipped after the stitch.
 """
 
 from __future__ import annotations
@@ -318,6 +320,51 @@ def _verify_completed_dialogue(
     )
     return ClipDialogueOutcome(
         "incomplete", clip_path, segments=segments, detail=detail
+    )
+
+
+def apply_provider_continuations(
+    frame_id: str,
+    clip_path: Path,
+    prompts: Sequence[str],
+    durations: Sequence[float] = (),
+    *,
+    context: DialogueExtensionContext | None = None,
+    project_dir: Path | None = None,
+    log: Callable[..., None] = _default_log,
+    dry_run: bool = False,
+) -> ClipDialogueOutcome:
+    """Apply Morpheus transport continuations, then leave dialogue QA to its own path.
+
+    Primary overflow above one Grok request is a provider-window stitch, not a
+    Story Atom authored extension. Marking it with ``[CONTINUATION WINDOW]``
+    made ``complete_clip_dialogue`` treat it as typed v2 and refuse Whisper
+    repair after the stitch — live 12s/14s clips rendered but failed closed on
+    remaining dialogue.
+    """
+    if not clip_path.exists() and not dry_run:
+        return ClipDialogueOutcome("skipped:missing_clip", clip_path)
+    try:
+        base = context or build_dialogue_extension_context(
+            Path(project_dir or clip_path.parent), log=log
+        )
+    except Exception as exc:  # noqa: BLE001
+        return ClipDialogueOutcome("failed", clip_path, detail=str(exc))
+    segments, error = _run_authored_extensions(
+        frame_id,
+        clip_path,
+        prompts,
+        durations,
+        context=base,
+        log=log,
+        dry_run=dry_run,
+    )
+    if error:
+        return ClipDialogueOutcome("failed", clip_path, segments=segments, detail=error)
+    return ClipDialogueOutcome(
+        "extended" if segments else "skipped:no_dialogue",
+        clip_path,
+        segments=segments,
     )
 
 
