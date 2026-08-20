@@ -174,8 +174,6 @@ def create_project(
     source_files = []
     if seed_file:
         source_files.append(f"source_files/{Path(seed_file).name}")
-    else:
-        source_files.append("source_files/pitch.md")
 
     # Write onboarding config with full detail
     freedom = creative_freedom_contract(creative_freedom)
