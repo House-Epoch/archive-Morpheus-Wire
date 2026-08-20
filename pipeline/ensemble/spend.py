@@ -114,11 +114,8 @@ _STAGE_ROUTE_KEYS: dict[str, str] = {
 # retry is funded when it happens instead of held up front.
 _IMAGE_RETRY_HEADROOM = 2.0
 
-# Upper clamp on the seconds a single clip may request, mirroring the render
-# clamp in pipeline/ensemble/media_plan. Used as the per-clip fallback when a
-# beat carries no usable duration_target -- NOT as a flat assumption for every
-# clip, which is what quoted a 40-beat trailer of 5s clips at twice its real
-# ceiling (see _clip_seconds).
+# Seconds billed for one clip whose duration is unknown. One Grok request
+# window, not a cap on authored length: known 14s clips bill 14s.
 _WORST_CASE_CLIP_SECONDS = 10.0
 
 
@@ -221,9 +218,10 @@ def _clip_second_price() -> float | None:
 def _clip_seconds(beat: Any) -> float:
     """Seconds this beat's clip will actually request.
 
-    Mirrors the render clamp in ``pipeline.ensemble.media_plan`` so the ceiling
-    prices the duration the runtime asks for. A beat with no usable target
-    falls back to the full clamp.
+    Morpheus prices the authored duration. The 10s Grok ceiling is a transport
+    window, not a billing cap: a 14s clip is one 10s generate plus a 4s
+    continuation, still 14 billed seconds. Unknown duration still falls back
+    to one full provider window so a missing target cannot render unpaid.
     """
     try:
         target = float(getattr(beat, "duration_target", 0.0) or 0.0)
@@ -231,7 +229,7 @@ def _clip_seconds(beat: Any) -> float:
         return _WORST_CASE_CLIP_SECONDS
     if target <= 0:
         return _WORST_CASE_CLIP_SECONDS
-    return max(1.0, min(_WORST_CASE_CLIP_SECONDS, target))
+    return max(1.0, target)
 
 
 def _price(stage: MediaStage) -> float:
@@ -647,12 +645,19 @@ def build_spend_plan(
         )
         raise SpendAuthorizationError(f"{stage} plan has no payable items")
     if verdict.source.startswith("storyatom"):
+        clip_seconds = None
+        if stage == "clips" and project_dir is not None:
+            from pipeline.storyatom.packages.clip_transport import clip_seconds_for_spend_items
+
+            mapped = clip_seconds_for_spend_items(project_dir, verdict.items)
+            clip_seconds = mapped or None
         return finalize_spend_plan(
             project_id=Path(project_dir).name,  # type: ignore[arg-type]
             stage=stage,
             authoring_hash=verdict.authoring_hash,
             authoring_revision=verdict.authoring_revision,
             items=verdict.items,
+            clip_seconds=clip_seconds,
         )
     graph = stamp_content_hash(graph)  # type: ignore[arg-type]
     return finalize_spend_plan(
