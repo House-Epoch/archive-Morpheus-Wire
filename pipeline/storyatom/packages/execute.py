@@ -931,7 +931,7 @@ def _format_v2_primary_overflow_segment(
     lines = [
         VIDEO_V2_PROVIDER_PRESET,
         (
-            "[CONTINUATION WINDOW] Continue the same logical clip from authored "
+            "[PROVIDER DURATION WINDOW] Continue the same logical clip from authored "
             f"primary t={start_s:.2f}s through t={end_s:.2f}s. Do not replay "
             "earlier dialogue or action."
         ),
@@ -1579,29 +1579,25 @@ async def execute_planned_item(
 
         extension_prompts: tuple[str, ...] = ()
         extension_durations: tuple[float, ...] = ()
+        transport_prompts: tuple[str, ...] = ()
         if overflow_prompts:
-            extension_prompts = tuple(
+            transport_prompts = tuple(
                 lead_with_video_clip_prefix(item) for item in overflow_prompts
             )
-            extension_durations = overflow_durations
         if spec.extension_duration_s:
             if spec.is_v2:
                 authored_prompts, authored_durations = _v2_extension_transport(
                     package, spec.extension_duration_s
                 )
-                extension_prompts = (
-                    *extension_prompts,
-                    *(lead_with_video_clip_prefix(item) for item in authored_prompts),
+                extension_prompts = tuple(
+                    lead_with_video_clip_prefix(item) for item in authored_prompts
                 )
-                extension_durations = (*extension_durations, *authored_durations)
+                extension_durations = authored_durations
             else:
                 if spec.extension_prompt:
-                    extension_prompts = (*extension_prompts, spec.extension_prompt)
+                    extension_prompts = (spec.extension_prompt,)
                 if spec.extension_duration_s:
-                    extension_durations = (
-                        *extension_durations,
-                        float(spec.extension_duration_s),
-                    )
+                    extension_durations = (float(spec.extension_duration_s),)
 
         expected_conditioning = list(dict.fromkeys(refs))
         available_after_opening = max(0, _XAI_R2V_MAX_IMAGES - 1)
@@ -1639,19 +1635,42 @@ async def execute_planned_item(
             ),
         }
         status = COMPLETE
-        if spec.owned_dialogue or spec.extension_duration_s or overflow_prompts:
+        transport_segments = 0
+        if transport_prompts:
+            from pipeline.ensemble.clip_dialogue import apply_provider_continuations
+
+            transport = await asyncio.to_thread(
+                apply_provider_continuations,
+                spec.primary_frame_id,
+                dest,
+                transport_prompts,
+                overflow_durations,
+                project_dir=root,
+            )
+            if transport.status == "failed":
+                raise RuntimeError(
+                    f"provider_duration_window_failed: {transport.detail or 'see audit'}"
+                )
+            transport_segments = transport.segments
+            dialogue_extra["provider_overflow_segments"] = transport_segments
+        if spec.owned_dialogue or spec.primary_dialogue or spec.extension_duration_s:
             from pipeline.ensemble.clip_dialogue import complete_clip_dialogue
 
+            dialogue_text = (
+                spec.owned_dialogue
+                if (extension_prompts or not spec.is_v2)
+                else (spec.primary_dialogue or spec.owned_dialogue)
+            )
             outcome = await asyncio.to_thread(
                 complete_clip_dialogue,
                 spec.primary_frame_id,
                 dest,
-                spec.owned_dialogue,
+                dialogue_text,
                 project_dir=root,
                 motion_prompt=prompt,
                 extension_prompts=extension_prompts,
                 extension_durations=extension_durations,
-                clip_seconds=float(provider_primary_s),
+                clip_seconds=float(provider_primary_s + sum(overflow_durations)),
             )
             if outcome.extended:
                 dest.write_bytes(outcome.video_path.read_bytes())
@@ -1659,7 +1678,7 @@ async def execute_planned_item(
                 {
                     "dialogue_status": outcome.status,
                     "dialogue_detail": outcome.detail or None,
-                    "dialogue_segments": outcome.segments,
+                    "dialogue_segments": outcome.segments + transport_segments,
                 }
             )
             if outcome.status in {"incomplete", "failed"}:
@@ -1678,6 +1697,8 @@ async def execute_planned_item(
                 raise RuntimeError(
                     f"{status}: {outcome.detail or 'see transcript audit'}"
                 )
+        elif transport_segments:
+            dialogue_extra["dialogue_segments"] = transport_segments
         _stamp_clip_aliases(
             state,
             item,

@@ -16,6 +16,7 @@ from pipeline import whisper_check
 from pipeline.ensemble.clip_dialogue import (
     ClipDialogueOutcome,
     DialogueExtensionContext,
+    apply_provider_continuations,
     complete_clip_dialogue,
 )
 from pipeline.graph.v5.models import DialogueLine, NarrativeGraphV5
@@ -157,6 +158,51 @@ def test_incomplete_dialogue_extends_and_merges(monkeypatch, tmp_path: Path) -> 
     assert "thirteen" in calls["extend"][0]["prompt"]
     # The recheck loop transcribes again after the extension lands.
     assert len(calls["transcribe"]) == 2
+
+
+def test_provider_duration_window_does_not_block_whisper_repair(
+    monkeypatch, tmp_path: Path
+) -> None:
+    """Overflow stitches must not be treated as typed Story Atom continuations."""
+    _allow_tracking(monkeypatch)
+    clip = _clip(tmp_path)
+    context, calls = _fake_context(
+        tmp_path,
+        transcripts=[
+            "One two three four five six seven eight nine ten eleven twelve",
+            DIALOGUE,
+        ],
+    )
+    provider_prompt = (
+        "[PROVIDER DURATION WINDOW] Continue the same logical clip from authored "
+        "primary t=10.00s through t=12.00s."
+    )
+
+    transport = apply_provider_continuations(
+        "f_001",
+        clip,
+        (provider_prompt,),
+        (2.0,),
+        context=context,
+    )
+    outcome = complete_clip_dialogue(
+        "f_001",
+        clip,
+        DIALOGUE,
+        project_dir=tmp_path,
+        motion_prompt="MOTION:\nKeep the phone call going.",
+        extension_prompts=(),
+        clip_seconds=12.0,
+        context=context,
+    )
+
+    assert transport.status == "extended"
+    assert transport.segments == 1
+    assert outcome.status == "extended"
+    assert outcome.segments == 1
+    assert any("[PROVIDER DURATION WINDOW]" in row["prompt"] for row in calls["extend"])
+    assert len(calls["transcribe"]) >= 1
+    assert clip.read_bytes().startswith(b"mp4:base+ext")
 
 
 def test_wave9_extension_prompt_supplies_motion_but_whisper_supplies_words() -> None:
