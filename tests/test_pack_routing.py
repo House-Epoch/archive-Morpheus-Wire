@@ -18,7 +18,14 @@ from storyatom.agents.roles import (
     default_prompts,
     seat7_packs,
 )
-from storyatom.context import SEG_CUT, SEG_POLICY, SEG_ROLE, build
+from storyatom.context import (
+    SEG_ASK,
+    SEG_CUT,
+    SEG_MANDATE,
+    SEG_POLICY,
+    SEG_ROLE,
+    build,
+)
 from storyatom.intake.grid import Grid
 from storyatom.intake.normalize import reflow
 from storyatom.policy import resolve_policy
@@ -135,6 +142,19 @@ class PackAttachmentTests(unittest.TestCase):
         dispatched = [spec.name for spec in agents_for("2.5", self.policy)]
         self.assertIn("dialogue_agent", dispatched)
 
+    def test_skip_does_not_paste_a_pack_into_1_role(self) -> None:
+        """A skipped pack is missing from assembly, not copied into the role file."""
+        for name in ("dialogue_agent", "synopsis_agent", "chrono_agent"):
+            with self.subTest(agent=name):
+                role = self.prompts.role_path(name).read_text(encoding="utf-8")
+                self.assertNotIn(FREEDOM_HEADER, role)
+                for header in SCOPE_HEADERS:
+                    self.assertNotIn(header, role)
+                blob = self.prompts.role_text(name) or ""
+                self.assertNotIn(FREEDOM_HEADER, blob)
+                for header in SCOPE_HEADERS:
+                    self.assertNotIn(header, blob)
+
 
 class SharedCacheIsolationTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -179,6 +199,18 @@ class SharedCacheIsolationTests(unittest.TestCase):
         self.assertIn(DENSITY_HEADING, policy.text)
         self.assertIn("### For scene_agent / page_agent / cuts_agent (wave 4)", policy.text)
         self.assertRegex(policy.text, r"\*\*\d+–\d+\*\*")
+
+    def test_skipping_a_pack_does_not_slide_later_seats(self) -> None:
+        """Seat 7 is shorter when a pack is omitted; 8+ keep their indices."""
+        for name in ("dialogue_agent", "synopsis_agent", "chrono_agent"):
+            with self.subTest(agent=name):
+                payload = self.payload(name)
+                self.assertEqual(payload.segment(SEG_POLICY).index, SEG_POLICY)
+                self.assertEqual(payload.segment(SEG_ROLE).index, SEG_ROLE)
+                self.assertEqual(payload.segment(SEG_MANDATE).index, SEG_MANDATE)
+                self.assertLess(payload.segment(SEG_POLICY).index, SEG_CUT)
+                self.assertGreater(payload.segment(SEG_MANDATE).index, SEG_ROLE)
+                self.assertIsNone(payload.segment(SEG_ASK))
 
     def test_same_wave_agents_still_share_the_cache_when_packs_differ(self) -> None:
         chrono = self.payload("chrono_agent")

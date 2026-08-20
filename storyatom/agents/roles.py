@@ -75,6 +75,8 @@ SCOPE_PACK = "scope"
 FREEDOM_PACK = "freedom"
 # Seat 7 only. Packs never ride in the shared cache (seats 1–6). An agent
 # that is not named here gets neither pack; the role still assembles.
+# Skip means the pack is absent from this assembly. Seats do not slide,
+# and the pack is not written into ``1_role.md``.
 FREEDOM_ONLY_AGENTS = frozenset({
     "synopsis_agent",
     "aesthetic_agent",
@@ -180,6 +182,8 @@ class PromptSet:
 
         Scope and creative-freedom packs attach here only, and only for the
         agents named by ``seat7_packs``. They are not shared-cache material.
+        A skipped pack is omitted from this join; later seats keep their
+        indices, and ``1_role.md`` is left untouched.
         """
         role = self.role_text(agent)
         if role is None:
