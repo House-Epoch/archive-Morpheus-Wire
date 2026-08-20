@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -445,6 +445,182 @@ def test_retry_clears_stale_failure_diagnostics_without_a_breaker(tmp_path: Path
     assert payload["prior_failure_cause"] == "project_path_too_long"
     assert "failure_cause" not in payload
     assert "stderr_excerpt" not in payload
+
+
+def test_retry_409s_while_cancel_row_is_still_draining(tmp_path: Path) -> None:
+    now = datetime.now(timezone.utc)
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        failed_job=None,
+        jobs_persistence=FakeJobsPersistence(
+            {
+                "job_key": "video_generation",
+                "status": "cancel_requested",
+                "cancel_requested": True,
+                "target_phase": 6,
+                "progress": 12,
+                "message": "Stopped by user",
+                "updated_at": now.isoformat(),
+                "project_fence_expires_at": (now + timedelta(hours=1)).isoformat(),
+                "payload": {"cancelRequested": True},
+                "worker_name": "worker:pod-a",
+            }
+        ),
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/video_generation/retry")
+
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert detail["error"] == "cancel_in_progress"
+    assert "still stopping" in detail["message"]
+    assert not any(name == "spawn" for name, _ in calls)
+
+
+def test_retry_finalizes_stale_cancel_then_requeues(tmp_path: Path) -> None:
+    now = datetime.now(timezone.utc)
+    recovers: list[dict[str, Any]] = []
+    updates: list[dict[str, Any]] = []
+
+    class RecordingJobsPersistence(FakeJobsPersistence):
+        async def recover_stale_pipeline_claim(self, **kwargs: Any) -> bool:
+            recovers.append(kwargs)
+            return True
+
+        async def update_pipeline_job(self, **kwargs: Any) -> dict[str, Any]:
+            updates.append(kwargs)
+            return {"status": kwargs.get("status")}
+
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        failed_job=None,
+        jobs_persistence=RecordingJobsPersistence(
+            {
+                "job_key": "video_generation",
+                "status": "cancel_requested",
+                "cancel_requested": True,
+                "target_phase": 6,
+                "active_phase": 6,
+                "progress": 12,
+                "message": "Stopped by user",
+                "updated_at": (now - timedelta(minutes=10)).isoformat(),
+                "payload": {"cancelRequested": True},
+                "result": {},
+                "worker_name": "worker:pod-a",
+            }
+        ),
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/video_generation/retry")
+
+    assert response.status_code == 200, response.json()
+    assert not updates
+    assert len(recovers) == 1
+    recover = recovers[0]
+    assert recover["status"] == "error"
+    assert recover["cancel_requested"] is True
+    payload = recover["payload"]
+    assert payload["cancelRequested"] is True
+    assert payload["cancel_finalized_by"] == "retry_worker"
+    assert payload["cancel_finalized_reason"] == "cancel_requested_without_worker_heartbeat"
+    assert payload["cancel_prior_worker_name"] == "worker:pod-a"
+    assert "cancel_finalized_at" in payload
+    assert any(name == "spawn" for name, _ in calls)
+
+
+def test_retry_finalizes_held_unexpired_cancel_via_transition(tmp_path: Path) -> None:
+    now = datetime.now(timezone.utc)
+    transitions: list[dict[str, Any]] = []
+    recovers: list[dict[str, Any]] = []
+
+    class RecordingJobsPersistence(FakeJobsPersistence):
+        async def transition_pipeline_job_if_owned(self, **kwargs: Any) -> bool:
+            transitions.append(kwargs)
+            return True
+
+        async def recover_stale_pipeline_claim(self, **kwargs: Any) -> bool:
+            recovers.append(kwargs)
+            return True
+
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        failed_job=None,
+        jobs_persistence=RecordingJobsPersistence(
+            {
+                "job_key": "video_generation",
+                "status": "cancel_requested",
+                "cancel_requested": True,
+                "target_phase": 6,
+                "active_phase": 6,
+                "progress": 12,
+                "message": "Stopped by user",
+                "updated_at": (now - timedelta(seconds=100)).isoformat(),
+                "project_fence_expires_at": (now + timedelta(hours=1)).isoformat(),
+                "project_fence_token": "fence-token-a",
+                "project_fence_version": 3,
+                "payload": {"cancelRequested": True},
+                "result": {},
+                "worker_name": "worker:pod-a",
+            }
+        ),
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/video_generation/retry")
+
+    assert response.status_code == 200, response.json()
+    assert not recovers
+    assert len(transitions) == 1
+    transition = transitions[0]
+    assert transition["worker_name"] == "worker:pod-a"
+    assert transition["project_fence_token"] == "fence-token-a"
+    assert transition["project_fence_version"] == 3
+    assert transition["status"] == "error"
+    assert transition["cancel_requested"] is True
+    assert any(name == "spawn" for name, _ in calls)
+
+
+def test_retry_409s_when_fenced_finalize_declines(tmp_path: Path) -> None:
+    now = datetime.now(timezone.utc)
+    recovers: list[dict[str, Any]] = []
+
+    class DecliningJobsPersistence(FakeJobsPersistence):
+        async def recover_stale_pipeline_claim(self, **kwargs: Any) -> bool:
+            recovers.append(kwargs)
+            return False
+
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        failed_job=None,
+        jobs_persistence=DecliningJobsPersistence(
+            {
+                "job_key": "video_generation",
+                "status": "cancel_requested",
+                "cancel_requested": True,
+                "target_phase": 6,
+                "progress": 12,
+                "message": "Stopped by user",
+                "updated_at": (now - timedelta(minutes=10)).isoformat(),
+                "payload": {"cancelRequested": True},
+                "result": {},
+                "worker_name": "worker:pod-a",
+            }
+        ),
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/video_generation/retry")
+
+    assert response.status_code == 409
+    assert response.status_code != 500
+    assert recovers
+    assert not any(name == "spawn" for name, _ in calls)
 
 
 def test_clear_failure_refuses_while_the_owning_worker_is_heartbeating(tmp_path: Path) -> None:

@@ -1092,10 +1092,10 @@ async def repair_wedged_cancel_requested_jobs(persistence) -> int:
     the flag, `/retry` and `/cancel` both 409, and the (project_id, job_key)
     primary key blocks re-enqueue of that job key for the project.
 
-    This sweeper reuses the `worker_health_signals` freshness check from
-    :func:`repair_stale_running_jobs` so a cancel that a healthy worker is
-    still draining is left alone, and re-reads each row before writing so a
-    worker that finalized between the listing and the write is not stomped.
+    The listing gate (``CANCEL_REQUESTED_FINALIZE_SECONDS``, 300s) is the
+    drain window. A stale row is finalized even if that worker name is still
+    heartbeating idle. Each row is re-read before writing so a worker that
+    finalized between the listing and the write is not stomped.
     """
     if CANCEL_REQUESTED_FINALIZE_SECONDS <= 0:
         return 0
@@ -1133,10 +1133,6 @@ async def repair_wedged_cancel_requested_jobs(persistence) -> int:
     rows = [row for row in rows if _job_matches_worker_origin(row)]
     if not rows:
         return 0
-    fresh_names = await _fresh_worker_names(
-        persistence,
-        stale_seconds=max(90.0, CANCEL_REQUESTED_FINALIZE_SECONDS / 2),
-    )
     repaired = 0
     now_iso = now.isoformat()
     for row in rows:
@@ -1153,8 +1149,6 @@ async def repair_wedged_cancel_requested_jobs(persistence) -> int:
             or str(payload.get("last_worker_host") or "").strip()
             or str(payload.get("workerName") or "").strip()
         )
-        if prior_worker and prior_worker in fresh_names:
-            continue
         updated_at = _parse_utc_datetime(row.get("updated_at"))
         wedged_age_seconds = int((now - updated_at).total_seconds()) if updated_at else None
         # Same fail-closed re-read as the stale-running repair: a worker may
@@ -1195,9 +1189,6 @@ async def repair_wedged_cancel_requested_jobs(persistence) -> int:
             continue
         fresh_updated = _parse_utc_datetime(fresh.get("updated_at"))
         if fresh_updated and (now - fresh_updated).total_seconds() < CANCEL_REQUESTED_FINALIZE_SECONDS:
-            continue
-        fresh_worker = str(fresh.get("worker_name") or fresh.get("claimed_by") or "").strip()
-        if fresh_worker and fresh_worker in fresh_names:
             continue
         # Drop the build pin so the operator's follow-up /retry (or a fresh
         # catch-up enqueue) is claimable by whatever worker revision is live.
@@ -4303,7 +4294,7 @@ def _job_ownership_lost(row: dict | None, claimed_job: dict | None = None) -> bo
     if claimed and claimed != WORKER_NAME:
         return True
     row_status = str(row.get("status") or "").strip().lower()
-    if row_status and row_status != "running":
+    if row_status and row_status not in {"running", "cancel_requested"}:
         return True
     expected_token, expected_version = _job_fence_binding(claimed_job)
     current_token, current_version = _job_fence_binding(row)

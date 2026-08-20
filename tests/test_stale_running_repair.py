@@ -196,7 +196,7 @@ def test_repair_wedged_cancel_requested_jobs_preserves_the_existing_result(monke
     assert persistence.updates[0]["result"] == {"clip_count": 2, "last_clip": "clip_002.mp4"}
 
 
-def test_repair_wedged_cancel_requested_jobs_skips_heartbeating_worker(monkeypatch) -> None:
+def test_repair_wedged_cancel_requested_jobs_finalizes_stale_row_even_if_worker_heartbeating(monkeypatch) -> None:
     monkeypatch.setattr(worker, "CANCEL_REQUESTED_FINALIZE_SECONDS", 300.0)
     monkeypatch.setattr(worker, "CANCEL_REQUESTED_REPAIR_LIMIT", 5)
     monkeypatch.setattr(worker, "WORKER_ORIGIN", "deploy-hermetic-v2")
@@ -224,5 +224,7 @@ def test_repair_wedged_cancel_requested_jobs_skips_heartbeating_worker(monkeypat
 
     repaired = asyncio.run(worker.repair_wedged_cancel_requested_jobs(persistence))
 
-    assert repaired == 0
-    assert persistence.updates == []
+    assert repaired == 1
+    assert len(persistence.updates) == 1
+    assert persistence.updates[0]["status"] == "error"
+    assert persistence.updates[0]["cancel_requested"] is True
