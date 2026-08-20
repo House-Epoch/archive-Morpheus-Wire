@@ -15,9 +15,11 @@ from pipeline.storyatom.packages.clip_runtime import (
     overlay_clip_plan_row,
     v2_reference_order_block,
 )
+from pipeline.storyatom.packages.clip_transport import provider_primary_duration_s
 from pipeline.storyatom.packages.execute import (
     _v2_extension_transport,
     _v2_ordered_reference_paths,
+    _v2_primary_overflow_transport,
     _v2_reference_inputs,
 )
 
@@ -109,6 +111,44 @@ def test_v2_primary_request_contains_primary_dialogue_only() -> None:
     assert "Primary words only." not in motion
     assert "Extension words only." not in motion
     assert "cast_lyra: pitch mid" in motion
+
+
+def test_v2_runtime_accepts_story_atom_primary_durations_above_one_grok_request() -> None:
+    package = _package()
+    package["duration_s"] = 14
+    spec = clip_runtime_spec(package)
+    assert spec.duration_s == 14
+    package["duration_s"] = 16
+    with pytest.raises(RuntimeError, match="outside Story Atom window 2..15"):
+        clip_runtime_spec(package)
+
+
+def test_v2_primary_overflow_is_transported_not_rejected() -> None:
+    assert provider_primary_duration_s(10) == (10, 0)
+    assert provider_primary_duration_s(12) == (10, 2)
+    assert provider_primary_duration_s(14) == (10, 4)
+    assert provider_primary_duration_s(11) == (9, 2)
+
+    package = _package()
+    package["duration_s"] = 14
+    package["acting"]["dialogue"].append(
+        {
+            "dialogue_id": "dlg_overflow",
+            "speaker_id": "cast_lyra",
+            "text": "Keep going.",
+            "start_s": 11.0,
+            "end_s": 12.5,
+            "delivery": "quietly",
+        }
+    )
+    primary_s, prompts, durations = _v2_primary_overflow_transport(package, 14)
+    assert primary_s == 10
+    assert durations == (4.0,)
+    assert len(prompts) == 1
+    assert "[CONTINUATION WINDOW]" in prompts[0]
+    assert "t=10.00s through t=14.00s" in prompts[0]
+    assert "Keep going." in prompts[0]
+    assert "Primary words only." not in prompts[0]
 
 
 def test_v2_opening_anchor_uses_exact_renderer_text_once() -> None:

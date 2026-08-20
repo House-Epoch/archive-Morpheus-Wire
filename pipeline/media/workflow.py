@@ -981,6 +981,7 @@ async def _run_package_family(
 ) -> WorkflowReport:
     """Plan, authorize, and execute one authoritative package family."""
     from pipeline.storyatom.packages.clip_runtime import clip_runtime_spec
+    from pipeline.storyatom.packages.clip_transport import billed_clip_seconds
     from pipeline.storyatom.packages.execute import execute_packages
     from pipeline.storyatom.packages.registry import LANE_LEGACY_PACKAGE
     from pipeline.storyatom.packages.planner import (
@@ -1044,7 +1045,9 @@ async def _run_package_family(
             except Exception as exc:
                 report.fail(item.identity, f"{type(exc).__name__}: {exc}")
                 continue
-            clip_seconds[spec.clip_id] = float(spec.duration_s)
+            billed = billed_clip_seconds(item.package)
+            clip_seconds[spec.clip_id] = billed
+            clip_seconds[item.identity] = billed
             valid_payable.append(item)
         payable = valid_payable
         if not payable:

@@ -132,8 +132,11 @@ def test_clip_seconds_track_the_beat_not_the_clamp():
 
     assert _clip_seconds(_Beat(5.0)) == 5.0
     assert _clip_seconds(_Beat(3.25)) == 3.25
-    # Clamped at both ends, mirroring pipeline.ensemble.media_plan.
-    assert _clip_seconds(_Beat(45.0)) == _WORST_CASE_CLIP_SECONDS
+    # Unknown duration still falls back to one provider window. A known
+    # 14s or 45s clip is priced at those seconds: Grok's 10s ceiling is a
+    # transport window, not a billing cap.
+    assert _clip_seconds(_Beat(45.0)) == 45.0
+    assert _clip_seconds(_Beat(14.0)) == 14.0
     assert _clip_seconds(_Beat(0.1)) == 1.0
     # No usable target falls back to the full clamp rather than free.
     assert _clip_seconds(_Beat(0)) == _WORST_CASE_CLIP_SECONDS

@@ -16,6 +16,14 @@ VIDEO_V2_SCHEMA = "storyatom.video_generation.v2"
 _VOICE_FIELDS = ("pitch", "timbre", "tone", "delivery")
 _VOICE_MARKERS = ("speaker voice details", "audio fx")
 _V2_ANCHOR_ROLES = frozenset({"opening_anchor", "intermediate_anchor", "terminal_anchor"})
+# Story Atom video_generation.v2 authors primary_duration_s as 2..15. The
+# xAI Grok Imagine 1.5 request is still 1..10s; execute.py partitions the
+# overflow into continuation windows. Rejecting 12-14s here left live clips
+# waiting_for_story_atom forever while provider_ready stayed true.
+STORYATOM_V2_PRIMARY_MIN_S = 2
+STORYATOM_V2_PRIMARY_MAX_S = 15
+STORYATOM_V2_EXTENSION_MIN_S = 2
+STORYATOM_V2_EXTENSION_MAX_S = 15
 
 VIDEO_V2_PROVIDER_PRESET = """[STORY ATOM VIDEO PACKAGE]
 Use the exact authored inputs below. Do not invent, rewrite, or reorder."""
@@ -666,7 +674,10 @@ def _v2_runtime_spec(package: dict[str, Any]) -> ClipRuntimeSpec:
         raise RuntimeError("v2 frames_consumed does not exactly match Story Atom frames[] order")
 
     duration_s = _int_in_window(
-        package.get("duration_s"), minimum=2, maximum=10, label="clip duration_s"
+        package.get("duration_s"),
+        minimum=STORYATOM_V2_PRIMARY_MIN_S,
+        maximum=STORYATOM_V2_PRIMARY_MAX_S,
+        label="clip duration_s",
     )
     extension = _v2_dict(package.get("extension"), "extension")
     budget = extension.get("budget_s")
@@ -675,8 +686,8 @@ def _v2_runtime_spec(package: dict[str, Any]) -> ClipRuntimeSpec:
     else:
         extension_duration_s = _int_in_window(
             budget,
-            minimum=2,
-            maximum=15,
+            minimum=STORYATOM_V2_EXTENSION_MIN_S,
+            maximum=STORYATOM_V2_EXTENSION_MAX_S,
             label="clip extension budget_s",
         )
 
