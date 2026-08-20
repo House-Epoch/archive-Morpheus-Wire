@@ -1042,6 +1042,17 @@ def test_job_ownership_lost_detection(monkeypatch) -> None:
     assert worker._job_ownership_lost(
         {"status": "running", "worker_name": "worker:pod-a"}
     ) is False
+    # Owned cancel_requested is still this worker (heartbeat already accepts it).
+    assert worker._job_ownership_lost(
+        {"status": "cancel_requested", "worker_name": "worker:pod-a"}
+    ) is False
+    # Terminal / requeued statuses remain loss.
+    assert worker._job_ownership_lost(
+        {"status": "error", "worker_name": "worker:pod-a"}
+    ) is True
+    assert worker._job_ownership_lost(
+        {"status": "complete", "worker_name": "worker:pod-a"}
+    ) is True
     # Re-claimed by another worker after our heartbeats failed.
     assert worker._job_ownership_lost(
         {"status": "running", "worker_name": "worker:pod-b"}

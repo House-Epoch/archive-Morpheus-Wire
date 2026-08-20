@@ -11,7 +11,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
-from web.sidecar_pipeline_jobs import target_phase_is_user_stoppable
+from web.sidecar_pipeline_jobs import parse_utc_datetime, target_phase_is_user_stoppable
 from web.sidecar_worker_payloads import WORKER_HEALTH_TABLE, positive_int_env
 
 
@@ -140,6 +140,21 @@ def _cancel_row_owner(row: dict[str, Any], payload: dict[str, Any]) -> str:
         or str(payload.get("last_worker_host") or "").strip()
         or str(payload.get("workerName") or "").strip()
     )
+
+
+def _cancel_row_still_draining(row: dict[str, Any]) -> bool:
+    """True only while a cancel_requested row is still a live drain."""
+    grace = max(60, positive_int_env("MORPHEUSWIRE_CANCEL_DRAIN_GRACE_SECONDS", default=90))
+    updated_at = parse_utc_datetime(row.get("updated_at"))
+    if updated_at is None:
+        return False
+    now = datetime.now(timezone.utc)
+    if (now - updated_at).total_seconds() >= grace:
+        return False
+    expires_at = parse_utc_datetime(row.get("project_fence_expires_at"))
+    if expires_at is None:
+        return False
+    return expires_at > now
 
 
 async def _worker_is_heartbeating(persistence: Any, worker_name: str) -> bool:
@@ -952,22 +967,140 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                 # bug to anyone who just pressed Stop; say what is actually
                 # happening so the Studio can surface a wait, not a failure.
                 if str(job.get("status") or "").strip().lower() == "cancel_requested":
+                    if _cancel_row_still_draining(job):
+                        raise HTTPException(
+                            status_code=409,
+                            detail={
+                                "error": "cancel_in_progress",
+                                "job_key": worker_id,
+                                "status": "cancel_requested",
+                                "message": (
+                                    f"Worker '{worker_id}' is still stopping. Wait a moment "
+                                    "and resume again."
+                                ),
+                            },
+                        )
+                    payload = (
+                        dict(job.get("payload") or {})
+                        if isinstance(job.get("payload"), dict)
+                        else {}
+                    )
+                    now = datetime.now(timezone.utc)
+                    updated_at = parse_utc_datetime(job.get("updated_at"))
+                    wedged_age_seconds = (
+                        int((now - updated_at).total_seconds()) if updated_at else None
+                    )
+                    finalize_payload = dict(payload)
+                    finalize_payload.update(
+                        {
+                            "cancelRequested": True,
+                            "cancel_finalized_at": now.isoformat(),
+                            "cancel_finalized_by": "retry_worker",
+                            "cancel_finalized_reason": "cancel_requested_without_worker_heartbeat",
+                            "cancel_prior_worker_name": _cancel_row_owner(job, payload) or None,
+                            "cancel_prior_updated_at": job.get("updated_at"),
+                            "cancel_wedged_age_seconds": wedged_age_seconds,
+                        }
+                    )
+                    fence_expires_at = parse_utc_datetime(
+                        job.get("project_fence_expires_at")
+                    )
+                    fence_token = str(job.get("project_fence_token") or "").strip() or None
+                    try:
+                        fence_version = (
+                            int(job.get("project_fence_version"))
+                            if job.get("project_fence_version") is not None
+                            else None
+                        )
+                    except (TypeError, ValueError):
+                        fence_version = None
+                    progress = int(job.get("progress") or 0)
+                    message = str(job.get("message") or "").strip() or "Stopped by user"
+                    active_phase = (
+                        int(job.get("active_phase") or job.get("target_phase") or 0)
+                        or None
+                    )
+                    target_phase = int(job.get("target_phase") or 0) or None
+                    result = (
+                        dict(job.get("result") or {})
+                        if isinstance(job.get("result"), dict)
+                        else {}
+                    )
+                    held_unexpired = (
+                        fence_expires_at is not None and fence_expires_at > now
+                    )
+                    try:
+                        if held_unexpired:
+                            transition = getattr(
+                                persistence, "transition_pipeline_job_if_owned", None
+                            )
+                            if not callable(transition):
+                                raise HTTPException(
+                                    status_code=503,
+                                    detail="Queue persistence is unavailable",
+                                )
+                            finalized = await transition(
+                                project_id=project_id,
+                                job_key=worker_id,
+                                worker_name=_cancel_row_owner(job, payload),
+                                project_fence_token=fence_token,
+                                project_fence_version=fence_version,
+                                status="error",
+                                progress=progress,
+                                message=message,
+                                active_phase=active_phase,
+                                target_phase=target_phase,
+                                cancel_requested=True,
+                                payload=finalize_payload,
+                                result=result,
+                            )
+                        else:
+                            recover = getattr(
+                                persistence, "recover_stale_pipeline_claim", None
+                            )
+                            if not callable(recover):
+                                raise HTTPException(
+                                    status_code=503,
+                                    detail="Queue persistence is unavailable",
+                                )
+                            finalized = await recover(
+                                project_id=project_id,
+                                job_key=worker_id,
+                                observed_lease_token=fence_token,
+                                observed_fence_version=fence_version,
+                                stale_before=now.isoformat(),
+                                status="error",
+                                progress=progress,
+                                message=message,
+                                cancel_requested=True,
+                                payload=finalize_payload,
+                                result=result,
+                            )
+                    except HTTPException:
+                        raise
+                    except Exception:
+                        # Fence RPCs return false on decline; a raised 40001
+                        # (or any other write failure) must still be 409.
+                        raise HTTPException(
+                            status_code=409,
+                            detail=f"Worker '{worker_id}' is not in a retryable failed state",
+                        ) from None
+                    if not finalized:
+                        raise HTTPException(
+                            status_code=409,
+                            detail=f"Worker '{worker_id}' is not in a retryable failed state",
+                        )
+                    failed_job = dict(job)
+                    failed_job["status"] = "error"
+                    failed_job["cancel_requested"] = True
+                    failed_job["payload"] = finalize_payload
+                    if job.get("target_phase") is not None:
+                        failed_job["target_phase"] = job.get("target_phase")
+                if failed_job is None:
                     raise HTTPException(
                         status_code=409,
-                        detail={
-                            "error": "cancel_in_progress",
-                            "job_key": worker_id,
-                            "status": "cancel_requested",
-                            "message": (
-                                f"Worker '{worker_id}' is still stopping. Wait a moment "
-                                "and resume again."
-                            ),
-                        },
+                        detail=f"Worker '{worker_id}' is not in a retryable failed state",
                     )
-                raise HTTPException(
-                    status_code=409,
-                    detail=f"Worker '{worker_id}' is not in a retryable failed state",
-                )
 
             target_phase = int(failed_job.get("target_phase") or 0)
             if target_phase <= 0:
