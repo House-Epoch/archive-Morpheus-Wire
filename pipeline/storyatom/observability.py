@@ -428,7 +428,7 @@ def write_agent_output_envelope(
         "call": asdict(call),
         "promptModules": [
             {
-                "path": f"vendors/story_atom/agent_prompts/{call.role}",
+                "path": f"vendors/story_atom/agent_prompts/agents/{call.role}",
                 "sha256": call.stack_hash,
             }
         ],

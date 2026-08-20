@@ -294,6 +294,29 @@ def story_atom_installed_ref(app_dir: Path | None = None) -> str:
     return read_submodule_head(submodule)
 
 
+def _prompt_library_present(submodule: Path, package_present: bool) -> bool:
+    """True only when packagePresent and the locked P2 prompt-module files exist.
+
+    An empty ``agent_prompts/``, a dlgx-only tree, a missing pack file, or a
+    pre-module roles-only tree must not count as present.
+    """
+    if not package_present:
+        return False
+    required = (
+        "agent_prompts/agents/cast_agent/1_role.md",
+        "agent_prompts/agents/cast_agent/2_emit.md",
+        "agent_prompts/agents/cast_agent/3_thinking.md",
+        "agent_prompts/shared_context/scope/comic.md",
+        "agent_prompts/shared_context/scope/short_film.md",
+        "agent_prompts/shared_context/scope/feature_length.md",
+        "agent_prompts/shared_context/scope/trailer.md",
+        "agent_prompts/shared_context/creative_freedom/strict.md",
+        "agent_prompts/shared_context/creative_freedom/balanced.md",
+        "agent_prompts/shared_context/creative_freedom/creative.md",
+    )
+    return all((submodule / rel).is_file() for rel in required)
+
+
 def story_vendor_status(app_dir: Path | None = None) -> dict[str, Any]:
     base = Path(app_dir).resolve() if app_dir is not None else default_app_dir()
     submodule = vendors_root(base) / STORY_SUBMODULE
@@ -310,7 +333,7 @@ def story_vendor_status(app_dir: Path | None = None) -> dict[str, Any]:
         # as "it matches" — an unknown vendor must never look aligned.
         "pinMatches": (installed == STORY_ATOM_PINNED_REF) if installed else None,
         "packagePresent": package_present,
-        "promptLibraryPresent": (submodule / "agent_prompts").is_dir() if package_present else False,
+        "promptLibraryPresent": _prompt_library_present(submodule, package_present),
     }
 
 
