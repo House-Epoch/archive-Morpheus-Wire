@@ -60,14 +60,22 @@ RENDER_BY_OPERATION = {
     "media_style_change": None,
 }
 # UI target-phase fallback (jobs enqueued without an explicit operation).
+# Job/operation key is authoritative. Bare target 5 is omitted on purpose:
+# script_generation and frame_generation share that number, so the fallback
+# must fail closed instead of defaulting to frames.
 OPERATION_BY_UI_TARGET = {
     1: "atom_outline",
+    2: "preproduction_build",
     3: "preproduction_build",
     4: "reference_build",
-    5: "frame_generation",
     6: "video_generation",
     7: "export",
 }
+# Validated no-child parks. preproduction_build exits 0 only after the
+# entity-review park fact is recorded or confirmed. media_style_change is
+# already finished inside the durable prelaunch fence.
+PARK_ONLY_OPERATIONS = frozenset({"preproduction_build"})
+FENCE_COMPLETED_OPERATIONS = frozenset({"media_style_change"})
 
 
 def normalize_pipeline_operation(operation: str | None) -> str | None:
@@ -118,7 +126,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def _operation(args: argparse.Namespace) -> str | None:
     if args.operation:
         return normalize_pipeline_operation(args.operation)
-    return OPERATION_BY_UI_TARGET.get(args.target_phase)
+    return _operation_from_ui_target(args.target_phase)
+
+
+def _operation_from_ui_target(target_phase: int) -> str | None:
+    """Phase-only fallback through resolve_rung (both numbering schemes)."""
+    from pipeline.phase_schedule import resolve_rung
+
+    if int(target_phase) == 5:
+        return None
+    mapped = OPERATION_BY_UI_TARGET.get(int(target_phase))
+    if not mapped:
+        return None
+    rung = resolve_rung(mapped, int(target_phase))
+    return rung.job if rung is not None else mapped
 
 
 def _require_expected_authoring_revision(args: argparse.Namespace) -> str:
@@ -321,6 +342,51 @@ async def _run_child(command: list[str], active: dict[str, asyncio.subprocess.Pr
         active.pop("process", None)
 
 
+
+def _complete_entity_review_park(args: argparse.Namespace) -> int:
+    """Exit 0 only after the entity-review park is valid and will not re-queue.
+
+    ``spatial_ready`` is true when spatial is bypassed. Stamp the park fact
+    only if spatial is enabled, so ``ensemble_next_operation`` cannot enqueue
+    ``preproduction_build`` again. Never runs the retired phase-2 writer.
+    """
+    from web.workspace_progress_v5 import spatial_bypassed
+
+    if not spatial_bypassed():
+        try:
+            _stamp_entity_park_fact(args.project_dir)
+        except Exception as exc:  # noqa: BLE001 - deterministic worker signal
+            print(f"FAIL: entity_review_park_unconfirmed: {exc}", flush=True)
+            return 2
+    print(
+        f"SUBSTAGE phase={args.target_phase} stage={PIPELINE_ENGINE} "
+        "label=Entity_review_park",
+        flush=True,
+    )
+    return 0
+
+
+def _stamp_entity_park_fact(project_dir: Path) -> None:
+    """Make spatial_ready true without reviving the spatial writer."""
+    import json
+
+    path = Path(project_dir) / "graph" / "narrative_graph.v5.json"
+    if not path.is_file():
+        raise RuntimeError("graph missing; cannot stamp entity-review park")
+    graph = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(graph, dict):
+        raise RuntimeError("graph unreadable; cannot stamp entity-review park")
+    world = graph.get("spatial_world")
+    world = dict(world) if isinstance(world, dict) else {}
+    if str(world.get("status") or "") not in {"built", "failed"}:
+        world["status"] = "failed"
+        graph["spatial_world"] = world
+        payload = json.dumps(graph, indent=2, ensure_ascii=False) + "\n"
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(payload, encoding="utf-8")
+        tmp.replace(path)
+
+
 async def _main_async(args: argparse.Namespace) -> int:
     os.environ["MORPHEUSWIRE_ENSEMBLE_BRIDGE_ACTIVE"] = "1"
     active: dict[str, asyncio.subprocess.Process] = {}
@@ -347,14 +413,26 @@ async def _main_async(args: argparse.Namespace) -> int:
                 pass
 
     plan = build_command_plan(args)
+    operation = _operation(args) or ""
     if not plan:
+        if operation in PARK_ONLY_OPERATIONS:
+            return _complete_entity_review_park(args)
+        if operation in FENCE_COMPLETED_OPERATIONS:
+            print(
+                f"SUBSTAGE phase={args.target_phase} stage={PIPELINE_ENGINE} "
+                "label=Fence_completed_no_child",
+                flush=True,
+            )
+            return 0
+        if not args.operation and int(args.target_phase) == 5:
+            print("FAIL: ambiguous_ui_target_phase", flush=True)
+            return 2
         print(
-            f"SUBSTAGE phase={args.target_phase} stage={PIPELINE_ENGINE} "
-            "label=No_ensemble_work_for_target",
+            f"FAIL: unmapped_empty_command_plan operation={operation or 'missing'} "
+            f"target_phase={args.target_phase}",
             flush=True,
         )
-        return 0
-    operation = _operation(args) or ""
+        return 2
     for index, (stage_label, command) in enumerate(plan):
         if operation == "atom_outline":
             stage_label = f"{stage_label}_atom_outline_story_atom_1_4"
@@ -433,7 +511,9 @@ if __name__ == "__main__":
 
 __all__ = [
     "DIRECT_PHASE_BY_OPERATION",
+    "FENCE_COMPLETED_OPERATIONS",
     "OPERATION_BY_UI_TARGET",
+    "PARK_ONLY_OPERATIONS",
     "RENDER_BY_OPERATION",
     "build_command_plan",
     "normalize_pipeline_operation",

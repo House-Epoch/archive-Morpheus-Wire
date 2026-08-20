@@ -509,9 +509,24 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
 
         pitch_path = project_dir / "source_files" / "pitch.md"
         pitch_path.parent.mkdir(parents=True, exist_ok=True)
-        source_text = payload.get("sourceText") or payload.get("synopsis") or ""
-        if source_text:
+        source_text = (
+            payload.get("sourceText")
+            or payload.get("synopsis")
+            or payload.get("extraDetails")
+            or payload.get("description")
+            or ""
+        )
+        if str(source_text).strip():
             pitch_path.write_text(str(source_text).strip() + "\n", encoding="utf-8")
+            rel_pitch = pitch_path.relative_to(project_dir)
+            rel_pitch_text = rel_pitch.as_posix()
+            source_files = [
+                str(item)
+                for item in (onboarding.get("sourceFiles") or [])
+                if isinstance(item, str) and item.strip()
+            ]
+            if rel_pitch_text not in source_files:
+                onboarding["sourceFiles"] = [*source_files, rel_pitch_text]
             normalized_source = persist_normalized_source(
                 project_dir, pitch_path, pitch_path.read_text(encoding="utf-8")
             )
@@ -523,7 +538,6 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
             ]
             onboarding["normalizedSources"] = [*normalized_sources, normalized_source]
             onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
-            rel_pitch = pitch_path.relative_to(project_dir)
             deps.mark_project_file_change(project_dir, rel_pitch, source="ui_concept_update")
             await deps.sync_project_asset_if_needed(project_dir, rel_pitch)
             await deps.sync_project_asset_if_needed(

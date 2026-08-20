@@ -623,6 +623,21 @@ def _active_story_atom_project(project_dir: Path) -> bool:
         return False
 
 
+
+def _mirror_create_retry(message: str) -> HTTPException:
+    """502-with-retry used when create-time storage mirror is not durable."""
+    return HTTPException(
+        status_code=502,
+        detail={
+            "code": "mirror_create_failed",
+            "message": message,
+            "state": "failed",
+            "action": "retry",
+            "retryable": True,
+        },
+    )
+
+
 async def bridge_create_project(
     payload: BridgeCreateProjectRequest,
     request: Request,
@@ -745,8 +760,21 @@ async def bridge_create_project(
         current_gate=summary.get("currentGate"),
     )
 
-    required_rel_paths = {"project_manifest.json", "source_files/onboarding_config.json"}
-    if deps.media_mirror.is_available():
+    required_rel_paths = ("project_manifest.json", "source_files/onboarding_config.json")
+    cloud_create = bool(deps.should_force_cloud_scaffold())
+    if not deps.media_mirror.is_available():
+        if cloud_create:
+            deps.gateway_log(
+                logging.ERROR,
+                "mirror_create_failed",
+                project_id=project_id,
+                reason="mirror_unavailable",
+            )
+            raise _mirror_create_retry(
+                "Project storage is not available; the worker will not be able "
+                "to claim this project. Retry the create."
+            )
+    else:
         try:
             mirror_result = await deps.media_mirror.upload_project_tree(
                 owner_user_id, project_id, project_dir
@@ -755,7 +783,7 @@ async def bridge_create_project(
                 item.split(":", 1)[0] if isinstance(item, str) else ""
                 for item in (mirror_result.get("failed") or [])
             }
-            required_missing = required_rel_paths & failed_rel_paths
+            required_missing = set(required_rel_paths) & failed_rel_paths
             if required_missing:
                 deps.gateway_log(
                     logging.ERROR,
@@ -763,13 +791,9 @@ async def bridge_create_project(
                     project_id=project_id,
                     missing=sorted(required_missing),
                 )
-                raise HTTPException(
-                    status_code=502,
-                    detail=(
-                        "Project scaffold did not fully sync to storage; the worker "
-                        f"will not be able to claim this project (missing: {', '.join(sorted(required_missing))}). "
-                        "Retry the create to regenerate the tree."
-                    ),
+                raise _mirror_create_retry(
+                    "Project scaffold did not fully sync to storage; the worker "
+                    "will not be able to claim this project. Retry the create."
                 )
             deps.gateway_log(
                 logging.INFO,
@@ -783,29 +807,74 @@ async def bridge_create_project(
             raise
         except Exception as exc:
             deps.gateway_log(
-                logging.WARNING,
+                logging.ERROR,
                 "mirror_create_failed",
                 project_id=project_id,
                 error_type=type(exc).__name__,
                 error=str(exc),
             )
+            raise _mirror_create_retry(
+                "Project scaffold did not fully sync to storage; the worker "
+                "will not be able to claim this project. Retry the create."
+            ) from None
 
     persistence = deps.get_assets_persistence(None)
-    if persistence is not None:
-        for rel_path in sorted(required_rel_paths):
-            local_path = project_dir / rel_path
-            if local_path.is_file():
-                try:
-                    await persistence.ensure_asset_synced(project_dir, rel_path, local_path=local_path)
-                except Exception as exc:
-                    deps.gateway_log(
-                        logging.WARNING,
-                        "required_asset_sync_failed",
-                        project_id=project_id,
-                        rel_path=rel_path,
-                        error_type=type(exc).__name__,
-                        error=str(exc),
-                    )
+    if persistence is None:
+        if cloud_create or deps.media_mirror.is_available():
+            deps.gateway_log(
+                logging.ERROR,
+                "mirror_create_failed",
+                project_id=project_id,
+                reason="assets_persistence_unavailable",
+            )
+            raise _mirror_create_retry(
+                "Project scaffold could not be confirmed in storage; retry the create."
+            )
+        return summary
+
+    for rel_path in required_rel_paths:
+        local_path = project_dir / rel_path
+        if not local_path.is_file():
+            deps.gateway_log(
+                logging.ERROR,
+                "required_asset_sync_failed",
+                project_id=project_id,
+                rel_path=rel_path,
+                reason="local_file_missing",
+            )
+            raise _mirror_create_retry(
+                "Project scaffold could not be confirmed in storage; retry the create."
+            )
+        try:
+            row = await persistence.ensure_asset_synced(
+                project_dir, rel_path, local_path=local_path
+            )
+        except Exception as exc:
+            deps.gateway_log(
+                logging.ERROR,
+                "required_asset_sync_failed",
+                project_id=project_id,
+                rel_path=rel_path,
+                error_type=type(exc).__name__,
+                error=str(exc),
+            )
+            raise _mirror_create_retry(
+                "Project scaffold could not be confirmed in storage; retry the create."
+            ) from None
+        storage_path = ""
+        if isinstance(row, dict):
+            storage_path = str(row.get("storage_object_path") or "").strip()
+        if not storage_path:
+            deps.gateway_log(
+                logging.ERROR,
+                "required_asset_sync_failed",
+                project_id=project_id,
+                rel_path=rel_path,
+                reason="remote_object_unconfirmed",
+            )
+            raise _mirror_create_retry(
+                "Project scaffold could not be confirmed in storage; retry the create."
+            )
     return summary
 
 

@@ -139,6 +139,32 @@ stop_maintenance_loop() {
   fi
 }
 
+# Ticket 3: worker/web boot preflight. A cached/stale image can pass the
+# Docker restore-or-fail stage and still boot without the pinned vendor.
+# Fail closed here so a drifted or empty vendor dies at boot, not mid-job.
+preflight_story_atom_vendor() {
+  local app_root
+  app_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  local vendor_init="${app_root}/vendors/story_atom/storyatom/__init__.py"
+  local pin_file="${app_root}/vendors/STORY_ATOM_REF"
+  local ref_stamp="${app_root}/vendors/story_atom/.story_atom_ref"
+  local pin=""
+  local installed=""
+  if [[ -f "${pin_file}" ]]; then
+    pin="$(tr -d '[:space:]' < "${pin_file}")"
+  fi
+  if [[ -f "${ref_stamp}" ]]; then
+    installed="$(tr -d '[:space:]' < "${ref_stamp}")"
+  fi
+  if [[ ! -f "${vendor_init}" || -z "${pin}" || "${installed}" != "${pin}" ]]; then
+    log_jsonl error story_atom_vendor_missing \
+      "story_atom_vendor_missing: vendor package missing or .story_atom_ref does not equal vendors/STORY_ATOM_REF"
+    printf 'story_atom_vendor_missing\n' >&2
+    exit 1
+  fi
+}
+
+preflight_story_atom_vendor
 start_maintenance_loop
 
 if [[ "${ROLE}" == "worker" ]]; then

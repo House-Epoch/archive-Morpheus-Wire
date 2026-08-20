@@ -1986,6 +1986,13 @@ def _build_pipeline_command(
     ]
     if operation in PIPELINE_OPERATIONS:
         command.extend(["--operation", operation])
+    elif operation:
+        LOGGER.warning(
+            "worker_operation_dropped project_id=%s operation=%s target_phase=%s",
+            project_id,
+            operation,
+            target_phase,
+        )
     if str(expected_authoring_revision or "").strip():
         command.extend(
             [
@@ -7534,6 +7541,25 @@ async def _run_claimed_job_body(
         # classifies this deterministically instead of letting the
         # subprocess fail at a downstream step with a confusing
         # "pydantic_validation" or "unknown" cause.
+        absent_remote_objects: list[str] = []
+        failed_downloads: list[str] = []
+        getter = getattr(persistence, "get_asset_by_rel_path", None)
+        for rel in missing_paths:
+            row = None
+            if callable(getter):
+                try:
+                    row = await getter(project_id, rel)
+                except Exception:  # noqa: BLE001 - classification only
+                    row = None
+            storage_path = (
+                str(row.get("storage_object_path") or "").strip()
+                if isinstance(row, dict)
+                else ""
+            )
+            if storage_path:
+                failed_downloads.append(rel)
+            else:
+                absent_remote_objects.append(rel)
         try:
             await persistence.append_pipeline_event(
                 project_id=project_id,
@@ -7546,6 +7572,8 @@ async def _run_claimed_job_body(
                 ),
                 details={
                     "missing_paths": missing_paths,
+                    "absent_remote_objects": absent_remote_objects,
+                    "failed_downloads": failed_downloads,
                     "target_phase": target_phase,
                     "worker_name": WORKER_NAME,
                     "project_dir": str(project_dir),

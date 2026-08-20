@@ -726,14 +726,30 @@ QUALITY_GATES = {
 }
 
 
-def run_quality_gate(phase_num: int, base: Path) -> bool:
-    """Quality gates disabled — not paired with current pipeline system.
+QUALITY_GATE_NONBLOCKING = True
 
-    The legacy quality gates were designed for the retired multi-overlay
-    pipeline and flag errors falsely against the new graph structure.
-    Returns True unconditionally so the pipeline never blocks on a
-    stale validation check.  Gate functions and QUALITY_GATES dict are
-    retained for backwards compatibility with callers that pass
-    ``run_quality_gate`` as a callback.
+
+def run_quality_gate(phase_num: int, base: Path) -> bool:
+    """Advisory quality check. Never the hosted blocker.
+
+    Hosted jobs enforce completion via the worker gate-fact contract, not
+    this callback. Invoke the phase body so issues are visible, then return
+    the named non-blocking constant.
     """
-    return True
+    gate = QUALITY_GATES.get(int(phase_num))
+    issues: list[str] = []
+    if gate is not None:
+        try:
+            issues = list(gate(base) or [])
+        except Exception as exc:  # noqa: BLE001 - advisory only
+            issues = [f"{type(exc).__name__}: {exc}"]
+    if issues:
+        joined = "; ".join(str(item) for item in issues)
+        if len(joined) > 500:
+            joined = f"{len(issues)} issue(s); {joined[:500]}…"
+        print(
+            f"ADVISORY quality_gate phase={phase_num} issues={joined}",
+            flush=True,
+        )
+        log_warn(f"quality_gate phase={phase_num} advisory: {joined}")
+    return QUALITY_GATE_NONBLOCKING

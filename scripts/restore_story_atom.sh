@@ -59,8 +59,8 @@ rm -rf "${story_atom_dir}"
 # helper invocation, not an expanded secret-bearing RUN command.
 token="${GITHUB_TOKEN:-${GH_TOKEN:-}}"
 if [ -z "${token}" ]; then
-  echo "FATAL: vendors/story_atom empty and GITHUB_TOKEN not set." >&2
-  echo "Railway does not checkout git submodules; set GITHUB_TOKEN on web/worker." >&2
+  echo "FATAL: vendors/story_atom empty and GITHUB_TOKEN/GH_TOKEN not set." >&2
+  echo "Railway does not checkout git submodules; set GITHUB_TOKEN or GH_TOKEN on web/worker." >&2
   exit 1
 fi
 
