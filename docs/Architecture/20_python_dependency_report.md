@@ -1,10 +1,10 @@
 # Python Dependency Report
 
-- Generated at: `2026-08-21T08:44:35.171184+00:00`
+- Generated at: `2026-08-21T10:26:48.539942+00:00`
 - Repo root: `REPO_ROOT`
-- Python modules indexed: `1198`
-- Internal dependency edges: `3765`
-- Standard-library modules referenced: `68`
+- Python modules indexed: `1200`
+- Internal dependency edges: `3770`
+- Standard-library modules referenced: `69`
 - Third-party packages referenced: `32`
 
 ## Mermaid Graph
@@ -13,20 +13,20 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Highest Fan-Out Modules
 
-- `web.sidecar_app` -> `98` internal imports
+- `web.sidecar_app` -> `99` internal imports
 - `pipeline.orchestrator` -> `58` internal imports
 - `web.gateway_app` -> `56` internal imports
 - `pipeline.ensemble.media_runtime` -> `44` internal imports
 - `workers.supabase_pipeline_worker` -> `40` internal imports
 - `pipeline.llm.project_tools` -> `32` internal imports
-- `pipeline.ensemble.runner` -> `31` internal imports
 - `web.routes.media_tools` -> `31` internal imports
 - `web.admin_console_api` -> `31` internal imports
+- `pipeline.ensemble.runner` -> `31` internal imports
 - `pipeline.phases.phase_6_video` -> `28` internal imports
 - `pipeline.spatial.worldform.worldform` -> `26` internal imports
+- `pipeline.phases.phase_3_graph` -> `22` internal imports
 - `web.workspace_api` -> `22` internal imports
 - `web.workspace_snapshot` -> `22` internal imports
-- `pipeline.phases.phase_3_graph` -> `22` internal imports
 - `pipeline.phases.phase_5_frames` -> `20` internal imports
 - `tests.test_media_tools_review_regressions` -> `19` internal imports
 - `tests.test_storyatom_packages` -> `19` internal imports
@@ -42,39 +42,39 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.graph.schema` <- `54` internal dependents
 - `persistence` <- `52` internal dependents
 - `pipeline.graph.store` <- `50` internal dependents
-- `pipeline.ensemble.spec` <- `45` internal dependents
+- `pipeline.ensemble.spec` <- `46` internal dependents
 - `pipeline` <- `44` internal dependents
+- `pipeline.storyatom.production_state` <- `44` internal dependents
 - `pipeline.storyatom.adapter` <- `43` internal dependents
-- `pipeline.storyatom.production_state` <- `43` internal dependents
 - `pipeline.project_runtime_config` <- `41` internal dependents
 - `pipeline.storyatom.v15_graph` <- `40` internal dependents
 - `web.workspace_graph_v5` <- `40` internal dependents
 - `core.usage_tracking` <- `38` internal dependents
-- `pipeline.graph.schema_support` <- `37` internal dependents
 - `pipeline.ensemble.media_runtime` <- `37` internal dependents
+- `pipeline.graph.schema_support` <- `37` internal dependents
+- `web` <- `36` internal dependents
 - `pipeline.handlers.models` <- `35` internal dependents
-- `web` <- `35` internal dependents
 - `web.workspace_api` <- `33` internal dependents
 - `pipeline.llm.xai_client` <- `32` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `1109` time(s)
+- `__future__` referenced `1111` time(s)
 - `pathlib` referenced `710` time(s)
 - `typing` referenced `630` time(s)
 - `json` referenced `427` time(s)
-- `os` referenced `241` time(s)
-- `asyncio` referenced `232` time(s)
+- `os` referenced `243` time(s)
+- `asyncio` referenced `233` time(s)
 - `dataclasses` referenced `222` time(s)
 - `logging` referenced `184` time(s)
 - `datetime` referenced `164` time(s)
 - `re` referenced `138` time(s)
-- `collections` referenced `116` time(s)
+- `collections` referenced `117` time(s)
 - `hashlib` referenced `107` time(s)
-- `sys` referenced `103` time(s)
+- `sys` referenced `105` time(s)
 - `time` referenced `95` time(s)
 - `types` referenced `93` time(s)
-- `subprocess` referenced `60` time(s)
+- `subprocess` referenced `61` time(s)
 - `argparse` referenced `56` time(s)
 - `math` referenced `48` time(s)
 - `shutil` referenced `47` time(s)
@@ -102,8 +102,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Third-Party Packages
 
-- `pytest` referenced `230` time(s)
-- `fastapi` referenced `220` time(s)
+- `pytest` referenced `232` time(s)
+- `fastapi` referenced `221` time(s)
 - `PIL` referenced `105` time(s)
 - `httpx` referenced `61` time(s)
 - `pydantic` referenced `55` time(s)
@@ -1016,6 +1016,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_sidecar_logging` -> `tests/test_sidecar_logging.py`
 - `tests.test_sidecar_manifest_heal` -> `tests/test_sidecar_manifest_heal.py`
 - `tests.test_sidecar_manifest_reconciler` -> `tests/test_sidecar_manifest_reconciler.py`
+- `tests.test_sidecar_parent_watchdog` -> `tests/test_sidecar_parent_watchdog.py`
 - `tests.test_sidecar_pipeline_gates` -> `tests/test_sidecar_pipeline_gates.py`
 - `tests.test_sidecar_pipeline_jobs` -> `tests/test_sidecar_pipeline_jobs.py`
 - `tests.test_sidecar_project_context` -> `tests/test_sidecar_project_context.py`
@@ -1282,6 +1283,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.sidecar_logging` -> `web/sidecar_logging.py`
 - `web.sidecar_manifest_heal` -> `web/sidecar_manifest_heal.py`
 - `web.sidecar_manifest_reconciler` -> `web/sidecar_manifest_reconciler.py`
+- `web.sidecar_parent_watchdog` -> `web/sidecar_parent_watchdog.py`
 - `web.sidecar_pipeline_gates` -> `web/sidecar_pipeline_gates.py`
 - `web.sidecar_pipeline_jobs` -> `web/sidecar_pipeline_jobs.py`
 - `web.sidecar_project_context` -> `web/sidecar_project_context.py`
@@ -2348,6 +2350,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.project_cover` -> `pipeline.llm.xai_client`
 - `pipeline.project_cover` -> `pipeline.media_style`
 - `pipeline.project_cover` -> `pipeline.project_runtime_config`
+- `pipeline.project_cover` -> `pipeline.storyatom.production_state`
 - `pipeline.project_cover` -> `pipeline.storyatom.v15_graph`
 - `pipeline.project_report` -> `pipeline.video_prompt_projection`
 - `pipeline.project_runtime_config` -> `core.morpheuswire_contracts`
@@ -3915,6 +3918,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_server_phase_gate_routing` -> `web.sidecar_pipeline_gates`
 - `tests.test_sidecar_agent_process` -> `web.sidecar_agent_process`
 - `tests.test_sidecar_agent_routes` -> `web.routes.agents`
+- `tests.test_sidecar_approval_gates` -> `pipeline.ensemble.spec`
 - `tests.test_sidecar_approval_gates` -> `web.sidecar_approval_gates`
 - `tests.test_sidecar_approval_runtime` -> `web.sidecar_approval_runtime`
 - `tests.test_sidecar_asset_events` -> `media.paths`
@@ -3963,6 +3967,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_sidecar_logging` -> `web.sidecar_logging`
 - `tests.test_sidecar_manifest_heal` -> `web.sidecar_manifest_heal`
 - `tests.test_sidecar_manifest_reconciler` -> `web.sidecar_manifest_reconciler`
+- `tests.test_sidecar_parent_watchdog` -> `web`
+- `tests.test_sidecar_parent_watchdog` -> `web.sidecar_parent_watchdog`
 - `tests.test_sidecar_pipeline_gates` -> `pipeline.ensemble.spec`
 - `tests.test_sidecar_pipeline_gates` -> `pipeline.graph.v5.models`
 - `tests.test_sidecar_pipeline_gates` -> `web.sidecar_pipeline_gates`
@@ -4764,6 +4770,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.sidecar_app` -> `web.sidecar_logging`
 - `web.sidecar_app` -> `web.sidecar_manifest_heal`
 - `web.sidecar_app` -> `web.sidecar_manifest_reconciler`
+- `web.sidecar_app` -> `web.sidecar_parent_watchdog`
 - `web.sidecar_app` -> `web.sidecar_pipeline_gates`
 - `web.sidecar_app` -> `web.sidecar_pipeline_jobs`
 - `web.sidecar_app` -> `web.sidecar_project_context`

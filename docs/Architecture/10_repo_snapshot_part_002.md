@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-21T08:44:35.100006+00:00`
+- Generated at: `2026-08-21T10:26:48.464569+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `2` of `2`
 - Max part size: `26214400` bytes
-- Included files: `2041`
-- Text files embedded: `1998`
+- Included files: `2043`
+- Text files embedded: `2000`
 - Binary files summarized: `43`
-- Total bytes scanned: `32333944`
+- Total bytes scanned: `32397662`
 
 ## `web/routes/media_tools.py`
 
@@ -5197,7 +5197,7 @@ import signal
 import sys
 import time
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Sequence
@@ -5220,6 +5220,7 @@ from web import sidecar_image_tagging as _sidecar_image_tagging
 from web import sidecar_internal_generation as _sidecar_internal_generation
 from web import sidecar_manifest_reconciler as _sidecar_manifest_reconciler
 from web import sidecar_manifest_heal as _sidecar_manifest_heal
+from web import sidecar_parent_watchdog as _sidecar_parent_watchdog
 from web import sidecar_pipeline_gates as _sidecar_pipeline_gates
 from web import sidecar_pipeline_jobs as _sidecar_pipeline_jobs
 from web import sidecar_queue_jobs as _sidecar_queue_jobs
@@ -5908,9 +5909,41 @@ async def lifespan(app: FastAPI):
         except Exception as exc:
             logging.getLogger("Engine").exception("Supabase persistence bootstrap failed", extra={"event": "supabase_bootstrap_failed"})
 
+    parent_watchdog_task: asyncio.Task[None] | None = None
+    gateway_pid = _sidecar_parent_watchdog.parent_pid_from_env()
+    if gateway_pid is not None:
+
+        def _exit_orphaned_sidecar(pid: int) -> None:
+            log(
+                "Engine",
+                "Gateway that spawned this sidecar is gone; exiting",
+                gateway_pid=pid,
+            )
+            # SIGTERM ourselves rather than os._exit: uvicorn then runs the
+            # shutdown half of this lifespan, so the agent manager, sentinel,
+            # and Supabase clients still close. Hand it to the loop instead of
+            # raising here — _signal_handler exits by raising SystemExit, and
+            # asyncio logs that as an unretrieved task exception before
+            # honoring it, so a shutdown we asked for would report as an error.
+            asyncio.get_running_loop().call_soon(
+                signal.raise_signal, signal.SIGTERM
+            )
+
+        parent_watchdog_task = asyncio.create_task(
+            _sidecar_parent_watchdog.watch_parent(
+                gateway_pid, on_parent_lost=_exit_orphaned_sidecar
+            )
+        )
+        log("Engine", "Parent gateway watchdog armed", gateway_pid=gateway_pid)
+
     log("Engine", "MorpheusWire AI engine started")
 
     yield
+
+    if parent_watchdog_task is not None:
+        parent_watchdog_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await parent_watchdog_task
 
     # Shutdown
     if ENABLE_MANIFEST_QUEUE and reconciler is not None:
@@ -6361,6 +6394,41 @@ def _creative_concept_payload(project_id: str) -> dict[str, Any]:
 
 _workspace_snapshot_executor = WorkspaceSnapshotExecutor()
 
+# One durable approvals read per project per window. The WS loop rebuilds the
+# snapshot on a 1 s / 5 s cadence, so an unguarded reconcile would put a
+# Supabase round trip in front of every frame of that loop.
+_DURABLE_APPROVAL_RECONCILE_TTL_SECONDS = max(
+    0.5,
+    float(
+        os.environ.get("MORPHEUSWIRE_DURABLE_APPROVAL_RECONCILE_TTL_SECONDS", "10") or 10
+    ),
+)
+_durable_approval_reconciled_at: dict[str, float] = {}
+
+
+async def _reconcile_durable_approvals(project_id: str, *, force: bool = False) -> None:
+    """Align this replica's approval cache with the durable project row.
+
+    The approval ladder decides which review gate Studio offers. Its durable
+    home is ``user_projects``; the local ``logs/ui_workspace_state.json`` is a
+    replica-local cache that is never uploaded, so a replica that did not serve
+    the approve has no way to learn about it except by reading the row. The
+    gateway's own workspace read reconciles the same way
+    (``_overlay_durable_workspace_checkpoint``) — this keeps the sidecar read,
+    which Studio falls back to whenever a gateway read fails, from disagreeing
+    with it.
+    """
+    now = time.monotonic()
+    last = _durable_approval_reconciled_at.get(project_id)
+    if (
+        not force
+        and last is not None
+        and (now - last) < _DURABLE_APPROVAL_RECONCILE_TTL_SECONDS
+    ):
+        return
+    _durable_approval_reconciled_at[project_id] = now
+    await _reconcile_checkpoint_state_for_read(project_id, _workspace_state())
+
 
 async def _workspace_snapshot_async(project_id: str) -> dict[str, Any]:
     # Pull the latest coordination files from Supabase Storage before
@@ -6369,12 +6437,17 @@ async def _workspace_snapshot_async(project_id: str) -> dict[str, Any]:
     # makes this safe to call on the 1 s / 5 s WS cadence — see
     # _refresh_project_scaffold docstring for the rationale.
     await _refresh_project_scaffold(project_id)
+    # Ordered after the scaffold refresh: the hydrate can restore an older
+    # ui_workspace_state.json from Storage, and the ladder the snapshot reads
+    # must be the durable one, not whichever copy landed on this disk.
+    await _reconcile_durable_approvals(project_id)
     workers = await _project_workers_payload_async(project_id)
-    return await _workspace_snapshot_executor.build(
+    snapshot = await _workspace_snapshot_executor.build(
         _workspace_snapshot,
         project_id,
         workers=workers,
     )
+    return snapshot
 
 
 async def _output_workspace_snapshot_async(project_id: str) -> dict[str, Any]:
@@ -7784,6 +7857,9 @@ _apply_gate_approval = _approval_runtime.apply_gate_approval
 _refresh_checkpoint_state_from_supabase = (
     _approval_runtime.refresh_checkpoint_state_from_supabase
 )
+_reconcile_checkpoint_state_for_read = (
+    _approval_runtime.reconcile_checkpoint_state_for_read
+)
 _sync_checkpoint_state_to_supabase = _approval_runtime.sync_checkpoint_state_to_supabase
 
 _CANONICAL_APPROVAL_GATE_BY_KEY = [REDACTED]
@@ -8294,11 +8370,17 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         )
         return await _workspace_snapshot_async(project_id)
 
-    if normalized_gate == "skeleton":
+    if normalized_gate in {"skeleton", "outline"}:
         # Outline approve starts the spatial build only (LLM authoring, no
         # paid media). The references spend is authorized by the entity-gate
         # approve below — the click that actually starts reference rendering
         # after the reference-upload window.
+        #
+        # Both spellings: "outline" is the spec's gate name (GATE_CONTRACTS)
+        # and what this server reports as `executionState.gate`, "skeleton" is
+        # the stored Studio alias. Matching only the alias let an approve sent
+        # under the name we publish validate, fall through to the terminal
+        # `else`, and return 200 having recorded nothing and spawned nothing.
         approvals = _apply_gate_approval(state, gate)
         await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
         await _spawn_pipeline_phase_job(
@@ -8522,7 +8604,25 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             **_pipeline_spawn_kwargs("export", 7),
         )
     else:
+        # Raises 400 when the gate name is not a recognized spelling.
         _approval_key(gate)
+        # A *recognized* gate reaching here is a dispatch gap, not user error:
+        # every alias APPROVAL_KEY_BY_GATE accepts is handled above. Answering
+        # 200 from this branch is what hid the outline rung — the spec's own
+        # gate name validated, fell through, and returned a snapshot having
+        # recorded no approval and queued no job, parking the project at the
+        # gate with the UI reporting "Review and approve this step to continue."
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "error": "approval_gate_not_dispatched",
+                "gate": normalized_gate,
+                "message": (
+                    "This review step is recognized but has no continuation "
+                    "wired. No approval was recorded and nothing was queued."
+                ),
+            },
+        )
 
     return await _workspace_snapshot_async(project_id)
 
@@ -11041,6 +11141,7 @@ def _implied_up_to(key: str) -> tuple[str, ...]:
 
 
 IMPLIED_APPROVAL_KEYS_BY_GATE = [REDACTED]
+    "outline": _implied_up_to("skeletonApprovedAt"),
     "skeleton": _implied_up_to("skeletonApprovedAt"),
     "entity": _implied_up_to("preAssetsApprovedAt"),
     "entity_review": _implied_up_to("preAssetsApprovedAt"),
@@ -11055,6 +11156,7 @@ IMPLIED_APPROVAL_KEYS_BY_GATE = [REDACTED]
 }
 
 CURRENT_GATE_BY_APPROVAL_GATE = {
+    "outline": "skeleton",
     "skeleton": "skeleton",
     "entity": "entity_review",
     "entity_review": "entity_review",
@@ -11069,6 +11171,7 @@ CURRENT_GATE_BY_APPROVAL_GATE = {
 }
 
 TARGET_PHASE_THRESHOLD_BY_GATE_REVOKE = {
+    "outline": 2,
     "skeleton": 2,
     "entity": 4,
     "entity_review": 4,
@@ -11280,6 +11383,51 @@ class SidecarApprovalRuntime:
                 status_code=503,
                 detail="Durable approval state is unavailable; retry shortly.",
             )
+        refreshed = dict(state)
+        refreshed["approvals"] = dict(approvals)
+        self.save_workspace_state_file(refreshed)
+        return refreshed
+
+    async def reconcile_checkpoint_state_for_read(
+        self,
+        project_id: str,
+        state: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Best-effort durable reconcile for workspace *read* paths.
+
+        Same authority as :meth:`refresh_checkpoint_state_from_supabase` — the
+        ``user_projects`` row — but a read must degrade instead of failing.
+        The write path answers 503 when the durable row is unreachable because
+        applying an approval on a stale ladder is unsafe; a read that answers
+        503 would just make the project unopenable, so an unavailable row
+        leaves the local cache in place here.
+
+        This exists because ``logs/`` is excluded from Storage persistence
+        while ``logs/ui_workspace_state.json`` is still in the scaffold
+        hydrate set: whatever copy Storage happens to hold can never be
+        refreshed, so a replica that did not personally serve the approve
+        hydrates a permanently frozen ladder. Without this reconcile the
+        sidecar read serves that frozen ladder and Studio offers a gate the
+        project already passed.
+        """
+        persistence = self.get_projects_persistence(self.get_http_client())
+        fetch = getattr(persistence, "fetch_user_project_approvals", None)
+        if fetch is None:
+            return state
+        try:
+            approvals = await fetch(project_id)
+        except Exception as exc:  # noqa: BLE001 - reads degrade to local state
+            self.log_exception(
+                "SupabasePersistence",
+                "checkpoint_state_read_reconcile_failed",
+                exc,
+                project_id=project_id,
+            )
+            return state
+        if approvals is None:
+            return state
+        if dict(state.get("approvals") or {}) == dict(approvals):
+            return state
         refreshed = dict(state)
         refreshed["approvals"] = dict(approvals)
         self.save_workspace_state_file(refreshed)
@@ -16183,6 +16331,103 @@ class _ManifestQueueHandler(FileSystemEventHandler):
         if event.is_directory:
             return
         self.reconciler.ingest_file(Path(event.src_path))
+```
+
+## `web/sidecar_parent_watchdog.py`
+
+```python
+"""Exit a spawned sidecar when the gateway that spawned it is gone.
+
+The gateway launches one sidecar per project with ``subprocess.Popen`` and
+stops them from ``RuntimeManager`` — on explicit stop, on the idle reap, on the
+backend cap, and from the shutdown hook. Every one of those paths runs *inside*
+the gateway process, so none of them survive a kill the gateway cannot handle:
+SIGKILL, ``Stop-Process -Force``, a container OOM, or a crash. The child is not
+in a job object or process group tied to its parent, so it keeps running, holds
+its port, and keeps its project tree locked.
+
+Observed 2026-08-21 on this workstation: ten ``uvicorn web.sidecar:app``
+children from two days earlier, every parent gateway dead, each still holding a
+port and a hydrated project directory.
+
+Containers hide this — the PID namespace collapses and takes the children with
+it — so it reads as a local-dev annoyance right up until a gateway on a shared
+host is force-restarted and the previous generation of sidecars is still
+answering on its ports.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import sys
+from collections.abc import Callable
+
+POLL_INTERVAL_SECONDS = max(
+    1.0,
+    float(os.environ.get("MORPHEUSWIRE_PARENT_WATCHDOG_INTERVAL_SECONDS", "15") or 15),
+)
+
+
+def parent_pid_from_env(env: dict[str, str] | None = None) -> int | None:
+    """The gateway pid this sidecar was spawned under, when it stamped one."""
+    raw = (env if env is not None else os.environ).get("MORPHEUSWIRE_GATEWAY_PID")
+    try:
+        pid = int(str(raw).strip())
+    except (TypeError, ValueError):
+        return None
+    return pid if pid > 0 else None
+
+
+def process_is_alive(pid: int) -> bool:
+    """Liveness for a process this one did not fork.
+
+    Deliberately not ``os.kill(pid, 0)`` on Windows: CPython implements
+    ``os.kill`` there with ``TerminateProcess``, so the POSIX idiom for "just
+    probe it" would terminate the gateway with exit code 0.
+    """
+    if pid <= 0:
+        return False
+    if sys.platform == "win32":
+        import ctypes
+
+        SYNCHRONIZE = 0x00100000
+        WAIT_OBJECT_0 = 0x00000000
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        handle = kernel32.OpenProcess(SYNCHRONIZE, False, pid)
+        if not handle:
+            # No handle means no such process (or it is already reaped).
+            return False
+        try:
+            # A process handle becomes signaled when the process exits, so a
+            # zero-timeout wait that succeeds means "already gone".
+            return kernel32.WaitForSingleObject(handle, 0) != WAIT_OBJECT_0
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        # Exists, owned by someone else.
+        return True
+    return True
+
+
+async def watch_parent(
+    pid: int,
+    *,
+    on_parent_lost: Callable[[int], None],
+    interval_seconds: float = POLL_INTERVAL_SECONDS,
+    is_alive: Callable[[int], bool] = process_is_alive,
+    sleep: Callable[[float], object] = asyncio.sleep,
+) -> None:
+    """Poll until the spawning gateway is gone, then hand off to the caller."""
+    while True:
+        await sleep(interval_seconds)
+        if not is_alive(pid):
+            on_parent_lost(pid)
+            return
 ```
 
 ## `web/sidecar_pipeline_gates.py`
@@ -43050,11 +43295,33 @@ async def _replan_fenced_authoring_transition(
     transaction bind the unspent hold (when present) and queue media-only work
     against the output revision while releasing the project fence.
     """
+    def _decline(guard: str, **detail: Any) -> None:
+        """Name the fail-closed guard that refused this transition.
+
+        Every rejection below used to be a bare ``return None``, so a declined
+        replan was indistinguishable from one that never ran: the job just
+        hard-failed with ``authoring_revision_replan_required`` and waited for a
+        human to press Retry. WARNING level so core.logging write-through puts
+        the guard name in morpheuswire_pipeline_events, where it is queryable
+        per project instead of only tailable in a deploy log.
+        """
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "worker_authoring_revision_auto_replan_declined",
+            project_id=project_id,
+            job_key=job_key,
+            guard=guard,
+            expected_authoring_revision=expected_authoring_revision or None,
+            **detail,
+        )
+        return None
+
     transition_match = _AUTHORING_REVISION_TRANSITION_RE.search(
         "\n".join(stdout_tail[-40:] + stderr_tail[-40:])
     )
     if transition_match is None:
-        return None
+        return _decline("transition_marker_absent")
     old_revision = str(transition_match.group("old") or "").strip()
     new_revision = str(transition_match.group("new") or "").strip()
     if (
@@ -43062,7 +43329,11 @@ async def _replan_fenced_authoring_transition(
         or not new_revision
         or old_revision != expected_authoring_revision
     ):
-        return None
+        return _decline(
+            "transition_endpoints_unusable",
+            old_revision=old_revision or None,
+            new_revision=new_revision or None,
+        )
 
     current_payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
     binding_mode = str(
@@ -43091,7 +43362,11 @@ async def _replan_fenced_authoring_transition(
         # inherit stale retry diagnostics from a prior terminal upsert; their
         # unbound voucher/hold is the authoritative evidence, and those stale
         # keys are stripped from the media-only handoff below.
-        return None
+        return _decline(
+            "authoring_child_did_not_run",
+            targeted_retry=targeted_retry,
+            already_media_only=already_media_only,
+        )
     if binding_mode == "deferred":
         pass
     elif binding_mode == "bound" and old_revision == new_revision:
@@ -43099,7 +43374,7 @@ async def _replan_fenced_authoring_transition(
     else:
         # Bound A may finance A, but never B. Missing binding evidence is also
         # fail-closed so rolling deploys cannot infer authority from a hold.
-        return None
+        return _decline("spend_binding_not_authorized", binding_mode=binding_mode or None)
 
     from pipeline.ensemble.spend import (
         authorization_database_row,
@@ -43111,8 +43386,13 @@ async def _replan_fenced_authoring_transition(
     from pipeline.media.items import paid_stage_scopes_for_job
     from pipeline.storyatom.adapter import current_authoring_revision
 
-    if str(current_authoring_revision(project_dir) or "").strip() != new_revision:
-        return None
+    tree_revision = str(current_authoring_revision(project_dir) or "").strip()
+    if tree_revision != new_revision:
+        return _decline(
+            "tree_revision_is_not_the_transition_output",
+            tree_revision=tree_revision or None,
+            new_revision=new_revision,
+        )
 
     plans: list[Any] = []
     required_max_usd = 0.0
@@ -43132,12 +43412,18 @@ async def _replan_fenced_authoring_transition(
             project_dir=project_dir,
             only=stage_only,
         )
-        if str(getattr(plan, "authoring_revision", "") or "").strip() != new_revision:
-            return None
+        plan_revision = str(getattr(plan, "authoring_revision", "") or "").strip()
+        if plan_revision != new_revision:
+            return _decline(
+                "spend_plan_revision_mismatch",
+                stage=str(stage),
+                plan_revision=plan_revision or None,
+                new_revision=new_revision,
+            )
         plans.append(plan)
         required_max_usd += float(plan.estimated_max_usd or 0.0)
     if not plans:
-        return None
+        return _decline("no_paid_stage_requires_spend")
 
     if economy_hold_id:
         hold_rows = await persistence.select_rows(
@@ -43150,19 +43436,40 @@ async def _replan_fenced_authoring_transition(
         )
         hold = hold_rows[0] if hold_rows else None
         if not isinstance(hold, dict):
-            return None
+            return _decline("hold_row_missing", hold_id=economy_hold_id)
         hold_revision = str(hold.get("authoring_revision") or "").strip()
         required_hold_revision = "" if binding_mode == "deferred" else old_revision
+        hold_estimated_usd = float(hold.get("estimated_cost_usd") or 0.0)
         if (
             str(hold.get("pipeline_job_id") or "") != f"{project_id}:{job_key}"
             or str(hold.get("status") or "") != "held"
             or hold_revision != required_hold_revision
             or float(hold.get("actual_cost_usd") or 0.0) != 0.0
             or hold.get("settled_credits") is not None
-            or float(hold.get("estimated_cost_usd") or 0.0) + 1e-9
-            < required_max_usd
         ):
-            return None
+            return _decline(
+                "hold_not_an_unspent_claim_for_this_job",
+                hold_id=economy_hold_id,
+                hold_status=str(hold.get("status") or "") or None,
+                hold_revision=hold_revision or None,
+                required_hold_revision=required_hold_revision or None,
+            )
+        if hold_estimated_usd + 1e-9 < required_max_usd:
+            # The hold was sized against revision A; required_max_usd is
+            # re-derived from revision B. Authoring is *expected* to change the
+            # shot count, so B can legitimately cost more than the voucher the
+            # first claim took out. That is not authority to overspend, so the
+            # transition still stops here — but the caller requeues instead of
+            # dead-ending, which re-dispatches against B and takes a correctly
+            # sized hold. Observed 2026-08-21 on frame_generation: hold
+            # $1.156 vs required $1.224 hard-failed a recoverable job.
+            return _decline(
+                "hold_too_small_for_the_new_revision",
+                hold_id=economy_hold_id,
+                hold_estimated_usd=round(hold_estimated_usd, 6),
+                required_max_usd=round(required_max_usd, 6),
+                shortfall_usd=round(required_max_usd - hold_estimated_usd, 6),
+            )
 
     for plan in plans:
         if binding_mode == "deferred" and old_revision != new_revision:
@@ -43261,7 +43568,7 @@ async def _replan_fenced_authoring_transition(
         replan_payload.pop(stale_key, None)
     replanner = getattr(persistence, "replan_pipeline_job_revision_if_owned", None)
     if not callable(replanner):
-        return None
+        return _decline("persistence_cannot_replan")
     transitioned = await replanner(
         project_id=project_id,
         job_key=job_key,
@@ -48137,6 +48444,63 @@ async def _run_claimed_job_body(
                         **replan_result,
                     )
                     return
+                # The in-place replan declined (see the guard name in
+                # worker_authoring_revision_auto_replan_declined). The work is
+                # still recoverable: the bridge stopped *before* paid media, and
+                # a fresh dispatch re-pins to the authored revision and takes a
+                # correctly sized hold. That is exactly what Studio's Retry
+                # button does, so do it here instead of hard-failing and waiting
+                # for someone to press it. Bounded like the sibling
+                # provider_output_invalid requeue above so a genuinely stuck
+                # transition still surfaces as a failure.
+                prior_payload = (
+                    job.get("payload") if isinstance(job.get("payload"), dict) else {}
+                )
+                replan_retry_count = int(
+                    prior_payload.get("authoring_replan_retry_count") or 0
+                )
+                if replan_retry_count < 2:
+                    retry_payload = progress_state.snapshot_payload(
+                        target_phase=target_phase
+                    )
+                    retry_payload["authoring_replan_retry_count"] = (
+                        replan_retry_count + 1
+                    )
+                    requeued = await _requeue_transient_supabase_job(
+                        persistence,
+                        job,
+                        project_id=project_id,
+                        job_key=job_key,
+                        target_phase=target_phase,
+                        active_phase=target_phase,
+                        progress=int((post_exit_row or {}).get("progress") or 0),
+                        payload=retry_payload,
+                        reason="authoring_revision_replan_declined",
+                        error_summary=(
+                            "Authoring changed the Story Atom revision; requeued "
+                            "to replan against the authored revision."
+                        ),
+                    )
+                    if requeued:
+                        if usage_handle is not None and tracker is not None:
+                            with suppress(Exception):
+                                await tracker.complete_job(
+                                    usage_handle,
+                                    status="interrupted",
+                                    metadata={
+                                        "reason": "authoring_revision_replan_declined",
+                                        "retry_count": replan_retry_count + 1,
+                                    },
+                                )
+                        log_event(
+                            LOGGER,
+                            logging.WARNING,
+                            "worker_authoring_revision_replan_requeued",
+                            project_id=project_id,
+                            job_key=job_key,
+                            retry_count=replan_retry_count + 1,
+                        )
+                        return
 
             # Don't unlink on failure — operator may need the partial output
             # for diagnosis.
