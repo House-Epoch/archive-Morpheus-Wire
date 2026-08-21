@@ -2950,6 +2950,64 @@ async def _authorize_paid_stage_spend(
             error = SpendAuthorizationError(payload["displayMessage"])
             error.payload = payload
             raise error from exc
+
+    from core.media_item_billing import (
+        create_media_execution_authorization,
+        per_item_media_billing_enabled,
+    )
+
+    if per_item_media_billing_enabled():
+        actor_id = str(current_request_user_ctx().get("id") or "").strip()
+        if not actor_id:
+            raise HTTPException(
+                status_code=401,
+                detail="Authentication is required to authorize media execution",
+            )
+        plan = spend_plan
+        if plan is None:
+            try:
+                plan = _storyatom_plan(stage)
+            except SpendAuthorizationError as exc:
+                # No provider call is currently executable, but deterministic
+                # package materialization and gate healing still have to run.
+                # Per-item billing reserves at the call boundary, so an empty
+                # payable set needs consent, not a fake non-zero plan.
+                if "no payable items" not in str(exc).lower():
+                    raise HTTPException(status_code=409, detail=str(exc)) from exc
+                plan = None
+        captured_revision = str(expected_authoring_revision or "").strip()
+        plan_revision = str(
+            getattr(plan, "authoring_revision", "") or ""
+        ).strip()
+        revision = captured_revision or plan_revision
+        if captured_revision and plan_revision and captured_revision != plan_revision:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "authoring_revision_mismatch: "
+                    f"expected={captured_revision} current={plan_revision}"
+                ),
+            )
+        await create_media_execution_authorization(
+            project_dir=project_dir,
+            stage=stage,
+            actor_id=actor_id,
+            idempotency_key=(
+                f"gate:{gate_name}:{stage}:{revision or 'deferred'}"
+            ),
+            estimated_max_usd=float(
+                getattr(plan, "estimated_max_usd", 0.0) or 0.0
+            ),
+            authoring_revision=revision,
+            defer_authoring_binding=defer_authoring_binding,
+            metadata={
+                "gate": gate_name,
+                "plan_hash": str(getattr(plan, "plan_hash", "") or ""),
+                "billing_mode": "per_item",
+            },
+        )
+        return
+
     # The timeline gate only requests clips spend when a video-render
     # scope is active (_video_render_scope_active) and pages spend when
     # the comic scope is active, so an empty selection here is a real
@@ -4174,21 +4232,32 @@ async def _spawn_pipeline_phase_job(
         _legacy_takeover = is_legacy_takeover_job(project_dir, job_name)
     except Exception:
         _legacy_takeover = False
+    from core.media_item_billing import per_item_media_billing_enabled
+
+    _per_item_media_billing = per_item_media_billing_enabled()
     _prelaunch_only_unbilled = job_name == "media_style_change"
-    if _legacy_takeover or _prelaunch_only_unbilled:
+    if _legacy_takeover or _prelaunch_only_unbilled or _per_item_media_billing:
         log_event(
             logging.getLogger('EconomyGate'),
             logging.INFO,
             (
                 'media_style_change_prelaunch_unbilled'
                 if _prelaunch_only_unbilled
-                else 'legacy_takeover_unbilled'
+                else (
+                    'per_item_media_billing_deferred'
+                    if _per_item_media_billing
+                    else 'legacy_takeover_unbilled'
+                )
             ),
             project_id=project_id,
             job_key=job_name,
             target_phase=target_phase,
         )
-    if not _legacy_takeover and not _prelaunch_only_unbilled:
+    if (
+        not _legacy_takeover
+        and not _prelaunch_only_unbilled
+        and not _per_item_media_billing
+    ):
         try:
             from core.economy import (
                 economy_preflight_gate,

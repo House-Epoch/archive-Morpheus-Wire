@@ -507,6 +507,15 @@ _DIALOGUE_REVIEW_STATUSES = {
     "dialogue_check_failed",
 }
 
+_LOCKED_REFERENCE_STATUSES = {
+    "user_uploaded",
+    "user-upload",
+    "uploaded",
+    "ui_upload",
+    "user_upload",
+    "agent_locked",
+}
+
 
 def reconcile_dialogue_audits(project_dir: Path | str, state: dict[str, Any]) -> bool:
     """Reconcile canonical clip status from transcript-extension evidence.
@@ -1260,6 +1269,21 @@ def stamp_indexed_asset(
         row["kind"] = str(row.get("kind") or indexed_kind)
     current_status = str(row.get("status") or "").strip().lower()
     dialogue_status = str(row.get("dialogue_status") or "").strip().lower()
+    modified_by = str(row.get("modified_by") or row.get("source") or "").strip().lower()
+    locked_reference_status = (
+        current_status if current_status in _LOCKED_REFERENCE_STATUSES else ""
+    )
+    if not locked_reference_status and (
+        row.get("user_uploaded")
+        or modified_by.startswith("ui_")
+        or modified_by == "user_upload"
+    ):
+        locked_reference_status = "user_uploaded"
+    elif not locked_reference_status and (
+        modified_by.startswith("morpheus")
+        or modified_by.startswith("agent")
+    ):
+        locked_reference_status = "agent_locked"
     if (
         dialogue_status in _DIALOGUE_REVIEW_STATUSES
         and row.get("dialogue_verified") is not True
@@ -1268,6 +1292,13 @@ def stamp_indexed_asset(
         # stale ``status=complete`` alongside the newer dialogue verdict. An
         # indexed MP4 proves availability, not that its authored line fits.
         row["status"] = dialogue_status
+    elif locked_reference_status:
+        # Storage indexing proves that the bytes are durable, but it does not
+        # change who supplied them. Package binding hashes use this status to
+        # distinguish immutable user/agent inputs from generated outputs. The
+        # provenance repair also heals replicas indexed by older code that
+        # had already collapsed this status to ``complete``.
+        row["status"] = locked_reference_status
     elif current_status not in _DIALOGUE_REVIEW_STATUSES:
         row["status"] = "complete"
     row["media_style"] = style

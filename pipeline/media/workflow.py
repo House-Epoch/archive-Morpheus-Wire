@@ -30,6 +30,7 @@ Story Atom graph through :class:`StoryAtomGraph`.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import shutil
 import time
@@ -37,6 +38,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
+from core.media_item_billing import (
+    MediaItemBillingError,
+    MediaItemLease,
+    media_item_rate,
+    reserve_media_item,
+)
 from pipeline.ensemble.spend import (
     MediaSpendPlan,
     SpendAuthorizationError,
@@ -244,6 +251,14 @@ def _rel(project_dir: Path, path: Path) -> str:
         return path.as_posix()
 
 
+def _content_hash(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def _pending_units(
     sa: StoryAtomGraph,
     units: Sequence[PictureUnit],
@@ -321,6 +336,12 @@ def _require_plan_authorization(
 ) -> MediaSpendPlan:
     """Persist and authorize an already-finalized plan before provider access."""
     persist_spend_plan(project_dir, plan)
+    from core.media_item_billing import per_item_media_billing_enabled
+
+    if per_item_media_billing_enabled():
+        # Gate/retry consent lives in the execution-authorization table. Each
+        # provider call reserves its own item immediately before execution.
+        return plan
     if not require_spend or not spend_authorization_required():
         return plan
     if grant is not None:
@@ -519,25 +540,54 @@ async def _render_pages(
             page_id = str(page.get("cid") or "").strip()
             target = out_dir / f"{page_id}.png"
             panels = sa.panels_for_page(page_id)
+            lease = MediaItemLease(enabled=False, item_id=page_id, stage="pages")
+            provider_completed = False
             try:
                 if not panels:
                     raise MediaWorkflowError(f"{page_id} declares no panels")
                 prompt = _page_prompt(sa, page, panels)
-                output = await handler.generate(
-                    FrameInput(
-                        frame_id=f"{page_id}_page",
-                        prompt=prompt,
-                        reference_images=_page_references(sa, panels),
-                        output_dir=sa.project_dir,
-                        reference_mode="page_panels",
-                    )
+                references = _page_references(sa, panels)
+                rate = media_item_rate("pages")
+                lease = await reserve_media_item(
+                    project_dir=sa.project_dir,
+                    stage="pages",
+                    item_id=f"page:{page_id}",
+                    input_hash=sa.page_input_hash(page_id),
+                    provider=rate.provider,
+                    model=rate.model,
+                    max_cost_usd=rate.max_cost_usd,
+                    durable_artifact_path=_rel(sa.project_dir, target),
+                    metadata={
+                        "page_id": page_id,
+                        "panel_ids": [panel.cid for panel in panels],
+                    },
                 )
-                produced = getattr(output, "image_path", "")
-                if not produced:
-                    raise MediaWorkflowError(f"{page_id} image provider returned no page")
-                produced_path = Path(produced)
-                if produced_path != target:
-                    produced_path.replace(target)
+                if lease.should_execute:
+                    with lease.usage_context():
+                        output = await handler.generate(
+                            FrameInput(
+                                frame_id=f"{page_id}_page",
+                                prompt=prompt,
+                                reference_images=references,
+                                output_dir=sa.project_dir,
+                                reference_mode="page_panels",
+                            )
+                        )
+                    produced = getattr(output, "image_path", "")
+                    if not produced:
+                        raise MediaWorkflowError(
+                            f"{page_id} image provider returned no page"
+                        )
+                    produced_path = Path(produced)
+                    if produced_path != target:
+                        produced_path.replace(target)
+                    provider_completed = True
+                elif not target.is_file():
+                    raise MediaWorkflowError(
+                        f"{page_id} settled page is unavailable after hydration"
+                    )
+                else:
+                    provider_completed = True
                 rel = _rel(sa.project_dir, target)
                 sa.stamp_page(
                     page_id,
@@ -551,7 +601,22 @@ async def _render_pages(
                     return
                 if publish is not None:
                     publish(rel)
+                await lease.settle(
+                    artifact_content_hash=(
+                        lease.reconciled_artifact_hash or _content_hash(target)
+                    ),
+                )
+            except MediaItemBillingError:
+                raise
             except Exception as exc:  # noqa: BLE001 - one page must not kill siblings
+                if lease.enabled and not provider_completed:
+                    try:
+                        await lease.release(f"{type(exc).__name__}: {exc}")
+                    except Exception:
+                        LOGGER.exception(
+                            "media_item_reservation_release_failed item=%s",
+                            lease.item_id,
+                        )
                 LOGGER.warning("media_workflow_page_failed cid=%s", page_id, exc_info=True)
                 report.fail(page_id, f"{type(exc).__name__}: {exc}")
     _record(sa, report)
@@ -602,6 +667,37 @@ async def _checkpoint_page(
         return False
 
 
+async def _reserve_picture_item(
+    sa: StoryAtomGraph,
+    unit: PictureUnit,
+    *,
+    stage: str,
+    target: Path,
+    video: bool,
+    duration_seconds: float | None = None,
+) -> MediaItemLease:
+    rate = media_item_rate(stage, duration_seconds=duration_seconds)
+    prefix = "clip" if video else "frame"
+    return await reserve_media_item(
+        project_dir=sa.project_dir,
+        stage=stage,
+        item_id=f"{prefix}:{unit.cid}",
+        input_hash=sa.unit_input_hash(unit, video=video),
+        provider=rate.provider,
+        model=rate.model,
+        max_cost_usd=rate.max_cost_usd,
+        durable_artifact_path=_rel(sa.project_dir, target),
+        metadata={
+            "picture_id": unit.cid,
+            **(
+                {"duration_seconds": duration_seconds}
+                if duration_seconds is not None
+                else {}
+            ),
+        },
+    )
+
+
 async def _render_images(
     sa: StoryAtomGraph,
     plan: MediaSpendPlan,
@@ -625,24 +721,44 @@ async def _render_images(
         for unit in units:
             target = out_dir / f"{unit.cid}.png"
             prompt = sa.frame_generation_prompt(unit)
+            lease = MediaItemLease(enabled=False, item_id=unit.cid, stage="frames")
+            provider_completed = False
             try:
                 if not prompt.strip():
                     raise MediaWorkflowError(f"{unit.cid} has no Story Atom prompt to render")
-                output = await handler.generate(
-                    FrameInput(
-                        frame_id=unit.cid,
-                        prompt=prompt,
-                        reference_images=_reference_paths(sa, unit),
-                        output_dir=sa.project_dir,
-                        reference_mode="frame",
-                    )
+                lease = await _reserve_picture_item(
+                    sa,
+                    unit,
+                    stage="frames",
+                    target=target,
+                    video=False,
                 )
-                produced = getattr(output, "image_path", "")
-                if not produced:
-                    raise MediaWorkflowError(f"{unit.cid} image provider returned no image")
-                produced_path = Path(produced)
-                if produced_path != target:
-                    produced_path.replace(target)
+                if lease.should_execute:
+                    with lease.usage_context():
+                        output = await handler.generate(
+                            FrameInput(
+                                frame_id=unit.cid,
+                                prompt=prompt,
+                                reference_images=_reference_paths(sa, unit),
+                                output_dir=sa.project_dir,
+                                reference_mode="frame",
+                            )
+                        )
+                    produced = getattr(output, "image_path", "")
+                    if not produced:
+                        raise MediaWorkflowError(
+                            f"{unit.cid} image provider returned no image"
+                        )
+                    produced_path = Path(produced)
+                    if produced_path != target:
+                        produced_path.replace(target)
+                    provider_completed = True
+                elif not target.is_file():
+                    raise MediaWorkflowError(
+                        f"{unit.cid} settled image is unavailable after hydration"
+                    )
+                else:
+                    provider_completed = True
                 rel = _rel(sa.project_dir, target)
                 sa.stamp_image(
                     unit.cid,
@@ -653,7 +769,23 @@ async def _render_images(
                 report.rendered.append(rel)
                 if publish is not None:
                     publish(rel)
+                _record(sa, report)
+                await lease.settle(
+                    artifact_content_hash=(
+                        lease.reconciled_artifact_hash or _content_hash(target)
+                    ),
+                )
+            except MediaItemBillingError:
+                raise
             except Exception as exc:  # noqa: BLE001 - one unit must not kill the run
+                if lease.enabled and not provider_completed:
+                    try:
+                        await lease.release(f"{type(exc).__name__}: {exc}")
+                    except Exception:
+                        LOGGER.exception(
+                            "media_item_reservation_release_failed item=%s",
+                            lease.item_id,
+                        )
                 LOGGER.warning("media_workflow_image_failed cid=%s", unit.cid, exc_info=True)
                 report.fail(unit.cid, f"{type(exc).__name__}: {exc}")
     _record(sa, report)
@@ -741,6 +873,8 @@ async def _render_clips(
                 dialogue_text,
                 stated_seconds,
             )
+            lease = MediaItemLease(enabled=False, item_id=unit.cid, stage="clips")
+            provider_completed = False
             try:
                 if not motion.strip():
                     raise MediaWorkflowError(f"{unit.cid} has no Story Atom motion prompt")
@@ -750,29 +884,48 @@ async def _render_clips(
                     raise MediaWorkflowError(
                         f"{unit.cid} has no rendered still to animate; run image generation first"
                     )
-                output = await handler.generate(
-                    VideoClipInput(
-                        frame_id=unit.cid,
-                        dialogue_text=dialogue_text,
-                        motion_prompt=motion,
-                        frame_image_path=still,
-                        reference_images=_reference_paths(sa, unit),
-                        # The length the cut asked for, so the clip that renders
-                        # is the clip that was priced.
-                        suggested_duration=requested_seconds,
-                        output_dir=sa.project_dir,
-                    )
+                lease = await _reserve_picture_item(
+                    sa,
+                    unit,
+                    stage="clips",
+                    target=target,
+                    video=True,
+                    duration_seconds=requested_seconds,
                 )
-                produced = getattr(output, "video_path", "")
-                if not produced:
-                    raise MediaWorkflowError(f"{unit.cid} video provider returned no clip")
-                produced_path = Path(produced)
-                if produced_path != target:
-                    produced_path.replace(target)
+                if lease.should_execute:
+                    with lease.usage_context():
+                        output = await handler.generate(
+                            VideoClipInput(
+                                frame_id=unit.cid,
+                                dialogue_text=dialogue_text,
+                                motion_prompt=motion,
+                                frame_image_path=still,
+                                reference_images=_reference_paths(sa, unit),
+                                # The length the cut asked for, so the clip that renders
+                                # is the clip that was priced.
+                                suggested_duration=requested_seconds,
+                                output_dir=sa.project_dir,
+                            )
+                        )
+                    produced = getattr(output, "video_path", "")
+                    if not produced:
+                        raise MediaWorkflowError(
+                            f"{unit.cid} video provider returned no clip"
+                        )
+                    produced_path = Path(produced)
+                    if produced_path != target:
+                        produced_path.replace(target)
+                    provider_completed = True
+                elif not target.is_file():
+                    raise MediaWorkflowError(
+                        f"{unit.cid} settled clip is unavailable after hydration"
+                    )
+                else:
+                    provider_completed = True
                 dialogue_status = "complete"
                 dialogue_detail = ""
                 dialogue_segments = 0
-                if dialogue_text.strip():
+                if dialogue_text.strip() and lease.should_execute:
                     from pipeline.ensemble.clip_dialogue import complete_clip_dialogue
 
                     outcome = await asyncio.to_thread(
@@ -821,7 +974,23 @@ async def _render_clips(
                     )
                 if publish is not None:
                     publish(rel)
+                _record(sa, report)
+                await lease.settle(
+                    artifact_content_hash=(
+                        lease.reconciled_artifact_hash or _content_hash(target)
+                    ),
+                )
+            except MediaItemBillingError:
+                raise
             except Exception as exc:  # noqa: BLE001 - one unit must not kill the run
+                if lease.enabled and not provider_completed:
+                    try:
+                        await lease.release(f"{type(exc).__name__}: {exc}")
+                    except Exception:
+                        LOGGER.exception(
+                            "media_item_reservation_release_failed item=%s",
+                            lease.item_id,
+                        )
                 LOGGER.warning("media_workflow_clip_failed cid=%s", unit.cid, exc_info=True)
                 report.fail(unit.cid, f"{type(exc).__name__}: {exc}")
     _record(sa, report)

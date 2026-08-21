@@ -179,6 +179,7 @@ def _media_cost_attribution(project_dir: Path, output: Path | None = None):
 # module scope so this module stays importable when tracking deps are absent;
 # tests assert the two constants match).
 USAGE_JOB_ID_HEADER = "X-MorpheusWire-Usage-Job-Id"
+BILLING_ITEM_ID_HEADER = "X-MorpheusWire-Billing-Item-Id"
 
 
 async def usage_job_binding_middleware(request: Any, call_next: Callable[[Any], Awaitable[Any]]) -> Any:
@@ -195,13 +196,17 @@ async def usage_job_binding_middleware(request: Any, call_next: Callable[[Any], 
     holds the worker job_key, not a joinable run UUID.
     """
     usage_job_id = str(request.headers.get(USAGE_JOB_ID_HEADER) or "").strip()
-    if not usage_job_id:
+    billing_item_id = str(request.headers.get(BILLING_ITEM_ID_HEADER) or "").strip()
+    if not usage_job_id and not billing_item_id:
         return await call_next(request)
     try:
         from core.usage_tracking import activate_usage_context
     except Exception:  # pragma: no cover - tracking is advisory  # noqa: bare-except-ok
         return await call_next(request)
-    with activate_usage_context(usage_job_id=usage_job_id):
+    with activate_usage_context(
+        usage_job_id=usage_job_id or None,
+        billing_item_id=billing_item_id or None,
+    ):
         return await call_next(request)
 
 

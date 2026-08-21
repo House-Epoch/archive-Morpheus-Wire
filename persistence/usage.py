@@ -69,7 +69,7 @@ USAGE_JOB_COLUMNS = (
     "duration_ms,estimated_cost_usd,metadata,created_at,updated_at"
 )
 TOKEN_USAGE_COLUMNS = (
-    "id,usage_job_id,project_id,team_id,user_id,tier,provider,model,request_kind,"
+    "id,usage_job_id,billing_item_id,project_id,team_id,user_id,tier,provider,model,request_kind,"
     "input_tokens,output_tokens,reasoning_tokens,cached_input_tokens,total_tokens,"
     "input_cost_usd,output_cost_usd,reasoning_cost_usd,cached_input_cost_usd,"
     "per_call_cost_usd,estimated_cost_usd,rate_card_estimate_usd,"
@@ -249,6 +249,9 @@ class Usage(Teams):
             metadata_out = {**metadata_out, "tier": metadata_out.get("tier", tier_clean)}
         row: dict[str, Any] = {
             "usage_job_id": str(usage_job_id).strip() if usage_job_id else None,
+            "billing_item_id": (
+                str(metadata_out.get("billing_item_id") or "").strip() or None
+            ),
             "project_id": str(project_id).strip() if project_id else None,
             "team_id": str(team_id).strip() if team_id else None,
             "user_id": str(user_id).strip() if user_id else None,

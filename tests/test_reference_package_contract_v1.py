@@ -11,8 +11,8 @@ from media.image_tagger import _load_tag_manifest, is_tagged, tag_image
 from pipeline.storyatom.packages.execute import execute_planned_item
 from pipeline.storyatom.packages.planner import PlannedItem
 from pipeline.storyatom.packages.registry import LANE_STORYATOM_PACKAGE
-from pipeline.storyatom.packages.resolver import ResolvedBindings
-from pipeline.storyatom.production_state import empty_state
+from pipeline.storyatom.packages.resolver import ResolvedBindings, resolve_bindings
+from pipeline.storyatom.production_state import empty_state, stamp_artifact
 
 
 def _item(package: dict, *, bindings: list[dict] | None = None) -> PlannedItem:
@@ -200,6 +200,56 @@ async def test_supplied_cast_materializes_canonical_without_base_provider_call(t
     assert rel == "cast/composites/cast_lyra_ref.png"
     assert (tmp_path / rel).read_bytes() == b"supplied"
     assert state["artifacts"]["pkg_cast_lyra"]["source_asset_id"] == "uploads/lyra.png"
+
+
+@pytest.mark.asyncio
+async def test_canonical_ui_upload_binding_stays_current_after_materialization(
+    tmp_path: Path,
+) -> None:
+    canonical_rel = "cast/composites/cast_mei_ref.png"
+    upload = _png(tmp_path / canonical_rel)
+    assert tag_image(upload, "Mei", tmp_path, force=True)
+    package = {
+        "package_kind": "cast_base",
+        "package_id": "pkg_cast_mei",
+        "cast_id": "cast_mei",
+        "entity_id": "cast_mei",
+        "entity_kind": "cast",
+        "name": "Mei",
+        "source_mode": "supplied",
+        "reference_contract_type": "supplied_reference",
+        "primary_age_id": "age_mei_adult",
+        "reference_assets": [canonical_rel],
+        "provider_ready": True,
+        "reference_contract": {"schema": "storyatom.reference_contract.v1"},
+    }
+    state = empty_state()
+    stamp_artifact(
+        state,
+        "cast_mei",
+        image_artifact_id=canonical_rel,
+        source_asset_id=canonical_rel,
+        status="user_uploaded",
+        modified_by="ui_upload",
+    )
+    bindings = resolve_bindings(tmp_path, package, state=state)
+    item = _item(package)
+    item.bindings = bindings
+
+    async def generate(_name: str, _payload: object) -> object:
+        raise AssertionError("supplied base must not call provider")
+
+    await execute_planned_item(
+        tmp_path,
+        item,
+        generate=generate,
+        state=state,
+    )
+
+    refreshed = resolve_bindings(tmp_path, package, state=state)
+    assert refreshed.digest == bindings.digest
+    assert state["artifacts"]["cast_mei"]["status"] == "user_uploaded"
+    assert state["artifacts"]["pkg_cast_mei"]["status"] == "complete"
 
 
 @pytest.mark.asyncio

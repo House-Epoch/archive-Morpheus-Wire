@@ -5846,7 +5846,7 @@ def _classify_failure_cause(
 ) -> str:
     """Classify a subprocess failure into a closed failure-bucket vocabulary.
 
-    Returns one of ``authoring_revision_mismatch`` |
+    Returns one of ``insufficient_credits`` | ``authoring_revision_mismatch`` |
     ``authoring_revision_replan_required`` |
     ``phase_4_references_blocked`` |
     ``phase_6_video_generation_blocked`` | ``pydantic_validation`` |
@@ -5886,6 +5886,8 @@ def _classify_failure_cause(
     joined_out = "\n".join(out_tail).lower()
     joined_all = f"{joined_err}\n{joined_out}"
 
+    if "insufficient_credits:" in joined_all and "item=" in joined_all:
+        return "insufficient_credits"
     if "authoring_revision_replan_required" in joined_all:
         return "authoring_revision_replan_required"
     if "authoring_revision_mismatch" in joined_all:
@@ -7237,10 +7239,11 @@ async def _storyatom_job_prerequisite_issues(
     of readiness: the durable producer row must not be active, and the
     current Story Atom checkpoint must carry the fact that producer owes.
 
-    A leftover terminal error is not an active author.  If the Story Atom
-    fact is already true (references rendered, script authored, frames
-    present), downstream work may start.  A failed producer still blocks
-    when that fact is missing.
+    A terminal producer failure blocks its immediate consumer even if a
+    separately-derived graph fact looks ready.  The producer's own gate
+    contract is the authority for whether that phase completed; allowing a
+    downstream phase to reinterpret the output recreated the exact
+    reference-error -> script-start race this guard exists to prevent.
     Projects retained without historical queue rows are accepted when their
     graph fact is current.
     """
@@ -7282,7 +7285,7 @@ async def _storyatom_job_prerequisite_issues(
             status = str(row.get("status") or "").strip().lower()
             if status in _ACTIVE_UPSTREAM_JOB_STATUSES:
                 issues.append(f"{producer_key} status is {status or 'unknown'}")
-            elif status in _TERMINAL_FAILURE_JOB_STATUSES and not fact_ready:
+            elif status in _TERMINAL_FAILURE_JOB_STATUSES:
                 issues.append(f"{producer_key} status is {status or 'unknown'}")
 
     if not fact_ready:
@@ -10078,6 +10081,47 @@ async def _run_claimed_job_body(
             if failure_cause == "pydantic_validation":
                 failure_detail = _extract_pydantic_failure_detail(stderr_tail)
             failure_payload["failure_cause"] = failure_cause
+            if failure_cause == "insufficient_credits":
+                credit_match = re.search(
+                    r"insufficient_credits:\s*item=(?P<item>\S+)\s+"
+                    r"balance=(?P<balance>[0-9.]+)\s+"
+                    r"required=(?P<required>[0-9.]+)\s+"
+                    r"shortfall=(?P<shortfall>[0-9.]+)",
+                    "\n".join(stderr_tail[-40:] + stdout_tail[-40:]),
+                    flags=re.IGNORECASE,
+                )
+                credit_detail = {
+                    "itemId": (
+                        str(credit_match.group("item")).strip()
+                        if credit_match is not None
+                        else None
+                    ),
+                    "balanceCredits": (
+                        float(credit_match.group("balance"))
+                        if credit_match is not None
+                        else None
+                    ),
+                    "requiredCredits": (
+                        float(credit_match.group("required"))
+                        if credit_match is not None
+                        else None
+                    ),
+                    "shortfallCredits": (
+                        float(credit_match.group("shortfall"))
+                        if credit_match is not None
+                        else None
+                    ),
+                }
+                failure_payload.update(
+                    {
+                        "circuit_breaker": existing_breaker,
+                        "insufficientCredits": credit_detail,
+                        "insufficient_credits": credit_detail,
+                        "resumeRequiresCredits": True,
+                        "resume_requires_credits": True,
+                        "resolutionAction": "top_up_and_retry",
+                    }
+                )
             if failure_cause in {
                 "authoring_revision_mismatch",
                 "authoring_revision_replan_required",
@@ -10162,6 +10206,7 @@ async def _run_claimed_job_body(
                 "authoring_revision_mismatch",
                 "authoring_revision_replan_required",
                 "provider_output_invalid",
+                "insufficient_credits",
             }
             if failure_cause in soft_causes:
                 # Pull the actionable diagnostic line, strip the
@@ -10181,6 +10226,19 @@ async def _run_claimed_job_body(
                     failure_message = (
                         "Authored Story Atom revision changed during execution; "
                         "replan and retry against the current revision."
+                    )
+                elif failure_cause == "insufficient_credits":
+                    detail_row = failure_payload.get("insufficientCredits") or {}
+                    item_label = str(detail_row.get("itemId") or "the next media item")
+                    shortfall = detail_row.get("shortfallCredits")
+                    shortfall_label = (
+                        f" Add {float(shortfall):g} credits and retry."
+                        if shortfall is not None
+                        else " Add credits and retry."
+                    )
+                    failure_message = (
+                        f"Generation paused before {item_label}: insufficient credits."
+                        f"{shortfall_label}"
                     )
                 elif failure_cause == "graph_validation":
                     failure_message = detail

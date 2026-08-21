@@ -5,6 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Sequence
 
+from core.media_item_billing import (
+    MediaItemBillingError,
+    MediaItemLease,
+    media_item_rate,
+    reserve_media_item,
+)
 from pipeline.ensemble.spend import MediaSpendPlan, finalize_spend_plan
 from pipeline.handlers.models import RestyleImageInput
 from pipeline.media_style import resolve_media_style_prefix
@@ -13,6 +19,7 @@ from pipeline.media.workflow import (
     MediaWorkflowError,
     SpendGrant,
     WorkflowReport,
+    _content_hash,
     _require_expected_authoring_revision,
     _require_plan_authorization,
 )
@@ -213,27 +220,65 @@ async def run_media_restyle(
             records = by_path[rel]
             source = sa.project_dir / rel
             staged = source.with_name(f"{source.stem}.restyled{source.suffix}")
+            lease = MediaItemLease(enabled=False, item_id=rel, stage="restyle")
+            provider_completed = False
             _require_expected_authoring_revision(
                 sa.project_dir, expected_authoring_revision
             )
             try:
-                output = await handler.generate(
-                    RestyleImageInput(
-                        source_path=source,
-                        output_path=staged,
-                        media_style_prefix=sa.media_style_prefix,
-                        media_style=sa.media_style,
-                        asset_kind=str(records[0][1].get("kind") or "image"),
-                        asset_id=records[0][0],
+                rate = media_item_rate("restyle")
+                lease = await reserve_media_item(
+                    project_dir=sa.project_dir,
+                    stage="restyle",
+                    item_id=f"restyle:{rel}",
+                    input_hash=f"{plan.authoring_hash}:{rel}",
+                    provider=rate.provider,
+                    model=rate.model,
+                    max_cost_usd=rate.max_cost_usd,
+                    durable_artifact_path=rel,
+                    metadata={
+                        "artifact_path": rel,
+                        "artifact_ids": [cid for cid, _row in records],
+                    },
+                )
+                if lease.should_execute:
+                    with lease.usage_context():
+                        output = await handler.generate(
+                            RestyleImageInput(
+                                source_path=source,
+                                output_path=staged,
+                                media_style_prefix=sa.media_style_prefix,
+                                media_style=sa.media_style,
+                                asset_kind=str(
+                                    records[0][1].get("kind") or "image"
+                                ),
+                                asset_id=records[0][0],
+                            )
+                        )
+                    produced = (
+                        Path(output.image_path)
+                        if getattr(output, "image_path", None)
+                        else None
                     )
-                )
-                produced = Path(output.image_path) if getattr(output, "image_path", None) else None
-                if produced is None or not produced.is_file():
-                    raise MediaWorkflowError(getattr(output, "error", "restyle provider returned no image"))
-                _require_expected_authoring_revision(
-                    sa.project_dir, expected_authoring_revision
-                )
-                produced.replace(source)
+                    if produced is None or not produced.is_file():
+                        raise MediaWorkflowError(
+                            getattr(
+                                output,
+                                "error",
+                                "restyle provider returned no image",
+                            )
+                        )
+                    _require_expected_authoring_revision(
+                        sa.project_dir, expected_authoring_revision
+                    )
+                    produced.replace(source)
+                    provider_completed = True
+                elif not source.is_file():
+                    raise MediaWorkflowError(
+                        f"{rel} settled restyle is unavailable after hydration"
+                    )
+                else:
+                    provider_completed = True
                 report.rendered.append(rel)
                 for cid, row in records:
                     row["status"] = "complete"
@@ -249,10 +294,26 @@ async def run_media_restyle(
                         # task. Absence is safer than retaining a provably old
                         # hash that would silently authorize another paid draw.
                         row.pop("input_hash", None)
+                sa.save_production()
+                await lease.settle(
+                    artifact_content_hash=(
+                        lease.reconciled_artifact_hash or _content_hash(source)
+                    ),
+                )
+            except MediaItemBillingError:
+                staged.unlink(missing_ok=True)
+                raise
             except AuthoringRevisionMismatchError:
+                if lease.enabled and not provider_completed:
+                    await lease.release("authoring_revision_mismatch")
                 staged.unlink(missing_ok=True)
                 raise
             except Exception as exc:  # noqa: BLE001 - preserve original on failure
+                if lease.enabled and not provider_completed:
+                    try:
+                        await lease.release(f"{type(exc).__name__}: {exc}")
+                    except Exception:
+                        pass
                 staged.unlink(missing_ok=True)
                 report.fail(rel, f"{type(exc).__name__}: {exc}")
 

@@ -626,7 +626,7 @@ async def test_video_worker_accepts_a_current_comic_after_both_producers_finish(
 
 
 @pytest.mark.asyncio
-async def test_script_worker_accepts_leftover_reference_error_when_fact_is_true(
+async def test_script_worker_blocks_reference_error_even_when_fact_is_true(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -650,7 +650,7 @@ async def test_script_worker_accepts_leftover_reference_error_when_fact_is_true(
         tmp_path,
     )
 
-    assert issues == []
+    assert issues == ["reference_build status is error"]
 
 
 @pytest.mark.asyncio
