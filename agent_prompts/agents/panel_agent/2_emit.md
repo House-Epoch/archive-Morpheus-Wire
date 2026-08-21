@@ -30,10 +30,13 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `edges[]` | yes | `belongs_to` page; optional `cites` / `delivers` |
 
 `dialogue[].lettering`: `balloon` / `whisper` / `shout` / `caption` / `thought` (etc). Key is `id`, never `cid`.
+When a claimed `dlgx_` replaces a source through `rewords`, place only the
+`dlgx_`; the source is provenance, not a second lettering slot.
 
 ## Fail conditions
 - Wrong panel count vs `panel_budget`; bare `panel_` id
 - Spoken words in `description`; dialogue id not on page claim
+- Placing both a source `dlg_` and its replacing `dlgx_`
 - Invented motion / identity / panel geometry grid
 - Storyboarding every beat equally; every gutter `none`
 - Prose / markdown / second object instead of one JSON envelope

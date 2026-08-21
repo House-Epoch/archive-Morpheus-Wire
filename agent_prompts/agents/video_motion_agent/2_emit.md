@@ -44,22 +44,28 @@ closed execution contract:
 
 1. Emit exactly one `clips[]` row for every `clip_budgets[].clip_id`, in the
    listed sequence, and no other clip.
-2. Keep every primary timeline entry inside `0..primary_duration_s`. Keep every
+2. Within each clip, traverse only `clip_budgets[].frames[]` in its listed
+   clip-local `order`. The text registry and rendered image attachments use
+   this same Planner-authored sequence. Do not regroup, reorder, omit, or move
+   an anchor to another clip.
+3. Keep every primary timeline entry inside `0..primary_duration_s`. Keep every
    extension entry inside `0..extension_budget_s`; extension time restarts at
    `0`.
-3. Use only dialogue ids assigned to that exact clip and segment in
+4. Use only dialogue ids assigned to that exact clip and segment in
    `acting_ownership[]`. Do not quote, paraphrase, duplicate, move, or invent a
    line.
-4. Acting owns spoken timing. Motion beats may surround or reference those
+5. Acting owns spoken timing. Motion beats may surround or reference those
    spans but must not contradict them. Preserve the listed reaction room.
-5. `extension` must be `null` exactly when `extension_budget_s == 0`; otherwise
+6. `extension` must be `null` exactly when `extension_budget_s == 0`; otherwise
    it must be an authored `{direction, timeline}` object.
-6. Before emitting, compare clip-id sets and check every timeline bound against
+7. Before emitting, compare clip-id sets and ordered frame-id lists, then check
+   every timeline bound against
    the exact local budget.
 
 ## Fail conditions
 - Patching any field but `video_motion_plan_v2`
 - Missing, duplicating, reordering, or inventing a Planner clip
+- Regrouping, omitting, moving, or reordering Planner-authored clip frames
 - Referencing dialogue not assigned to the same clip and segment by Acting
 - Timeline bounds outside the corresponding local primary/extension budget
 - Generic i2v style prompt; quoting/paraphrasing dialogue

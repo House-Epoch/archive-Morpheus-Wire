@@ -28,10 +28,14 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `spread` | yes | boolean -- half of a double-page spread |
 | `edges[]` | no | `cites` to bagged `chr_` with evidence/span |
 
+`dialogue[]` is the effective lettering set. If `dlgx_.rewords` names a source
+`dlg_`, include only the `dlgx_`; never claim or count both as separate balloons.
+
 ## Fail conditions
 - Hole in page numbers (except spread-consumed recto); inventing `chr_`
 - `balloon_budget` not `200`; `lettering_chars` > 200; dropping speech to fit layout
 - Empty `dialogue[]` when bagged `chr_` deliver speech
+- Claiming both a source `dlg_` and the `dlgx_` that replaces it
 - Authoring panels/geometry/motion/lines; emitting scenes or trailer cuts
 - Hook on verso treated as concealed turn
 - Page count treated as a target to pad toward

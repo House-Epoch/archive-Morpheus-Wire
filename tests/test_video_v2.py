@@ -175,9 +175,19 @@ class VideoV2ContractTests(unittest.TestCase):
         motion = prompts.role_text("video_motion_agent") or ""
         self.assertIn("Copy every `effective_dialogue[].dialogue_id`", acting)
         self.assertIn("Never schedule both the source and replacement", acting)
+        self.assertIn("Build timing rows from `effective_dialogue[]` only", acting)
+        self.assertIn("reject any draft where a `dlg_` and its replacing `dlgx_`", acting)
         self.assertIn("restart at `0` for a new", acting)
+        self.assertIn("ordered by Planner clip `sequence`", acting)
         self.assertIn("exactly one `clips[]` row", motion)
         self.assertIn("Use only dialogue ids assigned", motion)
+        self.assertIn("`acting_ownership[]` rows", motion)
+        self.assertIn("are the only audible performances Motion may stage", motion)
+        self.assertIn("rendered image attachments use", motion)
+
+        planner = prompts.role_text("clip_planner_agent") or ""
+        self.assertIn("Effective dialogue is the only duration set", planner)
+        self.assertIn("Do not count both versions", planner)
 
     def test_second_clip_uses_clip_local_frame_order(self) -> None:
         self._write_layers()

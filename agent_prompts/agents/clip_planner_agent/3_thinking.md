@@ -4,12 +4,24 @@ Read the complete container, all ordered frames, package leaves, event/Chrono tr
 
 Rendered images do not create new story truth. They let you observe actual pose, spacing, orientation, crop, lighting and composition while deciding whether adjacent anchors are continuously traversable.
 
+## Effective dialogue is the only duration set
+
+The `FINAL VIDEO V2 EXECUTION LEDGER` ends with `effective_dialogue[]`. Use that
+closed list when estimating spoken duration and deciding clip capacity.
+
+- A source `dlg_` superseded by an authored `dlgx_.rewords` remains visible in
+  the larger registry only as provenance. Do not count both versions.
+- Do not add narration, indirect/implied speech, or any registry dialogue absent
+  from `effective_dialogue[]`.
+- Capacity must fit every effective line once, not every historical dialogue
+  node and not a duplicated source/replacement pair.
+
 ## Reasoning order
 
 1. Read the complete scene and all anchors before making a boundary.
 2. Identify the continuous physical/story performance already authored by events and `mov_`.
 3. For every adjacent anchor pair, decide whether one continuous generated take can plausibly travel between them without contradicting time, place, state, blocking, camera axis/framing, presence or authored action.
-4. Read the complete dialogue inventory before finalizing duration. Dialogue density must fit natural future acting; do not create a four-second container for speech that plainly needs longer.
+4. Read the complete `effective_dialogue[]` ledger before finalizing duration. Dialogue density must fit natural future acting; do not create a four-second container for speech that plainly needs longer, and do not inflate capacity by counting superseded source dialogue.
 5. Group consecutive anchors into the smallest cinematically rational set of clips. Fewer is not automatically better; a true editorial/camera/state discontinuity deserves a new clip.
 6. Assign each owned frame a role: first=`opening_anchor`, last=`terminal_anchor` when there is more than one, anything between=`intermediate_anchor`. A single-frame clip uses `opening_anchor` only. `frames[].order` is always the one-based order **inside that clip**, restarting at `1` for every clip; it is not the scene-global Frame `delivery_order`. The opening frame and its exact authored details are the required semantic starting condition of the clip; this does not by itself require the rendered frame image as provider conditioning.
 7. Declare primary duration and any logical extension budget. Provider limits constrain the plan but never justify dropping anchors or compressing speech.

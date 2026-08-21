@@ -101,6 +101,61 @@ class AgentResult:
     truncated: bool = False
 
 
+def _planner_ordered_pictures(
+    pictures: list[Any],
+    opener: Any | None,
+) -> list[Any]:
+    """Project canonical pictures through Planner clip/frame order when available."""
+    if opener is None:
+        return pictures
+    opener_fields = dict(opener.fields or {})
+    clip_plan = opener_fields.get("video_clip_plan_v2")
+    clips = clip_plan.get("clips") if isinstance(clip_plan, dict) else None
+    if not isinstance(clips, list):
+        return pictures
+
+    by_id = {picture.cid: picture for picture in pictures}
+    ordered: list[Any] = []
+    seen: set[str] = set()
+    indexed_clips = [
+        (index, clip) for index, clip in enumerate(clips) if isinstance(clip, dict)
+    ]
+    indexed_clips.sort(
+        key=lambda item: (
+            item[1].get("sequence")
+            if isinstance(item[1].get("sequence"), int)
+            else len(indexed_clips) + item[0],
+            item[0],
+        )
+    )
+    for _clip_index, clip in indexed_clips:
+        rows = clip.get("frames")
+        if not isinstance(rows, list):
+            continue
+        indexed_rows = [
+            (index, row) for index, row in enumerate(rows) if isinstance(row, dict)
+        ]
+        indexed_rows.sort(
+            key=lambda item: (
+                item[1].get("order")
+                if isinstance(item[1].get("order"), int)
+                else len(indexed_rows) + item[0],
+                item[0],
+            )
+        )
+        for _row_index, row in indexed_rows:
+            frame_id = str(row.get("frame_id") or "").strip()
+            if frame_id in by_id and frame_id not in seen:
+                ordered.append(by_id[frame_id])
+                seen.add(frame_id)
+
+    # Intake validation requires complete ownership. Retaining any canonical
+    # remainder here keeps diagnostic context useful if a malformed predecessor
+    # was manually injected or the helper is called outside the paid path.
+    ordered.extend(picture for picture in pictures if picture.cid not in seen)
+    return ordered
+
+
 def _video_execution_ledger(
     view: Any,
     pictures: list[Any],
@@ -129,10 +184,42 @@ def _video_execution_ledger(
         if isinstance(clip_plan, dict)
         else []
     )
+    clip_rows = [
+        row
+        for _index, row in sorted(
+            enumerate(clip_rows),
+            key=lambda item: (
+                item[1].get("sequence")
+                if isinstance(item[1].get("sequence"), int)
+                else len(clip_rows) + item[0],
+                item[0],
+            ),
+        )
+    ]
     clip_budgets = [
         {
             "clip_id": row.get("clip_id"),
             "sequence": row.get("sequence"),
+            "frames": [
+                {
+                    key: frame.get(key)
+                    for key in ("frame_id", "role", "order")
+                    if key in frame
+                }
+                for _index, frame in sorted(
+                    (
+                        (index, frame)
+                        for index, frame in enumerate(row.get("frames", []))
+                        if isinstance(frame, dict)
+                    ),
+                    key=lambda item: (
+                        item[1].get("order")
+                        if isinstance(item[1].get("order"), int)
+                        else len(row.get("frames", [])) + item[0],
+                        item[0],
+                    ),
+                )
+            ],
             "primary_duration_s": row.get("primary_duration_s"),
             "extension_budget_s": row.get("extension_budget_s"),
         }
@@ -221,8 +308,15 @@ def _video_graph_context(
             "\n\n# VIDEO V2 CONTAINER CONTEXT\n"
             f"Could not resolve container pictures: {type(exc).__name__}: {exc}"
         )
+    if agent_name in {"video_acting_agent", "video_motion_agent"}:
+        pictures = _planner_ordered_pictures(pictures, opener)
     lines = [
-        "# VIDEO V2 CONTAINER CONTEXT — complete, delivery ordered",
+        "# VIDEO V2 CONTAINER CONTEXT — complete, "
+        + (
+            "clip-planner ordered"
+            if agent_name in {"video_acting_agent", "video_motion_agent"}
+            else "delivery ordered"
+        ),
         f"Container: `{subject}`. These are the approved pictures and package leaves "
         "the layered video agents share. Later layers also see prior v2 plan fields "
         "on the canonical opening video leaf.",
@@ -374,6 +468,7 @@ def _rendered_video_context(
             f"\n\n# RENDERED VIDEO ANCHORS\nCanonical picture lookup failed: "
             f"{type(exc).__name__}: {exc}. Use graph metadata only."
         ), []
+    pictures = _planner_ordered_pictures(pictures, opener)
 
     manifest_path = Path(store.path).parent / _VIDEO_CONTEXT_REL
     if not manifest_path.is_file():
@@ -414,7 +509,9 @@ def _rendered_video_context(
     parts: list[tuple[Path, str]] = []
     lines = [
         "# RENDERED VIDEO ANCHORS — read-only Morpheus realization context",
-        "Attachment identity/order below comes from Story Atom's canonical picture list. "
+        "Attachment identity/order below follows Planner clip sequence and clip-local "
+        "frame order when a clip plan exists; otherwise it follows Story Atom's "
+        "canonical picture list. "
         "The Morpheus manifest supplies only the current file for that exact id. "
         "Graph truth wins on conflict.",
     ]
