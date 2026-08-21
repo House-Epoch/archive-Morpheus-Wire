@@ -470,7 +470,11 @@ export function TimelineBar() {
   const videoClipDuration = videoClipSegments.reduce((total, segment) => total + segment.duration, 0);
   const timelineBarMeta = mediaView === 'video'
     ? `${videoClipSegments.length} clips · ${videoClipDuration.toFixed(1)}s`
-    : `${readyBeatCount}/${resolvedBeatFrameSets.length} beats ready · ${timelineFrames.length} frames`;
+    : resolvedBeatFrameSets.length > 0
+      ? `${readyBeatCount}/${resolvedBeatFrameSets.length} beats ready · ${timelineFrames.length} frames`
+      : timelineFrames.length > 0
+        ? `${timelineFrames.length} frames`
+        : 'Frames unlock after script approval';
   const playableFrames = videoClipSegments.map((segment) => segment.anchor);
   const activeClipSegment = activeClipFrameId
     ? videoClipSegments.find((segment) => segment.frameIds.includes(activeClipFrameId)) ?? null

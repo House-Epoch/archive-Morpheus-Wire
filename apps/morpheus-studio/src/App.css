@@ -10587,6 +10587,7 @@ button.nav-project-spend:hover {
   color: var(--success);
 }
 
+.location-grid-contract-bar .location-grid-status.is-partial,
 .location-grid-contract-bar .location-grid-status.is-degraded {
   color: var(--warning);
 }

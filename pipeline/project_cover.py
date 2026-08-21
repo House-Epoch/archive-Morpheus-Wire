@@ -2021,6 +2021,66 @@ def project_cover_is_valid(project_dir: Path) -> bool:
         return False
 
 
+def launch_project_cover_after_references(
+    project_dir: Path,
+    *,
+    pipeline_run_id: str | None = None,
+    phase: str = "phase_2_references",
+    stream_subprocess: Callable[..., subprocess.CompletedProcess] | None = None,
+    log: Callable[[str], None] | None = None,
+) -> None:
+    """Generate the directory poster after entity reference media exists.
+
+    Story Atom's native ``reference_build`` path (``pipeline.media.cli`` →
+    ``run_reference_generation``) used to return without ever calling this,
+    so live short-film / film projects finished references with no cover.
+    Cosmetic only: never raises.
+    """
+    try:
+        skills_dir = Path(__file__).resolve().parents[1] / "agent" / "skills"
+        run_id = str(
+            pipeline_run_id
+            or os.getenv("MORPHEUSWIRE_CURRENT_RUN_ID")
+            or f"ensemble-cover-{Path(project_dir).name}"
+        )
+        logger = log or (lambda _message: None)
+
+        def _stream(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess:
+            if stream_subprocess is not None:
+                return stream_subprocess(*args, **kwargs)
+            return run_project_cover_subprocess(*args, **kwargs)
+
+        context = build_project_cover_context(
+            skills_dir=skills_dir,
+            pipeline_run_id=run_id,
+            phase=phase,
+            stream_subprocess=_stream,
+            log=logger,
+            log_ok=logger,
+            log_warn=logger,
+        )
+        existing = project_cover_generation_status(project_dir)
+        force_refresh = existing in PROJECT_COVER_REFRESHABLE_STATUSES
+        try:
+            generate_project_cover_art(
+                project_dir,
+                dry_run=False,
+                context=context,
+                force_reference_refresh=True,
+                force_regenerate=force_refresh,
+            )
+        except Exception:
+            ensure_project_cover_art(
+                project_dir,
+                dry_run=False,
+                reason="reference_build_complete",
+                context=context,
+            )
+    except Exception:
+        # Cover must never fail the paid references operation.
+        return
+
+
 def ensure_project_cover_art(
     project_dir: Path,
     *,

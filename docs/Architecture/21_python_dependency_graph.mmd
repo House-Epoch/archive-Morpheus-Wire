@@ -1936,6 +1936,7 @@ graph TD
     pipeline_media_reference_workflow --> pipeline_handlers_models
     pipeline_media_reference_workflow --> pipeline_media_operator_lock
     pipeline_media_reference_workflow --> pipeline_media_workflow
+    pipeline_media_reference_workflow --> pipeline_project_cover
     pipeline_media_reference_workflow --> pipeline_storyatom_consumption
     pipeline_media_reference_workflow --> pipeline_storyatom_graph_handle
     pipeline_media_reference_workflow --> pipeline_storyatom_location_degree_views
@@ -3479,6 +3480,7 @@ graph TD
     tests_test_otel_setup --> observability_otel_setup
     tests_test_outbox_publisher --> persistence_outbox_publisher
     tests_test_outline_sections --> web_workspace_api
+    tests_test_outline_sections --> web_workspace_outline
     tests_test_package_revision_authority --> pipeline_ensemble_spend
     tests_test_package_revision_authority --> pipeline_media
     tests_test_package_revision_authority --> pipeline_media_workflow

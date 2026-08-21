@@ -193,20 +193,23 @@ export function LeftPanel() {
             ? total + section.items.length
             : total
         ), 0) ?? 0;
-        // A trailer is measured in shots, not frames of a script — the cut
+        const sceneCount = skeletonPlan?.scenes?.length ?? 0;
+        // A trailer is measured in shots, not beats of a script — the cut
         // phase is a selection, so the unit it counts has a different name.
         const isCut = activeTab === 'cut';
-        const unit = isCut ? 'shot' : 'frame';
+        const unit = isCut ? 'shot' : 'beat';
         return (
           <div className="left-script-brief">
             <span>{isCut ? 'Cut' : 'Script'}</span>
             <strong>
               {beatCount > 0
                 ? `${beatCount} ${unit}${beatCount === 1 ? '' : 's'}`
-                : `Preparing ${unit}s`}
+                : sceneCount > 0
+                  ? `${sceneCount} scene${sceneCount === 1 ? '' : 's'}`
+                  : `Preparing ${unit}s`}
             </strong>
             <p>
-              {scriptText
+              {scriptText || beatCount > 0 || sceneCount > 0
                 ? `Structured review is available in the ${isCut ? 'cut' : 'script'} workspace.`
                 : `${isCut ? 'Cut' : 'Script'} material will appear after the ${isCut ? 'cut' : 'writing'} pass lands.`}
             </p>

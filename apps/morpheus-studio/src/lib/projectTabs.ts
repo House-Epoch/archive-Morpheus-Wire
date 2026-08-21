@@ -353,13 +353,13 @@ export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boole
     }
     case 'script':
     case 'cut':
-      // Film: beats. Comic: page-ordered panels stuffed into the beats
-      // section. Either cards or authored script text means the tab has work.
+      // Film/short-story: beats (or moment/scene fallbacks). Comic: page-ordered
+      // panels stuffed into the beats section. Authored script text also counts.
       return Boolean((ctx.scriptText ?? '').trim()) || Boolean(
         ctx.skeletonPlan?.outlineSections?.some((section) =>
           section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
         ),
-      );
+      ) || Boolean(ctx.skeletonPlan?.scenes?.length);
     case 'cast':
       return ctx.cast.length > 0;
     case 'locations':

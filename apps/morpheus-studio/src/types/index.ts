@@ -488,7 +488,7 @@ export interface LocationPhotoGridMedia extends LocationGridMedia {
 export interface LocationGridArtifact {
   contractVersion: string;
   mode: LocationGridMode;
-  status: 'pending' | 'degraded' | 'ready';
+  status: 'pending' | 'partial' | 'degraded' | 'ready';
   columns: number;
   rows: number;
   /**

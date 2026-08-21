@@ -193,6 +193,12 @@ function isSublocationEntity(entity: Entity): boolean {
   );
 }
 
+function locationGridStatusLabel(status: string | null | undefined): string {
+  const normalized = String(status || '').trim().toLowerCase();
+  if (normalized === 'degraded' || normalized === 'partial') return 'partial';
+  return normalized || '';
+}
+
 function OverflowMediaImage({
   src,
   alt,
@@ -1686,7 +1692,9 @@ export function DetailPanel() {
           </span>
           {getStatusIcon(entity.status)}
           {artifact?.status ? (
-            <span className={`location-grid-status is-${artifact.status}`}>{artifact.status}</span>
+            <span className={`location-grid-status is-${locationGridStatusLabel(artifact.status)}`}>
+              {locationGridStatusLabel(artifact.status)}
+            </span>
           ) : null}
         </div>
 
@@ -1999,7 +2007,9 @@ export function DetailPanel() {
         <div className="location-sublocation-header">
           <h3>{entity.name}</h3>
           {artifact?.status ? (
-            <span className={`location-grid-status is-${artifact.status}`}>{artifact.status}</span>
+            <span className={`location-grid-status is-${locationGridStatusLabel(artifact.status)}`}>
+              {locationGridStatusLabel(artifact.status)}
+            </span>
           ) : null}
           <span className="location-sublocation-tag">{modeLabel}</span>
         </div>
