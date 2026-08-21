@@ -1239,17 +1239,12 @@ class EnsembleMediaRuntime:
         """
         try:
             from pipeline.project_cover import (
-                PROJECT_COVER_REFRESHABLE_STATUSES,
-                build_project_cover_context,
-                ensure_project_cover_art,
-                generate_project_cover_art,
-                project_cover_generation_status,
+                launch_project_cover_after_references,
                 run_project_cover_subprocess,
             )
         except Exception:
             return
 
-        skills_dir = Path(__file__).resolve().parents[1] / "agent" / "skills"
         config = getattr(self.pipeline, "config", None)
         run_id = config.get("runId") if isinstance(config, dict) else None
         pipeline_run_id = str(
@@ -1286,35 +1281,13 @@ class EnsembleMediaRuntime:
             except Exception:
                 pass
 
-        context = build_project_cover_context(
-            skills_dir=skills_dir,
+        launch_project_cover_after_references(
+            self.project_dir,
             pipeline_run_id=pipeline_run_id,
             phase="phase_2_references",
             stream_subprocess=stream_subprocess,
             log=_log,
-            log_ok=_log,
-            log_warn=_log,
         )
-        existing = project_cover_generation_status(self.project_dir)
-        force_refresh = existing in PROJECT_COVER_REFRESHABLE_STATUSES
-        try:
-            generate_project_cover_art(
-                self.project_dir,
-                dry_run=False,
-                context=context,
-                # The cover may have been generated before the reference
-                # renderer finished. The cover module compares its recorded
-                # inputs with the now-available assets and refreshes once.
-                force_reference_refresh=True,
-                force_regenerate=force_refresh,
-            )
-        except Exception:
-            ensure_project_cover_art(
-                self.project_dir,
-                dry_run=False,
-                reason="reference_build_complete",
-                context=context,
-            )
 
     def _media_file_ready(self, rel: str) -> bool:
         path = self.project_dir / str(rel or "")

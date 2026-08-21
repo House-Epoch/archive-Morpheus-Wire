@@ -201,6 +201,22 @@ describe('isTabPopulated: outline', () => {
     ).toBe(true);
   });
 
+  it('populates the short_story script tab from scenes before beats compile', () => {
+    expect(
+      isTabPopulated(
+        'script',
+        ctx({
+          scopes: ['short_story'],
+          scriptText: '',
+          skeletonPlan: {
+            scenes: [{ id: 'scene_01', title: 'Opening' }],
+            outlineSections: [{ kind: 'beats', items: [] }],
+          },
+        }),
+      ),
+    ).toBe(true);
+  });
+
   it('populates a comic outline from world entities, not from film scenes', () => {
     // Comic stage 1 has no wave-4 scenes; pages land later.
     expect(

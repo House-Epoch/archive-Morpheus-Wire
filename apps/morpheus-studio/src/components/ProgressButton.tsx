@@ -2,7 +2,6 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import { Loader2, Pause, Play } from 'lucide-react';
 import type { ExecutionState, ProjectStatus, WorkerStatus } from '../types';
 import {
-  GENERATING_PROJECT_STATUSES,
   OUTLINE_WAIT_MINUTES,
   type ProgressWave,
   type ScriptWaitMinutes,
@@ -109,9 +108,6 @@ export function ProgressButton({
   const workerProgress = hasActiveWorkers
     ? Math.max(...progressWorkers.map((w) => Math.max(0, Math.min(100, Number(w.progress) || 0))))
     : null;
-  const isGenerating = GENERATING_PROJECT_STATUSES.includes(
-    (status || 'draft') as ProjectStatus,
-  );
   // Real backend detail beats any client-side guess. Prefer the running row
   // (queued rows have not started counting yet), then any other active row.
   const detailWorker =
@@ -139,7 +135,7 @@ export function ProgressButton({
     status,
     projectProgress: projectProgress ?? 0,
     workerProgress,
-    canApprove: canApprove && !isGenerating && !isPaused,
+    canApprove: canApprove && !isPaused,
     isExport,
     exportReady,
     // A raw queued sibling cannot make an explicit revision retry disappear:

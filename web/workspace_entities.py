@@ -820,7 +820,9 @@ def _build_location_grid_artifact(
     if cells and ready_count == len(cells) and (primary_available or any_grid_available):
         status = "ready"
     elif primary_available or ready_count or rough_available or any_grid_available:
-        status = "degraded"
+        # Partial grid coverage is expected until every orbital view lands.
+        # "degraded" read as a failure to operators and clients.
+        status = "partial"
     else:
         status = "pending"
 

@@ -242,13 +242,52 @@ export function ShotListView({
     return acc;
   }, []);
 
-  if (grouped.length === 0 && scriptText) {
+  if (grouped.length === 0) {
+    // Prefer scene-level cards when beats/moments have not been projected yet
+    // but the skeleton already has authored scenes (SCRIPT REVIEW window).
+    const sceneCards = skeletonPlan?.scenes ?? [];
+    if (sceneCards.length > 0) {
+      return (
+        <div className="shot-list-view">
+          <div className="shot-list-toolbar">
+            <span>{sceneCards.length} scene{sceneCards.length === 1 ? '' : 's'}</span>
+          </div>
+          <div className="shot-list-cards">
+            {sceneCards.map((scene, index) => {
+              const number = String(scene.number ?? index + 1);
+              const title = scene.title || scene.heading || `Scene ${number}`;
+              const synopsis =
+                textValue(scene.synopsis)
+                || textValue(scene.summary)
+                || textValue(scene.description)
+                || textValue(scene.entryConditions);
+              const location =
+                textValue(scene.location)
+                || displayName(textValue(scene.locationId), entityNames);
+              return (
+                <article key={scene.id || `scene-${number}`} className="shot-list-card">
+                  <div className="shot-list-card-topline">
+                    <span>Scene {number}</span>
+                    {location ? <em>{location}</em> : null}
+                  </div>
+                  <p className="shot-list-card-action">{synopsis || title}</p>
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="shot-list-view">
         <div className="shot-list-toolbar">
-          <span>0 frames</span>
+          <span>0 beats</span>
         </div>
-        <div className="shot-list-empty">Script structure is being prepared.</div>
+        <div className="shot-list-empty">
+          {scriptText
+            ? 'Script structure is being prepared.'
+            : 'Script cards appear here once scenes and beats are authored.'}
+        </div>
       </div>
     );
   }

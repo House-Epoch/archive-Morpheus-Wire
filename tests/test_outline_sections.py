@@ -282,3 +282,55 @@ def test_skeleton_plan_reads_string_dialogue_from_graph_frame(tmp_path: Path) ->
     assert beats["items"][0]["dialogue"] == "I will not run from this house."
     assert beats["items"][0]["dialogueLines"][0]["speaker"] == "Mei"
     assert beats["items"][0]["dialogueLines"][0]["performanceNote"] == "quiet resolve"
+
+
+def test_socket_skeleton_plan_falls_back_to_moments_when_beats_empty(tmp_path: Path) -> None:
+    """SCRIPT REVIEW can open before beats compile; moments must still fill cards."""
+    from web.workspace_outline import _socket_skeleton_plan
+
+    outline = {
+        "ready": True,
+        "values": {
+            "outline.synopsis.premise": "Mei tends an orchid.",
+            "outline.counts.cast": 1,
+            "outline.counts.locations": 1,
+            "outline.counts.props": 0,
+        },
+    }
+    entities = {
+        "ready": True,
+        "values": {
+            "entities.cast.items": [{"id": "cast_mei", "name": "Mei"}],
+            "entities.locations.items": [{"id": "loc_shop", "name": "Florist Shop"}],
+            "entities.props.items": [],
+        },
+    }
+    script = {
+        "ready": True,
+        "values": {
+            "script.scenes": [
+                {
+                    "id": "scene_01",
+                    "number": 1,
+                    "title": "Opening",
+                    "events": ["mom_0001", "mom_0002"],
+                }
+            ],
+            "script.beats": [],
+            "script.moments": [
+                {"id": "mom_0001", "line": "Mei waters the orchid.", "participants": ["cast_mei"]},
+                {"id": "mom_0002", "line": "A customer enters.", "participants": ["cast_mei"]},
+            ],
+            "script.events": [],
+            "script.dialogue": [],
+        },
+    }
+
+    plan = _socket_skeleton_plan(tmp_path, outline, entities, script)
+    beats = next(section for section in plan["outlineSections"] if section["kind"] == "beats")
+
+    assert len(plan["scenes"]) == 1
+    assert len(beats["items"]) == 2
+    assert beats["items"][0]["description"] == "Mei waters the orchid."
+    assert beats["items"][1]["description"] == "A customer enters."
+    assert beats["items"][0]["source"] == "storyatom_moment_fallback"

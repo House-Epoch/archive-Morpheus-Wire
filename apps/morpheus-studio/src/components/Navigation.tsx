@@ -43,7 +43,10 @@ import {
 import { pendingUploadsForProject, referenceUploadLockTitle } from '../lib/referenceUploads';
 import { isPipelineFailureActionable } from '../lib/projectPipelineState';
 
-function getContinueGate(status?: string | null): Extract<WorkflowGate, 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video'> | null {
+function getContinueGate(
+  status?: string | null,
+  execution?: ExecutionState | null,
+): Extract<WorkflowGate, 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video'> | null {
   if (status === 'skeleton_review') {
     return 'skeleton';
   }
@@ -70,6 +73,19 @@ function getContinueGate(status?: string | null): Extract<WorkflowGate, 'skeleto
   // finished project could not be approved into export.
   if (status === 'video_review') {
     return 'video';
+  }
+
+  // Status can lag while script_generation finishes packaging after Story Atom
+  // already opened SCRIPT_READY. Trust the authoritative execution fence so
+  // Approve is not stuck behind a generating_* label.
+  if (String(execution?.state || '').trim().toLowerCase() === 'awaiting_user_gate') {
+    const gate = String(execution?.gate || '').trim().toLowerCase();
+    if (gate === 'skeleton' || gate === 'outline') return 'skeleton';
+    if (gate === 'entity' || gate === 'entity_review') return 'entity_review';
+    if (gate === 'references' || gate === 'reference') return 'references';
+    if (gate === 'script') return 'script';
+    if (gate === 'timeline' || gate === 'frames') return 'timeline';
+    if (gate === 'video') return 'video';
   }
   return null;
 }
@@ -292,7 +308,9 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   // instead of naming the runtime that serves the page.
   const runtimeLabel = 'Your projects';
 
-  const continueGate = showProjectChrome ? getContinueGate(currentProject?.status) : null;
+  const continueGate = showProjectChrome
+    ? getContinueGate(currentProject?.status, shellExecution)
+    : null;
   const finalFramesReady = currentProject?.status !== 'timeline_review'
     || (beatFrameSets.length > 0 && beatFrameSets.every((beatSet) => beatSet.ready && Boolean(beatSet.selectedFrameId)));
   const continueDisabled = showExportAction

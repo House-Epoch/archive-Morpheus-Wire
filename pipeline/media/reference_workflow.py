@@ -1472,6 +1472,7 @@ async def run_reference_generation(
                 report.fail(item.identity, item.why())
     if not pending and not package_executable:
         report.notes.append("nothing to render; every requested reference already has its artifact")
+        _launch_cover_after_references(sa.project_dir)
         return report
 
     execution_revision = (
@@ -1577,6 +1578,7 @@ async def run_reference_generation(
             report.notes.extend(family.blocked)
 
         if not pending:
+            _launch_cover_after_references(sa.project_dir)
             return report
         for task in pending:
             _require_expected_authoring_revision(
@@ -1719,7 +1721,18 @@ async def run_reference_generation(
     _require_expected_authoring_revision(sa.project_dir, execution_revision or None)
     _absorb_operator_uploads(sa.production, sa.project_dir)
     sa.save_production()
+    _launch_cover_after_references(sa.project_dir)
     return report
+
+
+def _launch_cover_after_references(project_dir: Path) -> None:
+    """Directory poster after references — Story Atom native CLI must not skip it."""
+    try:
+        from pipeline.project_cover import launch_project_cover_after_references
+
+        launch_project_cover_after_references(project_dir)
+    except Exception:  # noqa: BLE001 - cover is cosmetic
+        return
 
 
 def _project_rel(sa: StoryAtomGraph, value: Path | str) -> str:

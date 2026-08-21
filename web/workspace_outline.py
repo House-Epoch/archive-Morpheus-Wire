@@ -1240,6 +1240,7 @@ def _build_outline_sections(
                 "dialogue": dialogue if dialogue.lower() not in {"none", "false", "0", "no"} else "",
                 "dialogueLines": dialogue_lines,
                 "blocking": frame.get("blocking") or "",
+                "source": str(frame.get("source") or "").strip(),
                 "focusType": "beat" if frame.get("isBeat") else "outline_frame",
                 "editSectionType": "scene_spec",
                 "editEntityId": scene_id,
@@ -1728,6 +1729,82 @@ def _socket_skeleton_plan(
                     "source": "storyatom_socket",
                 }
             )
+
+        # SCRIPT REVIEW can open before beats finish compiling. Prefer authored
+        # moments so ShotListView has cards instead of "Script structure is
+        # being prepared" while script_generation is still writing beats.
+        if not frames:
+            moment_ids = [
+                str(moment_id).strip()
+                for moment_id in (scene.get("events") or [])
+                if str(moment_id or "").strip()
+            ]
+            for index, moment_id in enumerate(moment_ids, start=1):
+                moment = moments.get(moment_id) or {}
+                line = str(moment.get("line") or moment.get("text") or "").strip()
+                if not line:
+                    continue
+                participants = [
+                    str(item).strip()
+                    for item in (moment.get("participants") or moment.get("cast") or [])
+                    if str(item or "").strip()
+                ]
+                cast_ids.extend(participants)
+                frames.append(
+                    {
+                        "localFrame": index,
+                        "frameId": moment_id,
+                        "beatId": moment_id,
+                        "beatOrdinal": index,
+                        "isBeat": True,
+                        "candidateFrameIds": [],
+                        "frameCount": 0,
+                        "description": line,
+                        "actionSummary": line,
+                        "narrativeBeat": line,
+                        "camera": "",
+                        "shotTypeTag": "",
+                        "shotDescription": "",
+                        "locationId": "",
+                        "cast": participants,
+                        "castVariants": {},
+                        "props": [],
+                        "hasDialogue": False,
+                        "dialogue": "",
+                        "dialogueLines": [],
+                        "blocking": "",
+                        "source": "storyatom_moment_fallback",
+                    }
+                )
+            if not frames:
+                synopsis = str(scene.get("title") or scene.get("summary") or scene_id).strip()
+                if synopsis:
+                    frames.append(
+                        {
+                            "localFrame": 1,
+                            "frameId": scene_id,
+                            "beatId": scene_id,
+                            "beatOrdinal": 1,
+                            "isBeat": True,
+                            "candidateFrameIds": [],
+                            "frameCount": 0,
+                            "description": synopsis,
+                            "actionSummary": synopsis,
+                            "narrativeBeat": synopsis,
+                            "camera": "",
+                            "shotTypeTag": "",
+                            "shotDescription": "",
+                            "locationId": "",
+                            "cast": [],
+                            "castVariants": {},
+                            "props": [],
+                            "hasDialogue": False,
+                            "dialogue": "",
+                            "dialogueLines": [],
+                            "blocking": "",
+                            "source": "storyatom_scene_fallback",
+                        }
+                    )
 
         moment_lines = [
             str((moments.get(str(moment_id)) or {}).get("line") or "").strip()

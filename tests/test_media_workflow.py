@@ -224,6 +224,27 @@ def test_reference_workflow_builds_a_complete_authorized_plan_contract(
     assert plan["authoringHash"]
 
 
+def test_native_reference_generation_launches_cover_after_references(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Story Atom CLI references must launch the directory poster (not only ensemble)."""
+    launched: list[str] = []
+    monkeypatch.setattr(
+        "pipeline.project_cover.launch_project_cover_after_references",
+        lambda project_dir, **_kwargs: launched.append(Path(project_dir).name),
+    )
+    project = _project(
+        tmp_path,
+        [{"cid": "cast_lira", "fields": {"name": "Lira"}}],
+    )
+    handler = _ImageEditRecordingHandler()
+
+    asyncio.run(run_reference_generation(project, handler=handler, require_spend=False))
+
+    assert launched == [project.name]
+
+
 def test_reference_gate_and_queued_runtime_share_package_native_plan_hash(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
