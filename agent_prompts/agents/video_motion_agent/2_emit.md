@@ -1,8 +1,51 @@
-## Example output shape
+## What you emit
 
-Patch the same canonical first `video_` leaf. Patch only `video_motion_plan_v2`.
+Agent: `video_motion_agent`.
 
-The JSON below is an **example shape**, not a deterministic correction target. Author the motion direction and timing yourself. If required structure is missing or malformed, downstream code reports it and refuses provider readiness rather than inventing a substitute.
+## Only output
+Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+
+## You patch
+Mint nothing. Patch the same canonical first `video_` leaf. Owned field: `video_motion_plan_v2` only.
+
+## Field contract
+
+| Field | Req | Contents |
+|------|-----|----------|
+| `format` | yes | `storyatom.video_motion_plan.v2` |
+| `container_id` | yes | owning container |
+| `clips[]` | yes | exactly one motion row per Clip Planner clip |
+
+### Each clip row
+
+| Field | Req | Contents |
+|------|-----|----------|
+| `clip_id` | yes | existing clip |
+| `primary.direction` | yes | continuous performance through anchors |
+| `primary.timeline[]` | yes | timed beats on the primary clock |
+| `extension` | yes | `null` when budget is `0`; else `{direction, ...}` when `extension_budget_s >= 2` |
+
+### Timeline entry (typical)
+
+| Field | Req | Contents |
+|------|-----|----------|
+| `kind` | yes | e.g. `frame_hold` / `reaction` / `frame_transition` |
+| `start_s` | yes | local seconds |
+| `end_s` | yes | local seconds |
+| `frame_ids[]` | no | anchors traversed |
+| `dialogue_id` | no | id + timing only -- never quoted text |
+
+Connect rendered anchors; do not redesign them. Leave reaction room for Acting timestamps.
+
+## Fail conditions
+- Patching any field but `video_motion_plan_v2`
+- Generic i2v style prompt; quoting/paraphrasing dialogue
+- Redesigning anchors; inventing unsupported action
+- `extension: null` when budget `>= 2`, or inventing extension when budget `0`
+- Crowding Acting timestamps with no reaction room
+- Prose / markdown / second object instead of one JSON envelope
+
+## A worked answer — `video_motion_agent`
 
 ```json
 {
@@ -17,11 +60,11 @@ The JSON below is an **example shape**, not a deterministic correction target. A
           {
             "clip_id": "clip_scene_0003_0001",
             "primary": {
-              "direction": "Begin directly from the opening anchor with Lyra already motionless before the observation glass. Hold the quiet profile composition while Lyron enters gradually through the rear-left depth. During dlg_0041 he slows rather than stopping abruptly. After dlg_0041 preserve a full silent reaction beat; Lyra's eyes shift first, then her head follows. Begin a slow lateral drift toward the terminal anchor and settle into its composition near the end.",
+              "direction": "Hold opening-anchor profile; Lyron enters rear-left depth. During dlg_0041 he slows. Preserve a full silent reaction beat, then drift to the terminal anchor.",
               "timeline": [
-                {"kind": "frame_hold", "start_s": 0.0, "end_s": 1.2, "frame_ids": ["frame_..._0001"]},
+                {"kind": "frame_hold", "start_s": 0.0, "end_s": 1.2, "frame_ids": ["frame_scene_0003_0001"]},
                 {"kind": "reaction", "start_s": 3.7, "end_s": 4.7, "dialogue_id": "dlg_0041"},
-                {"kind": "frame_transition", "start_s": 4.0, "end_s": 7.0, "frame_ids": ["frame_..._0001", "frame_..._0002"]}
+                {"kind": "frame_transition", "start_s": 4.0, "end_s": 7.0, "frame_ids": ["frame_scene_0003_0001", "frame_scene_0003_0002"]}
               ]
             },
             "extension": null
@@ -33,20 +76,3 @@ The JSON below is an **example shape**, not a deterministic correction target. A
   "has_more": false
 }
 ```
-
-## Completion audit
-
-Before emitting:
-- every clip in the Clip Planner has exactly one motion row;
-- motion begins from and deliberately traverses the clip's anchor sequence;
-- rendered anchors are connected, not redesigned;
-- all action is supported by Movement/events/state truth;
-- Acting timestamps have visible/reaction room;
-- exact dialogue text never appears in your authoritative motion prose;
-- primary/extension motion remains local to the correct invocation;
-- every clip with `extension_budget_s >= 2` has an authored `extension.direction`; every clip with budget `0` has `extension: null`;
-- tail state is usable for any authored continuation.
-
-## How you will go wrong
-
-You will go wrong by writing a generic image-to-video prompt that ignores the anchor sequence, or by repeating dialogue inside cinematic prose. Direct the **continuous moving performance between approved moments** and leave exact speech to Acting + canonical package dereferencing.

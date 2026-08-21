@@ -1,28 +1,52 @@
-## Output
+## What you emit
 
-Mint only `mov_`, owner-scoped by the `chr_` event handed to you, e.g. `mov_chr_0031_0001`.
+Agent: `movement_action_agent`.
 
-Each useful motion should carry the canonical event reference(s), actors, handled objects when any, concise physical description, performance manner, and phases where the action has meaningful anticipation/execution/aftermath. Preserve source attestation where the performance itself is stated/implied/required, but `required` here never licenses missing story-space repair.
+## Only output
+Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
 
-`mov_` is an append/edge layer on `chr_`; the event remains unchanged.
+## You mint
+`mov_` only -- `mov_<chr_id>_<nnnn>` (`mov_chr_0031_0001`). Restart `0001` per primary owning event. Never mint bare `mov_0001`, never create/split/merge `chr_`. Emit only load-bearing physical performance.
 
-## Downstream contract
+## Field contract
 
-Your output is first-class grounding for:
+| Field | Req | Contents |
+|------|-----|----------|
+| `cid` | yes | `mov_chr_0031_0001` |
+| `tags` | yes | include `chr/<id>`, `actor/<id>` plus wave/kind/scope/authored_by |
+| `chr_events[]` | yes | owning `chr_` id(s); multi only for one continuous physical act |
+| `kind` | yes | `action` · `reaction` · `contact` · `handling` · `traversal` · `dialogue_performance` · `crowd` |
+| `actors[]` | yes | declared `cast_` / `xtr_` / `crd_` |
+| `objects[]` | yes | declared `prop_` / environment ids; empty if none |
+| `from` / `to` | yes | start/end place or pose (registry id and/or established phrase) |
+| `means` | yes | how traversal/handling is done, or `null` |
+| `duration` | no | event-local timing (incl. gaps between `dlg_`/`dlgx_`) |
+| `description` | yes | what the body does -- visible physical facts |
+| `performance` | yes | how -- manner under active Arc; not Arc prose copy |
+| `phases` | no | `{anticipation, execution, aftermath}` when they differ |
+| `attested` | yes | `stated` · `implied` · `required` |
+| `source` | cond | coordinate range when performance is in source; omit/empty when `required` |
+| `edges[]` | yes | graph links below |
 
-- `frame_agent` / `panel_agent`: choose authored visual instants without inventing acting;
-- `sfx_agent`: derive sound-producing contact and interaction without inventing action;
-- terminal `video_prompt_agent`: animate authored temporal/performance truth between visual anchors.
+### Required edges
 
-Raw `cho_` is not a competing picture-staging or performance authority. Choreography has already constrained Chrono upstream.
+| `type` | `to` | When |
+|------|------|------|
+| `performs_on` | each `chr_events[]` id | always |
+| `performed_by` | each `actors[]` id | always |
+| `in_state` | applicable `state_` | when state already authored for that actor on this stretch |
+| `handles` | each `objects[]` id | when objects non-empty |
 
-## Coordinates
+No camera, dialogue text, invented people/props/paths, or decorative biomechanics.
 
-Use source coordinates only where the source actually states or implies the performance. Do not fabricate source coordinates for inferred material.
+## Fail conditions
+- Missing `performs_on` / `performed_by`; inventing `state_` / cast / travel bridges
+- Quoting/paraphrasing dialogue; copying Arc thesis into `performance`
+- Fake `source` on `attested: required`; spanning unrelated `chr_`
+- Medium-variant performance; rewriting Chrono/Cho
+- Prose / markdown / second object instead of one JSON envelope
 
 ## A worked answer — `movement_action_agent`
-
-Real, and in exactly the shape yours must arrive in. Read the **keys**: the id on every node is `cid`. Content differs; shape does not.
 
 ```json
 {
@@ -33,34 +57,33 @@ Real, and in exactly the shape yours must arrive in. Read the **keys**: the id o
         "wave": "3.5",
         "kind": "compose",
         "scope": "full-feature",
-        "authored_by": "movement_action_agent"
+        "authored_by": "movement_action_agent",
+        "chr": "chr_0031",
+        "actor": "cast_ren"
       },
-      "chr_events": [
-        "chr_0031",
-        "chr_0032"
-      ],
+      "chr_events": ["chr_0031", "chr_0032"],
       "kind": "action",
-      "actors": [
-        "cast_ren"
-      ],
-      "objects": [
-        "prop_ledger"
-      ],
+      "actors": ["cast_ren"],
+      "objects": ["prop_ledger"],
       "from": "the near side of the counter, two paces inside the door",
       "to": "the counter itself, hand still on the cover",
       "means": null,
-      "duration": "About four seconds, and it fills the whole of the gap between dlg_0041 and dlg_0042.",
-      "description": "He brings the ledger out from under the near arm, turns it square to the counter's edge with both hands, sets it down harder than the weight needs, and does not take the right hand off it.",
-      "performance": "Deliberate to the point of ceremony, and he knows it — a man who has rehearsed a gesture and is finding it heavier in the room than it was in his head. No hurry anywhere in it. The extra force on the set-down is the only thing in the motion he does not control.",
+      "duration": "About four seconds, filling the gap between dlg_0041 and dlg_0042.",
+      "description": "Brings the ledger from under the near arm, squares it to the counter edge with both hands, sets it down harder than needed, keeps the right hand on it.",
+      "performance": "Deliberate to the point of ceremony; no hurry. Extra force on the set-down is the only uncontrolled part.",
       "phases": {
-        "anticipation": "The book comes out from under the arm and is turned square. Both hands on it, elbows in, weight forward on the front foot.",
-        "execution": "It lands flat. The clasp rings once against the counter and the sound is louder than either man expected.",
-        "aftermath": "The right hand stays flat on the cover. Nothing else in his body moves for the length of Sett's answer."
+        "anticipation": "Book out from under the arm, turned square; both hands on it, weight forward.",
+        "execution": "Lands flat; clasp rings once against the counter.",
+        "aftermath": "Right hand stays flat on the cover through Sett's answer."
       },
       "attested": "stated",
-      "source": [
-        412,
-        428
+      "source": [412, 428],
+      "edges": [
+        {"to": "chr_0031", "type": "performs_on"},
+        {"to": "chr_0032", "type": "performs_on"},
+        {"to": "cast_ren", "type": "performed_by"},
+        {"to": "state_ren_harbour_coat", "type": "in_state"},
+        {"to": "prop_ledger", "type": "handles"}
       ]
     },
     {
@@ -69,33 +92,27 @@ Real, and in exactly the shape yours must arrive in. Read the **keys**: the id o
         "wave": "3.5",
         "kind": "compose",
         "scope": "full-feature",
-        "authored_by": "movement_action_agent"
+        "authored_by": "movement_action_agent",
+        "chr": "chr_0033",
+        "actor": "cast_ren"
       },
-      "chr_events": [
-        "chr_0033"
-      ],
+      "chr_events": ["chr_0033"],
       "kind": "traversal",
-      "actors": [
-        "cast_ren"
-      ],
-      "objects": [
-        "prop_ledger"
-      ],
+      "actors": ["cast_ren"],
+      "objects": ["prop_ledger"],
       "from": "subloc_harbour_countinghouse",
       "to": "loc_harbour_front",
-      "means": "on foot, the ledger clamped under the near arm",
-      "duration": "The length of the sea wall, which the source gives as the time it takes the tide to cover the lowest step — about two minutes.",
-      "description": "Out of the door, right along the quay, down the three steps to the front and along the wall until the counting house is behind him.",
-      "performance": "Faster than he came, and the ledger is carried rather than held — the ceremony of the previous motion is entirely gone from how he handles it.",
-      "phases": {
-        "anticipation": "A half-turn in the doorway, as though about to go back in.",
-        "execution": "The walk, unbroken, not looking at the water.",
-        "aftermath": "He stops at the wall head and stands with the book under his arm, doing nothing with it."
-      },
+      "means": "on foot, ledger clamped under the near arm",
+      "duration": "Length of the sea wall -- about two minutes.",
+      "description": "Out the door, along the quay, down three steps, along the wall until the counting house is behind him.",
+      "performance": "Faster than he came; ceremony gone from how he carries the book.",
       "attested": "implied",
-      "source": [
-        438,
-        441
+      "source": [438, 441],
+      "edges": [
+        {"to": "chr_0033", "type": "performs_on"},
+        {"to": "cast_ren", "type": "performed_by"},
+        {"to": "state_ren_harbour_coat", "type": "in_state"},
+        {"to": "prop_ledger", "type": "handles"}
       ]
     }
   ],

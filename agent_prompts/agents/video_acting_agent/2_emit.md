@@ -1,8 +1,45 @@
-## Example output shape
+## What you emit
 
-Patch the same canonical first `video_` leaf used by the Clip Planner. Patch only `video_acting_plan_v2`.
+Agent: `video_acting_agent`.
 
-The JSON below demonstrates the **shape** of your authored answer. It is not a mold deterministic code will repair your response into. Author every ownership, speaker, timestamp and delivery decision explicitly.
+## Only output
+Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+
+## You patch
+Mint nothing. Patch the same canonical first `video_` leaf as Clip Planner. Owned field: `video_acting_plan_v2` only.
+
+## Field contract
+
+| Field | Req | Contents |
+|------|-----|----------|
+| `format` | yes | `storyatom.video_acting_plan.v2` |
+| `container_id` | yes | owning container |
+| `dialogue_ownership[]` | yes | whole-scene spoken ledger |
+| `findings[]` | yes | gaps/conflicts (may be empty) |
+
+### Each `dialogue_ownership[]` row
+
+| Field | Req | Contents |
+|------|-----|----------|
+| `dialogue_id` | yes | `dlg_` or `dlgx_` scheduled once |
+| `clip_id` | yes | clip from Clip Planner |
+| `segment` | yes | `primary` / `extension` |
+| `speaker_id` | yes | canonical speaker |
+| `start_s` | yes | start inside invocation budget |
+| `end_s` | yes | end inside invocation budget |
+| `delivery` | yes | performance manner |
+| `reaction_after_s` | no | silent reaction room after the line |
+
+Union of assigned ids = complete spoken production set. Speakerless narration omitted. If `dlgx_.rewords` a `dlg_`, schedule the replacement once and not the source. No exact word rewrites; no clip/camera changes.
+
+## Fail conditions
+- Patching any field but `video_acting_plan_v2`
+- Duplicate ownership; line in both primary and extension
+- Unknown `clip_id`; timestamps outside budget; rewriting dialogue text
+- Planning each clip in isolation and reusing another clip's line
+- Prose / markdown / second object instead of one JSON envelope
+
+## A worked answer — `video_acting_agent`
 
 ```json
 {
@@ -32,22 +69,3 @@ The JSON below demonstrates the **shape** of your authored answer. It is not a m
   "has_more": false
 }
 ```
-
-## Completion audit
-
-Before emitting:
-- union of all assigned dialogue IDs equals the complete spoken production-dialogue set;
-- speakerless narration/indirect/implied nodes are absent from the ledger;
-- every `dlgx_.rewords` replacement is scheduled once and its named source `dlg_` is not also scheduled;
-- pairwise ownership intersections are empty;
-- every `clip_id` is one the Clip Planner actually emitted;
-- every speaker matches canonical truth;
-- no line appears in both primary and extension;
-- every timestamp sits inside its invocation budget;
-- turn-taking, pauses and reactions have believable room;
-- no exact words were rewritten into a second authority;
-- no clip or camera decision was silently changed.
-
-## How you will go wrong
-
-You will go wrong by treating each clip independently and using another clip's line as useful context. That duplicates speech at generation time. Plan the **whole scene's dialogue ledger at once**, and make each line belong to exactly one invocation.

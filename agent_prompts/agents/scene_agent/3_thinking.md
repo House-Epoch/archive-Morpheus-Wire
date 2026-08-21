@@ -6,12 +6,56 @@
 | 2 | the normalized source |
 | 3 | wave-1 — **`syn_` first** |
 | 4 | wave-2 registries (context only) |
-| 5 | wave-3 and 3.5 — **`chr_` index** is the material; `nar_` `arc_` `vw_` help you cut |
-| 7 | this role + scope segmentation / band / act shape |
+| 5 | wave-3 / 3.5 — **`chr_` index** is the material; `nar_` `arc_` `vw_` help you cut and weigh |
+| 7 | this role + **scope** + **frame budget** (auto vs number) + act shape |
 | 8 | output mandate |
 | 9 | — no fan-out |
 | 10 | the ask |
 
-**What you need:** `syn_` · `chr_` · `nar_` · `arc_` · scope. Everything else is optional
-context. **Do not mine dialogue or motion registries to fill scene fields** — leave that
-for beat_agent.
+**What you need:** scope · frame budget · `syn_` · `chr_` · `nar_` · `arc_`.
+Everything else is optional context. **Do not mine dialogue or motion registries to
+fill scene fields** — leave that for beat_agent.
+
+## How to think
+
+You are an editor with a finished chrono index and a production scale — not a clerk
+filing every bullet onto a reel.
+
+### 1. Budget first
+
+- **Auto** → wrap everything; scene cuts are only about natural seams.
+- **Numeric guide** → that number is how many `chr_` moments the piece can afford
+  to photograph. Count toward it across the whole piece, not per scene. One
+  wrapped `chr_` may later become several frames; you still select **chrono
+  moments**, not frames. Unselected ids stay in chrono and never enter `events[]`.
+
+### 2. Select, then wrap
+
+First pass — **choose**: under a numeric guide, mark the story-bearing moments
+that carry progression (turns, decisions, reversals, essential setup, climax,
+residue). Skip connective stretches the audience can infer.
+
+Second pass — **wrap**: bag only the chosen ids into natural `events[]` sequences
+using cues and happenings (place, time, answered question, hard cut). Under auto,
+every `chr_` gets a bag. Under numeric, unselected ids are simply not wrapped.
+
+Then copy each scene's `events[]` into `showcase_chr_ids[]`.
+
+### 3. Fragments that still tell the story
+
+Ask of the wrapped chain:
+
+- Can a viewer still feel setup → pressure → turn → pay-off (or this scope's act shape)?
+- Did I keep the costly choices and relationship shifts, or only the loud motion?
+- Where I skipped, is the jump inferable from what remains?
+
+If the answer is no, swap which `chr_` you wrap — do not dump the whole index
+into scenes unless the budget is auto.
+
+### 4. What you refuse
+
+- Scene-per-`chr_` renaming of the index
+- Wrapping everything under a numeric budget "just in case"
+- Putting unselected `chr_` into `events[]` "for completeness"
+- Filling scenes with dialogue, motion lists, or beat prose (wave 5's job)
+- Inventing `chr_` ids that chrono never authored

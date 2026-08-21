@@ -1,8 +1,45 @@
-## Example output shape
+## What you emit
 
-Patch exactly one canonical `video_` leaf for this container: the leaf corresponding to the first frame in delivery order. Patch only `video_clip_plan_v2`.
+Agent: `clip_planner_agent`.
 
-The JSON below is an **example of the authored shape**, not a target that deterministic code will repair your response toward. Author every decision and value explicitly. If you omit or malformedly author a required value, downstream code reports the gap; it does not invent a replacement.
+## Only output
+Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+
+## You patch
+Mint nothing. Patch the canonical first `video_` leaf for the container. Owned field: `video_clip_plan_v2` only.
+
+## Field contract
+
+| Field | Req | Contents |
+|------|-----|----------|
+| `format` | yes | `storyatom.video_clip_plan.v2` |
+| `container_id` | yes | owning `scene_` / `page_` / `cut_` |
+| `clip_count` | yes | number of clips |
+| `clips[]` | yes | one row per clip, delivery order |
+
+### Each clip
+
+| Field | Req | Contents |
+|------|-----|----------|
+| `clip_id` | yes | `clip_<container>_<nnnn>` |
+| `sequence` | yes | 1-based |
+| `frames[]` | yes | owned approved frames: `{frame_id, role, order}` -- consecutive; order restarts at 1 |
+| `references.required[]` | yes | intentional image refs (may be empty) |
+| `references.optional[]` | yes | intentional optional refs (may be empty) |
+| `primary_duration_s` | yes | feasible primary length |
+| `extension_budget_s` | yes | `0` unless same continuous performance needs more time |
+| `tail_state` | yes | object with usable terminal intent |
+
+Frame roles use the closed vocabulary (e.g. `opening_anchor`, `terminal_anchor`). Do not author `event_ids[]` / `movement_ids[]` / acting / motion prose.
+
+## Fail conditions
+- Patching any field but `video_clip_plan_v2`, or wrong/non-opener `video_` leaf
+- Frame owned twice / skipped / non-consecutive; missing opening anchor
+- Treating every graph image as a required reference
+- Pre-authoring acting or motion decisions
+- Prose / markdown / second object instead of one JSON envelope
+
+## A worked answer — `clip_planner_agent`
 
 ```json
 {
@@ -26,7 +63,6 @@ The JSON below is an **example of the authored shape**, not a target that determ
               "required": [],
               "optional": [
                 {"reference_id": "frame_scene_0003_0001", "role": "opening_anchor", "required": false},
-                {"reference_id": "frame_scene_0003_0002", "role": "terminal_anchor", "required": false},
                 {"reference_id": "loc_counting_house", "role": "location_reference", "required": false}
               ]
             },
@@ -41,27 +77,3 @@ The JSON below is an **example of the authored shape**, not a target that determ
   "has_more": false
 }
 ```
-
-The example includes opening/terminal anchor images and a location image only to show possible optional conditioning. None is required. The exact authored details of the opening frame still enter the package even when both reference lists are empty.
-
-## Completion audit
-
-Before emitting, prove to yourself:
-- every approved frame appears exactly once in `frames[]` ownership;
-- every clip restarts `frames[].order` at `1` and increments it without gaps;
-- no redundant `event_ids[]` or `movement_ids[]` are authored; packaging gathers them from exact owned frames;
-- no clip owns non-consecutive frames;
-- sequence and frame order match delivery order;
-- each clip has exactly one opening anchor;
-- later anchor roles are intentional;
-- duration is feasible for the authored action and dialogue density;
-- extension is used only when the same continuous performance needs more generated time;
-- every clip carries explicit `references.required[]` and `references.optional[]`; every row is intentionally selected, grounded in that clip, uses the closed role vocabulary, carries the boolean matching its list, and appears in intentional transport order;
-- no opening/intermediate/terminal frame, cast/state/extra, prop, or location image reference is added merely because it exists in the graph or belongs to the clip;
-- a clip with no image-conditioning references is valid because its opening frame details are packaged separately as required semantic context;
-- every non-zero `extension_budget_s` is an explicit continuation you expect Motion to write; `0` otherwise;
-- no downstream acting/motion decision has been pre-authored here.
-
-## How you will go wrong
-
-You will go wrong by treating frames as independent videos, by becoming an acting/camera prompt writer, by treating clip ownership as provider-reference requiredness, or by assuming packaging will choose/rank references for you. Do none of those. Your answer is the cut: **what one continuous generated unit owns, which approved visual moments it must traverse, and which additional canonical references are actually useful to condition its execution.**

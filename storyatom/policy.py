@@ -49,17 +49,16 @@ What changed at v1.5, and why each change is load-bearing:
 
 **A frame budget, where the job submitted one, takes a band over rather than
 sitting beside it.** `frame_budget` is the third knob and it is the only one that
-is a number. It caps `beat_` at wave 5 — one allowance per scene, divided by the
-scenes wave 4 actually cut — and nothing else; see `storyatom.budget`. The index
-at wave 3 has no ceiling and never had one. But some of the bands here state the
+is a number — submitted with the job (form / `--frame-budget`). On film scopes it
+orients `scene_agent`'s showcase selection; see `storyatom.budget`. The index at
+wave 3 has no ceiling and never had one. But some of the bands here state the
 quantity the budget states, and two answers to one quantity is the worst outcome
 available: the `frame` and `cut` bands count rendered pictures, and the `beat`
-band counts beats in one scene, which is exactly what the allowance is. So a
-budget SUPERSEDES those bands, by name, in the payload: `superseded_bands` says
-which, `directive_block` prints the supersession where the band's number used to
-be, and the budget section is then the only place that number appears. Where no
-budget is set nothing here changes and the bands govern exactly as they always
-have.
+band counts beats in one scene. So a budget SUPERSEDES those bands, by name, in
+the shared policy: `superseded_bands` says which, `directive_block` prints the
+supersession where the band's number used to be, and the full budget section
+seats only on `scene_agent` via `frame_budget_block`. Where no budget is set
+nothing here changes and the bands govern exactly as they always have.
 
 Deliberately **not** here: sampling temperature. Freedom is an instruction, and
 these agents follow instructions; turning it into randomness would blur the
@@ -599,31 +598,21 @@ class RunPolicy:
         return self.budget.beats_per_scene(scenes)
 
     def beat_allowance_block(self, scenes: int) -> str:
-        """A neutral whole-budget orientation beside each wave-5 scene slice.
+        """Empty: the frame budget seats only on ``scene_agent``.
 
-        This is deliberately not an authored scene allocation and not a cap. The
-        arithmetic has no story knowledge; it only prevents a fan-out call from
-        treating a 24-frame short as though production scale were unbounded.
+        Wave 5 reads the authored ``showcase_chr_ids[]`` handoff. The whole-piece
+        guide number is not restated here.
         """
-        if not self.allows_beat_budget() or scenes <= 0:
-            return ""
-        assert self.budget is not None
-        neutral = self.budget.frame_budget / scenes
-        return "\n".join(
-            [
-                "## GLOBAL FRAME-BUDGET ORIENTATION",
-                "",
-                f"The submitted whole-piece guide is {self.budget.frame_budget} frames. "
-                f"Wave 4 found {scenes} natural scenes, so neutral arithmetic is about "
-                f"{neutral:.1f} frames per scene. This is orientation only: it is not "
-                "a cap, quota, authored allocation, or field on the scene. A pivotal "
-                "scene may use more and a connective scene less. Every `evt_` buys at "
-                "least one frame, so subdivide only when the story genuinely needs a "
-                "distinct photographable instant. Program code never trims, pads, "
-                "rebalances or repairs the answer.",
-                "",
-            ]
-        )
+        del scenes
+        return ""
+
+    def frame_budget_block(self, *, source_rows: int = 0) -> str:
+        """The full frame-budget section for ``scene_agent``'s segment-7 seat.
+
+        Not part of the shared ``directive_block``. Empty when no budget was
+        submitted with the job.
+        """
+        return "\n".join(self._budget_lines(source_rows=source_rows))
 
     # ---- the one gate the tier holds -----------------------------------
 
@@ -768,7 +757,7 @@ class RunPolicy:
             return (
                 f"- The {unit} is the expensive unit, and it is not the same thing as a "
                 f"frame. Each one buys at least one rendered frame downstream. **How "
-                f"many it buys is stated once, under the frame budget below, and "
+                f"many it buys is stated once on `scene_agent`'s frame-budget seat, and "
                 f"nowhere else** — this line does not restate it and the band above no "
                 f"longer holds it. Spend {unit} on moments that earn a picture."
             )
@@ -806,10 +795,9 @@ class RunPolicy:
         the alternative — silence everywhere but wave 5 — is what produced a piece
         with the emphasis frame never once switched on.
 
-        **The allowance itself is not printed here.** Its divisor is the scene
-        count wave 4 actually made, which nothing knows while this block is being
-        composed, and this block is inside the cached prefix. The figure reaches
-        the one call that spends it through `beat_allowance_block`, at segment 9.
+        **This block seats only on ``scene_agent``.** It is not part of the shared
+        policy prefix. Downstream agents read the authored ``showcase_chr_ids[]``
+        handoff; they do not re-receive this number.
         """
         budget = self.budget
         if budget is None:
@@ -822,17 +810,13 @@ class RunPolicy:
                 "spot or gate. It does not authorize program code to invent, distribute, "
                 "trim, pad or repair story truth.",
                 "",
-                "- `scene_agent` still claims every `chr_` into clean natural-scene "
-                "containers. It also authors `showcase_chr_ids[]`: approximately the "
-                "strongest story-bearing `chr_` moments the whole-piece guide can show. "
-                "This is editorial selection, not an exact quota, and it never removes "
-                "a `chr_` from the complete `events[]` partition.",
-                "- `beat_agent` receives one natural scene plus its authored showcase "
-                "selection and opens those selected `chr_` moments at truthful event grain. "
-                "The orientation is not a scene allocation.",
-                "- `frame_agent` draws every assigned `evt_` and may give an exceptional "
-                "moment a second earned picture. It compares its result to the guide but "
-                "never pads or suppresses truth to hit it.",
+                "- You claim every `chr_` into clean natural-scene containers. You also "
+                "author `showcase_chr_ids[]`: approximately the strongest story-bearing "
+                "`chr_` moments the whole-piece guide can show. This is editorial "
+                "selection, not an exact quota, and it never removes a `chr_` from the "
+                "complete `events[]` partition.",
+                "- Downstream `beat_agent` / `frame_agent` read that authored showcase "
+                "handoff. They do not re-receive this whole-piece number.",
                 "- Every agent owns auditing its part of this handoff before emission. A "
                 "miss remains visible and is never silently reconstructed downstream.",
                 "",
@@ -1161,10 +1145,10 @@ class RunPolicy:
             for name in names:
                 if name in superseded:
                     lines.append(
-                        f"- {_band_label(name, scope)}: **superseded by the frame "
-                        f"budget below**, which is the only statement of that number "
-                        f"on this run. Do not hold yourself to the band this scope "
-                        f"declares for it."
+                        f"- {_band_label(name, scope)}: **superseded by the submitted "
+                        f"frame budget** (seated on `scene_agent` only), which is the "
+                        f"only statement of that number on this run. Do not hold "
+                        f"yourself to the band this scope declares for it."
                     )
                     continue
                 b = resolved[name]
@@ -1208,7 +1192,8 @@ class RunPolicy:
             "trade it for brevity, and do not exceed it to seem thorough.",
             "",
         ]
-        lines += self._budget_lines(source_rows=source_rows)
+        # Frame budget is job-submitted form data, but it is NOT shared-prefix
+        # material: only scene_agent receives `frame_budget_block` in segment 7.
         lines += [
             "## The unit of the index (chrono_agent's grain — a logic, never a limit)",
             f"- {scope.event_grain_directive}",

@@ -12,8 +12,8 @@ and it is written around the five properties that are silent when they break:
    behind it and nothing in any artifact would say so.
 3. **The landing report computes both realised rates correctly**, and says so
    rather than printing a zero where there was nothing to divide by.
-4. **The cap reaches wave 5 and the expectation reaches everybody else**, worded
-   so the difference between a cap and an expectation is unmistakable.
+4. **The submitted frame budget seats only on scene_agent**, never in the shared
+   policy prefix; downstream agents read showcase_chr_ids[].
 5. **No code path can fail a run or truncate output because of a budget.** That
    one is the constraint most worth a test and it is the last class here.
 
@@ -168,8 +168,8 @@ BEFORE_THE_BUDGET: dict[str, str] = {
     "strict|feature-length|1503": "b036a4a0882703fc0e45293cfc5f6296c582c6a3bc2f918f08bca9f7f8cd6a76",
     "strict|short-film|0": "3d7bb9c7717d2f055b05337830d1c981bb29b5b37aebbe70deea6bca9005ffd3",
     "strict|short-film|1503": "fb85516f773fdd300946f575668c725277b8b5d46c7d425e35cb87f512886a4c",
-    "strict|comic|0": "b1f2ef43c52ab49d98b9fbc039fefa8f7c165a8f196c4c85f97baa9dd6224ef1",
-    "strict|comic|1503": "b1f2ef43c52ab49d98b9fbc039fefa8f7c165a8f196c4c85f97baa9dd6224ef1",
+    "strict|comic|0": "a277bac67a3f801a86cfeac9f106c27b2e7f3d4720fd55ca44912e6b9dd39759",
+    "strict|comic|1503": "a277bac67a3f801a86cfeac9f106c27b2e7f3d4720fd55ca44912e6b9dd39759",
     "strict|trailer|0": "859e29c1387eca2662e700bfe3f7744a5442448f9767822420ab9ddae7ce9c43",
     "strict|trailer|1503": "859e29c1387eca2662e700bfe3f7744a5442448f9767822420ab9ddae7ce9c43",
     "balanced|full-feature|0": "e21ed85078e50f5ffe3d2f7c80c4014600887ed3a95f622747672dab4f48cd92",
@@ -178,8 +178,8 @@ BEFORE_THE_BUDGET: dict[str, str] = {
     "balanced|feature-length|1503": "5bc51a9bc731fdea8d6a4dc219cd0967fa07dbaf2b15ce66d6ad3614b93d222a",
     "balanced|short-film|0": "fa78ec5f37cc471122d4c6e0d2558a6412b850e217bb0ca2bcec7faa27496b74",
     "balanced|short-film|1503": "b610cf4ca60cf2ab2d0b855814c994e160a5559151bf6d89a31a5e60e03fa76e",
-    "balanced|comic|0": "2b3f702ba1e2b2c3f8d7caba6473c1f7782fa0b75457ad4b7af428c323e58b2c",
-    "balanced|comic|1503": "2b3f702ba1e2b2c3f8d7caba6473c1f7782fa0b75457ad4b7af428c323e58b2c",
+    "balanced|comic|0": "64c9f703d73fa424d69913ca21d0a2beeb94b80f093491eca04b7b9e1b8a4d41",
+    "balanced|comic|1503": "64c9f703d73fa424d69913ca21d0a2beeb94b80f093491eca04b7b9e1b8a4d41",
     "balanced|trailer|0": "e4ca4066161a7a886015d50deb0cd77c2851922bdb8ff4508422f3821f0cb30a",
     "balanced|trailer|1503": "e4ca4066161a7a886015d50deb0cd77c2851922bdb8ff4508422f3821f0cb30a",
     "creative|full-feature|0": "ce70c1da9951e6a78ac4797c550b6c8ea2411705a322178fb93e92d9eef6cf8d",
@@ -188,8 +188,8 @@ BEFORE_THE_BUDGET: dict[str, str] = {
     "creative|feature-length|1503": "bed497648272f57a2caebb2c3621af40da1b3bae31a62e11281f10d6d88cc09a",
     "creative|short-film|0": "b819d0a506ba4c0b31c256e2ce9ee5c4831b4a8663235ff140d0d2795d628430",
     "creative|short-film|1503": "2d39191cf4f23b1eb8b9cc4a7465028aaf256bd15507f8777f2ec75ba8768a50",
-    "creative|comic|0": "f72f8ffc11ef6c38c39c76815b591b8cd7661fb7718089591a22007acb094b78",
-    "creative|comic|1503": "f72f8ffc11ef6c38c39c76815b591b8cd7661fb7718089591a22007acb094b78",
+    "creative|comic|0": "ea7015843d0f25c6e68929a999faf6802992e97ad8cc585929f6de65cf01b170",
+    "creative|comic|1503": "ea7015843d0f25c6e68929a999faf6802992e97ad8cc585929f6de65cf01b170",
     "creative|trailer|0": "cd977fc751f32714438515f6ad7656c90eee02497a9c81e7e2970939f9ca7ae8",
     "creative|trailer|1503": "cd977fc751f32714438515f6ad7656c90eee02497a9c81e7e2970939f9ca7ae8",
 }
@@ -245,84 +245,76 @@ class NoBudgetChangesNothing(unittest.TestCase):
 # --------------------------------------------------------------------------- #
 
 class TheBandRendersOnce(unittest.TestCase):
-    """One quantity, one statement of it, wherever the payload is read from."""
+    """One quantity, one statement of it — seated on scene_agent only."""
 
-    def test_the_budget_section_appears_exactly_once(self) -> None:
+    def test_the_budget_section_is_absent_from_shared_directive(self) -> None:
+        for scope in SCOPE_KEYS:
+            with self.subTest(scope=scope):
+                shared = resolve_policy(
+                    "balanced", scope, frame_budget=400
+                ).directive_block(source_rows=1503)
+                self.assertNotIn("## THE FRAME BUDGET", shared)
+
+    def test_the_budget_section_appears_exactly_once_on_the_seat(self) -> None:
         for scope in SCOPE_KEYS:
             with self.subTest(scope=scope):
                 text = resolve_policy(
                     "balanced", scope, frame_budget=400
-                ).directive_block(source_rows=1503)
+                ).frame_budget_block(source_rows=1503)
                 self.assertEqual(text.count("## THE FRAME BUDGET"), 1)
 
-    def test_the_beats_total_appears_exactly_once(self) -> None:
-        """The one figure the cap is derived from, stated in one place."""
+    def test_film_seat_uses_showcase_form_not_beats_chain(self) -> None:
         for scope in ("full-feature", "feature-length", "short-film"):
             with self.subTest(scope=scope):
                 text = resolve_policy(
                     "balanced", scope, frame_budget=400
-                ).directive_block(source_rows=1503)
-                self.assertEqual(text.count("**300 beats**"), 1)
+                ).frame_budget_block(source_rows=1503)
+                self.assertIn("showcase_chr_ids", text)
+                self.assertNotIn("**300 beats**", text)
 
     def test_a_superseded_band_keeps_no_number_of_its_own(self) -> None:
-        """A superseded band's range is deleted, not repeated with a caveat.
-
-        Two of them go under a budget on a film scope. The frame band, because a
-        budget and a per-moment picture count answer the same question. And the
-        beat band, because "Beats in one scene: 5–14" is exactly the quantity the
-        allowance states, and the agent it is addressed to is the one agent this
-        budget caps.
-        """
         policy = resolve_policy("balanced", "feature-length", frame_budget=400)
-        self.assertEqual(policy.superseded_bands(), ("beat", "frame"))
+        self.assertIn("beat", policy.superseded_bands())
+        self.assertIn("frame", policy.superseded_bands())
         text = policy.directive_block(source_rows=1503)
         self.assertIn("Frames on one event: **superseded", text)
         self.assertNotIn("Frames on one event: **1–3**", text)
         self.assertNotIn("at most 3", text)
         self.assertIn("Beats in one scene: **superseded", text)
         self.assertNotIn("Beats in one scene: **5–14**", text)
-        self.assertEqual(text.count("superseded by the frame budget below"), 2)
+        self.assertGreaterEqual(
+            text.count("superseded by the submitted frame budget"), 2
+        )
 
     def test_the_trailers_shot_total_is_superseded_and_replaced(self) -> None:
-        """A number taken away has to be a number put back somewhere else."""
         policy = resolve_policy("balanced", "trailer", frame_budget=150)
         self.assertEqual(policy.superseded_bands(), ("cut",))
-        text = policy.directive_block(source_rows=1503)
-        self.assertNotIn("**20–40**", text)
-        self.assertIn("whole shot count: 150", text)
+        shared = policy.directive_block(source_rows=1503)
+        seat = policy.frame_budget_block(source_rows=1503)
+        self.assertNotIn("**20–40**", shared)
+        self.assertIn("whole shot count: 150", seat)
 
     def test_an_identity_band_is_kept_because_it_claims_nothing(self) -> None:
-        """A `panel_` IS the drawn image. The budget does not get to say otherwise."""
         policy = resolve_policy("balanced", "comic", frame_budget=150)
         self.assertNotIn("frame", policy.superseded_bands())
         text = policy.directive_block(source_rows=1503)
         self.assertIn("Frames on one panel: **1–1**", text)
 
     def test_a_total_is_put_back_only_where_one_was_taken_away(self) -> None:
-        """The comic states no whole-issue total, because nothing removed one.
-
-        A `panel_` and a `frame_` are the same object, so the identity line used
-        to fire here too and printed *the piece's whole panel count: 400* two
-        bullets below *roughly 400–532* of them — one quantity, two answers, on
-        the medium where they are least distinguishable. The range is the honest
-        figure: the band's ceiling deliberately runs about a third past what the
-        budget draws, and a flat total beside it reads as a correction of it.
-        Nothing is lost by silence, because the section's own heading names the
-        budget. The trailer keeps its restatement, and must, because supersession
-        deleted `Shots in the whole cut` from the list above it.
-        """
         comic = resolve_policy("balanced", "comic", frame_budget=400)
-        text = comic.directive_block(source_rows=1503)
-        self.assertNotIn("whole panel count", text)
-        # The budget itself is still named, once, in the heading.
-        self.assertIn("## THE FRAME BUDGET — 400 frames", text)
-        # And the trailer, where a band really was deleted, still puts one back.
+        shared = comic.directive_block(source_rows=1503)
+        seat = comic.frame_budget_block(source_rows=1503)
+        self.assertNotIn("whole panel count", seat)
+        self.assertNotIn("## THE FRAME BUDGET", shared)
+        self.assertIn("## THE FRAME BUDGET — 400 frames", seat)
         trailer = resolve_policy("balanced", "trailer", frame_budget=400)
         self.assertEqual(trailer.superseded_bands(), ("cut",))
-        self.assertIn("whole shot count: 400", trailer.directive_block(source_rows=1503))
+        self.assertIn(
+            "whole shot count: 400",
+            trailer.frame_budget_block(source_rows=1503),
+        )
 
     def test_no_band_label_is_printed_twice(self) -> None:
-        """The whole property, mechanically: one line per banded container."""
         from storyatom.policy import _band_label
 
         for scope in SCOPE_KEYS:
@@ -334,8 +326,7 @@ class TheBandRendersOnce(unittest.TestCase):
                     with self.subTest(scope=scope, budget=budget, band=name):
                         self.assertEqual(text.count(f"- {label}: "), 1)
 
-    def test_it_renders_in_exactly_one_segment_of_a_real_payload(self) -> None:
-        """Not just once in the block — once in the assembled call."""
+    def test_chrono_payload_does_not_carry_the_budget(self) -> None:
         from storyatom.context import assembly
 
         grid = Grid(rows=reflow(SOURCE, "harbour.txt"), files=["harbour.txt"])
@@ -354,181 +345,78 @@ class TheBandRendersOnce(unittest.TestCase):
             role_anchor="",
             ask="Index it.",
         )
-        carrying = [s for s in payload.segments if "## THE FRAME BUDGET" in s.text]
-        self.assertEqual([s.index for s in carrying], [assembly.SEG_POLICY])
-        self.assertEqual(payload.user.count("## THE FRAME BUDGET"), 1)
-        self.assertEqual(payload.user.count("**300 beats**"), 1)
-        # And the cap itself is not here at all: it is per-scene data, its
-        # divisor does not exist until wave 4 closes, and a chrono call that
-        # could read it would be a chrono call with a number to adopt.
+        self.assertNotIn("## THE FRAME BUDGET", payload.user)
         self.assertNotIn("YOUR BEAT ALLOWANCE", payload.user)
 
+    def test_scene_role_prompt_carries_the_budget_once(self) -> None:
+        from storyatom.agents.roles import default_prompts
 
-# --------------------------------------------------------------------------- #
-# 4 · the cap reaches chrono; the expectation reaches beat and frame
-# --------------------------------------------------------------------------- #
+        policy = resolve_policy(
+            "balanced", "feature-length", project="harbour", run="r1", frame_budget=400
+        )
+        prompts = default_prompts()
+        scene = prompts.role_prompt("scene_agent", policy)
+        chrono = prompts.role_prompt("chrono_agent", policy)
+        self.assertEqual(scene.count("## THE FRAME BUDGET"), 1)
+        self.assertIn("showcase_chr_ids", scene)
+        self.assertNotIn("## THE FRAME BUDGET —", chrono)
+
 
 class WhoIsToldWhat(unittest.TestCase):
-    def test_the_cap_is_wave_fives_and_is_named_as_one(self) -> None:
-        text = resolve_policy(
-            "balanced", "feature-length", frame_budget=400
-        ).directive_block(source_rows=1503)
-        self.assertIn("The cap is on `beat_`, at wave 5", text)
-        self.assertIn("`beat_agent`'s — one allowance per scene", text)
-        self.assertIn("That is the only cap this budget sets", text)
+    """Frame budget is job form data; only scene_agent is seated for it."""
 
-    def test_the_index_is_told_it_has_no_ceiling(self) -> None:
-        """The change this whole arrangement is: wave 3 is uncapped."""
-        text = resolve_policy(
-            "balanced", "feature-length", frame_budget=400
-        ).directive_block(source_rows=1503)
-        self.assertIn("**The cap is not on the index at wave 3.**", text)
-        self.assertIn("`chrono_agent` has no ceiling", text)
-        self.assertIn("every row of the source falls inside some event's extent", text)
-        self.assertIn("truncated index looks exactly like a finished one", text)
-
-    def test_the_reason_the_cap_sits_where_it_does_is_stated(self) -> None:
-        """A cap an agent cannot spend honestly is the failure this replaces."""
-        text = resolve_policy(
-            "balanced", "feature-length", frame_budget=400
-        ).directive_block(source_rows=1503)
-        self.assertIn("spent inside one call, over one scene", text)
-        self.assertIn("a number its agent can only guess against", text)
-
-    def test_the_whole_chain_is_printed_so_it_can_be_checked(self) -> None:
-        """Beats total, the division that is the cap, and the frames back out.
-
-        The three links, in one place, in the order they derive. A figure that
-        arrives alone reads as a rule somebody imposed; a figure that arrives with
-        its arithmetic reads as a consequence the agent can check.
-        """
-        band = derive(400)
-        text = resolve_policy(
-            "balanced", "feature-length", frame_budget=400
-        ).directive_block(source_rows=1503)
-        self.assertIn("The chain, end to end", text)
-        self.assertIn(f"400 frames x {band.beat_share:g} = {band.beats_total} beats", text)
-        self.assertIn("divided by the scenes wave 4 actually cuts", text)
-        self.assertIn(f"**{band.frames_expected} frames** back out", text)
-
-    def test_the_middle_link_is_named_and_never_given_a_figure_here(self) -> None:
-        """Its divisor does not exist while the cached prefix is composed."""
-        text = resolve_policy(
-            "balanced", "feature-length", frame_budget=400
-        ).directive_block(source_rows=1503)
-        self.assertIn("a scene count that does not exist yet", text)
-        self.assertNotIn("YOUR BEAT ALLOWANCE", text)
-
-    def test_a_scope_with_no_beats_is_shown_no_chain(self) -> None:
-        """Arithmetic about a tier the run does not have is worse than silence."""
-        for scope in ("comic", "trailer"):
-            with self.subTest(scope=scope):
-                text = resolve_policy(
-                    "balanced", scope, frame_budget=400
-                ).directive_block(source_rows=1503)
-                self.assertNotIn("The chain, end to end", text)
-                self.assertIn("This budget caps nothing on this scope", text)
-
-    def test_the_grain_is_the_source_length_over_the_beats(self) -> None:
-        band = derive(400)
-        text = resolve_policy(
-            "balanced", "feature-length", frame_budget=400
-        ).directive_block(source_rows=1503)
-        self.assertIn(f"**{band.rows_per_beat(1503):.1f} rows**", text)
-
-    def test_no_grain_is_invented_where_the_source_length_is_unknown(self) -> None:
-        text = resolve_policy(
-            "balanced", "feature-length", frame_budget=400
-        ).directive_block(source_rows=0)
-        self.assertIn("The grain is not stated here", text)
-        self.assertNotIn("every **0.0 rows**", text)
-
-    def test_every_other_tier_is_told_the_shape_and_not_a_limit(self) -> None:
-        band = derive(400)
-        text = resolve_policy(
-            "balanced", "feature-length", frame_budget=400
-        ).directive_block(source_rows=1503)
-        self.assertIn("expectation, never a limit", text)
-        self.assertIn("**Nothing under this heading is a cap.**", text)
-        self.assertIn(
-            f"`chrono_agent`, at wave 3: about **{band.story_events}** `chr_`", text
-        )
-        self.assertIn("`beat_agent`, at wave 5: about **4 beats per `chr_`**", text)
-        self.assertIn("`frame_agent`, at wave 6: **one frame per `evt_`**", text)
-
-    def test_the_expectation_disclaimer_comes_before_the_figures(self) -> None:
-        """An agent that reads a number first has already read a limit."""
-        text = resolve_policy(
-            "balanced", "feature-length", frame_budget=400
-        ).directive_block(source_rows=1503)
-        self.assertLess(
-            text.index("**Nothing under this heading is a cap.**"),
-            text.index("`chrono_agent`, at wave 3: about"),
-        )
-
-    def test_the_three_emphasis_conditions_and_only_those(self) -> None:
-        text = resolve_policy(
-            "balanced", "feature-length", frame_budget=400
-        ).directive_block(source_rows=1503)
-        self.assertIn("picking up or putting down something the story turns on", text)
-        self.assertIn("a single shot of a portrait", text)
-        self.assertIn("emotional showcase held close", text)
-        self.assertIn("Three things earn it and nothing else does", text)
-
-    def test_a_scope_with_no_wave_five_says_so_rather_than_bending_the_figure(
-        self,
-    ) -> None:
-        text = resolve_policy("balanced", "trailer", frame_budget=150).directive_block(
-            source_rows=1503
-        )
-        self.assertIn("**This budget caps nothing on this scope.**", text)
-        self.assertIn("authors the images directly from the index at wave 4", text)
-        self.assertNotIn("at wave 5: about", text)
-
-    def test_a_scope_whose_wave_five_unit_is_the_picture_says_so_too(self) -> None:
-        """Three quarters of a budget in panels would contradict the 1–1 band."""
-        text = resolve_policy("balanced", "comic", frame_budget=150).directive_block(
-            source_rows=1503
-        )
-        self.assertIn("**This budget caps nothing on this scope.**", text)
-        self.assertIn("*is* the drawn image and is banded as one", text)
-        self.assertNotIn("at wave 5: about", text)
-
-    def test_no_beat_grain_is_stated_where_the_budget_buys_no_beats(self) -> None:
-        """The rows-per-beat line is about a tier comic and trailer do not have.
-
-        It used to render on every budgeted run, so a trailer payload said
-        "This budget caps nothing on this scope… `trailer` has no wave-5 beat to
-        buy" and then, one line down, printed a density in beats and closed on
-        "beats are spent per scene" — for a medium with neither beats nor scenes.
-        It read as authoritative because every other line in that section is.
-        """
-        for scope in ("comic", "trailer"):
-            with self.subTest(scope=scope):
-                text = resolve_policy(
-                    "balanced", scope, frame_budget=400
-                ).directive_block(source_rows=1503)
-                self.assertNotIn("The grain that implies", text)
-                self.assertNotIn("beats are spent per scene", text)
-
-    def test_the_beat_grain_still_renders_where_there_are_beats(self) -> None:
-        """The gate must not have silenced the three scopes that do have them."""
-        for scope in ("full-feature", "feature-length", "short-film"):
-            with self.subTest(scope=scope):
-                text = resolve_policy(
-                    "balanced", scope, frame_budget=400
-                ).directive_block(source_rows=1503)
-                self.assertIn("The grain that implies", text)
-                self.assertIn("1,503 rows of source over 300 beats", text)
-
-    def test_the_budget_is_named_a_target_and_never_a_gate(self) -> None:
+    def test_shared_directive_never_carries_the_budget_section(self) -> None:
         for scope in SCOPE_KEYS:
             with self.subTest(scope=scope):
                 text = resolve_policy(
                     "balanced", scope, frame_budget=400
                 ).directive_block(source_rows=1503)
+                self.assertNotIn("## THE FRAME BUDGET", text)
+
+    def test_film_seat_tells_scene_to_author_showcase(self) -> None:
+        text = resolve_policy(
+            "balanced", "feature-length", frame_budget=400
+        ).frame_budget_block(source_rows=1503)
+        self.assertIn("showcase_chr_ids", text)
+        self.assertIn("not an exact quota", text)
+        self.assertIn("never removes a `chr_` from the complete `events[]`", text)
+
+    def test_the_index_is_still_told_it_has_no_ceiling_in_shared_policy(self) -> None:
+        text = resolve_policy(
+            "balanced", "feature-length", frame_budget=400
+        ).directive_block(source_rows=1503)
+        self.assertIn("chrono_agent has no count ceiling", text)
+
+    def test_a_scope_with_no_beats_is_shown_caps_nothing_on_the_seat(self) -> None:
+        for scope in ("comic", "trailer"):
+            with self.subTest(scope=scope):
+                text = resolve_policy(
+                    "balanced", scope, frame_budget=400
+                ).frame_budget_block(source_rows=1503)
+                self.assertIn("This budget caps nothing on this scope", text)
+                self.assertNotIn("The chain, end to end", text)
+
+    def test_a_scope_with_no_wave_five_says_so_on_the_seat(self) -> None:
+        text = resolve_policy(
+            "balanced", "trailer", frame_budget=150
+        ).frame_budget_block(source_rows=1503)
+        self.assertIn("This budget caps nothing on this scope", text)
+        self.assertIn("authors the images directly from the index at wave 4", text)
+
+    def test_a_scope_whose_wave_five_unit_is_the_picture_says_so_on_the_seat(self) -> None:
+        text = resolve_policy(
+            "balanced", "comic", frame_budget=150
+        ).frame_budget_block(source_rows=1503)
+        self.assertIn("This budget caps nothing on this scope", text)
+        self.assertIn("*is* the drawn image and is banded as one", text)
+
+    def test_non_film_seat_still_names_budget_a_target_not_a_gate(self) -> None:
+        for scope in ("comic", "trailer"):
+            with self.subTest(scope=scope):
+                text = resolve_policy(
+                    "balanced", scope, frame_budget=400
+                ).frame_budget_block(source_rows=1503)
                 self.assertIn("it is never a gate", text)
-                self.assertIn("hand back the honest answer", text)
 
 
 # --------------------------------------------------------------------------- #
@@ -612,10 +500,11 @@ class TheLanding(unittest.TestCase):
 
     def test_it_reports_what_the_budget_actually_bought(self) -> None:
         found = self._read({"chr_": 75, "evt_": 300, "frame_": 400})
-        self.assertEqual(found.beats_expected, derive(400).beats_total)
+        # Showcase seating: no beat total is capped; frames are the guide.
+        self.assertEqual(found.beats_expected, 0)
         page = "\n".join(found.lines())
-        self.assertIn("300 beats", page)
-        self.assertIn("only cap on this run", page)
+        self.assertIn("400 frames", page)
+        self.assertIn("No beat, event, or scene count was capped", page)
 
     def test_it_reports_the_frame_miss_as_a_distance(self) -> None:
         found = self._read({"chr_": 100, "evt_": 400, "frame_": 431})
@@ -651,12 +540,8 @@ class TheLanding(unittest.TestCase):
         self.assertEqual(found.chr_actual, 0)
         self.assertTrue(found.lines())
 
-    def test_it_reports_the_realised_spend_against_the_allowance(self) -> None:
-        """The one cap this system issues, and whether it was held.
-
-        19 scenes and 107 beats is the live run's own shape. A 400-frame budget
-        buys 300 beats, so the allowance was 300/19 and the run spent 107/19.
-        """
+    def test_it_reports_the_realised_spend_as_observation_not_allowance(self) -> None:
+        """Scenes and beats are observed; no per-scene beat quota is issued."""
         found = self._read(
             {"chr_": 80, "scene_": 19, "beat_": 107, "evt_": 378, "frame_": 377}
         )
@@ -664,11 +549,10 @@ class TheLanding(unittest.TestCase):
         self.assertEqual(found.beat_actual, 107)
         assert found.beats_per_scene is not None
         self.assertAlmostEqual(found.beats_per_scene, 107 / 19, places=6)
-        self.assertAlmostEqual(found.beats_allowed_per_scene, 300 / 19, places=6)
-        self.assertEqual(found.beat_placement, "under the allowance")
-        self.assertEqual(found.beat_delta, 107 - 300)
+        self.assertEqual(found.beats_allowed_per_scene, 0.0)
+        self.assertIn("not banded", found.beat_placement)
         page = "\n".join(found.lines())
-        self.assertIn("Wave 4 cut **19 scenes**", page)
+        self.assertIn("no per-scene beat quota was issued", page)
         self.assertIn("Beats per scene", page)
 
     def test_frames_per_beat_and_the_emphasis_rate_are_both_reported(self) -> None:
@@ -690,15 +574,16 @@ class TheLanding(unittest.TestCase):
         self.assertIn("Frames per beat", page)
         self.assertIn("Emphasis rate", page)
 
-    def test_a_run_with_no_scenes_reports_a_cap_with_no_divisor(self) -> None:
-        """Beats were still bought; what is missing is the thing to divide by."""
+    def test_a_run_with_no_scenes_reports_observation_without_a_divisor(self) -> None:
+        """No beat cap is issued; without scenes the per-scene observation is empty."""
         found = self._read({"chr_": 80, "evt_": 378, "frame_": 377})
-        self.assertEqual(found.beats_expected, derive(400).beats_total)
+        self.assertEqual(found.beats_expected, 0)
         self.assertEqual(found.beats_allowed_per_scene, 0.0)
-        self.assertIn("The cap has no divisor on this run", "\n".join(found.lines()))
+        page = "\n".join(found.lines())
+        self.assertIn("no `scene_` was written", page)
 
     def test_a_scope_the_budget_buys_no_beats_on_says_so(self) -> None:
-        """Not the same answer as "no budget was submitted", and not printed as one."""
+        """Comic keeps wave-5 observations; nothing is capped by the frame guide."""
         found = self._read(
             {"chr_": 40, "page_": 10, "panel_": 160, "frame_": 160},
             budget=150,
@@ -706,11 +591,9 @@ class TheLanding(unittest.TestCase):
         )
         self.assertTrue(found.budgeted)
         self.assertEqual(found.beats_expected, 0)
-        self.assertEqual(found.beat_placement, landing.UNCAPPED)
+        self.assertIn("not banded", found.beat_placement)
         page = "\n".join(found.lines())
-        self.assertIn("This budget capped nothing on this scope", page)
-        # The comic's wave 5 is still counted and still reported — it is the
-        # medium's own tier, and only the CAP is absent.
+        self.assertIn("No beat, event, or scene count was capped", page)
         self.assertEqual(found.beat_actual, 160)
         self.assertIn("Panels per page", page)
 
@@ -746,7 +629,7 @@ class ABudgetCanRefuseNothing(unittest.TestCase):
             with self.subTest(frame_budget=value):
                 text = resolve_policy(
                     "balanced", "trailer", frame_budget=value
-                ).directive_block(source_rows=1503)
+                ).frame_budget_block(source_rows=1503)
                 self.assertIn("## THE FRAME BUDGET", text)
 
     def test_the_budget_never_moves_a_band_a_scope_declared(self) -> None:

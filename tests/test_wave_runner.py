@@ -2274,9 +2274,10 @@ class TestRolePrompt(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="storyatom-prompts-"))
         self.addCleanup(shutil.rmtree, self.tmp, True)
-        agent = self.tmp / "agents" / "cast_agent"
-        agent.mkdir(parents=True)
-        (agent / "1_role.md").write_text("ROLE TEXT", encoding="utf-8")
+        for name in ("cast_agent", "chrono_agent", "frame_agent"):
+            agent = self.tmp / "agents" / name
+            agent.mkdir(parents=True)
+            (agent / "1_role.md").write_text("ROLE TEXT", encoding="utf-8")
         (self.tmp / "shared_context" / "creative_freedom").mkdir(parents=True)
         (self.tmp / "shared_context" / "scope").mkdir(parents=True)
         (self.tmp / "shared_context" / "creative_freedom" / "balanced.md").write_text(
@@ -2285,11 +2286,16 @@ class TestRolePrompt(unittest.TestCase):
         (self.tmp / "shared_context" / "scope" / "feature_length.md").write_text(
             "OVERLAY TEXT", encoding="utf-8"
         )
+        (self.tmp / "shared_context" / "scope" / "trailer.md").write_text(
+            "TRAILER OVERLAY", encoding="utf-8"
+        )
         self.prompts = PromptSet(prompts_dir=self.tmp)
         self.policy = resolve_policy("balanced", "full-feature")
 
     def test_segment_seven_is_assembled_in_one_order(self) -> None:
-        text = self.prompts.role_prompt("cast_agent", self.policy)
+        # chrono seats both packs; cast seats freedom only; order stays role →
+        # scope (when seated) → freedom (when seated) → standing.
+        text = self.prompts.role_prompt("chrono_agent", self.policy)
         positions = [
             text.index("ROLE TEXT"),
             text.index("OVERLAY TEXT"),
@@ -2297,6 +2303,19 @@ class TestRolePrompt(unittest.TestCase):
             text.index("How to read your payload"),
         ]
         self.assertEqual(positions, sorted(positions))
+
+    def test_scope_and_freedom_seat_only_on_named_agents(self) -> None:
+        cast = self.prompts.role_prompt("cast_agent", self.policy)
+        self.assertIn("FREEDOM TEXT", cast)
+        self.assertNotIn("OVERLAY TEXT", cast)
+
+        chrono = self.prompts.role_prompt("chrono_agent", self.policy)
+        self.assertIn("FREEDOM TEXT", chrono)
+        self.assertIn("OVERLAY TEXT", chrono)
+
+        frame = self.prompts.role_prompt("frame_agent", self.policy)
+        self.assertNotIn("FREEDOM TEXT", frame)
+        self.assertNotIn("OVERLAY TEXT", frame)
 
     def test_the_run_policy_is_not_in_segment_seven(self) -> None:
         """It is composed from the policy and the source size and from nothing
@@ -2314,16 +2333,18 @@ class TestRolePrompt(unittest.TestCase):
 
     def test_a_missing_role_file_raises_and_names_the_file(self) -> None:
         with self.assertRaises(MissingRolePrompt) as caught:
-            self.prompts.role_prompt("chrono_agent", self.policy)
+            self.prompts.role_prompt("dlgx_agent", self.policy)
         message = str(caught.exception)
         self.assertIn("1_role.md", message)
         self.assertIn(str(self.tmp), message)
 
     def test_a_scope_with_no_overlay_simply_has_none(self) -> None:
-        policy = resolve_policy("balanced", "trailer")
-        text = self.prompts.role_prompt("cast_agent", policy)
+        # trailer has a pack in this fixture, so use a scope with no file at all.
+        policy = resolve_policy("balanced", "short-film")
+        text = self.prompts.role_prompt("chrono_agent", policy)
         self.assertIn("ROLE TEXT", text)
         self.assertNotIn("OVERLAY TEXT", text)
+        self.assertNotIn("TRAILER OVERLAY", text)
 
     def test_the_role_anchor_is_derived_from_the_prompt_it_ships_with(self) -> None:
         """Segment 9.5, restated from segment 7 rather than authored beside it.

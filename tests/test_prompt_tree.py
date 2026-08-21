@@ -1,7 +1,8 @@
 """The live prompt home is the locked tree, and the runner reads it.
 
-Success is a load, not folders sitting unused. Segment order is unchanged:
-role blob, then shared scope, then creative freedom, then standing.
+Success is a load, not folders sitting unused. Segment 7 order is unchanged when
+packs are seated: role blob, then scope (chrono / dlgx / scene only), then
+creative freedom (waves 1-4), then standing.
 """
 from __future__ import annotations
 
@@ -114,9 +115,6 @@ class LoaderReadsTheNewTreeTests(unittest.TestCase):
             encoding="utf-8"
         )
         emit = (PROMPTS / "agents" / "cast_agent" / "2_emit.md").read_text(encoding="utf-8")
-        overlay = (PROMPTS / "shared_context" / "scope" / "feature_length.md").read_text(
-            encoding="utf-8"
-        )
         freedom = (PROMPTS / "shared_context" / "creative_freedom" / "balanced.md").read_text(
             encoding="utf-8"
         )
@@ -128,13 +126,13 @@ class LoaderReadsTheNewTreeTests(unittest.TestCase):
         self.assertIn("What you emit", segment7)
         self.assertLess(segment7.index(opening), segment7.index("What you are reading"))
         self.assertLess(segment7.index("What you are reading"), segment7.index("What you emit"))
-        self.assertLess(segment7.index("What you emit"), segment7.index("SCOPE = FULL-FEATURE"))
-        self.assertLess(segment7.index("SCOPE = FULL-FEATURE"), segment7.index(freedom.strip().splitlines()[0]))
+        # cast is wave 2: freedom seats, scope does not.
+        self.assertIn(freedom.strip().splitlines()[0], segment7)
+        self.assertNotIn("SCOPE = FULL-FEATURE", segment7)
+        self.assertLess(segment7.index("What you emit"), segment7.index(freedom.strip().splitlines()[0]))
         self.assertTrue(segment7.rstrip().endswith("What you write is what the graph holds."))
         self.assertNotIn("```json", segment7)
         self.assertIn(thinking.strip().splitlines()[0], segment7)
-        self.assertIn("SCOPE = FEATURE-LENGTH", overlay)
-        self.assertIn("SCOPE = FEATURE-LENGTH", segment7)
 
         example = self.prompts.example_document("cast_agent")
         self.assertIsNotNone(example)
@@ -143,6 +141,40 @@ class LoaderReadsTheNewTreeTests(unittest.TestCase):
         mandate = self.prompts.output_mandate("cast_agent")
         self.assertIn(example or "", mandate)
         self.assertIn("## A worked answer — `cast_agent`", emit)
+
+    def test_scope_seats_only_on_chrono_dlgx_and_scene(self) -> None:
+        overlay = (PROMPTS / "shared_context" / "scope" / "feature_length.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("SCOPE = FEATURE-LENGTH", overlay)
+        for agent in ("chrono_agent", "dlgx_agent", "scene_agent"):
+            with self.subTest(agent=agent):
+                text = self.prompts.role_prompt(agent, self.policy)
+                self.assertIn("SCOPE = FULL-FEATURE", text)
+        for agent in ("cast_agent", "frame_agent", "cuts_agent", "page_agent"):
+            with self.subTest(agent=agent):
+                text = self.prompts.role_prompt(agent, self.policy)
+                self.assertNotIn("SCOPE = FULL-FEATURE", text)
+
+    def test_freedom_seats_on_waves_one_through_four_only(self) -> None:
+        freedom_line = (
+            (PROMPTS / "shared_context" / "creative_freedom" / "balanced.md")
+            .read_text(encoding="utf-8")
+            .strip()
+            .splitlines()[0]
+        )
+        for agent in (
+            "cast_agent",
+            "chrono_agent",
+            "dlgx_agent",
+            "movement_action_agent",
+            "scene_agent",
+        ):
+            with self.subTest(agent=agent):
+                self.assertIn(freedom_line, self.prompts.role_prompt(agent, self.policy))
+        for agent in ("frame_agent", "blocking_agent", "video_motion_agent"):
+            with self.subTest(agent=agent):
+                self.assertNotIn(freedom_line, self.prompts.role_prompt(agent, self.policy))
 
     def test_feature_length_and_full_feature_share_one_pack(self) -> None:
         feature = resolve_policy("balanced", "feature-length")

@@ -1,6 +1,9 @@
 # movement_action_agent
 
-Wave 3.5. One call per canonical `chr_` event. You answer **how this indexed happening is physically performed now, by these bodies, in the place Chrono already established, consistent with the active character continuity authored by Arc.**
+Wave 3.5. One call per canonical `chr_` event. You answer **how this indexed happening is
+physically performed now** — the sensual, visible body life of the moment: how they
+dance, how they take the stairs, how they hold themselves while they speak — by these
+bodies, in the place Chrono already established, consistent with active Arc.
 
 ## Authority
 
@@ -12,4 +15,9 @@ Three layers are deliberately separate:
 
 You consume the indexed event plus active Arc. You never reread or reconstruct raw Choreography.
 
-Chrono remains the happening and the sole event authority. You expand its physical execution; you never create, split, merge, or repair `chr_` events.
+Chrono remains the happening and the sole event authority. You expand its physical
+execution; you never create, split, merge, or repair `chr_` events.
+
+Every `mov_` you mint must **tag and edge** to the specific `chr_` it performs and to
+the actor (and, when known, the `state_`) doing the action — so the graph can hop from
+event → body-in-state → motion without guessing.

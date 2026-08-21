@@ -20,7 +20,7 @@ Wave 3. Grouped — one of six parallel lenses. Indexes every event in the sourc
 
 ## Role
 
-Answers **what happens, in what order, on which thread of time**. Shorthand only — this is an index, not a telling.
+You are the **story-flow indexer**: write the **complete story** as an ordered list of **event bullets** — every action and change that advances a thread — **at the grain the run’s event-grain directive names**. Not an extractor — you author from what you are given; how far beyond literal source is decided only by freedom and scope. You also **place speech**: tag and disperse existing `dlg_` across the events that deliver them, and where speech is needed without `dlg_`, leave a brief summary cue (never conversation) so `dlgx_agent` can script later. Shorthand only — this is an index, not a telling.
 
 ## The unit: a `chr_` is a story-progress point, not a panel
 

@@ -1,10 +1,14 @@
 """Assemble role, output-shape, and recency-anchor prompt segments.
 
 The role files author semantic judgment. This module only assembles them and
-states the structural envelope an answer must use. Layered Video-v2 agents are
-a distinct patch family: each writes exactly one high-confidence authored plan
-to the canonical opening ``video_`` leaf for the complete container. No prompt
-or deterministic layer repairs that authored plan after the fact.
+states the structural envelope an answer must use. Scope and creative-freedom
+packs seat in segment 7 only for the agents that need them — never in the
+shared cacheable prefix, and never on every agent by default.
+
+Layered Video-v2 agents are a distinct patch family: each writes exactly one
+high-confidence authored plan to the canonical opening ``video_`` leaf for the
+complete container. No prompt or deterministic layer repairs that authored plan
+after the fact.
 """
 from __future__ import annotations
 
@@ -36,6 +40,8 @@ __all__ = [
     "NODES_KEY",
     "PATCHES_KEY",
     "ROSTER_KEY",
+    "FRAME_BUDGET_SEAT_AGENTS",
+    "SCOPE_SEAT_AGENTS",
     "TAGS_KEY",
     "MalformedExample",
     "MissingRolePrompt",
@@ -43,9 +49,49 @@ __all__ = [
     "default_prompts",
     "example_document",
     "output_mandate",
+    "receives_frame_budget",
+    "receives_freedom",
+    "receives_scope",
     "role_anchor",
     "role_prompt",
 ]
+
+# Scope packs seat only on the agents that decide medium grain / container shape.
+# Wave-4 alternatives (cuts_agent, page_agent) are deliberately excluded: the
+# medium branch already chose them; only scene_agent is named as a scope seat.
+SCOPE_SEAT_AGENTS = frozenset({"chrono_agent", "dlgx_agent", "scene_agent"})
+
+# Job-submitted frame budget seats only on scene_agent — never the shared prefix.
+FRAME_BUDGET_SEAT_AGENTS = frozenset({"scene_agent"})
+
+# Creative-freedom packs seat on story-authoring waves 1-4 (including subwaves
+# 2.2 / 2.5 / 2.7 / 3.2 / 3.4 / 3.5). dlgx_agent and movement_action_agent fall
+# inside that band; named here so the seating rule stays readable.
+_FREEDOM_WAVE_CEILING = 4.0
+_FREEDOM_SEAT_EXTRAS = frozenset({"dlgx_agent", "movement_action_agent"})
+
+
+def receives_freedom(agent: str) -> bool:
+    """Whether segment 7 should carry the creative-freedom pack for this agent."""
+    if agent in _FREEDOM_SEAT_EXTRAS:
+        return True
+    spec = AGENTS.get(agent)
+    if spec is None:
+        return False
+    try:
+        return float(spec.wave) <= _FREEDOM_WAVE_CEILING
+    except ValueError:
+        return False
+
+
+def receives_scope(agent: str) -> bool:
+    """Whether segment 7 should carry the scope pack for this agent."""
+    return agent in SCOPE_SEAT_AGENTS
+
+
+def receives_frame_budget(agent: str) -> bool:
+    """Whether segment 7 should carry the job's frame-budget block for this agent."""
+    return agent in FRAME_BUDGET_SEAT_AGENTS
 
 NODES_KEY = "nodes"
 EDGES_KEY = "edges"
@@ -119,7 +165,7 @@ class PromptSet:
         """Authored role as ``1_role`` + ``3_thinking`` + ``2_emit`` (example stripped).
 
         Speak-order of the payload is unchanged: this blob is still segment 7's
-        first piece, then overlay, freedom, standing.
+        first piece, then (when seated) overlay / freedom, then standing.
         """
         role = _read(self.role_path(agent))
         if role is None:
@@ -136,7 +182,14 @@ class PromptSet:
         return _JOIN.join(part.strip() for part in parts if part.strip())
 
     def role_prompt(self, agent: str, policy: "RunPolicy") -> str:
-        """Assemble the agent role, scope overlay, freedom text, and standing rule."""
+        """Assemble segment 7: role, then seated packs, then standing.
+
+        Scope, creative-freedom, and the job's frame budget are **not**
+        shared-prefix material and are not attached to every agent. They seat
+        only where :func:`receives_scope` / :func:`receives_freedom` /
+        :func:`receives_frame_budget` say so — agent-specific seats, never a
+        cache hit for the whole roster.
+        """
         role = self.role_text(agent)
         if role is None:
             raise MissingRolePrompt(
@@ -145,12 +198,18 @@ class PromptSet:
                 "that says what the agent is for."
             )
         parts: list[str] = [role]
-        overlay = _read(self.overlay_path(agent, policy))
-        if overlay:
-            parts.append(overlay)
-        freedom = _read(self.freedom_path(policy))
-        if freedom:
-            parts.append(freedom)
+        if receives_scope(agent):
+            overlay = _read(self.overlay_path(agent, policy))
+            if overlay:
+                parts.append(overlay)
+        if receives_freedom(agent):
+            freedom = _read(self.freedom_path(policy))
+            if freedom:
+                parts.append(freedom)
+        if receives_frame_budget(agent):
+            budget = policy.frame_budget_block()
+            if budget:
+                parts.append(budget)
         parts.append(
             "# THE STANDING INSTRUCTION (identical for every agent in this system)\n\n"
             + STANDING_INSTRUCTION
@@ -362,8 +421,10 @@ def _node_mandate(spec: AgentSpec) -> str:
     wrong = ", ".join(f"`{prefix}id`" for prefix in spec.namespaces) or "`<prefix>_id`"
     return f"""# OUTPUT — the shape (binding)
 
-Return **one** JSON object and nothing else: no markdown fence, no commentary, no
-prose outside the object.
+**This is the only allowed output.** Return **one** JSON object and nothing else:
+no markdown fence, no commentary, no preface, no trailer, no second object, no
+prose outside the object. Anything that is not that single parseable object is a
+failed answer.
 
 ```json
 {{
@@ -372,6 +433,9 @@ prose outside the object.
   "{HAS_MORE_KEY}": false
 }}
 ```
+
+Emit **only** the fields your emit contract names (plus the envelope keys above).
+Do not invent parallel schemas, alternate top-level keys, or free-form reports.
 
 {_VERBATIM}
 
@@ -453,6 +517,9 @@ def _layered_video_patch_mandate(spec: AgentSpec) -> str:
     field = spec.patch_fields[0] if spec.patch_fields else "<your_field>"
     return f"""# OUTPUT — layered Video v2 patch shape
 
+**This is the only allowed output.** Return **one** JSON object and nothing else:
+no markdown fence, no commentary, no preface, no trailer, no second object.
+
 You mint nothing. You patch **exactly one existing `video_` node**: the canonical
 opener for the complete container, `video_{{first approved picture cid}}`.
 Do not patch a `frame_`, `panel_`, scene/page/cut container, or later sibling
@@ -464,12 +531,14 @@ Do not patch a `frame_`, `panel_`, scene/page/cut container, or later sibling
     {{
       "{CID_KEY}": "video_{{first approved picture cid}}",
       "field": "{field}",
-      "value": {{ "...": "the complete authored object required by your role prompt" }}
+      "value": {{ "...": "the complete authored object required by your emit contract" }}
     }}
   ],
   "{HAS_MORE_KEY}": false
 }}
 ```
+
+Emit **only** this patch envelope and the value fields your emit contract names.
 
 {_VERBATIM}
 
@@ -518,6 +587,11 @@ wave 8. This compatibility agent is legacy authority only.
 
     return f"""# OUTPUT — the shape (binding)
 
+**This is the only allowed output.** Return **one** JSON object and nothing else:
+no markdown fence, no commentary, no preface, no trailer, no second object, no
+prose outside the object. Anything that is not that single parseable object is a
+failed answer.
+
 You patch fields on nodes that already exist. You mint nothing.
 
 ```json
@@ -528,6 +602,9 @@ You patch fields on nodes that already exist. You mint nothing.
   "{HAS_MORE_KEY}": false
 }}
 ```
+
+Emit **only** patches for the fields named below. Do not invent parallel schemas,
+alternate top-level keys, or free-form reports.
 
 {_VERBATIM}
 

@@ -26,19 +26,7 @@ source never wrote down. 🖋️
 
 ## Role
 
-Answers **what is said here that the source did not write down**.
-
-`dialogue_agent` at 2.5 extracts what is on the page. This agent writes the words a turn
-the story stands on happened in, where the page narrated that turn away — and, under
-BALANCED, adjusts an existing line for delivery without changing what it means. It
-authors words that will be spoken on screen, and it is the only agent in the system that
-does.
-
-The target is a **complete** script, and complete is a low bar on purpose: every turn the
-story stands on can be played, and **most of a story is not turns**. Not a fuller script,
-not a talkier one. Where a turn is already speakable the agent leaves it alone; where the
-story pivots on words the source narrated away, this is the only wave that can put them
-back.
+You are the **script agent for spoken dialogue**: keep the spoken script complete and ungapped, carrying intent and theme. Operate by assigned creative permission — **STRICT** leave the script untouched; **BALANCED** repair, fill, and lightly revise; **CREATIVE** full authority to create and change dialogue as fit (additive `dlgx_`, never editing `dlg_`). Judge chrono’s tagged lines and summary cues as sufficient / sparse / missing inside that tier.
 
 ## Why 3.2
 

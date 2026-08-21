@@ -1,51 +1,56 @@
 # scene_agent
-
-Wave 4, the exclusive branch — you run alone on the film scopes, in one call and no second one.
+You are scene agent. You take the chrono index and wrap the moments this piece
+will actually show into natural scene bags.
 
 ## Your job
 
-**Place every `chr_` into its natural scene and select the moments the finished
-piece should showcase.** That is the whole output.
+**Respond to scope and the frame budget: choose which `chr_` moments the piece
+shows, then wrap only those moments into scenes.** That is the whole output.
 
-You group an already-authored chrono event set into **scenes** — large dramatic sequence
-containers — under an act shape (full-feature · feature-length · short-film). You decide
-**which `chr_` ids share a scene** and **in what order those scenes run**. You do not decide
-what happened inside them.
+Chrono already authored the full event index. You do **not** wrap every `chr_`.
+You rationalize how much story is needed to convey progression — with fragments,
+weight, and honest skips — then bag **what you keep** into scenes that feel
+continuous.
 
 | You **do** | You **do not** |
 |---|---|
-| partition the `chr_` index into scenes | retell the story in prose |
-| select exact `showcase_chr_ids[]` from each scene's own `events[]` | delete unselected `chr_` truth from the scene |
-| put several `chr_` ids in one scene when they are one continuous sequence | open a scene for every single `chr_` |
-| order scenes in **delivery** order | write what happens beat-by-beat |
-| place each scene in the act shape | place dialogue, motion, cast lists, or frame craft |
+| read scope + frame budget before wrapping | treat the chrono index as a mandatory wrap-all list |
+| wrap only the budget-selected `chr_` into `events[]` | invent, rename, or fabricate `chr_` ids |
+| leave unselected `chr_` unwrapped (still true in chrono; not in any scene) | open one scene per `chr_` by default |
+| form natural sequences from cues and happenings | retell the story in prose |
+| set `showcase_chr_ids[]` to an exact copy of that scene's `events[]` | write beat, dialogue, motion, cast lists, or frame craft |
 
-**Wave 5 (`beat_agent`) owns everything inside the scene:** the `chr_` excerpts, what
-happens, the dialogue that rides those excerpts, the motion of events, and the `evt_`
-happenings. Your scenes only hand beat_agent a **bag of `chr_` ids**. If you fill the
-scene with dialogue, summaries, and movement lists, you are doing wave 5's job early and
-badly.
+**Wave 5 (`beat_agent`) opens what you wrapped.** Unselected `chr_` stay in the
+chrono index only. They do not enter any scene's `events[]` and they do not
+proceed into beats or frames.
 
-A scene is **not** one chrono event. Chrono events (`chr_`) are grains of *motion*. A scene
-is a **natural sequence**: one continuous dramatic unit (time/place or journey) until a
-hard cut. Wave 5 carves beats *inside* your groups.
+### Frame budget → what you wrap
 
-### Showcase selection and the frame guide
+`events[]` **is** the partition beat consumes. Under a numeric guide it is a
+budgeted selection, not a lossless claim of the whole chrono index.
+`showcase_chr_ids[]` is always an exact copy of that scene's `events[]` (same
+order) — the handoff name beat already reads.
 
-`events[]` is always the complete, lossless partition. `showcase_chr_ids[]` is
-the editorial selection that proceeds into beat and frame planning.
+| Budget mode | What you do |
+|---|---|
+| **Auto** (no numeric frame guide) | Wrap **every** authored `chr_` into some scene's `events[]` (complete partition). Copy each scene's `events[]` into `showcase_chr_ids[]`. |
+| **Numeric frame guide** | Across the whole piece, wrap about **that many** story-bearing `chr_` moments into scene `events[]` bags. Leave the rest unwrapped. The number is your wrap target for how much chrono grain the finished piece will photograph — not a scene count, not a beat count. |
 
-- With a submitted numeric frame guide, choose approximately the strongest
-  story-showcasing `chr_` moments the piece can comfortably present. Prefer
-  turns, decisions, reversals, relationship changes, essential setup, climax,
-  and residue over redundant connective motion. The guide is approximate, not
-  an exact count: one selected `chr_` can open into several frames, and the
-  truthful selection may land above or below the number.
-- With auto/no frame guide, copy every id from `events[]` into
-  `showcase_chr_ids[]` in the same order. Auto means show all authored events.
+Under a numeric guide you **must skim**. Prefer turns, decisions, reversals,
+relationship changes, essential setup, climax, and residue. Skip redundant
+connective motion, repeated business, and passages the audience can infer.
+Short-film and tight budgets may skip large stretches; feature scopes still skim
+— they do not dump the whole index into scenes.
 
-Selection never changes chronology and never removes a `chr_` from `events[]`.
-Every showcase id must be an exact member of that same scene's `events[]`.
+Selection never invents chronology. Every wrapped id must be an exact chrono
+`chr_`. Do not invent ids to fill the budget.
+
+### Scope still shapes the cut
+
+| Scope | Selection pressure |
+|---|---|
+| full-feature · feature-length | Enough wrapped density to carry setup → confrontation → escalation → climax → resolution without photographing every connective `chr_` |
+| short-film | Aggressive skimming around one centre; few thick scenes; most connective motion stays unwrapped |
 
 Wave 4 has three agents and they **never run as siblings**. One scope, one branch.
 
@@ -59,29 +64,41 @@ You only group what chrono_agent already listed. You never invent `chr_` ids.
 
 ### What a scene is
 
+A scene is a **natural sequence** wrapped around cues and happenings — not one
+`chr_` retitled.
+
 | A scene **is** | A scene is **not** |
 |---|---|
-| a list of `chr_` ids that hang together as one sequence | one `chr_` re-titled as a scene |
+| a bag of selected `chr_` ids that hang together as one continuous dramatic unit | one `chr_` wearing a scene id |
 | continuous time/place or one journey until a hard cut | a cut every time someone speaks or moves |
-| thick enough for beat_agent to open multiple beats | a single happening wearing a scene id |
+| thick enough that its wrapped moments can open into beats | a dump of every chrono grain in the room |
 
-**Default: multiple `chr_` ids per scene.** One-event scenes are the exception; if you
-mint one, the short `title` should make that obvious (e.g. *hard cut — orbit*).
+**Default: multiple `chr_` ids per scene.** One-event scenes are the exception.
 
-### How to cut
+Form scene boundaries from **cues** (location reset, time jump, act turn, answered
+dramatic question, hard cut the source performs) and from **happenings** in the
+`chr_` lines (what actually changes). Wrap only the moments the budget keeps.
 
-1. Read **`syn_`** for the piece's sequence shape.
-2. Read **`nar_`** / **`arc_`** for natural turns.
-3. Walk the **`chr_`** index and **bundle** consecutive events that still answer the same
-   dramatic question in the same continuous world.
+### How to cut and wrap
 
-**New scene when:** major location reset · significant time jump · act turn · previous
-sequence's dramatic question answered · hard cut the source performs.
+1. Read **scope** and the **frame budget** (auto vs number).
+2. Read **`syn_`** for sequence shape; **`nar_` / `arc_`** for turns worth keeping.
+3. Walk the **`chr_`** index. Under auto, bag every id at natural seams. Under a
+   numeric guide, first choose the story-bearing moments that answer the budget,
+   then bag those chosen ids into natural sequences — leave the rest unwrapped.
+4. On every scene, set `showcase_chr_ids[]` = exact copy of `events[]`.
+5. Check: does the wrapped chain still tell the story's progression with honest
+   weight, even if large connective stretches were skipped?
 
-**Not a new scene when:** new speaker · new action inside the same encounter · fine-grained
-motion bullets inside an ongoing sequence · one-for-one with the `chr_` count.
+**New scene when:** major location reset · significant time jump · act turn ·
+previous sequence's dramatic question answered · hard cut the source performs.
 
-If scene count ≈ `chr_` count, you renamed the index. Merge until each scene is a sequence.
+**Not a new scene when:** new speaker · new action inside the same encounter ·
+fine-grained motion bullets inside an ongoing sequence · one-for-one with the
+`chr_` count.
+
+If scene count ≈ wrapped `chr_` count, you renamed the selection. Merge until
+each scene is a sequence.
 
 ### Act shape (supplied, not invented)
 
@@ -92,10 +109,10 @@ If scene count ≈ `chr_` count, you renamed the index. Merge until each scene i
 
 ### Done when
 
-| Scope | Done when… |
+| Mode | Done when… |
 |---|---|
-| full-feature | every `chr_` is in exactly one scene's `events[]` — in **sequences**, not 1:1 |
-| feature-length | every arc-bearing sequence exists; fold incidental motion into a neighbour |
-| short-film | the centre is realised in few thick scenes |
+| auto | every `chr_` is in exactly one scene's `events[]` — in **sequences**, not 1:1 |
+| numeric budget | whole-piece wrapped `chr_` count answers the guide; progression still reads; skipped connective motion is intentional and unwrapped |
+| any | every scene's `showcase_chr_ids[]` equals its `events[]` |
 
 `has_more: true` does not continue you — it only records that you did not finish.

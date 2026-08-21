@@ -1373,18 +1373,13 @@ class WaveRunner:
         return "\n".join(lines).rstrip()
 
     def _beat_allowance_lines(self, spec: AgentSpec) -> list[str]:
-        """Neutral whole-piece frame-guide orientation for a wave-5 scene call.
+        """Empty: frame budget seats only on ``scene_agent``.
 
-        The scene count is read only to show production scale. The result is not
-        a per-scene allocation and does not constrain authored beat/event count.
-        It lives in segment 9 because the natural scene count does not exist until
-        wave 4 closes and therefore cannot be part of the shared prefix.
+        Kept as a hook so wave-5 assembly still has one place to refuse restating
+        the whole-piece guide. Beat calls read ``showcase_chr_ids[]`` instead.
         """
-        scope = self.policy.scope
-        if not spec.name or spec.name != getattr(scope, "wave5_agent", None):
-            return []
-        block = self.policy.beat_allowance_block(self._wave4_container_count())
-        return block.splitlines() if block else []
+        del spec
+        return []
 
     def _wave4_container_count(self) -> int:
         """How many containers wave 4 actually made, read back out of the store."""

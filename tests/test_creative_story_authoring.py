@@ -16,11 +16,11 @@ _DIALOGUE_SCOPES = (
     "trailer",
 )
 _DIALOGUE_SCOPE_MARKERS = {
-    "full-feature": "long-form dramatic architecture",
-    "feature-length": "purposeful and schedulable",
-    "short-film": "Economy is the default discipline",
-    "comic": "physical fact should shape the writing",
-    "trailer": "radically reduced context",
+    "full-feature": "exhaustive coverage",
+    "feature-length": "a unit could actually schedule",
+    "short-film": "radical concentration",
+    "comic": "comic book producer",
+    "trailer": "Rhythm is the structure",
 }
 
 
