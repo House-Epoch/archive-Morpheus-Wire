@@ -917,23 +917,29 @@ def reconcile_storyatom_production(
     approvals: dict[str, Any] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Return recovery/readiness for every deterministic production set."""
-    sa = graph or open_story_atom_graph(project_dir)
-    if not sa.ready:
-        return {}
-    packaged_references = reference_package_status(sa)
-    sets = {
-        "script": _script(sa),
-        "references": packaged_references
-        or _classify_simple(
-            sa, "references", _reference_ids(sa), field="image_artifact_id"
-        ),
-        "frames": _frames(sa),
-        "pages": _pages(sa),
-        "clips": _clips(sa),
-        "exports": _exports(sa),
-        "gates": _gates(sa.project_dir, approvals),
-    }
-    return {name: status.as_dict() for name, status in sets.items()}
+    # Every lane below walks the same packaged graph through a different
+    # projection, so this is one composite read even when a caller (the gateway
+    # worker-recovery overlay) reaches it outside a snapshot build.
+    from pipeline.storyatom.v15_graph import story_atom_graph_read_scope
+
+    with story_atom_graph_read_scope():
+        sa = graph or open_story_atom_graph(project_dir)
+        if not sa.ready:
+            return {}
+        packaged_references = reference_package_status(sa)
+        sets = {
+            "script": _script(sa),
+            "references": packaged_references
+            or _classify_simple(
+                sa, "references", _reference_ids(sa), field="image_artifact_id"
+            ),
+            "frames": _frames(sa),
+            "pages": _pages(sa),
+            "clips": _clips(sa),
+            "exports": _exports(sa),
+            "gates": _gates(sa.project_dir, approvals),
+        }
+        return {name: status.as_dict() for name, status in sets.items()}
 
 
 def compact_recovery(recovery: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:

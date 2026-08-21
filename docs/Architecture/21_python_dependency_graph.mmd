@@ -2613,6 +2613,7 @@ graph TD
     pipeline_storyatom_recovery --> pipeline_storyatom_packages_clip_runtime
     pipeline_storyatom_recovery --> pipeline_storyatom_packages_planner
     pipeline_storyatom_recovery --> pipeline_storyatom_production_state
+    pipeline_storyatom_recovery --> pipeline_storyatom_v15_graph
     pipeline_storyatom_sa_video_prompt --> pipeline_storyatom_adapter
     pipeline_storyatom_testing --> pipeline_storyatom_adapter
     pipeline_storyatom_testing --> pipeline_storyatom_packages_hashes
@@ -3021,9 +3022,7 @@ graph TD
     tests_test_ensemble_spatial_slices --> pipeline_ensemble_spatial_slices
     tests_test_ensemble_spatial_slices --> pipeline_frame_grid
     tests_test_ensemble_spatial_slices --> pipeline_graph_v5_models
-    tests_test_ensemble_spatial_slices --> pipeline_spatial_constructs
     tests_test_ensemble_spatial_slices --> tests_test_ensemble_pipeline_v31
-    tests_test_ensemble_spatial_slices --> web_workspace_progress_v5
     tests_test_ensemble_story_order --> pipeline_ensemble_media_plan
     tests_test_ensemble_story_order --> pipeline_graph_v5_models
     tests_test_ensemble_worker_bridge --> pipeline_ensemble_worker_bridge
@@ -4484,6 +4483,7 @@ graph TD
     web_routes_gateway_bridge_projects --> pipeline_project_runtime_config
     web_routes_gateway_bridge_projects --> pipeline_storyatom_graph_handle
     web_routes_gateway_bridge_projects --> pipeline_storyatom_recovery
+    web_routes_gateway_bridge_projects --> pipeline_storyatom_v15_graph
     web_routes_gateway_bridge_projects --> web_sidecar_pipeline_jobs
     web_routes_gateway_bridge_projects --> web_workspace_progress_storyatom
     web_routes_gateway_bridge_projects --> web_workspace_snapshot

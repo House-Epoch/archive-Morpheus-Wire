@@ -66,6 +66,20 @@ async def _workspace_refresh_lock(refresh_key: str) -> asyncio.Lock:
         return lock
 
 
+def _story_atom_read(fn: Callable[..., Any], *args: Any) -> Any:
+    """Run one synchronous Story Atom read model under a single graph scope.
+
+    The workspace overlays below are composite reads of the same packaged graph,
+    so they belong in a read scope for the same reason the snapshot build does.
+    Callers hand this to a worker thread: on the event loop these reads stalled
+    every other request on the replica for as long as they ran.
+    """
+    from pipeline.storyatom.v15_graph import story_atom_graph_read_scope
+
+    with story_atom_graph_read_scope():
+        return fn(*args)
+
+
 def _overlay_durable_workspace_checkpoint(
     snapshot: dict[str, Any],
     project_dir: Path,
@@ -1477,7 +1491,13 @@ async def bridge_project_workspace(
             None,
         )
         if durable_row is not None:
-            _overlay_durable_workspace_checkpoint(snapshot, project_dir, durable_row)
+            await asyncio.to_thread(
+                _story_atom_read,
+                _overlay_durable_workspace_checkpoint,
+                snapshot,
+                project_dir,
+                durable_row,
+            )
     except Exception as exc:  # noqa: bare-except-ok - logged through gateway adapter below
         deps.gateway_log(
             logging.WARNING,
@@ -1512,7 +1532,12 @@ async def bridge_project_workspace(
     # authority before selecting the workspace execution summary.  Without
     # this gateway parity step, a stale job could remain a raw queued transport
     # here while the sidecar endpoint correctly exposed it as replanning.
-    overlay_project_worker_revisions(snapshot["workers"], project_dir)
+    await asyncio.to_thread(
+        _story_atom_read,
+        overlay_project_worker_revisions,
+        snapshot["workers"],
+        project_dir,
+    )
     await _overlay_worker_recovery_targets(snapshot["workers"], project_dir)
     try:
         from web.workspace_snapshot import derive_workspace_execution_state

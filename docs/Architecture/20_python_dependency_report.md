@@ -1,6 +1,6 @@
 # Python Dependency Report
 
-- Generated at: `2026-08-21T00:56:05.340256+00:00`
+- Generated at: `2026-08-21T07:41:21.342985+00:00`
 - Repo root: `REPO_ROOT`
 - Python modules indexed: `1198`
 - Internal dependency edges: `3765`
@@ -28,9 +28,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.workspace_snapshot` -> `22` internal imports
 - `web.workspace_api` -> `22` internal imports
 - `pipeline.phases.phase_5_frames` -> `20` internal imports
+- `pipeline.llm.media_tools_agent` -> `19` internal imports
 - `tests.test_media_tools_review_regressions` -> `19` internal imports
 - `tests.test_storyatom_packages` -> `19` internal imports
-- `pipeline.llm.media_tools_agent` -> `19` internal imports
 - `pipeline.handlers.location_grid` -> `18` internal imports
 - `pipeline.phases.phase_1_outline` -> `17` internal imports
 
@@ -44,16 +44,16 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.graph.store` <- `50` internal dependents
 - `pipeline.ensemble.spec` <- `45` internal dependents
 - `pipeline` <- `44` internal dependents
-- `pipeline.storyatom.adapter` <- `43` internal dependents
 - `pipeline.storyatom.production_state` <- `43` internal dependents
+- `pipeline.storyatom.adapter` <- `43` internal dependents
 - `pipeline.project_runtime_config` <- `41` internal dependents
+- `pipeline.storyatom.v15_graph` <- `40` internal dependents
 - `web.workspace_graph_v5` <- `40` internal dependents
 - `core.usage_tracking` <- `38` internal dependents
-- `pipeline.storyatom.v15_graph` <- `38` internal dependents
 - `pipeline.graph.schema_support` <- `37` internal dependents
 - `pipeline.ensemble.media_runtime` <- `37` internal dependents
-- `web` <- `35` internal dependents
 - `pipeline.handlers.models` <- `35` internal dependents
+- `web` <- `35` internal dependents
 - `web.workspace_api` <- `33` internal dependents
 - `pipeline.llm.xai_client` <- `32` internal dependents
 
@@ -2754,6 +2754,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.storyatom.recovery` -> `pipeline.storyatom.packages.clip_runtime`
 - `pipeline.storyatom.recovery` -> `pipeline.storyatom.packages.planner`
 - `pipeline.storyatom.recovery` -> `pipeline.storyatom.production_state`
+- `pipeline.storyatom.recovery` -> `pipeline.storyatom.v15_graph`
 - `pipeline.storyatom.sa_video_prompt` -> `pipeline.storyatom.adapter`
 - `pipeline.storyatom.testing` -> `pipeline.storyatom.adapter`
 - `pipeline.storyatom.testing` -> `pipeline.storyatom.packages.hashes`
@@ -3162,9 +3163,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_ensemble_spatial_slices` -> `pipeline.ensemble.spatial_slices`
 - `tests.test_ensemble_spatial_slices` -> `pipeline.frame_grid`
 - `tests.test_ensemble_spatial_slices` -> `pipeline.graph.v5.models`
-- `tests.test_ensemble_spatial_slices` -> `pipeline.spatial.constructs`
 - `tests.test_ensemble_spatial_slices` -> `tests.test_ensemble_pipeline_v31`
-- `tests.test_ensemble_spatial_slices` -> `web.workspace_progress_v5`
 - `tests.test_ensemble_story_order` -> `pipeline.ensemble.media_plan`
 - `tests.test_ensemble_story_order` -> `pipeline.graph.v5.models`
 - `tests.test_ensemble_worker_bridge` -> `pipeline.ensemble.worker_bridge`
@@ -4625,6 +4624,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.routes.gateway_bridge_projects` -> `pipeline.project_runtime_config`
 - `web.routes.gateway_bridge_projects` -> `pipeline.storyatom.graph_handle`
 - `web.routes.gateway_bridge_projects` -> `pipeline.storyatom.recovery`
+- `web.routes.gateway_bridge_projects` -> `pipeline.storyatom.v15_graph`
 - `web.routes.gateway_bridge_projects` -> `web.sidecar_pipeline_jobs`
 - `web.routes.gateway_bridge_projects` -> `web.workspace_progress_storyatom`
 - `web.routes.gateway_bridge_projects` -> `web.workspace_snapshot`

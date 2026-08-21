@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-21T00:56:05.124676+00:00`
+- Generated at: `2026-08-21T07:41:21.107079+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2041`
 - Text files embedded: `1998`
 - Binary files summarized: `43`
-- Total bytes scanned: `32325806`
+- Total bytes scanned: `32328144`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -404921,23 +404921,29 @@ def reconcile_storyatom_production(
     approvals: dict[str, Any] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Return recovery/readiness for every deterministic production set."""
-    sa = graph or open_story_atom_graph(project_dir)
-    if not sa.ready:
-        return {}
-    packaged_references = reference_package_status(sa)
-    sets = {
-        "script": _script(sa),
-        "references": packaged_references
-        or _classify_simple(
-            sa, "references", _reference_ids(sa), field="image_artifact_id"
-        ),
-        "frames": _frames(sa),
-        "pages": _pages(sa),
-        "clips": _clips(sa),
-        "exports": _exports(sa),
-        "gates": _gates(sa.project_dir, approvals),
-    }
-    return {name: status.as_dict() for name, status in sets.items()}
+    # Every lane below walks the same packaged graph through a different
+    # projection, so this is one composite read even when a caller (the gateway
+    # worker-recovery overlay) reaches it outside a snapshot build.
+    from pipeline.storyatom.v15_graph import story_atom_graph_read_scope
+
+    with story_atom_graph_read_scope():
+        sa = graph or open_story_atom_graph(project_dir)
+        if not sa.ready:
+            return {}
+        packaged_references = reference_package_status(sa)
+        sets = {
+            "script": _script(sa),
+            "references": packaged_references
+            or _classify_simple(
+                sa, "references", _reference_ids(sa), field="image_artifact_id"
+            ),
+            "frames": _frames(sa),
+            "pages": _pages(sa),
+            "clips": _clips(sa),
+            "exports": _exports(sa),
+            "gates": _gates(sa.project_dir, approvals),
+        }
+        return {name: status.as_dict() for name, status in sets.items()}
 
 
 def compact_recovery(recovery: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -409486,6 +409492,13 @@ from typing import Any, Iterable, Iterator
 _GRAPH_READ_SCOPE_CACHE: ContextVar[dict[str, dict[str, Any] | None] | None] = (
     ContextVar("story_atom_graph_read_scope_cache", default=None)
 )
+# Decoding the graph once is not enough: every read model then re-flattens it
+# per cid-prefix. Memoise those projections for the same scope, keyed by the
+# identity of the decoded graph (the graph is retained alongside so its id
+# stays valid for as long as the projection is cached).
+_NODE_PROJECTION_CACHE: ContextVar[
+    dict[int, tuple[dict[str, Any], dict[str, list[dict[str, Any]]]]] | None
+] = ContextVar("story_atom_node_projection_cache", default=None)
 
 
 @contextmanager
@@ -409496,9 +409509,11 @@ def story_atom_graph_read_scope() -> Iterator[None]:
         yield
         return
     token = _GRAPH_READ_SCOPE_CACHE.set({})
+    projection_token = _NODE_PROJECTION_CACHE.set({})
     try:
         yield
     finally:
+        _NODE_PROJECTION_CACHE.reset(projection_token)
         _GRAPH_READ_SCOPE_CACHE.reset(token)
 
 
@@ -410200,31 +410215,25 @@ def merge_raw_and_rehydrated_fields(
     return merged
 
 
-def _nodes_by_prefix(graph: dict[str, Any], prefix: str) -> list[dict[str, Any]]:
-    """Flatten nodes of one cid-prefix into field dicts for translate.
+_NODE_META_KEYS = [REDACTED]
+    {
+        "cid",
+        "id",
+        "type",
+        "fields",
+        "rehydrated",
+        "wave",
+        "authored_by",
+        "run",
+        "scope",
+        "tags",
+        "created_at",
+        "updated_at",
+    }
+)
 
-    Rehydration is additive display only — see :func:`merge_raw_and_rehydrated_fields`.
 
-    Accepts both package-export shape (``fields`` bag on the node) and flat
-    fixture/test nodes (top-level keys). Flat keys other than package metadata
-    are treated as authored fields.
-    """
-    _META = frozenset(
-        {
-            "cid",
-            "id",
-            "type",
-            "fields",
-            "rehydrated",
-            "wave",
-            "authored_by",
-            "run",
-            "scope",
-            "tags",
-            "created_at",
-            "updated_at",
-        }
-    )
+def _project_nodes_by_prefix(graph: dict[str, Any], prefix: str) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for node in graph.get("nodes") or []:
         if not isinstance(node, dict):
@@ -410238,12 +410247,45 @@ def _nodes_by_prefix(graph: dict[str, Any], prefix: str) -> list[dict[str, Any]]
             fields = {
                 key: value
                 for key, value in node.items()
-                if key not in _META and value not in (None, "")
+                if key not in _NODE_META_KEYS and value not in (None, "")
             }
         rehyd = node.get("rehydrated") if isinstance(node.get("rehydrated"), dict) else {}
         re_fields = rehyd.get("fields") if isinstance(rehyd.get("fields"), dict) else {}
         out.append(merge_raw_and_rehydrated_fields(fields, re_fields, machine_cid=cid))
     return out
+
+
+def _nodes_by_prefix(graph: dict[str, Any], prefix: str) -> list[dict[str, Any]]:
+    """Flatten nodes of one cid-prefix into field dicts for translate.
+
+    Rehydration is additive display only — see :func:`merge_raw_and_rehydrated_fields`.
+
+    Accepts both package-export shape (``fields`` bag on the node) and flat
+    fixture/test nodes (top-level keys). Flat keys other than package metadata
+    are treated as authored fields.
+
+    Inside a read scope the per-prefix projection is memoised. A composite read
+    such as a workspace snapshot asks for the same prefixes thousands of times
+    (every picture resolves its own leaves and dialogue), and re-merging the
+    whole node list each time is what pushed mature projects past the Studio's
+    open timeout. Rows are handed out as per-call shallow copies, which is the
+    same ownership the uncached path gives: a fresh top-level dict whose nested
+    values still belong to the graph.
+    """
+    cache = _NODE_PROJECTION_CACHE.get()
+    if cache is None:
+        return _project_nodes_by_prefix(graph, prefix)
+    entry = cache.get(id(graph))
+    if entry is None or entry[0] is not graph:
+        # Hold the graph in the entry so its id cannot be recycled by another
+        # object while this projection is still cached.
+        entry = (graph, {})
+        cache[id(graph)] = entry
+    rows = entry[1].get(prefix)
+    if rows is None:
+        rows = _project_nodes_by_prefix(graph, prefix)
+        entry[1][prefix] = rows
+    return [dict(row) for row in rows]
 
 
 def _first(graph: dict[str, Any], prefix: str) -> dict[str, Any]:
@@ -541470,9 +541512,7 @@ from pipeline.ensemble.spatial_slices import (
 )
 from pipeline.graph.v5.models import NarrativeGraphV5
 from pipeline.frame_grid import build_beat_grid_packet
-from pipeline.spatial.constructs import SpatialContractError
 from tests.test_ensemble_pipeline_v31 import FakeClient, _context_json, _project
-from web.workspace_progress_v5 import ensemble_next_operation, ensemble_phase_status
 
 
 class SpatialSliceClient(FakeClient):
@@ -541505,13 +541545,6 @@ class SpatialSliceClient(FakeClient):
             "assumptions": [],
             "missing_dependencies": [],
         }
-
-
-class SpatialFailureClient(FakeClient):
-    def generate_json(self, **kwargs):
-        if kwargs["schema_name"] == "spatial_3d_location_schema":
-            raise RuntimeError("synthetic Spatial3D outage")
-        return super().generate_json(**kwargs)
 
 
 def test_spatial_world_slice_is_a_typed_graph_projection(tmp_path: Path) -> None:
@@ -541571,32 +541604,6 @@ def test_compiled_acts_and_frame_slice_drive_native_spatial_placement(
     assert placements["cast_mara"]["looking_at"] == "prop_lantern"
 
 
-def test_spatial_failure_continues_with_location_and_frame_descriptions(tmp_path: Path) -> None:
-    project, document_id = _project(tmp_path)
-    result = EnsemblePipeline(project, client=SpatialFailureClient(document_id)).run(
-        through_phase=4,
-        auto_approve=True,
-        approval_actor="test",
-    )
-    graph = NarrativeGraphV5.model_validate_json(Path(result.graph_path).read_text(encoding="utf-8"))
-    degraded = json.loads((project / "reports" / "spatial_degraded.json").read_text(encoding="utf-8"))
-    payload = graph.model_dump(mode="json")
-
-    assert result.completed_phases == (0, 1, 2, 3, 4)
-    assert graph.spatial_world.status == "failed"
-    assert degraded["mode"] == "description_fallback"
-    assert degraded["continued"] is True
-    assert len(graph.locations[0].camera_views) == 9
-    assert all(not view.construct_hash for view in graph.locations[0].camera_views)
-    assert graph.beats[0].act.status == "failed"
-    assert len(graph.frames) == 6
-    assert all(not frame.act_frame.content_hash for frame in graph.frames)
-    assert "Observatory" in graph.frames[0].image_prompt
-    assert "Mara lights the lantern" in graph.frames[0].image_prompt
-    assert ensemble_phase_status(payload, {}) == ("generating_references", 50)
-    assert ensemble_next_operation(payload, {}) == ("reference_build", 4)
-
-
 def test_degraded_grid_uses_references_and_frame_prose_without_native_previs() -> None:
     packet = build_beat_grid_packet(
         "beat_degraded",
@@ -541617,33 +541624,6 @@ def test_degraded_grid_uses_references_and_frame_prose_without_native_previs() -
     assert packet["native_previs_references"] == []
     assert "Spatial3D is unavailable" in packet["prompt"]
     assert "Detailed frame description 5" in packet["prompt"]
-
-
-def test_native_frame_solve_failure_switches_existing_world_to_description_fallback(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:
-    project, document_id = _project(tmp_path)
-    monkeypatch.setattr(
-        "pipeline.ensemble.runner.resolve_graph_v5_frame_scene",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(
-            SpatialContractError("synthetic native frame solve failure")
-        ),
-    )
-
-    result = EnsemblePipeline(project, client=FakeClient(document_id)).run(
-        through_phase=4,
-        auto_approve=True,
-        approval_actor="test",
-    )
-    graph = NarrativeGraphV5.model_validate_json(Path(result.graph_path).read_text(encoding="utf-8"))
-    report = json.loads((project / "reports" / "spatial_degraded.json").read_text(encoding="utf-8"))
-
-    assert graph.spatial_world.status == "failed"
-    assert report["failedAt"] == "phase4_native_solve"
-    assert len(graph.frames) == 6
-    assert all(not frame.act_frame.content_hash for frame in graph.frames)
-    assert all("description fallback" in view.label for view in graph.locations[0].camera_views)
 ```
 
 ## `tests/test_ensemble_story_order.py`
@@ -652333,7 +652313,7 @@ async def test_a_completed_response_with_no_clip_is_a_failure_not_a_success(
 ## `vendors/STORY_ATOM_REF`
 
 ```
-f123905baa4bc84144c1b62071187b6ab55c6c13
+6faafffb5a0251113c2711159a7238ad6c2671da
 ```
 
 ## `web/__init__.py`
@@ -675151,6 +675131,20 @@ async def _workspace_refresh_lock(refresh_key: str) -> asyncio.Lock:
         return lock
 
 
+def _story_atom_read(fn: Callable[..., Any], *args: Any) -> Any:
+    """Run one synchronous Story Atom read model under a single graph scope.
+
+    The workspace overlays below are composite reads of the same packaged graph,
+    so they belong in a read scope for the same reason the snapshot build does.
+    Callers hand this to a worker thread: on the event loop these reads stalled
+    every other request on the replica for as long as they ran.
+    """
+    from pipeline.storyatom.v15_graph import story_atom_graph_read_scope
+
+    with story_atom_graph_read_scope():
+        return fn(*args)
+
+
 def _overlay_durable_workspace_checkpoint(
     snapshot: dict[str, Any],
     project_dir: Path,
@@ -676562,7 +676556,13 @@ async def bridge_project_workspace(
             None,
         )
         if durable_row is not None:
-            _overlay_durable_workspace_checkpoint(snapshot, project_dir, durable_row)
+            await asyncio.to_thread(
+                _story_atom_read,
+                _overlay_durable_workspace_checkpoint,
+                snapshot,
+                project_dir,
+                durable_row,
+            )
     except Exception as exc:  # noqa: bare-except-ok - logged through gateway adapter below
         deps.gateway_log(
             logging.WARNING,
@@ -676597,7 +676597,12 @@ async def bridge_project_workspace(
     # authority before selecting the workspace execution summary.  Without
     # this gateway parity step, a stale job could remain a raw queued transport
     # here while the sidecar endpoint correctly exposed it as replanning.
-    overlay_project_worker_revisions(snapshot["workers"], project_dir)
+    await asyncio.to_thread(
+        _story_atom_read,
+        overlay_project_worker_revisions,
+        snapshot["workers"],
+        project_dir,
+    )
     await _overlay_worker_recovery_targets(snapshot["workers"], project_dir)
     try:
         from web.workspace_snapshot import derive_workspace_execution_state
