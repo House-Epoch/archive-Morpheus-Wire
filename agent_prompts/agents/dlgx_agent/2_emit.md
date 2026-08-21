@@ -38,7 +38,7 @@ Two call shapes: **roster** (first) then **authored lines**. Keep them distinct.
 | `mode` | yes | `spoken` · `narration` · `interior` |
 | `delivery` | yes | departure from speaker baseline -- not baseline copy |
 | `ambient` | no | `true` only for incidental extra/crowd texture |
-| `rewords` | no | source `dlg_` id when this is a rewording |
+| `rewords` | no | extracted `dlg_` id this generated line delivers — a rewording, or the words for a reported record |
 | `freedom` | yes | `balanced` · `creative` |
 | `evidence[]` | yes | supporting source coords; may be empty |
 | `warrant` | yes | one sentence naming canonical authority for the line |
@@ -58,12 +58,14 @@ Emit **evidence, never extent**. Empty evidence + honest graph warrant is valid.
 - Omit `rewords` only for a genuinely net-new line filling narrated or
   graph-authored speech that has no source `dlg_`.
 - A `fill` that writes the words for a **reported** `dlg_` (`indirect` /
-  `implied` / `narration`) **requires** `rewords` naming that node. You are
-  performing a saying the source recorded without quoting, so the reported node
-  is the line's source and must be superseded by yours rather than left beside
-  it as a second audible line. Without `rewords` the projection keeps neither:
-  the reported node is filtered out as unspeakable and your line arrives with no
-  source, and the exchange plays twice or not at all.
+  `implied` / `narration`) **requires** `rewords` naming that node. These are two
+  different jobs on one saying: `dlg_` is the extraction, tagged from the source
+  and immutable, and `dlgx_` is the generation. `rewords` is the lineage edge
+  between them, never an edit to the extracted node, which stays in the graph
+  as provenance. Carry it and the generated line is recorded as the delivery of
+  that extracted record; omit it and the two are unrelated, so nothing can show
+  the reported saying was ever performed and re-tagging its mode to `quoted`
+  later puts both in the same exchange.
 - Before emitting, compare each node to the roster decision: `refine` requires
   `rewords`; a `fill` against a reported `dlg_` requires it; `invent` and a
   `fill` into genuinely empty `dialogue[]` must not claim one.
