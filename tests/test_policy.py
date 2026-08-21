@@ -257,11 +257,15 @@ class DialoguePolicyTests(unittest.TestCase):
                 for question in ("add new lines", "reword", "add reaction lines", "fidelity"):
                     self.assertIn(question, line)
 
-    def test_balanced_may_reword_but_may_not_add(self) -> None:
+    def test_balanced_scripts_without_adding_to_a_quoted_exchange(self) -> None:
+        # `add` still guards an exchange the source genuinely quoted: BALANCED
+        # does not invent a line into dialogue somebody already wrote down.
+        # Reactions are permitted because an exchange nobody answers does not
+        # play, and scripting the spoken layer is this tier's job.
         dialogue = resolve_freedom("balanced").dialogue
         self.assertFalse(dialogue.add)
         self.assertTrue(dialogue.reword)
-        self.assertFalse(dialogue.add_reactions)
+        self.assertTrue(dialogue.add_reactions)
 
     def test_both_permissions_carry_the_case_they_govern(self) -> None:
         # Two bare absolutes two sections apart read as a contradiction, and a model
@@ -271,7 +275,7 @@ class DialoguePolicyTests(unittest.TestCase):
             with self.subTest(freedom=tier):
                 block = resolve_policy(tier, "comic").directive_block()
                 self.assertIn("Where the source supplies the lines", block)
-                self.assertIn("Where the source supplies no lines at all", block)
+                self.assertIn("Where the source supplies no speakable line", block)
 
     def test_a_prose_source_under_balanced_is_not_a_silent_one(self) -> None:
         # The FLOOR. Lose this and a source that quotes nothing produces a
@@ -280,14 +284,21 @@ class DialoguePolicyTests(unittest.TestCase):
         self.assertIn("has not been written down yet", block)
         self.assertIn("`dlgx_`", block)
 
-    def test_a_narrated_stretch_is_not_by_itself_a_gap_under_balanced(self) -> None:
-        # The CEILING, and the half that was missing. Lose this and BALANCED
-        # authors 568 lines against a source holding 413, because on a novelised
-        # source "the source supplies no lines here" is true almost everywhere.
+    def test_balanced_scripting_still_carries_a_ceiling(self) -> None:
+        # The CEILING, restated rather than dropped. It used to be held by "a
+        # small fraction of what `dlg_` already holds", which is a bound on the
+        # wrong quantity: on a source holding seven lines a small fraction reads
+        # as a prohibition, and a five-scene film came back with one spoken line
+        # in it. Volume is now bounded per reported line, and the hard limit is
+        # identity — the thing that actually went wrong at 568 lines against 413.
         block = resolve_policy("balanced", "comic").directive_block()
-        self.assertIn("silence is a legitimate finished state", block)
-        self.assertIn("narration is not by itself a", block)
-        self.assertIn("has to be SAID here", block)
+        self.assertIn("about one authored line per reported line", block)
+        self.assertIn("no new plot turn", block)
+        self.assertIn("no undeclared story truth", block)
+        self.assertIn("nobody speaks", block)
+        # The suppressing half of the old wording must not come back.
+        self.assertNotIn("silence is a legitimate finished state", block)
+        self.assertNotIn("small fraction", block)
 
     def test_the_three_tiers_answer_the_narrated_case_three_different_ways(self) -> None:
         # A boolean could only say two of these, and BALANCED is the third.
@@ -296,7 +307,7 @@ class DialoguePolicyTests(unittest.TestCase):
             answers,
             {
                 "strict": "never",
-                "balanced": "where_the_story_turns",
+                "balanced": "wherever_someone_speaks",
                 "creative": "freely",
             },
         )
@@ -304,12 +315,17 @@ class DialoguePolicyTests(unittest.TestCase):
         for value in answers.values():
             self.assertIn(value, AUTHOR_NARRATED)
 
-    def test_only_creative_reaches_beyond_the_story_s_own_turns(self) -> None:
+    def test_only_creative_authors_speech_where_nobody_is_said_to_speak(self) -> None:
+        # The tiers no longer split on which *turns* earn a line — BALANCED
+        # scripts every saying the source records. They split on whether a
+        # stretch with no speaker in it may be given an exchange, and only
+        # CREATIVE may.
         balanced = resolve_policy("balanced", "comic").directive_block()
         creative = resolve_policy("creative", "comic").directive_block()
-        self.assertIn("and there only", balanced)
-        self.assertIn("not only where the story turns on it", creative)
+        self.assertIn("wherever the source says a person spoke", balanced)
+        self.assertIn("no speech invented for a moment where", balanced)
         self.assertNotIn("earns a scene", balanced)
+        self.assertIn("not only where the story turns on it", creative)
         self.assertIn("earns a scene", creative)
 
     def test_strict_leaves_an_unwritten_moment_unspoken(self) -> None:

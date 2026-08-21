@@ -19,7 +19,7 @@ Two call shapes: **roster** (first) then **authored lines**. Keep them distinct.
 | `exchange` | yes | integer in canonical event order -- never an id |
 | `chr_ids[]` | yes | contiguous `chr_` run this exchange covers |
 | `cast_ids[]` | yes | declared participants |
-| `source_state` | yes | `quotes` (usable `dlg_` tagged) · `narrates` (including empty `dialogue[]` cues) |
+| `source_state` | yes | `quotes` (at least one tagged `dlg_` in a **speakable** mode -- `quoted` / `spoken`) · `narrates` (empty `dialogue[]` cues, **and** stretches whose tagged `dlg_` are all reported: `indirect` / `implied` / `narration`) |
 | `pass` | yes | `refine` · `fill` · `none` · `invent` |
 | `rule` | yes | freedom/policy verdict + dramatic reason |
 | `evidence[]` | yes | source coords when source-backed; empty for graph-authored-only |
@@ -38,12 +38,12 @@ Two call shapes: **roster** (first) then **authored lines**. Keep them distinct.
 | `mode` | yes | `spoken` · `narration` · `interior` |
 | `delivery` | yes | departure from speaker baseline -- not baseline copy |
 | `ambient` | no | `true` only for incidental extra/crowd texture |
-| `rewords` | no | source `dlg_` id when this is a rewording |
+| `rewords` | no | extracted `dlg_` id this generated line delivers — a rewording, or the words for a reported record |
 | `freedom` | yes | `balanced` · `creative` |
 | `evidence[]` | yes | supporting source coords; may be empty |
 | `warrant` | yes | one sentence naming canonical authority for the line |
 
-Emit **evidence, never extent**. Empty evidence + honest graph warrant is valid. Sufficient tagged speech => `pass: none`. Chrono verbal-act cue with empty `dialogue[]` => fill window, not silence.
+Emit **evidence, never extent**. Empty evidence + honest graph warrant is valid. Sufficient tagged speech => `pass: none`, and "sufficient" means **speakable** — a `dlg_` whose mode is `quoted` or `spoken`. Chrono verbal-act cue with empty `dialogue[]` => fill window, not silence. A `chr_` whose `dialogue[]` cites only reported `dlg_` (`indirect` / `implied` / `narration`) is **equally a fill window**: those nodes record that someone spoke and never the words, so the exchange has no line yet and `pass: none` there ships a silent scene.
 
 ## Replacement identity
 
@@ -57,11 +57,23 @@ Emit **evidence, never extent**. Empty evidence + honest graph warrant is valid.
   to imply the relationship.
 - Omit `rewords` only for a genuinely net-new line filling narrated or
   graph-authored speech that has no source `dlg_`.
+- A `fill` that writes the words for a **reported** `dlg_` (`indirect` /
+  `implied` / `narration`) **requires** `rewords` naming that node. These are two
+  different jobs on one saying: `dlg_` is the extraction, tagged from the source
+  and immutable, and `dlgx_` is the generation. `rewords` is the lineage edge
+  between them, never an edit to the extracted node, which stays in the graph
+  as provenance. Carry it and the generated line is recorded as the delivery of
+  that extracted record; omit it and the two are unrelated, so nothing can show
+  the reported saying was ever performed and re-tagging its mode to `quoted`
+  later puts both in the same exchange.
 - Before emitting, compare each node to the roster decision: `refine` requires
-  `rewords`; `fill` / `invent` must not falsely claim one.
+  `rewords`; a `fill` against a reported `dlg_` requires it; `invent` and a
+  `fill` into genuinely empty `dialogue[]` must not claim one.
 
 ## Fail conditions
 - Under STRICT: authoring/altering spoken script
+- Recording `source_state: quotes` on a stretch whose tagged `dlg_` are all
+  reported, or `pass: none` on a verbal act that still has no speakable line
 - Editing/reordering/removing `dlg_`; inventing undeclared story truth
 - Emitting a refined or source-derived line without its exact `rewords: dlg_...`
 - Using `evidence[]` as a substitute for `rewords`
@@ -83,7 +95,7 @@ Roster shape:
       "cast_ids": ["cast_lyra", "cast_kirya"],
       "source_state": "quotes",
       "pass": "none",
-      "rule": "BALANCED -- tagged dlg_ already carries the refusal; sufficient, do nothing",
+      "rule": "BALANCED -- dlg_0031 and dlg_0032 are quoted mode and already carry the refusal in performable words; sufficient, do nothing",
       "evidence": ["(r0049-r0056)"]
     },
     {
@@ -94,6 +106,15 @@ Roster shape:
       "pass": "fill",
       "rule": "BALANCED -- chrono cue on chr_0040 with empty dialogue[]; author the complete exchange",
       "evidence": []
+    },
+    {
+      "exchange": 3,
+      "chr_ids": ["chr_0051"],
+      "cast_ids": ["cast_lyra", "cast_sett"],
+      "source_state": "narrates",
+      "pass": "fill",
+      "rule": "BALANCED -- chr_0051 cites dlg_0058 in indirect mode, so the ask is reported and never said; write the line and reword the source node",
+      "evidence": ["(r0611-r0613)"]
     }
   ],
   "nodes": [],
@@ -136,6 +157,22 @@ Line shape:
       "freedom": "balanced",
       "evidence": ["r0431-r0432"],
       "warrant": "dlg_0044 is quoted prose; meaning held, sentence cut to Sett's clipped delivery. Source node untouched."
+    },
+    {
+      "cid": "dlgx_chr_0051_0001",
+      "tags": {"wave": "3.2", "kind": "compose", "scope": "full-feature", "authored_by": "dlgx_agent", "freedom": "balanced"},
+      "speaker": "cast_lyra",
+      "addressee": ["cast_sett"],
+      "text": "Walk out to the mast and read the dial with your own eyes.",
+      "chr_id": "chr_0051",
+      "exchange": 3,
+      "seq": 1,
+      "mode": "spoken",
+      "delivery": "level, not a request, the instruction she has already decided on",
+      "rewords": "dlg_0058",
+      "freedom": "balanced",
+      "evidence": ["r0611-r0613"],
+      "warrant": "dlg_0058 is indirect mode -- the narrator's sentence that she asked him to go look. It records the ask and not the words, so the words are authored here and the reported node is superseded."
     },
     {
       "cid": "dlgx_chr_0040_0001",
