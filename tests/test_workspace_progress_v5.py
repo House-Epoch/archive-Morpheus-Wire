@@ -14,6 +14,12 @@ def _graph(
     *,
     gates: dict[str, str] | None = None,
     scenes: bool = True,
+    # An unstarted project: no cast, no locations, nothing declared. This used
+    # to be expressible as `scenes=False`, back when the outline cut scenes and
+    # a graph without them could only be one that had not run. The outline now
+    # stops before the cut, so "no scenes" is a *finished* outline and the
+    # unstarted case needs its own switch.
+    world: bool = True,
     spatial_built: bool = False,
     beats_compiled: bool = False,
     references_rendered: bool = False,
@@ -44,7 +50,9 @@ def _graph(
                     }
                 ],
             }
-        ],
+        ]
+        if world
+        else [],
         "locations": [
             {
                 "location_id": "loc_a",
@@ -57,7 +65,9 @@ def _graph(
                     }
                 ],
             }
-        ],
+        ]
+        if world
+        else [],
         "beats": [
             {
                 "beat_id": "beat_1",
@@ -278,7 +288,13 @@ def test_bypassed_spatial_skips_the_world_build_rung(monkeypatch) -> None:
 
 def test_status_ladder_walks_the_six_gates(spatial_enabled) -> None:
     expectations = [
-        (_graph(scenes=False), "onboarding"),
+        (_graph(world=False, scenes=False), "onboarding"),
+        # A finished outline, before anything is cut. The outline declares the
+        # world and stops; the cut runs in stage 3, once the references are
+        # approved. So this is the rung the operator actually approves at, and
+        # reading it as "onboarding" would send a finished outline back to the
+        # start.
+        (_graph(scenes=False), "skeleton_review"),
         (_graph(), "skeleton_review"),
         (_graph(gates={"outline": "approved"}), "generating_assets"),
         # Spatial ready → park at the reference-upload window (entity gate)
@@ -538,7 +554,11 @@ def test_ensemble_renders_video_derives_from_graph_scope_and_config() -> None:
 
 
 def test_next_operation_follows_gate_ladder(spatial_enabled) -> None:
-    assert ensemble_next_operation(_graph(scenes=False), {}) == ("atom_outline", 1)
+    assert ensemble_next_operation(_graph(world=False, scenes=False), {}) == ("atom_outline", 1)
+    # No scenes is not a reason to re-run the outline: the outline never cuts
+    # them. Re-issuing `atom_outline` here is what pinned projects in a loop,
+    # re-authoring a world that was already sitting at its own approval gate.
+    assert ensemble_next_operation(_graph(scenes=False), {}) is None
     assert ensemble_next_operation(_graph(), {}) is None  # parked at outline review
     assert ensemble_next_operation(_graph(gates={"outline": "approved"}), {}) == (
         "preproduction_build",

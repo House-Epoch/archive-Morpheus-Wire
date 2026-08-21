@@ -59,18 +59,22 @@ def test_stage_wave_bundles_match_scope_exclusive_lanes() -> None:
         stage1, stage3, stage4 = stage_phases(sa_scope)
         all_waves = list(stage1) + list(stage3) + list(stage4)
         assert all_waves, f"scope {sa_scope!r} has empty stage plan"
-        # Wave 4 container agent lives in stage 1 for film scopes, stage 3 for comic/trailer
+        # The wave 4 container agent lives in stage 3 for every scope now: the
+        # outline reads the source and stops, and the cut runs once the reference
+        # images are approved. What still differs by medium is the fill layer
+        # above the containers (wave 5) and whether the scope renders film frames
+        # at all (wave 6).
+        assert "4" not in stage1, f"{sa_scope}: the outline must not cut containers"
+        assert "4" in stage3, f"{sa_scope}: the cut belongs to stage 3"
         if scope.wave4_agent and scope.wave4_agent.startswith("scene"):
-            assert "4" in stage1
             assert "5" in stage3
             assert "6" in stage4
         elif scope.wave4_agent and "page" in scope.wave4_agent:
-            assert "4" not in stage1
-            assert "4" in stage3 and "5" in stage3
+            assert "5" in stage3
             assert "6" not in stage4  # comic has no film frames
         elif scope.wave4_agent and "cut" in scope.wave4_agent:
-            assert "4" not in stage1
-            assert "4" in stage3
+            # A trailer's shots are its script: there is no beat layer to fill.
+            assert "5" not in stage3
             assert "6" in stage4
         # Package ends stage 4; wave 9 is produce-only (not stage 4).
         if stage4:

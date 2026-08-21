@@ -8,6 +8,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from pipeline.storyatom.outline_artifacts import ATOM_OUTLINE_PHASE_NAMES
 from web.workspace_graph_data import load_workspace_graph_data as _graph_data
 from web.workspace_state import load_json, read_text
 from web.workspace_dialogue import _frame_dialogue_records_from_graph, dedupe_dialogue_records
@@ -1870,7 +1871,7 @@ def _socket_skeleton_plan(
         "bible": bible,
         "scenePacks": [],
         "source": "storyatom_sockets",
-        "storyAtomPhases": ["world", "story", "enrich", "scenes"],
+        "storyAtomPhases": list(ATOM_OUTLINE_PHASE_NAMES),
     }
 
 
@@ -1923,7 +1924,7 @@ def _build_skeleton_plan(
             "bible": bible,
             "scenePacks": [],
             "source": "atom_outline",
-            "storyAtomPhases": ["world", "story", "enrich", "scenes"],
+            "storyAtomPhases": list(ATOM_OUTLINE_PHASE_NAMES),
         }
 
     beats = graph.get("beats") if isinstance(graph.get("beats"), dict) else {}

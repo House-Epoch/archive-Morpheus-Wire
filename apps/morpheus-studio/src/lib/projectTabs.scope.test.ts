@@ -4,7 +4,7 @@ import {
   isTabInteractive,
   isTabPopulated,
   projectTabsForScopes,
-  stage1AuthorsScenes,
+  scopeFillsContainersWithScript,
 } from './projectTabs';
 import type { ProjectScope } from '../types';
 
@@ -138,26 +138,27 @@ describe('projectTabsForScopes', () => {
   );
 });
 
-// A trailer's Story Atom stage 1 runs world/story/enrich and stops: the `cut`
-// phase builds its containers at stage 3. Gating its Outline tab on scenes left
-// the tab permanently muted on a pass that had done everything it owed.
+// Every scope's outline now runs the reading and stops: the cut builds
+// containers in stage 3, after the reference images. Gating any Outline tab on
+// scenes leaves it permanently muted on a pass that did everything it owed --
+// which reached users as a trailer-only bug first, when only the trailer's plan
+// stopped early.
 
-describe('stage1AuthorsScenes', () => {
-  it('is false for trailer-only and comic-only (containers land later)', () => {
-    expect(stage1AuthorsScenes(['trailer'])).toBe(false);
-    expect(stage1AuthorsScenes([' Trailer ' as ProjectScope])).toBe(false);
-    expect(stage1AuthorsScenes(['comic'])).toBe(false);
-    for (const scopes of [['film'], ['short_story']] as ProjectScope[][]) {
-      expect(stage1AuthorsScenes(scopes)).toBe(true);
+describe('scopeFillsContainersWithScript', () => {
+  it('is false only for a trailer, whose shots are its script', () => {
+    expect(scopeFillsContainersWithScript(['trailer'])).toBe(false);
+    expect(scopeFillsContainersWithScript([' Trailer ' as ProjectScope])).toBe(false);
+    for (const scopes of [['film'], ['short_story'], ['comic']] as ProjectScope[][]) {
+      expect(scopeFillsContainersWithScript(scopes)).toBe(true);
     }
   });
 
-  it('keeps the scene-shaped answer for a film mix or an unknown scope', () => {
-    // Film lane authors scenes in stage 1, so a mix that includes film is true.
-    expect(stage1AuthorsScenes(['trailer', 'film'])).toBe(true);
-    expect(stage1AuthorsScenes(['comic', 'film'])).toBe(true);
-    expect(stage1AuthorsScenes([])).toBe(true);
-    expect(stage1AuthorsScenes(null)).toBe(true);
+  it('keeps the filled answer for a mix or an unknown scope', () => {
+    // The non-trailer lane does author a script layer, so the mix waits for it.
+    expect(scopeFillsContainersWithScript(['trailer', 'film'])).toBe(true);
+    expect(scopeFillsContainersWithScript(['trailer', 'comic'])).toBe(true);
+    expect(scopeFillsContainersWithScript([])).toBe(true);
+    expect(scopeFillsContainersWithScript(null)).toBe(true);
   });
 });
 
@@ -201,20 +202,61 @@ describe('isTabPopulated: outline', () => {
     ).toBe(true);
   });
 
-  it('populates the short_story script tab from scenes before beats compile', () => {
+  it('does not call a scene list a script before the beats compile', () => {
+    // Scenes and beats are cut in the same stage-3 pass, so a scene list with
+    // no beats under it means the script is mid-flight. Counting the container
+    // as content lit this tab up during the reference phase with nothing behind
+    // it (live 2026-08-21).
+    for (const scope of ['short_story', 'film', 'comic'] as ProjectScope[]) {
+      expect(
+        isTabPopulated(
+          'script',
+          ctx({
+            scopes: [scope],
+            scriptText: '',
+            skeletonPlan: {
+              scenes: [{ id: 'scene_01', title: 'Opening' }],
+              outlineSections: [{ kind: 'beats', items: [] }],
+            },
+          }),
+        ),
+      ).toBe(false);
+    }
+  });
+
+  it('populates a trailer cut from its containers, having no beat layer', () => {
     expect(
       isTabPopulated(
-        'script',
+        'cut',
         ctx({
-          scopes: ['short_story'],
+          scopes: ['trailer'],
           scriptText: '',
-          skeletonPlan: {
-            scenes: [{ id: 'scene_01', title: 'Opening' }],
-            outlineSections: [{ kind: 'beats', items: [] }],
-          },
+          skeletonPlan: { scenes: [{ id: 'cut_01' }], outlineSections: [{ kind: 'beats', items: [] }] },
         }),
       ),
     ).toBe(true);
+  });
+
+  // DetailPanel decides whether to draw the Script/Cut body with the same
+  // predicate this file exercises. If the two ever disagree, the tab reads as
+  // populated -- so it is clickable and unmuted -- and then renders
+  // "Preparing the script...", which is the worst of both answers. These pin
+  // the agreement in the two directions that differ by scope.
+  const scriptBodyRenders = (scopes: ProjectScope[], scriptText: string, beats: unknown[], scenes: unknown[]) =>
+    Boolean(scriptText) ||
+    beats.length > 0 ||
+    (!scopeFillsContainersWithScript(scopes) && scenes.length > 0);
+
+  it.each<[ProjectScope, boolean]>([
+    ['trailer', true],
+    ['film', false],
+    ['comic', false],
+  ])('agrees with the rendered body for %s on containers alone', (scope, expected) => {
+    const plan = { scenes: [{ id: 'c1' }], outlineSections: [{ kind: 'beats', items: [] }] };
+    const populated = isTabPopulated('cut', ctx({ scopes: [scope], scriptText: '', skeletonPlan: plan }));
+
+    expect(populated).toBe(expected);
+    expect(scriptBodyRenders([scope], '', [], plan.scenes)).toBe(expected);
   });
 
   it('populates a comic outline from world entities, not from film scenes', () => {
@@ -232,13 +274,15 @@ describe('isTabPopulated: outline', () => {
     expect(isTabPopulated('outline', ctx({ scopes: ['trailer'] }))).toBe(false);
   });
 
-  it('still requires scenes for every scope that authors them at stage 1', () => {
+  it('populates a film outline from its world, no longer from scenes', () => {
     expect(isTabPopulated('outline', ctx({ scopes: ['film'], cast: [{}], locations: [{}] }))).toBe(
-      false,
+      true,
     );
+    // Scenes alone are not an outline, and after this change they cannot even
+    // exist at this rung -- the cut runs once the references are approved.
     expect(
       isTabPopulated('outline', ctx({ scopes: ['film'], skeletonPlan: { scenes: [{}] } })),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it('stays empty while the outline job is still running', () => {

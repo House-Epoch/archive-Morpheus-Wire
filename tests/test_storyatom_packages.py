@@ -1856,6 +1856,8 @@ async def test_blocked_package_report_is_not_a_false_success(tmp_path: Path) -> 
 def test_adapter_no_longer_lists_pre_handoff_waves_only() -> None:
     from pipeline.storyatom.adapter import STAGE1_WAVES
 
+    # Ends at 3.5, not 4: the outline reads the source and stops before anything
+    # is cut, so the operator approves the story before the scene list exists.
     assert STAGE1_WAVES == (
         "1",
         "2",
@@ -1866,7 +1868,6 @@ def test_adapter_no_longer_lists_pre_handoff_waves_only() -> None:
         "3.2",
         "3.4",
         "3.5",
-        "4",
     )
 
 
@@ -1928,6 +1929,9 @@ def test_runner_stage1_does_not_require_v5_file(tmp_path: Path) -> None:
     from pipeline.storyatom.authored import load_authored
 
     authored = load_authored(project)
-    assert authored.get("scene_")
     assert authored.get("cast_")
+    # The outline authors the world and stops: the cut runs in stage 3, once the
+    # reference images are approved. A scene here would mean phase 1 had spent
+    # the cut before the operator ever saw the story it was cut from.
+    assert authored.get("scene_") == []
     assert 1 in pipeline.completed_phases

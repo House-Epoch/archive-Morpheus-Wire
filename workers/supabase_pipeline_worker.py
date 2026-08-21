@@ -2254,29 +2254,15 @@ def _artifact_progress(project_dir: Path, target_phase: int) -> dict[str, Any]:
     }
 
 
-def _project_primary_scope(project_dir: Path, graph: dict) -> str:
-    """The one scope a project runs, preferring the graph's scalar.
-
-    Mirrors ``active_project_scopes``: the graph scalar leads, onboarding is the
-    fallback for graphs written before the field existed.
-    """
-    scope = str((graph.get("project") or {}).get("scope") or "").strip().lower()
-    if scope:
-        return scope
-    try:
-        from pipeline.project_runtime_config import read_project_scopes
-
-        return str((read_project_scopes(project_dir) or ["film"])[0]).strip().lower()
-    except Exception:  # noqa: BLE001 - contract must never crash the job
-        return "film"
-
-
 def _phase1_skeleton_success_contract_issues(project_dir: Path) -> list[str]:
-    # atom_outline / Stage 1 success = the scope's Story Atom stage-1 plan
-    # landed on graph-v5. That plan is NOT the same for every scope: a trailer
-    # stops after `enrich` and builds its containers in the stage-3 `cut`
-    # phase, so demanding scenes here failed every trailer job the moment the
-    # per-scope plans landed (live: "Interknotted ep1", 2026-08-04).
+    # atom_outline / Stage 1 success = Story Atom's outline plan landed on
+    # graph-v5. That plan is now the same for every scope — read the source,
+    # declare the world, index the chronology, and stop before wave 4 cuts
+    # anything — so this contract no longer branches on scope and never asks for
+    # scenes. Scenes are authored in stage 3, after the reference images.
+    # Demanding them here failed every trailer job when the per-scope plans
+    # landed (live: "Interknotted ep1", 2026-08-04), and would now fail every
+    # job for the same reason.
     # Measured against Story Atom, which is the author. This used to count
     # scenes on narrative_graph.v5.json — a derived artifact — so a translate
     # that produced nothing reported the story itself as missing, and a project
@@ -2298,23 +2284,15 @@ def _phase1_skeleton_success_contract_issues(project_dir: Path) -> list[str]:
             "(no story_atom/<id>/graph/project_graph.json, or it is unreadable)"
         ]
 
-    try:
-        from pipeline.storyatom.adapter import stage1_authors_scenes
-
-        # Scope comes from the project's own onboarding, not from a derived
-        # graph artifact — what the user asked for cannot depend on whether a
-        # translate succeeded.
-        expects_scenes = stage1_authors_scenes(_project_primary_scope(project_dir, {}))
-    except Exception:  # noqa: BLE001
-        expects_scenes = True
-
-    # A scope whose stage 1 authors scenes must have them. The chronicle counts
-    # too: Story Atom can land a full run of moments before the scene bags are
-    # written, and that project has a story by any honest reading.
-    if expects_scenes and not counts.get("scenes") and not counts.get("moments"):
+    # The chronology is what the outline exists to produce: `chrono_agent` at
+    # wave 3 indexing the source into `chr_`. It is also what the whole rest of
+    # the ladder reads — scenes, beats, dialogue and states all cite it — so an
+    # outline that declared a cast and a world but indexed no story is not an
+    # outline anyone can approve, however populated it looks on the tab.
+    if not counts.get("moments"):
         return [
-            "Story Atom finished with no scenes or moments after atom_outline "
-            "(stages world/story/enrich/scenes incomplete)"
+            "Story Atom finished with no chronology after atom_outline "
+            "(no chr_ nodes: the source was never indexed)"
         ]
     if not counts.get("cast"):
         return ["atom_outline missing cast after Story Atom enrich"]

@@ -13,7 +13,6 @@ import API from '../services/api';
 import { bridgeService } from '../services/bridge';
 import { showFullErrorToast } from '../lib/errorToast';
 import { showsComicPageStrip } from '../lib/projectScopes';
-import { stage1AuthorsScenes } from '../lib/projectTabs';
 import { projectDisplayName } from '../lib/projectDisplay';
 import type { ProjectStatus, TimelineFrame, WorkspaceSnapshot, WorkerStatus } from '../types';
 import type { WorkflowGate } from '../lib/pipelineDisplay';
@@ -173,12 +172,11 @@ export function ProjectWorkspace() {
     }>> = {
       skeleton_review: {
         gate: 'skeleton',
-        // A trailer's stage 1 authors the world and stops -- the `cut` phase
-        // chooses its shots at stage 3 -- so there is no scene flow to review
-        // at this rung. Asking for one describes a pass the scope never runs.
-        content: stage1AuthorsScenes(projectScopes)
-          ? 'Your outline is ready. Take a look on the Outline tab — ask for changes here, or approve it to keep going.'
-          : 'Your world is ready. Check the cast, locations and props on the Outline tab — ask for changes here, or approve it to build the cut.',
+        // The outline authors the world and stops -- the cut chooses shots in
+        // stage 3, after the references -- so there is no scene flow to review
+        // at this rung. Asking for one describes a pass that has not run.
+        content:
+          'Your world is ready. Check the story, cast, locations and props on the Outline tab — ask for changes here, or approve it and we will build your references.',
         actions: ['new_seed', 'edit', 'accept'],
       },
 	      reference_review: {

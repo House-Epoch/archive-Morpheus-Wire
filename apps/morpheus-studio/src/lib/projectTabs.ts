@@ -135,39 +135,40 @@ export function projectTabsForScopes(scopes: readonly ProjectScope[] | null | un
 // rather than reaching for a constant that hides the question.
 
 /**
- * Whether a scope mix's Story Atom stage 1 authors scene containers.
+ * Whether a scope fills its containers with a separate script layer.
  *
- * Same answer as pipeline/storyatom/adapter.stage1_authors_scenes, reached a
- * different way: the backend derives it from `_SCOPE_STAGE_PHASES` (the stage
- * plans themselves), while the Studio has no copy of those plans and names the
- * one scope that differs. A scope that later drops `scenes` from its stage-1
- * plan needs an edit here too — the backend would not.
+ * Film, short story and comic all cut containers first and then fill them —
+ * beats under scenes, panels under pages — so their Script tab has nothing
+ * readable until that fill lands. A trailer has no fill pass at all: its shots
+ * are written straight from the index and those shots *are* its script, so the
+ * containers themselves are the only script surface it will ever have.
  *
- * A trailer stops after `enrich` and builds its containers in the stage-3
- * `cut` phase; every other scope segments scenes at stage 1. A mix keeps the
- * scene-shaped answer, because the other lane does author them.
+ * This is the difference the Script tab has to respect. Scenes are cut in the
+ * same stage-3 pass that writes the beats, so on a filled scope an empty-but-
+ * existing scene list means the script is mid-flight, not ready. Counting the
+ * container as content is what lit the tab up during the reference phase with
+ * nothing behind it (live 2026-08-21).
  */
-export function stage1AuthorsScenes(
+export function scopeFillsContainersWithScript(
   scopes: readonly ProjectScope[] | null | undefined,
 ): boolean {
-  // Mirrors pipeline/storyatom/adapter.stage1_authors_scenes: film/short-story
-  // run wave 4 (scenes) in stage 1. Trailer and comic author containers later
-  // (cut / pages), so Outline emptiness must not demand scenes for them.
   const active = (scopes || [])
     .map((scope) => String(scope || '').trim().toLowerCase())
     .filter(Boolean);
   if (active.length === 0) {
     return true; // unknown → film-shaped default
   }
-  return active.some((scope) => scope === 'film' || scope === 'short_story');
+  // A mix keeps the filled answer: the other lane does author a script layer.
+  return active.some((scope) => scope !== 'trailer');
 }
 
 export interface TabPopulationContext {
   projectStatus?: ProjectStatus | null;
   /**
-   * The project's scopes. Only the Outline tab reads them: a trailer's stage 1
-   * authors the world, not scenes, so scenes are the wrong emptiness test for
-   * it (see stage1AuthorsScenes).
+   * The project's scopes. Only the Script / Cut tab reads them: a trailer's
+   * containers are its script, while every other scope fills its containers
+   * with a beat or panel layer that has to land first (see
+   * scopeFillsContainersWithScript).
    */
   scopes?: readonly ProjectScope[] | null;
   skeletonPlan: {
@@ -343,23 +344,28 @@ export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boole
       ) {
         return false;
       }
-      // A trailer's stage 1 stops after `enrich` — its containers arrive with
-      // the stage-3 cut — so scenes would leave its Outline tab permanently
-      // muted. What that pass owes is the world: cast and locations.
-      if (!stage1AuthorsScenes(ctx.scopes)) {
-        return ctx.cast.length > 0 && ctx.locations.length > 0;
-      }
-      return Boolean(ctx.skeletonPlan?.scenes?.length);
+      // No scope's outline cuts containers — the cut runs in stage 3, after the
+      // reference images — so scenes would leave every Outline tab permanently
+      // muted. What the outline owes is the world: cast and locations.
+      return ctx.cast.length > 0 && ctx.locations.length > 0;
     }
     case 'script':
-    case 'cut':
-      // Film/short-story: beats (or moment/scene fallbacks). Comic: page-ordered
-      // panels stuffed into the beats section. Authored script text also counts.
-      return Boolean((ctx.scriptText ?? '').trim()) || Boolean(
-        ctx.skeletonPlan?.outlineSections?.some((section) =>
-          section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
-        ),
-      ) || Boolean(ctx.skeletonPlan?.scenes?.length);
+    case 'cut': {
+      // Beats (film/short-story) or page-ordered panels stuffed into the same
+      // beats section (comic). Authored script text always counts.
+      const hasScriptLayer =
+        Boolean((ctx.scriptText ?? '').trim()) ||
+        Boolean(
+          ctx.skeletonPlan?.outlineSections?.some((section) =>
+            section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
+          ),
+        );
+      if (scopeFillsContainersWithScript(ctx.scopes)) {
+        return hasScriptLayer;
+      }
+      // A trailer has no fill pass, so its cut containers are the script.
+      return hasScriptLayer || Boolean(ctx.skeletonPlan?.scenes?.length);
+    }
     case 'cast':
       return ctx.cast.length > 0;
     case 'locations':

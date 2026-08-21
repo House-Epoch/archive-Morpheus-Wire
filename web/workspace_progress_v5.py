@@ -569,12 +569,13 @@ def _graph_facts(
     )
 
     # "Stage 1 has landed its containers" is NOT the same question as "are
-    # there scenes". A trailer's stage-1 plan stops after `enrich` and builds
-    # its containers in the stage-3 `cut` phase, so gating the ladder on scenes
-    # pinned every trailer at generating_assets forever and made _next_operation
-    # re-run atom_outline on a project that had already finished it.
-    # The world/story/enrich pass is what stage 1 owes such a scope: cast and
-    # locations on the graph.
+    # there scenes". No scope's outline cuts containers any more — the cut runs
+    # in stage 3, after the reference images — so gating the ladder on scenes
+    # would pin every project at generating_assets forever and make
+    # _next_operation re-run atom_outline on a project that had already finished
+    # it. That was the trailer's bug first, when only its plan stopped early;
+    # every scope inherits the fix now. The world/story/enrich pass is what the
+    # outline owes: cast and locations on the graph.
     try:
         from pipeline.storyatom.adapter import stage1_authors_scenes
 
@@ -607,10 +608,10 @@ def _graph_facts(
     elif expects_scenes:
         containers_ready = bool(scenes)
     else:
-        # Trailer/comic stage 1 owes a world (cast+locations), not scenes.
-        # Once stage 3 has authored cuts/pages/scenes, those count as
-        # containers so the ladder can leave generating_assets for projects
-        # already past outline (comic pages without a re-authored world).
+        # The outline owes a world (cast+locations), not scenes. Once stage 3
+        # has authored cuts/pages/scenes, those count as containers so the
+        # ladder can leave generating_assets for projects already past outline
+        # (comic pages without a re-authored world).
         containers_ready = bool(cast and locations) or bool(scenes) or bool(pages)
 
     facts = {

@@ -386,6 +386,19 @@ def _graph_dialogue_lines(graph: dict[str, Any]) -> list[dict[str, Any]]:
             ).strip()
             if not dialogue_id:
                 continue
+            # One saying, one row. A line that spans frames is carried on every
+            # frame it covers, so without this guard it was emitted once per
+            # frame and the Script tab and the timeline both painted it two or
+            # three times over (live 2026-08-21). `seen` was already here and
+            # already meant this -- it was only consulted by the registry pass
+            # below, which is why the frame pass could repeat itself.
+            #
+            # The span is not lost by keeping the first frame: it is the one
+            # Story Atom placed the line on, and `linked_frames_by_dialogue`
+            # plus the start/end frame ids on the row carry every frame it
+            # reaches.
+            if dialogue_id in seen:
+                continue
             rows.append(
                 _line_from_values(
                     dialogue_id=dialogue_id,
@@ -469,6 +482,12 @@ def _build_dialogue_blocks(
         lines = raw.get("dialogue", []) if isinstance(raw, dict) else raw
         if not lines:
             lines = _graph_dialogue_lines(graph)
+    # The render boundary this whole module feeds, and what
+    # `dedupe_dialogue_records` was written for -- its own docstring names
+    # Outline/Script/timeline. It was never actually called here, so a repeated
+    # id from any of the three sources above became a repeated block. Keyed on
+    # the id alone, so a character who says "No." twice still says it twice.
+    lines = dedupe_dialogue_records(lines if isinstance(lines, list) else [])
     # Every frame the project has, storyboard first and timeline merged over
     # the top: the two lists share ids for a scope that renders both, and the
     # timeline entry is the richer one (it carries a real duration). A comic

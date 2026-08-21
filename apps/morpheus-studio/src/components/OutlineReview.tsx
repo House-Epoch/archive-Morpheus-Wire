@@ -5,7 +5,6 @@ import {
   outlineWaitLabel,
   phasePanelState,
 } from '../lib/pipelineDisplay';
-import { stage1AuthorsScenes } from '../lib/projectTabs';
 import { OnboardingSummary } from './OnboardingSummary';
 import { OutlineStoryBrief } from './OutlineStoryBrief';
 import { SceneOutlineCard } from './SceneOutlineCard';
@@ -103,20 +102,19 @@ export function OutlineReview() {
     : [];
   const socketPremise = String(socketValues['outline.synopsis.premise'] ?? '').trim();
   const storyLanded = Boolean(outlineSockets?.ready) && (socketMoments.length > 0 || socketPremise.length > 0);
-  // A trailer's stage 1 authors the world and stops -- the `cut` phase builds
-  // its containers at stage 3 -- so scenes are the wrong emptiness test for it.
-  // Treating "no scenes" as "no outline" left a finished trailer stage 1
-  // rendering a stale "Outline failed" card next to an open World Approval
-  // gate, with the world it had just authored nowhere on screen.
-  const authorsScenes = stage1AuthorsScenes(currentProject?.projectScopes);
+  // The outline authors the world and stops -- the cut builds containers in
+  // stage 3, after the reference images -- so scenes are the wrong emptiness
+  // test for it. Treating "no scenes" as "no outline" left a finished outline
+  // rendering a stale "Outline failed" card next to an open approval gate, with
+  // the world it had just authored nowhere on screen. That reached users as a
+  // trailer-only bug first, back when only the trailer's plan stopped early.
   const worldLanded =
     entities.some((entity) => entity.type === 'cast' || entity.type === 'cast_variant') &&
     entities.some((entity) => entity.type === 'location');
   // Story Atom first. The legacy counts stay as a fallback for projects that
   // predate the sockets, but they can no longer report "no outline" for a
   // project whose story the author has plainly written.
-  const hasOutlineContent =
-    storyLanded || (authorsScenes ? committedScenes.length > 0 : worldLanded);
+  const hasOutlineContent = storyLanded || worldLanded;
   // The atom-outline job row -- not project.status -- decides what this panel
   // says. A failed outline leaves the project at `generating_assets`, so
   // deriving from status alone rendered "generating, ~5min" forever while the
@@ -137,23 +135,18 @@ export function OutlineReview() {
   if (panel.kind !== 'ready' || !hasOutlineContent) {
     const waitCopy = outlineWaitLabel(OUTLINE_WAIT_MINUTES);
     const failed = panel.kind === 'failed';
-    // A trailer's first rung approves a world, so name what is missing.
-    const subject = authorsScenes ? 'Scene cards' : 'The world';
+    // The first rung approves a world, so name what is missing. Scene cards are
+    // deliberately not it: they are cut after the references are approved.
     const title = failed
       ? 'Outline failed'
       : outlinePending
         ? 'Outline is generating'
         : 'Outline not ready yet';
-    // `subject` is plural for scenes and singular for a world, so the verb has
-    // to follow it -- "Scene cards stays empty" was reaching real users.
-    const isPlural = authorsScenes;
-    const stayVerb = isPlural ? 'stay' : 'stays';
-    const appearVerb = isPlural ? 'appear' : 'appears';
     const copy = failed
       ? `${panel.reason} Use retry in the header to run the outline again.`
       : outlinePending
-        ? `${subject} ${stayVerb} empty while your outline is being written. This usually takes about ${OUTLINE_WAIT_MINUTES} minutes.`
-        : `${subject} ${appearVerb} here as soon as the outline is saved.`;
+        ? `The world stays empty while your outline is being written. This usually takes about ${OUTLINE_WAIT_MINUTES} minutes.`
+        : 'The world appears here as soon as the outline is saved.';
     return (
       <div
         className={`outline-artifact-review outline-artifact-review--empty${
@@ -191,11 +184,12 @@ export function OutlineReview() {
   return (
     <div className="outline-artifact-review" data-testid="outline-review">
       {/* What the wizard was told, shown back — and the media style, which is
-          the one setting that stays changeable after submit. */}
-      {/* Synopsis is the first thing on Outline. Wizard recap sits under it. */}
-      <OutlineStoryBrief />
-
+          the one setting that stays changeable after submit. This leads the tab:
+          it is the operator's own input and the only part still editable, so it
+          is what they came here to check against everything generated below. */}
       {currentProject?.id ? <OnboardingSummary projectId={currentProject.id} /> : null}
+
+      <OutlineStoryBrief />
 
       <section className="outline-artifact-summary">
         {!socketPremise ? (
@@ -206,12 +200,13 @@ export function OutlineReview() {
         ) : null}
         <span className="outline-summary-span">{span}</span>
         <div className="outline-artifact-counts">
-          {/* A trailer has no scene count to report until the cut runs; "0
-              scenes" next to a real cast and location list reads as a failure. */}
-          {authorsScenes || scenes.length > 0 ? (
+          {/* The outline has no scene count to report until the cut runs, and
+              "0 scenes" next to a real cast and location list reads as a
+              failure. Say when they arrive instead. */}
+          {scenes.length > 0 ? (
             <span><strong>{scenes.length}</strong> scenes</span>
           ) : (
-            <span>shots chosen by the cut</span>
+            <span>scenes cut after references</span>
           )}
           <span><strong>{castCount}</strong> cast</span>
           <span><strong>{locationCount}</strong> locations</span>

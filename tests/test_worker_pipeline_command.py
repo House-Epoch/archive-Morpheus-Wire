@@ -445,17 +445,30 @@ _SA_MISSING = [
 ]
 
 
-def _storyatom_graph(project: Path, *, scenes: int = 1, cast: int = 1, locations: int = 1) -> Path:
+def _storyatom_graph(
+    project: Path,
+    *,
+    scenes: int = 1,
+    cast: int = 1,
+    locations: int = 1,
+    moments: int = 1,
+) -> Path:
     """Write the Story Atom sandbox the phase-1 contract measures.
 
     The contract asks the AUTHOR whether it wrote, not a derived copy — so its
     fixtures are the author's own artifact. Built from a v5 graph, a fixture
     could pass while Story Atom had produced nothing at all.
+
+    `moments` are the `chr_` chronology nodes. They default to present because
+    they are what the outline exists to produce: `chrono_agent` indexing the
+    source. Scenes default to present too, but the outline no longer cuts them —
+    they are stage 3 now — so a fixture without them is a finished outline.
     """
     sandbox = project / "story_atom" / "sw_test"
     (sandbox / "graph").mkdir(parents=True, exist_ok=True)
     nodes = (
         [{"cid": f"scene_{i:04d}", "type": "scene", "fields": {"cid": f"scene_{i:04d}"}} for i in range(scenes)]
+        + [{"cid": f"chr_{i:04d}", "type": "chrono", "fields": {"cid": f"chr_{i:04d}"}} for i in range(moments)]
         + [{"cid": f"cast_{i}", "type": "cast", "fields": {"cid": f"cast_{i}", "name": f"Cast {i}"}} for i in range(cast)]
         + [{"cid": f"loc_{i}", "type": "loc", "fields": {"cid": f"loc_{i}", "name": f"Place {i}"}} for i in range(locations)]
     )
@@ -505,13 +518,26 @@ def test_phase1_contract_flags_a_missing_story_atom_graph(tmp_path: Path) -> Non
 
 
 def test_phase1_contract_flags_a_story_atom_graph_with_no_story(tmp_path: Path) -> None:
+    # A declared cast and world with nothing indexed behind them. The chronology
+    # is what the rest of the ladder reads -- scenes, beats, dialogue and states
+    # all cite `chr_` -- so this is not an outline anyone can approve, however
+    # populated the tab looks.
     project = tmp_path / "project"
     _write_onboarding(project, {"pipelineEngine": "ensemble_v0_2_1"})
-    _storyatom_graph(project, scenes=0, cast=1, locations=1)
+    _storyatom_graph(project, scenes=0, moments=0, cast=1, locations=1)
     assert worker._phase1_skeleton_success_contract_issues(project) == [
-        "Story Atom finished with no scenes or moments after atom_outline "
-        "(stages world/story/enrich/scenes incomplete)"
+        "Story Atom finished with no chronology after atom_outline "
+        "(no chr_ nodes: the source was never indexed)"
     ]
+
+
+def test_phase1_contract_accepts_an_outline_that_has_not_cut_scenes(tmp_path: Path) -> None:
+    # The cut runs in stage 3, after the reference images are approved, so an
+    # outline with a chronology and a world but no scenes has done all it owes.
+    project = tmp_path / "project"
+    _write_onboarding(project, {"pipelineEngine": "ensemble_v0_2_1"})
+    _storyatom_graph(project, scenes=0, moments=3, cast=1, locations=1)
+    assert worker._phase1_skeleton_success_contract_issues(project) == []
 
 
 def test_phase1_contract_holds_every_project_to_the_same_check(tmp_path: Path) -> None:

@@ -221,8 +221,11 @@ def test_phase1_and_phase3_delegate_to_storyatom_end_to_end(tmp_path: Path) -> N
 
     # Authored Story Atom graph is the outline authority. The runner no longer
     # copies it into NarrativeGraphV5.
-    assert len(_authored_cids(project, "scene_")) == 2
     assert len(_authored_cids(project, "cast_")) == 2
+    # The outline declares the world and stops. Scenes are cut in stage 3, once
+    # the reference images are approved, so a scene here would mean phase 1 had
+    # spent the cut before the operator saw the story it was cut from.
+    assert _authored_cids(project, "scene_") == []
     assert "cast_base" in _package_kinds(project)
     assert graph.project.pipeline_engine == PIPELINE_ENGINE
     assert graph.project.spatial_registry_hash == registry_hash
@@ -237,6 +240,8 @@ def test_phase1_and_phase3_delegate_to_storyatom_end_to_end(tmp_path: Path) -> N
 
     graph = pipeline.phase3_beats_and_acts()
 
+    # Stage 3 cuts the scenes and then fills them with beats, in one pass.
+    assert len(_authored_cids(project, "scene_")) == 2
     assert len(_authored_cids(project, "beat_")) == 2
     wiki = project / "reports" / f"{project_wiki_slug('Blue Door Switch')}_wiki.pdf"
     assert wiki.is_file()
@@ -265,8 +270,9 @@ def test_env_override_selects_storyatom_without_config_key(
     pipeline = EnsemblePipeline(project, storyatom_engine=FixtureStoryAtomEngine())
     pipeline.phase0_freeze_sources()
     pipeline.phase1_outline()
-    assert len(_authored_cids(project, "scene_")) == 2
+    # The world, not the cut: wave 4 runs in stage 3 now.
     assert len(_authored_cids(project, "cast_")) == 2
+    assert _authored_cids(project, "scene_") == []
 
 
 def test_stage1_engine_failure_raises_without_partial_checkpoint(tmp_path: Path) -> None:
@@ -341,8 +347,9 @@ def test_recorded_pipeline_wraps_delegated_storyatom_phases(tmp_path: Path) -> N
     )
     pipeline.phase0_freeze_sources()
     pipeline.phase1_outline()
-    assert len(_authored_cids(project, "scene_")) == 2
+    assert _authored_cids(project, "scene_") == []
     pipeline.phase3_beats_and_acts()
+    assert len(_authored_cids(project, "scene_")) == 2
     assert len(_authored_cids(project, "beat_")) == 2
     assert recorder.events == [
         ("start", 0),

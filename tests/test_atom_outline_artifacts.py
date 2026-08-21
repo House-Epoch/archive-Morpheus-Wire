@@ -16,12 +16,17 @@ from web.workspace_outline import _build_skeleton_plan
 
 
 def test_atom_outline_phases_are_story_atom_stage1_waves() -> None:
-    # v1.5: stage 1 is waves through container authoring, not v1 phase names.
+    # v1.5: the outline is waves of reading, not v1 phase names.
     assert ATOM_OUTLINE_PHASES == STAGE1_PHASES
     assert ATOM_OUTLINE_PHASES[0] == "1"
-    assert "4" in ATOM_OUTLINE_PHASES
+    # Wave 4 is the first wave that cuts, and it belongs to stage 3 now.
+    assert "4" not in ATOM_OUTLINE_PHASES
+    assert ATOM_OUTLINE_PHASES[-1] == "3.5"
     # Outline markdown labels stay human-readable product names.
-    assert ATOM_OUTLINE_PHASE_NAMES == ("world", "story", "enrich", "scenes")
+    # `scenes` is deliberately absent: the cut runs in stage 3, after the
+    # reference images, so crediting the outline with it would misreport what
+    # produced the bible files this tuple is stamped into.
+    assert ATOM_OUTLINE_PHASE_NAMES == ("world", "story", "enrich")
 
 
 def test_materialize_and_outline_plan_from_graph_v5(tmp_path: Path) -> None:

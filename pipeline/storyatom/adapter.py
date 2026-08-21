@@ -40,11 +40,24 @@ from pipeline.project_runtime_config import read_onboarding_config
 
 logger = logging.getLogger(__name__)
 
+# The outline runs the reading of the source and stops: index, extract, declare,
+# compose the world. It ends after wave 3.5 because wave 4 is the first wave that
+# *cuts* — `scene_agent` turns the chronology into the scene list — and the gate
+# after the outline exists so an operator approves the story the writer found
+# before anything is cut from it. Running wave 4 first meant approving the
+# outline was approving a scene cut nobody had been shown yet, and the Script tab
+# lit up during the cast phase off scenes the operator had never seen.
+#
+# Story Atom's roster is untouched by this: wave 4 is still `scene_agent` and
+# still runs before beats. Only how far Morpheus advances per phase changed.
 STAGE1_WAVES: tuple[str, ...] = (
-    "1", "2", "2.2", "2.5", "2.7", "3", "3.2", "3.4", "3.5", "4",
+    "1", "2", "2.2", "2.5", "2.7", "3", "3.2", "3.4", "3.5",
 )
 ATOM_OUTLINE_WAVES: tuple[str, ...] = STAGE1_WAVES
-STAGE3_WAVES: tuple[str, ...] = ("5",)
+# Scenes then beats, in that order and in one pass, after the reference images
+# are built. `beat_agent` fans out over `scene_`, so these two cannot be split
+# across a gate without stage 3 resuming into a half-cut graph.
+STAGE3_WAVES: tuple[str, ...] = ("4", "5")
 STAGE4_WAVES: tuple[str, ...] = ("6", "7", "8")
 # Video v2 is one ordered semantic bundle. Do not execute only wave 9: that
 # produces clip containers without the exact Acting ledger or Motion direction.
@@ -63,16 +76,12 @@ _SCOPE_STAGE_WAVES: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str,
     "feature-length": _FILM_STAGE_WAVES,
     "full-feature": _FILM_STAGE_WAVES,
     "short-film": _FILM_STAGE_WAVES,
-    "trailer": (
-        ("1", "2", "2.2", "2.5", "2.7", "3", "3.2", "3.4", "3.5"),
-        ("4",),
-        ("6", "7", "8"),
-    ),
-    "comic": (
-        ("1", "2", "2.2", "2.5", "2.7", "3", "3.2", "3.4", "3.5"),
-        ("4", "5"),
-        ("7", "8"),
-    ),
+    # Every scope now reads the source the same way and stops at the same place:
+    # the outline is the reading, and the cut is what the scope argues about. The
+    # branch is entirely in stage 3 — the trailer cuts straight to shots with no
+    # beat layer, the comic and the films cut containers then fill them.
+    "trailer": (STAGE1_WAVES, ("4",), STAGE4_WAVES),
+    "comic": (STAGE1_WAVES, ("4", "5"), ("7", "8")),
 }
 _SCOPE_STAGE_PHASES = _SCOPE_STAGE_WAVES
 
@@ -125,9 +134,15 @@ def installed_story_atom_ref(app_dir: Path | None = None) -> str:
 
 
 def stage1_authors_scenes(wire_scope: str) -> bool:
-    sa_scope = map_scope(wire_scope)
-    waves = stage_phases(sa_scope)[0]
-    return "4" in waves and sa_scope not in {"trailer", "comic"}
+    """Whether this scope's outline stage cuts containers, rather than only reading.
+
+    This answers ``no`` for every scope now that wave 4 moved into stage 3 — the
+    outline reads the source and the cut happens after references. It stays
+    derived from the stage plan rather than returning a constant so that moving
+    wave 4 back is a one-line edit above and not a hunt through the callers that
+    phrase copy and completion contracts in terms of it.
+    """
+    return "4" in stage_phases(map_scope(wire_scope))[0]
 
 
 def project_scope(project_dir: Path | str, config: dict | None = None) -> str:
