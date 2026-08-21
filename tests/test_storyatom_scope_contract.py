@@ -91,7 +91,9 @@ def test_trailer_never_runs_film_scene_wave_in_stage1() -> None:
     assert stage3 == ("4",)
     assert "6" in stage4
     assert "9" not in stage4
-    assert stage_video_waves("trailer") == ("9",)
+    # The clip lane is layered -- plan, then act, then move -- and the order is
+    # the contract, not just the membership.
+    assert stage_video_waves("trailer") == ("9", "10", "11")
 
 
 @_SKIP
@@ -123,7 +125,7 @@ def test_all_vendor_scopes_have_stage_plans() -> None:
             assert stage_video_waves(sa_scope) == ()
             assert "6" not in s4
         else:
-            assert stage_video_waves(sa_scope) == ("9",)
+            assert stage_video_waves(sa_scope) == ("9", "10", "11")
             assert "6" in s4
 
 
