@@ -41,13 +41,100 @@ PROJECT_COVER_LOCK_STALE_SECONDS = 60 * 60 * 2
 # plates sat unused further down the ranking. Selection is now per-kind and
 # only ever considers entities that can actually contribute an image.
 PROJECT_COVER_REFERENCE_QUOTA: dict[str, int] = {
-    "cast": 5,
+    # Protagonist plus a few other cast with narrative roles — not the crowd.
+    "cast": 4,
     "location": 2,
     "prop": 2,
 }
 # How many entities the poster prompt NAMES as focus subjects. The reference
 # list is wider than the sentence describing it.
 PROJECT_COVER_FOCUS_ENTITIES = 3
+
+# Story Atom ``cast_agent`` role tags, ordered for poster reference selection.
+_COVER_CAST_ROLE_PRIORITY: dict[str, int] = {
+    "protagonist": 0,
+    "deuteragonist": 1,
+    "antagonist": 2,
+    "foil": 3,
+    "mentor": 4,
+    "catalyst": 5,
+    "obstacle": 6,
+    "witness": 7,
+    "chorus": 8,
+    "supporting": 9,
+}
+_COVER_CAST_ROLE_DEFAULT_RANK = 40
+# Cover posters ship authored wardrobe/state plates only — never identity
+# composites or wardrobe-less ``base`` placeholders.
+_COVER_BASE_STATE_TAGS = frozenset({"", "base", "payload"})
+
+
+def _is_cover_base_state_tag(state_tag: str) -> bool:
+    return str(state_tag or "").strip().lower() in _COVER_BASE_STATE_TAGS
+
+
+def _cover_eligible_cast_state_refs(
+    state_refs: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    return [
+        ref
+        for ref in state_refs
+        if not _is_cover_base_state_tag(str(ref.get("stateTag") or ""))
+    ]
+
+def _cover_cast_role_rank(role: str) -> int:
+    return _COVER_CAST_ROLE_PRIORITY.get(str(role or "").strip().lower(), _COVER_CAST_ROLE_DEFAULT_RANK)
+
+
+def _cover_node_role(row: dict[str, Any]) -> str:
+    fields = row.get("fields") if isinstance(row.get("fields"), dict) else row
+    return str(fields.get("role") or row.get("role") or "").strip().lower()
+
+
+def load_storyatom_cast_roles(project_dir: Path) -> dict[str, str]:
+    """Map ``cast_`` / ``xtr_`` / ``crd_`` ids to Story Atom narrative roles."""
+    from pipeline.storyatom.v15_graph import (
+        _nodes_by_prefix,
+        find_sandbox_dir,
+        load_project_graph,
+    )
+
+    sandbox = find_sandbox_dir(project_dir)
+    if sandbox is None:
+        return {}
+    sa_graph = load_project_graph(sandbox)
+    if not isinstance(sa_graph, dict):
+        return {}
+    roles: dict[str, str] = {}
+    for prefix in ("cast_", "xtr_", "crd_"):
+        for row in _nodes_by_prefix(sa_graph, prefix):
+            cid = str(row.get("cid") or row.get("id") or "").strip()
+            role = _cover_node_role(row)
+            if cid and role:
+                roles[cid] = role
+    return roles
+
+
+def _cover_cast_candidate_sort_key(
+    item: dict[str, Any],
+    *,
+    cast_roles: dict[str, str],
+    narrative_principals: set[str],
+) -> tuple[Any, ...]:
+    entity_id = str(item.get("entityId") or "").strip()
+    role = cast_roles.get(entity_id, "")
+    is_protagonist = role == "protagonist"
+    is_principal = entity_id in narrative_principals
+    has_story_role = bool(role) or is_principal
+    return (
+        0 if is_protagonist else 1,
+        0 if is_principal else 1,
+        0 if has_story_role else 2,
+        _cover_cast_role_rank(role),
+        0 if str(item.get("imageKind") or "") == "cast_state" else 1,
+        -int(item.get("frameCount") or 0),
+        entity_id,
+    )
 
 # Cover art is one extracted Story Atom narrative (``nar_``), not the whole
 # bible. The plates that ship are the ones that narrative edges — principals,
@@ -285,6 +372,11 @@ def load_storyatom_cover_narratives(project_dir: Path) -> list[dict[str, Any]]:
                 "synopsis": spine,
                 "resolution": str(row.get("resolution") or "").strip(),
                 "themes": list(row.get("themes") or []),
+                "principals": sorted(
+                    cid
+                    for cid in _cover_id_list(row.get("principals"))
+                    if _cover_entity_kind(cid) == "cast"
+                ),
                 "entity_ids": sorted(entities_edged_to_narrative(sa_graph, cid)),
             }
         )
@@ -337,24 +429,167 @@ def read_json_file(path: Path, fallback: Any) -> Any:
         return fallback
 
 
-def _project_cover_graph(project_dir: Path) -> dict[str, Any]:
-    """Load either the legacy graph or the canonical graph-v5 shape.
+def _state_tag_from_variant_rel(cast_id: str, rel: str) -> str:
+    """Recover the authored ``state_`` tag from a northstar wardrobe plate path."""
+    stem = Path(_reference_path_text(rel)).stem
+    prefix = f"{cast_id}_"
+    if not stem.startswith(prefix):
+        return "base"
+    remainder = stem[len(prefix) :]
+    if "_state_" in remainder:
+        return remainder.split("_state_", 1)[1]
+    return remainder or "base"
 
-    Cover art runs at the beginning of frame generation, before legacy media
-    materialization exists on direct projects. The cover still needs the
-    approved cast/location/prop and beat relationships at that point.
+
+def _project_cover_graph_from_production_state(project_dir: Path) -> dict[str, Any]:
+    """Hydrate a cover-readable registry from package-native production rows.
+
+    Story Atom package projects persist rendered cast-state plates only in
+    ``graph/production_state.json``. When ``narrative_graph.v5.json`` is absent
+    or empty, cover selection used to return zero entities and ship no
+    reference images even though ``cast/variants/`` was fully populated.
     """
-    graph = read_json_file(project_dir / "graph" / "narrative_graph.json", {})
-    if (
-        isinstance(graph, dict)
-        and graph
-        and graph.get("schema_version") != 5
-    ):
-        return graph
-    if not isinstance(graph, dict) or graph.get("schema_version") != 5:
-        graph = read_json_file(project_dir / "graph" / "narrative_graph.v5.json", {})
-    if not isinstance(graph, dict) or graph.get("schema_version") != 5:
+    try:
+        from pipeline.storyatom.production_state import load_production_state
+    except Exception:
         return {}
+
+    state = load_production_state(project_dir)
+    artifacts = state.get("artifacts") if isinstance(state.get("artifacts"), dict) else {}
+    if not artifacts:
+        return {}
+
+    cast: dict[str, dict[str, Any]] = {}
+    locations: dict[str, dict[str, Any]] = {}
+    props: dict[str, dict[str, Any]] = {}
+
+    def _ensure_cast(cast_id: str, *, name: str = "") -> dict[str, Any]:
+        cid = str(cast_id or "").strip()
+        if not cid or _cover_entity_kind(cid) != "cast":
+            return {}
+        entry = cast.setdefault(
+            cid,
+            {
+                "cast_id": cid,
+                "name": name
+                or cid.replace("cast_", "")
+                .replace("xtr_", "")
+                .replace("crd_", "")
+                .replace("_", " ")
+                .title(),
+                "states": [],
+            },
+        )
+        if name:
+            entry["name"] = name
+        return entry
+
+    def _append_cast_state(
+        cast_id: str,
+        *,
+        state_id: str,
+        age_id: str,
+        image: str,
+        name: str = "",
+    ) -> None:
+        if not image or not _path_is_cast_state_reference(image, cast_id):
+            return
+        entry = _ensure_cast(cast_id, name=name)
+        if not entry:
+            return
+        resolved_state = (
+            str(state_id or _state_tag_from_variant_rel(cast_id, image)).strip() or "base"
+        )
+        resolved_age = str(age_id or "default").strip() or "default"
+        states = entry.setdefault("states", [])
+        for item in states:
+            if isinstance(item, dict) and str(item.get("state_id") or "") == resolved_state:
+                refs = list(item.get("reference_artifact_ids") or [])
+                if image not in refs:
+                    refs.append(image)
+                item["reference_artifact_ids"] = refs
+                if resolved_age:
+                    item["age_id"] = resolved_age
+                return
+        states.append(
+            {
+                "state_id": resolved_state,
+                "age_id": resolved_age,
+                "reference_artifact_ids": [image],
+            }
+        )
+
+    for cid, row in artifacts.items():
+        if not isinstance(row, dict):
+            continue
+        image = str(row.get("image_artifact_id") or "").strip()
+        if not image:
+            continue
+        kind = str(row.get("kind") or "").strip().lower()
+        entity_id = str(row.get("entity_id") or "").strip()
+        cast_id = str(row.get("cast_id") or "").strip()
+        state_id = str(row.get("state_id") or "").strip()
+        age_id = str(row.get("age_id") or "").strip()
+        name = str(row.get("visible_label") or "").strip()
+        token = str(cid or "").strip()
+
+        if kind in {"cast_state", "cast_variant"} or state_id:
+            target_cast = cast_id or entity_id
+            if target_cast and _cover_entity_kind(target_cast) == "cast":
+                _append_cast_state(
+                    target_cast,
+                    state_id=state_id,
+                    age_id=age_id,
+                    image=image,
+                    name=name,
+                )
+            continue
+
+        entity_kind = _cover_entity_kind(token)
+        if entity_kind == "cast" and not token.startswith("pkg_"):
+            entry = _ensure_cast(token, name=name)
+            if _path_is_cast_identity_reference(image, token):
+                entry["composite_path"] = image
+            elif _path_is_cast_state_reference(image, token):
+                _append_cast_state(
+                    token,
+                    state_id=state_id,
+                    age_id=age_id,
+                    image=image,
+                    name=name,
+                )
+            continue
+
+        if entity_kind == "location":
+            locations[token] = {
+                "location_id": token,
+                "name": name or token,
+                "uploaded_base_identity": image,
+            }
+            continue
+
+        if entity_kind == "prop":
+            props[token] = {
+                "prop_id": token,
+                "name": name or token,
+                "uploaded_base_identity": image,
+            }
+
+    if not cast and not locations and not props:
+        return {}
+
+    return {
+        "schema_version": 5,
+        "cast": cast,
+        "locations": locations,
+        "props": props,
+        "beats": {},
+        "scenes": {},
+        "frames": {},
+    }
+
+
+def _normalize_v5_cover_graph(graph: dict[str, Any]) -> dict[str, Any]:
     cast = {
         str(item.get("cast_id")): item
         for item in graph.get("cast") or []
@@ -405,6 +640,57 @@ def _project_cover_graph(project_dir: Path) -> dict[str, Any]:
         "scenes": scenes,
         "frames": frames,
     }
+
+
+def _project_cover_graph_has_entities(graph: dict[str, Any]) -> bool:
+    return bool(
+        (graph.get("cast") or {})
+        or (graph.get("locations") or {})
+        or (graph.get("props") or {})
+        or (graph.get("frames") or {})
+        or (graph.get("beats") or {})
+    )
+
+
+def _project_cover_graph(project_dir: Path) -> dict[str, Any]:
+    """Load either the legacy graph or the canonical graph-v5 shape.
+
+    Cover art runs at the beginning of frame generation, before legacy media
+    materialization exists on direct projects. The cover still needs the
+    approved cast/location/prop and beat relationships at that point.
+
+    Package-native Story Atom projects may have no ``narrative_graph.v5.json``
+    at all; fall back to ``production_state.json`` so cast-state plates still
+    reach the poster subprocess.
+    """
+    graph = read_json_file(project_dir / "graph" / "narrative_graph.json", {})
+    if (
+        isinstance(graph, dict)
+        and graph
+        and graph.get("schema_version") != 5
+    ):
+        return graph
+
+    v5_graph: dict[str, Any] | None = None
+    if isinstance(graph, dict) and graph.get("schema_version") == 5:
+        v5_graph = graph
+    else:
+        loaded = read_json_file(project_dir / "graph" / "narrative_graph.v5.json", {})
+        if isinstance(loaded, dict) and loaded.get("schema_version") == 5:
+            v5_graph = loaded
+
+    if isinstance(v5_graph, dict):
+        normalized = _normalize_v5_cover_graph(v5_graph)
+        if _project_cover_graph_has_entities(normalized):
+            return normalized
+
+    production = _project_cover_graph_from_production_state(project_dir)
+    if production:
+        return production
+
+    if isinstance(v5_graph, dict):
+        return _normalize_v5_cover_graph(v5_graph)
+    return {}
 def find_existing_rel_path(project_dir: Path, candidates: list[str]) -> str | None:
     for rel in candidates:
         if not rel:
@@ -564,13 +850,13 @@ def _select_cast_state_reference(
     """
     if not state_refs:
         return None
+    eligible = _cover_eligible_cast_state_refs(state_refs)
+    if not eligible:
+        return None
     return max(
-        state_refs,
+        eligible,
         key=lambda ref: (
             state_counts.get(str(ref.get("stateTag") or "").strip(), 0),
-            # Prefer an explicitly authored tag over the "base"/payload
-            # placeholders the candidate builder synthesizes.
-            str(ref.get("stateTag") or "") not in ("", "base", "payload"),
             # Stable, reversed so the smallest path wins the tie.
             [-ord(ch) for ch in str(ref.get("imagePath") or "")],
         ),
@@ -641,11 +927,53 @@ def _cast_state_reference_candidates(
             add_candidate(str(path_value), state_tag=state_tag, source="v5_reference_artifact")
 
     if graph:
-        for state_tag in sorted(_frame_cast_state_tags(graph, cast_id) or {"base"}):
+        for state_tag in sorted(_frame_cast_state_tags(graph, cast_id)):
             add_variant_paths(state_tag, {}, source="frame_cast_state")
 
     if payload_image_path and _path_is_cast_state_reference(payload_image_path, cast_id):
         add_candidate(payload_image_path, state_tag="payload", source="payload")
+
+    try:
+        from pipeline.storyatom.production_state import load_production_state
+
+        production = load_production_state(project_dir)
+        for row in (production.get("artifacts") or {}).values():
+            if not isinstance(row, dict):
+                continue
+            image = str(row.get("image_artifact_id") or "").strip()
+            if not image:
+                continue
+            row_cast = str(row.get("cast_id") or row.get("entity_id") or "").strip()
+            if cast_id and row_cast and row_cast != cast_id:
+                continue
+            if not cast_id and row_cast:
+                continue
+            if not _path_is_cast_state_reference(image, cast_id or row_cast):
+                continue
+            add_candidate(
+                image,
+                state_tag=str(row.get("state_id") or _state_tag_from_variant_rel(row_cast, image)),
+                age_tag=str(row.get("age_id") or "default"),
+                source="production_state",
+            )
+    except Exception:
+        pass
+
+    if cast_id:
+        variants_dir = project_dir / "cast" / "variants"
+        try:
+            if variants_dir.is_dir():
+                for path in sorted(variants_dir.glob(f"{cast_id}_*")):
+                    if path.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp"}:
+                        continue
+                    rel = path.relative_to(project_dir).as_posix()
+                    add_candidate(
+                        rel,
+                        state_tag=_state_tag_from_variant_rel(cast_id, rel),
+                        source="disk_variant_glob",
+                    )
+        except OSError:
+            pass
 
     return candidates
 
@@ -825,10 +1153,19 @@ def project_cover_entity_candidates(
     project_dir: Path,
     *,
     restrict_to: set[str] | list[str] | None = None,
+    cast_roles: dict[str, str] | None = None,
+    narrative_principals: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     graph = _project_cover_graph(project_dir)
     if not isinstance(graph, dict):
         return []
+
+    role_map = dict(cast_roles or load_storyatom_cast_roles(project_dir))
+    principals = {
+        str(item).strip()
+        for item in (narrative_principals or set())
+        if str(item).strip()
+    }
 
     frame_sets: dict[tuple[str, str], set[str]] = {}
 
@@ -955,6 +1292,14 @@ def project_cover_entity_candidates(
             for key, frames in frame_sets.items()
             if key[1] in allow
         }
+        # A picked narrative can edge cast members that never landed in beats
+        # or frames on package-native projects. Seed one synthetic occurrence
+        # per edged entity so restrict_to still resolves wardrobe plates.
+        if not frame_sets:
+            for entity_id in sorted(allow):
+                kind = _cover_entity_kind(entity_id)
+                if kind:
+                    frame_sets.setdefault((kind, entity_id), set()).add("narrative:edge")
 
     counts: list[dict[str, Any]] = []
     for (entity_type, entity_id), frames in frame_sets.items():
@@ -988,23 +1333,9 @@ def project_cover_entity_candidates(
             selected_state_ref = _select_cast_state_reference(
                 state_refs, _frame_cast_state_counts(graph, entity_id)
             )
-            # State plates are what the poster wants: they carry the wardrobe
-            # and condition the story actually put the character in. The
-            # identity composite is a last resort for a cast whose states have
-            # not rendered yet — the cover runs after reference_build, so in a
-            # complete run this does not fire, but the earlier pre-frame and
-            # pre-beat rungs can still reach here.
-            selected_identity_ref = None
-            if selected_state_ref is None:
-                identity_refs = _cast_identity_reference_candidates(
-                    project_dir,
-                    entity_id,
-                    cast_node=node,
-                    graph=graph,
-                )
-                selected_identity_ref = identity_refs[0] if identity_refs else None
-            selected_cast_ref = selected_state_ref or selected_identity_ref
-            image_rel = selected_cast_ref["imagePath"] if selected_cast_ref else None
+            image_rel = (
+                selected_state_ref["imagePath"] if selected_state_ref else None
+            )
         elif entity_type == "location":
             registry = graph.get("locations") or {}
             node = registry.get(entity_id) or {}
@@ -1054,30 +1385,32 @@ def project_cover_entity_candidates(
                 "imagePath": image_rel,
                 **(
                     {
+                        "castRole": role_map.get(entity_id, ""),
                         "imageKind": "cast_state",
                         "stateTag": selected_state_ref.get("stateTag"),
                         "ageTag": selected_state_ref.get("ageTag"),
                     }
                     if entity_type == "cast" and selected_state_ref
-                    else (
-                        {
-                            "imageKind": "cast_identity",
-                            "ageTag": selected_identity_ref.get("ageTag"),
-                        }
-                        if entity_type == "cast" and selected_identity_ref
-                        else {}
-                    )
+                    else {}
                 ),
             }
         )
 
-    counts.sort(
-        key=lambda item: (
+    def _candidate_sort_key(item: dict[str, Any]) -> tuple[Any, ...]:
+        if str(item.get("entityType") or "").strip().lower() == "cast":
+            return _cover_cast_candidate_sort_key(
+                item,
+                cast_roles=role_map,
+                narrative_principals=principals,
+            )
+        return (
+            100,
             -int(item.get("frameCount") or 0),
             str(item.get("entityType") or ""),
             str(item.get("name") or ""),
         )
-    )
+
+    counts.sort(key=_candidate_sort_key)
     return counts
 
 
@@ -1101,6 +1434,11 @@ def select_project_cover_entities(
     seen_entities: set[tuple[str, str]] = set()
     seen_paths: set[str] = set()
     selected: list[dict[str, Any]] = []
+    roled_cast_available = any(
+        str(item.get("castRole") or "").strip()
+        for item in candidates
+        if isinstance(item, dict) and str(item.get("entityType") or "").strip().lower() == "cast"
+    )
     for item in candidates:
         if not isinstance(item, dict):
             continue
@@ -1108,7 +1446,14 @@ def select_project_cover_entities(
         if not rel:
             continue
         entity_type = str(item.get("entityType") or "").strip().lower()
-        key = (entity_type, str(item.get("entityId") or "").strip())
+        entity_id = str(item.get("entityId") or "").strip()
+        if (
+            entity_type == "cast"
+            and roled_cast_available
+            and not str(item.get("castRole") or "").strip()
+        ):
+            continue
+        key = (entity_type, entity_id)
         if key in seen_entities or rel in seen_paths:
             continue
         limit = limits.get(entity_type, 0)
@@ -1154,7 +1499,6 @@ def project_cover_reference_image_paths(
         if entity_type == "cast":
             entity_id = str(item.get("entityId") or "").strip()
             state_refs: list[dict[str, Any]] = []
-            identity_refs: list[dict[str, Any]] = []
             cast_node = (
                 cast_registry.get(entity_id) if isinstance(cast_registry, dict) else {}
             )
@@ -1175,38 +1519,12 @@ def project_cover_reference_image_paths(
             selected = _select_cast_state_reference(
                 state_refs, _frame_cast_state_counts(graph, entity_id)
             )
-            if selected is None:
-                # State plates are what the poster wants. The identity
-                # composite is the last resort for a cast whose states have not
-                # rendered — the cover runs after reference_build, so a
-                # complete run does not reach here.
-                if entity_id:
-                    identity_refs = _cast_identity_reference_candidates(
-                        project_dir,
-                        entity_id,
-                        cast_node=cast_node,
-                        graph=graph,
-                        payload_image_path=image_path,
-                    )
-                elif _path_is_cast_identity_reference(image_path):
-                    identity_refs = _cast_identity_reference_candidates(
-                        project_dir,
-                        "",
-                        payload_image_path=image_path,
-                    )
             if selected is not None:
                 rel = selected["imagePath"]
                 item["imagePath"] = rel
                 item["imageKind"] = "cast_state"
                 item["stateTag"] = selected.get("stateTag")
                 item["ageTag"] = selected.get("ageTag")
-            elif identity_refs:
-                identity = identity_refs[0]
-                rel = identity["imagePath"]
-                item["imagePath"] = rel
-                item["imageKind"] = "cast_identity"
-                item["ageTag"] = identity.get("ageTag")
-                item.pop("stateTag", None)
             else:
                 item.pop("imagePath", None)
                 item.pop("referenceImagePath", None)
@@ -1248,8 +1566,15 @@ def build_project_cover_summary(
     restrict_to = (
         set(picked_narrative.get("entity_ids") or []) if picked_narrative else None
     )
+    narrative_principals = (
+        set(picked_narrative.get("principals") or []) if picked_narrative else set()
+    )
+    cast_roles = load_storyatom_cast_roles(project_dir)
     candidates = project_cover_entity_candidates(
-        project_dir, restrict_to=restrict_to
+        project_dir,
+        restrict_to=restrict_to,
+        cast_roles=cast_roles,
+        narrative_principals=narrative_principals,
     )
     top_entities = select_project_cover_entities(candidates)
     project_name = manifest.get("projectName") or onboarding.get("projectName") or project_dir.name
@@ -1846,6 +2171,12 @@ def generate_project_cover_art(
 
         top_entities = payload.get("topEntities") or []
         ref_images = project_cover_reference_image_paths(project_dir, top_entities)
+        top_entities = [
+            item
+            for item in top_entities
+            if isinstance(item, dict) and str(item.get("imagePath") or "").strip()
+        ]
+        payload["topEntities"] = top_entities
         payload["referenceImagePaths"] = [
             str(Path(path).relative_to(project_dir).as_posix())
             if Path(path).is_absolute() and Path(path).is_relative_to(project_dir)

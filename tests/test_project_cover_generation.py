@@ -17,6 +17,7 @@ from pipeline.project_cover import (
     ensure_project_cover_art,
     entities_edged_to_narrative,
     generate_project_cover_art,
+    load_storyatom_cast_roles,
     load_storyatom_cover_narratives,
     pick_cover_narrative,
     project_cover_entity_candidates,
@@ -413,7 +414,7 @@ def test_project_cover_entity_candidates_never_use_cast_identity_reference(tmp_p
     identity_path = tmp_path / "cast" / "composites" / "cast_nova_ref.png"
     identity_path.parent.mkdir(parents=True)
     identity_path.write_bytes(b"identity image")
-    state_path = tmp_path / "cast" / "variants" / "cast_nova_base.png"
+    state_path = tmp_path / "cast" / "variants" / "cast_nova_battle.png"
     state_path.parent.mkdir(parents=True)
     state_path.write_bytes(b"state image")
     (tmp_path / "graph").mkdir()
@@ -423,7 +424,7 @@ def test_project_cover_entity_candidates_never_use_cast_identity_reference(tmp_p
                 "frames": {
                     "f_001": {
                         "cast_visible": [
-                            {"cast_id": "cast_nova", "frame_id": "f_001", "active_state_tag": "base"}
+                            {"cast_id": "cast_nova", "frame_id": "f_001", "active_state_tag": "battle"}
                         ]
                     }
                 },
@@ -432,9 +433,55 @@ def test_project_cover_entity_candidates_never_use_cast_identity_reference(tmp_p
                         "display_name": "Nova",
                         "identity": {"hair": "black bob", "eyes": "brown"},
                         "state_variants": {
+                            "battle": {
+                                "state_tag": "battle",
+                                "media_path": "cast/variants/cast_nova_battle.png",
+                            },
                             "base": {
                                 "state_tag": "base",
                                 "media_path": "cast/variants/cast_nova_base.png",
+                            },
+                        },
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "cast" / "variants" / "cast_nova_base.png").write_bytes(b"base state")
+
+    candidates = project_cover_entity_candidates(tmp_path)
+
+    assert candidates[0]["entityType"] == "cast"
+    assert candidates[0]["imagePath"] == "cast/variants/cast_nova_battle.png"
+    assert candidates[0]["imageKind"] == "cast_state"
+    assert candidates[0]["stateTag"] == "battle"
+
+
+def test_project_cover_skips_cast_with_only_base_or_identity_plates(tmp_path: Path) -> None:
+    identity_path = tmp_path / "cast" / "composites" / "cast_mei_ref.png"
+    identity_path.parent.mkdir(parents=True)
+    identity_path.write_bytes(b"identity image")
+    base_state_path = tmp_path / "cast" / "variants" / "cast_mei_base.png"
+    base_state_path.parent.mkdir(parents=True, exist_ok=True)
+    base_state_path.write_bytes(b"base state")
+    (tmp_path / "graph").mkdir()
+    (tmp_path / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "frames": {
+                    "f_001": {
+                        "cast_visible": [{"cast_id": "cast_mei", "active_state_tag": "base"}],
+                    }
+                },
+                "cast": {
+                    "cast_mei": {
+                        "display_name": "Mei",
+                        "composite_path": "cast/composites/cast_mei_ref.png",
+                        "state_variants": {
+                            "base": {
+                                "state_tag": "base",
+                                "media_path": "cast/variants/cast_mei_base.png",
                             }
                         },
                     }
@@ -444,11 +491,7 @@ def test_project_cover_entity_candidates_never_use_cast_identity_reference(tmp_p
         encoding="utf-8",
     )
 
-    candidates = project_cover_entity_candidates(tmp_path)
-
-    assert candidates[0]["entityType"] == "cast"
-    assert candidates[0]["imagePath"] == "cast/variants/cast_nova_base.png"
-    assert candidates[0]["imageKind"] == "cast_state"
+    assert project_cover_entity_candidates(tmp_path) == []
 
 
 def test_project_cover_generation_rejects_stale_payload_state_from_other_cast(tmp_path: Path) -> None:
@@ -525,7 +568,7 @@ def test_project_cover_generation_rejects_stale_payload_state_from_other_cast(tm
     assert meta["topEntities"][0]["stateTag"] == "ceremony"
 
 
-def test_project_cover_generation_uses_cast_identity_when_no_state_reference_exists(tmp_path: Path) -> None:
+def test_project_cover_generation_skips_identity_when_no_authored_state_exists(tmp_path: Path) -> None:
     identity_path = tmp_path / "cast" / "composites" / "cast_mei_ref.png"
     identity_path.parent.mkdir(parents=True)
     identity_path.write_bytes(b"identity image")
@@ -545,8 +588,7 @@ def test_project_cover_generation_uses_cast_identity_when_no_state_reference_exi
     )
 
     def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
-        assert "--ref-images" in cmd
-        assert str(identity_path) in cmd[cmd.index("--ref-images") + 1]
+        assert "--ref-images" not in cmd
         out_path = Path(cmd[cmd.index("--out") + 1])
         Image.new("RGB", (1536, 2048), (20, 30, 40)).save(out_path, format="PNG")
         with out_path.open("ab") as handle:
@@ -575,15 +617,14 @@ def test_project_cover_generation_uses_cast_identity_when_no_state_reference_exi
     )
 
     meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
-    assert meta["referenceImagePaths"] == ["cast/composites/cast_mei_ref.png"]
-    assert meta["topEntities"][0]["imagePath"] == "cast/composites/cast_mei_ref.png"
-    assert meta["topEntities"][0]["imageKind"] == "cast_identity"
+    assert meta["referenceImagePaths"] == []
+    assert meta["topEntities"] == []
 
 
 def test_project_cover_v5_pre_frame_beats_select_generated_cast_reference(tmp_path: Path) -> None:
-    identity_path = tmp_path / "cast" / "composites" / "cast_mara_ref.png"
-    identity_path.parent.mkdir(parents=True)
-    identity_path.write_bytes(b"identity image")
+    state_path = tmp_path / "cast" / "variants" / "cast_mara_on_duty.png"
+    state_path.parent.mkdir(parents=True)
+    state_path.write_bytes(b"state image")
     (tmp_path / "graph").mkdir()
     # Current projects mirror schema-v5 into narrative_graph.json as well as
     # narrative_graph.v5.json; the cover loader must detect by schema, not name.
@@ -591,7 +632,18 @@ def test_project_cover_v5_pre_frame_beats_select_generated_cast_reference(tmp_pa
         json.dumps(
             {
                 "schema_version": 5,
-                "cast": [{"cast_id": "cast_mara", "name": "Mara"}],
+                "cast": [
+                    {
+                        "cast_id": "cast_mara",
+                        "name": "Mara",
+                        "states": [
+                            {
+                                "state_id": "on_duty",
+                                "reference_artifact_ids": ["cast/variants/cast_mara_on_duty.png"],
+                            }
+                        ],
+                    }
+                ],
                 "locations": [{"location_id": "loc_pier", "name": "Pier"}],
                 "props": [],
                 "scenes": [{"scene_id": "scene_1"}],
@@ -601,13 +653,13 @@ def test_project_cover_v5_pre_frame_beats_select_generated_cast_reference(tmp_pa
                         "scene_id": "scene_1",
                         "location_id": "loc_pier",
                         "performance": [{"cast_id": "cast_mara", "note": "holds the line"}],
-                        "cast_states": [{"entity_id": "cast_mara", "state_id": "base"}],
+                        "cast_states": [{"entity_id": "cast_mara", "state_id": "on_duty"}],
                     },
                     {
                         "beat_id": "beat_2",
                         "scene_id": "scene_1",
                         "location_id": "loc_pier",
-                        "cast_states": [{"entity_id": "cast_mara", "state_id": "base"}],
+                        "cast_states": [{"entity_id": "cast_mara", "state_id": "on_duty"}],
                     },
                 ],
                 "frames": [],
@@ -620,22 +672,34 @@ def test_project_cover_v5_pre_frame_beats_select_generated_cast_reference(tmp_pa
     mara = next(item for item in candidates if item["entityId"] == "cast_mara")
 
     assert mara["frameCount"] == 2
-    assert mara["imagePath"] == "cast/composites/cast_mara_ref.png"
-    assert mara["imageKind"] == "cast_identity"
+    assert mara["imagePath"] == "cast/variants/cast_mara_on_duty.png"
+    assert mara["imageKind"] == "cast_state"
 
 
 def test_project_cover_v5_pre_beat_entity_rung_selects_generated_cast_reference(
     tmp_path: Path,
 ) -> None:
-    identity_path = tmp_path / "cast" / "composites" / "cast_mara_ref.png"
-    identity_path.parent.mkdir(parents=True)
-    identity_path.write_bytes(b"identity image")
+    state_path = tmp_path / "cast" / "variants" / "cast_mara_on_duty.png"
+    state_path.parent.mkdir(parents=True)
+    state_path.write_bytes(b"state image")
     (tmp_path / "graph").mkdir()
     (tmp_path / "graph" / "narrative_graph.v5.json").write_text(
         json.dumps(
             {
                 "schema_version": 5,
-                "cast": [{"cast_id": "cast_mara", "name": "Mara", "tier": "key"}],
+                "cast": [
+                    {
+                        "cast_id": "cast_mara",
+                        "name": "Mara",
+                        "tier": "key",
+                        "states": [
+                            {
+                                "state_id": "on_duty",
+                                "reference_artifact_ids": ["cast/variants/cast_mara_on_duty.png"],
+                            }
+                        ],
+                    }
+                ],
                 "locations": [],
                 "props": [],
                 "scenes": [],
@@ -655,8 +719,10 @@ def test_project_cover_v5_pre_beat_entity_rung_selects_generated_cast_reference(
             "name": "Mara",
             "description": "",
             "frameCount": 1,
-            "imagePath": "cast/composites/cast_mara_ref.png",
-            "imageKind": "cast_identity",
+            "imagePath": "cast/variants/cast_mara_on_duty.png",
+            "castRole": "",
+            "imageKind": "cast_state",
+            "stateTag": "on_duty",
             "ageTag": "default",
         }
     ]
@@ -729,9 +795,9 @@ def test_generated_cover_refreshes_when_cast_reference_arrives(tmp_path: Path) -
         ),
         encoding="utf-8",
     )
-    identity_path = tmp_path / "cast" / "composites" / "cast_mei_ref.png"
-    identity_path.parent.mkdir(parents=True)
-    identity_path.write_bytes(b"identity image")
+    state_path = tmp_path / "cast" / "variants" / "cast_mei_ceremony.png"
+    state_path.parent.mkdir(parents=True)
+    state_path.write_bytes(b"state image")
     (tmp_path / "graph").mkdir()
     (tmp_path / "graph" / "narrative_graph.json").write_text(
         json.dumps(
@@ -742,7 +808,12 @@ def test_generated_cover_refreshes_when_cast_reference_arrives(tmp_path: Path) -
                 "cast": {
                     "cast_mei": {
                         "display_name": "Mei",
-                        "composite_path": "cast/composites/cast_mei_ref.png",
+                        "state_variants": {
+                            "ceremony": {
+                                "state_tag": "ceremony",
+                                "media_path": "cast/variants/cast_mei_ceremony.png",
+                            }
+                        },
                     }
                 },
             }
@@ -753,7 +824,7 @@ def test_generated_cover_refreshes_when_cast_reference_arrives(tmp_path: Path) -
 
     def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
         calls.append(cmd)
-        assert str(identity_path) in cmd[cmd.index("--ref-images") + 1]
+        assert str(state_path) in cmd[cmd.index("--ref-images") + 1]
         out_path = Path(cmd[cmd.index("--out") + 1])
         Image.new("RGB", (1536, 2048), (20, 30, 40)).save(out_path, format="PNG")
         with out_path.open("ab") as handle:
@@ -769,7 +840,9 @@ def test_generated_cover_refreshes_when_cast_reference_arrives(tmp_path: Path) -
                 "entityType": "cast",
                 "entityId": "cast_mei",
                 "frameCount": 1,
-                "imagePath": "cast/composites/cast_mei_ref.png",
+                "imagePath": "cast/variants/cast_mei_ceremony.png",
+                "imageKind": "cast_state",
+                "stateTag": "ceremony",
             }
         ],
     }
@@ -782,7 +855,7 @@ def test_generated_cover_refreshes_when_cast_reference_arrives(tmp_path: Path) -
 
     meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
     assert len(calls) == 1
-    assert meta["referenceImagePaths"] == ["cast/composites/cast_mei_ref.png"]
+    assert meta["referenceImagePaths"] == ["cast/variants/cast_mei_ceremony.png"]
 
 
 def test_generated_with_warning_cover_is_also_reference_refreshable(tmp_path: Path) -> None:
@@ -798,15 +871,25 @@ def test_generated_with_warning_cover_is_also_reference_refreshable(tmp_path: Pa
         ),
         encoding="utf-8",
     )
-    identity_path = tmp_path / "cast" / "composites" / "cast_mei_ref.png"
-    identity_path.parent.mkdir(parents=True)
-    identity_path.write_bytes(b"identity image")
+    state_path = tmp_path / "cast" / "variants" / "cast_mei_ceremony.png"
+    state_path.parent.mkdir(parents=True)
+    state_path.write_bytes(b"state image")
     (tmp_path / "graph").mkdir()
     (tmp_path / "graph" / "narrative_graph.json").write_text(
         json.dumps(
             {
-                "frames": {"f_001": {"cast_visible": [{"cast_id": "cast_mei"}]}},
-                "cast": {"cast_mei": {"display_name": "Mei"}},
+                "frames": {"f_001": {"cast_visible": [{"cast_id": "cast_mei", "active_state_tag": "ceremony"}]}},
+                "cast": {
+                    "cast_mei": {
+                        "display_name": "Mei",
+                        "state_variants": {
+                            "ceremony": {
+                                "state_tag": "ceremony",
+                                "media_path": "cast/variants/cast_mei_ceremony.png",
+                            }
+                        },
+                    }
+                },
             }
         ),
         encoding="utf-8",
@@ -1252,13 +1335,13 @@ def test_cover_selection_honours_the_per_kind_quota(tmp_path: Path) -> None:
     selected = select_project_cover_entities(project_cover_entity_candidates(project))
 
     kinds = [item["entityType"] for item in selected]
-    assert kinds.count("cast") == PROJECT_COVER_REFERENCE_QUOTA["cast"] == 5
+    assert kinds.count("cast") == PROJECT_COVER_REFERENCE_QUOTA["cast"] == 4
     assert kinds.count("location") == PROJECT_COVER_REFERENCE_QUOTA["location"] == 2
     assert kinds.count("prop") == PROJECT_COVER_REFERENCE_QUOTA["prop"] == 2
     # One image per cast member — never two plates of the same character.
     cast_ids = [item["entityId"] for item in selected if item["entityType"] == "cast"]
     assert len(cast_ids) == len(set(cast_ids))
-    assert len(project_cover_reference_image_paths(project, selected)) == 9
+    assert len(project_cover_reference_image_paths(project, selected)) == 8
 
 
 def _weighted_state_project(tmp_path: Path) -> Path:
@@ -1485,3 +1568,285 @@ def test_cover_records_the_reference_it_actually_sends(tmp_path: Path) -> None:
             for path in project_cover_reference_image_paths(project, selected)
         ]
         assert recorded == sent == ["cast/variants/cast_ada_storm.png"]
+
+
+def test_cover_candidates_rank_protagonist_and_narrative_principals_first(
+    tmp_path: Path,
+) -> None:
+    """Poster refs should lead with the SA protagonist, then a few other cast."""
+    state_path = "cast/variants/cast_mei_age_mei_adult_state_mei_everyday_training.png"
+    project = _cover_project(
+        tmp_path,
+        {
+            "cast": [
+                {
+                    "cast_id": "cast_mei",
+                    "name": "Mei",
+                    "states": [
+                        {
+                            "state_id": "state_mei_everyday_training",
+                            "reference_artifact_ids": [state_path],
+                        }
+                    ],
+                },
+                {
+                    "cast_id": "cast_lin",
+                    "name": "Lin",
+                    "states": [
+                        {
+                            "state_id": "state_lin_working",
+                            "reference_artifact_ids": [
+                                "cast/variants/cast_lin_age_lin_adult_state_lin_working_at_the_shop.png"
+                            ],
+                        }
+                    ],
+                },
+                {
+                    "cast_id": "cast_commander_zhao",
+                    "name": "Commander Zhao",
+                    "states": [
+                        {
+                            "state_id": "state_commander_zhao_garrison_command_dress",
+                            "reference_artifact_ids": [
+                                "cast/variants/cast_commander_zhao_age_commander_zhao_adult_state_commander_zhao_garrison_command_dress.png"
+                            ],
+                        }
+                    ],
+                },
+                {
+                    "cast_id": "crd_qinbing",
+                    "name": "Qinbing",
+                    "composite_path": "cast/composites/crd_qinbing_ref.png",
+                },
+            ],
+            "locations": [],
+            "props": [],
+            "frames": [
+                {
+                    "frame_id": "f_001",
+                    "visible_entity_ids": [
+                        "cast_mei",
+                        "cast_lin",
+                        "cast_commander_zhao",
+                        "crd_qinbing",
+                    ],
+                }
+            ],
+        },
+    )
+    _touch(project, state_path)
+    _touch(project, "cast/variants/cast_lin_age_lin_adult_state_lin_working_at_the_shop.png")
+    _touch(
+        project,
+        "cast/variants/cast_commander_zhao_age_commander_zhao_adult_state_commander_zhao_garrison_command_dress.png",
+    )
+    _touch(project, "cast/composites/crd_qinbing_ref.png")
+    _write_sa_sandbox(
+        project,
+        [
+            {
+                "cid": "nar_attention_vs_desire",
+                "title": "attention versus desire",
+                "spine": "Mei watches Lin tend orchids.",
+                "principals": ["cast_mei", "cast_lin"],
+            },
+            {"cid": "cast_mei", "role": "protagonist", "name": "Mei"},
+            {"cid": "cast_lin", "role": "mentor", "name": "Lin"},
+            {"cid": "cast_commander_zhao", "role": "antagonist", "name": "Commander Zhao"},
+            {"cid": "crd_qinbing", "name": "Qinbing"},
+        ],
+    )
+
+    selected = select_project_cover_entities(
+        project_cover_entity_candidates(
+            project,
+            restrict_to={"cast_mei", "cast_lin", "cast_commander_zhao", "crd_qinbing"},
+            cast_roles=load_storyatom_cast_roles(project),
+            narrative_principals={"cast_mei", "cast_lin"},
+        )
+    )
+    cast_ids = [item["entityId"] for item in selected if item["entityType"] == "cast"]
+
+    assert cast_ids[0] == "cast_mei"
+    assert cast_ids[1] == "cast_lin"
+    assert "cast_commander_zhao" in cast_ids
+    assert all(
+        item.get("imageKind") == "cast_state"
+        for item in selected
+        if item["entityType"] == "cast"
+    )
+    assert "crd_qinbing" not in cast_ids
+    assert len(cast_ids) <= PROJECT_COVER_REFERENCE_QUOTA["cast"]
+
+
+def test_cover_summary_ships_cast_state_refs_from_production_state_only(
+    tmp_path: Path,
+) -> None:
+    """Package-native projects may have no narrative_graph.v5.json on disk."""
+    graph_dir = tmp_path / "graph"
+    graph_dir.mkdir(parents=True)
+    state_path = "cast/variants/cast_mei_age_mei_adult_state_mei_everyday_training.png"
+    _touch(tmp_path, state_path)
+    (graph_dir / "production_state.json").write_text(
+        json.dumps(
+            {
+                "schema": "morpheus.production_state/v1",
+                "revision": 1,
+                "media_style": "live_clear",
+                "media_style_prefix": "live action cinematic.",
+                "artifacts": {
+                    "cast_mei": {
+                        "kind": "cast",
+                        "entity_id": "cast_mei",
+                        "image_artifact_id": "cast/composites/cast_mei_ref.png",
+                        "visible_label": "Mei",
+                    },
+                    "state_mei_everyday_training": {
+                        "kind": "cast_variant",
+                        "cast_id": "cast_mei",
+                        "entity_id": "cast_mei",
+                        "state_id": "state_mei_everyday_training",
+                        "age_id": "age_mei_adult",
+                        "image_artifact_id": state_path,
+                        "visible_label": "Mei Everyday",
+                    },
+                    "cast_lin": {
+                        "kind": "cast",
+                        "entity_id": "cast_lin",
+                        "image_artifact_id": "cast/composites/cast_lin_ref.png",
+                        "visible_label": "Lin",
+                    },
+                    "state_lin_working": {
+                        "kind": "cast_variant",
+                        "cast_id": "cast_lin",
+                        "state_id": "state_lin_working",
+                        "age_id": "age_lin_adult",
+                        "image_artifact_id": (
+                            "cast/variants/cast_lin_age_lin_adult_state_lin_working_at_the_shop.png"
+                        ),
+                    },
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    _touch(
+        tmp_path,
+        "cast/variants/cast_lin_age_lin_adult_state_lin_working_at_the_shop.png",
+    )
+    _write_sa_sandbox(
+        tmp_path,
+        [
+            {
+                "cid": "nar_attention_vs_desire",
+                "title": "attention versus desire",
+                "spine": "Mei watches Lin tend orchids for their own sake.",
+                "principals": ["cast_mei", "cast_lin"],
+            }
+        ],
+    )
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps({"projectName": "Orchid Cover"}), encoding="utf-8"
+    )
+    (tmp_path / "source_files").mkdir(exist_ok=True)
+    (tmp_path / "source_files" / "onboarding_config.json").write_text(
+        json.dumps({"mediaStyle": "live_clear"}), encoding="utf-8"
+    )
+
+    summary = build_project_cover_summary(tmp_path, log_warn=lambda *_: None, use_llm=False)
+    shipped = {item["entityId"]: item for item in summary["topEntities"]}
+
+    assert summary["narrativeId"] == "nar_attention_vs_desire"
+    assert "cast_mei" in shipped
+    assert shipped["cast_mei"]["imageKind"] == "cast_state"
+    assert shipped["cast_mei"]["imagePath"] == state_path
+
+    refs = project_cover_reference_image_paths(tmp_path, summary["topEntities"])
+    assert any(Path(path).name == Path(state_path).name for path in refs)
+
+
+def test_cover_generation_sends_state_refs_with_media_prefix_and_narrative(
+    tmp_path: Path,
+) -> None:
+    state_path = "cast/variants/cast_mei_age_mei_adult_state_mei_everyday_training.png"
+    project = tmp_path / "production_cover"
+    project.mkdir()
+    graph_dir = project / "graph"
+    graph_dir.mkdir(parents=True)
+    _touch(project, state_path)
+    (graph_dir / "production_state.json").write_text(
+        json.dumps(
+            {
+                "schema": "morpheus.production_state/v1",
+                "revision": 1,
+                "artifacts": {
+                    "state_mei_everyday_training": {
+                        "kind": "cast_variant",
+                        "cast_id": "cast_mei",
+                        "state_id": "state_mei_everyday_training",
+                        "age_id": "age_mei_adult",
+                        "image_artifact_id": state_path,
+                        "visible_label": "Mei",
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    _write_sa_sandbox(
+        project,
+        [
+            {
+                "cid": "nar_attention_vs_desire",
+                "title": "attention versus desire",
+                "spine": "Mei watches Lin tend orchids for their own sake.",
+                "principals": ["cast_mei"],
+            }
+        ],
+    )
+    (project / "project_manifest.json").write_text(
+        json.dumps({"projectName": "Orchid Cover"}), encoding="utf-8"
+    )
+    (project / "source_files").mkdir(exist_ok=True)
+    (project / "source_files" / "onboarding_config.json").write_text(
+        json.dumps(
+            {
+                "mediaStyle": "live_clear",
+                "mediaStylePrefix": "live action cinematic prefix.",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    seen: dict[str, Any] = {}
+
+    def fake_stream(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        seen["prompt"] = cmd[cmd.index("--prompt") + 1]
+        seen["refs"] = cmd[cmd.index("--ref-images") + 1] if "--ref-images" in cmd else ""
+        out = Path(cmd[cmd.index("--out") + 1])
+        out.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (32, 48), (10, 10, 10)).save(out)
+        with out.open("ab") as handle:
+            handle.write(b"\0" * MIN_VALID_SIZE)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    generate_project_cover_art(
+        project,
+        dry_run=False,
+        force_regenerate=True,
+        context=_cover_context(
+            project,
+            fake_stream,
+            summary_builder=lambda path: build_project_cover_summary(
+                path, log_warn=lambda *_: None, use_llm=False
+            ),
+        ),
+    )
+
+    assert seen["refs"]
+    ref_paths = [Path(part.strip()) for part in str(seen["refs"]).split(",") if part.strip()]
+    assert any(path.name == Path(state_path).name for path in ref_paths)
+    assert "live action cinematic prefix." in seen["prompt"]
+    assert "Narrative thread: attention versus desire" in seen["prompt"]
+    assert "Mei watches Lin tend orchids" in seen["prompt"]
+    assert "Use the provided reference images" in seen["prompt"]
