@@ -503,11 +503,52 @@ def video_agent_intake_problems(
     return problems
 
 
+def video_agent_emit_problems(
+    store: Any,
+    agent_name: str,
+    subject: str | None,
+    value: dict[str, Any],
+    scope: str | None = None,
+) -> list[str]:
+    """Validate a candidate Video layer before it becomes predecessor state."""
+    if not subject:
+        return [f"{agent_name}: layered video emit has no container subject"]
+    try:
+        view, frames, opener = canonical_video_context(store, subject, scope)
+    except Exception as exc:
+        return [
+            f"{agent_name}: could not resolve canonical video emit context for "
+            f"{subject}: {type(exc).__name__}: {exc}"
+        ]
+
+    if agent_name == "clip_planner_agent":
+        return [
+            f"{agent_name}: {problem}"
+            for problem in _clip_plan_problems(value, frames)
+        ]
+    if agent_name == "video_acting_agent":
+        opener_fields = dict(opener.fields or {}) if opener is not None else {}
+        clip_plan = opener_fields.get("video_clip_plan_v2")
+        if not isinstance(clip_plan, dict):
+            return [
+                f"{agent_name}: video_clip_plan_v2 is missing on the canonical opener"
+            ]
+        return [
+            f"{agent_name}: {problem}"
+            for problem in _acting_plan_problems(
+                value, clip_plan, view, subject, frames
+            )
+        ]
+    return []
+
+
 __all__ = [
     "VIDEO_LAYER_FIELDS",
     "VIDEO_LAYER_FORMATS",
     "VIDEO_LAYER_REQUIRES",
     "canonical_video_context",
+    "effective_spoken_dialogue",
     "frame_container_id",
+    "video_agent_emit_problems",
     "video_agent_intake_problems",
 ]

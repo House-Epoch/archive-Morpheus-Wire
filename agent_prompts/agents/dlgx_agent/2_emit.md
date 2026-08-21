@@ -45,9 +45,26 @@ Two call shapes: **roster** (first) then **authored lines**. Keep them distinct.
 
 Emit **evidence, never extent**. Empty evidence + honest graph warrant is valid. Sufficient tagged speech => `pass: none`. Chrono verbal-act cue with empty `dialogue[]` => fill window, not silence.
 
+## Replacement identity
+
+`rewords` is structural, not optional decoration:
+
+- On a roster `pass: refine`, every emitted replacement line must carry the
+  exact source `dlg_` id in `rewords`.
+- If the new line preserves, trims, translates, modernizes, or otherwise
+  performs an existing `dlg_`, it is a replacement even when the words happen
+  to remain identical. Emit `rewords`; do not rely on `evidence[]` or `warrant`
+  to imply the relationship.
+- Omit `rewords` only for a genuinely net-new line filling narrated or
+  graph-authored speech that has no source `dlg_`.
+- Before emitting, compare each node to the roster decision: `refine` requires
+  `rewords`; `fill` / `invent` must not falsely claim one.
+
 ## Fail conditions
 - Under STRICT: authoring/altering spoken script
 - Editing/reordering/removing `dlg_`; inventing undeclared story truth
+- Emitting a refined or source-derived line without its exact `rewords: dlg_...`
+- Using `evidence[]` as a substitute for `rewords`
 - Ignoring chrono cues; piling multi-beat talk on one short `chr_`
 - Consequential dialogue on `xtr_`/`crd_`; ambient lines that change story
 - Ratio quotas; extent fields; minting outside `dlgx_`

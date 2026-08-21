@@ -30,12 +30,38 @@ Mint nothing. Patch the same canonical first `video_` leaf as Clip Planner. Owne
 | `delivery` | yes | performance manner |
 | `reaction_after_s` | no | silent reaction room after the line |
 
-Union of assigned ids = complete spoken production set. Speakerless narration omitted. If `dlgx_.rewords` a `dlg_`, schedule the replacement once and not the source. No exact word rewrites; no clip/camera changes.
+## Exact-ledger procedure
+
+The provider input ends with a `FINAL VIDEO V2 EXECUTION LEDGER`. Treat that
+ledger—not the larger registry—as the closed input set for this emit:
+
+1. Copy every `effective_dialogue[].dialogue_id` into
+   `dialogue_ownership[]` exactly once. Copy no other dialogue id.
+2. `effective_dialogue[]` has already removed a source `dlg_` when an authored
+   `dlgx_.rewords` replaces it. Never schedule both the source and replacement.
+3. Use only the listed `clip_budgets[].clip_id` and segment budgets. For every
+   row, `0 <= start_s < end_s <=` that segment's exact budget.
+4. Times are local to each `(clip_id, segment)`. They restart at `0` for a new
+   clip or extension. Rows may overlap only when both performances truly
+   overlap; then name the other dialogue id in `overlap_with[]`.
+5. Leave audible reaction room where the budget permits. A line's
+   `reaction_after_s` is duration, not an absolute timestamp, and must not push
+   the performance beyond its segment budget.
+6. Before emitting, count the ledger and your rows. The counts and id sets must
+   match exactly. If the dialogue cannot fit, do not fabricate out-of-budget
+   times or omit lines; report the conflict in `findings[]`.
+
+Union of assigned ids = the complete effective spoken production set.
+Speakerless narration is omitted. No exact word rewrites; no clip/camera
+changes.
 
 ## Fail conditions
 - Patching any field but `video_acting_plan_v2`
 - Duplicate ownership; line in both primary and extension
+- Scheduling both a source `dlg_` and the `dlgx_` that replaces it
+- Omitting any id from the final effective-dialogue ledger, or adding an id not in it
 - Unknown `clip_id`; timestamps outside budget; rewriting dialogue text
+- Treating times as scene-global instead of restarting inside each clip/segment
 - Planning each clip in isolation and reusing another clip's line
 - Prose / markdown / second object instead of one JSON envelope
 

@@ -32,9 +32,34 @@ Mint nothing. Patch the canonical first `video_` leaf for the container. Owned f
 
 Frame roles use the closed vocabulary (e.g. `opening_anchor`, `terminal_anchor`). Do not author `event_ids[]` / `movement_ids[]` / acting / motion prose.
 
+## Capacity procedure
+
+The provider input ends with a `FINAL VIDEO V2 EXECUTION LEDGER`. Its
+`effective_dialogue[]` rows are the exact spoken production set for this
+container after authored replacements and narration filtering.
+
+Plan enough clip time for that ledger before emitting:
+
+1. Read every effective line and estimate its performed duration, including
+   natural pauses and reaction room. Do not count a replaced source `dlg_` as a
+   second audible line.
+2. Partition the consecutive visual anchors into enough clips to make the
+   spoken performance feasible. The smallest rational set does **not** mean
+   collapsing a dialogue-heavy scene into one overfilled clip.
+3. `primary_duration_s` is an integer `2..15`. Use
+   `extension_budget_s` (`0` or integer `2..15`) only for the same continuous
+   performance; otherwise start another clip at the next consecutive anchor.
+4. Sum the authored primary and extension capacity and verify it can hold the
+   complete effective ledger. Later agents may allocate that capacity but may
+   not lengthen it, omit lines, or move lines outside it.
+5. Before emitting, verify every approved frame appears exactly once, clip
+   sequence is `1..N`, each clip-local frame order restarts at `1`, and
+   `clip_count == len(clips)`.
+
 ## Fail conditions
 - Patching any field but `video_clip_plan_v2`, or wrong/non-opener `video_` leaf
 - Frame owned twice / skipped / non-consecutive; missing opening anchor
+- Choosing too little primary + extension capacity for the final effective-dialogue ledger
 - Treating every graph image as a required reference
 - Pre-authoring acting or motion decisions
 - Prose / markdown / second object instead of one JSON envelope

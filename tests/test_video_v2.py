@@ -164,6 +164,20 @@ class VideoV2ContractTests(unittest.TestCase):
         self.assertIn("do not emit a numeric priority", prompt)
         self.assertIn("Package code mechanically gathers those exact edges", prompt)
         self.assertIn("restarting at `1` for every clip", prompt)
+        self.assertIn("FINAL VIDEO V2 EXECUTION LEDGER", prompt)
+        self.assertIn("too little primary + extension capacity", prompt)
+
+    def test_acting_and_motion_prompts_enforce_closed_execution_ledger(self) -> None:
+        from storyatom.agents.roles import default_prompts
+
+        prompts = default_prompts()
+        acting = prompts.role_text("video_acting_agent") or ""
+        motion = prompts.role_text("video_motion_agent") or ""
+        self.assertIn("Copy every `effective_dialogue[].dialogue_id`", acting)
+        self.assertIn("Never schedule both the source and replacement", acting)
+        self.assertIn("restart at `0` for a new", acting)
+        self.assertIn("exactly one `clips[]` row", motion)
+        self.assertIn("Use only dialogue ids assigned", motion)
 
     def test_second_clip_uses_clip_local_frame_order(self) -> None:
         self._write_layers()

@@ -28,11 +28,13 @@ class _CapturingClient:
     def __init__(self, response: dict) -> None:
         self.response = response
         self.images = "unset"
+        self.user = ""
         self.calls = 0
 
     async def chat_json(self, _system, _user, **kwargs):
         self.calls += 1
         self.images = kwargs.get("images")
+        self.user = _user
         return LlmResult(
             content=json.dumps(self.response),
             model="grok-test",
@@ -107,6 +109,41 @@ class VideoV2IntakeTests(unittest.TestCase):
             "findings": [],
         }
 
+    def _seed_reworded_dialogue(self) -> None:
+        self.store.write_node(
+            cid="dlg_source",
+            type="dialogue",
+            wave="3",
+            authored_by="dialogue_agent",
+            run="r",
+            fields={"speaker": "cast_mei", "text": "Source line.", "mode": "spoken"},
+        )
+        self.store.write_node(
+            cid="dlgx_scene_0001_0001",
+            type="dialogue",
+            wave="3.2",
+            authored_by="dlgx_agent",
+            run="r",
+            fields={
+                "speaker": "cast_mei",
+                "text": "Production line.",
+                "mode": "spoken",
+                "rewords": "dlg_source",
+            },
+        )
+        frame = self.store.node(self.frames[0])
+        assert frame is not None
+        fields = dict(frame.fields or {})
+        fields["dialogue"] = ["dlg_source", "dlgx_scene_0001_0001"]
+        self.store.write_node(
+            cid=frame.cid,
+            type=frame.type,
+            wave="6",
+            authored_by="frame_agent",
+            run="r",
+            fields=fields,
+        )
+
     def _motion_plan(self) -> dict:
         return {
             "format": "storyatom.video_motion_plan.v2",
@@ -146,6 +183,110 @@ class VideoV2IntakeTests(unittest.TestCase):
         self.assertEqual(result.usage["finish_reason"], "preflight_blocked")
         self.assertTrue(any("video_clip_plan_v2 is missing" in item for item in result.problems))
         self.assertEqual(client.calls, 0)
+
+    def test_acting_receives_closed_effective_dialogue_and_budget_ledger(self) -> None:
+        self._seed_reworded_dialogue()
+        opener = f"video_{self.frames[0]}"
+        self.store.patch_field(
+            opener,
+            "video_clip_plan_v2",
+            self._clip_plan(),
+            author="clip_planner_agent",
+            run="r",
+        )
+        acting = self._acting_plan()
+        acting["dialogue_ownership"] = [{
+            "dialogue_id": "dlgx_scene_0001_0001",
+            "clip_id": "clip_scene_0001_0001",
+            "segment": "primary",
+            "speaker_id": "cast_mei",
+            "start_s": 0.5,
+            "end_s": 2.0,
+            "delivery": "quietly",
+        }]
+        client = _CapturingClient({
+            "patches": [{
+                "cid": opener,
+                "field": "video_acting_plan_v2",
+                "value": acting,
+            }],
+            "has_more": False,
+        })
+
+        result = asyncio.run(call_agent(
+            spec=AGENTS["video_acting_agent"],
+            payload=self._payload(),
+            client=client,
+            store=self.store,
+            run="r",
+            subject="scene_0001",
+        ))
+
+        self.assertTrue(result.parsed)
+        ledger = client.user.split(
+            "# FINAL VIDEO V2 EXECUTION LEDGER", 1
+        )[-1]
+        self.assertIn('"dialogue_id": "dlgx_scene_0001_0001"', ledger)
+        self.assertNotIn('"dialogue_id": "dlg_source"', ledger)
+        self.assertIn('"primary_duration_s": 6', ledger)
+        self.assertIn("ids must equal effective_dialogue ids exactly once", ledger)
+
+    def test_invalid_acting_emit_is_refused_in_its_own_wave(self) -> None:
+        self._seed_reworded_dialogue()
+        opener = f"video_{self.frames[0]}"
+        self.store.patch_field(
+            opener,
+            "video_clip_plan_v2",
+            self._clip_plan(),
+            author="clip_planner_agent",
+            run="r",
+        )
+        acting = self._acting_plan()
+        acting["dialogue_ownership"] = [
+            {
+                "dialogue_id": "dlg_source",
+                "clip_id": "clip_scene_0001_0001",
+                "segment": "primary",
+                "speaker_id": "cast_mei",
+                "start_s": 0.5,
+                "end_s": 2.0,
+                "delivery": "duplicated source",
+            },
+            {
+                "dialogue_id": "dlgx_scene_0001_0001",
+                "clip_id": "clip_scene_0001_0001",
+                "segment": "primary",
+                "speaker_id": "cast_mei",
+                "start_s": 5.0,
+                "end_s": 8.0,
+                "delivery": "outside the six-second budget",
+            },
+        ]
+        client = _CapturingClient({
+            "patches": [{
+                "cid": opener,
+                "field": "video_acting_plan_v2",
+                "value": acting,
+            }],
+            "has_more": False,
+        })
+
+        result = asyncio.run(call_agent(
+            spec=AGENTS["video_acting_agent"],
+            payload=self._payload(),
+            client=client,
+            store=self.store,
+            run="r",
+            subject="scene_0001",
+        ))
+
+        self.assertFalse(result.parsed)
+        self.assertEqual(result.patch_writes, [])
+        self.assertTrue(any("not canonical dialogue" in item for item in result.problems))
+        self.assertTrue(any("timing does not fit" in item for item in result.problems))
+        stored = self.store.node(opener)
+        assert stored is not None
+        self.assertNotIn("video_acting_plan_v2", stored.fields or {})
 
     def test_motion_never_calls_provider_until_acting_emit_exists(self) -> None:
         opener = f"video_{self.frames[0]}"
