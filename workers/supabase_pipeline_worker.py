@@ -4698,11 +4698,33 @@ async def _replan_fenced_authoring_transition(
     transaction bind the unspent hold (when present) and queue media-only work
     against the output revision while releasing the project fence.
     """
+    def _decline(guard: str, **detail: Any) -> None:
+        """Name the fail-closed guard that refused this transition.
+
+        Every rejection below used to be a bare ``return None``, so a declined
+        replan was indistinguishable from one that never ran: the job just
+        hard-failed with ``authoring_revision_replan_required`` and waited for a
+        human to press Retry. WARNING level so core.logging write-through puts
+        the guard name in morpheuswire_pipeline_events, where it is queryable
+        per project instead of only tailable in a deploy log.
+        """
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "worker_authoring_revision_auto_replan_declined",
+            project_id=project_id,
+            job_key=job_key,
+            guard=guard,
+            expected_authoring_revision=expected_authoring_revision or None,
+            **detail,
+        )
+        return None
+
     transition_match = _AUTHORING_REVISION_TRANSITION_RE.search(
         "\n".join(stdout_tail[-40:] + stderr_tail[-40:])
     )
     if transition_match is None:
-        return None
+        return _decline("transition_marker_absent")
     old_revision = str(transition_match.group("old") or "").strip()
     new_revision = str(transition_match.group("new") or "").strip()
     if (
@@ -4710,7 +4732,11 @@ async def _replan_fenced_authoring_transition(
         or not new_revision
         or old_revision != expected_authoring_revision
     ):
-        return None
+        return _decline(
+            "transition_endpoints_unusable",
+            old_revision=old_revision or None,
+            new_revision=new_revision or None,
+        )
 
     current_payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
     binding_mode = str(
@@ -4739,7 +4765,11 @@ async def _replan_fenced_authoring_transition(
         # inherit stale retry diagnostics from a prior terminal upsert; their
         # unbound voucher/hold is the authoritative evidence, and those stale
         # keys are stripped from the media-only handoff below.
-        return None
+        return _decline(
+            "authoring_child_did_not_run",
+            targeted_retry=targeted_retry,
+            already_media_only=already_media_only,
+        )
     if binding_mode == "deferred":
         pass
     elif binding_mode == "bound" and old_revision == new_revision:
@@ -4747,7 +4777,7 @@ async def _replan_fenced_authoring_transition(
     else:
         # Bound A may finance A, but never B. Missing binding evidence is also
         # fail-closed so rolling deploys cannot infer authority from a hold.
-        return None
+        return _decline("spend_binding_not_authorized", binding_mode=binding_mode or None)
 
     from pipeline.ensemble.spend import (
         authorization_database_row,
@@ -4759,8 +4789,13 @@ async def _replan_fenced_authoring_transition(
     from pipeline.media.items import paid_stage_scopes_for_job
     from pipeline.storyatom.adapter import current_authoring_revision
 
-    if str(current_authoring_revision(project_dir) or "").strip() != new_revision:
-        return None
+    tree_revision = str(current_authoring_revision(project_dir) or "").strip()
+    if tree_revision != new_revision:
+        return _decline(
+            "tree_revision_is_not_the_transition_output",
+            tree_revision=tree_revision or None,
+            new_revision=new_revision,
+        )
 
     plans: list[Any] = []
     required_max_usd = 0.0
@@ -4780,12 +4815,18 @@ async def _replan_fenced_authoring_transition(
             project_dir=project_dir,
             only=stage_only,
         )
-        if str(getattr(plan, "authoring_revision", "") or "").strip() != new_revision:
-            return None
+        plan_revision = str(getattr(plan, "authoring_revision", "") or "").strip()
+        if plan_revision != new_revision:
+            return _decline(
+                "spend_plan_revision_mismatch",
+                stage=str(stage),
+                plan_revision=plan_revision or None,
+                new_revision=new_revision,
+            )
         plans.append(plan)
         required_max_usd += float(plan.estimated_max_usd or 0.0)
     if not plans:
-        return None
+        return _decline("no_paid_stage_requires_spend")
 
     if economy_hold_id:
         hold_rows = await persistence.select_rows(
@@ -4798,19 +4839,40 @@ async def _replan_fenced_authoring_transition(
         )
         hold = hold_rows[0] if hold_rows else None
         if not isinstance(hold, dict):
-            return None
+            return _decline("hold_row_missing", hold_id=economy_hold_id)
         hold_revision = str(hold.get("authoring_revision") or "").strip()
         required_hold_revision = "" if binding_mode == "deferred" else old_revision
+        hold_estimated_usd = float(hold.get("estimated_cost_usd") or 0.0)
         if (
             str(hold.get("pipeline_job_id") or "") != f"{project_id}:{job_key}"
             or str(hold.get("status") or "") != "held"
             or hold_revision != required_hold_revision
             or float(hold.get("actual_cost_usd") or 0.0) != 0.0
             or hold.get("settled_credits") is not None
-            or float(hold.get("estimated_cost_usd") or 0.0) + 1e-9
-            < required_max_usd
         ):
-            return None
+            return _decline(
+                "hold_not_an_unspent_claim_for_this_job",
+                hold_id=economy_hold_id,
+                hold_status=str(hold.get("status") or "") or None,
+                hold_revision=hold_revision or None,
+                required_hold_revision=required_hold_revision or None,
+            )
+        if hold_estimated_usd + 1e-9 < required_max_usd:
+            # The hold was sized against revision A; required_max_usd is
+            # re-derived from revision B. Authoring is *expected* to change the
+            # shot count, so B can legitimately cost more than the voucher the
+            # first claim took out. That is not authority to overspend, so the
+            # transition still stops here — but the caller requeues instead of
+            # dead-ending, which re-dispatches against B and takes a correctly
+            # sized hold. Observed 2026-08-21 on frame_generation: hold
+            # $1.156 vs required $1.224 hard-failed a recoverable job.
+            return _decline(
+                "hold_too_small_for_the_new_revision",
+                hold_id=economy_hold_id,
+                hold_estimated_usd=round(hold_estimated_usd, 6),
+                required_max_usd=round(required_max_usd, 6),
+                shortfall_usd=round(required_max_usd - hold_estimated_usd, 6),
+            )
 
     for plan in plans:
         if binding_mode == "deferred" and old_revision != new_revision:
@@ -4909,7 +4971,7 @@ async def _replan_fenced_authoring_transition(
         replan_payload.pop(stale_key, None)
     replanner = getattr(persistence, "replan_pipeline_job_revision_if_owned", None)
     if not callable(replanner):
-        return None
+        return _decline("persistence_cannot_replan")
     transitioned = await replanner(
         project_id=project_id,
         job_key=job_key,
@@ -9853,6 +9915,63 @@ async def _run_claimed_job_body(
                         **replan_result,
                     )
                     return
+                # The in-place replan declined (see the guard name in
+                # worker_authoring_revision_auto_replan_declined). The work is
+                # still recoverable: the bridge stopped *before* paid media, and
+                # a fresh dispatch re-pins to the authored revision and takes a
+                # correctly sized hold. That is exactly what Studio's Retry
+                # button does, so do it here instead of hard-failing and waiting
+                # for someone to press it. Bounded like the sibling
+                # provider_output_invalid requeue above so a genuinely stuck
+                # transition still surfaces as a failure.
+                prior_payload = (
+                    job.get("payload") if isinstance(job.get("payload"), dict) else {}
+                )
+                replan_retry_count = int(
+                    prior_payload.get("authoring_replan_retry_count") or 0
+                )
+                if replan_retry_count < 2:
+                    retry_payload = progress_state.snapshot_payload(
+                        target_phase=target_phase
+                    )
+                    retry_payload["authoring_replan_retry_count"] = (
+                        replan_retry_count + 1
+                    )
+                    requeued = await _requeue_transient_supabase_job(
+                        persistence,
+                        job,
+                        project_id=project_id,
+                        job_key=job_key,
+                        target_phase=target_phase,
+                        active_phase=target_phase,
+                        progress=int((post_exit_row or {}).get("progress") or 0),
+                        payload=retry_payload,
+                        reason="authoring_revision_replan_declined",
+                        error_summary=(
+                            "Authoring changed the Story Atom revision; requeued "
+                            "to replan against the authored revision."
+                        ),
+                    )
+                    if requeued:
+                        if usage_handle is not None and tracker is not None:
+                            with suppress(Exception):
+                                await tracker.complete_job(
+                                    usage_handle,
+                                    status="interrupted",
+                                    metadata={
+                                        "reason": "authoring_revision_replan_declined",
+                                        "retry_count": replan_retry_count + 1,
+                                    },
+                                )
+                        log_event(
+                            LOGGER,
+                            logging.WARNING,
+                            "worker_authoring_revision_replan_requeued",
+                            project_id=project_id,
+                            job_key=job_key,
+                            retry_count=replan_retry_count + 1,
+                        )
+                        return
 
             # Don't unlink on failure — operator may need the partial output
             # for diagnosis.

@@ -91,6 +91,20 @@ ASSET_SCAFFOLD_KINDS = (
 # (`graph/`, `wiki/`, `intake/`, `status.json`, `usage.json`, the reports),
 # so the sockets still have the graph they read from.
 _SCAFFOLD_SKIP_STORY_ATOM_SEGMENTS = ("map", "agents")
+
+# The same shape as the Story Atom scratch above. Packaged reference grids are
+# staged under a hidden `.morpheus-staging/` cache beside the producer's output;
+# it is rebuilt per run and no read replica opens it. `guess_asset_kind` has no
+# prefix for those paths either, so every file lands in `project_file` and rides
+# into the scaffold set. Measured on `orchid_short_film_e2e_0820`: 148 rows /
+# 20.6 MB, 104 of them PNGs, and because the web read path force-refreshes they
+# were all re-fetched on every workspace open — 104 of 183 downloads, ~57% of
+# the hydrate, for bytes nothing reads.
+#
+# Both spellings are listed because `_normalize_rel_path` strips the leading dot
+# (`lstrip("./")` drops a character set, not a `./` prefix), so rows registered
+# today carry the undotted name while the producer writes the dotted one.
+_SCAFFOLD_SKIP_ROOT_SEGMENTS = ("morpheus-staging", ".morpheus-staging")
 _LEGACY_NARRATIVE_GRAPH_PATHS = frozenset(
     {"graph/narrative_graph.v5.json", "graph/narrative_graph.json"}
 )
@@ -267,10 +281,10 @@ def _merge_hydrated_production_state(target: Path, remote: bytes) -> bytes:
 def is_scaffold_hydrate_path(rel: str) -> bool:
     """Should `rel` be pulled down on a scaffold-only (web read path) hydrate?
 
-    Only excludes Story Atom's per-agent and per-node scratch. Everything
-    else stays in scope: a coordination file that silently stopped arriving
-    is a blank tab with nothing logged, which is the failure this whole
-    surface already exists to avoid.
+    Only excludes producer scratch: Story Atom's per-agent and per-node trail,
+    and the staged reference-grid cache. Everything else stays in scope: a
+    coordination file that silently stopped arriving is a blank tab with nothing
+    logged, which is the failure this whole surface already exists to avoid.
     """
     if not rel:
         return False
@@ -280,6 +294,8 @@ def is_scaffold_hydrate_path(rel: str) -> bool:
     if _is_story_atom_store_asset_path(rel):
         return False
     parts = rel.split("/")
+    if parts[0] in _SCAFFOLD_SKIP_ROOT_SEGMENTS:
+        return False
     # story_atom/<sandbox_slug>/<segment>/...
     if len(parts) > 3 and parts[0] == "story_atom":
         return parts[2] not in _SCAFFOLD_SKIP_STORY_ATOM_SEGMENTS
@@ -537,7 +553,34 @@ def _parse_iso_timestamp_seconds(value: str) -> float | None:
 
 
 def _normalize_rel_path(value: str | Path) -> str:
-    return Path(value).as_posix().lstrip("./")
+    """Project-relative POSIX path that can be joined onto a project dir.
+
+    A leading dot is significant: producers write hidden scratch beside their
+    output (`.pipeline/staging/`, `.morpheus-staging/`). The previous
+    `lstrip("./")` stripped a character *set* rather than a `./` prefix, so
+    every root-level hidden path was silently renamed — `.morpheus-staging`
+    was stored as `morpheus-staging` and restored to a directory the producer
+    never reads, and the `.pipeline/staging/` exclusion in
+    `should_persist_rel_path` could never match its own normalised input.
+
+    That strip was also the only thing keeping `..` from climbing out of the
+    project dir once a stored logical path is joined back on, so resolve the
+    traversal explicitly instead. Doing it segment-wise also closes the case
+    the old form missed entirely: it only ever looked at the *start* of the
+    string, so an interior `a/../b` survived untouched.
+    """
+    parts: list[str] = []
+    for part in Path(value).as_posix().split("/"):
+        if not part or part == ".":
+            continue
+        if part == "..":
+            # Resolve within the tree; a climb above the root is dropped
+            # rather than escaping it.
+            if parts:
+                parts.pop()
+            continue
+        parts.append(part)
+    return "/".join(parts)
 
 
 def _stamp_local_production_storage_pointer(
@@ -764,6 +807,13 @@ def should_persist_rel_path(rel_path: str | Path) -> bool:
     if rel.startswith("logs/"):
         return False
     if rel.startswith(".pipeline/staging/"):
+        return False
+    # Staged reference grids are rebuilt from the graph on every packaging run
+    # and no consumer reads them back, so they are scratch in the same sense as
+    # `.pipeline/staging/` above. They were being uploaded (and counted into the
+    # web scaffold set) only because normalisation used to erase the leading dot
+    # and this rule never saw the path it was written for.
+    if rel.startswith((".morpheus-staging/", "morpheus-staging/")):
         return False
     if rel.startswith("dispatch/manifest_queue/"):
         return False

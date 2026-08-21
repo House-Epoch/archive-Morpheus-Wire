@@ -4,6 +4,9 @@ import asyncio
 from datetime import datetime, timezone
 import json
 
+import pytest
+from fastapi import HTTPException
+
 import persistence.runtime as persistence_runtime
 import web.sidecar_app as server
 
@@ -208,3 +211,87 @@ def test_video_approval_enqueues_export_immediately(tmp_path, monkeypatch) -> No
             {},
         )
     ]
+
+
+@pytest.mark.parametrize("gate", ["skeleton", "outline"])
+def test_outline_approval_starts_the_spatial_build_under_either_spelling(
+    gate, tmp_path, monkeypatch
+) -> None:
+    """`outline` is the spec's name for this rung and `skeleton` the UI alias.
+
+    Dispatching on the alias alone let an approve sent under the name the
+    workspace itself publishes (`executionState.gate`) validate, fall through
+    to the terminal `else`, and answer 200 without recording the approval or
+    queueing phase 3 — so the project sat at `skeleton_review` reporting
+    "Review and approve this step to continue." however often it was clicked.
+    """
+    project_id = "project-test"
+    state: dict = {"approvals": {}}
+    spawned: list[tuple[str, int, dict]] = []
+    synced: list[dict] = []
+
+    async def sync_checkpoint(_project_id, approvals, **kwargs) -> None:
+        synced.append({"approvals": approvals, **kwargs})
+
+    async def spawn(job_name: str, target_phase: int, **kwargs) -> None:
+        spawned.append((job_name, target_phase, kwargs))
+
+    async def snapshot(_project_id: str) -> dict:
+        return {"id": project_id}
+
+    monkeypatch.setattr(server, "PROJECT_DIR", tmp_path)
+    monkeypatch.setattr(server, "_assert_project", lambda _project_id: tmp_path)
+    monkeypatch.setattr(server, "_workspace_state", lambda: state)
+    monkeypatch.setattr(
+        server,
+        "_apply_gate_approval",
+        lambda _state, _gate: {"skeletonApprovedAt": "2026-08-21T00:00:00+00:00"},
+    )
+    monkeypatch.setattr(server, "_sync_checkpoint_state_to_supabase", sync_checkpoint)
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", spawn)
+    monkeypatch.setattr(server, "_workspace_snapshot_async", snapshot)
+
+    result = asyncio.run(server._continue_workflow_gate(project_id, gate))
+
+    assert result == {"id": project_id}
+    assert spawned == [
+        ("preproduction_build", 3, {"display_name": "Spatial Scene Plan"})
+    ]
+    assert synced == [
+        {
+            "approvals": {"skeletonApprovedAt": "2026-08-21T00:00:00+00:00"},
+            "current_gate": None,
+        }
+    ]
+
+
+def test_a_recognized_gate_with_no_continuation_fails_loudly(tmp_path, monkeypatch) -> None:
+    """The terminal `else` must not answer 200 for a dispatchable gate.
+
+    Returning a snapshot from there is what made the outline hole invisible:
+    the caller saw success while nothing had been recorded or queued.
+    """
+    spawned: list[tuple[str, int, dict]] = []
+
+    async def spawn(job_name: str, target_phase: int, **kwargs) -> None:
+        spawned.append((job_name, target_phase, kwargs))
+
+    async def snapshot(_project_id: str) -> dict:
+        return {"id": "project-test"}
+
+    monkeypatch.setattr(server, "PROJECT_DIR", tmp_path)
+    monkeypatch.setattr(server, "_assert_project", lambda _project_id: tmp_path)
+    monkeypatch.setattr(server, "_workspace_state", lambda: {"approvals": {}})
+    # Stand in for a future contract rung that validates but has no branch.
+    monkeypatch.setattr(server, "_approval_key", lambda _gate: "someLaterApprovedAt")
+    # Reachable so a regression surfaces as a successful no-op response rather
+    # than an unrelated error from the real snapshot path.
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", spawn)
+    monkeypatch.setattr(server, "_workspace_snapshot_async", snapshot)
+
+    with pytest.raises(HTTPException) as excinfo:
+        asyncio.run(server._continue_workflow_gate("project-test", "not_dispatched"))
+
+    assert excinfo.value.status_code == 500
+    assert excinfo.value.detail["error"] == "approval_gate_not_dispatched"
+    assert spawned == []

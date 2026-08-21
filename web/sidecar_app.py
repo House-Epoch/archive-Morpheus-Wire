@@ -17,7 +17,7 @@ import signal
 import sys
 import time
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Sequence
@@ -40,6 +40,7 @@ from web import sidecar_image_tagging as _sidecar_image_tagging
 from web import sidecar_internal_generation as _sidecar_internal_generation
 from web import sidecar_manifest_reconciler as _sidecar_manifest_reconciler
 from web import sidecar_manifest_heal as _sidecar_manifest_heal
+from web import sidecar_parent_watchdog as _sidecar_parent_watchdog
 from web import sidecar_pipeline_gates as _sidecar_pipeline_gates
 from web import sidecar_pipeline_jobs as _sidecar_pipeline_jobs
 from web import sidecar_queue_jobs as _sidecar_queue_jobs
@@ -740,9 +741,41 @@ async def lifespan(app: FastAPI):
         except Exception as exc:
             logging.getLogger("Engine").exception("Supabase persistence bootstrap failed", extra={"event": "supabase_bootstrap_failed"})
 
+    parent_watchdog_task: asyncio.Task[None] | None = None
+    gateway_pid = _sidecar_parent_watchdog.parent_pid_from_env()
+    if gateway_pid is not None:
+
+        def _exit_orphaned_sidecar(pid: int) -> None:
+            log(
+                "Engine",
+                "Gateway that spawned this sidecar is gone; exiting",
+                gateway_pid=pid,
+            )
+            # SIGTERM ourselves rather than os._exit: uvicorn then runs the
+            # shutdown half of this lifespan, so the agent manager, sentinel,
+            # and Supabase clients still close. Hand it to the loop instead of
+            # raising here — _signal_handler exits by raising SystemExit, and
+            # asyncio logs that as an unretrieved task exception before
+            # honoring it, so a shutdown we asked for would report as an error.
+            asyncio.get_running_loop().call_soon(
+                signal.raise_signal, signal.SIGTERM
+            )
+
+        parent_watchdog_task = asyncio.create_task(
+            _sidecar_parent_watchdog.watch_parent(
+                gateway_pid, on_parent_lost=_exit_orphaned_sidecar
+            )
+        )
+        log("Engine", "Parent gateway watchdog armed", gateway_pid=gateway_pid)
+
     log("Engine", "MorpheusWire AI engine started")
 
     yield
+
+    if parent_watchdog_task is not None:
+        parent_watchdog_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await parent_watchdog_task
 
     # Shutdown
     if ENABLE_MANIFEST_QUEUE and reconciler is not None:
@@ -1193,6 +1226,41 @@ def _creative_concept_payload(project_id: str) -> dict[str, Any]:
 
 _workspace_snapshot_executor = WorkspaceSnapshotExecutor()
 
+# One durable approvals read per project per window. The WS loop rebuilds the
+# snapshot on a 1 s / 5 s cadence, so an unguarded reconcile would put a
+# Supabase round trip in front of every frame of that loop.
+_DURABLE_APPROVAL_RECONCILE_TTL_SECONDS = max(
+    0.5,
+    float(
+        os.environ.get("MORPHEUSWIRE_DURABLE_APPROVAL_RECONCILE_TTL_SECONDS", "10") or 10
+    ),
+)
+_durable_approval_reconciled_at: dict[str, float] = {}
+
+
+async def _reconcile_durable_approvals(project_id: str, *, force: bool = False) -> None:
+    """Align this replica's approval cache with the durable project row.
+
+    The approval ladder decides which review gate Studio offers. Its durable
+    home is ``user_projects``; the local ``logs/ui_workspace_state.json`` is a
+    replica-local cache that is never uploaded, so a replica that did not serve
+    the approve has no way to learn about it except by reading the row. The
+    gateway's own workspace read reconciles the same way
+    (``_overlay_durable_workspace_checkpoint``) — this keeps the sidecar read,
+    which Studio falls back to whenever a gateway read fails, from disagreeing
+    with it.
+    """
+    now = time.monotonic()
+    last = _durable_approval_reconciled_at.get(project_id)
+    if (
+        not force
+        and last is not None
+        and (now - last) < _DURABLE_APPROVAL_RECONCILE_TTL_SECONDS
+    ):
+        return
+    _durable_approval_reconciled_at[project_id] = now
+    await _reconcile_checkpoint_state_for_read(project_id, _workspace_state())
+
 
 async def _workspace_snapshot_async(project_id: str) -> dict[str, Any]:
     # Pull the latest coordination files from Supabase Storage before
@@ -1201,12 +1269,17 @@ async def _workspace_snapshot_async(project_id: str) -> dict[str, Any]:
     # makes this safe to call on the 1 s / 5 s WS cadence — see
     # _refresh_project_scaffold docstring for the rationale.
     await _refresh_project_scaffold(project_id)
+    # Ordered after the scaffold refresh: the hydrate can restore an older
+    # ui_workspace_state.json from Storage, and the ladder the snapshot reads
+    # must be the durable one, not whichever copy landed on this disk.
+    await _reconcile_durable_approvals(project_id)
     workers = await _project_workers_payload_async(project_id)
-    return await _workspace_snapshot_executor.build(
+    snapshot = await _workspace_snapshot_executor.build(
         _workspace_snapshot,
         project_id,
         workers=workers,
     )
+    return snapshot
 
 
 async def _output_workspace_snapshot_async(project_id: str) -> dict[str, Any]:
@@ -2749,6 +2822,9 @@ _apply_gate_approval = _approval_runtime.apply_gate_approval
 _refresh_checkpoint_state_from_supabase = (
     _approval_runtime.refresh_checkpoint_state_from_supabase
 )
+_reconcile_checkpoint_state_for_read = (
+    _approval_runtime.reconcile_checkpoint_state_for_read
+)
 _sync_checkpoint_state_to_supabase = _approval_runtime.sync_checkpoint_state_to_supabase
 
 _CANONICAL_APPROVAL_GATE_BY_KEY = {
@@ -3263,11 +3339,17 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             job_name="video_generation",
         )
 
-    if normalized_gate == "skeleton":
+    if normalized_gate in {"skeleton", "outline"}:
         # Outline approve starts the spatial build only (LLM authoring, no
         # paid media). The references spend is authorized by the entity-gate
         # approve below — the click that actually starts reference rendering
         # after the reference-upload window.
+        #
+        # Both spellings: "outline" is the spec's gate name (GATE_CONTRACTS)
+        # and what this server reports as `executionState.gate`, "skeleton" is
+        # the stored Studio alias. Matching only the alias let an approve sent
+        # under the name we publish validate, fall through to the terminal
+        # `else`, and return 200 having recorded nothing and spawned nothing.
         approvals = _apply_gate_approval(state, gate)
         await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
         await _spawn_pipeline_phase_job(
@@ -3491,7 +3573,25 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             **_pipeline_spawn_kwargs("export", 7),
         )
     else:
+        # Raises 400 when the gate name is not a recognized spelling.
         _approval_key(gate)
+        # A *recognized* gate reaching here is a dispatch gap, not user error:
+        # every alias APPROVAL_KEY_BY_GATE accepts is handled above. Answering
+        # 200 from this branch is what hid the outline rung — the spec's own
+        # gate name validated, fell through, and returned a snapshot having
+        # recorded no approval and queued no job, parking the project at the
+        # gate with the UI reporting "Review and approve this step to continue."
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "error": "approval_gate_not_dispatched",
+                "gate": normalized_gate,
+                "message": (
+                    "This review step is recognized but has no continuation "
+                    "wired. No approval was recorded and nothing was queued."
+                ),
+            },
+        )
 
     return await _gate_approve_response(project_id, gate=normalized_gate)
 

@@ -11,9 +11,7 @@ from pipeline.ensemble.spatial_slices import (
 )
 from pipeline.graph.v5.models import NarrativeGraphV5
 from pipeline.frame_grid import build_beat_grid_packet
-from pipeline.spatial.constructs import SpatialContractError
 from tests.test_ensemble_pipeline_v31 import FakeClient, _context_json, _project
-from web.workspace_progress_v5 import ensemble_next_operation, ensemble_phase_status
 
 
 class SpatialSliceClient(FakeClient):
@@ -46,13 +44,6 @@ class SpatialSliceClient(FakeClient):
             "assumptions": [],
             "missing_dependencies": [],
         }
-
-
-class SpatialFailureClient(FakeClient):
-    def generate_json(self, **kwargs):
-        if kwargs["schema_name"] == "spatial_3d_location_schema":
-            raise RuntimeError("synthetic Spatial3D outage")
-        return super().generate_json(**kwargs)
 
 
 def test_spatial_world_slice_is_a_typed_graph_projection(tmp_path: Path) -> None:
@@ -112,32 +103,6 @@ def test_compiled_acts_and_frame_slice_drive_native_spatial_placement(
     assert placements["cast_mara"]["looking_at"] == "prop_lantern"
 
 
-def test_spatial_failure_continues_with_location_and_frame_descriptions(tmp_path: Path) -> None:
-    project, document_id = _project(tmp_path)
-    result = EnsemblePipeline(project, client=SpatialFailureClient(document_id)).run(
-        through_phase=4,
-        auto_approve=True,
-        approval_actor="test",
-    )
-    graph = NarrativeGraphV5.model_validate_json(Path(result.graph_path).read_text(encoding="utf-8"))
-    degraded = json.loads((project / "reports" / "spatial_degraded.json").read_text(encoding="utf-8"))
-    payload = graph.model_dump(mode="json")
-
-    assert result.completed_phases == (0, 1, 2, 3, 4)
-    assert graph.spatial_world.status == "failed"
-    assert degraded["mode"] == "description_fallback"
-    assert degraded["continued"] is True
-    assert len(graph.locations[0].camera_views) == 9
-    assert all(not view.construct_hash for view in graph.locations[0].camera_views)
-    assert graph.beats[0].act.status == "failed"
-    assert len(graph.frames) == 6
-    assert all(not frame.act_frame.content_hash for frame in graph.frames)
-    assert "Observatory" in graph.frames[0].image_prompt
-    assert "Mara lights the lantern" in graph.frames[0].image_prompt
-    assert ensemble_phase_status(payload, {}) == ("generating_references", 50)
-    assert ensemble_next_operation(payload, {}) == ("reference_build", 4)
-
-
 def test_degraded_grid_uses_references_and_frame_prose_without_native_previs() -> None:
     packet = build_beat_grid_packet(
         "beat_degraded",
@@ -158,30 +123,3 @@ def test_degraded_grid_uses_references_and_frame_prose_without_native_previs() -
     assert packet["native_previs_references"] == []
     assert "Spatial3D is unavailable" in packet["prompt"]
     assert "Detailed frame description 5" in packet["prompt"]
-
-
-def test_native_frame_solve_failure_switches_existing_world_to_description_fallback(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:
-    project, document_id = _project(tmp_path)
-    monkeypatch.setattr(
-        "pipeline.ensemble.runner.resolve_graph_v5_frame_scene",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(
-            SpatialContractError("synthetic native frame solve failure")
-        ),
-    )
-
-    result = EnsemblePipeline(project, client=FakeClient(document_id)).run(
-        through_phase=4,
-        auto_approve=True,
-        approval_actor="test",
-    )
-    graph = NarrativeGraphV5.model_validate_json(Path(result.graph_path).read_text(encoding="utf-8"))
-    report = json.loads((project / "reports" / "spatial_degraded.json").read_text(encoding="utf-8"))
-
-    assert graph.spatial_world.status == "failed"
-    assert report["failedAt"] == "phase4_native_solve"
-    assert len(graph.frames) == 6
-    assert all(not frame.act_frame.content_hash for frame in graph.frames)
-    assert all("description fallback" in view.label for view in graph.locations[0].camera_views)

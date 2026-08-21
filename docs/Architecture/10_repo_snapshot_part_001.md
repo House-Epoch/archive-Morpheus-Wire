@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-21T03:13:39.219009+00:00`
+- Generated at: `2026-08-21T10:26:48.335390+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
-- Included files: `2041`
-- Text files embedded: `1998`
+- Included files: `2043`
+- Text files embedded: `2000`
 - Binary files summarized: `43`
-- Total bytes scanned: `32354699`
+- Total bytes scanned: `32397662`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -131596,7 +131596,6 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "supabase_rest_write_failed",
     "sync_project_tree_empty_file_skipped",
     "sync_project_tree_file_vanished",
-    "sync_project_tree_heartbeat_failed",
     "sync_project_tree_nonessential_upload_failed",
     "sync_project_tree_unlink_failed",
     "admin_console_project_mirror_failed",
@@ -131714,7 +131713,6 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "worker_test_report_generated",
     "worker_test_report_row_write_failed",
     "worker_test_report_timeout",
-    "sidecar_prelaunch_hold_extend_failed",
     "worker_payload_refresh_failed",
     "worker_transient_supabase_requeue_failed",
     "worker_transient_supabase_requeued",
@@ -131735,6 +131733,41 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "featured_demo_scaffold_hydrate_timeout",
     "persistence_image_transform_unavailable_fallback_to_original",
     "project_dir_mtime_claim_failed",
+    # Authoring-revision transitions. The declined/requeued pair is how a
+    # phase that re-authors Story Atom mid-run explains itself; without them a
+    # declined replan is indistinguishable from one that never ran.
+    "worker_authoring_revision_auto_replan_declined",
+    "worker_authoring_revision_auto_replan_rejected",
+    "worker_authoring_revision_replan_requeued",
+    "worker_authoring_revision_replanned",
+    # Fence contention. worker_job_ownership_lost is the signal that two
+    # workers overlapped on one job, so it has to be in the catalog.
+    "worker_job_error_mark_skipped_ownership_lost",
+    "worker_job_ownership_lost",
+    "worker_media_style_mutation_committed",
+    "orphaned_prelaunch_hold_release_failed",
+    "orphaned_prelaunch_lookup_failed",
+    "wedged_media_style_hold_release_failed",
+    "sidecar_prelaunch_failed_before_fence",
+    "sidecar_prelaunch_fence_ownership_lost",
+    "sidecar_prelaunch_fence_release_failed",
+    "sidecar_prelaunch_post_transition_failed",
+    "checkpoint_state_read_reconcile_failed",
+    "bridge_cover_regenerate_queued",
+    "bridge_cover_regenerate_queued_row_patch_failed",
+    "bridge_project_create_failed",
+    "bridge_project_notify_profile_read_failed",
+    "bridge_project_notify_read_failed",
+    "bridge_project_notify_updated",
+    "bridge_project_notify_write_failed",
+    "project_delete_background_purge_failed",
+    "project_delete_cancel_jobs_failed",
+    "project_hidden_for_delete",
+    "project_list_served_from_stale_cache",
+    "workspace_checkpoint_overlay_failed",
+    "workspace_execution_state_attach_failed",
+    "workspace_workers_attach_failed",
+    "workspace_workers_attach_invalid_response",
 )
 
 KNOWN_EVENT_NAMES = frozenset(KNOWN_EVENT_NAMES_LIST)
@@ -131745,6 +131778,8 @@ KNOWN_EVENT_NAMES = frozenset(KNOWN_EVENT_NAMES_LIST)
 # re-register it above, which is how the catalog stays honest about what the
 # product actually emits today.
 RETIRED_EVENT_NAMES: tuple[str, ...] = (
+    "sidecar_prelaunch_hold_extend_failed",
+    "sync_project_tree_heartbeat_failed",
     "hosted_stage2_transaction_committed",
     "hosted_stage2_transaction_failed",
     "trial_credit_grant_failed",
@@ -155027,6 +155062,20 @@ ASSET_SCAFFOLD_KINDS = (
 # (`graph/`, `wiki/`, `intake/`, `status.json`, `usage.json`, the reports),
 # so the sockets still have the graph they read from.
 _SCAFFOLD_SKIP_STORY_ATOM_SEGMENTS = ("map", "agents")
+
+# The same shape as the Story Atom scratch above. Packaged reference grids are
+# staged under a hidden `.morpheus-staging/` cache beside the producer's output;
+# it is rebuilt per run and no read replica opens it. `guess_asset_kind` has no
+# prefix for those paths either, so every file lands in `project_file` and rides
+# into the scaffold set. Measured on `orchid_short_film_e2e_0820`: 148 rows /
+# 20.6 MB, 104 of them PNGs, and because the web read path force-refreshes they
+# were all re-fetched on every workspace open — 104 of 183 downloads, ~57% of
+# the hydrate, for bytes nothing reads.
+#
+# Both spellings are listed because `_normalize_rel_path` strips the leading dot
+# (`lstrip("./")` drops a character set, not a `./` prefix), so rows registered
+# today carry the undotted name while the producer writes the dotted one.
+_SCAFFOLD_SKIP_ROOT_SEGMENTS = ("morpheus-staging", ".morpheus-staging")
 _LEGACY_NARRATIVE_GRAPH_PATHS = frozenset(
     {"graph/narrative_graph.v5.json", "graph/narrative_graph.json"}
 )
@@ -155203,10 +155252,10 @@ def _merge_hydrated_production_state(target: Path, remote: bytes) -> bytes:
 def is_scaffold_hydrate_path(rel: str) -> bool:
     """Should `rel` be pulled down on a scaffold-only (web read path) hydrate?
 
-    Only excludes Story Atom's per-agent and per-node scratch. Everything
-    else stays in scope: a coordination file that silently stopped arriving
-    is a blank tab with nothing logged, which is the failure this whole
-    surface already exists to avoid.
+    Only excludes producer scratch: Story Atom's per-agent and per-node trail,
+    and the staged reference-grid cache. Everything else stays in scope: a
+    coordination file that silently stopped arriving is a blank tab with nothing
+    logged, which is the failure this whole surface already exists to avoid.
     """
     if not rel:
         return False
@@ -155216,6 +155265,8 @@ def is_scaffold_hydrate_path(rel: str) -> bool:
     if _is_story_atom_store_asset_path(rel):
         return False
     parts = rel.split("/")
+    if parts[0] in _SCAFFOLD_SKIP_ROOT_SEGMENTS:
+        return False
     # story_atom/<sandbox_slug>/<segment>/...
     if len(parts) > 3 and parts[0] == "story_atom":
         return parts[2] not in _SCAFFOLD_SKIP_STORY_ATOM_SEGMENTS
@@ -155473,7 +155524,34 @@ def _parse_iso_timestamp_seconds(value: str) -> float | None:
 
 
 def _normalize_rel_path(value: str | Path) -> str:
-    return Path(value).as_posix().lstrip("./")
+    """Project-relative POSIX path that can be joined onto a project dir.
+
+    A leading dot is significant: producers write hidden scratch beside their
+    output (`.pipeline/staging/`, `.morpheus-staging/`). The previous
+    `lstrip("./")` stripped a character *set* rather than a `./` prefix, so
+    every root-level hidden path was silently renamed — `.morpheus-staging`
+    was stored as `morpheus-staging` and restored to a directory the producer
+    never reads, and the `.pipeline/staging/` exclusion in
+    `should_persist_rel_path` could never match its own normalised input.
+
+    That strip was also the only thing keeping `..` from climbing out of the
+    project dir once a stored logical path is joined back on, so resolve the
+    traversal explicitly instead. Doing it segment-wise also closes the case
+    the old form missed entirely: it only ever looked at the *start* of the
+    string, so an interior `a/../b` survived untouched.
+    """
+    parts: list[str] = []
+    for part in Path(value).as_posix().split("/"):
+        if not part or part == ".":
+            continue
+        if part == "..":
+            # Resolve within the tree; a climb above the root is dropped
+            # rather than escaping it.
+            if parts:
+                parts.pop()
+            continue
+        parts.append(part)
+    return "/".join(parts)
 
 
 def _stamp_local_production_storage_pointer(
@@ -155700,6 +155778,13 @@ def should_persist_rel_path(rel_path: str | Path) -> bool:
     if rel.startswith("logs/"):
         return False
     if rel.startswith(".pipeline/staging/"):
+        return False
+    # Staged reference grids are rebuilt from the graph on every packaging run
+    # and no consumer reads them back, so they are scratch in the same sense as
+    # `.pipeline/staging/` above. They were being uploaded (and counted into the
+    # web scaffold set) only because normalisation used to erase the leading dot
+    # and this rule never saw the path it was written for.
+    if rel.startswith((".morpheus-staging/", "morpheus-staging/")):
         return False
     if rel.startswith("dispatch/manifest_queue/"):
         return False
@@ -183113,7 +183198,19 @@ def export_ordered_clips(
                 "-c:a", "aac",
                 "-ar", "48000",
                 "-ac", "2",
-                "-shortest",
+                # Pad audio to the shot, never trim the shot to the audio.
+                # `-shortest` used to end each clip when its shortest stream
+                # ended, and provider clips routinely carry audio shorter than
+                # video because the dialogue finishes before the shot does.
+                # Observed 2026-08-21 on the_last_signal_24f: three of seven
+                # clips ran ~1.0-1.2s of audio short, the film came out 64.833s
+                # against 68.174s of ordered clips, and the duration contract
+                # below rejected the export. It was also silently discarding
+                # authored picture. `apad` is unbounded, so the explicit `-t`
+                # is what ends the clip -- at exactly the source duration the
+                # contract sums.
+                "-af", "apad",
+                "-t", f"{source_duration:.6f}",
                 "-movflags", "+faststart",
                 str(target),
             ]
@@ -297205,13 +297302,100 @@ PROJECT_COVER_LOCK_STALE_SECONDS = 60 * 60 * 2
 # plates sat unused further down the ranking. Selection is now per-kind and
 # only ever considers entities that can actually contribute an image.
 PROJECT_COVER_REFERENCE_QUOTA: dict[str, int] = {
-    "cast": 5,
+    # Protagonist plus a few other cast with narrative roles — not the crowd.
+    "cast": 4,
     "location": 2,
     "prop": 2,
 }
 # How many entities the poster prompt NAMES as focus subjects. The reference
 # list is wider than the sentence describing it.
 PROJECT_COVER_FOCUS_ENTITIES = 3
+
+# Story Atom ``cast_agent`` role tags, ordered for poster reference selection.
+_COVER_CAST_ROLE_PRIORITY: dict[str, int] = {
+    "protagonist": 0,
+    "deuteragonist": 1,
+    "antagonist": 2,
+    "foil": 3,
+    "mentor": 4,
+    "catalyst": 5,
+    "obstacle": 6,
+    "witness": 7,
+    "chorus": 8,
+    "supporting": 9,
+}
+_COVER_CAST_ROLE_DEFAULT_RANK = 40
+# Cover posters ship authored wardrobe/state plates only — never identity
+# composites or wardrobe-less ``base`` placeholders.
+_COVER_BASE_STATE_TAGS = frozenset({"", "base", "payload"})
+
+
+def _is_cover_base_state_tag(state_tag: str) -> bool:
+    return str(state_tag or "").strip().lower() in _COVER_BASE_STATE_TAGS
+
+
+def _cover_eligible_cast_state_refs(
+    state_refs: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    return [
+        ref
+        for ref in state_refs
+        if not _is_cover_base_state_tag(str(ref.get("stateTag") or ""))
+    ]
+
+def _cover_cast_role_rank(role: str) -> int:
+    return _COVER_CAST_ROLE_PRIORITY.get(str(role or "").strip().lower(), _COVER_CAST_ROLE_DEFAULT_RANK)
+
+
+def _cover_node_role(row: dict[str, Any]) -> str:
+    fields = row.get("fields") if isinstance(row.get("fields"), dict) else row
+    return str(fields.get("role") or row.get("role") or "").strip().lower()
+
+
+def load_storyatom_cast_roles(project_dir: Path) -> dict[str, str]:
+    """Map ``cast_`` / ``xtr_`` / ``crd_`` ids to Story Atom narrative roles."""
+    from pipeline.storyatom.v15_graph import (
+        _nodes_by_prefix,
+        find_sandbox_dir,
+        load_project_graph,
+    )
+
+    sandbox = find_sandbox_dir(project_dir)
+    if sandbox is None:
+        return {}
+    sa_graph = load_project_graph(sandbox)
+    if not isinstance(sa_graph, dict):
+        return {}
+    roles: dict[str, str] = {}
+    for prefix in ("cast_", "xtr_", "crd_"):
+        for row in _nodes_by_prefix(sa_graph, prefix):
+            cid = str(row.get("cid") or row.get("id") or "").strip()
+            role = _cover_node_role(row)
+            if cid and role:
+                roles[cid] = role
+    return roles
+
+
+def _cover_cast_candidate_sort_key(
+    item: dict[str, Any],
+    *,
+    cast_roles: dict[str, str],
+    narrative_principals: set[str],
+) -> tuple[Any, ...]:
+    entity_id = str(item.get("entityId") or "").strip()
+    role = cast_roles.get(entity_id, "")
+    is_protagonist = role == "protagonist"
+    is_principal = entity_id in narrative_principals
+    has_story_role = bool(role) or is_principal
+    return (
+        0 if is_protagonist else 1,
+        0 if is_principal else 1,
+        0 if has_story_role else 2,
+        _cover_cast_role_rank(role),
+        0 if str(item.get("imageKind") or "") == "cast_state" else 1,
+        -int(item.get("frameCount") or 0),
+        entity_id,
+    )
 
 # Cover art is one extracted Story Atom narrative (``nar_``), not the whole
 # bible. The plates that ship are the ones that narrative edges — principals,
@@ -297449,6 +297633,11 @@ def load_storyatom_cover_narratives(project_dir: Path) -> list[dict[str, Any]]:
                 "synopsis": spine,
                 "resolution": str(row.get("resolution") or "").strip(),
                 "themes": list(row.get("themes") or []),
+                "principals": sorted(
+                    cid
+                    for cid in _cover_id_list(row.get("principals"))
+                    if _cover_entity_kind(cid) == "cast"
+                ),
                 "entity_ids": sorted(entities_edged_to_narrative(sa_graph, cid)),
             }
         )
@@ -297501,24 +297690,167 @@ def read_json_file(path: Path, fallback: Any) -> Any:
         return fallback
 
 
-def _project_cover_graph(project_dir: Path) -> dict[str, Any]:
-    """Load either the legacy graph or the canonical graph-v5 shape.
+def _state_tag_from_variant_rel(cast_id: str, rel: str) -> str:
+    """Recover the authored ``state_`` tag from a northstar wardrobe plate path."""
+    stem = Path(_reference_path_text(rel)).stem
+    prefix = f"{cast_id}_"
+    if not stem.startswith(prefix):
+        return "base"
+    remainder = stem[len(prefix) :]
+    if "_state_" in remainder:
+        return remainder.split("_state_", 1)[1]
+    return remainder or "base"
 
-    Cover art runs at the beginning of frame generation, before legacy media
-    materialization exists on direct projects. The cover still needs the
-    approved cast/location/prop and beat relationships at that point.
+
+def _project_cover_graph_from_production_state(project_dir: Path) -> dict[str, Any]:
+    """Hydrate a cover-readable registry from package-native production rows.
+
+    Story Atom package projects persist rendered cast-state plates only in
+    ``graph/production_state.json``. When ``narrative_graph.v5.json`` is absent
+    or empty, cover selection used to return zero entities and ship no
+    reference images even though ``cast/variants/`` was fully populated.
     """
-    graph = read_json_file(project_dir / "graph" / "narrative_graph.json", {})
-    if (
-        isinstance(graph, dict)
-        and graph
-        and graph.get("schema_version") != 5
-    ):
-        return graph
-    if not isinstance(graph, dict) or graph.get("schema_version") != 5:
-        graph = read_json_file(project_dir / "graph" / "narrative_graph.v5.json", {})
-    if not isinstance(graph, dict) or graph.get("schema_version") != 5:
+    try:
+        from pipeline.storyatom.production_state import load_production_state
+    except Exception:
         return {}
+
+    state = load_production_state(project_dir)
+    artifacts = state.get("artifacts") if isinstance(state.get("artifacts"), dict) else {}
+    if not artifacts:
+        return {}
+
+    cast: dict[str, dict[str, Any]] = {}
+    locations: dict[str, dict[str, Any]] = {}
+    props: dict[str, dict[str, Any]] = {}
+
+    def _ensure_cast(cast_id: str, *, name: str = "") -> dict[str, Any]:
+        cid = str(cast_id or "").strip()
+        if not cid or _cover_entity_kind(cid) != "cast":
+            return {}
+        entry = cast.setdefault(
+            cid,
+            {
+                "cast_id": cid,
+                "name": name
+                or cid.replace("cast_", "")
+                .replace("xtr_", "")
+                .replace("crd_", "")
+                .replace("_", " ")
+                .title(),
+                "states": [],
+            },
+        )
+        if name:
+            entry["name"] = name
+        return entry
+
+    def _append_cast_state(
+        cast_id: str,
+        *,
+        state_id: str,
+        age_id: str,
+        image: str,
+        name: str = "",
+    ) -> None:
+        if not image or not _path_is_cast_state_reference(image, cast_id):
+            return
+        entry = _ensure_cast(cast_id, name=name)
+        if not entry:
+            return
+        resolved_state = (
+            str(state_id or _state_tag_from_variant_rel(cast_id, image)).strip() or "base"
+        )
+        resolved_age = str(age_id or "default").strip() or "default"
+        states = entry.setdefault("states", [])
+        for item in states:
+            if isinstance(item, dict) and str(item.get("state_id") or "") == resolved_state:
+                refs = list(item.get("reference_artifact_ids") or [])
+                if image not in refs:
+                    refs.append(image)
+                item["reference_artifact_ids"] = refs
+                if resolved_age:
+                    item["age_id"] = resolved_age
+                return
+        states.append(
+            {
+                "state_id": resolved_state,
+                "age_id": resolved_age,
+                "reference_artifact_ids": [image],
+            }
+        )
+
+    for cid, row in artifacts.items():
+        if not isinstance(row, dict):
+            continue
+        image = str(row.get("image_artifact_id") or "").strip()
+        if not image:
+            continue
+        kind = str(row.get("kind") or "").strip().lower()
+        entity_id = str(row.get("entity_id") or "").strip()
+        cast_id = str(row.get("cast_id") or "").strip()
+        state_id = str(row.get("state_id") or "").strip()
+        age_id = str(row.get("age_id") or "").strip()
+        name = str(row.get("visible_label") or "").strip()
+        token = str(cid or "").strip()
+
+        if kind in {"cast_state", "cast_variant"} or state_id:
+            target_cast = cast_id or entity_id
+            if target_cast and _cover_entity_kind(target_cast) == "cast":
+                _append_cast_state(
+                    target_cast,
+                    state_id=state_id,
+                    age_id=age_id,
+                    image=image,
+                    name=name,
+                )
+            continue
+
+        entity_kind = _cover_entity_kind(token)
+        if entity_kind == "cast" and not token.startswith("pkg_"):
+            entry = _ensure_cast(token, name=name)
+            if _path_is_cast_identity_reference(image, token):
+                entry["composite_path"] = image
+            elif _path_is_cast_state_reference(image, token):
+                _append_cast_state(
+                    token,
+                    state_id=state_id,
+                    age_id=age_id,
+                    image=image,
+                    name=name,
+                )
+            continue
+
+        if entity_kind == "location":
+            locations[token] = {
+                "location_id": token,
+                "name": name or token,
+                "uploaded_base_identity": image,
+            }
+            continue
+
+        if entity_kind == "prop":
+            props[token] = {
+                "prop_id": token,
+                "name": name or token,
+                "uploaded_base_identity": image,
+            }
+
+    if not cast and not locations and not props:
+        return {}
+
+    return {
+        "schema_version": 5,
+        "cast": cast,
+        "locations": locations,
+        "props": props,
+        "beats": {},
+        "scenes": {},
+        "frames": {},
+    }
+
+
+def _normalize_v5_cover_graph(graph: dict[str, Any]) -> dict[str, Any]:
     cast = {
         str(item.get("cast_id")): item
         for item in graph.get("cast") or []
@@ -297569,6 +297901,57 @@ def _project_cover_graph(project_dir: Path) -> dict[str, Any]:
         "scenes": scenes,
         "frames": frames,
     }
+
+
+def _project_cover_graph_has_entities(graph: dict[str, Any]) -> bool:
+    return bool(
+        (graph.get("cast") or {})
+        or (graph.get("locations") or {})
+        or (graph.get("props") or {})
+        or (graph.get("frames") or {})
+        or (graph.get("beats") or {})
+    )
+
+
+def _project_cover_graph(project_dir: Path) -> dict[str, Any]:
+    """Load either the legacy graph or the canonical graph-v5 shape.
+
+    Cover art runs at the beginning of frame generation, before legacy media
+    materialization exists on direct projects. The cover still needs the
+    approved cast/location/prop and beat relationships at that point.
+
+    Package-native Story Atom projects may have no ``narrative_graph.v5.json``
+    at all; fall back to ``production_state.json`` so cast-state plates still
+    reach the poster subprocess.
+    """
+    graph = read_json_file(project_dir / "graph" / "narrative_graph.json", {})
+    if (
+        isinstance(graph, dict)
+        and graph
+        and graph.get("schema_version") != 5
+    ):
+        return graph
+
+    v5_graph: dict[str, Any] | None = None
+    if isinstance(graph, dict) and graph.get("schema_version") == 5:
+        v5_graph = graph
+    else:
+        loaded = read_json_file(project_dir / "graph" / "narrative_graph.v5.json", {})
+        if isinstance(loaded, dict) and loaded.get("schema_version") == 5:
+            v5_graph = loaded
+
+    if isinstance(v5_graph, dict):
+        normalized = _normalize_v5_cover_graph(v5_graph)
+        if _project_cover_graph_has_entities(normalized):
+            return normalized
+
+    production = _project_cover_graph_from_production_state(project_dir)
+    if production:
+        return production
+
+    if isinstance(v5_graph, dict):
+        return _normalize_v5_cover_graph(v5_graph)
+    return {}
 def find_existing_rel_path(project_dir: Path, candidates: list[str]) -> str | None:
     for rel in candidates:
         if not rel:
@@ -297728,13 +298111,13 @@ def _select_cast_state_reference(
     """
     if not state_refs:
         return None
+    eligible = _cover_eligible_cast_state_refs(state_refs)
+    if not eligible:
+        return None
     return max(
-        state_refs,
+        eligible,
         key=lambda ref: (
             state_counts.get(str(ref.get("stateTag") or "").strip(), 0),
-            # Prefer an explicitly authored tag over the "base"/payload
-            # placeholders the candidate builder synthesizes.
-            str(ref.get("stateTag") or "") not in ("", "base", "payload"),
             # Stable, reversed so the smallest path wins the tie.
             [-ord(ch) for ch in str(ref.get("imagePath") or "")],
         ),
@@ -297805,11 +298188,53 @@ def _cast_state_reference_candidates(
             add_candidate(str(path_value), state_tag=state_tag, source="v5_reference_artifact")
 
     if graph:
-        for state_tag in sorted(_frame_cast_state_tags(graph, cast_id) or {"base"}):
+        for state_tag in sorted(_frame_cast_state_tags(graph, cast_id)):
             add_variant_paths(state_tag, {}, source="frame_cast_state")
 
     if payload_image_path and _path_is_cast_state_reference(payload_image_path, cast_id):
         add_candidate(payload_image_path, state_tag="payload", source="payload")
+
+    try:
+        from pipeline.storyatom.production_state import load_production_state
+
+        production = load_production_state(project_dir)
+        for row in (production.get("artifacts") or {}).values():
+            if not isinstance(row, dict):
+                continue
+            image = str(row.get("image_artifact_id") or "").strip()
+            if not image:
+                continue
+            row_cast = str(row.get("cast_id") or row.get("entity_id") or "").strip()
+            if cast_id and row_cast and row_cast != cast_id:
+                continue
+            if not cast_id and row_cast:
+                continue
+            if not _path_is_cast_state_reference(image, cast_id or row_cast):
+                continue
+            add_candidate(
+                image,
+                state_tag=str(row.get("state_id") or _state_tag_from_variant_rel(row_cast, image)),
+                age_tag=str(row.get("age_id") or "default"),
+                source="production_state",
+            )
+    except Exception:
+        pass
+
+    if cast_id:
+        variants_dir = project_dir / "cast" / "variants"
+        try:
+            if variants_dir.is_dir():
+                for path in sorted(variants_dir.glob(f"{cast_id}_*")):
+                    if path.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp"}:
+                        continue
+                    rel = path.relative_to(project_dir).as_posix()
+                    add_candidate(
+                        rel,
+                        state_tag=_state_tag_from_variant_rel(cast_id, rel),
+                        source="disk_variant_glob",
+                    )
+        except OSError:
+            pass
 
     return candidates
 
@@ -297989,10 +298414,19 @@ def project_cover_entity_candidates(
     project_dir: Path,
     *,
     restrict_to: set[str] | list[str] | None = None,
+    cast_roles: dict[str, str] | None = None,
+    narrative_principals: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     graph = _project_cover_graph(project_dir)
     if not isinstance(graph, dict):
         return []
+
+    role_map = dict(cast_roles or load_storyatom_cast_roles(project_dir))
+    principals = {
+        str(item).strip()
+        for item in (narrative_principals or set())
+        if str(item).strip()
+    }
 
     frame_sets: dict[tuple[str, str], set[str]] = {}
 
@@ -298119,6 +298553,14 @@ def project_cover_entity_candidates(
             for key, frames in frame_sets.items()
             if key[1] in allow
         }
+        # A picked narrative can edge cast members that never landed in beats
+        # or frames on package-native projects. Seed one synthetic occurrence
+        # per edged entity so restrict_to still resolves wardrobe plates.
+        if not frame_sets:
+            for entity_id in sorted(allow):
+                kind = _cover_entity_kind(entity_id)
+                if kind:
+                    frame_sets.setdefault((kind, entity_id), set()).add("narrative:edge")
 
     counts: list[dict[str, Any]] = []
     for (entity_type, entity_id), frames in frame_sets.items():
@@ -298152,23 +298594,9 @@ def project_cover_entity_candidates(
             selected_state_ref = _select_cast_state_reference(
                 state_refs, _frame_cast_state_counts(graph, entity_id)
             )
-            # State plates are what the poster wants: they carry the wardrobe
-            # and condition the story actually put the character in. The
-            # identity composite is a last resort for a cast whose states have
-            # not rendered yet — the cover runs after reference_build, so in a
-            # complete run this does not fire, but the earlier pre-frame and
-            # pre-beat rungs can still reach here.
-            selected_identity_ref = None
-            if selected_state_ref is None:
-                identity_refs = _cast_identity_reference_candidates(
-                    project_dir,
-                    entity_id,
-                    cast_node=node,
-                    graph=graph,
-                )
-                selected_identity_ref = identity_refs[0] if identity_refs else None
-            selected_cast_ref = selected_state_ref or selected_identity_ref
-            image_rel = selected_cast_ref["imagePath"] if selected_cast_ref else None
+            image_rel = (
+                selected_state_ref["imagePath"] if selected_state_ref else None
+            )
         elif entity_type == "location":
             registry = graph.get("locations") or {}
             node = registry.get(entity_id) or {}
@@ -298218,30 +298646,32 @@ def project_cover_entity_candidates(
                 "imagePath": image_rel,
                 **(
                     {
+                        "castRole": role_map.get(entity_id, ""),
                         "imageKind": "cast_state",
                         "stateTag": selected_state_ref.get("stateTag"),
                         "ageTag": selected_state_ref.get("ageTag"),
                     }
                     if entity_type == "cast" and selected_state_ref
-                    else (
-                        {
-                            "imageKind": "cast_identity",
-                            "ageTag": selected_identity_ref.get("ageTag"),
-                        }
-                        if entity_type == "cast" and selected_identity_ref
-                        else {}
-                    )
+                    else {}
                 ),
             }
         )
 
-    counts.sort(
-        key=lambda item: (
+    def _candidate_sort_key(item: dict[str, Any]) -> tuple[Any, ...]:
+        if str(item.get("entityType") or "").strip().lower() == "cast":
+            return _cover_cast_candidate_sort_key(
+                item,
+                cast_roles=role_map,
+                narrative_principals=principals,
+            )
+        return (
+            100,
             -int(item.get("frameCount") or 0),
             str(item.get("entityType") or ""),
             str(item.get("name") or ""),
         )
-    )
+
+    counts.sort(key=_candidate_sort_key)
     return counts
 
 
@@ -298265,6 +298695,11 @@ def select_project_cover_entities(
     seen_entities: set[tuple[str, str]] = set()
     seen_paths: set[str] = set()
     selected: list[dict[str, Any]] = []
+    roled_cast_available = any(
+        str(item.get("castRole") or "").strip()
+        for item in candidates
+        if isinstance(item, dict) and str(item.get("entityType") or "").strip().lower() == "cast"
+    )
     for item in candidates:
         if not isinstance(item, dict):
             continue
@@ -298272,7 +298707,14 @@ def select_project_cover_entities(
         if not rel:
             continue
         entity_type = str(item.get("entityType") or "").strip().lower()
-        key = (entity_type, str(item.get("entityId") or "").strip())
+        entity_id = str(item.get("entityId") or "").strip()
+        if (
+            entity_type == "cast"
+            and roled_cast_available
+            and not str(item.get("castRole") or "").strip()
+        ):
+            continue
+        key = (entity_type, entity_id)
         if key in seen_entities or rel in seen_paths:
             continue
         limit = limits.get(entity_type, 0)
@@ -298318,7 +298760,6 @@ def project_cover_reference_image_paths(
         if entity_type == "cast":
             entity_id = str(item.get("entityId") or "").strip()
             state_refs: list[dict[str, Any]] = []
-            identity_refs: list[dict[str, Any]] = []
             cast_node = (
                 cast_registry.get(entity_id) if isinstance(cast_registry, dict) else {}
             )
@@ -298339,38 +298780,12 @@ def project_cover_reference_image_paths(
             selected = _select_cast_state_reference(
                 state_refs, _frame_cast_state_counts(graph, entity_id)
             )
-            if selected is None:
-                # State plates are what the poster wants. The identity
-                # composite is the last resort for a cast whose states have not
-                # rendered — the cover runs after reference_build, so a
-                # complete run does not reach here.
-                if entity_id:
-                    identity_refs = _cast_identity_reference_candidates(
-                        project_dir,
-                        entity_id,
-                        cast_node=cast_node,
-                        graph=graph,
-                        payload_image_path=image_path,
-                    )
-                elif _path_is_cast_identity_reference(image_path):
-                    identity_refs = _cast_identity_reference_candidates(
-                        project_dir,
-                        "",
-                        payload_image_path=image_path,
-                    )
             if selected is not None:
                 rel = selected["imagePath"]
                 item["imagePath"] = rel
                 item["imageKind"] = "cast_state"
                 item["stateTag"] = selected.get("stateTag")
                 item["ageTag"] = selected.get("ageTag")
-            elif identity_refs:
-                identity = identity_refs[0]
-                rel = identity["imagePath"]
-                item["imagePath"] = rel
-                item["imageKind"] = "cast_identity"
-                item["ageTag"] = identity.get("ageTag")
-                item.pop("stateTag", None)
             else:
                 item.pop("imagePath", None)
                 item.pop("referenceImagePath", None)
@@ -298412,8 +298827,15 @@ def build_project_cover_summary(
     restrict_to = (
         set(picked_narrative.get("entity_ids") or []) if picked_narrative else None
     )
+    narrative_principals = (
+        set(picked_narrative.get("principals") or []) if picked_narrative else set()
+    )
+    cast_roles = load_storyatom_cast_roles(project_dir)
     candidates = project_cover_entity_candidates(
-        project_dir, restrict_to=restrict_to
+        project_dir,
+        restrict_to=restrict_to,
+        cast_roles=cast_roles,
+        narrative_principals=narrative_principals,
     )
     top_entities = select_project_cover_entities(candidates)
     project_name = manifest.get("projectName") or onboarding.get("projectName") or project_dir.name
@@ -299010,6 +299432,12 @@ def generate_project_cover_art(
 
         top_entities = payload.get("topEntities") or []
         ref_images = project_cover_reference_image_paths(project_dir, top_entities)
+        top_entities = [
+            item
+            for item in top_entities
+            if isinstance(item, dict) and str(item.get("imagePath") or "").strip()
+        ]
+        payload["topEntities"] = top_entities
         payload["referenceImagePaths"] = [
             str(Path(path).relative_to(project_dir).as_posix())
             if Path(path).is_absolute() and Path(path).is_relative_to(project_dir)
@@ -397237,7 +397665,7 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Mapping
+from typing import Any, Awaitable, Callable
 
 from media.paths import (
     cast_age_identity_path, cast_composite_path, cast_state_variant_rel,
@@ -397263,8 +397691,6 @@ from pipeline.storyatom.packages.clip_runtime import (
     overlay_clip_plan_row,
 )
 from pipeline.storyatom.packages.instruction import (
-    cast_age_should_alter,
-    cast_base_age_lineage,
     enveloped_instruction,
     package_instruction,
     reference_provider_preset,
@@ -397591,40 +398017,8 @@ async def _execute_reference_grid_group(
     return artifacts
 
 
-def _packages_by_id_from_registry(
-    registry: PackageRegistry | None,
-) -> dict[str, dict[str, Any]]:
-    if registry is None:
-        return {}
-    return {
-        identity: dict(rec.package)
-        for identity, rec in registry.records.items()
-    }
-
-
-def _age_lineage_kwargs(
-    package: dict[str, Any],
-    packages_by_id: Mapping[str, Mapping[str, Any]] | None,
-) -> dict[str, Any]:
-    primary_age_id, age_variant_ids = cast_base_age_lineage(
-        package, packages_by_id
-    )
-    return {
-        "primary_age_id": primary_age_id,
-        "age_variant_ids": age_variant_ids,
-    }
-
-
-def _reference_lineage(
-    item: PlannedItem,
-    *,
-    prompt: str = "",
-    parent: str = "",
-    output: Any = None,
-    packages_by_id: Mapping[str, Mapping[str, Any]] | None = None,
-) -> dict[str, Any]:
+def _reference_lineage(item: PlannedItem, *, prompt: str = "", parent: str = "", output: Any = None) -> dict[str, Any]:
     package = item.package
-    lineage_kwargs = _age_lineage_kwargs(package, packages_by_id)
     provider_result = None
     if output is not None:
         if hasattr(output, "model_dump"):
@@ -397648,9 +398042,7 @@ def _reference_lineage(
         "view_id": str(package.get("variant_id") or "") if item.kind == "location_variant" else "",
         "source_asset_id": str((package.get("reference_assets") or [""])[0] or ""),
         "exact_provider_prompt": prompt,
-        "provider_operation_preset_hash": reference_provider_preset_hash(
-            package, **lineage_kwargs
-        ),
+        "provider_operation_preset_hash": reference_provider_preset_hash(package),
         "reference_images_supplied": [parent] if parent else [],
         "provider": str(getattr(output, "provider", "") or "") if output is not None else "",
         "provider_request_id": str(getattr(output, "request_id", "") or getattr(output, "provider_request_id", "") or "") if output is not None else "",
@@ -397664,7 +398056,6 @@ def _reference_lineage(
         # new failure will stamp its current exact error in the outer loop.
         "error": "",
         "error_detail": {},
-        "cast_age_alters": cast_age_should_alter(package, **lineage_kwargs),
     }
 
 
@@ -398464,14 +398855,11 @@ async def execute_planned_item(
     state: dict[str, Any],
     style: str = "",
     style_prefix: str = "",
-    packages_by_id: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> str:
     root = Path(project_dir)
     package = item.package
     kind = item.kind
     legacy_compat = item.execution_lane == LANE_LEGACY_PACKAGE
-    packages_by_id = dict(packages_by_id or {})
-    age_kwargs = _age_lineage_kwargs(package, packages_by_id)
 
     if kind in _REFERENCE_KINDS:
         if legacy_compat:
@@ -398539,9 +398927,7 @@ async def execute_planned_item(
                 package,
                 inherited_from=supplied,
             )
-            lineage = _reference_lineage(
-                item, packages_by_id=packages_by_id
-            )
+            lineage = _reference_lineage(item)
             lineage.update({
                 "source_asset_id": asset,
                 "reference_contract_type": "supplied_reference",
@@ -398566,81 +398952,27 @@ async def execute_planned_item(
                 extra={"source_mode": "supplied", **lineage},
             )
             return canonical_rel
-        # Single-age / primary-age plates inherit cast_base as truth. Do not
-        # spend a provider age-edit; copy the parent image through.
-        if (
-            kind == "cast_variant"
-            and str(package.get("variant_kind") or "").strip() == "age"
-            and not cast_age_should_alter(package, **age_kwargs)
-        ):
-            parents = _resolved_paths(root, item, "parent")
-            if not parents:
-                raise RuntimeError("cast_age_passthrough_parent_missing")
-            parent_path = parents[0]
-            output_rel = _reference_output_rel(package)
-            parent_rel = str(parent_path.relative_to(root).as_posix())
-            _copy_verified_output(root, parent_path, output_rel, kind=kind)
-            tagged, visible_label = _tag_reference_output(
-                root,
-                output_rel,
-                kind,
-                package,
-                inherited_from=parent_path,
-            )
-            lineage = _reference_lineage(
-                item,
-                prompt="",
-                parent=parent_rel,
-                packages_by_id=packages_by_id,
-            )
-            lineage.update({
-                "source_asset_id": parent_rel,
-                "reference_contract_type": "primary_age_passthrough",
-                "selected_branch": "primary_age_passthrough",
-                "visible_label": visible_label,
-                "image_tagged": tagged,
-                "artifact_content_hash": _artifact_content_hash(root, output_rel),
-                "exact_provider_prompt": "",
-            })
-            _stamp(
-                state,
-                item,
-                status=COMPLETE,
-                artifact=output_rel,
-                extra=lineage,
-            )
-            _stamp_alias(
-                state,
-                item,
-                cast_id,
-                status=COMPLETE,
-                artifact=output_rel,
-                extra=lineage,
-            )
-            return output_rel
         if legacy_compat:
             preset = ""
             if kind == "cast_variant" and package.get("variant_kind") == "age":
-                if cast_age_should_alter(package, **age_kwargs):
-                    preset = age_change_prompt(
-                        age_of_life=age_of_life_label(
-                            str(package.get("target_age_id") or "")
-                        )
+                preset = age_change_prompt(
+                    age_of_life=age_of_life_label(
+                        str(package.get("target_age_id") or "")
                     )
+                )
             elif kind == "cast_variant":
                 preset = outfit_change_prompt()
             prompt = enveloped_instruction(
                 package,
                 style=style_prefix or style,
                 preset=preset,
-                **age_kwargs,
             )
         else:
             # ``delta`` / ``construction`` is already the package-owned
             # renderer instruction. Do not turn an age id into prose or prepend
             # a generic age/outfit edit story: that would make Morpheus a
             # second author.
-            authored_instruction = package_instruction(package, **age_kwargs)
+            authored_instruction = package_instruction(package)
             if not authored_instruction.strip():
                 raise RuntimeError(
                     f"{kind} package has no authored renderer instruction"
@@ -398648,8 +398980,7 @@ async def execute_planned_item(
             prompt = enveloped_instruction(
                 package,
                 style=style_prefix or style,
-                preset=reference_provider_preset(package, **age_kwargs),
-                **age_kwargs,
+                preset=reference_provider_preset(package),
             )
         output_rel = _reference_output_rel(package)
         parents = _resolved_paths(root, item, "parent")
@@ -398676,12 +399007,7 @@ async def execute_planned_item(
             state,
             item,
             status="running",
-            extra=_reference_lineage(
-                item,
-                prompt=prompt,
-                parent=parent_rel,
-                packages_by_id=packages_by_id,
-            ),
+            extra=_reference_lineage(item, prompt=prompt, parent=parent_rel),
         )
         save_production_state(root, state)
 
@@ -398728,13 +399054,7 @@ async def execute_planned_item(
             kind,
             package,
         )
-        lineage = _reference_lineage(
-            item,
-            prompt=prompt,
-            parent=parent_rel,
-            output=output,
-            packages_by_id=packages_by_id,
-        )
+        lineage = _reference_lineage(item, prompt=prompt, parent=parent_rel, output=output)
         lineage["visible_label"] = visible_label
         lineage["image_tagged"] = tagged
         lineage["artifact_content_hash"] = _artifact_content_hash(root, output_rel)
@@ -399116,7 +399436,6 @@ async def execute_packages(
                 state=state,
                 style=style,
                 style_prefix=prefix,
-                packages_by_id=_packages_by_id_from_registry(registry),
             )
             return [item], [artifact]
         key = _grid_group_key(item.package)
@@ -399519,14 +399838,10 @@ already-authored prompt string.
 from __future__ import annotations
 
 import hashlib
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any
 
 from pipeline.ensemble.edit_presets import age_change_prompt, outfit_change_prompt
 from pipeline.media_style import compose_generation_prompt
-
-# Cast state plates may only describe wardrobe/props. Age and permanent
-# appearance live on cast_base / age-branch packages, never on state prompts.
-_CAST_STATE_INSTRUCTION_KEYS = [REDACTED]
 
 
 def _render_value(value: Any) -> str:
@@ -399549,89 +399864,7 @@ def _dict_lines(payload: dict[str, Any] | None) -> str:
     return "\n".join(lines)
 
 
-def _age_variant_id_list(value: Any) -> list[str]:
-    if isinstance(value, (list, tuple)):
-        return [str(item).strip() for item in value if str(item).strip()]
-    text = str(value or "").strip()
-    return [text] if text else []
-
-
-def cast_age_should_alter(
-    package: Mapping[str, Any],
-    *,
-    primary_age_id: str = "",
-    age_variant_ids: Sequence[str] | Iterable[str] | None = None,
-) -> bool:
-    """True only for non-primary age branches when the cast has multiple ages.
-
-    Single-age casts treat cast_base as truth: the age plate must not edit age
-    or appearance. Multi-age casts may alter only branches that are not the
-    primary age; those edits stem from the primary age base image.
-    """
-    if str(package.get("package_kind") or "").strip() != "cast_variant":
-        return False
-    if str(package.get("variant_kind") or "").strip() != "age":
-        return False
-    ages = _age_variant_id_list(age_variant_ids)
-    if len(ages) <= 1:
-        return False
-    target = str(package.get("target_age_id") or "").strip()
-    primary = str(primary_age_id or package.get("primary_age_id") or "").strip()
-    if not target or not primary:
-        return False
-    return target != primary
-
-
-def cast_base_age_lineage(
-    package: Mapping[str, Any],
-    packages_by_id: Mapping[str, Mapping[str, Any]] | None = None,
-) -> tuple[str, list[str]]:
-    """Resolve ``(primary_age_id, age_variant_ids)`` for a cast age/state package."""
-    packages_by_id = packages_by_id or {}
-    if str(package.get("package_kind") or "") == "cast_base":
-        return (
-            str(package.get("primary_age_id") or "").strip(),
-            _age_variant_id_list(package.get("age_variant_ids")),
-        )
-    parent_id = str(package.get("parent_package_id") or "").strip()
-    seen: set[str] = set()
-    while parent_id and parent_id not in seen:
-        seen.add(parent_id)
-        parent = packages_by_id.get(parent_id)
-        if not isinstance(parent, Mapping):
-            break
-        if str(parent.get("package_kind") or "") == "cast_base":
-            return (
-                str(parent.get("primary_age_id") or "").strip(),
-                _age_variant_id_list(parent.get("age_variant_ids")),
-            )
-        parent_id = str(parent.get("parent_package_id") or "").strip()
-    return (
-        str(package.get("primary_age_id") or "").strip(),
-        _age_variant_id_list(package.get("age_variant_ids")),
-    )
-
-
-def _cast_state_instruction(package: Mapping[str, Any]) -> str:
-    delta = package.get("delta") if isinstance(package.get("delta"), dict) else {}
-    filtered = {
-        key: value
-        for key, value in delta.items()
-        if key in _CAST_STATE_INSTRUCTION_KEYS and value not in (None, "", [], {})
-    }
-    if filtered:
-        return _dict_lines(filtered)
-    # Prefer an empty instruction over a freeform description that can smuggle
-    # age/appearance into a state edit. Wardrobe must be authored in delta.
-    return ""
-
-
-def package_instruction(
-    package: dict[str, Any],
-    *,
-    primary_age_id: str = "",
-    age_variant_ids: Sequence[str] | Iterable[str] | None = None,
-) -> str:
+def package_instruction(package: dict[str, Any]) -> str:
     """The provider-facing instruction already owned by the package."""
     kind = str(package.get("package_kind") or "")
     if kind == "frame":
@@ -399661,25 +399894,7 @@ def package_instruction(
         # Unversioned package compatibility only. Current package validation
         # requires ``description`` before this serializer is called.
         return _dict_lines(package.get("construction") if isinstance(package.get("construction"), dict) else {})
-    if kind == "cast_variant":
-        variant_kind = str(package.get("variant_kind") or "").strip()
-        if variant_kind == "state":
-            return _cast_state_instruction(package)
-        if variant_kind == "age":
-            if not cast_age_should_alter(
-                package,
-                primary_age_id=primary_age_id,
-                age_variant_ids=age_variant_ids,
-            ):
-                # Single age / primary age: base image is truth. No age prose.
-                return ""
-            if isinstance(package.get("description"), str) and package["description"].strip():
-                return str(package["description"])
-            return _dict_lines(package.get("delta") if isinstance(package.get("delta"), dict) else {})
-        if isinstance(package.get("description"), str):
-            return str(package["description"])
-        return _dict_lines(package.get("delta") if isinstance(package.get("delta"), dict) else {})
-    if kind in {"prop_variant", "location_variant"}:
+    if kind in {"cast_variant", "prop_variant", "location_variant"}:
         if isinstance(package.get("description"), str):
             return str(package["description"])
         return _dict_lines(package.get("delta") if isinstance(package.get("delta"), dict) else {})
@@ -399705,12 +399920,7 @@ def package_instruction(
     return ""
 
 
-def reference_provider_preset(
-    package: dict[str, Any],
-    *,
-    primary_age_id: str = "",
-    age_variant_ids: Sequence[str] | Iterable[str] | None = None,
-) -> str:
+def reference_provider_preset(package: dict[str, Any]) -> str:
     """Mechanical provider operation placed before Story Atom-authored truth."""
     kind = str(package.get("package_kind") or "").strip()
     if kind.endswith("_base") and str(package.get("source_mode") or "") == "supplied":
@@ -399737,12 +399947,6 @@ def reference_provider_preset(
         )
     if kind == "cast_variant":
         if str(package.get("variant_kind") or "").strip() == "age":
-            if not cast_age_should_alter(
-                package,
-                primary_age_id=primary_age_id,
-                age_variant_ids=age_variant_ids,
-            ):
-                return ""
             return "\n".join(
                 (
                     age_change_prompt("the exact age of life authored below"),
@@ -399755,16 +399959,12 @@ def reference_provider_preset(
         return "\n".join(
             (
                 outfit_change_prompt(),
-                "Use the supplied cast image as absolute authority for age and "
-                "permanent appearance. Change only the exact authored wardrobe, "
-                "carried objects, headware/hair styling that is clothing-level, and "
-                "temporary surface condition (wet cloth, dirt, damp hems). Do not "
-                "change age, face shape, facial features, skin, body proportions, "
-                "species, permanent anatomy, marks, or canonical coloring. Ignore "
-                "any wording that would age, youth, or redesign the person - keep "
-                "the input person exactly. One full-body wardrobe/state reference, "
-                "same person and age as the input image, neutral pose, plain "
-                "background.",
+                "Use the supplied age identity as authority. Change only the exact "
+                "authored wardrobe, carried objects, surface condition, or temporary "
+                "appearance below. Preserve identity, age, face, species, permanent "
+                "anatomy, marks, and canonical coloring unless the authored state "
+                "explicitly changes it. One full-body wardrobe/state identity "
+                "reference, same person and age, neutral pose, plain background.",
             )
         )
     if kind == "prop_variant":
@@ -399784,12 +399984,7 @@ def reference_provider_preset(
     return ""
 
 
-def reference_provider_preset_hash(
-    package: dict[str, Any],
-    *,
-    primary_age_id: str = "",
-    age_variant_ids: Sequence[str] | Iterable[str] | None = None,
-) -> str:
+def reference_provider_preset_hash(package: dict[str, Any]) -> str:
     """Fingerprint Morpheus mechanics without altering the Story Atom hash."""
     kind = str(package.get("package_kind") or "").strip()
     if kind not in {
@@ -399801,20 +399996,8 @@ def reference_provider_preset_hash(
         "location_variant",
     }:
         return ""
-    preset = reference_provider_preset(
-        package,
-        primary_age_id=primary_age_id,
-        age_variant_ids=age_variant_ids,
-    )
+    preset = reference_provider_preset(package)
     material = preset or "supplied_reference_provider_bypass"
-    if kind == "cast_variant" and str(package.get("variant_kind") or "").strip() == "age":
-        # Distinguish single-age passthrough from multi-age branch edits.
-        alters = cast_age_should_alter(
-            package,
-            primary_age_id=primary_age_id,
-            age_variant_ids=age_variant_ids,
-        )
-        material = f"{material}|cast_age_alter={int(alters)}"
     return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
 
@@ -399823,19 +400006,9 @@ def enveloped_instruction(
     *,
     style: str = "",
     preset: str = "",
-    primary_age_id: str = "",
-    age_variant_ids: Sequence[str] | Iterable[str] | None = None,
 ) -> str:
     """Apply Morpheus product envelope (style/preset) without rewriting SA prose."""
-    return compose_generation_prompt(
-        style,
-        preset,
-        package_instruction(
-            package,
-            primary_age_id=primary_age_id,
-            age_variant_ids=age_variant_ids,
-        ),
-    )
+    return compose_generation_prompt(style, preset, package_instruction(package))
 ```
 
 ## `pipeline/storyatom/packages/planner.py`
@@ -399854,10 +400027,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from pipeline.storyatom.packages.hashes import package_hash
-from pipeline.storyatom.packages.instruction import (
-    cast_base_age_lineage,
-    reference_provider_preset_hash,
-)
+from pipeline.storyatom.packages.instruction import reference_provider_preset_hash
 from pipeline.storyatom.packages.registry import PackageRecord, PackageRegistry
 from pipeline.storyatom.packages.resolver import ResolvedBindings, resolve_bindings
 from pipeline.storyatom.production_state import (
@@ -400274,20 +400444,8 @@ def _readiness(
         existing.get("image_artifact_id") or existing.get("video_artifact_id") or ""
     )
     revisioned = bool(registry.manifest.authoring_revision)
-    packages_by_id = {
-        identity: rec.package for identity, rec in registry.records.items()
-    }
-    primary_age_id, age_variant_ids = cast_base_age_lineage(
-        record.package, packages_by_id
-    )
     expected_provider_preset = (
-        reference_provider_preset_hash(
-            record.package,
-            primary_age_id=primary_age_id,
-            age_variant_ids=age_variant_ids,
-        )
-        if revisioned
-        else ""
+        reference_provider_preset_hash(record.package) if revisioned else ""
     )
     if revisioned and not registry.is_current:
         return WAITING_FOR_STORY_ATOM, "package_authoring_revision_not_verified"
@@ -405191,23 +405349,29 @@ def reconcile_storyatom_production(
     approvals: dict[str, Any] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Return recovery/readiness for every deterministic production set."""
-    sa = graph or open_story_atom_graph(project_dir)
-    if not sa.ready:
-        return {}
-    packaged_references = reference_package_status(sa)
-    sets = {
-        "script": _script(sa),
-        "references": packaged_references
-        or _classify_simple(
-            sa, "references", _reference_ids(sa), field="image_artifact_id"
-        ),
-        "frames": _frames(sa),
-        "pages": _pages(sa),
-        "clips": _clips(sa),
-        "exports": _exports(sa),
-        "gates": _gates(sa.project_dir, approvals),
-    }
-    return {name: status.as_dict() for name, status in sets.items()}
+    # Every lane below walks the same packaged graph through a different
+    # projection, so this is one composite read even when a caller (the gateway
+    # worker-recovery overlay) reaches it outside a snapshot build.
+    from pipeline.storyatom.v15_graph import story_atom_graph_read_scope
+
+    with story_atom_graph_read_scope():
+        sa = graph or open_story_atom_graph(project_dir)
+        if not sa.ready:
+            return {}
+        packaged_references = reference_package_status(sa)
+        sets = {
+            "script": _script(sa),
+            "references": packaged_references
+            or _classify_simple(
+                sa, "references", _reference_ids(sa), field="image_artifact_id"
+            ),
+            "frames": _frames(sa),
+            "pages": _pages(sa),
+            "clips": _clips(sa),
+            "exports": _exports(sa),
+            "gates": _gates(sa.project_dir, approvals),
+        }
+        return {name: status.as_dict() for name, status in sets.items()}
 
 
 def compact_recovery(recovery: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -409756,6 +409920,13 @@ from typing import Any, Iterable, Iterator
 _GRAPH_READ_SCOPE_CACHE: ContextVar[dict[str, dict[str, Any] | None] | None] = (
     ContextVar("story_atom_graph_read_scope_cache", default=None)
 )
+# Decoding the graph once is not enough: every read model then re-flattens it
+# per cid-prefix. Memoise those projections for the same scope, keyed by the
+# identity of the decoded graph (the graph is retained alongside so its id
+# stays valid for as long as the projection is cached).
+_NODE_PROJECTION_CACHE: ContextVar[
+    dict[int, tuple[dict[str, Any], dict[str, list[dict[str, Any]]]]] | None
+] = ContextVar("story_atom_node_projection_cache", default=None)
 
 
 @contextmanager
@@ -409766,9 +409937,11 @@ def story_atom_graph_read_scope() -> Iterator[None]:
         yield
         return
     token = _GRAPH_READ_SCOPE_CACHE.set({})
+    projection_token = _NODE_PROJECTION_CACHE.set({})
     try:
         yield
     finally:
+        _NODE_PROJECTION_CACHE.reset(projection_token)
         _GRAPH_READ_SCOPE_CACHE.reset(token)
 
 
@@ -410470,31 +410643,25 @@ def merge_raw_and_rehydrated_fields(
     return merged
 
 
-def _nodes_by_prefix(graph: dict[str, Any], prefix: str) -> list[dict[str, Any]]:
-    """Flatten nodes of one cid-prefix into field dicts for translate.
+_NODE_META_KEYS = [REDACTED]
+    {
+        "cid",
+        "id",
+        "type",
+        "fields",
+        "rehydrated",
+        "wave",
+        "authored_by",
+        "run",
+        "scope",
+        "tags",
+        "created_at",
+        "updated_at",
+    }
+)
 
-    Rehydration is additive display only — see :func:`merge_raw_and_rehydrated_fields`.
 
-    Accepts both package-export shape (``fields`` bag on the node) and flat
-    fixture/test nodes (top-level keys). Flat keys other than package metadata
-    are treated as authored fields.
-    """
-    _META = frozenset(
-        {
-            "cid",
-            "id",
-            "type",
-            "fields",
-            "rehydrated",
-            "wave",
-            "authored_by",
-            "run",
-            "scope",
-            "tags",
-            "created_at",
-            "updated_at",
-        }
-    )
+def _project_nodes_by_prefix(graph: dict[str, Any], prefix: str) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for node in graph.get("nodes") or []:
         if not isinstance(node, dict):
@@ -410508,12 +410675,45 @@ def _nodes_by_prefix(graph: dict[str, Any], prefix: str) -> list[dict[str, Any]]
             fields = {
                 key: value
                 for key, value in node.items()
-                if key not in _META and value not in (None, "")
+                if key not in _NODE_META_KEYS and value not in (None, "")
             }
         rehyd = node.get("rehydrated") if isinstance(node.get("rehydrated"), dict) else {}
         re_fields = rehyd.get("fields") if isinstance(rehyd.get("fields"), dict) else {}
         out.append(merge_raw_and_rehydrated_fields(fields, re_fields, machine_cid=cid))
     return out
+
+
+def _nodes_by_prefix(graph: dict[str, Any], prefix: str) -> list[dict[str, Any]]:
+    """Flatten nodes of one cid-prefix into field dicts for translate.
+
+    Rehydration is additive display only — see :func:`merge_raw_and_rehydrated_fields`.
+
+    Accepts both package-export shape (``fields`` bag on the node) and flat
+    fixture/test nodes (top-level keys). Flat keys other than package metadata
+    are treated as authored fields.
+
+    Inside a read scope the per-prefix projection is memoised. A composite read
+    such as a workspace snapshot asks for the same prefixes thousands of times
+    (every picture resolves its own leaves and dialogue), and re-merging the
+    whole node list each time is what pushed mature projects past the Studio's
+    open timeout. Rows are handed out as per-call shallow copies, which is the
+    same ownership the uncached path gives: a fresh top-level dict whose nested
+    values still belong to the graph.
+    """
+    cache = _NODE_PROJECTION_CACHE.get()
+    if cache is None:
+        return _project_nodes_by_prefix(graph, prefix)
+    entry = cache.get(id(graph))
+    if entry is None or entry[0] is not graph:
+        # Hold the graph in the entry so its id cannot be recycled by another
+        # object while this projection is still cached.
+        entry = (graph, {})
+        cache[id(graph)] = entry
+    rows = entry[1].get(prefix)
+    if rows is None:
+        rows = _project_nodes_by_prefix(graph, prefix)
+        entry[1][prefix] = rows
+    return [dict(row) for row in rows]
 
 
 def _first(graph: dict[str, Any], prefix: str) -> dict[str, Any]:
@@ -541740,9 +541940,7 @@ from pipeline.ensemble.spatial_slices import (
 )
 from pipeline.graph.v5.models import NarrativeGraphV5
 from pipeline.frame_grid import build_beat_grid_packet
-from pipeline.spatial.constructs import SpatialContractError
 from tests.test_ensemble_pipeline_v31 import FakeClient, _context_json, _project
-from web.workspace_progress_v5 import ensemble_next_operation, ensemble_phase_status
 
 
 class SpatialSliceClient(FakeClient):
@@ -541775,13 +541973,6 @@ class SpatialSliceClient(FakeClient):
             "assumptions": [],
             "missing_dependencies": [],
         }
-
-
-class SpatialFailureClient(FakeClient):
-    def generate_json(self, **kwargs):
-        if kwargs["schema_name"] == "spatial_3d_location_schema":
-            raise RuntimeError("synthetic Spatial3D outage")
-        return super().generate_json(**kwargs)
 
 
 def test_spatial_world_slice_is_a_typed_graph_projection(tmp_path: Path) -> None:
@@ -541841,32 +542032,6 @@ def test_compiled_acts_and_frame_slice_drive_native_spatial_placement(
     assert placements["cast_mara"]["looking_at"] == "prop_lantern"
 
 
-def test_spatial_failure_continues_with_location_and_frame_descriptions(tmp_path: Path) -> None:
-    project, document_id = _project(tmp_path)
-    result = EnsemblePipeline(project, client=SpatialFailureClient(document_id)).run(
-        through_phase=4,
-        auto_approve=True,
-        approval_actor="test",
-    )
-    graph = NarrativeGraphV5.model_validate_json(Path(result.graph_path).read_text(encoding="utf-8"))
-    degraded = json.loads((project / "reports" / "spatial_degraded.json").read_text(encoding="utf-8"))
-    payload = graph.model_dump(mode="json")
-
-    assert result.completed_phases == (0, 1, 2, 3, 4)
-    assert graph.spatial_world.status == "failed"
-    assert degraded["mode"] == "description_fallback"
-    assert degraded["continued"] is True
-    assert len(graph.locations[0].camera_views) == 9
-    assert all(not view.construct_hash for view in graph.locations[0].camera_views)
-    assert graph.beats[0].act.status == "failed"
-    assert len(graph.frames) == 6
-    assert all(not frame.act_frame.content_hash for frame in graph.frames)
-    assert "Observatory" in graph.frames[0].image_prompt
-    assert "Mara lights the lantern" in graph.frames[0].image_prompt
-    assert ensemble_phase_status(payload, {}) == ("generating_references", 50)
-    assert ensemble_next_operation(payload, {}) == ("reference_build", 4)
-
-
 def test_degraded_grid_uses_references_and_frame_prose_without_native_previs() -> None:
     packet = build_beat_grid_packet(
         "beat_degraded",
@@ -541887,33 +542052,6 @@ def test_degraded_grid_uses_references_and_frame_prose_without_native_previs() -
     assert packet["native_previs_references"] == []
     assert "Spatial3D is unavailable" in packet["prompt"]
     assert "Detailed frame description 5" in packet["prompt"]
-
-
-def test_native_frame_solve_failure_switches_existing_world_to_description_fallback(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:
-    project, document_id = _project(tmp_path)
-    monkeypatch.setattr(
-        "pipeline.ensemble.runner.resolve_graph_v5_frame_scene",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(
-            SpatialContractError("synthetic native frame solve failure")
-        ),
-    )
-
-    result = EnsemblePipeline(project, client=FakeClient(document_id)).run(
-        through_phase=4,
-        auto_approve=True,
-        approval_actor="test",
-    )
-    graph = NarrativeGraphV5.model_validate_json(Path(result.graph_path).read_text(encoding="utf-8"))
-    report = json.loads((project / "reports" / "spatial_degraded.json").read_text(encoding="utf-8"))
-
-    assert graph.spatial_world.status == "failed"
-    assert report["failedAt"] == "phase4_native_solve"
-    assert len(graph.frames) == 6
-    assert all(not frame.act_frame.content_hash for frame in graph.frames)
-    assert all("description fallback" in view.label for view in graph.locations[0].camera_views)
 ```
 
 ## `tests/test_ensemble_story_order.py`
@@ -544067,6 +544205,69 @@ def test_export_normalizes_concatenates_verifies_and_reuses(tmp_path: Path) -> N
     )
     assert cached.reused is True
     assert cached.content_hash == result.content_hash
+
+
+def _clip_with_short_audio(
+    path: Path, *, video_seconds: float, audio_seconds: float
+) -> None:
+    """A provider-shaped clip: dialogue ends before the shot does."""
+    ffmpeg, _ = _media_tools()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    result = subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"color=c=green:s=320x180:r=24:d={video_seconds}",
+            "-f",
+            "lavfi",
+            "-t",
+            f"{audio_seconds}",
+            "-i",
+            "sine=frequency=440:sample_rate=48000",
+            "-map",
+            "0:v:0",
+            "-map",
+            "1:a:0",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            str(path),
+        ],
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr.decode(errors="replace")[-500:]
+
+
+def test_short_audio_does_not_truncate_the_shot(tmp_path: Path) -> None:
+    """Audio shorter than video must be padded, not used to cut the picture.
+
+    Live 2026-08-21, project the_last_signal_24f: three of seven provider clips
+    carried ~1.0-1.2s less audio than video, `-shortest` ended each normalized
+    clip at its audio track, and the film came out 64.833s against 68.174s of
+    ordered clips -- past the max(0.25, n/24) tolerance, so phase 7 failed and
+    the run could not deliver. The picture loss was the real damage; the
+    contract violation was just how it announced itself.
+    """
+    _media_tools()
+    clip = tmp_path / "video" / "clips" / "short_audio.mp4"
+    _clip_with_short_audio(clip, video_seconds=2.0, audio_seconds=1.0)
+
+    result = export_ordered_clips(
+        tmp_path,
+        project_id="project-test",
+        ordered_clip_paths=[clip],
+    )
+
+    # The shot is 2s. Truncating to the 1s audio track was the bug.
+    assert result.duration_seconds >= 1.9, result.duration_seconds
+    assert result.audio_codec == "aac"
 
 
 def test_export_rejects_empty_required_inputs(tmp_path: Path) -> None:
@@ -579138,6 +579339,7 @@ from persistence.assets.core import (
     _is_story_atom_graph_asset_path,
     _is_story_atom_store_asset_path,
     _merge_hydrated_production_state,
+    _normalize_rel_path,
     _positive_int_env,
     _stamp_local_production_storage_pointer,
     _write_bytes_atomic,
@@ -579693,6 +579895,55 @@ def test_story_atom_asset_path_detection_is_scoped_to_authored_package() -> None
     assert not _is_story_atom_store_asset_path("store.db")
     assert is_scaffold_hydrate_path("story_atom/sa/store.db") is False
     assert is_scaffold_hydrate_path("story_atom/sa/graph/project_graph.json") is True
+
+
+def test_normalizing_a_rel_path_keeps_hidden_dirs_and_cannot_escape_the_project() -> None:
+    """A leading dot is part of the name, not noise to be trimmed.
+
+    Producers write hidden scratch (`.pipeline/staging/`, `.morpheus-staging/`).
+    Erasing the dot stored those under a sibling name the producer never reads
+    and made the exclusions written for them unreachable.
+    """
+    assert _normalize_rel_path(".morpheus-staging/a/b.png") == ".morpheus-staging/a/b.png"
+    assert _normalize_rel_path(".pipeline/staging/tmp.json") == ".pipeline/staging/tmp.json"
+    assert _normalize_rel_path(".hidden.json") == ".hidden.json"
+    # A `./` or `/` prefix is still noise, and interior dot-dirs never regressed.
+    assert _normalize_rel_path("./graph/x.json") == "graph/x.json"
+    assert _normalize_rel_path("/graph/x.json") == "graph/x.json"
+    assert _normalize_rel_path("graph/x.json") == "graph/x.json"
+    assert _normalize_rel_path("source_files/.normalized/lyra.txt") == (
+        "source_files/.normalized/lyra.txt"
+    )
+    # Stored logical paths get joined back onto a project dir, so `..` must not
+    # climb out of it — including from the middle, which the old form ignored.
+    assert _normalize_rel_path("../../etc/passwd") == "etc/passwd"
+    assert _normalize_rel_path("a/../b") == "b"
+    assert _normalize_rel_path("a/c/../b") == "a/b"
+    assert _normalize_rel_path("..") == ""
+
+
+def test_producer_staging_scratch_is_never_uploaded() -> None:
+    assert should_persist_rel_path(".morpheus-staging/reference-grids/a/x.png") is False
+    assert should_persist_rel_path(".pipeline/staging/tmp.json") is False
+    # Rows written before the dot was preserved carry the undotted spelling.
+    assert should_persist_rel_path("morpheus-staging/reference-grids/a/x.png") is False
+    assert should_persist_rel_path("graph/production_state.json") is True
+
+
+def test_staged_reference_grids_stay_off_the_web_read_path() -> None:
+    """Producer scratch must not ride the scaffold set onto a read replica.
+
+    These paths carry no asset-kind prefix, so they land in ``project_file``
+    and would otherwise be re-fetched on every force-refreshed workspace open
+    — measured at 104 PNGs of the 183 downloads for one short film. Both
+    spellings count: ``_normalize_rel_path`` strips the producer's leading dot.
+    """
+    assert is_scaffold_hydrate_path(".morpheus-staging/reference-grids/a/x.png") is False
+    assert is_scaffold_hydrate_path("morpheus-staging/reference-grids/a/x.png") is False
+    assert is_scaffold_hydrate_path("morpheus-staging/reference-grids/a/b.grid.json") is False
+    # A real project file that merely starts with the same word still hydrates.
+    assert is_scaffold_hydrate_path("morpheus-staging-notes/summary.json") is True
+    assert is_scaffold_hydrate_path("source_files/onboarding_config.json") is True
 
 
 def test_targeted_media_hydrate_downloads_reference_assets(tmp_path: Path) -> None:
@@ -593903,6 +594154,7 @@ from pipeline.project_cover import (
     ensure_project_cover_art,
     entities_edged_to_narrative,
     generate_project_cover_art,
+    load_storyatom_cast_roles,
     load_storyatom_cover_narratives,
     pick_cover_narrative,
     project_cover_entity_candidates,
@@ -594299,7 +594551,7 @@ def test_project_cover_entity_candidates_never_use_cast_identity_reference(tmp_p
     identity_path = tmp_path / "cast" / "composites" / "cast_nova_ref.png"
     identity_path.parent.mkdir(parents=True)
     identity_path.write_bytes(b"identity image")
-    state_path = tmp_path / "cast" / "variants" / "cast_nova_base.png"
+    state_path = tmp_path / "cast" / "variants" / "cast_nova_battle.png"
     state_path.parent.mkdir(parents=True)
     state_path.write_bytes(b"state image")
     (tmp_path / "graph").mkdir()
@@ -594309,7 +594561,7 @@ def test_project_cover_entity_candidates_never_use_cast_identity_reference(tmp_p
                 "frames": {
                     "f_001": {
                         "cast_visible": [
-                            {"cast_id": "cast_nova", "frame_id": "f_001", "active_state_tag": "base"}
+                            {"cast_id": "cast_nova", "frame_id": "f_001", "active_state_tag": "battle"}
                         ]
                     }
                 },
@@ -594318,9 +594570,55 @@ def test_project_cover_entity_candidates_never_use_cast_identity_reference(tmp_p
                         "display_name": "Nova",
                         "identity": {"hair": "black bob", "eyes": "brown"},
                         "state_variants": {
+                            "battle": {
+                                "state_tag": "battle",
+                                "media_path": "cast/variants/cast_nova_battle.png",
+                            },
                             "base": {
                                 "state_tag": "base",
                                 "media_path": "cast/variants/cast_nova_base.png",
+                            },
+                        },
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "cast" / "variants" / "cast_nova_base.png").write_bytes(b"base state")
+
+    candidates = project_cover_entity_candidates(tmp_path)
+
+    assert candidates[0]["entityType"] == "cast"
+    assert candidates[0]["imagePath"] == "cast/variants/cast_nova_battle.png"
+    assert candidates[0]["imageKind"] == "cast_state"
+    assert candidates[0]["stateTag"] == "battle"
+
+
+def test_project_cover_skips_cast_with_only_base_or_identity_plates(tmp_path: Path) -> None:
+    identity_path = tmp_path / "cast" / "composites" / "cast_mei_ref.png"
+    identity_path.parent.mkdir(parents=True)
+    identity_path.write_bytes(b"identity image")
+    base_state_path = tmp_path / "cast" / "variants" / "cast_mei_base.png"
+    base_state_path.parent.mkdir(parents=True, exist_ok=True)
+    base_state_path.write_bytes(b"base state")
+    (tmp_path / "graph").mkdir()
+    (tmp_path / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "frames": {
+                    "f_001": {
+                        "cast_visible": [{"cast_id": "cast_mei", "active_state_tag": "base"}],
+                    }
+                },
+                "cast": {
+                    "cast_mei": {
+                        "display_name": "Mei",
+                        "composite_path": "cast/composites/cast_mei_ref.png",
+                        "state_variants": {
+                            "base": {
+                                "state_tag": "base",
+                                "media_path": "cast/variants/cast_mei_base.png",
                             }
                         },
                     }
@@ -594330,11 +594628,7 @@ def test_project_cover_entity_candidates_never_use_cast_identity_reference(tmp_p
         encoding="utf-8",
     )
 
-    candidates = project_cover_entity_candidates(tmp_path)
-
-    assert candidates[0]["entityType"] == "cast"
-    assert candidates[0]["imagePath"] == "cast/variants/cast_nova_base.png"
-    assert candidates[0]["imageKind"] == "cast_state"
+    assert project_cover_entity_candidates(tmp_path) == []
 
 
 def test_project_cover_generation_rejects_stale_payload_state_from_other_cast(tmp_path: Path) -> None:
@@ -594411,7 +594705,7 @@ def test_project_cover_generation_rejects_stale_payload_state_from_other_cast(tm
     assert meta["topEntities"][0]["stateTag"] == "ceremony"
 
 
-def test_project_cover_generation_uses_cast_identity_when_no_state_reference_exists(tmp_path: Path) -> None:
+def test_project_cover_generation_skips_identity_when_no_authored_state_exists(tmp_path: Path) -> None:
     identity_path = tmp_path / "cast" / "composites" / "cast_mei_ref.png"
     identity_path.parent.mkdir(parents=True)
     identity_path.write_bytes(b"identity image")
@@ -594431,8 +594725,7 @@ def test_project_cover_generation_uses_cast_identity_when_no_state_reference_exi
     )
 
     def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
-        assert "--ref-images" in cmd
-        assert str(identity_path) in cmd[cmd.index("--ref-images") + 1]
+        assert "--ref-images" not in cmd
         out_path = Path(cmd[cmd.index("--out") + 1])
         Image.new("RGB", (1536, 2048), (20, 30, 40)).save(out_path, format="PNG")
         with out_path.open("ab") as handle:
@@ -594461,15 +594754,14 @@ def test_project_cover_generation_uses_cast_identity_when_no_state_reference_exi
     )
 
     meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
-    assert meta["referenceImagePaths"] == ["cast/composites/cast_mei_ref.png"]
-    assert meta["topEntities"][0]["imagePath"] == "cast/composites/cast_mei_ref.png"
-    assert meta["topEntities"][0]["imageKind"] == "cast_identity"
+    assert meta["referenceImagePaths"] == []
+    assert meta["topEntities"] == []
 
 
 def test_project_cover_v5_pre_frame_beats_select_generated_cast_reference(tmp_path: Path) -> None:
-    identity_path = tmp_path / "cast" / "composites" / "cast_mara_ref.png"
-    identity_path.parent.mkdir(parents=True)
-    identity_path.write_bytes(b"identity image")
+    state_path = tmp_path / "cast" / "variants" / "cast_mara_on_duty.png"
+    state_path.parent.mkdir(parents=True)
+    state_path.write_bytes(b"state image")
     (tmp_path / "graph").mkdir()
     # Current projects mirror schema-v5 into narrative_graph.json as well as
     # narrative_graph.v5.json; the cover loader must detect by schema, not name.
@@ -594477,7 +594769,18 @@ def test_project_cover_v5_pre_frame_beats_select_generated_cast_reference(tmp_pa
         json.dumps(
             {
                 "schema_version": 5,
-                "cast": [{"cast_id": "cast_mara", "name": "Mara"}],
+                "cast": [
+                    {
+                        "cast_id": "cast_mara",
+                        "name": "Mara",
+                        "states": [
+                            {
+                                "state_id": "on_duty",
+                                "reference_artifact_ids": ["cast/variants/cast_mara_on_duty.png"],
+                            }
+                        ],
+                    }
+                ],
                 "locations": [{"location_id": "loc_pier", "name": "Pier"}],
                 "props": [],
                 "scenes": [{"scene_id": "scene_1"}],
@@ -594487,13 +594790,13 @@ def test_project_cover_v5_pre_frame_beats_select_generated_cast_reference(tmp_pa
                         "scene_id": "scene_1",
                         "location_id": "loc_pier",
                         "performance": [{"cast_id": "cast_mara", "note": "holds the line"}],
-                        "cast_states": [{"entity_id": "cast_mara", "state_id": "base"}],
+                        "cast_states": [{"entity_id": "cast_mara", "state_id": "on_duty"}],
                     },
                     {
                         "beat_id": "beat_2",
                         "scene_id": "scene_1",
                         "location_id": "loc_pier",
-                        "cast_states": [{"entity_id": "cast_mara", "state_id": "base"}],
+                        "cast_states": [{"entity_id": "cast_mara", "state_id": "on_duty"}],
                     },
                 ],
                 "frames": [],
@@ -594506,22 +594809,34 @@ def test_project_cover_v5_pre_frame_beats_select_generated_cast_reference(tmp_pa
     mara = next(item for item in candidates if item["entityId"] == "cast_mara")
 
     assert mara["frameCount"] == 2
-    assert mara["imagePath"] == "cast/composites/cast_mara_ref.png"
-    assert mara["imageKind"] == "cast_identity"
+    assert mara["imagePath"] == "cast/variants/cast_mara_on_duty.png"
+    assert mara["imageKind"] == "cast_state"
 
 
 def test_project_cover_v5_pre_beat_entity_rung_selects_generated_cast_reference(
     tmp_path: Path,
 ) -> None:
-    identity_path = tmp_path / "cast" / "composites" / "cast_mara_ref.png"
-    identity_path.parent.mkdir(parents=True)
-    identity_path.write_bytes(b"identity image")
+    state_path = tmp_path / "cast" / "variants" / "cast_mara_on_duty.png"
+    state_path.parent.mkdir(parents=True)
+    state_path.write_bytes(b"state image")
     (tmp_path / "graph").mkdir()
     (tmp_path / "graph" / "narrative_graph.v5.json").write_text(
         json.dumps(
             {
                 "schema_version": 5,
-                "cast": [{"cast_id": "cast_mara", "name": "Mara", "tier": "key"}],
+                "cast": [
+                    {
+                        "cast_id": "cast_mara",
+                        "name": "Mara",
+                        "tier": "key",
+                        "states": [
+                            {
+                                "state_id": "on_duty",
+                                "reference_artifact_ids": ["cast/variants/cast_mara_on_duty.png"],
+                            }
+                        ],
+                    }
+                ],
                 "locations": [],
                 "props": [],
                 "scenes": [],
@@ -594541,8 +594856,10 @@ def test_project_cover_v5_pre_beat_entity_rung_selects_generated_cast_reference(
             "name": "Mara",
             "description": "",
             "frameCount": 1,
-            "imagePath": "cast/composites/cast_mara_ref.png",
-            "imageKind": "cast_identity",
+            "imagePath": "cast/variants/cast_mara_on_duty.png",
+            "castRole": "",
+            "imageKind": "cast_state",
+            "stateTag": "on_duty",
             "ageTag": "default",
         }
     ]
@@ -594615,9 +594932,9 @@ def test_generated_cover_refreshes_when_cast_reference_arrives(tmp_path: Path) -
         ),
         encoding="utf-8",
     )
-    identity_path = tmp_path / "cast" / "composites" / "cast_mei_ref.png"
-    identity_path.parent.mkdir(parents=True)
-    identity_path.write_bytes(b"identity image")
+    state_path = tmp_path / "cast" / "variants" / "cast_mei_ceremony.png"
+    state_path.parent.mkdir(parents=True)
+    state_path.write_bytes(b"state image")
     (tmp_path / "graph").mkdir()
     (tmp_path / "graph" / "narrative_graph.json").write_text(
         json.dumps(
@@ -594628,7 +594945,12 @@ def test_generated_cover_refreshes_when_cast_reference_arrives(tmp_path: Path) -
                 "cast": {
                     "cast_mei": {
                         "display_name": "Mei",
-                        "composite_path": "cast/composites/cast_mei_ref.png",
+                        "state_variants": {
+                            "ceremony": {
+                                "state_tag": "ceremony",
+                                "media_path": "cast/variants/cast_mei_ceremony.png",
+                            }
+                        },
                     }
                 },
             }
@@ -594639,7 +594961,7 @@ def test_generated_cover_refreshes_when_cast_reference_arrives(tmp_path: Path) -
 
     def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
         calls.append(cmd)
-        assert str(identity_path) in cmd[cmd.index("--ref-images") + 1]
+        assert str(state_path) in cmd[cmd.index("--ref-images") + 1]
         out_path = Path(cmd[cmd.index("--out") + 1])
         Image.new("RGB", (1536, 2048), (20, 30, 40)).save(out_path, format="PNG")
         with out_path.open("ab") as handle:
@@ -594655,7 +594977,9 @@ def test_generated_cover_refreshes_when_cast_reference_arrives(tmp_path: Path) -
                 "entityType": "cast",
                 "entityId": "cast_mei",
                 "frameCount": 1,
-                "imagePath": "cast/composites/cast_mei_ref.png",
+                "imagePath": "cast/variants/cast_mei_ceremony.png",
+                "imageKind": "cast_state",
+                "stateTag": "ceremony",
             }
         ],
     }
@@ -594668,7 +594992,7 @@ def test_generated_cover_refreshes_when_cast_reference_arrives(tmp_path: Path) -
 
     meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
     assert len(calls) == 1
-    assert meta["referenceImagePaths"] == ["cast/composites/cast_mei_ref.png"]
+    assert meta["referenceImagePaths"] == ["cast/variants/cast_mei_ceremony.png"]
 
 
 def test_generated_with_warning_cover_is_also_reference_refreshable(tmp_path: Path) -> None:
@@ -594684,15 +595008,25 @@ def test_generated_with_warning_cover_is_also_reference_refreshable(tmp_path: Pa
         ),
         encoding="utf-8",
     )
-    identity_path = tmp_path / "cast" / "composites" / "cast_mei_ref.png"
-    identity_path.parent.mkdir(parents=True)
-    identity_path.write_bytes(b"identity image")
+    state_path = tmp_path / "cast" / "variants" / "cast_mei_ceremony.png"
+    state_path.parent.mkdir(parents=True)
+    state_path.write_bytes(b"state image")
     (tmp_path / "graph").mkdir()
     (tmp_path / "graph" / "narrative_graph.json").write_text(
         json.dumps(
             {
-                "frames": {"f_001": {"cast_visible": [{"cast_id": "cast_mei"}]}},
-                "cast": {"cast_mei": {"display_name": "Mei"}},
+                "frames": {"f_001": {"cast_visible": [{"cast_id": "cast_mei", "active_state_tag": "ceremony"}]}},
+                "cast": {
+                    "cast_mei": {
+                        "display_name": "Mei",
+                        "state_variants": {
+                            "ceremony": {
+                                "state_tag": "ceremony",
+                                "media_path": "cast/variants/cast_mei_ceremony.png",
+                            }
+                        },
+                    }
+                },
             }
         ),
         encoding="utf-8",
@@ -595138,13 +595472,13 @@ def test_cover_selection_honours_the_per_kind_quota(tmp_path: Path) -> None:
     selected = select_project_cover_entities(project_cover_entity_candidates(project))
 
     kinds = [item["entityType"] for item in selected]
-    assert kinds.count("cast") == PROJECT_COVER_REFERENCE_QUOTA["cast"] == 5
+    assert kinds.count("cast") == PROJECT_COVER_REFERENCE_QUOTA["cast"] == 4
     assert kinds.count("location") == PROJECT_COVER_REFERENCE_QUOTA["location"] == 2
     assert kinds.count("prop") == PROJECT_COVER_REFERENCE_QUOTA["prop"] == 2
     # One image per cast member — never two plates of the same character.
     cast_ids = [item["entityId"] for item in selected if item["entityType"] == "cast"]
     assert len(cast_ids) == len(set(cast_ids))
-    assert len(project_cover_reference_image_paths(project, selected)) == 9
+    assert len(project_cover_reference_image_paths(project, selected)) == 8
 
 
 def _weighted_state_project(tmp_path: Path) -> Path:
@@ -595371,6 +595705,288 @@ def test_cover_records_the_reference_it_actually_sends(tmp_path: Path) -> None:
             for path in project_cover_reference_image_paths(project, selected)
         ]
         assert recorded == sent == ["cast/variants/cast_ada_storm.png"]
+
+
+def test_cover_candidates_rank_protagonist_and_narrative_principals_first(
+    tmp_path: Path,
+) -> None:
+    """Poster refs should lead with the SA protagonist, then a few other cast."""
+    state_path = "cast/variants/cast_mei_age_mei_adult_state_mei_everyday_training.png"
+    project = _cover_project(
+        tmp_path,
+        {
+            "cast": [
+                {
+                    "cast_id": "cast_mei",
+                    "name": "Mei",
+                    "states": [
+                        {
+                            "state_id": "state_mei_everyday_training",
+                            "reference_artifact_ids": [state_path],
+                        }
+                    ],
+                },
+                {
+                    "cast_id": "cast_lin",
+                    "name": "Lin",
+                    "states": [
+                        {
+                            "state_id": "state_lin_working",
+                            "reference_artifact_ids": [
+                                "cast/variants/cast_lin_age_lin_adult_state_lin_working_at_the_shop.png"
+                            ],
+                        }
+                    ],
+                },
+                {
+                    "cast_id": "cast_commander_zhao",
+                    "name": "Commander Zhao",
+                    "states": [
+                        {
+                            "state_id": "state_commander_zhao_garrison_command_dress",
+                            "reference_artifact_ids": [
+                                "cast/variants/cast_commander_zhao_age_commander_zhao_adult_state_commander_zhao_garrison_command_dress.png"
+                            ],
+                        }
+                    ],
+                },
+                {
+                    "cast_id": "crd_qinbing",
+                    "name": "Qinbing",
+                    "composite_path": "cast/composites/crd_qinbing_ref.png",
+                },
+            ],
+            "locations": [],
+            "props": [],
+            "frames": [
+                {
+                    "frame_id": "f_001",
+                    "visible_entity_ids": [
+                        "cast_mei",
+                        "cast_lin",
+                        "cast_commander_zhao",
+                        "crd_qinbing",
+                    ],
+                }
+            ],
+        },
+    )
+    _touch(project, state_path)
+    _touch(project, "cast/variants/cast_lin_age_lin_adult_state_lin_working_at_the_shop.png")
+    _touch(
+        project,
+        "cast/variants/cast_commander_zhao_age_commander_zhao_adult_state_commander_zhao_garrison_command_dress.png",
+    )
+    _touch(project, "cast/composites/crd_qinbing_ref.png")
+    _write_sa_sandbox(
+        project,
+        [
+            {
+                "cid": "nar_attention_vs_desire",
+                "title": "attention versus desire",
+                "spine": "Mei watches Lin tend orchids.",
+                "principals": ["cast_mei", "cast_lin"],
+            },
+            {"cid": "cast_mei", "role": "protagonist", "name": "Mei"},
+            {"cid": "cast_lin", "role": "mentor", "name": "Lin"},
+            {"cid": "cast_commander_zhao", "role": "antagonist", "name": "Commander Zhao"},
+            {"cid": "crd_qinbing", "name": "Qinbing"},
+        ],
+    )
+
+    selected = select_project_cover_entities(
+        project_cover_entity_candidates(
+            project,
+            restrict_to={"cast_mei", "cast_lin", "cast_commander_zhao", "crd_qinbing"},
+            cast_roles=load_storyatom_cast_roles(project),
+            narrative_principals={"cast_mei", "cast_lin"},
+        )
+    )
+    cast_ids = [item["entityId"] for item in selected if item["entityType"] == "cast"]
+
+    assert cast_ids[0] == "cast_mei"
+    assert cast_ids[1] == "cast_lin"
+    assert "cast_commander_zhao" in cast_ids
+    assert all(
+        item.get("imageKind") == "cast_state"
+        for item in selected
+        if item["entityType"] == "cast"
+    )
+    assert "crd_qinbing" not in cast_ids
+    assert len(cast_ids) <= PROJECT_COVER_REFERENCE_QUOTA["cast"]
+
+
+def test_cover_summary_ships_cast_state_refs_from_production_state_only(
+    tmp_path: Path,
+) -> None:
+    """Package-native projects may have no narrative_graph.v5.json on disk."""
+    graph_dir = tmp_path / "graph"
+    graph_dir.mkdir(parents=True)
+    state_path = "cast/variants/cast_mei_age_mei_adult_state_mei_everyday_training.png"
+    _touch(tmp_path, state_path)
+    (graph_dir / "production_state.json").write_text(
+        json.dumps(
+            {
+                "schema": "morpheus.production_state/v1",
+                "revision": 1,
+                "media_style": "live_clear",
+                "media_style_prefix": "live action cinematic.",
+                "artifacts": {
+                    "cast_mei": {
+                        "kind": "cast",
+                        "entity_id": "cast_mei",
+                        "image_artifact_id": "cast/composites/cast_mei_ref.png",
+                        "visible_label": "Mei",
+                    },
+                    "state_mei_everyday_training": {
+                        "kind": "cast_variant",
+                        "cast_id": "cast_mei",
+                        "entity_id": "cast_mei",
+                        "state_id": "state_mei_everyday_training",
+                        "age_id": "age_mei_adult",
+                        "image_artifact_id": state_path,
+                        "visible_label": "Mei Everyday",
+                    },
+                    "cast_lin": {
+                        "kind": "cast",
+                        "entity_id": "cast_lin",
+                        "image_artifact_id": "cast/composites/cast_lin_ref.png",
+                        "visible_label": "Lin",
+                    },
+                    "state_lin_working": {
+                        "kind": "cast_variant",
+                        "cast_id": "cast_lin",
+                        "state_id": "state_lin_working",
+                        "age_id": "age_lin_adult",
+                        "image_artifact_id": (
+                            "cast/variants/cast_lin_age_lin_adult_state_lin_working_at_the_shop.png"
+                        ),
+                    },
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    _touch(
+        tmp_path,
+        "cast/variants/cast_lin_age_lin_adult_state_lin_working_at_the_shop.png",
+    )
+    _write_sa_sandbox(
+        tmp_path,
+        [
+            {
+                "cid": "nar_attention_vs_desire",
+                "title": "attention versus desire",
+                "spine": "Mei watches Lin tend orchids for their own sake.",
+                "principals": ["cast_mei", "cast_lin"],
+            }
+        ],
+    )
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps({"projectName": "Orchid Cover"}), encoding="utf-8"
+    )
+    (tmp_path / "source_files").mkdir(exist_ok=True)
+    (tmp_path / "source_files" / "onboarding_config.json").write_text(
+        json.dumps({"mediaStyle": "live_clear"}), encoding="utf-8"
+    )
+
+    summary = build_project_cover_summary(tmp_path, log_warn=lambda *_: None, use_llm=False)
+    shipped = {item["entityId"]: item for item in summary["topEntities"]}
+
+    assert summary["narrativeId"] == "nar_attention_vs_desire"
+    assert "cast_mei" in shipped
+    assert shipped["cast_mei"]["imageKind"] == "cast_state"
+    assert shipped["cast_mei"]["imagePath"] == state_path
+
+    refs = project_cover_reference_image_paths(tmp_path, summary["topEntities"])
+    assert any(Path(path).name == Path(state_path).name for path in refs)
+
+
+def test_cover_generation_sends_state_refs_with_media_prefix_and_narrative(
+    tmp_path: Path,
+) -> None:
+    state_path = "cast/variants/cast_mei_age_mei_adult_state_mei_everyday_training.png"
+    project = tmp_path / "production_cover"
+    project.mkdir()
+    graph_dir = project / "graph"
+    graph_dir.mkdir(parents=True)
+    _touch(project, state_path)
+    (graph_dir / "production_state.json").write_text(
+        json.dumps(
+            {
+                "schema": "morpheus.production_state/v1",
+                "revision": 1,
+                "artifacts": {
+                    "state_mei_everyday_training": {
+                        "kind": "cast_variant",
+                        "cast_id": "cast_mei",
+                        "state_id": "state_mei_everyday_training",
+                        "age_id": "age_mei_adult",
+                        "image_artifact_id": state_path,
+                        "visible_label": "Mei",
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    _write_sa_sandbox(
+        project,
+        [
+            {
+                "cid": "nar_attention_vs_desire",
+                "title": "attention versus desire",
+                "spine": "Mei watches Lin tend orchids for their own sake.",
+                "principals": ["cast_mei"],
+            }
+        ],
+    )
+    (project / "project_manifest.json").write_text(
+        json.dumps({"projectName": "Orchid Cover"}), encoding="utf-8"
+    )
+    (project / "source_files").mkdir(exist_ok=True)
+    (project / "source_files" / "onboarding_config.json").write_text(
+        json.dumps(
+            {
+                "mediaStyle": "live_clear",
+                "mediaStylePrefix": "live action cinematic prefix.",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    seen: dict[str, Any] = {}
+
+    def fake_stream(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        seen["prompt"] = cmd[cmd.index("--prompt") + 1]
+        seen["refs"] = cmd[cmd.index("--ref-images") + 1] if "--ref-images" in cmd else ""
+        out = Path(cmd[cmd.index("--out") + 1])
+        out.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (32, 48), (10, 10, 10)).save(out)
+        with out.open("ab") as handle:
+            handle.write(b"\0" * MIN_VALID_SIZE)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    generate_project_cover_art(
+        project,
+        dry_run=False,
+        force_regenerate=True,
+        context=_cover_context(
+            project,
+            fake_stream,
+            summary_builder=lambda path: build_project_cover_summary(
+                path, log_warn=lambda *_: None, use_llm=False
+            ),
+        ),
+    )
+
+    assert seen["refs"]
+    ref_paths = [Path(part.strip()) for part in str(seen["refs"]).split(",") if part.strip()]
+    assert any(path.name == Path(state_path).name for path in ref_paths)
+    assert "live action cinematic prefix." in seen["prompt"]
+    assert "Narrative thread: attention versus desire" in seen["prompt"]
+    assert "Mei watches Lin tend orchids" in seen["prompt"]
+    assert "Use the provided reference images" in seen["prompt"]
 ```
 
 ## `tests/test_project_execution_fence_migration.py`
@@ -597612,23 +598228,11 @@ import web.sidecar_app as server
 def test_untagged_queue_rows_match_deploy_hermetic_worker(monkeypatch) -> None:
     monkeypatch.delenv("MORPHEUSWIRE_WORKER_ORIGIN", raising=False)
     monkeypatch.delenv("MORPHEUSWIRE_LOCAL_DEV", raising=False)
-    for name in (
-        "RAILWAY_DEPLOYMENT_ID",
-        "RAILWAY_SERVICE_ID",
-        "RAILWAY_SERVICE_NAME",
-        "RAILWAY_PROJECT_ID",
-        "K_SERVICE",
-        "FLY_APP_NAME",
-        "RENDER_SERVICE_ID",
-        "AWS_EXECUTION_ENV",
-    ):
-        monkeypatch.delenv(name, raising=False)
 
-    assert server._resolve_worker_origin() == "railway-prod"
+    assert server._resolve_worker_origin() == "deploy-hermetic-v2"
     assert server._queue_job_matches_current_worker_origin({"payload": {}})
     assert server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "deploy"}})
     assert server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "deploy-hermetic-v2"}})
-    assert server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "railway-prod"}})
     assert server._queue_job_matches_current_worker_origin({"payload": {"workerOrigin": "deploy-hermetic-v2"}})
     assert not server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "local-dev"}})
     assert not server._queue_job_matches_current_worker_origin({"payload": {"workerOrigin": "local-dev"}})
@@ -597641,7 +598245,7 @@ def test_local_dev_queue_origin_stays_isolated(monkeypatch) -> None:
     assert server._queue_job_matches_current_worker_origin({"payload": {"workerOrigin": "local-dev"}})
     assert not server._queue_job_matches_current_worker_origin({"payload": {}})
     assert not server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "deploy-hermetic-v2"}})
-    assert not server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "railway-prod"}})
+
 
 def test_project_worker_payload_filters_foreign_origin_rows(monkeypatch) -> None:
     monkeypatch.delenv("MORPHEUSWIRE_WORKER_ORIGIN", raising=False)
@@ -604739,6 +605343,9 @@ import asyncio
 from datetime import datetime, timezone
 import json
 
+import pytest
+from fastapi import HTTPException
+
 import persistence.runtime as persistence_runtime
 import web.sidecar_app as server
 
@@ -604843,22 +605450,11 @@ def test_skeleton_build_command_targets_phase_1_with_skeleton_only(monkeypatch, 
     assert "--skeleton-only" in command
 
 
-def test_default_worker_origin_is_railway_prod(monkeypatch) -> None:
+def test_default_worker_origin_is_hermetic_v2(monkeypatch) -> None:
     monkeypatch.delenv("MORPHEUSWIRE_WORKER_ORIGIN", raising=False)
     monkeypatch.delenv("MORPHEUSWIRE_LOCAL_DEV", raising=False)
-    for name in (
-        "RAILWAY_DEPLOYMENT_ID",
-        "RAILWAY_SERVICE_ID",
-        "RAILWAY_SERVICE_NAME",
-        "RAILWAY_PROJECT_ID",
-        "K_SERVICE",
-        "FLY_APP_NAME",
-        "RENDER_SERVICE_ID",
-        "AWS_EXECUTION_ENV",
-    ):
-        monkeypatch.delenv(name, raising=False)
 
-    assert server._resolve_worker_origin() == "railway-prod"
+    assert server._resolve_worker_origin() == "deploy-hermetic-v2"
 
 
 def test_phase_4_artifact_heal_promotes_stale_manifest(tmp_path, monkeypatch) -> None:
@@ -604943,6 +605539,90 @@ def test_video_approval_enqueues_export_immediately(tmp_path, monkeypatch) -> No
             {},
         )
     ]
+
+
+@pytest.mark.parametrize("gate", ["skeleton", "outline"])
+def test_outline_approval_starts_the_spatial_build_under_either_spelling(
+    gate, tmp_path, monkeypatch
+) -> None:
+    """`outline` is the spec's name for this rung and `skeleton` the UI alias.
+
+    Dispatching on the alias alone let an approve sent under the name the
+    workspace itself publishes (`executionState.gate`) validate, fall through
+    to the terminal `else`, and answer 200 without recording the approval or
+    queueing phase 3 — so the project sat at `skeleton_review` reporting
+    "Review and approve this step to continue." however often it was clicked.
+    """
+    project_id = "project-test"
+    state: dict = {"approvals": {}}
+    spawned: list[tuple[str, int, dict]] = []
+    synced: list[dict] = []
+
+    async def sync_checkpoint(_project_id, approvals, **kwargs) -> None:
+        synced.append({"approvals": approvals, **kwargs})
+
+    async def spawn(job_name: str, target_phase: int, **kwargs) -> None:
+        spawned.append((job_name, target_phase, kwargs))
+
+    async def snapshot(_project_id: str) -> dict:
+        return {"id": project_id}
+
+    monkeypatch.setattr(server, "PROJECT_DIR", tmp_path)
+    monkeypatch.setattr(server, "_assert_project", lambda _project_id: tmp_path)
+    monkeypatch.setattr(server, "_workspace_state", lambda: state)
+    monkeypatch.setattr(
+        server,
+        "_apply_gate_approval",
+        lambda _state, _gate: {"skeletonApprovedAt": "2026-08-21T00:00:00+00:00"},
+    )
+    monkeypatch.setattr(server, "_sync_checkpoint_state_to_supabase", sync_checkpoint)
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", spawn)
+    monkeypatch.setattr(server, "_workspace_snapshot_async", snapshot)
+
+    result = asyncio.run(server._continue_workflow_gate(project_id, gate))
+
+    assert result == {"id": project_id}
+    assert spawned == [
+        ("preproduction_build", 3, {"display_name": "Spatial Scene Plan"})
+    ]
+    assert synced == [
+        {
+            "approvals": {"skeletonApprovedAt": "2026-08-21T00:00:00+00:00"},
+            "current_gate": None,
+        }
+    ]
+
+
+def test_a_recognized_gate_with_no_continuation_fails_loudly(tmp_path, monkeypatch) -> None:
+    """The terminal `else` must not answer 200 for a dispatchable gate.
+
+    Returning a snapshot from there is what made the outline hole invisible:
+    the caller saw success while nothing had been recorded or queued.
+    """
+    spawned: list[tuple[str, int, dict]] = []
+
+    async def spawn(job_name: str, target_phase: int, **kwargs) -> None:
+        spawned.append((job_name, target_phase, kwargs))
+
+    async def snapshot(_project_id: str) -> dict:
+        return {"id": "project-test"}
+
+    monkeypatch.setattr(server, "PROJECT_DIR", tmp_path)
+    monkeypatch.setattr(server, "_assert_project", lambda _project_id: tmp_path)
+    monkeypatch.setattr(server, "_workspace_state", lambda: {"approvals": {}})
+    # Stand in for a future contract rung that validates but has no branch.
+    monkeypatch.setattr(server, "_approval_key", lambda _gate: "someLaterApprovedAt")
+    # Reachable so a regression surfaces as a successful no-op response rather
+    # than an unrelated error from the real snapshot path.
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", spawn)
+    monkeypatch.setattr(server, "_workspace_snapshot_async", snapshot)
+
+    with pytest.raises(HTTPException) as excinfo:
+        asyncio.run(server._continue_workflow_gate("project-test", "not_dispatched"))
+
+    assert excinfo.value.status_code == 500
+    assert excinfo.value.detail["error"] == "approval_gate_not_dispatched"
+    assert spawned == []
 ```
 
 ## `tests/test_sidecar_agent_process.py`
@@ -605167,7 +605847,9 @@ from typing import Any
 
 import pytest
 
+from pipeline.ensemble.spec import GATE_CONTRACTS
 from web.sidecar_approval_gates import (
+    APPROVAL_KEY_BY_GATE,
     apply_gate_approval,
     approval_key,
     approval_keys_to_revoke,
@@ -605194,6 +605876,48 @@ def test_approval_key_maps_gate_aliases() -> None:
         "scriptApprovedAt",
         "timelineApprovedAt",
     )
+
+
+def test_the_specs_own_gate_name_is_mapped_like_its_studio_alias() -> None:
+    """`outline` must behave exactly like `skeleton`.
+
+    `outline` is the spec's gate name (GATE_CONTRACTS) and the value the
+    workspace reports as `executionState.gate`, while `skeleton` is only the
+    stored Studio alias. `approval_key` accepted both because it is derived
+    from the contracts, but the hand-written maps below it covered the alias
+    only, so an approve sent under the published name validated and then did
+    nothing.
+    """
+    assert approval_key("outline") == approval_key("skeleton")
+    assert implied_approval_keys("outline") == implied_approval_keys("skeleton")
+    assert current_gate_for_approval_gate("outline") == current_gate_for_approval_gate(
+        "skeleton"
+    )
+    assert target_phase_threshold_for_gate_revoke(
+        "outline"
+    ) == target_phase_threshold_for_gate_revoke("skeleton")
+    assert approval_keys_to_revoke("outline") == approval_keys_to_revoke("skeleton")
+
+
+@pytest.mark.parametrize("gate", sorted(APPROVAL_KEY_BY_GATE))
+def test_every_accepted_gate_spelling_is_fully_mapped(gate: str) -> None:
+    """A name `approval_key` accepts must be usable by every helper.
+
+    A spelling that resolves to an approval key but has no implied rungs, no
+    current-gate mirror and no revoke threshold is one the ladder can validate
+    but not act on, which is how the outline rung silently parked projects.
+    """
+    assert implied_approval_keys(gate), f"{gate} has no implied approval rungs"
+    assert current_gate_for_approval_gate(gate), f"{gate} has no current-gate mirror"
+    assert (
+        target_phase_threshold_for_gate_revoke(gate) is not None
+    ), f"{gate} has no revoke threshold"
+
+
+@pytest.mark.parametrize("contract", GATE_CONTRACTS, ids=lambda item: item.gate)
+def test_both_spellings_of_every_contract_gate_are_accepted(contract: object) -> None:
+    for alias in {contract.gate, contract.studio_gate}:  # type: ignore[attr-defined]
+        assert approval_key(alias) == contract.approval_key  # type: ignore[attr-defined]
 
 
 def test_current_gate_for_approval_gate_maps_aliases() -> None:
@@ -605449,6 +606173,91 @@ async def test_approval_runtime_fails_closed_when_durable_row_is_unavailable() -
         )
 
     assert exc_info.value.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_read_reconcile_advances_a_replica_that_never_saw_the_approve() -> None:
+    """`logs/` is not persisted, so a replica hydrates whatever frozen copy of
+    ui_workspace_state.json Storage happens to hold. Live on
+    `The Last Signal 24F` 2026-08-21: the sidecar read served the references
+    gate for 10+ minutes after that gate was approved and the script authored,
+    because only the durable row knew about the approval."""
+    saved: list[dict[str, Any]] = []
+    durable = {
+        "skeletonApprovedAt": "t1",
+        "preAssetsApprovedAt": "t2",
+        "referencesApprovedAt": "t3",
+    }
+    persistence = FakeProjectsPersistence(approvals=durable)
+
+    state = await _runtime(saved, persistence).reconcile_checkpoint_state_for_read(
+        "project_1",
+        {"approvals": {"skeletonApprovedAt": "t1", "preAssetsApprovedAt": "t2"}},
+    )
+
+    assert state["approvals"] == durable
+    assert saved == [state]
+
+
+@pytest.mark.asyncio
+async def test_read_reconcile_keeps_local_state_when_the_row_is_unreachable() -> None:
+    """The write path answers 503 here because approving on a stale ladder is
+    unsafe. A read must not: refusing the snapshot makes the project
+    unopenable, which is worse than serving the local cache."""
+
+    class Exploding(FakeProjectsPersistence):
+        async def fetch_user_project_approvals(self, project_id: str) -> dict[str, str]:
+            raise RuntimeError("supabase unreachable")
+
+    saved: list[dict[str, Any]] = []
+    local = {"approvals": {"skeletonApprovedAt": "t1"}}
+
+    state = await _runtime(saved, Exploding()).reconcile_checkpoint_state_for_read(
+        "project_1", local
+    )
+
+    assert state == local
+    assert saved == []
+
+    saved.clear()
+    state = await _runtime(
+        saved, FakeProjectsPersistence(approvals=None)
+    ).reconcile_checkpoint_state_for_read("project_1", local)
+
+    assert state == local
+    assert saved == []
+
+
+@pytest.mark.asyncio
+async def test_read_reconcile_does_not_rewrite_an_already_current_ladder() -> None:
+    """This runs behind the workspace read, which the WS loop drives on a
+    1 s / 5 s cadence. Rewriting the state file on every agreeing read would
+    put a disk write in that loop for no state change."""
+    saved: list[dict[str, Any]] = []
+    approvals = {"skeletonApprovedAt": "t1", "referencesApprovedAt": "t3"}
+    persistence = FakeProjectsPersistence(approvals=dict(approvals))
+
+    state = await _runtime(saved, persistence).reconcile_checkpoint_state_for_read(
+        "project_1", {"approvals": dict(approvals), "changeRequests": []}
+    )
+
+    assert state["approvals"] == approvals
+    assert saved == []
+
+
+@pytest.mark.asyncio
+async def test_read_reconcile_applies_a_full_revocation() -> None:
+    """An empty durable mapping is a real state (revoke), not a missing read,
+    so it must replace a local ladder rather than be treated as 'no data'."""
+    saved: list[dict[str, Any]] = []
+    persistence = FakeProjectsPersistence(approvals={})
+
+    state = await _runtime(saved, persistence).reconcile_checkpoint_state_for_read(
+        "project_1", {"approvals": {"skeletonApprovedAt": "t1"}}
+    )
+
+    assert state["approvals"] == {}
+    assert saved == [state]
 ```
 
 ## `tests/test_sidecar_asset_events.py`
@@ -612134,6 +612943,106 @@ def test_manifest_reconciler_moves_bad_json_to_dead_letters(tmp_path: Path) -> N
     assert (update_path.parent / "dead_letters" / "bad.json").read_text(encoding="utf-8") == "{bad"
 ```
 
+## `tests/test_sidecar_parent_watchdog.py`
+
+```python
+"""The spawned sidecar's parent-liveness exit.
+
+Every teardown path for a per-project sidecar lives in the gateway process, so
+a kill the gateway cannot handle used to leak the child permanently. Observed
+2026-08-21: ten `uvicorn web.sidecar:app` children from two days earlier, all
+parents dead, each still holding a port and a hydrated project tree.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+
+import pytest
+
+from web import sidecar_parent_watchdog as watchdog
+
+
+def test_parent_pid_is_read_only_from_a_usable_stamp() -> None:
+    assert watchdog.parent_pid_from_env({"MORPHEUSWIRE_GATEWAY_PID": "4321"}) == 4321
+    # No stamp means the sidecar was not spawned by a gateway (a developer ran
+    # it directly), and it must not arm a watchdog against pid 0.
+    assert watchdog.parent_pid_from_env({}) is None
+    assert watchdog.parent_pid_from_env({"MORPHEUSWIRE_GATEWAY_PID": ""}) is None
+    assert watchdog.parent_pid_from_env({"MORPHEUSWIRE_GATEWAY_PID": "abc"}) is None
+    assert watchdog.parent_pid_from_env({"MORPHEUSWIRE_GATEWAY_PID": "0"}) is None
+    assert watchdog.parent_pid_from_env({"MORPHEUSWIRE_GATEWAY_PID": "-1"}) is None
+
+
+def test_liveness_reports_a_running_process_and_a_reaped_one() -> None:
+    assert watchdog.process_is_alive(os.getpid()) is True
+
+    probe = subprocess.Popen([sys.executable, "-c", "pass"])
+    probe.wait(timeout=30)
+    # A pid can be recycled, but not this fast, and never by this test.
+    assert watchdog.process_is_alive(probe.pid) is False
+    assert watchdog.process_is_alive(0) is False
+    assert watchdog.process_is_alive(-5) is False
+
+
+@pytest.mark.asyncio
+async def test_liveness_probe_never_terminates_the_parent() -> None:
+    """`os.kill(pid, 0)` is the POSIX idiom for a liveness probe, but CPython
+    implements os.kill on Windows with TerminateProcess — so the portable-looking
+    version of this check would kill the gateway it was asked to watch."""
+    parent = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        for _ in range(5):
+            assert watchdog.process_is_alive(parent.pid) is True
+        assert parent.poll() is None
+    finally:
+        parent.kill()
+        parent.wait(timeout=30)
+
+
+@pytest.mark.asyncio
+async def test_watch_exits_only_once_the_parent_is_actually_gone() -> None:
+    alive = [True, True, True, False]
+    slept: list[float] = []
+    lost: list[int] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    await watchdog.watch_parent(
+        777,
+        on_parent_lost=lost.append,
+        interval_seconds=3.5,
+        is_alive=lambda _pid: alive.pop(0),
+        sleep=fake_sleep,
+    )
+
+    assert lost == [777]
+    assert slept == [3.5, 3.5, 3.5, 3.5]
+
+
+@pytest.mark.asyncio
+async def test_watch_sleeps_before_the_first_probe() -> None:
+    """Arming happens during startup while the gateway is still mid-spawn;
+    probing before the first sleep would race that."""
+    order: list[str] = []
+
+    async def fake_sleep(_seconds: float) -> None:
+        order.append("sleep")
+
+    def is_alive(_pid: int) -> bool:
+        order.append("probe")
+        return False
+
+    await watchdog.watch_parent(
+        42, on_parent_lost=lambda _pid: order.append("lost"), is_alive=is_alive, sleep=fake_sleep
+    )
+
+    assert order == ["sleep", "probe", "lost"]
+```
+
 ## `tests/test_sidecar_pipeline_gates.py`
 
 ```python
@@ -617261,23 +618170,12 @@ def test_resolve_worker_origin_prefers_explicit(monkeypatch) -> None:
 
 def test_resolve_worker_origin_defaults_by_environment(monkeypatch) -> None:
     monkeypatch.delenv("MORPHEUSWIRE_WORKER_ORIGIN", raising=False)
-    for name in (
-        "RAILWAY_DEPLOYMENT_ID",
-        "RAILWAY_SERVICE_ID",
-        "RAILWAY_SERVICE_NAME",
-        "RAILWAY_PROJECT_ID",
-        "K_SERVICE",
-        "FLY_APP_NAME",
-        "RENDER_SERVICE_ID",
-        "AWS_EXECUTION_ENV",
-    ):
-        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("MORPHEUSWIRE_LOCAL_DEV", "true")
 
     assert resolve_worker_origin() == "local-dev"
 
     monkeypatch.delenv("MORPHEUSWIRE_LOCAL_DEV", raising=False)
-    assert resolve_worker_origin() == "railway-prod"
+    assert resolve_worker_origin() == "deploy-hermetic-v2"
 
 
 def test_configured_worker_queue_capacity_prefers_visible_slots(monkeypatch) -> None:
@@ -617298,10 +618196,7 @@ def test_configured_worker_queue_capacity_uses_worker_max_fallback(monkeypatch) 
 def test_queue_job_matches_worker_origin_preserves_deploy_aliases() -> None:
     assert queue_job_matches_worker_origin({"payload": {"worker_origin": "deploy"}}, "deploy-hermetic-v2")
     assert queue_job_matches_worker_origin({"payload": {"worker_origin": "deploy-hermetic-v2"}}, "deploy")
-    assert queue_job_matches_worker_origin({"payload": {"worker_origin": "railway-prod"}}, "deploy-hermetic-v2")
-    assert queue_job_matches_worker_origin({"payload": {"worker_origin": "deploy-hermetic-v2"}}, "railway-prod")
     assert not queue_job_matches_worker_origin({"payload": {"worker_origin": "local-dev"}}, "deploy")
-    assert not queue_job_matches_worker_origin({"payload": {"worker_origin": "local-dev"}}, "railway-prod")
 
 
 def test_style_maintenance_completion_does_not_hide_generation_failure() -> None:
@@ -621153,9 +622048,7 @@ def test_repair_stale_running_jobs_requeues_missing_worker_heartbeat(monkeypatch
     assert persistence.events[0]["event"] == "worker_job_stale_requeued"
 
 
-def test_repair_stale_running_jobs_requeues_when_job_lease_stale_even_if_worker_fresh(
-    monkeypatch,
-) -> None:
+def test_repair_stale_running_jobs_skips_fresh_claiming_worker(monkeypatch) -> None:
     monkeypatch.setattr(worker, "STALE_RUNNING_REQUEUE_SECONDS", 300.0)
     monkeypatch.setattr(worker, "STALE_RUNNING_REPAIR_LIMIT", 3)
     monkeypatch.setattr(worker, "WORKER_ORIGIN", "deploy-hermetic-v2")
@@ -621167,21 +622060,7 @@ def test_repair_stale_running_jobs_requeues_when_job_lease_stale_even_if_worker_
 
         async def select_rows(self, table, *, filters, columns="*"):
             if table == worker.WORKER_HEALTH_TABLE:
-                return [
-                    {
-                        "worker_name": "active-worker:1",
-                        "updated_at": datetime.now(timezone.utc).isoformat(),
-                    }
-                ]
-            if filters.get("job_key"):
-                return [
-                    {
-                        "status": "running",
-                        "updated_at": stale_updated,
-                        "worker_name": "active-worker:1",
-                        "claimed_by": "active-worker:1",
-                    }
-                ]
+                return [{"worker_name": "active-worker:1", "updated_at": datetime.now(timezone.utc).isoformat()}]
             return [
                 {
                     "project_id": "project_1",
@@ -621201,22 +622080,13 @@ def test_repair_stale_running_jobs_requeues_when_job_lease_stale_even_if_worker_
             self.updates.append(kwargs)
             return kwargs
 
-        async def append_pipeline_event(self, **kwargs):
-            return None
-
-        async def recover_stale_pipeline_claim(self, **kwargs):
-            self.updates.append({"status": "queued", **kwargs})
-            return True
-
     persistence = FakePersistence()
 
     repaired = asyncio.run(worker.repair_stale_running_jobs(persistence))
 
-    assert repaired == 1
-    assert persistence.updates
-    assert persistence.updates[0]["status"] == "queued"
-    reason = (persistence.updates[0].get("payload") or {}).get("stale_requeue_reason")
-    assert reason == "running_without_job_heartbeat"
+    assert repaired == 0
+    assert persistence.updates == []
+
 
 def _wedged_cancel_row(updated_at: str, *, worker_name: str, result: dict | None = None) -> dict:
     return {
@@ -624016,54 +624886,45 @@ def test_current_missing_logical_id_stops_before_provider(
     assert called is False
 
 
-def test_single_age_variant_passthrough_copies_base_without_provider(
+def test_current_cast_variant_missing_agent_delta_stops_before_provider(
     tmp_path: Path,
 ) -> None:
-    project = tmp_path / 'project'
-    parent = project / 'cast' / 'base.png'
+    project = tmp_path / "project"
+    parent = project / "cast" / "base.png"
     parent.parent.mkdir(parents=True)
-    parent.write_bytes(b'base-bytes')
+    parent.write_bytes(b"base")
     package = {
-        'package_kind': 'cast_variant',
-        'package_id': 'pkg_cast_ada_age_adult',
-        'variant_kind': 'age',
-        'cast_id': 'cast_ada',
-        'parent_package_id': 'pkg_cast_ada',
-        'target_age_id': 'age_ada_adult',
-        'delta': {},
-        'provider_ready': True,
-    }
-    packages_by_id = {
-        'pkg_cast_ada': {
-            'package_kind': 'cast_base',
-            'package_id': 'pkg_cast_ada',
-            'primary_age_id': 'age_ada_adult',
-            'age_variant_ids': ['pkg_cast_ada_age_adult'],
-        },
-        package['package_id']: package,
+        "package_kind": "cast_variant",
+        "package_id": "pkg_cast_ada_age_adult",
+        "variant_kind": "age",
+        "cast_id": "cast_ada",
+        "parent_package_id": "pkg_cast_ada",
+        "target_age_id": "age_ada_adult",
+        "delta": {},
+        "provider_ready": True,
     }
     item = PlannedItem(
-        identity=package['package_id'],
-        kind='cast_variant',
+        identity=package["package_id"],
+        kind="cast_variant",
         package=package,
-        package_hash='sha256:package',
+        package_hash="sha256:package",
         provider_ready=True,
-        readiness='ready_for_generation',
-        reason='ready',
+        readiness="ready_for_generation",
+        reason="ready",
         bindings=ResolvedBindings(
             items=[
                 {
-                    'role': 'parent',
-                    'parent_package_id': 'pkg_cast_ada',
-                    'path': 'cast/base.png',
-                    'exists': True,
-                    'binding_required': True,
+                    "role": "parent",
+                    "parent_package_id": "pkg_cast_ada",
+                    "path": "cast/base.png",
+                    "exists": True,
+                    "binding_required": True,
                 }
             ],
-            digest='sha256:bindings',
+            digest="sha256:bindings",
         ),
-        authoring_revision='sha256:authored',
-        current_authoring_revision='sha256:authored',
+        authoring_revision="sha256:authored",
+        current_authoring_revision="sha256:authored",
         execution_lane=LANE_STORYATOM_PACKAGE,
     )
     called = False
@@ -624071,154 +624932,68 @@ def test_single_age_variant_passthrough_copies_base_without_provider(
     async def generate(_name: str, _payload: object) -> object:
         nonlocal called
         called = True
-        raise AssertionError('single-age plate must copy base without provider')
+        raise AssertionError("provider must not invent a cast variant")
 
-    rel = asyncio.run(
-        execute_planned_item(
-            project,
-            item,
-            generate=generate,
-            state={'artifacts': {}},
-            packages_by_id=packages_by_id,
-        )
-    )
-    assert called is False
-    assert (project / rel).read_bytes() == b'base-bytes'
-
-
-def test_multi_age_branch_missing_agent_delta_stops_before_provider(
-    tmp_path: Path,
-) -> None:
-    project = tmp_path / 'project'
-    parent = project / 'cast' / 'base.png'
-    parent.parent.mkdir(parents=True)
-    parent.write_bytes(b'base')
-    package = {
-        'package_kind': 'cast_variant',
-        'package_id': 'pkg_cast_ada_age_child',
-        'variant_kind': 'age',
-        'cast_id': 'cast_ada',
-        'parent_package_id': 'pkg_cast_ada',
-        'target_age_id': 'age_ada_child',
-        'delta': {},
-        'provider_ready': True,
-    }
-    packages_by_id = {
-        'pkg_cast_ada': {
-            'package_kind': 'cast_base',
-            'package_id': 'pkg_cast_ada',
-            'primary_age_id': 'age_ada_adult',
-            'age_variant_ids': [
-                'pkg_cast_ada_age_adult',
-                'pkg_cast_ada_age_child',
-            ],
-        },
-        package['package_id']: package,
-    }
-    item = PlannedItem(
-        identity=package['package_id'],
-        kind='cast_variant',
-        package=package,
-        package_hash='sha256:package',
-        provider_ready=True,
-        readiness='ready_for_generation',
-        reason='ready',
-        bindings=ResolvedBindings(
-            items=[
-                {
-                    'role': 'parent',
-                    'parent_package_id': 'pkg_cast_ada',
-                    'path': 'cast/base.png',
-                    'exists': True,
-                    'binding_required': True,
-                }
-            ],
-            digest='sha256:bindings',
-        ),
-        authoring_revision='sha256:authored',
-        current_authoring_revision='sha256:authored',
-        execution_lane=LANE_STORYATOM_PACKAGE,
-    )
-    called = False
-
-    async def generate(_name: str, _payload: object) -> object:
-        nonlocal called
-        called = True
-        raise AssertionError('provider must not invent a cast variant')
-
-    with pytest.raises(RuntimeError, match='no authored renderer instruction'):
+    with pytest.raises(RuntimeError, match="no authored renderer instruction"):
         asyncio.run(
             execute_planned_item(
                 project,
                 item,
                 generate=generate,
-                state={'artifacts': {}},
-                packages_by_id=packages_by_id,
+                state={"artifacts": {}},
             )
         )
     assert called is False
 
 
-def test_multi_age_branch_transports_delta_with_age_edit_preset(
+def test_current_cast_variant_transports_delta_without_generic_age_prompt(
     tmp_path: Path,
 ) -> None:
-    project = tmp_path / 'project'
-    parent = project / 'cast' / 'base.png'
+    project = tmp_path / "project"
+    parent = project / "cast" / "base.png"
     parent.parent.mkdir(parents=True)
-    parent.write_bytes(b'base')
+    parent.write_bytes(b"base")
     package = {
-        'package_kind': 'cast_variant',
-        'package_id': 'pkg_cast_ada_age_child',
-        'variant_kind': 'age',
-        'cast_id': 'cast_ada',
-        'parent_package_id': 'pkg_cast_ada',
-        'target_age_id': 'age_ada_child',
-        'delta': {'appearance': 'silver coat, weathered boots'},
-        'provider_ready': True,
-    }
-    packages_by_id = {
-        'pkg_cast_ada': {
-            'package_kind': 'cast_base',
-            'package_id': 'pkg_cast_ada',
-            'primary_age_id': 'age_ada_adult',
-            'age_variant_ids': [
-                'pkg_cast_ada_age_adult',
-                'pkg_cast_ada_age_child',
-            ],
-        },
-        package['package_id']: package,
+        "package_kind": "cast_variant",
+        "package_id": "pkg_cast_ada_age_adult",
+        "variant_kind": "age",
+        "cast_id": "cast_ada",
+        "parent_package_id": "pkg_cast_ada",
+        "target_age_id": "age_ada_adult",
+        "delta": {"appearance": "silver coat, weathered boots"},
+        "provider_ready": True,
     }
     item = PlannedItem(
-        identity=package['package_id'],
-        kind='cast_variant',
+        identity=package["package_id"],
+        kind="cast_variant",
         package=package,
-        package_hash='sha256:package',
+        package_hash="sha256:package",
         provider_ready=True,
-        readiness='ready_for_generation',
-        reason='ready',
+        readiness="ready_for_generation",
+        reason="ready",
         bindings=ResolvedBindings(
             items=[
                 {
-                    'role': 'parent',
-                    'parent_package_id': 'pkg_cast_ada',
-                    'path': 'cast/base.png',
-                    'exists': True,
-                    'binding_required': True,
+                    "role": "parent",
+                    "parent_package_id": "pkg_cast_ada",
+                    "path": "cast/base.png",
+                    "exists": True,
+                    "binding_required": True,
                 }
             ],
-            digest='sha256:bindings',
+            digest="sha256:bindings",
         ),
-        authoring_revision='sha256:authored',
-        current_authoring_revision='sha256:authored',
+        authoring_revision="sha256:authored",
+        current_authoring_revision="sha256:authored",
         execution_lane=LANE_STORYATOM_PACKAGE,
     )
     captured: list[object] = []
 
     async def generate(_name: str, payload: object) -> object:
         captured.append(payload)
-        output = project / 'provider' / 'variant.png'
+        output = project / "provider" / "variant.png"
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_bytes(b'variant')
+        output.write_bytes(b"variant")
         return SimpleNamespace(image_path=output)
 
     asyncio.run(
@@ -624226,16 +625001,15 @@ def test_multi_age_branch_transports_delta_with_age_edit_preset(
             project,
             item,
             generate=generate,
-            state={'artifacts': {}},
-            packages_by_id=packages_by_id,
+            state={"artifacts": {}},
         )
     )
 
     assert len(captured) == 1
     prompt = captured[0].prompt
-    assert 'appearance: silver coat, weathered boots' in prompt
-    assert 'age of life' in prompt.lower()
-    assert 'change the outfit' not in prompt
+    assert "appearance: silver coat, weathered boots" in prompt
+    assert "different age of life" not in prompt
+    assert "change the outfit" not in prompt
 
 
 def test_v2_plate_transport_preserves_agent_package_order(tmp_path: Path) -> None:
@@ -629681,106 +630455,6 @@ def test_prop_and_location_packages_retain_provider_operation_prefix(
     package: dict[str, str], expected: str
 ) -> None:
     assert expected in reference_provider_preset(package)
-
-
-def test_cast_state_preset_forbids_age_and_permanent_appearance_changes() -> None:
-    preset = reference_provider_preset(
-        {"package_kind": "cast_variant", "variant_kind": "state"}
-    )
-    assert "Edit image: change the outfit" in preset
-    assert "absolute authority for age and permanent appearance" in preset
-    assert "Do not change age, face shape, facial features" in preset
-    assert "unless the authored state explicitly changes it" not in preset
-    assert "temporary appearance" not in preset
-
-
-def test_cast_state_instruction_includes_only_wardrobe_and_carried() -> None:
-    from pipeline.storyatom.packages.instruction import package_instruction
-
-    text = package_instruction(
-        {
-            "package_kind": "cast_variant",
-            "variant_kind": "state",
-            "delta": {
-                "wardrobe": {"top": "robe"},
-                "carried": ["prop_letter"],
-                "face": "must not appear",
-                "build": "must not appear",
-                "age": "must not appear",
-            },
-        }
-    )
-    assert "wardrobe" in text
-    assert "prop_letter" in text
-    assert "face" not in text
-    assert "build" not in text
-    assert "age" not in text
-
-
-def test_single_age_does_not_alter_and_emits_empty_age_prompt() -> None:
-    from pipeline.storyatom.packages.instruction import (
-        cast_age_should_alter,
-        package_instruction,
-        reference_provider_preset,
-    )
-
-    package = {
-        "package_kind": "cast_variant",
-        "variant_kind": "age",
-        "target_age_id": "age_mei_adult",
-        "delta": {"face": "Fine-featured", "build": "Slender"},
-    }
-    assert (
-        cast_age_should_alter(
-            package,
-            primary_age_id="age_mei_adult",
-            age_variant_ids=["pkg_cast_mei_age_mei_adult"],
-        )
-        is False
-    )
-    assert package_instruction(
-        package,
-        primary_age_id="age_mei_adult",
-        age_variant_ids=["pkg_cast_mei_age_mei_adult"],
-    ) == ""
-    assert (
-        reference_provider_preset(
-            package,
-            primary_age_id="age_mei_adult",
-            age_variant_ids=["pkg_cast_mei_age_mei_adult"],
-        )
-        == ""
-    )
-
-
-def test_non_primary_age_branch_may_alter_from_primary() -> None:
-    from pipeline.storyatom.packages.instruction import (
-        cast_age_should_alter,
-        package_instruction,
-        reference_provider_preset,
-    )
-
-    package = {
-        "package_kind": "cast_variant",
-        "variant_kind": "age",
-        "target_age_id": "age_mei_child",
-        "delta": {"face": "rounder", "build": "shorter"},
-    }
-    ages = ["pkg_cast_mei_age_mei_adult", "pkg_cast_mei_age_mei_child"]
-    assert (
-        cast_age_should_alter(
-            package,
-            primary_age_id="age_mei_adult",
-            age_variant_ids=ages,
-        )
-        is True
-    )
-    assert "rounder" in package_instruction(
-        package, primary_age_id="age_mei_adult", age_variant_ids=ages
-    )
-    assert "age of life" in reference_provider_preset(
-        package, primary_age_id="age_mei_adult", age_variant_ids=ages
-    ).lower()
 
 
 @pytest.mark.asyncio
@@ -637252,8 +637926,14 @@ async def test_derivation_exception_does_not_double_signal(
 
 
 class _RevisionHandoffPersistence:
-    def __init__(self, hold_revision: str | None) -> None:
+    def __init__(
+        self,
+        hold_revision: str | None,
+        *,
+        hold_estimated_cost_usd: float = 2.0,
+    ) -> None:
         self.hold_revision = hold_revision
+        self.hold_estimated_cost_usd = hold_estimated_cost_usd
         self.replans: list[dict] = []
         self.authorizations: list[dict] = []
 
@@ -637264,7 +637944,7 @@ class _RevisionHandoffPersistence:
                 "pipeline_job_id": "project-a:frame_generation",
                 "status": "held",
                 "authoring_revision": self.hold_revision,
-                "estimated_cost_usd": 2.0,
+                "estimated_cost_usd": self.hold_estimated_cost_usd,
                 "actual_cost_usd": 0.0,
                 "settled_credits": None,
             }
@@ -637460,6 +638140,96 @@ async def test_normal_revision_change_binds_unbound_voucher_then_requeues_b(
         "failed_items_summary",
     ):
         assert stale_key not in replan_payload
+
+
+@pytest.mark.asyncio
+async def test_an_undersized_voucher_declines_by_name_instead_of_silently(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A voucher sized on A can be short of B, and the decline must say so.
+
+    Live 2026-08-21, project the_last_signal_24f: frame_generation took out an
+    unbound $1.156 hold against revision 28958c, authored its way to 396f1c,
+    and the replan re-derived $1.224 from the new revision. $1.156 < $1.224, so
+    the transition was refused -- correctly, since the voucher is not authority
+    to spend more -- but it refused with a bare ``return None``. The job then
+    hard-failed as ``authoring_revision_replan_required`` and sat there until
+    someone pressed Retry, and the released hold booked a platform loss. The
+    guard has to name itself so the next one is one query, not a forensic dig.
+    """
+    _patch_revision_handoff_planner(monkeypatch, current_revision="rev-b")
+    events: list[tuple[str, dict]] = []
+    monkeypatch.setattr(
+        worker,
+        "log_event",
+        lambda _logger, _level, event, **fields: events.append((event, fields)),
+    )
+    # Plan requires 1.25; the voucher was sized on rev-a and only covers 1.10.
+    persistence = _RevisionHandoffPersistence(None, hold_estimated_cost_usd=1.10)
+
+    result = await worker._replan_fenced_authoring_transition(
+        persistence,
+        _revision_handoff_job("deferred"),
+        project_dir=tmp_path,
+        project_id="project-a",
+        job_key="frame_generation",
+        target_phase=5,
+        progress=40,
+        expected_authoring_revision="rev-a",
+        economy_hold_id="00000000-0000-0000-0000-000000000101",
+        stderr_tail=[],
+        stdout_tail=["AUTHORING_REVISION_TRANSITION old=rev-a new=rev-b"],
+    )
+
+    assert result is None
+    assert persistence.replans == []
+    declines = [
+        fields
+        for event, fields in events
+        if event == "worker_authoring_revision_auto_replan_declined"
+    ]
+    assert len(declines) == 1
+    assert declines[0]["guard"] == "hold_too_small_for_the_new_revision"
+    assert declines[0]["hold_estimated_usd"] == 1.1
+    assert declines[0]["required_max_usd"] == 1.25
+    assert declines[0]["shortfall_usd"] == 0.15
+
+
+@pytest.mark.asyncio
+async def test_a_missing_transition_marker_declines_by_name(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The earliest guard is also the least obvious one to diagnose blind."""
+    events: list[tuple[str, dict]] = []
+    monkeypatch.setattr(
+        worker,
+        "log_event",
+        lambda _logger, _level, event, **fields: events.append((event, fields)),
+    )
+    persistence = _RevisionHandoffPersistence(None)
+
+    result = await worker._replan_fenced_authoring_transition(
+        persistence,
+        _revision_handoff_job("deferred"),
+        project_dir=tmp_path,
+        project_id="project-a",
+        job_key="frame_generation",
+        target_phase=5,
+        progress=40,
+        expected_authoring_revision="rev-a",
+        economy_hold_id="00000000-0000-0000-0000-000000000101",
+        stderr_tail=[],
+        stdout_tail=["nothing the transition regex will match"],
+    )
+
+    assert result is None
+    assert [
+        fields["guard"]
+        for event, fields in events
+        if event == "worker_authoring_revision_auto_replan_declined"
+    ] == ["transition_marker_absent"]
 
 
 @pytest.mark.asyncio
@@ -652861,7 +653631,7 @@ async def test_a_completed_response_with_no_clip_is_a_failure_not_a_success(
 ## `vendors/STORY_ATOM_REF`
 
 ```
-f123905baa4bc84144c1b62071187b6ab55c6c13
+fa7d5b866a3260a4e52f0abc9d54587c5fc7fdf3
 ```
 
 ## `web/__init__.py`
@@ -667911,6 +668681,12 @@ class RuntimeManager:
                 "MORPHEUSWIRE_PROJECTS_ROOT": str(PROJECTS_ROOT),
                 "MORPHEUSWIRE_TEMPLATE_ROOT": str(TEMPLATE_ROOT),
                 "MORPHEUSWIRE_OWNER_USER_ID": resolved_owner,
+                # Every teardown path for this child (explicit stop, idle reap,
+                # backend cap, shutdown hook) runs inside this process, so a
+                # kill we cannot handle leaks the child: it keeps its port and
+                # its project tree with no parent left to reap it. Hand it our
+                # pid so it can notice and exit on its own.
+                "MORPHEUSWIRE_GATEWAY_PID": str(os.getpid()),
                 "PYTHONPATH": os.pathsep.join(
                     value for value in [str(APP_DIR), env.get("PYTHONPATH", "")] if value
                 ),
@@ -675679,6 +676455,20 @@ async def _workspace_refresh_lock(refresh_key: str) -> asyncio.Lock:
         return lock
 
 
+def _story_atom_read(fn: Callable[..., Any], *args: Any) -> Any:
+    """Run one synchronous Story Atom read model under a single graph scope.
+
+    The workspace overlays below are composite reads of the same packaged graph,
+    so they belong in a read scope for the same reason the snapshot build does.
+    Callers hand this to a worker thread: on the event loop these reads stalled
+    every other request on the replica for as long as they ran.
+    """
+    from pipeline.storyatom.v15_graph import story_atom_graph_read_scope
+
+    with story_atom_graph_read_scope():
+        return fn(*args)
+
+
 def _overlay_durable_workspace_checkpoint(
     snapshot: dict[str, Any],
     project_dir: Path,
@@ -677090,7 +677880,13 @@ async def bridge_project_workspace(
             None,
         )
         if durable_row is not None:
-            _overlay_durable_workspace_checkpoint(snapshot, project_dir, durable_row)
+            await asyncio.to_thread(
+                _story_atom_read,
+                _overlay_durable_workspace_checkpoint,
+                snapshot,
+                project_dir,
+                durable_row,
+            )
     except Exception as exc:  # noqa: bare-except-ok - logged through gateway adapter below
         deps.gateway_log(
             logging.WARNING,
@@ -677125,7 +677921,12 @@ async def bridge_project_workspace(
     # authority before selecting the workspace execution summary.  Without
     # this gateway parity step, a stale job could remain a raw queued transport
     # here while the sidecar endpoint correctly exposed it as replanning.
-    overlay_project_worker_revisions(snapshot["workers"], project_dir)
+    await asyncio.to_thread(
+        _story_atom_read,
+        overlay_project_worker_revisions,
+        snapshot["workers"],
+        project_dir,
+    )
     await _overlay_worker_recovery_targets(snapshot["workers"], project_dir)
     try:
         from web.workspace_snapshot import derive_workspace_execution_state

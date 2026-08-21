@@ -878,6 +878,7 @@ graph TD
     tests_test_sidecar_logging["tests.test_sidecar_logging"]
     tests_test_sidecar_manifest_heal["tests.test_sidecar_manifest_heal"]
     tests_test_sidecar_manifest_reconciler["tests.test_sidecar_manifest_reconciler"]
+    tests_test_sidecar_parent_watchdog["tests.test_sidecar_parent_watchdog"]
     tests_test_sidecar_pipeline_gates["tests.test_sidecar_pipeline_gates"]
     tests_test_sidecar_pipeline_jobs["tests.test_sidecar_pipeline_jobs"]
     tests_test_sidecar_project_context["tests.test_sidecar_project_context"]
@@ -1144,6 +1145,7 @@ graph TD
     web_sidecar_logging["web.sidecar_logging"]
     web_sidecar_manifest_heal["web.sidecar_manifest_heal"]
     web_sidecar_manifest_reconciler["web.sidecar_manifest_reconciler"]
+    web_sidecar_parent_watchdog["web.sidecar_parent_watchdog"]
     web_sidecar_pipeline_gates["web.sidecar_pipeline_gates"]
     web_sidecar_pipeline_jobs["web.sidecar_pipeline_jobs"]
     web_sidecar_project_context["web.sidecar_project_context"]
@@ -2207,6 +2209,7 @@ graph TD
     pipeline_project_cover --> pipeline_llm_xai_client
     pipeline_project_cover --> pipeline_media_style
     pipeline_project_cover --> pipeline_project_runtime_config
+    pipeline_project_cover --> pipeline_storyatom_production_state
     pipeline_project_cover --> pipeline_storyatom_v15_graph
     pipeline_project_report --> pipeline_video_prompt_projection
     pipeline_project_runtime_config --> core_morpheuswire_contracts
@@ -2613,6 +2616,7 @@ graph TD
     pipeline_storyatom_recovery --> pipeline_storyatom_packages_clip_runtime
     pipeline_storyatom_recovery --> pipeline_storyatom_packages_planner
     pipeline_storyatom_recovery --> pipeline_storyatom_production_state
+    pipeline_storyatom_recovery --> pipeline_storyatom_v15_graph
     pipeline_storyatom_sa_video_prompt --> pipeline_storyatom_adapter
     pipeline_storyatom_testing --> pipeline_storyatom_adapter
     pipeline_storyatom_testing --> pipeline_storyatom_packages_hashes
@@ -3021,9 +3025,7 @@ graph TD
     tests_test_ensemble_spatial_slices --> pipeline_ensemble_spatial_slices
     tests_test_ensemble_spatial_slices --> pipeline_frame_grid
     tests_test_ensemble_spatial_slices --> pipeline_graph_v5_models
-    tests_test_ensemble_spatial_slices --> pipeline_spatial_constructs
     tests_test_ensemble_spatial_slices --> tests_test_ensemble_pipeline_v31
-    tests_test_ensemble_spatial_slices --> web_workspace_progress_v5
     tests_test_ensemble_story_order --> pipeline_ensemble_media_plan
     tests_test_ensemble_story_order --> pipeline_graph_v5_models
     tests_test_ensemble_worker_bridge --> pipeline_ensemble_worker_bridge
@@ -3775,6 +3777,7 @@ graph TD
     tests_test_server_phase_gate_routing --> web_sidecar_pipeline_gates
     tests_test_sidecar_agent_process --> web_sidecar_agent_process
     tests_test_sidecar_agent_routes --> web_routes_agents
+    tests_test_sidecar_approval_gates --> pipeline_ensemble_spec
     tests_test_sidecar_approval_gates --> web_sidecar_approval_gates
     tests_test_sidecar_approval_runtime --> web_sidecar_approval_runtime
     tests_test_sidecar_asset_events --> media_paths
@@ -3823,6 +3826,8 @@ graph TD
     tests_test_sidecar_logging --> web_sidecar_logging
     tests_test_sidecar_manifest_heal --> web_sidecar_manifest_heal
     tests_test_sidecar_manifest_reconciler --> web_sidecar_manifest_reconciler
+    tests_test_sidecar_parent_watchdog --> web
+    tests_test_sidecar_parent_watchdog --> web_sidecar_parent_watchdog
     tests_test_sidecar_pipeline_gates --> pipeline_ensemble_spec
     tests_test_sidecar_pipeline_gates --> pipeline_graph_v5_models
     tests_test_sidecar_pipeline_gates --> web_sidecar_pipeline_gates
@@ -4484,6 +4489,7 @@ graph TD
     web_routes_gateway_bridge_projects --> pipeline_project_runtime_config
     web_routes_gateway_bridge_projects --> pipeline_storyatom_graph_handle
     web_routes_gateway_bridge_projects --> pipeline_storyatom_recovery
+    web_routes_gateway_bridge_projects --> pipeline_storyatom_v15_graph
     web_routes_gateway_bridge_projects --> web_sidecar_pipeline_jobs
     web_routes_gateway_bridge_projects --> web_workspace_progress_storyatom
     web_routes_gateway_bridge_projects --> web_workspace_snapshot
@@ -4623,6 +4629,7 @@ graph TD
     web_sidecar_app --> web_sidecar_logging
     web_sidecar_app --> web_sidecar_manifest_heal
     web_sidecar_app --> web_sidecar_manifest_reconciler
+    web_sidecar_app --> web_sidecar_parent_watchdog
     web_sidecar_app --> web_sidecar_pipeline_gates
     web_sidecar_app --> web_sidecar_pipeline_jobs
     web_sidecar_app --> web_sidecar_project_context

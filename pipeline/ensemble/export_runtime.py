@@ -179,7 +179,19 @@ def export_ordered_clips(
                 "-c:a", "aac",
                 "-ar", "48000",
                 "-ac", "2",
-                "-shortest",
+                # Pad audio to the shot, never trim the shot to the audio.
+                # `-shortest` used to end each clip when its shortest stream
+                # ended, and provider clips routinely carry audio shorter than
+                # video because the dialogue finishes before the shot does.
+                # Observed 2026-08-21 on the_last_signal_24f: three of seven
+                # clips ran ~1.0-1.2s of audio short, the film came out 64.833s
+                # against 68.174s of ordered clips, and the duration contract
+                # below rejected the export. It was also silently discarding
+                # authored picture. `apad` is unbounded, so the explicit `-t`
+                # is what ends the clip -- at exactly the source duration the
+                # contract sums.
+                "-af", "apad",
+                "-t", f"{source_duration:.6f}",
                 "-movflags", "+faststart",
                 str(target),
             ]
