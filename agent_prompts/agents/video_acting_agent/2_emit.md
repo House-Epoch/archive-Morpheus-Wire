@@ -39,15 +39,19 @@ ledger—not the larger registry—as the closed input set for this emit:
    `dialogue_ownership[]` exactly once. Copy no other dialogue id.
 2. `effective_dialogue[]` has already removed a source `dlg_` when an authored
    `dlgx_.rewords` replaces it. Never schedule both the source and replacement.
-3. Use only the listed `clip_budgets[].clip_id` and segment budgets. For every
+3. `clip_budgets[]` is ordered by Planner clip `sequence`, and each
+   `clip_budgets[].frames[]` is ordered by Planner's clip-local frame `order`.
+   Treat that frame grouping and order as fixed context; do not regroup,
+   reorder, or move an anchor to another clip.
+4. Use only the listed `clip_budgets[].clip_id` and segment budgets. For every
    row, `0 <= start_s < end_s <=` that segment's exact budget.
-4. Times are local to each `(clip_id, segment)`. They restart at `0` for a new
+5. Times are local to each `(clip_id, segment)`. They restart at `0` for a new
    clip or extension. Rows may overlap only when both performances truly
    overlap; then name the other dialogue id in `overlap_with[]`.
-5. Leave audible reaction room where the budget permits. A line's
+6. Leave audible reaction room where the budget permits. A line's
    `reaction_after_s` is duration, not an absolute timestamp, and must not push
    the performance beyond its segment budget.
-6. Before emitting, count the ledger and your rows. The counts and id sets must
+7. Before emitting, count the ledger and your rows. The counts and id sets must
    match exactly. If the dialogue cannot fit, do not fabricate out-of-budget
    times or omit lines; report the conflict in `findings[]`.
 
@@ -61,6 +65,7 @@ changes.
 - Scheduling both a source `dlg_` and the `dlgx_` that replaces it
 - Omitting any id from the final effective-dialogue ledger, or adding an id not in it
 - Unknown `clip_id`; timestamps outside budget; rewriting dialogue text
+- Regrouping or reordering Planner-authored clip frames
 - Treating times as scene-global instead of restarting inside each clip/segment
 - Planning each clip in isolation and reusing another clip's line
 - Prose / markdown / second object instead of one JSON envelope

@@ -18,6 +18,19 @@ withheld — which is exactly what a turn hook trades on — and both dialogue s
 and authored, are needed *here* rather than at wave 5, because lettering is a spatial cost
 and the page budget cannot be set without knowing how many words land on it.
 
+### Effective lettering dialogue
+
+The dialogue registry preserves immutable `dlg_` source lines beside authored
+`dlgx_` production replacements. They are not two balloons:
+
+- When `dlgx_.rewords` names a `dlg_`, claim only the `dlgx_`; the source remains
+  provenance and must not be counted, claimed, or lettered again.
+- Count the replacement text once toward the page's 200-character budget.
+- Keep both only when the `dlgx_` is genuinely net-new and has no `rewords`
+  relationship to that source.
+- Before emitting, verify no page `dialogue[]` contains both a source and its
+  replacing `dlgx_`.
+
 Nothing hands you a ledger of pages already emitted, because there is no earlier call to
 have emitted any. You lay out the whole issue in this one answer, so the running page
 number is yours to keep as you go — and it has to be kept, because the number is what says

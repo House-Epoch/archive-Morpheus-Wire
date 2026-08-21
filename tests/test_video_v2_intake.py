@@ -7,7 +7,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from storyatom.agents.runner import _rendered_video_context, _write_patches, call_agent
+from storyatom.agents.runner import (
+    _rendered_video_context,
+    _video_graph_context,
+    _write_patches,
+    call_agent,
+)
 from storyatom.context.assembly import Payload
 from storyatom.llm.client import LlmResult
 from storyatom.package.video_contract import video_agent_intake_problems
@@ -230,6 +235,18 @@ class VideoV2IntakeTests(unittest.TestCase):
         self.assertNotIn('"dialogue_id": "dlg_source"', ledger)
         self.assertIn('"primary_duration_s": 6', ledger)
         self.assertIn("ids must equal effective_dialogue ids exactly once", ledger)
+        ledger_lines = ledger.splitlines()
+        clip_budgets = json.loads(
+            ledger_lines[ledger_lines.index("clip_budgets:") + 1]
+        )
+        self.assertEqual(
+            [
+                frame["frame_id"]
+                for clip in clip_budgets
+                for frame in clip["frames"]
+            ],
+            list(self.frames),
+        )
 
     def test_invalid_acting_emit_is_refused_in_its_own_wave(self) -> None:
         self._seed_reworded_dialogue()
@@ -356,9 +373,17 @@ class VideoV2IntakeTests(unittest.TestCase):
         assert node is not None
         self.assertNotIn("video_clip_plan_v2", node.fields or {})
 
-    def test_rendered_anchors_match_canonical_ids_order_and_planner_roles(self) -> None:
+    def test_rendered_anchors_follow_planner_frame_order_and_roles(self) -> None:
         opener = f"video_{self.frames[0]}"
-        self.store.patch_field(opener, "video_clip_plan_v2", self._clip_plan(), author="clip_planner_agent", run="r")
+        plan = self._clip_plan()
+        plan["clips"][0]["frames"] = [
+            {"frame_id": self.frames[0], "role": "terminal_anchor", "order": 2},
+            {"frame_id": self.frames[1], "role": "opening_anchor", "order": 1},
+        ]
+        self.store.patch_field(
+            opener, "video_clip_plan_v2", plan,
+            author="clip_planner_agent", run="r",
+        )
         first = self.root / "first.png"
         first.write_bytes(b"first")
         second = self.root / "second.png"
@@ -378,9 +403,21 @@ class VideoV2IntakeTests(unittest.TestCase):
         }), encoding="utf-8")
 
         text, parts = _rendered_video_context(self.store, "scene_0001", None, "base")
-        self.assertEqual([path for path, _mime in parts], [first, second])
-        self.assertIn(f"frame `{self.frames[0]}`, role `opening_anchor`", text)
-        self.assertIn(f"frame `{self.frames[1]}`, role `terminal_anchor`", text)
+        self.assertEqual([path for path, _mime in parts], [second, first])
+        self.assertIn(f"frame `{self.frames[1]}`, role `opening_anchor`", text)
+        self.assertIn(f"frame `{self.frames[0]}`, role `terminal_anchor`", text)
+        self.assertLess(
+            text.index(f"frame `{self.frames[1]}`"),
+            text.index(f"frame `{self.frames[0]}`"),
+        )
+        graph_text = _video_graph_context(
+            self.store, "scene_0001", None, "base", "video_motion_agent"
+        )
+        self.assertIn("complete, clip-planner ordered", graph_text)
+        self.assertLess(
+            graph_text.index(f"## PICTURE 1: {self.frames[1]}"),
+            graph_text.index(f"## PICTURE 2: {self.frames[0]}"),
+        )
         self.assertIn("frame_scene_9999_0001", text)
         self.assertIn("ignored", text)
 

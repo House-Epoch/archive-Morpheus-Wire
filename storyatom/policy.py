@@ -1571,10 +1571,11 @@ SCOPES: dict[str, ScopePolicy] = {
         ),
         dialogue_directive=(
             "Place every spoken line by speaker, with a lettering style on each "
-            "(balloon | caption | thought | whisper | burst | off_panel). Cite both "
-            "`dlg_` (source extract) and `dlgx_` (authored at wave 3.2 where the freedom "
-            "tier allows) as ids only — never merge the two lists into one coverage "
-            "claim, and never reproduce the line text in the page record. page_agent "
+            "(balloon | caption | thought | whisper | burst | off_panel). Cite dialogue "
+            "as ids only and never reproduce line text in the page record. When a "
+            "`dlgx_.rewords` names a source `dlg_`, the `dlgx_` is the effective "
+            "lettering line: claim it once and retain the source only as provenance. "
+            "A net-new `dlgx_` with no `rewords` remains an additional line. page_agent "
             "reads the line text only to count characters. Under STRICT, wave 3.2 is not "
             "called and `dlgx_` is empty, so place only `dlg_`. Each page claims the "
             "`dlg_` / `dlgx_` ids it delivers (with its `chr_`) and stays at or under "

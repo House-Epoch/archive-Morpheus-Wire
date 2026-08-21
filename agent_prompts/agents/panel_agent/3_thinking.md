@@ -30,6 +30,11 @@ Six things carry your work:
 id this page did not claim. Every id on `page.dialogue[]` lands on exactly one panel
 (or is a silent leftover you report).
 
+The page claim is already the effective lettering set. A `dlgx_` whose `rewords`
+names a source `dlg_` replaces that source; it is not an additional balloon.
+Never place both forms, even if both remain visible in the larger provenance
+registry. Audit exact-once placement using the page's effective IDs only.
+
 ### Your working set is the same objects, brought to you
 
 Under `## YOUR WORKING SET`, at segment 9, every id your page names arrives **resolved into the object behind it**: the `chr_` events inside your boundary (with their `dialogue[]` claims), the `dlg_` and `dlgx_` **nodes** those ids resolve to (so you can read the words and lettering needs without writing them back), the `mov_` entries, and the `state_` entries for the cast on the page.

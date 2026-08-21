@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from storyatom.agents.roles import default_prompts
 from storyatom.package.comic_page import LETTERING_CAP, assemble_comic_pages, package_comic_page
 from storyatom.package.media import assemble
 from storyatom.store import Store
@@ -173,6 +174,72 @@ class ComicPagePackageTests(unittest.TestCase):
             "comic_dialogue_structure_missing",
             {row["kind"] for row in leaf["blocking_findings"]},
         )
+
+    def test_dlgx_replacement_overwrites_source_balloon(self) -> None:
+        self.store.write_node(
+            cid="dlgx_chr_0001_0001",
+            type="dlg",
+            wave="3.2",
+            authored_by="dlgx_agent",
+            run=RUN,
+            fields={
+                "speaker": "cast_kirya",
+                "line": "The High Forest throws the best parties.",
+                "rewords": "dlg_0001",
+            },
+        )
+        page = self.store.node("page_0001", scope="comic")
+        panel = self.store.node("panel_page_0001_0001", scope="comic")
+        assert page is not None
+        assert panel is not None
+        self.store.write_node(
+            cid=page.cid,
+            type=page.type,
+            wave=page.wave,
+            authored_by=page.authored_by,
+            run=RUN,
+            scope=page.scope,
+            fields={
+                **dict(page.fields or {}),
+                "dialogue": ["dlg_0001", "dlgx_chr_0001_0001", "dlg_0002"],
+            },
+        )
+        self.store.write_node(
+            cid=panel.cid,
+            type=panel.type,
+            wave=panel.wave,
+            authored_by=panel.authored_by,
+            run=RUN,
+            scope=panel.scope,
+            fields={
+                **dict(panel.fields or {}),
+                "dialogue": [
+                    {"id": "dlg_0001", "lettering": "caption"},
+                    {"id": "dlgx_chr_0001_0001", "lettering": "balloon"},
+                ],
+            },
+        )
+
+        leaf = package_comic_page(self.store, "page_0001")["comic_page"]["fields"]
+
+        self.assertEqual(
+            leaf["dialogue"],
+            ["dlgx_chr_0001_0001", "dlg_0002"],
+        )
+        first_panel = leaf["panels"][0]["dialogue"]
+        self.assertEqual(len(first_panel), 1)
+        self.assertEqual(first_panel[0]["id"], "dlgx_chr_0001_0001")
+        self.assertEqual(first_panel[0]["lettering"], "balloon")
+        self.assertNotIn("dlg_0001", leaf["unplaced_dialogue_ids"])
+
+    def test_comic_prompts_prefer_dlgx_replacements(self) -> None:
+        prompts = default_prompts()
+        page = prompts.role_text("page_agent") or ""
+        panel = prompts.role_text("panel_agent") or ""
+        self.assertIn("claim only the `dlgx_`", page)
+        self.assertIn("never claim or count both as separate balloons", page)
+        self.assertIn("Never place both forms", panel)
+        self.assertIn("source is provenance, not a second lettering slot", panel)
 
     def test_assemble_mints_comic_page_node(self) -> None:
         result = assemble_comic_pages(self.store, run=RUN)

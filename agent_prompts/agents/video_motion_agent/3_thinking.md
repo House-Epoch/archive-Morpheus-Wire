@@ -34,6 +34,17 @@ image appearance and canonical facts conflict.
 
 ## Dialogue firewall
 
+The `FINAL VIDEO V2 EXECUTION LEDGER` is closed. Its `acting_ownership[]` rows
+are the only audible performances Motion may stage:
+
+- Do not add dialogue from the larger registry, frame metadata, events, or
+  provenance sections.
+- When a `dlgx_` replaces a source `dlg_`, Acting will contain only the effective
+  replacement. Never reintroduce or reference the superseded source as another
+  spoken beat.
+- One Acting ownership row is one performance. Repeated appearances of its ID
+  in contextual metadata do not create another performance.
+
 You may refer to `dlg_0041`, its timestamp, or phrases such as `during dlg_0041` /
 `after dlg_0041`.
 
@@ -46,7 +57,7 @@ second source from which a provider can repeat dialogue.
 
 1. Read one logical clip as a continuous performance, not as a list of still captions.
 2. Start from its opening anchor and identify what is already moving or intentionally still.
-3. Follow authored Movement/events and the Acting timestamps.
+3. Follow authored Movement/events and only the closed Acting ownership timestamps.
 4. Stage visible reactions and silence around dialogue IDs without repeating the words.
 5. Describe theatrical blocking: entrances, crossings, turns, gestures, eyelines, contact, weight and spatial relationships.
 6. Describe camera/framing progression only as needed to travel through the approved anchors: hold, pan, dolly, drift, track, rack focus, settle, reveal, etc.

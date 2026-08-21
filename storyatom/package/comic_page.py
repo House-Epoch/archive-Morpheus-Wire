@@ -47,8 +47,12 @@ def package_comic_page(
         resolve = build_resolver(base, mode=DELIVERY)
     fields = dict(node.fields or {})
     page_id = node.cid
-    claimed_ids = _dialogue_claim_ids(fields.get("dialogue"))
     panels = _panels_for_page(base, page_id)
+    replacements = _dialogue_replacements(base)
+    claimed_ids = _effective_dialogue_ids(
+        _dialogue_claim_ids(fields.get("dialogue")),
+        replacements,
+    )
     placed: set[str] = set()
     panel_rows: list[dict[str, Any]] = []
     findings: list[dict[str, str]] = []
@@ -73,6 +77,7 @@ def package_comic_page(
                 "detail": "panel has no exact agent-authored description renderer field",
             })
         refs, placement_findings = _dialogue_placements(pfields.get("dialogue"), panel.cid)
+        refs = _effective_dialogue_refs(refs, replacements)
         findings.extend(placement_findings)
         delivered = []
         for ref in refs:
@@ -236,6 +241,49 @@ def _dialogue_claim_ids(value: Any) -> list[str]:
         for item in items
         if isinstance(item, str) and item.strip().startswith(("dlg_", "dlgx_"))
     ))
+
+
+def _dialogue_replacements(store: Store) -> dict[str, str]:
+    """Map immutable source dialogue to its authored production replacement."""
+    replacements: dict[str, str] = {}
+    for node in store.nodes(prefix="dlgx_"):
+        fields = dict(node.fields or {})
+        value = fields.get("rewords")
+        sources = value if isinstance(value, list) else [value]
+        for source in sources:
+            source_id = str(source or "").strip()
+            if source_id.startswith("dlg_") and source_id not in replacements:
+                replacements[source_id] = node.cid
+    return replacements
+
+
+def _effective_dialogue_ids(
+    dialogue_ids: list[str],
+    replacements: dict[str, str],
+) -> list[str]:
+    """Prefer each explicit dlgx replacement while preserving reading order."""
+    return list(dict.fromkeys(replacements.get(dialogue_id, dialogue_id) for dialogue_id in dialogue_ids))
+
+
+def _effective_dialogue_refs(
+    refs: list[dict[str, str]],
+    replacements: dict[str, str],
+) -> list[dict[str, str]]:
+    """Collapse source/replacement panel placements into one effective balloon."""
+    out: list[dict[str, str]] = []
+    indexes: dict[str, int] = {}
+    for ref in refs:
+        source_id = ref["id"]
+        effective_id = replacements.get(source_id, source_id)
+        normalized = {**ref, "id": effective_id}
+        existing = indexes.get(effective_id)
+        if existing is None:
+            indexes[effective_id] = len(out)
+            out.append(normalized)
+        elif source_id == effective_id:
+            # If both forms were placed, the explicit dlgx row owns lettering.
+            out[existing] = normalized
+    return out
 
 
 def _dialogue_placements(
