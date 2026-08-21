@@ -98,6 +98,51 @@ class SidecarApprovalRuntime:
         self.save_workspace_state_file(refreshed)
         return refreshed
 
+    async def reconcile_checkpoint_state_for_read(
+        self,
+        project_id: str,
+        state: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Best-effort durable reconcile for workspace *read* paths.
+
+        Same authority as :meth:`refresh_checkpoint_state_from_supabase` — the
+        ``user_projects`` row — but a read must degrade instead of failing.
+        The write path answers 503 when the durable row is unreachable because
+        applying an approval on a stale ladder is unsafe; a read that answers
+        503 would just make the project unopenable, so an unavailable row
+        leaves the local cache in place here.
+
+        This exists because ``logs/`` is excluded from Storage persistence
+        while ``logs/ui_workspace_state.json`` is still in the scaffold
+        hydrate set: whatever copy Storage happens to hold can never be
+        refreshed, so a replica that did not personally serve the approve
+        hydrates a permanently frozen ladder. Without this reconcile the
+        sidecar read serves that frozen ladder and Studio offers a gate the
+        project already passed.
+        """
+        persistence = self.get_projects_persistence(self.get_http_client())
+        fetch = getattr(persistence, "fetch_user_project_approvals", None)
+        if fetch is None:
+            return state
+        try:
+            approvals = await fetch(project_id)
+        except Exception as exc:  # noqa: BLE001 - reads degrade to local state
+            self.log_exception(
+                "SupabasePersistence",
+                "checkpoint_state_read_reconcile_failed",
+                exc,
+                project_id=project_id,
+            )
+            return state
+        if approvals is None:
+            return state
+        if dict(state.get("approvals") or {}) == dict(approvals):
+            return state
+        refreshed = dict(state)
+        refreshed["approvals"] = dict(approvals)
+        self.save_workspace_state_file(refreshed)
+        return refreshed
+
     async def sync_checkpoint_state_to_supabase(
         self,
         project_id: str,

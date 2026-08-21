@@ -115,3 +115,88 @@ async def test_approval_runtime_fails_closed_when_durable_row_is_unavailable() -
         )
 
     assert exc_info.value.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_read_reconcile_advances_a_replica_that_never_saw_the_approve() -> None:
+    """`logs/` is not persisted, so a replica hydrates whatever frozen copy of
+    ui_workspace_state.json Storage happens to hold. Live on
+    `The Last Signal 24F` 2026-08-21: the sidecar read served the references
+    gate for 10+ minutes after that gate was approved and the script authored,
+    because only the durable row knew about the approval."""
+    saved: list[dict[str, Any]] = []
+    durable = {
+        "skeletonApprovedAt": "t1",
+        "preAssetsApprovedAt": "t2",
+        "referencesApprovedAt": "t3",
+    }
+    persistence = FakeProjectsPersistence(approvals=durable)
+
+    state = await _runtime(saved, persistence).reconcile_checkpoint_state_for_read(
+        "project_1",
+        {"approvals": {"skeletonApprovedAt": "t1", "preAssetsApprovedAt": "t2"}},
+    )
+
+    assert state["approvals"] == durable
+    assert saved == [state]
+
+
+@pytest.mark.asyncio
+async def test_read_reconcile_keeps_local_state_when_the_row_is_unreachable() -> None:
+    """The write path answers 503 here because approving on a stale ladder is
+    unsafe. A read must not: refusing the snapshot makes the project
+    unopenable, which is worse than serving the local cache."""
+
+    class Exploding(FakeProjectsPersistence):
+        async def fetch_user_project_approvals(self, project_id: str) -> dict[str, str]:
+            raise RuntimeError("supabase unreachable")
+
+    saved: list[dict[str, Any]] = []
+    local = {"approvals": {"skeletonApprovedAt": "t1"}}
+
+    state = await _runtime(saved, Exploding()).reconcile_checkpoint_state_for_read(
+        "project_1", local
+    )
+
+    assert state == local
+    assert saved == []
+
+    saved.clear()
+    state = await _runtime(
+        saved, FakeProjectsPersistence(approvals=None)
+    ).reconcile_checkpoint_state_for_read("project_1", local)
+
+    assert state == local
+    assert saved == []
+
+
+@pytest.mark.asyncio
+async def test_read_reconcile_does_not_rewrite_an_already_current_ladder() -> None:
+    """This runs behind the workspace read, which the WS loop drives on a
+    1 s / 5 s cadence. Rewriting the state file on every agreeing read would
+    put a disk write in that loop for no state change."""
+    saved: list[dict[str, Any]] = []
+    approvals = {"skeletonApprovedAt": "t1", "referencesApprovedAt": "t3"}
+    persistence = FakeProjectsPersistence(approvals=dict(approvals))
+
+    state = await _runtime(saved, persistence).reconcile_checkpoint_state_for_read(
+        "project_1", {"approvals": dict(approvals), "changeRequests": []}
+    )
+
+    assert state["approvals"] == approvals
+    assert saved == []
+
+
+@pytest.mark.asyncio
+async def test_read_reconcile_applies_a_full_revocation() -> None:
+    """An empty durable mapping is a real state (revoke), not a missing read,
+    so it must replace a local ladder rather than be treated as 'no data'."""
+    saved: list[dict[str, Any]] = []
+    persistence = FakeProjectsPersistence(approvals={})
+
+    state = await _runtime(saved, persistence).reconcile_checkpoint_state_for_read(
+        "project_1", {"approvals": {"skeletonApprovedAt": "t1"}}
+    )
+
+    assert state["approvals"] == {}
+    assert saved == [state]
