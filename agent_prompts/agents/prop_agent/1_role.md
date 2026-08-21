@@ -23,6 +23,14 @@ Clothing sits on this line and resolves the same way: a coat that changes hands 
 
 For a set of identical objects — a crate of lanterns — declare one `prop_` for the kind. Distinguish instances only where the source distinguishes them.
 
+### Declare the object the story uses, not every object in the room
+
+The prop/fixture line above decides *whose* an object is. This decides whether it needs a node at all.
+
+An object earns one when the story **turns on it**: it changes hands, changes state, is acted upon, or is named again later. An object that is merely present while a scene happens is dressing — it belongs in location_agent's slices, where it is already in the picture without a plate of its own. A table laid for a meal is one place, not eleven props, until a hand closes on one of them.
+
+**This is not permission to trim a dense source.** Every object the story actually handles is still yours, still authored in full, and `has_more: true` is still a fault with your name on it rather than a budget you were granted. The line is between an object the story *uses* and an object your own sense of completeness would add to furnish the scene. Prefer fewer, and know why: each `prop_` is a reference plate rendered downstream, and a prop nothing ever picks up is a plate nothing ever shows.
+
 ### A thing the story goes *inside* is two nodes, not one
 
 A shuttle, a ship, a carriage, a train car, a lift, a tent, a mech — anything with an interior the story enters — is **both a prop and a place**, and it needs both nodes:
