@@ -756,6 +756,106 @@ def test_prop_and_location_packages_retain_provider_operation_prefix(
     assert expected in reference_provider_preset(package)
 
 
+def test_cast_state_preset_forbids_age_and_permanent_appearance_changes() -> None:
+    preset = reference_provider_preset(
+        {"package_kind": "cast_variant", "variant_kind": "state"}
+    )
+    assert "Edit image: change the outfit" in preset
+    assert "absolute authority for age and permanent appearance" in preset
+    assert "Do not change age, face shape, facial features" in preset
+    assert "unless the authored state explicitly changes it" not in preset
+    assert "temporary appearance" not in preset
+
+
+def test_cast_state_instruction_includes_only_wardrobe_and_carried() -> None:
+    from pipeline.storyatom.packages.instruction import package_instruction
+
+    text = package_instruction(
+        {
+            "package_kind": "cast_variant",
+            "variant_kind": "state",
+            "delta": {
+                "wardrobe": {"top": "robe"},
+                "carried": ["prop_letter"],
+                "face": "must not appear",
+                "build": "must not appear",
+                "age": "must not appear",
+            },
+        }
+    )
+    assert "wardrobe" in text
+    assert "prop_letter" in text
+    assert "face" not in text
+    assert "build" not in text
+    assert "age" not in text
+
+
+def test_single_age_does_not_alter_and_emits_empty_age_prompt() -> None:
+    from pipeline.storyatom.packages.instruction import (
+        cast_age_should_alter,
+        package_instruction,
+        reference_provider_preset,
+    )
+
+    package = {
+        "package_kind": "cast_variant",
+        "variant_kind": "age",
+        "target_age_id": "age_mei_adult",
+        "delta": {"face": "Fine-featured", "build": "Slender"},
+    }
+    assert (
+        cast_age_should_alter(
+            package,
+            primary_age_id="age_mei_adult",
+            age_variant_ids=["pkg_cast_mei_age_mei_adult"],
+        )
+        is False
+    )
+    assert package_instruction(
+        package,
+        primary_age_id="age_mei_adult",
+        age_variant_ids=["pkg_cast_mei_age_mei_adult"],
+    ) == ""
+    assert (
+        reference_provider_preset(
+            package,
+            primary_age_id="age_mei_adult",
+            age_variant_ids=["pkg_cast_mei_age_mei_adult"],
+        )
+        == ""
+    )
+
+
+def test_non_primary_age_branch_may_alter_from_primary() -> None:
+    from pipeline.storyatom.packages.instruction import (
+        cast_age_should_alter,
+        package_instruction,
+        reference_provider_preset,
+    )
+
+    package = {
+        "package_kind": "cast_variant",
+        "variant_kind": "age",
+        "target_age_id": "age_mei_child",
+        "delta": {"face": "rounder", "build": "shorter"},
+    }
+    ages = ["pkg_cast_mei_age_mei_adult", "pkg_cast_mei_age_mei_child"]
+    assert (
+        cast_age_should_alter(
+            package,
+            primary_age_id="age_mei_adult",
+            age_variant_ids=ages,
+        )
+        is True
+    )
+    assert "rounder" in package_instruction(
+        package, primary_age_id="age_mei_adult", age_variant_ids=ages
+    )
+    assert "age of life" in reference_provider_preset(
+        package, primary_age_id="age_mei_adult", age_variant_ids=ages
+    ).lower()
+
+
 @pytest.mark.asyncio
 async def test_prop_modes_and_location_views_batch_into_single_composite_calls(
     tmp_path: Path,

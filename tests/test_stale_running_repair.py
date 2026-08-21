@@ -58,7 +58,9 @@ def test_repair_stale_running_jobs_requeues_missing_worker_heartbeat(monkeypatch
     assert persistence.events[0]["event"] == "worker_job_stale_requeued"
 
 
-def test_repair_stale_running_jobs_skips_fresh_claiming_worker(monkeypatch) -> None:
+def test_repair_stale_running_jobs_requeues_when_job_lease_stale_even_if_worker_fresh(
+    monkeypatch,
+) -> None:
     monkeypatch.setattr(worker, "STALE_RUNNING_REQUEUE_SECONDS", 300.0)
     monkeypatch.setattr(worker, "STALE_RUNNING_REPAIR_LIMIT", 3)
     monkeypatch.setattr(worker, "WORKER_ORIGIN", "deploy-hermetic-v2")
@@ -70,7 +72,21 @@ def test_repair_stale_running_jobs_skips_fresh_claiming_worker(monkeypatch) -> N
 
         async def select_rows(self, table, *, filters, columns="*"):
             if table == worker.WORKER_HEALTH_TABLE:
-                return [{"worker_name": "active-worker:1", "updated_at": datetime.now(timezone.utc).isoformat()}]
+                return [
+                    {
+                        "worker_name": "active-worker:1",
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                    }
+                ]
+            if filters.get("job_key"):
+                return [
+                    {
+                        "status": "running",
+                        "updated_at": stale_updated,
+                        "worker_name": "active-worker:1",
+                        "claimed_by": "active-worker:1",
+                    }
+                ]
             return [
                 {
                     "project_id": "project_1",
@@ -90,13 +106,22 @@ def test_repair_stale_running_jobs_skips_fresh_claiming_worker(monkeypatch) -> N
             self.updates.append(kwargs)
             return kwargs
 
+        async def append_pipeline_event(self, **kwargs):
+            return None
+
+        async def recover_stale_pipeline_claim(self, **kwargs):
+            self.updates.append({"status": "queued", **kwargs})
+            return True
+
     persistence = FakePersistence()
 
     repaired = asyncio.run(worker.repair_stale_running_jobs(persistence))
 
-    assert repaired == 0
-    assert persistence.updates == []
-
+    assert repaired == 1
+    assert persistence.updates
+    assert persistence.updates[0]["status"] == "queued"
+    reason = (persistence.updates[0].get("payload") or {}).get("stale_requeue_reason")
+    assert reason == "running_without_job_heartbeat"
 
 def _wedged_cancel_row(updated_at: str, *, worker_name: str, result: dict | None = None) -> dict:
     return {

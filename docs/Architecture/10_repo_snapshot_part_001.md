@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-21T00:56:05.124676+00:00`
+- Generated at: `2026-08-21T03:13:39.219009+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2041`
 - Text files embedded: `1998`
 - Binary files summarized: `43`
-- Total bytes scanned: `32325806`
+- Total bytes scanned: `32354699`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -397237,7 +397237,7 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import Any, Awaitable, Callable, Mapping
 
 from media.paths import (
     cast_age_identity_path, cast_composite_path, cast_state_variant_rel,
@@ -397263,6 +397263,8 @@ from pipeline.storyatom.packages.clip_runtime import (
     overlay_clip_plan_row,
 )
 from pipeline.storyatom.packages.instruction import (
+    cast_age_should_alter,
+    cast_base_age_lineage,
     enveloped_instruction,
     package_instruction,
     reference_provider_preset,
@@ -397589,8 +397591,40 @@ async def _execute_reference_grid_group(
     return artifacts
 
 
-def _reference_lineage(item: PlannedItem, *, prompt: str = "", parent: str = "", output: Any = None) -> dict[str, Any]:
+def _packages_by_id_from_registry(
+    registry: PackageRegistry | None,
+) -> dict[str, dict[str, Any]]:
+    if registry is None:
+        return {}
+    return {
+        identity: dict(rec.package)
+        for identity, rec in registry.records.items()
+    }
+
+
+def _age_lineage_kwargs(
+    package: dict[str, Any],
+    packages_by_id: Mapping[str, Mapping[str, Any]] | None,
+) -> dict[str, Any]:
+    primary_age_id, age_variant_ids = cast_base_age_lineage(
+        package, packages_by_id
+    )
+    return {
+        "primary_age_id": primary_age_id,
+        "age_variant_ids": age_variant_ids,
+    }
+
+
+def _reference_lineage(
+    item: PlannedItem,
+    *,
+    prompt: str = "",
+    parent: str = "",
+    output: Any = None,
+    packages_by_id: Mapping[str, Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
     package = item.package
+    lineage_kwargs = _age_lineage_kwargs(package, packages_by_id)
     provider_result = None
     if output is not None:
         if hasattr(output, "model_dump"):
@@ -397614,7 +397648,9 @@ def _reference_lineage(item: PlannedItem, *, prompt: str = "", parent: str = "",
         "view_id": str(package.get("variant_id") or "") if item.kind == "location_variant" else "",
         "source_asset_id": str((package.get("reference_assets") or [""])[0] or ""),
         "exact_provider_prompt": prompt,
-        "provider_operation_preset_hash": reference_provider_preset_hash(package),
+        "provider_operation_preset_hash": reference_provider_preset_hash(
+            package, **lineage_kwargs
+        ),
         "reference_images_supplied": [parent] if parent else [],
         "provider": str(getattr(output, "provider", "") or "") if output is not None else "",
         "provider_request_id": str(getattr(output, "request_id", "") or getattr(output, "provider_request_id", "") or "") if output is not None else "",
@@ -397628,6 +397664,7 @@ def _reference_lineage(item: PlannedItem, *, prompt: str = "", parent: str = "",
         # new failure will stamp its current exact error in the outer loop.
         "error": "",
         "error_detail": {},
+        "cast_age_alters": cast_age_should_alter(package, **lineage_kwargs),
     }
 
 
@@ -398427,11 +398464,14 @@ async def execute_planned_item(
     state: dict[str, Any],
     style: str = "",
     style_prefix: str = "",
+    packages_by_id: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> str:
     root = Path(project_dir)
     package = item.package
     kind = item.kind
     legacy_compat = item.execution_lane == LANE_LEGACY_PACKAGE
+    packages_by_id = dict(packages_by_id or {})
+    age_kwargs = _age_lineage_kwargs(package, packages_by_id)
 
     if kind in _REFERENCE_KINDS:
         if legacy_compat:
@@ -398499,7 +398539,9 @@ async def execute_planned_item(
                 package,
                 inherited_from=supplied,
             )
-            lineage = _reference_lineage(item)
+            lineage = _reference_lineage(
+                item, packages_by_id=packages_by_id
+            )
             lineage.update({
                 "source_asset_id": asset,
                 "reference_contract_type": "supplied_reference",
@@ -398524,27 +398566,81 @@ async def execute_planned_item(
                 extra={"source_mode": "supplied", **lineage},
             )
             return canonical_rel
+        # Single-age / primary-age plates inherit cast_base as truth. Do not
+        # spend a provider age-edit; copy the parent image through.
+        if (
+            kind == "cast_variant"
+            and str(package.get("variant_kind") or "").strip() == "age"
+            and not cast_age_should_alter(package, **age_kwargs)
+        ):
+            parents = _resolved_paths(root, item, "parent")
+            if not parents:
+                raise RuntimeError("cast_age_passthrough_parent_missing")
+            parent_path = parents[0]
+            output_rel = _reference_output_rel(package)
+            parent_rel = str(parent_path.relative_to(root).as_posix())
+            _copy_verified_output(root, parent_path, output_rel, kind=kind)
+            tagged, visible_label = _tag_reference_output(
+                root,
+                output_rel,
+                kind,
+                package,
+                inherited_from=parent_path,
+            )
+            lineage = _reference_lineage(
+                item,
+                prompt="",
+                parent=parent_rel,
+                packages_by_id=packages_by_id,
+            )
+            lineage.update({
+                "source_asset_id": parent_rel,
+                "reference_contract_type": "primary_age_passthrough",
+                "selected_branch": "primary_age_passthrough",
+                "visible_label": visible_label,
+                "image_tagged": tagged,
+                "artifact_content_hash": _artifact_content_hash(root, output_rel),
+                "exact_provider_prompt": "",
+            })
+            _stamp(
+                state,
+                item,
+                status=COMPLETE,
+                artifact=output_rel,
+                extra=lineage,
+            )
+            _stamp_alias(
+                state,
+                item,
+                cast_id,
+                status=COMPLETE,
+                artifact=output_rel,
+                extra=lineage,
+            )
+            return output_rel
         if legacy_compat:
             preset = ""
             if kind == "cast_variant" and package.get("variant_kind") == "age":
-                preset = age_change_prompt(
-                    age_of_life=age_of_life_label(
-                        str(package.get("target_age_id") or "")
+                if cast_age_should_alter(package, **age_kwargs):
+                    preset = age_change_prompt(
+                        age_of_life=age_of_life_label(
+                            str(package.get("target_age_id") or "")
+                        )
                     )
-                )
             elif kind == "cast_variant":
                 preset = outfit_change_prompt()
             prompt = enveloped_instruction(
                 package,
                 style=style_prefix or style,
                 preset=preset,
+                **age_kwargs,
             )
         else:
             # ``delta`` / ``construction`` is already the package-owned
             # renderer instruction. Do not turn an age id into prose or prepend
             # a generic age/outfit edit story: that would make Morpheus a
             # second author.
-            authored_instruction = package_instruction(package)
+            authored_instruction = package_instruction(package, **age_kwargs)
             if not authored_instruction.strip():
                 raise RuntimeError(
                     f"{kind} package has no authored renderer instruction"
@@ -398552,7 +398648,8 @@ async def execute_planned_item(
             prompt = enveloped_instruction(
                 package,
                 style=style_prefix or style,
-                preset=reference_provider_preset(package),
+                preset=reference_provider_preset(package, **age_kwargs),
+                **age_kwargs,
             )
         output_rel = _reference_output_rel(package)
         parents = _resolved_paths(root, item, "parent")
@@ -398579,7 +398676,12 @@ async def execute_planned_item(
             state,
             item,
             status="running",
-            extra=_reference_lineage(item, prompt=prompt, parent=parent_rel),
+            extra=_reference_lineage(
+                item,
+                prompt=prompt,
+                parent=parent_rel,
+                packages_by_id=packages_by_id,
+            ),
         )
         save_production_state(root, state)
 
@@ -398626,7 +398728,13 @@ async def execute_planned_item(
             kind,
             package,
         )
-        lineage = _reference_lineage(item, prompt=prompt, parent=parent_rel, output=output)
+        lineage = _reference_lineage(
+            item,
+            prompt=prompt,
+            parent=parent_rel,
+            output=output,
+            packages_by_id=packages_by_id,
+        )
         lineage["visible_label"] = visible_label
         lineage["image_tagged"] = tagged
         lineage["artifact_content_hash"] = _artifact_content_hash(root, output_rel)
@@ -399008,6 +399116,7 @@ async def execute_packages(
                 state=state,
                 style=style,
                 style_prefix=prefix,
+                packages_by_id=_packages_by_id_from_registry(registry),
             )
             return [item], [artifact]
         key = _grid_group_key(item.package)
@@ -399410,10 +399519,14 @@ already-authored prompt string.
 from __future__ import annotations
 
 import hashlib
-from typing import Any
+from typing import Any, Iterable, Mapping, Sequence
 
 from pipeline.ensemble.edit_presets import age_change_prompt, outfit_change_prompt
 from pipeline.media_style import compose_generation_prompt
+
+# Cast state plates may only describe wardrobe/props. Age and permanent
+# appearance live on cast_base / age-branch packages, never on state prompts.
+_CAST_STATE_INSTRUCTION_KEYS = [REDACTED]
 
 
 def _render_value(value: Any) -> str:
@@ -399436,7 +399549,89 @@ def _dict_lines(payload: dict[str, Any] | None) -> str:
     return "\n".join(lines)
 
 
-def package_instruction(package: dict[str, Any]) -> str:
+def _age_variant_id_list(value: Any) -> list[str]:
+    if isinstance(value, (list, tuple)):
+        return [str(item).strip() for item in value if str(item).strip()]
+    text = str(value or "").strip()
+    return [text] if text else []
+
+
+def cast_age_should_alter(
+    package: Mapping[str, Any],
+    *,
+    primary_age_id: str = "",
+    age_variant_ids: Sequence[str] | Iterable[str] | None = None,
+) -> bool:
+    """True only for non-primary age branches when the cast has multiple ages.
+
+    Single-age casts treat cast_base as truth: the age plate must not edit age
+    or appearance. Multi-age casts may alter only branches that are not the
+    primary age; those edits stem from the primary age base image.
+    """
+    if str(package.get("package_kind") or "").strip() != "cast_variant":
+        return False
+    if str(package.get("variant_kind") or "").strip() != "age":
+        return False
+    ages = _age_variant_id_list(age_variant_ids)
+    if len(ages) <= 1:
+        return False
+    target = str(package.get("target_age_id") or "").strip()
+    primary = str(primary_age_id or package.get("primary_age_id") or "").strip()
+    if not target or not primary:
+        return False
+    return target != primary
+
+
+def cast_base_age_lineage(
+    package: Mapping[str, Any],
+    packages_by_id: Mapping[str, Mapping[str, Any]] | None = None,
+) -> tuple[str, list[str]]:
+    """Resolve ``(primary_age_id, age_variant_ids)`` for a cast age/state package."""
+    packages_by_id = packages_by_id or {}
+    if str(package.get("package_kind") or "") == "cast_base":
+        return (
+            str(package.get("primary_age_id") or "").strip(),
+            _age_variant_id_list(package.get("age_variant_ids")),
+        )
+    parent_id = str(package.get("parent_package_id") or "").strip()
+    seen: set[str] = set()
+    while parent_id and parent_id not in seen:
+        seen.add(parent_id)
+        parent = packages_by_id.get(parent_id)
+        if not isinstance(parent, Mapping):
+            break
+        if str(parent.get("package_kind") or "") == "cast_base":
+            return (
+                str(parent.get("primary_age_id") or "").strip(),
+                _age_variant_id_list(parent.get("age_variant_ids")),
+            )
+        parent_id = str(parent.get("parent_package_id") or "").strip()
+    return (
+        str(package.get("primary_age_id") or "").strip(),
+        _age_variant_id_list(package.get("age_variant_ids")),
+    )
+
+
+def _cast_state_instruction(package: Mapping[str, Any]) -> str:
+    delta = package.get("delta") if isinstance(package.get("delta"), dict) else {}
+    filtered = {
+        key: value
+        for key, value in delta.items()
+        if key in _CAST_STATE_INSTRUCTION_KEYS and value not in (None, "", [], {})
+    }
+    if filtered:
+        return _dict_lines(filtered)
+    # Prefer an empty instruction over a freeform description that can smuggle
+    # age/appearance into a state edit. Wardrobe must be authored in delta.
+    return ""
+
+
+def package_instruction(
+    package: dict[str, Any],
+    *,
+    primary_age_id: str = "",
+    age_variant_ids: Sequence[str] | Iterable[str] | None = None,
+) -> str:
     """The provider-facing instruction already owned by the package."""
     kind = str(package.get("package_kind") or "")
     if kind == "frame":
@@ -399466,7 +399661,25 @@ def package_instruction(package: dict[str, Any]) -> str:
         # Unversioned package compatibility only. Current package validation
         # requires ``description`` before this serializer is called.
         return _dict_lines(package.get("construction") if isinstance(package.get("construction"), dict) else {})
-    if kind in {"cast_variant", "prop_variant", "location_variant"}:
+    if kind == "cast_variant":
+        variant_kind = str(package.get("variant_kind") or "").strip()
+        if variant_kind == "state":
+            return _cast_state_instruction(package)
+        if variant_kind == "age":
+            if not cast_age_should_alter(
+                package,
+                primary_age_id=primary_age_id,
+                age_variant_ids=age_variant_ids,
+            ):
+                # Single age / primary age: base image is truth. No age prose.
+                return ""
+            if isinstance(package.get("description"), str) and package["description"].strip():
+                return str(package["description"])
+            return _dict_lines(package.get("delta") if isinstance(package.get("delta"), dict) else {})
+        if isinstance(package.get("description"), str):
+            return str(package["description"])
+        return _dict_lines(package.get("delta") if isinstance(package.get("delta"), dict) else {})
+    if kind in {"prop_variant", "location_variant"}:
         if isinstance(package.get("description"), str):
             return str(package["description"])
         return _dict_lines(package.get("delta") if isinstance(package.get("delta"), dict) else {})
@@ -399492,7 +399705,12 @@ def package_instruction(package: dict[str, Any]) -> str:
     return ""
 
 
-def reference_provider_preset(package: dict[str, Any]) -> str:
+def reference_provider_preset(
+    package: dict[str, Any],
+    *,
+    primary_age_id: str = "",
+    age_variant_ids: Sequence[str] | Iterable[str] | None = None,
+) -> str:
     """Mechanical provider operation placed before Story Atom-authored truth."""
     kind = str(package.get("package_kind") or "").strip()
     if kind.endswith("_base") and str(package.get("source_mode") or "") == "supplied":
@@ -399519,6 +399737,12 @@ def reference_provider_preset(package: dict[str, Any]) -> str:
         )
     if kind == "cast_variant":
         if str(package.get("variant_kind") or "").strip() == "age":
+            if not cast_age_should_alter(
+                package,
+                primary_age_id=primary_age_id,
+                age_variant_ids=age_variant_ids,
+            ):
+                return ""
             return "\n".join(
                 (
                     age_change_prompt("the exact age of life authored below"),
@@ -399531,12 +399755,16 @@ def reference_provider_preset(package: dict[str, Any]) -> str:
         return "\n".join(
             (
                 outfit_change_prompt(),
-                "Use the supplied age identity as authority. Change only the exact "
-                "authored wardrobe, carried objects, surface condition, or temporary "
-                "appearance below. Preserve identity, age, face, species, permanent "
-                "anatomy, marks, and canonical coloring unless the authored state "
-                "explicitly changes it. One full-body wardrobe/state identity "
-                "reference, same person and age, neutral pose, plain background.",
+                "Use the supplied cast image as absolute authority for age and "
+                "permanent appearance. Change only the exact authored wardrobe, "
+                "carried objects, headware/hair styling that is clothing-level, and "
+                "temporary surface condition (wet cloth, dirt, damp hems). Do not "
+                "change age, face shape, facial features, skin, body proportions, "
+                "species, permanent anatomy, marks, or canonical coloring. Ignore "
+                "any wording that would age, youth, or redesign the person - keep "
+                "the input person exactly. One full-body wardrobe/state reference, "
+                "same person and age as the input image, neutral pose, plain "
+                "background.",
             )
         )
     if kind == "prop_variant":
@@ -399556,7 +399784,12 @@ def reference_provider_preset(package: dict[str, Any]) -> str:
     return ""
 
 
-def reference_provider_preset_hash(package: dict[str, Any]) -> str:
+def reference_provider_preset_hash(
+    package: dict[str, Any],
+    *,
+    primary_age_id: str = "",
+    age_variant_ids: Sequence[str] | Iterable[str] | None = None,
+) -> str:
     """Fingerprint Morpheus mechanics without altering the Story Atom hash."""
     kind = str(package.get("package_kind") or "").strip()
     if kind not in {
@@ -399568,8 +399801,20 @@ def reference_provider_preset_hash(package: dict[str, Any]) -> str:
         "location_variant",
     }:
         return ""
-    preset = reference_provider_preset(package)
+    preset = reference_provider_preset(
+        package,
+        primary_age_id=primary_age_id,
+        age_variant_ids=age_variant_ids,
+    )
     material = preset or "supplied_reference_provider_bypass"
+    if kind == "cast_variant" and str(package.get("variant_kind") or "").strip() == "age":
+        # Distinguish single-age passthrough from multi-age branch edits.
+        alters = cast_age_should_alter(
+            package,
+            primary_age_id=primary_age_id,
+            age_variant_ids=age_variant_ids,
+        )
+        material = f"{material}|cast_age_alter={int(alters)}"
     return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
 
@@ -399578,9 +399823,19 @@ def enveloped_instruction(
     *,
     style: str = "",
     preset: str = "",
+    primary_age_id: str = "",
+    age_variant_ids: Sequence[str] | Iterable[str] | None = None,
 ) -> str:
     """Apply Morpheus product envelope (style/preset) without rewriting SA prose."""
-    return compose_generation_prompt(style, preset, package_instruction(package))
+    return compose_generation_prompt(
+        style,
+        preset,
+        package_instruction(
+            package,
+            primary_age_id=primary_age_id,
+            age_variant_ids=age_variant_ids,
+        ),
+    )
 ```
 
 ## `pipeline/storyatom/packages/planner.py`
@@ -399599,7 +399854,10 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from pipeline.storyatom.packages.hashes import package_hash
-from pipeline.storyatom.packages.instruction import reference_provider_preset_hash
+from pipeline.storyatom.packages.instruction import (
+    cast_base_age_lineage,
+    reference_provider_preset_hash,
+)
 from pipeline.storyatom.packages.registry import PackageRecord, PackageRegistry
 from pipeline.storyatom.packages.resolver import ResolvedBindings, resolve_bindings
 from pipeline.storyatom.production_state import (
@@ -400016,8 +400274,20 @@ def _readiness(
         existing.get("image_artifact_id") or existing.get("video_artifact_id") or ""
     )
     revisioned = bool(registry.manifest.authoring_revision)
+    packages_by_id = {
+        identity: rec.package for identity, rec in registry.records.items()
+    }
+    primary_age_id, age_variant_ids = cast_base_age_lineage(
+        record.package, packages_by_id
+    )
     expected_provider_preset = (
-        reference_provider_preset_hash(record.package) if revisioned else ""
+        reference_provider_preset_hash(
+            record.package,
+            primary_age_id=primary_age_id,
+            age_variant_ids=age_variant_ids,
+        )
+        if revisioned
+        else ""
     )
     if revisioned and not registry.is_current:
         return WAITING_FOR_STORY_ATOM, "package_authoring_revision_not_verified"
@@ -597342,11 +597612,23 @@ import web.sidecar_app as server
 def test_untagged_queue_rows_match_deploy_hermetic_worker(monkeypatch) -> None:
     monkeypatch.delenv("MORPHEUSWIRE_WORKER_ORIGIN", raising=False)
     monkeypatch.delenv("MORPHEUSWIRE_LOCAL_DEV", raising=False)
+    for name in (
+        "RAILWAY_DEPLOYMENT_ID",
+        "RAILWAY_SERVICE_ID",
+        "RAILWAY_SERVICE_NAME",
+        "RAILWAY_PROJECT_ID",
+        "K_SERVICE",
+        "FLY_APP_NAME",
+        "RENDER_SERVICE_ID",
+        "AWS_EXECUTION_ENV",
+    ):
+        monkeypatch.delenv(name, raising=False)
 
-    assert server._resolve_worker_origin() == "deploy-hermetic-v2"
+    assert server._resolve_worker_origin() == "railway-prod"
     assert server._queue_job_matches_current_worker_origin({"payload": {}})
     assert server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "deploy"}})
     assert server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "deploy-hermetic-v2"}})
+    assert server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "railway-prod"}})
     assert server._queue_job_matches_current_worker_origin({"payload": {"workerOrigin": "deploy-hermetic-v2"}})
     assert not server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "local-dev"}})
     assert not server._queue_job_matches_current_worker_origin({"payload": {"workerOrigin": "local-dev"}})
@@ -597359,7 +597641,7 @@ def test_local_dev_queue_origin_stays_isolated(monkeypatch) -> None:
     assert server._queue_job_matches_current_worker_origin({"payload": {"workerOrigin": "local-dev"}})
     assert not server._queue_job_matches_current_worker_origin({"payload": {}})
     assert not server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "deploy-hermetic-v2"}})
-
+    assert not server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "railway-prod"}})
 
 def test_project_worker_payload_filters_foreign_origin_rows(monkeypatch) -> None:
     monkeypatch.delenv("MORPHEUSWIRE_WORKER_ORIGIN", raising=False)
@@ -604561,11 +604843,22 @@ def test_skeleton_build_command_targets_phase_1_with_skeleton_only(monkeypatch, 
     assert "--skeleton-only" in command
 
 
-def test_default_worker_origin_is_hermetic_v2(monkeypatch) -> None:
+def test_default_worker_origin_is_railway_prod(monkeypatch) -> None:
     monkeypatch.delenv("MORPHEUSWIRE_WORKER_ORIGIN", raising=False)
     monkeypatch.delenv("MORPHEUSWIRE_LOCAL_DEV", raising=False)
+    for name in (
+        "RAILWAY_DEPLOYMENT_ID",
+        "RAILWAY_SERVICE_ID",
+        "RAILWAY_SERVICE_NAME",
+        "RAILWAY_PROJECT_ID",
+        "K_SERVICE",
+        "FLY_APP_NAME",
+        "RENDER_SERVICE_ID",
+        "AWS_EXECUTION_ENV",
+    ):
+        monkeypatch.delenv(name, raising=False)
 
-    assert server._resolve_worker_origin() == "deploy-hermetic-v2"
+    assert server._resolve_worker_origin() == "railway-prod"
 
 
 def test_phase_4_artifact_heal_promotes_stale_manifest(tmp_path, monkeypatch) -> None:
@@ -616968,12 +617261,23 @@ def test_resolve_worker_origin_prefers_explicit(monkeypatch) -> None:
 
 def test_resolve_worker_origin_defaults_by_environment(monkeypatch) -> None:
     monkeypatch.delenv("MORPHEUSWIRE_WORKER_ORIGIN", raising=False)
+    for name in (
+        "RAILWAY_DEPLOYMENT_ID",
+        "RAILWAY_SERVICE_ID",
+        "RAILWAY_SERVICE_NAME",
+        "RAILWAY_PROJECT_ID",
+        "K_SERVICE",
+        "FLY_APP_NAME",
+        "RENDER_SERVICE_ID",
+        "AWS_EXECUTION_ENV",
+    ):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("MORPHEUSWIRE_LOCAL_DEV", "true")
 
     assert resolve_worker_origin() == "local-dev"
 
     monkeypatch.delenv("MORPHEUSWIRE_LOCAL_DEV", raising=False)
-    assert resolve_worker_origin() == "deploy-hermetic-v2"
+    assert resolve_worker_origin() == "railway-prod"
 
 
 def test_configured_worker_queue_capacity_prefers_visible_slots(monkeypatch) -> None:
@@ -616994,7 +617298,10 @@ def test_configured_worker_queue_capacity_uses_worker_max_fallback(monkeypatch) 
 def test_queue_job_matches_worker_origin_preserves_deploy_aliases() -> None:
     assert queue_job_matches_worker_origin({"payload": {"worker_origin": "deploy"}}, "deploy-hermetic-v2")
     assert queue_job_matches_worker_origin({"payload": {"worker_origin": "deploy-hermetic-v2"}}, "deploy")
+    assert queue_job_matches_worker_origin({"payload": {"worker_origin": "railway-prod"}}, "deploy-hermetic-v2")
+    assert queue_job_matches_worker_origin({"payload": {"worker_origin": "deploy-hermetic-v2"}}, "railway-prod")
     assert not queue_job_matches_worker_origin({"payload": {"worker_origin": "local-dev"}}, "deploy")
+    assert not queue_job_matches_worker_origin({"payload": {"worker_origin": "local-dev"}}, "railway-prod")
 
 
 def test_style_maintenance_completion_does_not_hide_generation_failure() -> None:
@@ -620846,7 +621153,9 @@ def test_repair_stale_running_jobs_requeues_missing_worker_heartbeat(monkeypatch
     assert persistence.events[0]["event"] == "worker_job_stale_requeued"
 
 
-def test_repair_stale_running_jobs_skips_fresh_claiming_worker(monkeypatch) -> None:
+def test_repair_stale_running_jobs_requeues_when_job_lease_stale_even_if_worker_fresh(
+    monkeypatch,
+) -> None:
     monkeypatch.setattr(worker, "STALE_RUNNING_REQUEUE_SECONDS", 300.0)
     monkeypatch.setattr(worker, "STALE_RUNNING_REPAIR_LIMIT", 3)
     monkeypatch.setattr(worker, "WORKER_ORIGIN", "deploy-hermetic-v2")
@@ -620858,7 +621167,21 @@ def test_repair_stale_running_jobs_skips_fresh_claiming_worker(monkeypatch) -> N
 
         async def select_rows(self, table, *, filters, columns="*"):
             if table == worker.WORKER_HEALTH_TABLE:
-                return [{"worker_name": "active-worker:1", "updated_at": datetime.now(timezone.utc).isoformat()}]
+                return [
+                    {
+                        "worker_name": "active-worker:1",
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                    }
+                ]
+            if filters.get("job_key"):
+                return [
+                    {
+                        "status": "running",
+                        "updated_at": stale_updated,
+                        "worker_name": "active-worker:1",
+                        "claimed_by": "active-worker:1",
+                    }
+                ]
             return [
                 {
                     "project_id": "project_1",
@@ -620878,13 +621201,22 @@ def test_repair_stale_running_jobs_skips_fresh_claiming_worker(monkeypatch) -> N
             self.updates.append(kwargs)
             return kwargs
 
+        async def append_pipeline_event(self, **kwargs):
+            return None
+
+        async def recover_stale_pipeline_claim(self, **kwargs):
+            self.updates.append({"status": "queued", **kwargs})
+            return True
+
     persistence = FakePersistence()
 
     repaired = asyncio.run(worker.repair_stale_running_jobs(persistence))
 
-    assert repaired == 0
-    assert persistence.updates == []
-
+    assert repaired == 1
+    assert persistence.updates
+    assert persistence.updates[0]["status"] == "queued"
+    reason = (persistence.updates[0].get("payload") or {}).get("stale_requeue_reason")
+    assert reason == "running_without_job_heartbeat"
 
 def _wedged_cancel_row(updated_at: str, *, worker_name: str, result: dict | None = None) -> dict:
     return {
@@ -623684,45 +624016,54 @@ def test_current_missing_logical_id_stops_before_provider(
     assert called is False
 
 
-def test_current_cast_variant_missing_agent_delta_stops_before_provider(
+def test_single_age_variant_passthrough_copies_base_without_provider(
     tmp_path: Path,
 ) -> None:
-    project = tmp_path / "project"
-    parent = project / "cast" / "base.png"
+    project = tmp_path / 'project'
+    parent = project / 'cast' / 'base.png'
     parent.parent.mkdir(parents=True)
-    parent.write_bytes(b"base")
+    parent.write_bytes(b'base-bytes')
     package = {
-        "package_kind": "cast_variant",
-        "package_id": "pkg_cast_ada_age_adult",
-        "variant_kind": "age",
-        "cast_id": "cast_ada",
-        "parent_package_id": "pkg_cast_ada",
-        "target_age_id": "age_ada_adult",
-        "delta": {},
-        "provider_ready": True,
+        'package_kind': 'cast_variant',
+        'package_id': 'pkg_cast_ada_age_adult',
+        'variant_kind': 'age',
+        'cast_id': 'cast_ada',
+        'parent_package_id': 'pkg_cast_ada',
+        'target_age_id': 'age_ada_adult',
+        'delta': {},
+        'provider_ready': True,
+    }
+    packages_by_id = {
+        'pkg_cast_ada': {
+            'package_kind': 'cast_base',
+            'package_id': 'pkg_cast_ada',
+            'primary_age_id': 'age_ada_adult',
+            'age_variant_ids': ['pkg_cast_ada_age_adult'],
+        },
+        package['package_id']: package,
     }
     item = PlannedItem(
-        identity=package["package_id"],
-        kind="cast_variant",
+        identity=package['package_id'],
+        kind='cast_variant',
         package=package,
-        package_hash="sha256:package",
+        package_hash='sha256:package',
         provider_ready=True,
-        readiness="ready_for_generation",
-        reason="ready",
+        readiness='ready_for_generation',
+        reason='ready',
         bindings=ResolvedBindings(
             items=[
                 {
-                    "role": "parent",
-                    "parent_package_id": "pkg_cast_ada",
-                    "path": "cast/base.png",
-                    "exists": True,
-                    "binding_required": True,
+                    'role': 'parent',
+                    'parent_package_id': 'pkg_cast_ada',
+                    'path': 'cast/base.png',
+                    'exists': True,
+                    'binding_required': True,
                 }
             ],
-            digest="sha256:bindings",
+            digest='sha256:bindings',
         ),
-        authoring_revision="sha256:authored",
-        current_authoring_revision="sha256:authored",
+        authoring_revision='sha256:authored',
+        current_authoring_revision='sha256:authored',
         execution_lane=LANE_STORYATOM_PACKAGE,
     )
     called = False
@@ -623730,68 +624071,154 @@ def test_current_cast_variant_missing_agent_delta_stops_before_provider(
     async def generate(_name: str, _payload: object) -> object:
         nonlocal called
         called = True
-        raise AssertionError("provider must not invent a cast variant")
+        raise AssertionError('single-age plate must copy base without provider')
 
-    with pytest.raises(RuntimeError, match="no authored renderer instruction"):
+    rel = asyncio.run(
+        execute_planned_item(
+            project,
+            item,
+            generate=generate,
+            state={'artifacts': {}},
+            packages_by_id=packages_by_id,
+        )
+    )
+    assert called is False
+    assert (project / rel).read_bytes() == b'base-bytes'
+
+
+def test_multi_age_branch_missing_agent_delta_stops_before_provider(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / 'project'
+    parent = project / 'cast' / 'base.png'
+    parent.parent.mkdir(parents=True)
+    parent.write_bytes(b'base')
+    package = {
+        'package_kind': 'cast_variant',
+        'package_id': 'pkg_cast_ada_age_child',
+        'variant_kind': 'age',
+        'cast_id': 'cast_ada',
+        'parent_package_id': 'pkg_cast_ada',
+        'target_age_id': 'age_ada_child',
+        'delta': {},
+        'provider_ready': True,
+    }
+    packages_by_id = {
+        'pkg_cast_ada': {
+            'package_kind': 'cast_base',
+            'package_id': 'pkg_cast_ada',
+            'primary_age_id': 'age_ada_adult',
+            'age_variant_ids': [
+                'pkg_cast_ada_age_adult',
+                'pkg_cast_ada_age_child',
+            ],
+        },
+        package['package_id']: package,
+    }
+    item = PlannedItem(
+        identity=package['package_id'],
+        kind='cast_variant',
+        package=package,
+        package_hash='sha256:package',
+        provider_ready=True,
+        readiness='ready_for_generation',
+        reason='ready',
+        bindings=ResolvedBindings(
+            items=[
+                {
+                    'role': 'parent',
+                    'parent_package_id': 'pkg_cast_ada',
+                    'path': 'cast/base.png',
+                    'exists': True,
+                    'binding_required': True,
+                }
+            ],
+            digest='sha256:bindings',
+        ),
+        authoring_revision='sha256:authored',
+        current_authoring_revision='sha256:authored',
+        execution_lane=LANE_STORYATOM_PACKAGE,
+    )
+    called = False
+
+    async def generate(_name: str, _payload: object) -> object:
+        nonlocal called
+        called = True
+        raise AssertionError('provider must not invent a cast variant')
+
+    with pytest.raises(RuntimeError, match='no authored renderer instruction'):
         asyncio.run(
             execute_planned_item(
                 project,
                 item,
                 generate=generate,
-                state={"artifacts": {}},
+                state={'artifacts': {}},
+                packages_by_id=packages_by_id,
             )
         )
     assert called is False
 
 
-def test_current_cast_variant_transports_delta_without_generic_age_prompt(
+def test_multi_age_branch_transports_delta_with_age_edit_preset(
     tmp_path: Path,
 ) -> None:
-    project = tmp_path / "project"
-    parent = project / "cast" / "base.png"
+    project = tmp_path / 'project'
+    parent = project / 'cast' / 'base.png'
     parent.parent.mkdir(parents=True)
-    parent.write_bytes(b"base")
+    parent.write_bytes(b'base')
     package = {
-        "package_kind": "cast_variant",
-        "package_id": "pkg_cast_ada_age_adult",
-        "variant_kind": "age",
-        "cast_id": "cast_ada",
-        "parent_package_id": "pkg_cast_ada",
-        "target_age_id": "age_ada_adult",
-        "delta": {"appearance": "silver coat, weathered boots"},
-        "provider_ready": True,
+        'package_kind': 'cast_variant',
+        'package_id': 'pkg_cast_ada_age_child',
+        'variant_kind': 'age',
+        'cast_id': 'cast_ada',
+        'parent_package_id': 'pkg_cast_ada',
+        'target_age_id': 'age_ada_child',
+        'delta': {'appearance': 'silver coat, weathered boots'},
+        'provider_ready': True,
+    }
+    packages_by_id = {
+        'pkg_cast_ada': {
+            'package_kind': 'cast_base',
+            'package_id': 'pkg_cast_ada',
+            'primary_age_id': 'age_ada_adult',
+            'age_variant_ids': [
+                'pkg_cast_ada_age_adult',
+                'pkg_cast_ada_age_child',
+            ],
+        },
+        package['package_id']: package,
     }
     item = PlannedItem(
-        identity=package["package_id"],
-        kind="cast_variant",
+        identity=package['package_id'],
+        kind='cast_variant',
         package=package,
-        package_hash="sha256:package",
+        package_hash='sha256:package',
         provider_ready=True,
-        readiness="ready_for_generation",
-        reason="ready",
+        readiness='ready_for_generation',
+        reason='ready',
         bindings=ResolvedBindings(
             items=[
                 {
-                    "role": "parent",
-                    "parent_package_id": "pkg_cast_ada",
-                    "path": "cast/base.png",
-                    "exists": True,
-                    "binding_required": True,
+                    'role': 'parent',
+                    'parent_package_id': 'pkg_cast_ada',
+                    'path': 'cast/base.png',
+                    'exists': True,
+                    'binding_required': True,
                 }
             ],
-            digest="sha256:bindings",
+            digest='sha256:bindings',
         ),
-        authoring_revision="sha256:authored",
-        current_authoring_revision="sha256:authored",
+        authoring_revision='sha256:authored',
+        current_authoring_revision='sha256:authored',
         execution_lane=LANE_STORYATOM_PACKAGE,
     )
     captured: list[object] = []
 
     async def generate(_name: str, payload: object) -> object:
         captured.append(payload)
-        output = project / "provider" / "variant.png"
+        output = project / 'provider' / 'variant.png'
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_bytes(b"variant")
+        output.write_bytes(b'variant')
         return SimpleNamespace(image_path=output)
 
     asyncio.run(
@@ -623799,15 +624226,16 @@ def test_current_cast_variant_transports_delta_without_generic_age_prompt(
             project,
             item,
             generate=generate,
-            state={"artifacts": {}},
+            state={'artifacts': {}},
+            packages_by_id=packages_by_id,
         )
     )
 
     assert len(captured) == 1
     prompt = captured[0].prompt
-    assert "appearance: silver coat, weathered boots" in prompt
-    assert "different age of life" not in prompt
-    assert "change the outfit" not in prompt
+    assert 'appearance: silver coat, weathered boots' in prompt
+    assert 'age of life' in prompt.lower()
+    assert 'change the outfit' not in prompt
 
 
 def test_v2_plate_transport_preserves_agent_package_order(tmp_path: Path) -> None:
@@ -629253,6 +629681,106 @@ def test_prop_and_location_packages_retain_provider_operation_prefix(
     package: dict[str, str], expected: str
 ) -> None:
     assert expected in reference_provider_preset(package)
+
+
+def test_cast_state_preset_forbids_age_and_permanent_appearance_changes() -> None:
+    preset = reference_provider_preset(
+        {"package_kind": "cast_variant", "variant_kind": "state"}
+    )
+    assert "Edit image: change the outfit" in preset
+    assert "absolute authority for age and permanent appearance" in preset
+    assert "Do not change age, face shape, facial features" in preset
+    assert "unless the authored state explicitly changes it" not in preset
+    assert "temporary appearance" not in preset
+
+
+def test_cast_state_instruction_includes_only_wardrobe_and_carried() -> None:
+    from pipeline.storyatom.packages.instruction import package_instruction
+
+    text = package_instruction(
+        {
+            "package_kind": "cast_variant",
+            "variant_kind": "state",
+            "delta": {
+                "wardrobe": {"top": "robe"},
+                "carried": ["prop_letter"],
+                "face": "must not appear",
+                "build": "must not appear",
+                "age": "must not appear",
+            },
+        }
+    )
+    assert "wardrobe" in text
+    assert "prop_letter" in text
+    assert "face" not in text
+    assert "build" not in text
+    assert "age" not in text
+
+
+def test_single_age_does_not_alter_and_emits_empty_age_prompt() -> None:
+    from pipeline.storyatom.packages.instruction import (
+        cast_age_should_alter,
+        package_instruction,
+        reference_provider_preset,
+    )
+
+    package = {
+        "package_kind": "cast_variant",
+        "variant_kind": "age",
+        "target_age_id": "age_mei_adult",
+        "delta": {"face": "Fine-featured", "build": "Slender"},
+    }
+    assert (
+        cast_age_should_alter(
+            package,
+            primary_age_id="age_mei_adult",
+            age_variant_ids=["pkg_cast_mei_age_mei_adult"],
+        )
+        is False
+    )
+    assert package_instruction(
+        package,
+        primary_age_id="age_mei_adult",
+        age_variant_ids=["pkg_cast_mei_age_mei_adult"],
+    ) == ""
+    assert (
+        reference_provider_preset(
+            package,
+            primary_age_id="age_mei_adult",
+            age_variant_ids=["pkg_cast_mei_age_mei_adult"],
+        )
+        == ""
+    )
+
+
+def test_non_primary_age_branch_may_alter_from_primary() -> None:
+    from pipeline.storyatom.packages.instruction import (
+        cast_age_should_alter,
+        package_instruction,
+        reference_provider_preset,
+    )
+
+    package = {
+        "package_kind": "cast_variant",
+        "variant_kind": "age",
+        "target_age_id": "age_mei_child",
+        "delta": {"face": "rounder", "build": "shorter"},
+    }
+    ages = ["pkg_cast_mei_age_mei_adult", "pkg_cast_mei_age_mei_child"]
+    assert (
+        cast_age_should_alter(
+            package,
+            primary_age_id="age_mei_adult",
+            age_variant_ids=ages,
+        )
+        is True
+    )
+    assert "rounder" in package_instruction(
+        package, primary_age_id="age_mei_adult", age_variant_ids=ages
+    )
+    assert "age of life" in reference_provider_preset(
+        package, primary_age_id="age_mei_adult", age_variant_ids=ages
+    ).lower()
 
 
 @pytest.mark.asyncio

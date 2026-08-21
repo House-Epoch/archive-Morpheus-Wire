@@ -634,45 +634,54 @@ def test_current_missing_logical_id_stops_before_provider(
     assert called is False
 
 
-def test_current_cast_variant_missing_agent_delta_stops_before_provider(
+def test_single_age_variant_passthrough_copies_base_without_provider(
     tmp_path: Path,
 ) -> None:
-    project = tmp_path / "project"
-    parent = project / "cast" / "base.png"
+    project = tmp_path / 'project'
+    parent = project / 'cast' / 'base.png'
     parent.parent.mkdir(parents=True)
-    parent.write_bytes(b"base")
+    parent.write_bytes(b'base-bytes')
     package = {
-        "package_kind": "cast_variant",
-        "package_id": "pkg_cast_ada_age_adult",
-        "variant_kind": "age",
-        "cast_id": "cast_ada",
-        "parent_package_id": "pkg_cast_ada",
-        "target_age_id": "age_ada_adult",
-        "delta": {},
-        "provider_ready": True,
+        'package_kind': 'cast_variant',
+        'package_id': 'pkg_cast_ada_age_adult',
+        'variant_kind': 'age',
+        'cast_id': 'cast_ada',
+        'parent_package_id': 'pkg_cast_ada',
+        'target_age_id': 'age_ada_adult',
+        'delta': {},
+        'provider_ready': True,
+    }
+    packages_by_id = {
+        'pkg_cast_ada': {
+            'package_kind': 'cast_base',
+            'package_id': 'pkg_cast_ada',
+            'primary_age_id': 'age_ada_adult',
+            'age_variant_ids': ['pkg_cast_ada_age_adult'],
+        },
+        package['package_id']: package,
     }
     item = PlannedItem(
-        identity=package["package_id"],
-        kind="cast_variant",
+        identity=package['package_id'],
+        kind='cast_variant',
         package=package,
-        package_hash="sha256:package",
+        package_hash='sha256:package',
         provider_ready=True,
-        readiness="ready_for_generation",
-        reason="ready",
+        readiness='ready_for_generation',
+        reason='ready',
         bindings=ResolvedBindings(
             items=[
                 {
-                    "role": "parent",
-                    "parent_package_id": "pkg_cast_ada",
-                    "path": "cast/base.png",
-                    "exists": True,
-                    "binding_required": True,
+                    'role': 'parent',
+                    'parent_package_id': 'pkg_cast_ada',
+                    'path': 'cast/base.png',
+                    'exists': True,
+                    'binding_required': True,
                 }
             ],
-            digest="sha256:bindings",
+            digest='sha256:bindings',
         ),
-        authoring_revision="sha256:authored",
-        current_authoring_revision="sha256:authored",
+        authoring_revision='sha256:authored',
+        current_authoring_revision='sha256:authored',
         execution_lane=LANE_STORYATOM_PACKAGE,
     )
     called = False
@@ -680,68 +689,154 @@ def test_current_cast_variant_missing_agent_delta_stops_before_provider(
     async def generate(_name: str, _payload: object) -> object:
         nonlocal called
         called = True
-        raise AssertionError("provider must not invent a cast variant")
+        raise AssertionError('single-age plate must copy base without provider')
 
-    with pytest.raises(RuntimeError, match="no authored renderer instruction"):
+    rel = asyncio.run(
+        execute_planned_item(
+            project,
+            item,
+            generate=generate,
+            state={'artifacts': {}},
+            packages_by_id=packages_by_id,
+        )
+    )
+    assert called is False
+    assert (project / rel).read_bytes() == b'base-bytes'
+
+
+def test_multi_age_branch_missing_agent_delta_stops_before_provider(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / 'project'
+    parent = project / 'cast' / 'base.png'
+    parent.parent.mkdir(parents=True)
+    parent.write_bytes(b'base')
+    package = {
+        'package_kind': 'cast_variant',
+        'package_id': 'pkg_cast_ada_age_child',
+        'variant_kind': 'age',
+        'cast_id': 'cast_ada',
+        'parent_package_id': 'pkg_cast_ada',
+        'target_age_id': 'age_ada_child',
+        'delta': {},
+        'provider_ready': True,
+    }
+    packages_by_id = {
+        'pkg_cast_ada': {
+            'package_kind': 'cast_base',
+            'package_id': 'pkg_cast_ada',
+            'primary_age_id': 'age_ada_adult',
+            'age_variant_ids': [
+                'pkg_cast_ada_age_adult',
+                'pkg_cast_ada_age_child',
+            ],
+        },
+        package['package_id']: package,
+    }
+    item = PlannedItem(
+        identity=package['package_id'],
+        kind='cast_variant',
+        package=package,
+        package_hash='sha256:package',
+        provider_ready=True,
+        readiness='ready_for_generation',
+        reason='ready',
+        bindings=ResolvedBindings(
+            items=[
+                {
+                    'role': 'parent',
+                    'parent_package_id': 'pkg_cast_ada',
+                    'path': 'cast/base.png',
+                    'exists': True,
+                    'binding_required': True,
+                }
+            ],
+            digest='sha256:bindings',
+        ),
+        authoring_revision='sha256:authored',
+        current_authoring_revision='sha256:authored',
+        execution_lane=LANE_STORYATOM_PACKAGE,
+    )
+    called = False
+
+    async def generate(_name: str, _payload: object) -> object:
+        nonlocal called
+        called = True
+        raise AssertionError('provider must not invent a cast variant')
+
+    with pytest.raises(RuntimeError, match='no authored renderer instruction'):
         asyncio.run(
             execute_planned_item(
                 project,
                 item,
                 generate=generate,
-                state={"artifacts": {}},
+                state={'artifacts': {}},
+                packages_by_id=packages_by_id,
             )
         )
     assert called is False
 
 
-def test_current_cast_variant_transports_delta_without_generic_age_prompt(
+def test_multi_age_branch_transports_delta_with_age_edit_preset(
     tmp_path: Path,
 ) -> None:
-    project = tmp_path / "project"
-    parent = project / "cast" / "base.png"
+    project = tmp_path / 'project'
+    parent = project / 'cast' / 'base.png'
     parent.parent.mkdir(parents=True)
-    parent.write_bytes(b"base")
+    parent.write_bytes(b'base')
     package = {
-        "package_kind": "cast_variant",
-        "package_id": "pkg_cast_ada_age_adult",
-        "variant_kind": "age",
-        "cast_id": "cast_ada",
-        "parent_package_id": "pkg_cast_ada",
-        "target_age_id": "age_ada_adult",
-        "delta": {"appearance": "silver coat, weathered boots"},
-        "provider_ready": True,
+        'package_kind': 'cast_variant',
+        'package_id': 'pkg_cast_ada_age_child',
+        'variant_kind': 'age',
+        'cast_id': 'cast_ada',
+        'parent_package_id': 'pkg_cast_ada',
+        'target_age_id': 'age_ada_child',
+        'delta': {'appearance': 'silver coat, weathered boots'},
+        'provider_ready': True,
+    }
+    packages_by_id = {
+        'pkg_cast_ada': {
+            'package_kind': 'cast_base',
+            'package_id': 'pkg_cast_ada',
+            'primary_age_id': 'age_ada_adult',
+            'age_variant_ids': [
+                'pkg_cast_ada_age_adult',
+                'pkg_cast_ada_age_child',
+            ],
+        },
+        package['package_id']: package,
     }
     item = PlannedItem(
-        identity=package["package_id"],
-        kind="cast_variant",
+        identity=package['package_id'],
+        kind='cast_variant',
         package=package,
-        package_hash="sha256:package",
+        package_hash='sha256:package',
         provider_ready=True,
-        readiness="ready_for_generation",
-        reason="ready",
+        readiness='ready_for_generation',
+        reason='ready',
         bindings=ResolvedBindings(
             items=[
                 {
-                    "role": "parent",
-                    "parent_package_id": "pkg_cast_ada",
-                    "path": "cast/base.png",
-                    "exists": True,
-                    "binding_required": True,
+                    'role': 'parent',
+                    'parent_package_id': 'pkg_cast_ada',
+                    'path': 'cast/base.png',
+                    'exists': True,
+                    'binding_required': True,
                 }
             ],
-            digest="sha256:bindings",
+            digest='sha256:bindings',
         ),
-        authoring_revision="sha256:authored",
-        current_authoring_revision="sha256:authored",
+        authoring_revision='sha256:authored',
+        current_authoring_revision='sha256:authored',
         execution_lane=LANE_STORYATOM_PACKAGE,
     )
     captured: list[object] = []
 
     async def generate(_name: str, payload: object) -> object:
         captured.append(payload)
-        output = project / "provider" / "variant.png"
+        output = project / 'provider' / 'variant.png'
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_bytes(b"variant")
+        output.write_bytes(b'variant')
         return SimpleNamespace(image_path=output)
 
     asyncio.run(
@@ -749,15 +844,16 @@ def test_current_cast_variant_transports_delta_without_generic_age_prompt(
             project,
             item,
             generate=generate,
-            state={"artifacts": {}},
+            state={'artifacts': {}},
+            packages_by_id=packages_by_id,
         )
     )
 
     assert len(captured) == 1
     prompt = captured[0].prompt
-    assert "appearance: silver coat, weathered boots" in prompt
-    assert "different age of life" not in prompt
-    assert "change the outfit" not in prompt
+    assert 'appearance: silver coat, weathered boots' in prompt
+    assert 'age of life' in prompt.lower()
+    assert 'change the outfit' not in prompt
 
 
 def test_v2_plate_transport_preserves_agent_package_order(tmp_path: Path) -> None:

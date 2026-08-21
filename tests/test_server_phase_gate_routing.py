@@ -108,11 +108,22 @@ def test_skeleton_build_command_targets_phase_1_with_skeleton_only(monkeypatch, 
     assert "--skeleton-only" in command
 
 
-def test_default_worker_origin_is_hermetic_v2(monkeypatch) -> None:
+def test_default_worker_origin_is_railway_prod(monkeypatch) -> None:
     monkeypatch.delenv("MORPHEUSWIRE_WORKER_ORIGIN", raising=False)
     monkeypatch.delenv("MORPHEUSWIRE_LOCAL_DEV", raising=False)
+    for name in (
+        "RAILWAY_DEPLOYMENT_ID",
+        "RAILWAY_SERVICE_ID",
+        "RAILWAY_SERVICE_NAME",
+        "RAILWAY_PROJECT_ID",
+        "K_SERVICE",
+        "FLY_APP_NAME",
+        "RENDER_SERVICE_ID",
+        "AWS_EXECUTION_ENV",
+    ):
+        monkeypatch.delenv(name, raising=False)
 
-    assert server._resolve_worker_origin() == "deploy-hermetic-v2"
+    assert server._resolve_worker_origin() == "railway-prod"
 
 
 def test_phase_4_artifact_heal_promotes_stale_manifest(tmp_path, monkeypatch) -> None:

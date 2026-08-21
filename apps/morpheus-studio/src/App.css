@@ -15506,7 +15506,7 @@ button.outline-section-item {
   width: 100%;
   height: 100%;
   min-height: 0;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
   pointer-events: none;
   background: rgba(6, 11, 18, 0.92);
@@ -15675,7 +15675,7 @@ button.outline-section-item {
 .timeline-video-preview {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
   pointer-events: none;
   background: rgba(6, 11, 18, 0.92);

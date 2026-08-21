@@ -17,7 +17,7 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import Any, Awaitable, Callable, Mapping
 
 from media.paths import (
     cast_age_identity_path, cast_composite_path, cast_state_variant_rel,
@@ -43,6 +43,8 @@ from pipeline.storyatom.packages.clip_runtime import (
     overlay_clip_plan_row,
 )
 from pipeline.storyatom.packages.instruction import (
+    cast_age_should_alter,
+    cast_base_age_lineage,
     enveloped_instruction,
     package_instruction,
     reference_provider_preset,
@@ -369,8 +371,40 @@ async def _execute_reference_grid_group(
     return artifacts
 
 
-def _reference_lineage(item: PlannedItem, *, prompt: str = "", parent: str = "", output: Any = None) -> dict[str, Any]:
+def _packages_by_id_from_registry(
+    registry: PackageRegistry | None,
+) -> dict[str, dict[str, Any]]:
+    if registry is None:
+        return {}
+    return {
+        identity: dict(rec.package)
+        for identity, rec in registry.records.items()
+    }
+
+
+def _age_lineage_kwargs(
+    package: dict[str, Any],
+    packages_by_id: Mapping[str, Mapping[str, Any]] | None,
+) -> dict[str, Any]:
+    primary_age_id, age_variant_ids = cast_base_age_lineage(
+        package, packages_by_id
+    )
+    return {
+        "primary_age_id": primary_age_id,
+        "age_variant_ids": age_variant_ids,
+    }
+
+
+def _reference_lineage(
+    item: PlannedItem,
+    *,
+    prompt: str = "",
+    parent: str = "",
+    output: Any = None,
+    packages_by_id: Mapping[str, Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
     package = item.package
+    lineage_kwargs = _age_lineage_kwargs(package, packages_by_id)
     provider_result = None
     if output is not None:
         if hasattr(output, "model_dump"):
@@ -394,7 +428,9 @@ def _reference_lineage(item: PlannedItem, *, prompt: str = "", parent: str = "",
         "view_id": str(package.get("variant_id") or "") if item.kind == "location_variant" else "",
         "source_asset_id": str((package.get("reference_assets") or [""])[0] or ""),
         "exact_provider_prompt": prompt,
-        "provider_operation_preset_hash": reference_provider_preset_hash(package),
+        "provider_operation_preset_hash": reference_provider_preset_hash(
+            package, **lineage_kwargs
+        ),
         "reference_images_supplied": [parent] if parent else [],
         "provider": str(getattr(output, "provider", "") or "") if output is not None else "",
         "provider_request_id": str(getattr(output, "request_id", "") or getattr(output, "provider_request_id", "") or "") if output is not None else "",
@@ -408,6 +444,7 @@ def _reference_lineage(item: PlannedItem, *, prompt: str = "", parent: str = "",
         # new failure will stamp its current exact error in the outer loop.
         "error": "",
         "error_detail": {},
+        "cast_age_alters": cast_age_should_alter(package, **lineage_kwargs),
     }
 
 
@@ -1207,11 +1244,14 @@ async def execute_planned_item(
     state: dict[str, Any],
     style: str = "",
     style_prefix: str = "",
+    packages_by_id: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> str:
     root = Path(project_dir)
     package = item.package
     kind = item.kind
     legacy_compat = item.execution_lane == LANE_LEGACY_PACKAGE
+    packages_by_id = dict(packages_by_id or {})
+    age_kwargs = _age_lineage_kwargs(package, packages_by_id)
 
     if kind in _REFERENCE_KINDS:
         if legacy_compat:
@@ -1279,7 +1319,9 @@ async def execute_planned_item(
                 package,
                 inherited_from=supplied,
             )
-            lineage = _reference_lineage(item)
+            lineage = _reference_lineage(
+                item, packages_by_id=packages_by_id
+            )
             lineage.update({
                 "source_asset_id": asset,
                 "reference_contract_type": "supplied_reference",
@@ -1304,27 +1346,81 @@ async def execute_planned_item(
                 extra={"source_mode": "supplied", **lineage},
             )
             return canonical_rel
+        # Single-age / primary-age plates inherit cast_base as truth. Do not
+        # spend a provider age-edit; copy the parent image through.
+        if (
+            kind == "cast_variant"
+            and str(package.get("variant_kind") or "").strip() == "age"
+            and not cast_age_should_alter(package, **age_kwargs)
+        ):
+            parents = _resolved_paths(root, item, "parent")
+            if not parents:
+                raise RuntimeError("cast_age_passthrough_parent_missing")
+            parent_path = parents[0]
+            output_rel = _reference_output_rel(package)
+            parent_rel = str(parent_path.relative_to(root).as_posix())
+            _copy_verified_output(root, parent_path, output_rel, kind=kind)
+            tagged, visible_label = _tag_reference_output(
+                root,
+                output_rel,
+                kind,
+                package,
+                inherited_from=parent_path,
+            )
+            lineage = _reference_lineage(
+                item,
+                prompt="",
+                parent=parent_rel,
+                packages_by_id=packages_by_id,
+            )
+            lineage.update({
+                "source_asset_id": parent_rel,
+                "reference_contract_type": "primary_age_passthrough",
+                "selected_branch": "primary_age_passthrough",
+                "visible_label": visible_label,
+                "image_tagged": tagged,
+                "artifact_content_hash": _artifact_content_hash(root, output_rel),
+                "exact_provider_prompt": "",
+            })
+            _stamp(
+                state,
+                item,
+                status=COMPLETE,
+                artifact=output_rel,
+                extra=lineage,
+            )
+            _stamp_alias(
+                state,
+                item,
+                cast_id,
+                status=COMPLETE,
+                artifact=output_rel,
+                extra=lineage,
+            )
+            return output_rel
         if legacy_compat:
             preset = ""
             if kind == "cast_variant" and package.get("variant_kind") == "age":
-                preset = age_change_prompt(
-                    age_of_life=age_of_life_label(
-                        str(package.get("target_age_id") or "")
+                if cast_age_should_alter(package, **age_kwargs):
+                    preset = age_change_prompt(
+                        age_of_life=age_of_life_label(
+                            str(package.get("target_age_id") or "")
+                        )
                     )
-                )
             elif kind == "cast_variant":
                 preset = outfit_change_prompt()
             prompt = enveloped_instruction(
                 package,
                 style=style_prefix or style,
                 preset=preset,
+                **age_kwargs,
             )
         else:
             # ``delta`` / ``construction`` is already the package-owned
             # renderer instruction. Do not turn an age id into prose or prepend
             # a generic age/outfit edit story: that would make Morpheus a
             # second author.
-            authored_instruction = package_instruction(package)
+            authored_instruction = package_instruction(package, **age_kwargs)
             if not authored_instruction.strip():
                 raise RuntimeError(
                     f"{kind} package has no authored renderer instruction"
@@ -1332,7 +1428,8 @@ async def execute_planned_item(
             prompt = enveloped_instruction(
                 package,
                 style=style_prefix or style,
-                preset=reference_provider_preset(package),
+                preset=reference_provider_preset(package, **age_kwargs),
+                **age_kwargs,
             )
         output_rel = _reference_output_rel(package)
         parents = _resolved_paths(root, item, "parent")
@@ -1359,7 +1456,12 @@ async def execute_planned_item(
             state,
             item,
             status="running",
-            extra=_reference_lineage(item, prompt=prompt, parent=parent_rel),
+            extra=_reference_lineage(
+                item,
+                prompt=prompt,
+                parent=parent_rel,
+                packages_by_id=packages_by_id,
+            ),
         )
         save_production_state(root, state)
 
@@ -1406,7 +1508,13 @@ async def execute_planned_item(
             kind,
             package,
         )
-        lineage = _reference_lineage(item, prompt=prompt, parent=parent_rel, output=output)
+        lineage = _reference_lineage(
+            item,
+            prompt=prompt,
+            parent=parent_rel,
+            output=output,
+            packages_by_id=packages_by_id,
+        )
         lineage["visible_label"] = visible_label
         lineage["image_tagged"] = tagged
         lineage["artifact_content_hash"] = _artifact_content_hash(root, output_rel)
@@ -1788,6 +1896,7 @@ async def execute_packages(
                 state=state,
                 style=style,
                 style_prefix=prefix,
+                packages_by_id=_packages_by_id_from_registry(registry),
             )
             return [item], [artifact]
         key = _grid_group_key(item.package)
