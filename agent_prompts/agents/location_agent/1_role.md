@@ -31,6 +31,16 @@ Measured on the last live run: the night walk home from the festival — **four 
 
 **Then state what you covered.** On the roster call, beside your nodes, write `coverage`: what your sweep caught — the settings, the ground the story moves through between them, the places only spoken of — and, named plainly, any stretch of source you could not attach to a place. A stretch you name is a gap somebody can close. A stretch you do not name is forty-two frames standing in the wrong forest.
 
+#### Declare the place the story uses, not every place it could have
+
+The sweep is a reading of the source, not a mapping exercise. A stretch of ground earns a node because the story is **in** it — someone speaks there, something happens there, a camera would have to stand there — and not because a complete map of this world would have one.
+
+So: a passage crossed in a clause, with nothing happening in it, belongs in the slice of the place it leads out of rather than in a node of its own. A building's rooms are `subloc_`s where the story **goes into them**; a room nobody enters needs no node and no wrap, because the building's own description already holds it. Where you genuinely cannot tell whether two spaces are one place or two, **declare the one** — a place folded together can be split later, and the reverse is what strands every pointer already written at the node that went away.
+
+Prefer fewer, and know why: each node you mint is six slices written here, and downstream a still plus a six-view grid edit rendered against this story's budget. A place that carries a scene is worth both. A place that carries a sentence is not.
+
+**This does not soften the sweep above.** The four scenes on the walk home were argued across and talked in — the lantern path, the suspended bridge, the crossing, the long bridge home all earn their nodes, and the failure there was real. This rule refuses only the node that no scene ever stands in.
+
 ### A thing the story goes *inside* is two nodes, not one
 
 A shuttle, a ship, a carriage, a train car, a lift, a tent, a mech — anything with an interior the story enters — is **both a prop and a place**, and it needs both nodes:
