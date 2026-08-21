@@ -1,6 +1,6 @@
 # Python Dependency Report
 
-- Generated at: `2026-08-21T08:06:59.069628+00:00`
+- Generated at: `2026-08-21T08:44:35.171184+00:00`
 - Repo root: `REPO_ROOT`
 - Python modules indexed: `1198`
 - Internal dependency edges: `3765`
@@ -24,8 +24,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.admin_console_api` -> `31` internal imports
 - `pipeline.phases.phase_6_video` -> `28` internal imports
 - `pipeline.spatial.worldform.worldform` -> `26` internal imports
-- `web.workspace_snapshot` -> `22` internal imports
 - `web.workspace_api` -> `22` internal imports
+- `web.workspace_snapshot` -> `22` internal imports
 - `pipeline.phases.phase_3_graph` -> `22` internal imports
 - `pipeline.phases.phase_5_frames` -> `20` internal imports
 - `tests.test_media_tools_review_regressions` -> `19` internal imports
@@ -50,8 +50,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.storyatom.v15_graph` <- `40` internal dependents
 - `web.workspace_graph_v5` <- `40` internal dependents
 - `core.usage_tracking` <- `38` internal dependents
-- `pipeline.ensemble.media_runtime` <- `37` internal dependents
 - `pipeline.graph.schema_support` <- `37` internal dependents
+- `pipeline.ensemble.media_runtime` <- `37` internal dependents
 - `pipeline.handlers.models` <- `35` internal dependents
 - `web` <- `35` internal dependents
 - `web.workspace_api` <- `33` internal dependents

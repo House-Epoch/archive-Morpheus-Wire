@@ -21,6 +21,7 @@ from persistence.assets.core import (
     _is_story_atom_graph_asset_path,
     _is_story_atom_store_asset_path,
     _merge_hydrated_production_state,
+    _normalize_rel_path,
     _positive_int_env,
     _stamp_local_production_storage_pointer,
     _write_bytes_atomic,
@@ -576,6 +577,39 @@ def test_story_atom_asset_path_detection_is_scoped_to_authored_package() -> None
     assert not _is_story_atom_store_asset_path("store.db")
     assert is_scaffold_hydrate_path("story_atom/sa/store.db") is False
     assert is_scaffold_hydrate_path("story_atom/sa/graph/project_graph.json") is True
+
+
+def test_normalizing_a_rel_path_keeps_hidden_dirs_and_cannot_escape_the_project() -> None:
+    """A leading dot is part of the name, not noise to be trimmed.
+
+    Producers write hidden scratch (`.pipeline/staging/`, `.morpheus-staging/`).
+    Erasing the dot stored those under a sibling name the producer never reads
+    and made the exclusions written for them unreachable.
+    """
+    assert _normalize_rel_path(".morpheus-staging/a/b.png") == ".morpheus-staging/a/b.png"
+    assert _normalize_rel_path(".pipeline/staging/tmp.json") == ".pipeline/staging/tmp.json"
+    assert _normalize_rel_path(".hidden.json") == ".hidden.json"
+    # A `./` or `/` prefix is still noise, and interior dot-dirs never regressed.
+    assert _normalize_rel_path("./graph/x.json") == "graph/x.json"
+    assert _normalize_rel_path("/graph/x.json") == "graph/x.json"
+    assert _normalize_rel_path("graph/x.json") == "graph/x.json"
+    assert _normalize_rel_path("source_files/.normalized/lyra.txt") == (
+        "source_files/.normalized/lyra.txt"
+    )
+    # Stored logical paths get joined back onto a project dir, so `..` must not
+    # climb out of it — including from the middle, which the old form ignored.
+    assert _normalize_rel_path("../../etc/passwd") == "etc/passwd"
+    assert _normalize_rel_path("a/../b") == "b"
+    assert _normalize_rel_path("a/c/../b") == "a/b"
+    assert _normalize_rel_path("..") == ""
+
+
+def test_producer_staging_scratch_is_never_uploaded() -> None:
+    assert should_persist_rel_path(".morpheus-staging/reference-grids/a/x.png") is False
+    assert should_persist_rel_path(".pipeline/staging/tmp.json") is False
+    # Rows written before the dot was preserved carry the undotted spelling.
+    assert should_persist_rel_path("morpheus-staging/reference-grids/a/x.png") is False
+    assert should_persist_rel_path("graph/production_state.json") is True
 
 
 def test_staged_reference_grids_stay_off_the_web_read_path() -> None:

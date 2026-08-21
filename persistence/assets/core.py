@@ -553,7 +553,34 @@ def _parse_iso_timestamp_seconds(value: str) -> float | None:
 
 
 def _normalize_rel_path(value: str | Path) -> str:
-    return Path(value).as_posix().lstrip("./")
+    """Project-relative POSIX path that can be joined onto a project dir.
+
+    A leading dot is significant: producers write hidden scratch beside their
+    output (`.pipeline/staging/`, `.morpheus-staging/`). The previous
+    `lstrip("./")` stripped a character *set* rather than a `./` prefix, so
+    every root-level hidden path was silently renamed — `.morpheus-staging`
+    was stored as `morpheus-staging` and restored to a directory the producer
+    never reads, and the `.pipeline/staging/` exclusion in
+    `should_persist_rel_path` could never match its own normalised input.
+
+    That strip was also the only thing keeping `..` from climbing out of the
+    project dir once a stored logical path is joined back on, so resolve the
+    traversal explicitly instead. Doing it segment-wise also closes the case
+    the old form missed entirely: it only ever looked at the *start* of the
+    string, so an interior `a/../b` survived untouched.
+    """
+    parts: list[str] = []
+    for part in Path(value).as_posix().split("/"):
+        if not part or part == ".":
+            continue
+        if part == "..":
+            # Resolve within the tree; a climb above the root is dropped
+            # rather than escaping it.
+            if parts:
+                parts.pop()
+            continue
+        parts.append(part)
+    return "/".join(parts)
 
 
 def _stamp_local_production_storage_pointer(
@@ -780,6 +807,13 @@ def should_persist_rel_path(rel_path: str | Path) -> bool:
     if rel.startswith("logs/"):
         return False
     if rel.startswith(".pipeline/staging/"):
+        return False
+    # Staged reference grids are rebuilt from the graph on every packaging run
+    # and no consumer reads them back, so they are scratch in the same sense as
+    # `.pipeline/staging/` above. They were being uploaded (and counted into the
+    # web scaffold set) only because normalisation used to erase the leading dot
+    # and this rule never saw the path it was written for.
+    if rel.startswith((".morpheus-staging/", "morpheus-staging/")):
         return False
     if rel.startswith("dispatch/manifest_queue/"):
         return False

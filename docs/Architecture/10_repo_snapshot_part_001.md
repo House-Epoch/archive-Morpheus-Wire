@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-21T08:06:58.875616+00:00`
+- Generated at: `2026-08-21T08:44:34.957617+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2041`
 - Text files embedded: `1998`
 - Binary files summarized: `43`
-- Total bytes scanned: `32330196`
+- Total bytes scanned: `32333944`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -155489,7 +155489,34 @@ def _parse_iso_timestamp_seconds(value: str) -> float | None:
 
 
 def _normalize_rel_path(value: str | Path) -> str:
-    return Path(value).as_posix().lstrip("./")
+    """Project-relative POSIX path that can be joined onto a project dir.
+
+    A leading dot is significant: producers write hidden scratch beside their
+    output (`.pipeline/staging/`, `.morpheus-staging/`). The previous
+    `lstrip("./")` stripped a character *set* rather than a `./` prefix, so
+    every root-level hidden path was silently renamed — `.morpheus-staging`
+    was stored as `morpheus-staging` and restored to a directory the producer
+    never reads, and the `.pipeline/staging/` exclusion in
+    `should_persist_rel_path` could never match its own normalised input.
+
+    That strip was also the only thing keeping `..` from climbing out of the
+    project dir once a stored logical path is joined back on, so resolve the
+    traversal explicitly instead. Doing it segment-wise also closes the case
+    the old form missed entirely: it only ever looked at the *start* of the
+    string, so an interior `a/../b` survived untouched.
+    """
+    parts: list[str] = []
+    for part in Path(value).as_posix().split("/"):
+        if not part or part == ".":
+            continue
+        if part == "..":
+            # Resolve within the tree; a climb above the root is dropped
+            # rather than escaping it.
+            if parts:
+                parts.pop()
+            continue
+        parts.append(part)
+    return "/".join(parts)
 
 
 def _stamp_local_production_storage_pointer(
@@ -155716,6 +155743,13 @@ def should_persist_rel_path(rel_path: str | Path) -> bool:
     if rel.startswith("logs/"):
         return False
     if rel.startswith(".pipeline/staging/"):
+        return False
+    # Staged reference grids are rebuilt from the graph on every packaging run
+    # and no consumer reads them back, so they are scratch in the same sense as
+    # `.pipeline/staging/` above. They were being uploaded (and counted into the
+    # web scaffold set) only because normalisation used to erase the leading dot
+    # and this rule never saw the path it was written for.
+    if rel.startswith((".morpheus-staging/", "morpheus-staging/")):
         return False
     if rel.startswith("dispatch/manifest_queue/"):
         return False
@@ -578864,6 +578898,7 @@ from persistence.assets.core import (
     _is_story_atom_graph_asset_path,
     _is_story_atom_store_asset_path,
     _merge_hydrated_production_state,
+    _normalize_rel_path,
     _positive_int_env,
     _stamp_local_production_storage_pointer,
     _write_bytes_atomic,
@@ -579419,6 +579454,39 @@ def test_story_atom_asset_path_detection_is_scoped_to_authored_package() -> None
     assert not _is_story_atom_store_asset_path("store.db")
     assert is_scaffold_hydrate_path("story_atom/sa/store.db") is False
     assert is_scaffold_hydrate_path("story_atom/sa/graph/project_graph.json") is True
+
+
+def test_normalizing_a_rel_path_keeps_hidden_dirs_and_cannot_escape_the_project() -> None:
+    """A leading dot is part of the name, not noise to be trimmed.
+
+    Producers write hidden scratch (`.pipeline/staging/`, `.morpheus-staging/`).
+    Erasing the dot stored those under a sibling name the producer never reads
+    and made the exclusions written for them unreachable.
+    """
+    assert _normalize_rel_path(".morpheus-staging/a/b.png") == ".morpheus-staging/a/b.png"
+    assert _normalize_rel_path(".pipeline/staging/tmp.json") == ".pipeline/staging/tmp.json"
+    assert _normalize_rel_path(".hidden.json") == ".hidden.json"
+    # A `./` or `/` prefix is still noise, and interior dot-dirs never regressed.
+    assert _normalize_rel_path("./graph/x.json") == "graph/x.json"
+    assert _normalize_rel_path("/graph/x.json") == "graph/x.json"
+    assert _normalize_rel_path("graph/x.json") == "graph/x.json"
+    assert _normalize_rel_path("source_files/.normalized/lyra.txt") == (
+        "source_files/.normalized/lyra.txt"
+    )
+    # Stored logical paths get joined back onto a project dir, so `..` must not
+    # climb out of it — including from the middle, which the old form ignored.
+    assert _normalize_rel_path("../../etc/passwd") == "etc/passwd"
+    assert _normalize_rel_path("a/../b") == "b"
+    assert _normalize_rel_path("a/c/../b") == "a/b"
+    assert _normalize_rel_path("..") == ""
+
+
+def test_producer_staging_scratch_is_never_uploaded() -> None:
+    assert should_persist_rel_path(".morpheus-staging/reference-grids/a/x.png") is False
+    assert should_persist_rel_path(".pipeline/staging/tmp.json") is False
+    # Rows written before the dot was preserved carry the undotted spelling.
+    assert should_persist_rel_path("morpheus-staging/reference-grids/a/x.png") is False
+    assert should_persist_rel_path("graph/production_state.json") is True
 
 
 def test_staged_reference_grids_stay_off_the_web_read_path() -> None:
