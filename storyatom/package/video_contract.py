@@ -315,15 +315,59 @@ def _clip_plan_problems(plan: dict[str, Any], frames: list[Any]) -> list[str]:
     return problems
 
 
+def _cited_chrono_ids(fields: dict[str, Any]) -> list[str]:
+    """The `chr_` events a container or picture names, however it names them.
+
+    Read from the keys that actually carry the citation rather than by walking
+    the whole node: plenty of unrelated fields mention a `chr_` in passing, and
+    a blanket walk would pull a neighbouring event's speech into this scene.
+    """
+    values: list[Any] = [
+        fields.get("events"),
+        fields.get("showcase_chr_ids"),
+        fields.get("chr_ids"),
+        fields.get("chr_id"),
+        fields.get("evt_id"),
+    ]
+    edges = fields.get("edges")
+    if isinstance(edges, list):
+        for edge in edges:
+            if isinstance(edge, dict) and _text(edge.get("type")) in {"", "cites"}:
+                values.append(edge.get("to"))
+    return _ids(values, "chr_")
+
+
+def _chrono_dialogue_values(view: Any, fields: dict[str, Any]) -> list[Any]:
+    """Speech held by the `chr_` events this node cites."""
+    out: list[Any] = []
+    for cid in _cited_chrono_ids(fields):
+        event = view.node(cid)
+        if event is None:
+            continue
+        event_fields = dict(event.fields or {})
+        out.extend((event_fields.get("dialogue"), event_fields.get("dialogue_ids")))
+    return out
+
+
 def effective_spoken_dialogue(view: Any, subject: str, frames: list[Any]) -> dict[str, str]:
+    # Speech is tagged on the chronology, not on the scene: `chrono_agent` writes
+    # `dlg_` ids into `chr_.dialogue`, and a wave-4 container cites those events
+    # through `events` / `showcase_chr_ids` without ever copying the ids down. A
+    # container therefore commonly carries no `dialogue` field at all, and only a
+    # minority of pictures carry one. Reading the two of them alone answered
+    # "this scene has no speech" for a graph holding seven tagged lines, which is
+    # how a five-scene film shipped with one spoken line in it. Follow the
+    # citation.
     values: list[Any] = []
     container = view.node(subject)
     if container is not None:
         fields = dict(container.fields or {})
         values.extend((fields.get("dialogue"), fields.get("dialogue_ids")))
+        values.extend(_chrono_dialogue_values(view, fields))
     for frame in frames:
         fields = dict(frame.fields or {})
         values.extend((fields.get("dialogue"), fields.get("dialogue_ids")))
+        values.extend(_chrono_dialogue_values(view, fields))
     candidates = _ids(values, "dlg_", "dlgx_")
     fields_by_id: dict[str, dict[str, Any]] = {}
     superseded: set[str] = set()

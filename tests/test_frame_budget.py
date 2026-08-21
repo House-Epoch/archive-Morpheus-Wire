@@ -161,37 +161,52 @@ class TheKnob(unittest.TestCase):
 #: unmoved, which is the evidence the edit reached one scope and no other.
 #:
 #: RE-BASELINED A FOURTH TIME (2026-08-09). Density addressee headers (P2) and dialogue_directive cites dlg_ + dlgx_ (P1) changed every scope's directive_block. All thirty hashes re-pinned; no-budget runs are deliberately the new block.
+#:
+#: RE-BASELINED A FIFTH TIME (2026-08-21). The dialogue case split stopped
+#: keying on whether `dlg_` ids exist. "Where the source supplies no lines at
+#: all" is now "no speakable line", and it claims the reported modes —
+#: `indirect` / `implied` / `narration` — which record that somebody spoke
+#: without recording the words. That header is shared, so all thirty hashes
+#: moved even though STRICT and CREATIVE kept their own directives verbatim.
+#: BALANCED additionally answers the narrated case with
+#: `wherever_someone_speaks` instead of `where_the_story_turns`: a live
+#: five-scene run returned one spoken line against a graph holding seven tagged
+#: `dlg_`, six of them reported, because the old directive said silence was a
+#: legitimate finished state and to expect "a small fraction of what `dlg_`
+#: already holds" — a bound on the wrong quantity, which on a short source reads
+#: as a prohibition. The 568-against-413 ceiling is kept, restated per reported
+#: line and by identity.
 BEFORE_THE_BUDGET: dict[str, str] = {
-    "strict|full-feature|0": "e1576e9711fa101846bc079ad0d38f93455f30a6200b8574cc1708579e1ee7be",
-    "strict|full-feature|1503": "027c87825d69d6f54f24e8a493cc18f1c28160427ea3cc2af08cc98cec1e134f",
-    "strict|feature-length|0": "457af801366f36813a2e2cd408cf351bdf0e438a3cf6739b02185b451677e15c",
-    "strict|feature-length|1503": "b036a4a0882703fc0e45293cfc5f6296c582c6a3bc2f918f08bca9f7f8cd6a76",
-    "strict|short-film|0": "3d7bb9c7717d2f055b05337830d1c981bb29b5b37aebbe70deea6bca9005ffd3",
-    "strict|short-film|1503": "fb85516f773fdd300946f575668c725277b8b5d46c7d425e35cb87f512886a4c",
-    "strict|comic|0": "a277bac67a3f801a86cfeac9f106c27b2e7f3d4720fd55ca44912e6b9dd39759",
-    "strict|comic|1503": "a277bac67a3f801a86cfeac9f106c27b2e7f3d4720fd55ca44912e6b9dd39759",
-    "strict|trailer|0": "859e29c1387eca2662e700bfe3f7744a5442448f9767822420ab9ddae7ce9c43",
-    "strict|trailer|1503": "859e29c1387eca2662e700bfe3f7744a5442448f9767822420ab9ddae7ce9c43",
-    "balanced|full-feature|0": "e21ed85078e50f5ffe3d2f7c80c4014600887ed3a95f622747672dab4f48cd92",
-    "balanced|full-feature|1503": "9a3a74483371ae57b6b5937d68016662f3b7bb7b0defa9da051ee2a53a84edb4",
-    "balanced|feature-length|0": "ffb0add141fa051cbcdab04d08454c92c29d40d89e013d8ead2758160f36406c",
-    "balanced|feature-length|1503": "5bc51a9bc731fdea8d6a4dc219cd0967fa07dbaf2b15ce66d6ad3614b93d222a",
-    "balanced|short-film|0": "fa78ec5f37cc471122d4c6e0d2558a6412b850e217bb0ca2bcec7faa27496b74",
-    "balanced|short-film|1503": "b610cf4ca60cf2ab2d0b855814c994e160a5559151bf6d89a31a5e60e03fa76e",
-    "balanced|comic|0": "64c9f703d73fa424d69913ca21d0a2beeb94b80f093491eca04b7b9e1b8a4d41",
-    "balanced|comic|1503": "64c9f703d73fa424d69913ca21d0a2beeb94b80f093491eca04b7b9e1b8a4d41",
-    "balanced|trailer|0": "e4ca4066161a7a886015d50deb0cd77c2851922bdb8ff4508422f3821f0cb30a",
-    "balanced|trailer|1503": "e4ca4066161a7a886015d50deb0cd77c2851922bdb8ff4508422f3821f0cb30a",
-    "creative|full-feature|0": "ce70c1da9951e6a78ac4797c550b6c8ea2411705a322178fb93e92d9eef6cf8d",
-    "creative|full-feature|1503": "818c3a8252b067f6caeaf60a2687b20f5b055375ebf796198ed13b3331395694",
-    "creative|feature-length|0": "dc77a44ae09ae371a0c370021151fcd84eff523a64fdbd8b80bbe9866337341d",
-    "creative|feature-length|1503": "bed497648272f57a2caebb2c3621af40da1b3bae31a62e11281f10d6d88cc09a",
-    "creative|short-film|0": "b819d0a506ba4c0b31c256e2ce9ee5c4831b4a8663235ff140d0d2795d628430",
-    "creative|short-film|1503": "2d39191cf4f23b1eb8b9cc4a7465028aaf256bd15507f8777f2ec75ba8768a50",
-    "creative|comic|0": "ea7015843d0f25c6e68929a999faf6802992e97ad8cc585929f6de65cf01b170",
-    "creative|comic|1503": "ea7015843d0f25c6e68929a999faf6802992e97ad8cc585929f6de65cf01b170",
-    "creative|trailer|0": "cd977fc751f32714438515f6ad7656c90eee02497a9c81e7e2970939f9ca7ae8",
-    "creative|trailer|1503": "cd977fc751f32714438515f6ad7656c90eee02497a9c81e7e2970939f9ca7ae8",
+    "strict|full-feature|0": "d59fcc078569fd3025af4360f5f0b1d0d441754a79d87a75c39d5ac47f79f84a",
+    "strict|full-feature|1503": "6d1f450a70a0f3a30b9dff5af63e1384cc19a7030f73e477b5dd5225f3e3589e",
+    "strict|feature-length|0": "43b0711e3bc72b7f787930baac254afb7062bbc5b070e6178353a8fbe7625513",
+    "strict|feature-length|1503": "19d3bfe7a83992554946d331083f79a2151f450794e582a0c95a5311c4ef5abe",
+    "strict|short-film|0": "07bb599e8013dd6fbae71db8f933e7bbb4734bdfd9eb964d785abf268b2c207f",
+    "strict|short-film|1503": "cc9bf645fa1d0ac23120d3e3e90dd44edd007c2b4057f56dbb341b30ae129c16",
+    "strict|comic|0": "9bcb01d419e6e29cdf12779a6a222ad93ecb8b0a89f5f85ab377f8fab2771fab",
+    "strict|comic|1503": "9bcb01d419e6e29cdf12779a6a222ad93ecb8b0a89f5f85ab377f8fab2771fab",
+    "strict|trailer|0": "267a39b36f221b57d082740309b01b45afa51928a68fa3232c873010e420a7aa",
+    "strict|trailer|1503": "267a39b36f221b57d082740309b01b45afa51928a68fa3232c873010e420a7aa",
+    "balanced|full-feature|0": "7b511418a5510a1f3741c5ee566bf063fd9ed47d1e8b5604a4e8741355efe400",
+    "balanced|full-feature|1503": "73a53227a8861f7c523b0ab064df6f82fbc9faecdde6d85a79568148ae0d59cc",
+    "balanced|feature-length|0": "e3a358ed13154b1587dc84c8be5d79211e9e1a264886d1f961a3ae88df185566",
+    "balanced|feature-length|1503": "229c57cd43c87ef6ec785e85a8c949e2566e5c8ae65a87977f44aabcd6f37e96",
+    "balanced|short-film|0": "bcef732f1865543b6fc3c7a0231e4a5704b8f82f2fba92695144259856552e2a",
+    "balanced|short-film|1503": "6cd95c89b1bd73fb3100bdd57a9830e3305819d548dda5bb811b74f756270216",
+    "balanced|comic|0": "431f12d312f79522c075017bc1672897fc389fb65dd5ab7d221fdfcd1cc69959",
+    "balanced|comic|1503": "431f12d312f79522c075017bc1672897fc389fb65dd5ab7d221fdfcd1cc69959",
+    "balanced|trailer|0": "5e69f2bd949d27c0c19e809b71616ebb1a665cb44a4b8890b7646e79896857d0",
+    "balanced|trailer|1503": "5e69f2bd949d27c0c19e809b71616ebb1a665cb44a4b8890b7646e79896857d0",
+    "creative|full-feature|0": "5932fd011eacf55398e741a4ab547ea46d8e154294a34be6587aa84ba46afda4",
+    "creative|full-feature|1503": "bcd3475a7f03ec4990728409312b769873a537a4244f21bc3a6b2be12fae4f4e",
+    "creative|feature-length|0": "8e14eaef1420086d7b5f8fef1d43097afd4d9db89362f11d047b08027b3e9e5f",
+    "creative|feature-length|1503": "9395ad81d17be5fefb1a9da45ac926160a68251c3f5f568f19b7ee9a8819a6ab",
+    "creative|short-film|0": "5433964e3246cbea94b57ea0debd6a93f66c516895f550e0ae414f6839198d0e",
+    "creative|short-film|1503": "a38b8499d6127a90fec0ca804f01af27e2cc11e78dc935805f72fc5c91c89714",
+    "creative|comic|0": "5ef99d575e029dd242519aaa26f380e5d4fe582fb6583b24cc81acabb99b6efd",
+    "creative|comic|1503": "5ef99d575e029dd242519aaa26f380e5d4fe582fb6583b24cc81acabb99b6efd",
+    "creative|trailer|0": "3d595616e57e705fce7069807003e7cf27aa6505642617d2cbf30d10c5a9333b",
+    "creative|trailer|1503": "3d595616e57e705fce7069807003e7cf27aa6505642617d2cbf30d10c5a9333b",
 }
 
 

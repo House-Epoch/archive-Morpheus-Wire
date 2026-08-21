@@ -83,11 +83,19 @@ SCOPE_KEYS = ("full-feature", "feature-length", "short-film", "comic", "trailer"
 #   where_the_story_turns  only where the story turns on something that has to
 #                          be said — a refusal, a bargain, a confession, an
 #                          order, a name spoken aloud for the first time
+#   wherever_someone_speaks  every moment the source says a person spoke —
+#                          quoted, reported or cued — gets its playable line;
+#                          silence only where nobody speaks
 #   freely                 any narrated stretch that earns a scene, plus
 #                          reactions nobody is described as giving
 #
 # The value is the rule, spelled out, so a call site cannot read it as a flag.
-AUTHOR_NARRATED = ("never", "where_the_story_turns", "freely")
+AUTHOR_NARRATED = (
+    "never",
+    "where_the_story_turns",
+    "wherever_someone_speaks",
+    "freely",
+)
 
 DEFAULT_FREEDOM = "balanced"
 DEFAULT_SCOPE = "full-feature"
@@ -270,9 +278,13 @@ class Band:
 #            413, under a tier meant to texture a source rather than replace it
 #
 # `where_the_story_turns` states both, in the same breath, and neither half may
-# be deleted from it. `freely` states the floor and deliberately carries no
-# ceiling: reaching that volume is what CREATIVE is for, and it is the only tier
-# that may. Do not "fix" it by adding one.
+# be deleted from it. `wherever_someone_speaks` states the floor as a duty and
+# holds its ceiling with identity plus a per-line expectation rather than a
+# fraction of `dlg_` — "a small fraction of what `dlg_` already holds" is a
+# ceiling that reads as a prohibition on a source holding seven lines, and it
+# produced a five-scene film with one. `freely` states the floor and
+# deliberately carries no ceiling: reaching that volume is what CREATIVE is for,
+# and it is the only tier that may. Do not "fix" it by adding one.
 _NARRATED_DIRECTIVES: dict[str, str] = {
     "never": (
         "Writing the dialogue that moment implies: **forbidden** — leave the "
@@ -297,6 +309,27 @@ _NARRATED_DIRECTIVES: dict[str, str] = {
         "contains is reading narration as absence. This is not covered by the "
         "rule above — there is no exchange to add to, so nothing here is an "
         "addition. A line you author is a new id in the `dlgx_` namespace, "
+        "never an edit to a `dlg_`."
+    ),
+    "wherever_someone_speaks": (
+        "Writing the dialogue that moment implies: **required wherever the "
+        "source says a person spoke.** You are this piece's scriptwriter, not "
+        "a patcher of gaps: a source that reports its speech has not written "
+        "its dialogue down yet, and the piece is unplayable until you do. A "
+        "`dlg_` in a reported mode — `indirect`, `implied`, `narration` — "
+        "records *that* someone spoke and never the words they said. "
+        "`cast_nadia asks him to go outside and look at the dish` is a stage "
+        "direction wearing a speaker's name; no performer can say it and "
+        "nothing downstream can put it in a mouth. Write the words those "
+        "moments were always going to need, carry the source id in `rewords`, "
+        "and let the reported node stand beside yours as provenance. The "
+        "ceiling here is identity, never volume: no new plot turn, no "
+        "undeclared story truth, and no speech invented for a moment where "
+        "nobody speaks. Expect about one authored line per reported line, and "
+        "more only where one line cannot carry the exchange — a scene the "
+        "source narrates in prose is a scene whose dialogue has not been "
+        "written down yet, and **silence there is a defect, not a finished "
+        "state**. A line you author is a new id in the `dlgx_` namespace, "
         "never an edit to a `dlg_`."
     ),
     "freely": (
@@ -384,15 +417,28 @@ class DialoguePolicy:
         is how BALANCED came back with 568 authored lines against 413 real ones.
         So the case attached to each value now says which narrated moments, and
         the middle value says *only the ones the story turns on*.
+
+        The split itself then had to stop keying on whether `dlg_` ids exist.
+        "Carried as `dlg_` ids" put every *reported* line — `indirect`,
+        `implied`, `narration`, the extractor's sentence *about* a saying — into
+        the supplied-lines case, where the matrix answers "add new lines:
+        **no**". A synopsis source whose speech is entirely reported therefore
+        read as an exchange already written, and a five-scene film came back
+        with one spoken line in it while the graph held seven `dlg_`. A reported
+        node supplies a speaker and a fact, never a performable line, so it
+        belongs to the case that authors.
         """
         return "\n".join(
             [
                 "**Where the source supplies the lines** — an exchange already "
-                "written, quoted or transcribed, and now carried as `dlg_` ids:",
+                "written, quoted or transcribed, carried as `dlg_` ids in a "
+                "speakable mode (`quoted` / `spoken`):",
                 f"- {self.matrix()}",
                 "",
-                "**Where the source supplies no lines at all** — a moment given as "
-                "narration, summary or synopsis:",
+                "**Where the source supplies no speakable line** — a moment given "
+                "as narration, summary or synopsis, **and** a moment whose only "
+                "`dlg_` are reported (`indirect` / `implied` / `narration`), which "
+                "record that someone spoke without recording what they said:",
                 f"- {_NARRATED_DIRECTIVES[self.author_narrated]}",
             ]
         )
@@ -1324,9 +1370,9 @@ FREEDOMS: dict[str, FreedomPolicy] = {
         dialogue=DialoguePolicy(
             add=False,
             reword=True,
-            add_reactions=False,
+            add_reactions=True,
             fidelity="light rewording for delivery only; exact meaning must hold",
-            author_narrated="where_the_story_turns",
+            author_narrated="wherever_someone_speaks",
         ),
     ),
     "creative": FreedomPolicy(

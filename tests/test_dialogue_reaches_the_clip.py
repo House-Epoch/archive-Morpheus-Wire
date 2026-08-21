@@ -1,0 +1,151 @@
+"""Speech is tagged on the chronology; the clip has to be able to find it.
+
+A live five-scene run shipped with one spoken line in it against a graph holding
+seven tagged `dlg_`. Two independent defects produced that, and either one alone
+reproduces it:
+
+* `effective_spoken_dialogue` read the wave-4 container and the pictures and
+  nothing else, but `chrono_agent` writes `dlg_` ids into `chr_.dialogue` and a
+  container only *cites* those events. Every scene answered "no speech here".
+* Six of the seven `dlg_` were `indirect` — the narrator reporting that somebody
+  spoke, never the words — so the projection correctly refused them as
+  unperformable, and BALANCED had been told silence was an acceptable finished
+  state. Nothing authored the lines that were missing.
+"""
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from storyatom.package.video_contract import effective_spoken_dialogue
+from storyatom.policy import resolve_policy
+from storyatom.store.db import Store
+
+
+class ChronoDialogueIsReachableTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.store = Store(Path(self.tmp.name) / "store.sqlite", "dialogue-reach")
+        self.addCleanup(self.store.close)
+
+    def _node(self, cid: str, type: str, wave: str, **fields: object) -> None:
+        self.store.write_node(
+            cid=cid, type=type, wave=wave, authored_by="test", run="r", fields=dict(fields)
+        )
+
+    def _scene(self, *, events: list[str] | None = None, **extra: object) -> list[object]:
+        """A container that cites its chronology, plus two pictures holding none."""
+        self._node("scene_0001", "scene", "4", events=events or ["chr_0001"], **extra)
+        frames = []
+        for index in (1, 2):
+            cid = f"frame_scene_0001_{index:04d}"
+            self._node(
+                cid, "frame", "6",
+                container_id="scene_0001", delivery_order=index, dialogue=[],
+            )
+            frames.append(self.store.node(cid))
+        return frames
+
+    def test_a_line_tagged_on_the_cited_event_is_found(self) -> None:
+        # The container names `chr_0001` and never copies the id down. Reading
+        # only the container and the pictures answers "this scene is silent".
+        frames = self._scene()
+        self._node("chr_0001", "chrono", "3", dialogue=["dlg_0001"])
+        self._node("dlg_0001", "dialogue", "3", speaker="cast_nadia", mode="quoted",
+                   text="Walk out and read the dial yourself.")
+
+        found = effective_spoken_dialogue(self.store, "scene_0001", frames)
+        self.assertEqual(found, {"dlg_0001": "cast_nadia"})
+
+    def test_showcase_ids_and_cites_edges_are_citations_too(self) -> None:
+        # A container names its events through more than one key, and a graph
+        # written by a different wave may use any of them.
+        frames = self._scene(
+            events=[],
+            showcase_chr_ids=["chr_0001"],
+            edges=[{"to": "chr_0002", "type": "cites"}],
+        )
+        self._node("chr_0001", "chrono", "3", dialogue=["dlg_0001"])
+        self._node("chr_0002", "chrono", "3", dialogue=["dlg_0002"])
+        self._node("dlg_0001", "dialogue", "3", speaker="cast_nadia", mode="quoted", text="One.")
+        self._node("dlg_0002", "dialogue", "3", speaker="cast_emil", mode="spoken", text="Two.")
+
+        found = effective_spoken_dialogue(self.store, "scene_0001", frames)
+        self.assertEqual(found, {"dlg_0001": "cast_nadia", "dlg_0002": "cast_emil"})
+
+    def test_an_uncited_event_stays_out_of_this_scene(self) -> None:
+        # The traversal is a citation walk, not a sweep of the graph: a
+        # neighbouring scene's speech must not leak into this clip.
+        frames = self._scene()
+        self._node("chr_0001", "chrono", "3", dialogue=["dlg_0001"])
+        self._node("chr_0009", "chrono", "3", dialogue=["dlg_0009"])
+        self._node("dlg_0001", "dialogue", "3", speaker="cast_nadia", mode="quoted", text="Mine.")
+        self._node("dlg_0009", "dialogue", "3", speaker="cast_emil", mode="quoted", text="Not mine.")
+
+        found = effective_spoken_dialogue(self.store, "scene_0001", frames)
+        self.assertEqual(found, {"dlg_0001": "cast_nadia"})
+
+    def test_a_reported_line_alone_leaves_the_scene_unplayable(self) -> None:
+        # Not a bug in the projection — "she asks him to go and look" is a fact
+        # about a saying and cannot be performed. This is the state that has to
+        # be authored out of, and the reason the tier must author.
+        frames = self._scene()
+        self._node("chr_0001", "chrono", "3", dialogue=["dlg_0001"])
+        self._node("dlg_0001", "dialogue", "3", speaker="cast_nadia", mode="indirect",
+                   text="She asks him to go outside and look at the dish.")
+
+        self.assertEqual(effective_spoken_dialogue(self.store, "scene_0001", frames), {})
+
+    def test_an_authored_line_supersedes_the_report_it_rewords(self) -> None:
+        # The whole point of the fix: `dlgx_agent` writes the words, carries the
+        # reported node in `rewords`, and the authored line is what gets spoken
+        # while the immutable source stays beside it as provenance.
+        frames = self._scene()
+        self._node("chr_0001", "chrono", "3", dialogue=["dlg_0001", "dlgx_chr_0001_0001"])
+        self._node("dlg_0001", "dialogue", "3", speaker="cast_nadia", mode="indirect",
+                   text="She asks him to go outside and look at the dish.")
+        self._node("dlgx_chr_0001_0001", "dialogue", "3", speaker="cast_nadia", mode="spoken",
+                   text="Walk out to the mast and read the dial yourself.", rewords="dlg_0001")
+
+        found = effective_spoken_dialogue(self.store, "scene_0001", frames)
+        self.assertEqual(found, {"dlgx_chr_0001_0001": "cast_nadia"})
+
+
+class BalancedAuthorsTheSpokenLayerTests(unittest.TestCase):
+    def _balanced(self) -> str:
+        return resolve_policy("balanced", "short-film").directive_block()
+
+    def test_a_reported_line_is_routed_to_the_case_that_authors(self) -> None:
+        # The case split used to key on whether `dlg_` ids existed at all, which
+        # sent reported speech to the matrix answering "add new lines: **no**".
+        block = self._balanced()
+        self.assertIn("Where the source supplies no speakable line", block)
+        self.assertIn("indirect", block)
+        self.assertIn("record that someone spoke without recording what they said", block)
+
+    def test_balanced_is_told_to_write_the_words(self) -> None:
+        block = self._balanced()
+        self.assertIn("required wherever the source says a person spoke", block)
+        self.assertIn("silence there is a defect", block)
+
+    def test_the_suppressing_wording_is_gone(self) -> None:
+        # These two sentences are what a model actually acted on when it chose
+        # `pass: none` on a synopsis holding seven reported lines.
+        block = self._balanced()
+        self.assertNotIn("silence is a legitimate finished state", block)
+        self.assertNotIn("small fraction", block)
+
+    def test_authoring_is_still_bounded(self) -> None:
+        # Removing the ceiling entirely is the other failure: 568 authored lines
+        # against a source of 413. Bound it per reported line and by identity.
+        block = self._balanced()
+        self.assertIn("about one authored line per reported line", block)
+        self.assertIn("no new plot turn", block)
+        self.assertIn("no undeclared story truth", block)
+        self.assertIn("nobody speaks", block)
+
+
+if __name__ == "__main__":  # pragma: no cover
+    unittest.main()
