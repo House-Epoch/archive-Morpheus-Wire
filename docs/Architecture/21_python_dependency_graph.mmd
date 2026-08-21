@@ -27,6 +27,7 @@ graph TD
     core_gateway_metrics["core.gateway_metrics"]
     core_idempotency["core.idempotency"]
     core_logging["core.logging"]
+    core_media_item_billing["core.media_item_billing"]
     core_media_safety["core.media_safety"]
     core_morpheuswire_contracts["core.morpheuswire_contracts"]
     core_payments["core.payments"]
@@ -84,6 +85,7 @@ graph TD
     persistence_supabase_cache["persistence.supabase_cache"]
     persistence_teams["persistence.teams"]
     persistence_usage["persistence.usage"]
+    persistence_worker_origin["persistence.worker_origin"]
     pipeline["pipeline"]
     pipeline_agent["pipeline.agent"]
     pipeline_agent_context["pipeline.agent.context"]
@@ -571,6 +573,7 @@ graph TD
     tests_test_dialogue_dedupe["tests.test_dialogue_dedupe"]
     tests_test_dialogue_extension_tracking["tests.test_dialogue_extension_tracking"]
     tests_test_dialogue_gate_self_heal["tests.test_dialogue_gate_self_heal"]
+    tests_test_dialogue_is_not_duplicated["tests.test_dialogue_is_not_duplicated"]
     tests_test_dialogue_reaches_each_surface["tests.test_dialogue_reaches_each_surface"]
     tests_test_directional_engine["tests.test_directional_engine"]
     tests_test_directional_engine_node["tests.test_directional_engine_node"]
@@ -629,6 +632,7 @@ graph TD
     tests_test_frame_shot_prose_yields_to_references["tests.test_frame_shot_prose_yields_to_references"]
     tests_test_frame_storyboard["tests.test_frame_storyboard"]
     tests_test_full_pipeline_outputs_log_report["tests.test_full_pipeline_outputs_log_report"]
+    tests_test_gate_approve_frontier["tests.test_gate_approve_frontier"]
     tests_test_gate_edit_scope_hints["tests.test_gate_edit_scope_hints"]
     tests_test_gate_edits_have_no_plan_ceremony["tests.test_gate_edits_have_no_plan_ceremony"]
     tests_test_gate_reminders["tests.test_gate_reminders"]
@@ -668,6 +672,7 @@ graph TD
     tests_test_handler_prediction_lifecycle["tests.test_handler_prediction_lifecycle"]
     tests_test_health_score_signals["tests.test_health_score_signals"]
     tests_test_hydrate_force_refresh["tests.test_hydrate_force_refresh"]
+    tests_test_idempotency_pending_race["tests.test_idempotency_pending_race"]
     tests_test_identity_projection["tests.test_identity_projection"]
     tests_test_image_tagger_paths["tests.test_image_tagger_paths"]
     tests_test_image_tagger_variants["tests.test_image_tagger_variants"]
@@ -699,8 +704,10 @@ graph TD
     tests_test_manifest_v3_validation["tests.test_manifest_v3_validation"]
     tests_test_media_content_types["tests.test_media_content_types"]
     tests_test_media_cost_attribution["tests.test_media_cost_attribution"]
+    tests_test_media_empty_progress_contract["tests.test_media_empty_progress_contract"]
     tests_test_media_export["tests.test_media_export"]
     tests_test_media_generation_cost_tracking["tests.test_media_generation_cost_tracking"]
+    tests_test_media_item_billing["tests.test_media_item_billing"]
     tests_test_media_references["tests.test_media_references"]
     tests_test_media_runtime_clip_pack["tests.test_media_runtime_clip_pack"]
     tests_test_media_runtime_dirty_scope["tests.test_media_runtime_dirty_scope"]
@@ -1222,6 +1229,13 @@ graph TD
     core_email_notifications --> core_idempotency
     core_logging --> observability
     core_logging --> observability_pii_redactor
+    core_media_item_billing --> core_cost_router
+    core_media_item_billing --> core_economy
+    core_media_item_billing --> core_financials
+    core_media_item_billing --> core_usage_tracking
+    core_media_item_billing --> persistence_runtime
+    core_media_item_billing --> pipeline_ensemble_spend
+    core_media_item_billing --> pipeline_storyatom_adapter
     core_morpheuswire_contracts --> core_economy
     core_payments --> core_payments_gateway
     core_payments --> core_payments_stripe_gateway
@@ -1931,6 +1945,7 @@ graph TD
     pipeline_media_items --> pipeline_storyatom_graph_handle
     pipeline_media_items --> pipeline_storyatom_packages
     pipeline_media_items --> pipeline_storyatom_packages_planner
+    pipeline_media_reference_workflow --> core_media_item_billing
     pipeline_media_reference_workflow --> media_paths
     pipeline_media_reference_workflow --> pipeline_ensemble_edit_presets
     pipeline_media_reference_workflow --> pipeline_handlers
@@ -1947,11 +1962,13 @@ graph TD
     pipeline_media_reference_workflow --> pipeline_storyatom_packages_planner
     pipeline_media_reference_workflow --> pipeline_storyatom_production_state
     pipeline_media_references --> pipeline_storyatom_production_state
+    pipeline_media_restyle --> core_media_item_billing
     pipeline_media_restyle --> pipeline_ensemble_spend
     pipeline_media_restyle --> pipeline_handlers_models
     pipeline_media_restyle --> pipeline_media_workflow
     pipeline_media_restyle --> pipeline_media_style
     pipeline_media_restyle --> pipeline_storyatom_graph_handle
+    pipeline_media_workflow --> core_media_item_billing
     pipeline_media_workflow --> persistence
     pipeline_media_workflow --> pipeline_ensemble_clip_dialogue
     pipeline_media_workflow --> pipeline_ensemble_spend
@@ -2533,7 +2550,6 @@ graph TD
     pipeline_storyatom_observability --> pipeline_project_runtime_config
     pipeline_storyatom_observability --> pipeline_storyatom_adapter
     pipeline_storyatom_outline_artifacts --> pipeline_graph_v5_models
-    pipeline_storyatom_outline_artifacts --> pipeline_storyatom_adapter
     pipeline_storyatom_package_smoke --> pipeline_storyatom_consumption
     pipeline_storyatom_package_smoke --> pipeline_storyatom_packages_hashes
     pipeline_storyatom_package_smoke --> pipeline_storyatom_packages_planner
@@ -2555,6 +2571,7 @@ graph TD
     pipeline_storyatom_packages_authority --> pipeline_storyatom_v15_graph
     pipeline_storyatom_packages_clip_transport --> pipeline_storyatom_packages_registry
     pipeline_storyatom_packages_clip_transport --> pipeline_storyatom_packages_video_capabilities
+    pipeline_storyatom_packages_execute --> core_media_item_billing
     pipeline_storyatom_packages_execute --> media_image_tagger
     pipeline_storyatom_packages_execute --> media_paths
     pipeline_storyatom_packages_execute --> pipeline_ensemble_clip_dialogue
@@ -2933,6 +2950,7 @@ graph TD
     tests_test_dialogue_extension_tracking --> pipeline_phase6_dialogue_extension
     tests_test_dialogue_extension_tracking --> pipeline_whisper_check
     tests_test_dialogue_gate_self_heal --> pipeline_phase3_postprocessing
+    tests_test_dialogue_is_not_duplicated --> web_workspace_dialogue
     tests_test_dialogue_reaches_each_surface --> pipeline
     tests_test_dialogue_reaches_each_surface --> pipeline_ensemble_media_runtime
     tests_test_dialogue_reaches_each_surface --> pipeline_graph_v5_models
@@ -3125,6 +3143,7 @@ graph TD
     tests_test_frame_shot_prose_yields_to_references --> pipeline_storyatom_frame_prompt
     tests_test_frame_storyboard --> pipeline_graph_frame_storyboard
     tests_test_full_pipeline_outputs_log_report --> scripts_generate_full_pipeline_outputs_log_report
+    tests_test_gate_approve_frontier --> web_sidecar_app
     tests_test_gate_edit_scope_hints --> pipeline_ensemble_spec
     tests_test_gate_edit_scope_hints --> web_sidecar_chat_runtime
     tests_test_gate_edits_have_no_plan_ceremony --> pipeline_llm_project_tools
@@ -3225,6 +3244,7 @@ graph TD
     tests_test_health_score_signals --> web
     tests_test_health_score_signals --> web_admin_console_api
     tests_test_hydrate_force_refresh --> persistence_runtime
+    tests_test_idempotency_pending_race --> core_idempotency
     tests_test_identity_projection --> pipeline_agent_graph_sdk
     tests_test_identity_projection --> pipeline_ensemble_spec
     tests_test_identity_projection --> pipeline_graph_v5_models
@@ -3309,6 +3329,7 @@ graph TD
     tests_test_media_cost_attribution --> pipeline_handlers_base
     tests_test_media_cost_attribution --> web_sidecar_internal_generation
     tests_test_media_cost_attribution --> web_sidecar_replicate
+    tests_test_media_empty_progress_contract --> workers_supabase_pipeline_worker
     tests_test_media_export --> pipeline_media_export
     tests_test_media_export --> pipeline_storyatom_graph_handle
     tests_test_media_export --> pipeline_storyatom_production_state
@@ -3316,6 +3337,9 @@ graph TD
     tests_test_media_generation_cost_tracking --> core_cost_tracking
     tests_test_media_generation_cost_tracking --> pipeline_handlers
     tests_test_media_generation_cost_tracking --> pipeline_handlers_base
+    tests_test_media_item_billing --> core_economy
+    tests_test_media_item_billing --> core_media_item_billing
+    tests_test_media_item_billing --> core_usage_tracking
     tests_test_media_references --> pipeline_media_references
     tests_test_media_references --> pipeline_storyatom_graph_handle
     tests_test_media_references --> pipeline_storyatom_production_state
@@ -4557,6 +4581,7 @@ graph TD
     web_sidecar_app --> core_economy
     web_sidecar_app --> core_economy_settlement
     web_sidecar_app --> core_logging
+    web_sidecar_app --> core_media_item_billing
     web_sidecar_app --> core_project_paths
     web_sidecar_app --> core_quotas
     web_sidecar_app --> core_service_ports
@@ -4748,8 +4773,8 @@ graph TD
     web_sidecar_video_preflight --> pipeline_graph_store
     web_sidecar_video_preflight --> pipeline_storyatom_agent_edit
     web_sidecar_video_preflight --> web_workspace_graph_v5
-    web_sidecar_worker_payloads --> persistence
     web_sidecar_worker_payloads --> persistence_pipeline_jobs
+    web_sidecar_worker_payloads --> persistence_worker_origin
     web_sidecar_worker_payloads --> web_sidecar_pipeline_jobs
     web_sidecar_worker_runtime --> web
     web_sidecar_worker_runtime --> web_sidecar_job_sync
@@ -4841,6 +4866,7 @@ graph TD
     web_workspace_media --> web_workspace_utils
     web_workspace_outline --> pipeline_storyatom_authored
     web_workspace_outline --> pipeline_storyatom_graph_handle
+    web_workspace_outline --> pipeline_storyatom_outline_artifacts
     web_workspace_outline --> pipeline_storyatom_v15_graph
     web_workspace_outline --> web_workspace_dialogue
     web_workspace_outline --> web_workspace_graph_data
@@ -4945,6 +4971,7 @@ graph TD
     workers_supabase_pipeline_worker --> persistence_media_branches
     workers_supabase_pipeline_worker --> persistence_pipeline_jobs
     workers_supabase_pipeline_worker --> persistence_runtime
+    workers_supabase_pipeline_worker --> persistence_worker_origin
     workers_supabase_pipeline_worker --> pipeline_ensemble_media_plan
     workers_supabase_pipeline_worker --> pipeline_ensemble_spec
     workers_supabase_pipeline_worker --> pipeline_ensemble_spend

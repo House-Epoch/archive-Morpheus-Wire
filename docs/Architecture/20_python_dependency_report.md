@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-08-21T10:26:48.539942+00:00`
+- Generated at: `2026-08-21T23:29:53.719538+00:00`
 - Repo root: `REPO_ROOT`
-- Python modules indexed: `1200`
-- Internal dependency edges: `3770`
+- Python modules indexed: `1207`
+- Internal dependency edges: `3791`
 - Standard-library modules referenced: `69`
 - Third-party packages referenced: `32`
 
@@ -13,11 +13,11 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Highest Fan-Out Modules
 
-- `web.sidecar_app` -> `99` internal imports
+- `web.sidecar_app` -> `100` internal imports
 - `pipeline.orchestrator` -> `58` internal imports
 - `web.gateway_app` -> `56` internal imports
 - `pipeline.ensemble.media_runtime` -> `44` internal imports
-- `workers.supabase_pipeline_worker` -> `40` internal imports
+- `workers.supabase_pipeline_worker` -> `41` internal imports
 - `pipeline.llm.project_tools` -> `32` internal imports
 - `web.routes.media_tools` -> `31` internal imports
 - `web.admin_console_api` -> `31` internal imports
@@ -28,11 +28,11 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.workspace_api` -> `22` internal imports
 - `web.workspace_snapshot` -> `22` internal imports
 - `pipeline.phases.phase_5_frames` -> `20` internal imports
-- `tests.test_media_tools_review_regressions` -> `19` internal imports
 - `tests.test_storyatom_packages` -> `19` internal imports
 - `pipeline.llm.media_tools_agent` -> `19` internal imports
+- `tests.test_media_tools_review_regressions` -> `19` internal imports
+- `pipeline.storyatom.packages.execute` -> `18` internal imports
 - `pipeline.handlers.location_grid` -> `18` internal imports
-- `pipeline.storyatom.packages.execute` -> `17` internal imports
 
 ## Highest Fan-In Modules
 
@@ -49,9 +49,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.project_runtime_config` <- `41` internal dependents
 - `pipeline.storyatom.v15_graph` <- `40` internal dependents
 - `web.workspace_graph_v5` <- `40` internal dependents
-- `core.usage_tracking` <- `38` internal dependents
-- `pipeline.ensemble.media_runtime` <- `37` internal dependents
+- `core.usage_tracking` <- `40` internal dependents
 - `pipeline.graph.schema_support` <- `37` internal dependents
+- `pipeline.ensemble.media_runtime` <- `37` internal dependents
 - `web` <- `36` internal dependents
 - `pipeline.handlers.models` <- `35` internal dependents
 - `web.workspace_api` <- `33` internal dependents
@@ -59,18 +59,18 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Standard Library Modules
 
-- `__future__` referenced `1111` time(s)
-- `pathlib` referenced `710` time(s)
-- `typing` referenced `630` time(s)
-- `json` referenced `427` time(s)
-- `os` referenced `243` time(s)
-- `asyncio` referenced `233` time(s)
-- `dataclasses` referenced `222` time(s)
+- `__future__` referenced `1118` time(s)
+- `pathlib` referenced `714` time(s)
+- `typing` referenced `633` time(s)
+- `json` referenced `429` time(s)
+- `os` referenced `245` time(s)
+- `asyncio` referenced `237` time(s)
+- `dataclasses` referenced `224` time(s)
 - `logging` referenced `184` time(s)
-- `datetime` referenced `164` time(s)
+- `datetime` referenced `167` time(s)
 - `re` referenced `138` time(s)
 - `collections` referenced `117` time(s)
-- `hashlib` referenced `107` time(s)
+- `hashlib` referenced `109` time(s)
 - `sys` referenced `105` time(s)
 - `time` referenced `95` time(s)
 - `types` referenced `93` time(s)
@@ -80,12 +80,12 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `shutil` referenced `47` time(s)
 - `tempfile` referenced `38` time(s)
 - `urllib` referenced `31` time(s)
-- `contextlib` referenced `29` time(s)
-- `uuid` referenced `26` time(s)
+- `contextlib` referenced `30` time(s)
+- `uuid` referenced `27` time(s)
 - `io` referenced `22` time(s)
 - `threading` referenced `19` time(s)
+- `base64` referenced `17` time(s)
 - `importlib` referenced `17` time(s)
-- `base64` referenced `16` time(s)
 - `copy` referenced `14` time(s)
 - `contextvars` referenced `14` time(s)
 - `mimetypes` referenced `13` time(s)
@@ -102,7 +102,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Third-Party Packages
 
-- `pytest` referenced `232` time(s)
+- `pytest` referenced `235` time(s)
 - `fastapi` referenced `221` time(s)
 - `PIL` referenced `105` time(s)
 - `httpx` referenced `61` time(s)
@@ -165,6 +165,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `core.gateway_metrics` -> `core/gateway_metrics.py`
 - `core.idempotency` -> `core/idempotency.py`
 - `core.logging` -> `core/logging.py`
+- `core.media_item_billing` -> `core/media_item_billing.py`
 - `core.media_safety` -> `core/media_safety.py`
 - `core.morpheuswire_contracts` -> `core/morpheuswire_contracts.py`
 - `core.payments` -> `core/payments/__init__.py`
@@ -222,6 +223,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `persistence.supabase_cache` -> `persistence/supabase_cache.py`
 - `persistence.teams` -> `persistence/teams.py`
 - `persistence.usage` -> `persistence/usage.py`
+- `persistence.worker_origin` -> `persistence/worker_origin.py`
 - `pipeline` -> `pipeline/__init__.py`
 - `pipeline.agent` -> `pipeline/agent/__init__.py`
 - `pipeline.agent.context` -> `pipeline/agent/context/__init__.py`
@@ -709,6 +711,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_dialogue_dedupe` -> `tests/test_dialogue_dedupe.py`
 - `tests.test_dialogue_extension_tracking` -> `tests/test_dialogue_extension_tracking.py`
 - `tests.test_dialogue_gate_self_heal` -> `tests/test_dialogue_gate_self_heal.py`
+- `tests.test_dialogue_is_not_duplicated` -> `tests/test_dialogue_is_not_duplicated.py`
 - `tests.test_dialogue_reaches_each_surface` -> `tests/test_dialogue_reaches_each_surface.py`
 - `tests.test_directional_engine` -> `tests/test_directional_engine.py`
 - `tests.test_directional_engine_node` -> `tests/test_directional_engine_node.py`
@@ -767,6 +770,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_frame_shot_prose_yields_to_references` -> `tests/test_frame_shot_prose_yields_to_references.py`
 - `tests.test_frame_storyboard` -> `tests/test_frame_storyboard.py`
 - `tests.test_full_pipeline_outputs_log_report` -> `tests/test_full_pipeline_outputs_log_report.py`
+- `tests.test_gate_approve_frontier` -> `tests/test_gate_approve_frontier.py`
 - `tests.test_gate_edit_scope_hints` -> `tests/test_gate_edit_scope_hints.py`
 - `tests.test_gate_edits_have_no_plan_ceremony` -> `tests/test_gate_edits_have_no_plan_ceremony.py`
 - `tests.test_gate_reminders` -> `tests/test_gate_reminders.py`
@@ -806,6 +810,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_handler_prediction_lifecycle` -> `tests/test_handler_prediction_lifecycle.py`
 - `tests.test_health_score_signals` -> `tests/test_health_score_signals.py`
 - `tests.test_hydrate_force_refresh` -> `tests/test_hydrate_force_refresh.py`
+- `tests.test_idempotency_pending_race` -> `tests/test_idempotency_pending_race.py`
 - `tests.test_identity_projection` -> `tests/test_identity_projection.py`
 - `tests.test_image_tagger_paths` -> `tests/test_image_tagger_paths.py`
 - `tests.test_image_tagger_variants` -> `tests/test_image_tagger_variants.py`
@@ -837,8 +842,10 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_manifest_v3_validation` -> `tests/test_manifest_v3_validation.py`
 - `tests.test_media_content_types` -> `tests/test_media_content_types.py`
 - `tests.test_media_cost_attribution` -> `tests/test_media_cost_attribution.py`
+- `tests.test_media_empty_progress_contract` -> `tests/test_media_empty_progress_contract.py`
 - `tests.test_media_export` -> `tests/test_media_export.py`
 - `tests.test_media_generation_cost_tracking` -> `tests/test_media_generation_cost_tracking.py`
+- `tests.test_media_item_billing` -> `tests/test_media_item_billing.py`
 - `tests.test_media_references` -> `tests/test_media_references.py`
 - `tests.test_media_runtime_clip_pack` -> `tests/test_media_runtime_clip_pack.py`
 - `tests.test_media_runtime_dirty_scope` -> `tests/test_media_runtime_dirty_scope.py`
@@ -1363,6 +1370,13 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `core.email_notifications` -> `core.idempotency`
 - `core.logging` -> `observability`
 - `core.logging` -> `observability.pii_redactor`
+- `core.media_item_billing` -> `core.cost_router`
+- `core.media_item_billing` -> `core.economy`
+- `core.media_item_billing` -> `core.financials`
+- `core.media_item_billing` -> `core.usage_tracking`
+- `core.media_item_billing` -> `persistence.runtime`
+- `core.media_item_billing` -> `pipeline.ensemble.spend`
+- `core.media_item_billing` -> `pipeline.storyatom.adapter`
 - `core.morpheuswire_contracts` -> `core.economy`
 - `core.payments` -> `core.payments.gateway`
 - `core.payments` -> `core.payments.stripe_gateway`
@@ -2072,6 +2086,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.media.items` -> `pipeline.storyatom.graph_handle`
 - `pipeline.media.items` -> `pipeline.storyatom.packages`
 - `pipeline.media.items` -> `pipeline.storyatom.packages.planner`
+- `pipeline.media.reference_workflow` -> `core.media_item_billing`
 - `pipeline.media.reference_workflow` -> `media.paths`
 - `pipeline.media.reference_workflow` -> `pipeline.ensemble.edit_presets`
 - `pipeline.media.reference_workflow` -> `pipeline.handlers`
@@ -2088,11 +2103,13 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.media.reference_workflow` -> `pipeline.storyatom.packages.planner`
 - `pipeline.media.reference_workflow` -> `pipeline.storyatom.production_state`
 - `pipeline.media.references` -> `pipeline.storyatom.production_state`
+- `pipeline.media.restyle` -> `core.media_item_billing`
 - `pipeline.media.restyle` -> `pipeline.ensemble.spend`
 - `pipeline.media.restyle` -> `pipeline.handlers.models`
 - `pipeline.media.restyle` -> `pipeline.media.workflow`
 - `pipeline.media.restyle` -> `pipeline.media_style`
 - `pipeline.media.restyle` -> `pipeline.storyatom.graph_handle`
+- `pipeline.media.workflow` -> `core.media_item_billing`
 - `pipeline.media.workflow` -> `persistence`
 - `pipeline.media.workflow` -> `pipeline.ensemble.clip_dialogue`
 - `pipeline.media.workflow` -> `pipeline.ensemble.spend`
@@ -2674,7 +2691,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.storyatom.observability` -> `pipeline.project_runtime_config`
 - `pipeline.storyatom.observability` -> `pipeline.storyatom.adapter`
 - `pipeline.storyatom.outline_artifacts` -> `pipeline.graph.v5.models`
-- `pipeline.storyatom.outline_artifacts` -> `pipeline.storyatom.adapter`
 - `pipeline.storyatom.package_smoke` -> `pipeline.storyatom.consumption`
 - `pipeline.storyatom.package_smoke` -> `pipeline.storyatom.packages.hashes`
 - `pipeline.storyatom.package_smoke` -> `pipeline.storyatom.packages.planner`
@@ -2696,6 +2712,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.storyatom.packages.authority` -> `pipeline.storyatom.v15_graph`
 - `pipeline.storyatom.packages.clip_transport` -> `pipeline.storyatom.packages.registry`
 - `pipeline.storyatom.packages.clip_transport` -> `pipeline.storyatom.packages.video_capabilities`
+- `pipeline.storyatom.packages.execute` -> `core.media_item_billing`
 - `pipeline.storyatom.packages.execute` -> `media.image_tagger`
 - `pipeline.storyatom.packages.execute` -> `media.paths`
 - `pipeline.storyatom.packages.execute` -> `pipeline.ensemble.clip_dialogue`
@@ -3074,6 +3091,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_dialogue_extension_tracking` -> `pipeline.phase6_dialogue_extension`
 - `tests.test_dialogue_extension_tracking` -> `pipeline.whisper_check`
 - `tests.test_dialogue_gate_self_heal` -> `pipeline.phase3_postprocessing`
+- `tests.test_dialogue_is_not_duplicated` -> `web.workspace_dialogue`
 - `tests.test_dialogue_reaches_each_surface` -> `pipeline`
 - `tests.test_dialogue_reaches_each_surface` -> `pipeline.ensemble.media_runtime`
 - `tests.test_dialogue_reaches_each_surface` -> `pipeline.graph.v5.models`
@@ -3266,6 +3284,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_frame_shot_prose_yields_to_references` -> `pipeline.storyatom.frame_prompt`
 - `tests.test_frame_storyboard` -> `pipeline.graph.frame_storyboard`
 - `tests.test_full_pipeline_outputs_log_report` -> `scripts.generate_full_pipeline_outputs_log_report`
+- `tests.test_gate_approve_frontier` -> `web.sidecar_app`
 - `tests.test_gate_edit_scope_hints` -> `pipeline.ensemble.spec`
 - `tests.test_gate_edit_scope_hints` -> `web.sidecar_chat_runtime`
 - `tests.test_gate_edits_have_no_plan_ceremony` -> `pipeline.llm.project_tools`
@@ -3366,6 +3385,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_health_score_signals` -> `web`
 - `tests.test_health_score_signals` -> `web.admin_console_api`
 - `tests.test_hydrate_force_refresh` -> `persistence.runtime`
+- `tests.test_idempotency_pending_race` -> `core.idempotency`
 - `tests.test_identity_projection` -> `pipeline.agent.graph_sdk`
 - `tests.test_identity_projection` -> `pipeline.ensemble.spec`
 - `tests.test_identity_projection` -> `pipeline.graph.v5.models`
@@ -3450,6 +3470,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_media_cost_attribution` -> `pipeline.handlers.base`
 - `tests.test_media_cost_attribution` -> `web.sidecar_internal_generation`
 - `tests.test_media_cost_attribution` -> `web.sidecar_replicate`
+- `tests.test_media_empty_progress_contract` -> `workers.supabase_pipeline_worker`
 - `tests.test_media_export` -> `pipeline.media.export`
 - `tests.test_media_export` -> `pipeline.storyatom.graph_handle`
 - `tests.test_media_export` -> `pipeline.storyatom.production_state`
@@ -3457,6 +3478,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_media_generation_cost_tracking` -> `core.cost_tracking`
 - `tests.test_media_generation_cost_tracking` -> `pipeline.handlers`
 - `tests.test_media_generation_cost_tracking` -> `pipeline.handlers.base`
+- `tests.test_media_item_billing` -> `core.economy`
+- `tests.test_media_item_billing` -> `core.media_item_billing`
+- `tests.test_media_item_billing` -> `core.usage_tracking`
 - `tests.test_media_references` -> `pipeline.media.references`
 - `tests.test_media_references` -> `pipeline.storyatom.graph_handle`
 - `tests.test_media_references` -> `pipeline.storyatom.production_state`
@@ -4698,6 +4722,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.sidecar_app` -> `core.economy`
 - `web.sidecar_app` -> `core.economy_settlement`
 - `web.sidecar_app` -> `core.logging`
+- `web.sidecar_app` -> `core.media_item_billing`
 - `web.sidecar_app` -> `core.project_paths`
 - `web.sidecar_app` -> `core.quotas`
 - `web.sidecar_app` -> `core.service_ports`
@@ -4890,6 +4915,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.sidecar_video_preflight` -> `pipeline.storyatom.agent_edit`
 - `web.sidecar_video_preflight` -> `web.workspace_graph_v5`
 - `web.sidecar_worker_payloads` -> `persistence.pipeline_jobs`
+- `web.sidecar_worker_payloads` -> `persistence.worker_origin`
 - `web.sidecar_worker_payloads` -> `web.sidecar_pipeline_jobs`
 - `web.sidecar_worker_runtime` -> `web`
 - `web.sidecar_worker_runtime` -> `web.sidecar_job_sync`
@@ -4981,6 +5007,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.workspace_media` -> `web.workspace_utils`
 - `web.workspace_outline` -> `pipeline.storyatom.authored`
 - `web.workspace_outline` -> `pipeline.storyatom.graph_handle`
+- `web.workspace_outline` -> `pipeline.storyatom.outline_artifacts`
 - `web.workspace_outline` -> `pipeline.storyatom.v15_graph`
 - `web.workspace_outline` -> `web.workspace_dialogue`
 - `web.workspace_outline` -> `web.workspace_graph_data`
@@ -5085,6 +5112,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `workers.supabase_pipeline_worker` -> `persistence.media_branches`
 - `workers.supabase_pipeline_worker` -> `persistence.pipeline_jobs`
 - `workers.supabase_pipeline_worker` -> `persistence.runtime`
+- `workers.supabase_pipeline_worker` -> `persistence.worker_origin`
 - `workers.supabase_pipeline_worker` -> `pipeline.ensemble.media_plan`
 - `workers.supabase_pipeline_worker` -> `pipeline.ensemble.spec`
 - `workers.supabase_pipeline_worker` -> `pipeline.ensemble.spend`
