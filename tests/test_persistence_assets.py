@@ -578,6 +578,22 @@ def test_story_atom_asset_path_detection_is_scoped_to_authored_package() -> None
     assert is_scaffold_hydrate_path("story_atom/sa/graph/project_graph.json") is True
 
 
+def test_staged_reference_grids_stay_off_the_web_read_path() -> None:
+    """Producer scratch must not ride the scaffold set onto a read replica.
+
+    These paths carry no asset-kind prefix, so they land in ``project_file``
+    and would otherwise be re-fetched on every force-refreshed workspace open
+    — measured at 104 PNGs of the 183 downloads for one short film. Both
+    spellings count: ``_normalize_rel_path`` strips the producer's leading dot.
+    """
+    assert is_scaffold_hydrate_path(".morpheus-staging/reference-grids/a/x.png") is False
+    assert is_scaffold_hydrate_path("morpheus-staging/reference-grids/a/x.png") is False
+    assert is_scaffold_hydrate_path("morpheus-staging/reference-grids/a/b.grid.json") is False
+    # A real project file that merely starts with the same word still hydrates.
+    assert is_scaffold_hydrate_path("morpheus-staging-notes/summary.json") is True
+    assert is_scaffold_hydrate_path("source_files/onboarding_config.json") is True
+
+
 def test_targeted_media_hydrate_downloads_reference_assets(tmp_path: Path) -> None:
     client = _client()
     rows = [

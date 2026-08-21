@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-21T07:41:21.107079+00:00`
+- Generated at: `2026-08-21T08:06:58.875616+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2041`
 - Text files embedded: `1998`
 - Binary files summarized: `43`
-- Total bytes scanned: `32328144`
+- Total bytes scanned: `32330196`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -155027,6 +155027,20 @@ ASSET_SCAFFOLD_KINDS = (
 # (`graph/`, `wiki/`, `intake/`, `status.json`, `usage.json`, the reports),
 # so the sockets still have the graph they read from.
 _SCAFFOLD_SKIP_STORY_ATOM_SEGMENTS = ("map", "agents")
+
+# The same shape as the Story Atom scratch above. Packaged reference grids are
+# staged under a hidden `.morpheus-staging/` cache beside the producer's output;
+# it is rebuilt per run and no read replica opens it. `guess_asset_kind` has no
+# prefix for those paths either, so every file lands in `project_file` and rides
+# into the scaffold set. Measured on `orchid_short_film_e2e_0820`: 148 rows /
+# 20.6 MB, 104 of them PNGs, and because the web read path force-refreshes they
+# were all re-fetched on every workspace open — 104 of 183 downloads, ~57% of
+# the hydrate, for bytes nothing reads.
+#
+# Both spellings are listed because `_normalize_rel_path` strips the leading dot
+# (`lstrip("./")` drops a character set, not a `./` prefix), so rows registered
+# today carry the undotted name while the producer writes the dotted one.
+_SCAFFOLD_SKIP_ROOT_SEGMENTS = ("morpheus-staging", ".morpheus-staging")
 _LEGACY_NARRATIVE_GRAPH_PATHS = frozenset(
     {"graph/narrative_graph.v5.json", "graph/narrative_graph.json"}
 )
@@ -155203,10 +155217,10 @@ def _merge_hydrated_production_state(target: Path, remote: bytes) -> bytes:
 def is_scaffold_hydrate_path(rel: str) -> bool:
     """Should `rel` be pulled down on a scaffold-only (web read path) hydrate?
 
-    Only excludes Story Atom's per-agent and per-node scratch. Everything
-    else stays in scope: a coordination file that silently stopped arriving
-    is a blank tab with nothing logged, which is the failure this whole
-    surface already exists to avoid.
+    Only excludes producer scratch: Story Atom's per-agent and per-node trail,
+    and the staged reference-grid cache. Everything else stays in scope: a
+    coordination file that silently stopped arriving is a blank tab with nothing
+    logged, which is the failure this whole surface already exists to avoid.
     """
     if not rel:
         return False
@@ -155216,6 +155230,8 @@ def is_scaffold_hydrate_path(rel: str) -> bool:
     if _is_story_atom_store_asset_path(rel):
         return False
     parts = rel.split("/")
+    if parts[0] in _SCAFFOLD_SKIP_ROOT_SEGMENTS:
+        return False
     # story_atom/<sandbox_slug>/<segment>/...
     if len(parts) > 3 and parts[0] == "story_atom":
         return parts[2] not in _SCAFFOLD_SKIP_STORY_ATOM_SEGMENTS
@@ -579403,6 +579419,22 @@ def test_story_atom_asset_path_detection_is_scoped_to_authored_package() -> None
     assert not _is_story_atom_store_asset_path("store.db")
     assert is_scaffold_hydrate_path("story_atom/sa/store.db") is False
     assert is_scaffold_hydrate_path("story_atom/sa/graph/project_graph.json") is True
+
+
+def test_staged_reference_grids_stay_off_the_web_read_path() -> None:
+    """Producer scratch must not ride the scaffold set onto a read replica.
+
+    These paths carry no asset-kind prefix, so they land in ``project_file``
+    and would otherwise be re-fetched on every force-refreshed workspace open
+    — measured at 104 PNGs of the 183 downloads for one short film. Both
+    spellings count: ``_normalize_rel_path`` strips the producer's leading dot.
+    """
+    assert is_scaffold_hydrate_path(".morpheus-staging/reference-grids/a/x.png") is False
+    assert is_scaffold_hydrate_path("morpheus-staging/reference-grids/a/x.png") is False
+    assert is_scaffold_hydrate_path("morpheus-staging/reference-grids/a/b.grid.json") is False
+    # A real project file that merely starts with the same word still hydrates.
+    assert is_scaffold_hydrate_path("morpheus-staging-notes/summary.json") is True
+    assert is_scaffold_hydrate_path("source_files/onboarding_config.json") is True
 
 
 def test_targeted_media_hydrate_downloads_reference_assets(tmp_path: Path) -> None:
