@@ -59,6 +59,8 @@ TEAM_MEMBERS_TABLE = "morpheuswire_team_members"
 # token_usage.usage_job_id is a foreign key into usage_jobs(id).
 USAGE_JOB_ID_ENV = "MORPHEUSWIRE_CURRENT_USAGE_JOB_ID"
 USAGE_JOB_ID_HEADER = "X-MorpheusWire-Usage-Job-Id"
+BILLING_ITEM_ID_ENV = "MORPHEUSWIRE_CURRENT_BILLING_ITEM_ID"
+BILLING_ITEM_ID_HEADER = "X-MorpheusWire-Billing-Item-Id"
 
 _USAGE_DISABLED_UNTIL: float = 0.0
 _USAGE_COOLDOWN_SECONDS = 300
@@ -418,6 +420,12 @@ def usage_job_forward_headers() -> dict[str, str]:
     usage_job_id = _current_usage_job_id()
     if usage_job_id:
         headers[USAGE_JOB_ID_HEADER] = usage_job_id
+    billing_item_id = (
+        str(getattr(get_current_context(), "billing_item_id", "") or "").strip()
+        or str(os.getenv(BILLING_ITEM_ID_ENV) or "").strip()
+    )
+    if billing_item_id:
+        headers[BILLING_ITEM_ID_HEADER] = billing_item_id
 
     # Internal generation calls are authenticated independently of browser
     # identity. The secret is never logged and is forwarded only by callers
@@ -877,6 +885,9 @@ class UsageTracker:
             metadata_out.setdefault("pricing_model", pricing_model)
         payload: dict[str, Any] = {
             "usage_job_id": usage_job.id if usage_job else _current_usage_job_id(),
+            "billing_item_id": str(
+                getattr(get_current_context(), "billing_item_id", "") or ""
+            ).strip() or None,
             "project_id": resolved_project,
             "team_id": resolved_team,
             "user_id": resolved_user,
@@ -961,6 +972,9 @@ class UsageTracker:
             metadata_out.setdefault("pricing_model", pricing_model)
         payload: dict[str, Any] = {
             "usage_job_id": usage_job.id if usage_job else _current_usage_job_id(),
+            "billing_item_id": str(
+                getattr(get_current_context(), "billing_item_id", "") or ""
+            ).strip() or None,
             "project_id": resolved_project,
             "team_id": resolved_team,
             "user_id": resolved_user,
@@ -1330,6 +1344,10 @@ class UsageContext:
     # Pipeline run's usage_jobs row id. Bind ONLY ids the worker persisted
     # via start_job — token_usage.usage_job_id is an FK into usage_jobs(id).
     usage_job_id: str | None = None
+    # One provider-call billing lease. Media handlers inherit this through the
+    # ContextVar (or the internal-generation header) so usage rows settle
+    # against exactly one wallet item.
+    billing_item_id: str | None = None
 
 
 CURRENT_CONTEXT: ContextVar[UsageContext] = ContextVar("usage_context", default=UsageContext())
@@ -1352,6 +1370,7 @@ def set_current_context(**fields: Any) -> UsageContext:
         handler=fields.get("handler", current.handler),
         tier=fields.get("tier", current.tier),
         usage_job_id=fields.get("usage_job_id", current.usage_job_id),
+        billing_item_id=fields.get("billing_item_id", current.billing_item_id),
     )
     CURRENT_CONTEXT.set(merged)
     return merged
@@ -1370,6 +1389,7 @@ def activate_usage_context(**fields: Any):
         handler=fields.get("handler", current.handler),
         tier=fields.get("tier", current.tier),
         usage_job_id=fields.get("usage_job_id", current.usage_job_id),
+        billing_item_id=fields.get("billing_item_id", current.billing_item_id),
     )
     token = CURRENT_CONTEXT.set(merged)
     try:

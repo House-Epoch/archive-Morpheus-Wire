@@ -12,13 +12,29 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from persistence.worker_origin import (
+    DEPLOY_WORKER_ORIGIN_ALIASES,
+    PROD_WORKER_ORIGIN,
+    PROD_WORKER_ORIGIN_ALIASES,
+    queue_job_matches_worker_origin,
+    queue_job_worker_origin,
+    resolve_worker_origin,
+)
 from web.sidecar_pipeline_jobs import (
     is_style_maintenance_operation,
     target_phase_is_user_stoppable,
 )
 
+# Re-exported for existing imports / monkeypatches.
+__all_origin_exports__ = (
+    "DEPLOY_WORKER_ORIGIN_ALIASES",
+    "PROD_WORKER_ORIGIN",
+    "PROD_WORKER_ORIGIN_ALIASES",
+    "queue_job_matches_worker_origin",
+    "queue_job_worker_origin",
+    "resolve_worker_origin",
+)
 
-DEPLOY_WORKER_ORIGIN_ALIASES = {"deploy", "deploy-hermetic-v2"}
 WORKER_HEALTH_TABLE = "worker_health_signals"
 
 # Global queue snapshot cache.
@@ -96,29 +112,6 @@ def service_build_revision() -> str:
     from persistence.pipeline_jobs import _current_service_build_revision
 
     return _current_service_build_revision()
-
-
-def resolve_worker_origin() -> str:
-    """Return the worker origin stamped onto freshly queued pipeline jobs."""
-    explicit = str(os.getenv("MORPHEUSWIRE_WORKER_ORIGIN") or "").strip()
-    if explicit:
-        return explicit
-    if str(os.getenv("MORPHEUSWIRE_LOCAL_DEV") or "").strip().lower() in {"1", "true", "yes", "on"}:
-        return "local-dev"
-    return "deploy-hermetic-v2"
-
-
-def queue_job_worker_origin(job: dict[str, Any]) -> str:
-    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
-    origin = str(payload.get("worker_origin") or payload.get("workerOrigin") or "").strip()
-    return origin or "deploy-hermetic-v2"
-
-
-def queue_job_matches_worker_origin(job: dict[str, Any], current_origin: str) -> bool:
-    job_origin = queue_job_worker_origin(job)
-    if current_origin in DEPLOY_WORKER_ORIGIN_ALIASES:
-        return job_origin in DEPLOY_WORKER_ORIGIN_ALIASES
-    return job_origin == current_origin
 
 
 def positive_int_env(*names: str, default: int) -> int:

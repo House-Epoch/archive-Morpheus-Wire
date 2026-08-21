@@ -11,7 +11,10 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from pipeline.storyatom.packages.hashes import package_hash
-from pipeline.storyatom.packages.instruction import reference_provider_preset_hash
+from pipeline.storyatom.packages.instruction import (
+    cast_base_age_lineage,
+    reference_provider_preset_hash,
+)
 from pipeline.storyatom.packages.registry import PackageRecord, PackageRegistry
 from pipeline.storyatom.packages.resolver import ResolvedBindings, resolve_bindings
 from pipeline.storyatom.production_state import (
@@ -428,8 +431,20 @@ def _readiness(
         existing.get("image_artifact_id") or existing.get("video_artifact_id") or ""
     )
     revisioned = bool(registry.manifest.authoring_revision)
+    packages_by_id = {
+        identity: rec.package for identity, rec in registry.records.items()
+    }
+    primary_age_id, age_variant_ids = cast_base_age_lineage(
+        record.package, packages_by_id
+    )
     expected_provider_preset = (
-        reference_provider_preset_hash(record.package) if revisioned else ""
+        reference_provider_preset_hash(
+            record.package,
+            primary_age_id=primary_age_id,
+            age_variant_ids=age_variant_ids,
+        )
+        if revisioned
+        else ""
     )
     if revisioned and not registry.is_current:
         return WAITING_FOR_STORY_ATOM, "package_authoring_revision_not_verified"

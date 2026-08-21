@@ -17,8 +17,13 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import Any, Awaitable, Callable, Mapping
 
+from core.media_item_billing import (
+    MediaItemLease,
+    media_item_rate,
+    reserve_media_item,
+)
 from media.paths import (
     cast_age_identity_path, cast_composite_path, cast_state_variant_rel,
     frame_image_path, location_photo_grid_path, location_primary_path,
@@ -43,6 +48,8 @@ from pipeline.storyatom.packages.clip_runtime import (
     overlay_clip_plan_row,
 )
 from pipeline.storyatom.packages.instruction import (
+    cast_age_should_alter,
+    cast_base_age_lineage,
     enveloped_instruction,
     package_instruction,
     reference_provider_preset,
@@ -211,6 +218,251 @@ def _grid_group_records(registry: PackageRegistry, item: PlannedItem) -> list[st
     ]
 
 
+def _billing_stage(kind: str) -> str:
+    if kind in _REFERENCE_KINDS:
+        return "references"
+    return {
+        "frame": "frames",
+        "comic_page": "pages",
+        "clip": "clips",
+    }.get(kind, "")
+
+
+def _package_uses_provider(
+    item: PlannedItem,
+    packages_by_id: Mapping[str, Mapping[str, Any]],
+) -> bool:
+    if item.kind not in _REFERENCE_KINDS:
+        return item.kind in {"frame", "comic_page", "clip"}
+    package = item.package
+    if item.kind.endswith("_base") and (
+        str(package.get("source_mode") or "") == "supplied"
+        or any(
+            row.get("role") == "supplied_root" and row.get("exists")
+            for row in item.bindings.items
+        )
+    ):
+        return False
+    if (
+        item.kind == "cast_variant"
+        and str(package.get("variant_kind") or "").strip() == "age"
+        and not cast_age_should_alter(
+            package,
+            **_age_lineage_kwargs(package, packages_by_id),
+        )
+    ):
+        return False
+    return True
+
+
+def _billing_item_id(items: Sequence[PlannedItem]) -> str:
+    first = items[0]
+    if first.kind == "prop_variant":
+        return f"prop_grid:{str(first.package.get('prop_id') or '').strip()}"
+    if first.kind == "location_variant":
+        location_id = str(first.package.get("location_id") or "").strip()
+        family = str(first.package.get("view_family") or "").strip()
+        role = "interior" if family == "radial" else "exterior"
+        return f"location_grid:{location_id}:{role}"
+    prefix = {
+        "frame": "frame",
+        "comic_page": "page",
+        "clip": "clip",
+    }.get(first.kind, first.kind)
+    return f"{prefix}:{first.identity}"
+
+
+def _billing_input_hash(items: Sequence[PlannedItem]) -> str:
+    payload = "\n".join(
+        f"{item.identity}:{item.package_hash}:{item.bindings.digest}"
+        for item in items
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _billing_artifact_rel(items: Sequence[PlannedItem]) -> str:
+    first = items[0]
+    package = first.package
+    if first.kind == "prop_variant":
+        variant_ids = [
+            str(item.package.get("variant_id") or "").strip()
+            for item in items
+        ]
+        return prop_state_grid_path(
+            str(package.get("prop_id") or "").strip(),
+            variant_ids,
+        )
+    if first.kind == "location_variant":
+        family = str(package.get("view_family") or "").strip()
+        role = "interior" if family == "radial" else "exterior"
+        return location_photo_grid_path(
+            str(package.get("location_id") or "").strip(),
+            view_class=role,
+        )
+    if first.kind in _REFERENCE_KINDS:
+        return _reference_output_rel(package)
+    if first.kind == "frame":
+        return frame_image_path(
+            str(package.get("frame_id") or first.identity).strip()
+        )
+    if first.kind == "comic_page":
+        page_id = str(package.get("page_id") or first.identity).strip()
+        return f"comic/pages/{page_id}.png"
+    if first.kind == "clip":
+        clip_id = str(package.get("clip_id") or first.identity).strip()
+        return f"video/clips/{clip_id}.mp4"
+    return ""
+
+
+async def _reserve_package_item(
+    root: Path,
+    items: Sequence[PlannedItem],
+    packages_by_id: Mapping[str, Mapping[str, Any]],
+) -> MediaItemLease:
+    first = items[0]
+    stage = _billing_stage(first.kind)
+    if not stage or not _package_uses_provider(first, packages_by_id):
+        return MediaItemLease(
+            enabled=False,
+            item_id=first.identity,
+            stage=stage,
+        )
+    duration: float | None = None
+    if first.kind == "clip":
+        from pipeline.storyatom.packages.clip_transport import billed_clip_seconds
+
+        measured = billed_clip_seconds(first.package)
+        duration = measured if measured > 0 else None
+    rate = media_item_rate(stage, duration_seconds=duration)
+    return await reserve_media_item(
+        project_dir=root,
+        stage=stage,
+        item_id=_billing_item_id(items),
+        input_hash=_billing_input_hash(items),
+        provider=rate.provider,
+        model=rate.model,
+        max_cost_usd=rate.max_cost_usd,
+        durable_artifact_path=_billing_artifact_rel(items),
+        metadata={
+            "package_ids": [item.identity for item in items],
+            "package_kind": first.kind,
+            **({"duration_seconds": duration} if duration is not None else {}),
+        },
+    )
+
+
+def _package_artifact_rels(items: Sequence[PlannedItem]) -> list[str]:
+    first = items[0]
+    if first.kind == "location_variant":
+        location_id = str(first.package.get("location_id") or "").strip()
+        return [
+            location_variant_path(
+                location_id,
+                str(item.package.get("variant_id") or "").strip(),
+            )
+            for item in items
+        ]
+    shared = _billing_artifact_rel(items)
+    return [shared for _item in items]
+
+
+def _stamp_reconciled_package_items(
+    root: Path,
+    items: Sequence[PlannedItem],
+    *,
+    state: dict[str, Any],
+    packages_by_id: Mapping[str, Mapping[str, Any]],
+) -> list[str]:
+    artifacts = _package_artifact_rels(items)
+    for item, artifact in zip(items, artifacts, strict=True):
+        if not artifact or not (root / artifact).is_file():
+            raise RuntimeError(
+                f"reserved media item artifact missing during reconciliation: {item.identity}"
+            )
+        extra: dict[str, Any] = {
+            "artifact_content_hash": _artifact_content_hash(root, artifact),
+            "billing_crash_reconciled": True,
+        }
+        if item.kind in _REFERENCE_KINDS:
+            extra.update(
+                _reference_lineage(
+                    item,
+                    packages_by_id=packages_by_id,
+                )
+            )
+            _stamp(
+                state,
+                item,
+                status=COMPLETE,
+                artifact=artifact,
+                extra=extra,
+            )
+            package = item.package
+            if item.kind.startswith("cast_"):
+                alias = str(
+                    package.get("target_state_id")
+                    or package.get("target_age_id")
+                    or package.get("cast_id")
+                    or ""
+                )
+            else:
+                entity = item.kind.split("_", 1)[0]
+                alias = str(
+                    package.get("variant_id")
+                    or package.get(f"{entity}_id")
+                    or ""
+                )
+            _stamp_alias(
+                state,
+                item,
+                alias,
+                status=COMPLETE,
+                artifact=artifact,
+                extra=extra,
+            )
+        elif item.kind == "clip":
+            package = _enrich_clip_package(
+                root,
+                item.package,
+                allow_legacy_graph=(
+                    item.execution_lane == LANE_LEGACY_PACKAGE
+                ),
+            )
+            spec = clip_runtime_spec(
+                package,
+                allow_legacy_aliases=(
+                    item.execution_lane == LANE_LEGACY_PACKAGE
+                ),
+            )
+            _stamp_clip_aliases(
+                state,
+                item,
+                spec,
+                status=COMPLETE,
+                artifact=artifact,
+                extra=extra,
+            )
+        else:
+            alias_key = "frame_id" if item.kind == "frame" else "page_id"
+            alias = str(item.package.get(alias_key) or item.identity)
+            _stamp(
+                state,
+                item,
+                status=COMPLETE,
+                artifact=artifact,
+                extra=extra,
+            )
+            _stamp_alias(
+                state,
+                item,
+                alias,
+                status=COMPLETE,
+                artifact=artifact,
+                extra=extra,
+            )
+    return list(dict.fromkeys(artifacts))
+
+
 async def _execute_reference_grid_group(
     root: Path,
     items: Sequence[PlannedItem],
@@ -369,8 +621,40 @@ async def _execute_reference_grid_group(
     return artifacts
 
 
-def _reference_lineage(item: PlannedItem, *, prompt: str = "", parent: str = "", output: Any = None) -> dict[str, Any]:
+def _packages_by_id_from_registry(
+    registry: PackageRegistry | None,
+) -> dict[str, dict[str, Any]]:
+    if registry is None:
+        return {}
+    return {
+        identity: dict(rec.package)
+        for identity, rec in registry.records.items()
+    }
+
+
+def _age_lineage_kwargs(
+    package: dict[str, Any],
+    packages_by_id: Mapping[str, Mapping[str, Any]] | None,
+) -> dict[str, Any]:
+    primary_age_id, age_variant_ids = cast_base_age_lineage(
+        package, packages_by_id
+    )
+    return {
+        "primary_age_id": primary_age_id,
+        "age_variant_ids": age_variant_ids,
+    }
+
+
+def _reference_lineage(
+    item: PlannedItem,
+    *,
+    prompt: str = "",
+    parent: str = "",
+    output: Any = None,
+    packages_by_id: Mapping[str, Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
     package = item.package
+    lineage_kwargs = _age_lineage_kwargs(package, packages_by_id)
     provider_result = None
     if output is not None:
         if hasattr(output, "model_dump"):
@@ -394,7 +678,9 @@ def _reference_lineage(item: PlannedItem, *, prompt: str = "", parent: str = "",
         "view_id": str(package.get("variant_id") or "") if item.kind == "location_variant" else "",
         "source_asset_id": str((package.get("reference_assets") or [""])[0] or ""),
         "exact_provider_prompt": prompt,
-        "provider_operation_preset_hash": reference_provider_preset_hash(package),
+        "provider_operation_preset_hash": reference_provider_preset_hash(
+            package, **lineage_kwargs
+        ),
         "reference_images_supplied": [parent] if parent else [],
         "provider": str(getattr(output, "provider", "") or "") if output is not None else "",
         "provider_request_id": str(getattr(output, "request_id", "") or getattr(output, "provider_request_id", "") or "") if output is not None else "",
@@ -408,6 +694,7 @@ def _reference_lineage(item: PlannedItem, *, prompt: str = "", parent: str = "",
         # new failure will stamp its current exact error in the outer loop.
         "error": "",
         "error_detail": {},
+        "cast_age_alters": cast_age_should_alter(package, **lineage_kwargs),
     }
 
 
@@ -1207,11 +1494,14 @@ async def execute_planned_item(
     state: dict[str, Any],
     style: str = "",
     style_prefix: str = "",
+    packages_by_id: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> str:
     root = Path(project_dir)
     package = item.package
     kind = item.kind
     legacy_compat = item.execution_lane == LANE_LEGACY_PACKAGE
+    packages_by_id = dict(packages_by_id or {})
+    age_kwargs = _age_lineage_kwargs(package, packages_by_id)
 
     if kind in _REFERENCE_KINDS:
         if legacy_compat:
@@ -1279,7 +1569,9 @@ async def execute_planned_item(
                 package,
                 inherited_from=supplied,
             )
-            lineage = _reference_lineage(item)
+            lineage = _reference_lineage(
+                item, packages_by_id=packages_by_id
+            )
             lineage.update({
                 "source_asset_id": asset,
                 "reference_contract_type": "supplied_reference",
@@ -1288,6 +1580,19 @@ async def execute_planned_item(
                 "image_tagged": tagged,
                 "artifact_content_hash": _artifact_content_hash(root, canonical_rel),
             })
+            alias_row = (state.get("artifacts") or {}).get(cast_id, {})
+            alias_status = str(
+                alias_row.get("status") if isinstance(alias_row, dict) else ""
+            ).strip()
+            if alias_status not in {
+                "user_uploaded",
+                "user-upload",
+                "uploaded",
+                "ui_upload",
+                "user_upload",
+                "agent_locked",
+            }:
+                alias_status = COMPLETE
             _stamp(
                 state,
                 item,
@@ -1299,32 +1604,93 @@ async def execute_planned_item(
                 state,
                 item,
                 cast_id,
-                status=COMPLETE,
+                # The alias is also the immutable supplied-input row. Changing
+                # its upload status to ``complete`` changes the resolved
+                # binding fingerprint immediately after execution, making the
+                # package stale despite identical bytes.
+                status=alias_status,
                 artifact=canonical_rel,
                 extra={"source_mode": "supplied", **lineage},
             )
             return canonical_rel
+        # Single-age / primary-age plates inherit cast_base as truth. Do not
+        # spend a provider age-edit; copy the parent image through.
+        if (
+            kind == "cast_variant"
+            and str(package.get("variant_kind") or "").strip() == "age"
+            and not cast_age_should_alter(package, **age_kwargs)
+        ):
+            parents = _resolved_paths(root, item, "parent")
+            if not parents:
+                raise RuntimeError("cast_age_passthrough_parent_missing")
+            parent_path = parents[0]
+            output_rel = _reference_output_rel(package)
+            parent_rel = str(parent_path.relative_to(root).as_posix())
+            _copy_verified_output(root, parent_path, output_rel, kind=kind)
+            tagged, visible_label = _tag_reference_output(
+                root,
+                output_rel,
+                kind,
+                package,
+                inherited_from=parent_path,
+            )
+            lineage = _reference_lineage(
+                item,
+                prompt="",
+                parent=parent_rel,
+                packages_by_id=packages_by_id,
+            )
+            lineage.update({
+                "source_asset_id": parent_rel,
+                "reference_contract_type": "primary_age_passthrough",
+                "selected_branch": "primary_age_passthrough",
+                "visible_label": visible_label,
+                "image_tagged": tagged,
+                "artifact_content_hash": _artifact_content_hash(root, output_rel),
+                "exact_provider_prompt": "",
+            })
+            _stamp(
+                state,
+                item,
+                status=COMPLETE,
+                artifact=output_rel,
+                extra=lineage,
+            )
+            _stamp_alias(
+                state,
+                item,
+                # The primary-age plate is addressed by its authored age id.
+                # Stamping it over the cast root destroys the immutable
+                # user-upload pointer used to detect real source replacements.
+                logical_cast_id,
+                status=COMPLETE,
+                artifact=output_rel,
+                extra=lineage,
+            )
+            return output_rel
         if legacy_compat:
             preset = ""
             if kind == "cast_variant" and package.get("variant_kind") == "age":
-                preset = age_change_prompt(
-                    age_of_life=age_of_life_label(
-                        str(package.get("target_age_id") or "")
+                if cast_age_should_alter(package, **age_kwargs):
+                    preset = age_change_prompt(
+                        age_of_life=age_of_life_label(
+                            str(package.get("target_age_id") or "")
+                        )
                     )
-                )
             elif kind == "cast_variant":
                 preset = outfit_change_prompt()
             prompt = enveloped_instruction(
                 package,
                 style=style_prefix or style,
                 preset=preset,
+                **age_kwargs,
             )
         else:
             # ``delta`` / ``construction`` is already the package-owned
             # renderer instruction. Do not turn an age id into prose or prepend
             # a generic age/outfit edit story: that would make Morpheus a
             # second author.
-            authored_instruction = package_instruction(package)
+            authored_instruction = package_instruction(package, **age_kwargs)
             if not authored_instruction.strip():
                 raise RuntimeError(
                     f"{kind} package has no authored renderer instruction"
@@ -1332,7 +1698,8 @@ async def execute_planned_item(
             prompt = enveloped_instruction(
                 package,
                 style=style_prefix or style,
-                preset=reference_provider_preset(package),
+                preset=reference_provider_preset(package, **age_kwargs),
+                **age_kwargs,
             )
         output_rel = _reference_output_rel(package)
         parents = _resolved_paths(root, item, "parent")
@@ -1359,7 +1726,12 @@ async def execute_planned_item(
             state,
             item,
             status="running",
-            extra=_reference_lineage(item, prompt=prompt, parent=parent_rel),
+            extra=_reference_lineage(
+                item,
+                prompt=prompt,
+                parent=parent_rel,
+                packages_by_id=packages_by_id,
+            ),
         )
         save_production_state(root, state)
 
@@ -1406,7 +1778,13 @@ async def execute_planned_item(
             kind,
             package,
         )
-        lineage = _reference_lineage(item, prompt=prompt, parent=parent_rel, output=output)
+        lineage = _reference_lineage(
+            item,
+            prompt=prompt,
+            parent=parent_rel,
+            output=output,
+            packages_by_id=packages_by_id,
+        )
         lineage["visible_label"] = visible_label
         lineage["image_tagged"] = tagged
         lineage["artifact_content_hash"] = _artifact_content_hash(root, output_rel)
@@ -1768,6 +2146,7 @@ async def execute_packages(
     forced_identities = {
         str(identity).strip() for identity in (force_only or ()) if str(identity).strip()
     }
+    packages_by_id = _packages_by_id_from_registry(registry)
 
     def _forced(item: PlannedItem) -> bool:
         # No force_only preserves the historical whole-scope force contract.
@@ -1781,40 +2160,100 @@ async def execute_packages(
     async def _execute_one_or_grid(item: PlannedItem) -> tuple[list[PlannedItem], list[str]]:
         group_ids = _grid_group_records(registry, item)
         if not group_ids:
-            artifact = await execute_planned_item(
+            executing = [item]
+        else:
+            key = _grid_group_key(item.package)
+            group_plan = plan_packages(
                 root,
-                item,
-                generate=generate,
+                registry,
+                kinds=kinds,
+                only=group_ids,
                 state=state,
-                style=style,
-                style_prefix=prefix,
+                gate_required=False,
+                force=force,
             )
-            return [item], [artifact]
-        key = _grid_group_key(item.package)
-        group_plan = plan_packages(
+            executing = [
+                candidate
+                for candidate in group_plan
+                if _grid_group_key(candidate.package) == key
+            ]
+            if len(executing) != len(group_ids):
+                raise RuntimeError(
+                    f"reference grid group {key!r} is incomplete: "
+                    f"expected {len(group_ids)}, resolved {len(executing)}"
+                )
+
+        lease = await _reserve_package_item(
             root,
-            registry,
-            kinds=kinds,
-            only=group_ids,
-            state=state,
-            gate_required=False,
-            force=force,
+            executing,
+            packages_by_id,
         )
-        group = [candidate for candidate in group_plan if _grid_group_key(candidate.package) == key]
-        if len(group) != len(group_ids):
-            raise RuntimeError(
-                f"reference grid group {key!r} is incomplete: "
-                f"expected {len(group_ids)}, resolved {len(group)}"
+        if not lease.should_execute:
+            artifacts = _stamp_reconciled_package_items(
+                root,
+                executing,
+                state=state,
+                packages_by_id=packages_by_id,
             )
-        artifacts = await _execute_reference_grid_group(
-            root,
-            group,
-            generate=generate,
-            state=state,
-            style=style,
-            style_prefix=prefix,
+            save_production_state(root, state)
+            await lease.settle(
+                artifact_content_hash=(
+                    lease.reconciled_artifact_hash
+                    or _artifact_content_hash(
+                        root,
+                        _billing_artifact_rel(executing),
+                    )
+                ),
+            )
+            return executing, artifacts
+
+        try:
+            with lease.usage_context():
+                if group_ids:
+                    rendered = await _execute_reference_grid_group(
+                        root,
+                        executing,
+                        generate=generate,
+                        state=state,
+                        style=style,
+                        style_prefix=prefix,
+                    )
+                    artifacts = list(dict.fromkeys(rendered.values()))
+                else:
+                    artifact = await execute_planned_item(
+                        root,
+                        item,
+                        generate=generate,
+                        state=state,
+                        style=style,
+                        style_prefix=prefix,
+                        packages_by_id=packages_by_id,
+                    )
+                    artifacts = [artifact]
+        except BaseException as exc:
+            try:
+                await lease.release(
+                    f"{type(exc).__name__}: {exc}",
+                    metadata={"package_ids": [row.identity for row in executing]},
+                )
+            except Exception:
+                LOGGER.exception(
+                    "media_item_reservation_release_failed item=%s",
+                    lease.item_id,
+                )
+            raise
+
+        # The final artifact path and package fingerprints now exist together.
+        # Persist that proof before settlement; a crash after this point is
+        # reconciled from the same item/input key without another provider call.
+        save_production_state(root, state)
+        await lease.settle(
+            artifact_content_hash=_artifact_content_hash(
+                root,
+                _billing_artifact_rel(executing),
+            ),
         )
-        return group, list(dict.fromkeys(artifacts.values()))
+        return executing, artifacts
 
     for item in report.planned:
         if item.identity in report.completed:

@@ -456,6 +456,35 @@ def test_whisper_no_progress_audit_reconciles_complete_clip_to_incomplete(
     assert sa.unit_is_current(sa.frames()[0], video=True) is False
 
 
+def test_indexed_asset_preserves_locked_reference_status() -> None:
+    cases = (
+        ("user_uploaded", "ui_upload", "user_uploaded"),
+        ("agent_locked", "agent_upload", "agent_locked"),
+        ("complete", "ui_upload", "user_uploaded"),
+        ("complete", "agent_upload", "agent_locked"),
+    )
+    for status, modified_by, expected in cases:
+        state = empty_state()
+        state["artifacts"]["cast_1"] = {
+            "kind": "cast",
+            "status": status,
+            "image_artifact_id": "cast/composites/cast_1.png",
+            "modified_by": modified_by,
+        }
+
+        stamp_indexed_asset(
+            state,
+            "cast_1",
+            asset_kind="cast_reference",
+            logical_path="cast/composites/cast_1.png",
+            storage_bucket="project-assets",
+            storage_object_path="projects/test/cast/composites/cast_1.png",
+        )
+
+        assert state["artifacts"]["cast_1"]["status"] == expected
+        assert state["artifacts"]["cast_1"]["storage_bucket"] == "project-assets"
+
+
 def test_rendered_comic_pages_and_export_reconcile_to_complete(tmp_path: Path) -> None:
     project = _project(
         tmp_path,

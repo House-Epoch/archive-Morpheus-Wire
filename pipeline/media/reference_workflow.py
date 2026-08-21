@@ -9,6 +9,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Sequence
 
+from core.media_item_billing import (
+    MediaItemBillingError,
+    MediaItemLease,
+    media_item_rate,
+    reserve_media_item,
+)
 from media.paths import (
     age_plate_is_base_alias,
     cast_age_identity_path,
@@ -35,6 +41,7 @@ from pipeline.media.workflow import (
     SpendGrant,
     WorkflowReport,
     _authorized_plan,
+    _content_hash,
     _require_expected_authoring_revision,
 )
 from pipeline.storyatom.graph_handle import StoryAtomGraph, open_story_atom_graph
@@ -1593,9 +1600,16 @@ async def run_reference_generation(
                 report.skipped.append(task.cid)
                 continue
             task.target.parent.mkdir(parents=True, exist_ok=True)
+            lease = MediaItemLease(
+                enabled=False,
+                item_id=task.cid,
+                stage="references",
+            )
+            tour_leases: list[tuple[MediaItemLease, Path]] = []
+            provider_completed = False
             try:
                 if task.role == "location_tour":
-                    produced, segments = await _render_location_tour(
+                    produced, segments, tour_leases = await _render_location_tour(
                         grid_handler,
                         sa,
                         task,
@@ -1623,44 +1637,95 @@ async def run_reference_generation(
                     _require_expected_authoring_revision(
                         sa.project_dir, execution_revision or None
                     )
+                    provider_prompt = _node_prompt(
+                        sa,
+                        task.row,
+                        role=task.role,
+                        strict_agent_authority=strict_agent_authority,
+                    )
                     staged = _provider_staging_path(task.target)
-                    staged.unlink(missing_ok=True)
-                    try:
-                        output = await active_handler.generate(
-                            CastImageInput(
-                                cast_id=task.cast_id,
-                                prompt=_node_prompt(
-                                    sa,
-                                    task.row,
-                                    role=task.role,
-                                    strict_agent_authority=strict_agent_authority,
-                                ),
-                                media_style=sa.media_style,
-                                media_style_prefix=sa.media_style_prefix,
-                                output_dir=sa.project_dir,
-                                output_path=staged,
-                                base_image=base_image,
-                                aspect_ratio="16:9" if task.role == "location" else (
-                                    PROP_REFERENCE_ASPECT_RATIO
-                                    if task.role in {"prop", "prop_mode"}
-                                    else ""
-                                ),
-                            )
-                        )
-                        _require_expected_authoring_revision(
-                            sa.project_dir, execution_revision or None
-                        )
-                    except Exception:
+                    if staged.is_file() and staged.stat().st_size > 0:
+                        # A prior process may have died after the provider
+                        # returned but before canonical promotion. The active
+                        # revision fence above proves this staged file belongs
+                        # to the same authorized inputs.
+                        staged.replace(task.target)
+                    else:
                         staged.unlink(missing_ok=True)
-                        raise
-                    produced = Path(output.image_path) if getattr(output, "image_path", None) else None
-                    if produced is None or not produced.is_file():
-                        raise MediaWorkflowError(
-                            getattr(output, "error", "reference provider returned no image")
+                    rate = media_item_rate("references")
+                    lease = await reserve_media_item(
+                        project_dir=sa.project_dir,
+                        stage="references",
+                        item_id=f"reference:{task.role}:{task.cid}",
+                        input_hash=_input_hash(
+                            sa,
+                            task.row,
+                            task.role,
+                            strict_agent_authority=strict_agent_authority,
+                        ),
+                        provider=rate.provider,
+                        model=rate.model,
+                        max_cost_usd=rate.max_cost_usd,
+                        durable_artifact_path=task.target,
+                        metadata={
+                            "reference_id": task.cid,
+                            "reference_role": task.role,
+                        },
+                    )
+                    if lease.should_execute:
+                        try:
+                            with lease.usage_context():
+                                output = await active_handler.generate(
+                                    CastImageInput(
+                                        cast_id=task.cast_id,
+                                        prompt=provider_prompt,
+                                        media_style=sa.media_style,
+                                        media_style_prefix=sa.media_style_prefix,
+                                        output_dir=sa.project_dir,
+                                        output_path=staged,
+                                        base_image=base_image,
+                                        aspect_ratio=(
+                                            "16:9"
+                                            if task.role == "location"
+                                            else (
+                                                PROP_REFERENCE_ASPECT_RATIO
+                                                if task.role
+                                                in {"prop", "prop_mode"}
+                                                else ""
+                                            )
+                                        ),
+                                    )
+                                )
+                            _require_expected_authoring_revision(
+                                sa.project_dir, execution_revision or None
+                            )
+                        except Exception:
+                            staged.unlink(missing_ok=True)
+                            raise
+                        produced = (
+                            Path(output.image_path)
+                            if getattr(output, "image_path", None)
+                            else None
                         )
-                    if produced != task.target:
-                        produced.replace(task.target)
-                    produced = task.target
+                        if produced is None or not produced.is_file():
+                            raise MediaWorkflowError(
+                                getattr(
+                                    output,
+                                    "error",
+                                    "reference provider returned no image",
+                                )
+                            )
+                        if produced != task.target:
+                            produced.replace(task.target)
+                        produced = task.target
+                        provider_completed = True
+                    elif not task.target.is_file():
+                        raise MediaWorkflowError(
+                            f"{task.cid} settled reference is unavailable after hydration"
+                        )
+                    else:
+                        produced = task.target
+                        provider_completed = True
                 _require_expected_authoring_revision(
                     sa.project_dir, execution_revision or None
                 )
@@ -1714,9 +1779,34 @@ async def run_reference_generation(
                                 kind="prop_mode",
                             )
                 report.rendered.append(rel)
+                sa.save_production()
+                if tour_leases:
+                    for tour_lease, tour_artifact in tour_leases:
+                        await tour_lease.settle(
+                            artifact_content_hash=(
+                                tour_lease.reconciled_artifact_hash
+                                or _content_hash(tour_artifact)
+                            ),
+                        )
+                else:
+                    await lease.settle(
+                        artifact_content_hash=(
+                            lease.reconciled_artifact_hash
+                            or _content_hash(produced)
+                        ),
+                    )
+            except MediaItemBillingError:
+                raise
             except AuthoringRevisionMismatchError:
+                if lease.enabled and not provider_completed:
+                    await lease.release("authoring_revision_mismatch")
                 raise
             except Exception as exc:  # noqa: BLE001 - report each payable unit
+                if lease.enabled and not provider_completed:
+                    try:
+                        await lease.release(f"{type(exc).__name__}: {exc}")
+                    except Exception:
+                        pass
                 report.fail(task.cid, f"{type(exc).__name__}: {exc}")
     _require_expected_authoring_revision(sa.project_dir, execution_revision or None)
     _absorb_operator_uploads(sa.production, sa.project_dir)
@@ -1914,7 +2004,7 @@ async def _render_location_tour(
     *,
     expected_authoring_revision: str | None = None,
     strict_agent_authority: bool = False,
-) -> tuple[Path, dict[str, str]]:
+) -> tuple[Path, dict[str, str], list[tuple[MediaItemLease, Path]]]:
     jobs = task.grid_jobs
     if not jobs:
         raise MediaWorkflowError(
@@ -1928,6 +2018,7 @@ async def _render_location_tour(
         )
     first: Path | None = None
     segments: dict[str, str] = {}
+    leases: list[tuple[MediaItemLease, Path]] = []
     for grid_role, template_type in jobs:
         _require_expected_authoring_revision(
             sa.project_dir, expected_authoring_revision
@@ -1971,11 +2062,58 @@ async def _render_location_tour(
         expected.parent.mkdir(parents=True, exist_ok=True)
         backup = expected.with_name(f".{expected.name}.morpheus-revision-previous")
         # Recover a prior interrupted transaction before starting another.
+        restored_interrupted_backup = False
         if backup.is_file():
             if expected.is_file():
                 backup.unlink()
             else:
                 backup.replace(expected)
+                restored_interrupted_backup = True
+        rate = media_item_rate("references")
+        lease = await reserve_media_item(
+            project_dir=sa.project_dir,
+            stage="references",
+            item_id=(
+                "reference:location_tour:"
+                f"{task.cid}:{_text(grid_role) or _text(template_type) or 'default'}"
+            ),
+            input_hash=_input_hash(
+                sa,
+                task.row,
+                "location_tour",
+                tour_family=family,
+                strict_agent_authority=strict_agent_authority,
+            ),
+            provider=rate.provider,
+            model=rate.model,
+            max_cost_usd=rate.max_cost_usd,
+            durable_artifact_path=expected,
+            recover_interrupted_reservation=restored_interrupted_backup,
+            metadata={
+                "reference_id": task.cid,
+                "reference_role": "location_tour",
+                "tour_family": family,
+                "grid_role": grid_role,
+            },
+        )
+        output = None
+        if not lease.should_execute:
+            if not expected.is_file():
+                raise MediaWorkflowError(
+                    f"{task.cid} settled location tour is unavailable after hydration"
+                )
+            produced = expected
+            leases.append((lease, expected))
+            produced_segments = {}
+            if not any(key.startswith(("rad_", "orb_")) for key in segments):
+                segments.update(
+                    _split_tour_grid(
+                        sa, task, produced, family=family, grid_role=grid_role
+                    )
+                )
+            if first is None:
+                first = produced
+            continue
         had_previous = expected.is_file()
         if had_previous:
             expected.replace(backup)
@@ -1983,7 +2121,8 @@ async def _render_location_tour(
             sa.project_dir, expected_authoring_revision
         )
         try:
-            output = await handler.generate(payload)
+            with lease.usage_context():
+                output = await handler.generate(payload)
             _require_expected_authoring_revision(
                 sa.project_dir, expected_authoring_revision
             )
@@ -2004,9 +2143,14 @@ async def _render_location_tour(
             expected.unlink(missing_ok=True)
             if had_previous and backup.is_file():
                 backup.replace(expected)
+            try:
+                await lease.release("location_tour_provider_failed")
+            except Exception:
+                pass
             raise
         else:
             backup.unlink(missing_ok=True)
+            leases.append((lease, expected))
         produced_segments = getattr(output, "variant_paths", None) or {}
         if isinstance(produced_segments, dict):
             for key, value in produced_segments.items():
@@ -2023,7 +2167,7 @@ async def _render_location_tour(
             first = produced
     if first is None:
         raise MediaWorkflowError("location tour produced no grid")
-    return first, segments
+    return first, segments, leases
 
 
 __all__ = [

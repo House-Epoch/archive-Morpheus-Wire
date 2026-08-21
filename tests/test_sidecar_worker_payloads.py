@@ -38,12 +38,23 @@ def test_resolve_worker_origin_prefers_explicit(monkeypatch) -> None:
 
 def test_resolve_worker_origin_defaults_by_environment(monkeypatch) -> None:
     monkeypatch.delenv("MORPHEUSWIRE_WORKER_ORIGIN", raising=False)
+    for name in (
+        "RAILWAY_DEPLOYMENT_ID",
+        "RAILWAY_SERVICE_ID",
+        "RAILWAY_SERVICE_NAME",
+        "RAILWAY_PROJECT_ID",
+        "K_SERVICE",
+        "FLY_APP_NAME",
+        "RENDER_SERVICE_ID",
+        "AWS_EXECUTION_ENV",
+    ):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("MORPHEUSWIRE_LOCAL_DEV", "true")
 
     assert resolve_worker_origin() == "local-dev"
 
     monkeypatch.delenv("MORPHEUSWIRE_LOCAL_DEV", raising=False)
-    assert resolve_worker_origin() == "deploy-hermetic-v2"
+    assert resolve_worker_origin() == "railway-prod"
 
 
 def test_configured_worker_queue_capacity_prefers_visible_slots(monkeypatch) -> None:
@@ -64,7 +75,10 @@ def test_configured_worker_queue_capacity_uses_worker_max_fallback(monkeypatch) 
 def test_queue_job_matches_worker_origin_preserves_deploy_aliases() -> None:
     assert queue_job_matches_worker_origin({"payload": {"worker_origin": "deploy"}}, "deploy-hermetic-v2")
     assert queue_job_matches_worker_origin({"payload": {"worker_origin": "deploy-hermetic-v2"}}, "deploy")
+    assert queue_job_matches_worker_origin({"payload": {"worker_origin": "railway-prod"}}, "deploy-hermetic-v2")
+    assert queue_job_matches_worker_origin({"payload": {"worker_origin": "deploy-hermetic-v2"}}, "railway-prod")
     assert not queue_job_matches_worker_origin({"payload": {"worker_origin": "local-dev"}}, "deploy")
+    assert not queue_job_matches_worker_origin({"payload": {"worker_origin": "local-dev"}}, "railway-prod")
 
 
 def test_style_maintenance_completion_does_not_hide_generation_failure() -> None:

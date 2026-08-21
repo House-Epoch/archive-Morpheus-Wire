@@ -1,18 +1,45 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
+from pathlib import Path
 
 import web.sidecar_app as server
+
+
+def _stub_assert_project(_pid: str) -> Path:
+    return Path(".")
+
+
+def _with_stubbed_project(monkeypatch) -> None:
+    monkeypatch.setattr(server, "_assert_project", _stub_assert_project)
+    monkeypatch.setattr(
+        server,
+        "_worker_runtime",
+        replace(server._worker_runtime, assert_project=_stub_assert_project),
+    )
 
 
 def test_untagged_queue_rows_match_deploy_hermetic_worker(monkeypatch) -> None:
     monkeypatch.delenv("MORPHEUSWIRE_WORKER_ORIGIN", raising=False)
     monkeypatch.delenv("MORPHEUSWIRE_LOCAL_DEV", raising=False)
+    for name in (
+        "RAILWAY_DEPLOYMENT_ID",
+        "RAILWAY_SERVICE_ID",
+        "RAILWAY_SERVICE_NAME",
+        "RAILWAY_PROJECT_ID",
+        "K_SERVICE",
+        "FLY_APP_NAME",
+        "RENDER_SERVICE_ID",
+        "AWS_EXECUTION_ENV",
+    ):
+        monkeypatch.delenv(name, raising=False)
 
-    assert server._resolve_worker_origin() == "deploy-hermetic-v2"
+    assert server._resolve_worker_origin() == "railway-prod"
     assert server._queue_job_matches_current_worker_origin({"payload": {}})
     assert server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "deploy"}})
     assert server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "deploy-hermetic-v2"}})
+    assert server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "railway-prod"}})
     assert server._queue_job_matches_current_worker_origin({"payload": {"workerOrigin": "deploy-hermetic-v2"}})
     assert not server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "local-dev"}})
     assert not server._queue_job_matches_current_worker_origin({"payload": {"workerOrigin": "local-dev"}})
@@ -25,7 +52,7 @@ def test_local_dev_queue_origin_stays_isolated(monkeypatch) -> None:
     assert server._queue_job_matches_current_worker_origin({"payload": {"workerOrigin": "local-dev"}})
     assert not server._queue_job_matches_current_worker_origin({"payload": {}})
     assert not server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "deploy-hermetic-v2"}})
-
+    assert not server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "railway-prod"}})
 
 def test_project_worker_payload_filters_foreign_origin_rows(monkeypatch) -> None:
     monkeypatch.delenv("MORPHEUSWIRE_WORKER_ORIGIN", raising=False)
@@ -73,6 +100,7 @@ def test_project_worker_payload_filters_foreign_origin_rows(monkeypatch) -> None
             ]
 
     monkeypatch.setattr(server, "get_pipeline_jobs_persistence", lambda _client: FakePersistence())
+    _with_stubbed_project(monkeypatch)
 
     workers = asyncio.run(server._project_workers_payload_async("project_1"))
 
@@ -161,6 +189,7 @@ def test_project_worker_payload_marks_claimable_queued_rows(monkeypatch) -> None
             ]
 
     monkeypatch.setattr(server, "get_pipeline_jobs_persistence", lambda _client: FakePersistence())
+    _with_stubbed_project(monkeypatch)
 
     workers = asyncio.run(server._project_workers_payload_async("project_1"))
 
@@ -191,6 +220,10 @@ def test_pipeline_catchup_timeout_does_not_block_control_read(monkeypatch) -> No
     async def never_returns(_project_id: str) -> None:
         await asyncio.Event().wait()
 
+    async def no_repair(_project_id: str) -> bool:
+        return False
+
     monkeypatch.setattr(server, "_ensure_pipeline_catchup", never_returns)
+    monkeypatch.setattr(server, "_repair_approval_frontier_if_needed", no_repair)
 
     assert asyncio.run(server._ensure_pipeline_catchup_bounded("project_1")) is None

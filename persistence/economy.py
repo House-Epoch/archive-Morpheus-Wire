@@ -19,6 +19,8 @@ USER_SUBSCRIPTIONS_TABLE = "morpheuswire_user_subscriptions"
 CREDIT_WALLETS_TABLE = "morpheuswire_credit_wallets"
 CREDIT_TRANSACTIONS_TABLE = "morpheuswire_credit_transactions"
 CREDIT_HOLDS_TABLE = "morpheuswire_credit_holds"
+MEDIA_EXECUTION_AUTHORIZATIONS_TABLE = "morpheuswire_media_execution_authorizations"
+MEDIA_ITEM_CHARGES_TABLE = "morpheuswire_media_item_charges"
 PAYMENT_ORDERS_TABLE = "morpheuswire_payment_orders"
 
 PAYMENT_ORDER_COLUMNS = (
@@ -38,6 +40,17 @@ HOLD_COLUMNS = (
     "id,user_id,pipeline_job_id,hold_credits,status,estimated_cost_usd,"
     "actual_cost_usd,settled_credits,tier_id,api_markup_rate,authoring_revision,"
     "billing_mode,created_at,settled_at"
+)
+MEDIA_EXECUTION_AUTHORIZATION_COLUMNS = (
+    "id,project_id,stage,authoring_revision,actor_id,estimated_max_usd,"
+    "defer_authoring_binding,idempotency_key,status,metadata,authorized_at,updated_at"
+)
+MEDIA_ITEM_CHARGE_COLUMNS = (
+    "id,authorization_id,user_id,project_id,pipeline_job_id,stage,item_id,"
+    "input_hash,status,provider,model,max_cost_usd,actual_cost_usd,"
+    "reserved_credits,settled_credits,tier_id,api_markup_rate,usage_job_id,"
+    "provider_request_id,artifact_content_hash,lease_token,attempt_count,"
+    "last_failure,metadata,reserved_at,settled_at,created_at,updated_at"
 )
 SUBSCRIPTION_COLUMNS = (
     "id,user_id,tier_id,status,current_period_start,current_period_end,"
@@ -419,6 +432,206 @@ class Economy(Usage):
                 "settled_at": _utc_now(),
             },
             filters={"id": f"eq.{hold_id}", "status": "eq.held"},
+        )
+
+    # -- Per-item media billing -----------------------------------------------
+
+    async def create_media_execution_authorization(
+        self,
+        *,
+        authorization_id: str,
+        project_id: str,
+        stage: str,
+        authoring_revision: str,
+        actor_id: str,
+        estimated_max_usd: float,
+        defer_authoring_binding: bool,
+        idempotency_key: str,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        rows = await self.upsert_rows(
+            MEDIA_EXECUTION_AUTHORIZATIONS_TABLE,
+            {
+                "id": authorization_id,
+                "project_id": str(project_id).strip(),
+                "stage": str(stage).strip(),
+                "authoring_revision": str(authoring_revision or "").strip(),
+                "actor_id": str(actor_id).strip(),
+                "estimated_max_usd": round(max(0.0, float(estimated_max_usd)), 6),
+                "defer_authoring_binding": bool(defer_authoring_binding),
+                "idempotency_key": str(idempotency_key).strip(),
+                "status": "authorized",
+                "metadata": metadata or {},
+                "updated_at": _utc_now(),
+            },
+            on_conflict="project_id,stage,idempotency_key",
+        )
+        return rows[0]
+
+    async def get_media_execution_authorization(
+        self,
+        project_id: str,
+        stage: str,
+        *,
+        authoring_revision: str | None = None,
+    ) -> dict[str, Any] | None:
+        filters: dict[str, str] = {
+            "project_id": f"eq.{str(project_id).strip()}",
+            "stage": f"eq.{str(stage).strip()}",
+            "status": "eq.authorized",
+            "order": "authorized_at.desc",
+            "limit": "10",
+        }
+        rows = await self.select_rows(
+            MEDIA_EXECUTION_AUTHORIZATIONS_TABLE,
+            filters=filters,
+            columns=MEDIA_EXECUTION_AUTHORIZATION_COLUMNS,
+        )
+        revision = str(authoring_revision or "").strip()
+        for row in rows:
+            if bool(row.get("defer_authoring_binding")):
+                return row
+            if not revision or str(row.get("authoring_revision") or "").strip() == revision:
+                return row
+        return None
+
+    async def reserve_media_item(
+        self,
+        *,
+        authorization_id: str,
+        user_id: str,
+        pipeline_job_id: str,
+        stage: str,
+        item_id: str,
+        input_hash: str,
+        provider: str,
+        model: str,
+        max_cost_usd: float,
+        reserved_credits: int,
+        tier_id: str,
+        api_markup_rate: float,
+        usage_job_id: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return await self.rpc(
+            "economy_reserve_media_item",
+            payload={
+                "p_authorization_id": authorization_id,
+                "p_user_id": user_id,
+                "p_pipeline_job_id": pipeline_job_id,
+                "p_stage": stage,
+                "p_item_id": item_id,
+                "p_input_hash": input_hash,
+                "p_provider": provider,
+                "p_model": model,
+                "p_max_cost_usd": max_cost_usd,
+                "p_reserved_credits": reserved_credits,
+                "p_tier_id": tier_id,
+                "p_api_markup_rate": api_markup_rate,
+                "p_usage_job_id": usage_job_id,
+                "p_metadata": metadata or {},
+            },
+        )
+
+    async def settle_media_item(
+        self,
+        *,
+        item_charge_id: str,
+        lease_token: str,
+        actual_cost_usd: float,
+        settled_credits: int,
+        provider_request_id: str | None = None,
+        artifact_content_hash: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return await self.rpc(
+            "economy_settle_media_item",
+            payload={
+                "p_item_charge_id": item_charge_id,
+                "p_lease_token": lease_token,
+                "p_actual_cost_usd": actual_cost_usd,
+                "p_settled_credits": settled_credits,
+                "p_provider_request_id": provider_request_id,
+                "p_artifact_content_hash": artifact_content_hash,
+                "p_metadata": metadata or {},
+            },
+        )
+
+    async def release_media_item(
+        self,
+        *,
+        item_charge_id: str,
+        lease_token: str,
+        reason: str,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return await self.rpc(
+            "economy_release_media_item",
+            payload={
+                "p_item_charge_id": item_charge_id,
+                "p_lease_token": lease_token,
+                "p_reason": reason,
+                "p_metadata": metadata or {},
+            },
+        )
+
+    async def list_media_item_charges(
+        self,
+        *,
+        project_id: str,
+        stage: str | None = None,
+        status: str | None = None,
+        limit: int = 500,
+    ) -> list[dict[str, Any]]:
+        filters: dict[str, str] = {
+            "project_id": f"eq.{str(project_id).strip()}",
+            "order": "created_at.asc",
+            "limit": str(min(max(1, int(limit)), 1000)),
+        }
+        if stage:
+            filters["stage"] = f"eq.{str(stage).strip()}"
+        if status:
+            filters["status"] = f"eq.{str(status).strip()}"
+        return await self.select_rows(
+            MEDIA_ITEM_CHARGES_TABLE,
+            filters=filters,
+            columns=MEDIA_ITEM_CHARGE_COLUMNS,
+        )
+
+    async def get_media_item_charge(
+        self,
+        item_charge_id: str,
+    ) -> dict[str, Any] | None:
+        rows = await self.select_rows(
+            MEDIA_ITEM_CHARGES_TABLE,
+            filters={
+                "id": f"eq.{str(item_charge_id).strip()}",
+                "limit": "1",
+            },
+            columns=MEDIA_ITEM_CHARGE_COLUMNS,
+        )
+        return rows[0] if rows else None
+
+    async def list_media_item_usage_costs(
+        self,
+        item_charge_id: str,
+    ) -> list[dict[str, Any]]:
+        """Provider-cost rows attributed to one item billing lease."""
+        item_id = str(item_charge_id or "").strip()
+        if not item_id:
+            return []
+        return await self.select_rows(
+            "morpheuswire_token_usage",
+            filters={
+                "billing_item_id": f"eq.{item_id}",
+                "order": "created_at.asc",
+            },
+            columns=(
+                "id,billing_item_id,provider,model,request_kind,"
+                "canonical_cost_usd,canonical_cost_source,"
+                "provider_reported_cost_usd,estimated_cost_usd,"
+                "request_id,metadata,created_at"
+            ),
         )
 
     # -- Subscriptions ---------------------------------------------------------

@@ -335,6 +335,18 @@ _PIPELINE_CATCHUP_READ_TIMEOUT_SECONDS = max(
     0.1,
     float(os.getenv("MORPHEUSWIRE_PIPELINE_CATCHUP_READ_TIMEOUT_SECONDS", "8") or 8),
 )
+# Approve/enqueue must not hang the HTTP response on workspace assembly.
+# Live Orchid E2E (2026-08-21): timelineApprovedAt was durable while
+# /timeline/approve timed out waiting on _workspace_snapshot_async, and the
+# video_generation row was missing until manual recovery.
+_GATE_APPROVE_SNAPSHOT_TIMEOUT_SECONDS = max(
+    2.0,
+    float(os.getenv("MORPHEUSWIRE_GATE_APPROVE_SNAPSHOT_TIMEOUT_SECONDS", "12") or 12),
+)
+_APPROVAL_FRONTIER_REPAIR_TIMEOUT_SECONDS = max(
+    5.0,
+    float(os.getenv("MORPHEUSWIRE_APPROVAL_FRONTIER_REPAIR_TIMEOUT_SECONDS", "45") or 45),
+)
 
 # Two-tier safety hold for prelaunch jobs (frame_generation / video_generation).
 # These jobs run a background prelaunch coroutine (applying review edits, rebuilding
@@ -2588,6 +2600,124 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
         )
 
 
+async def _repair_approval_frontier_if_needed(project_id: str) -> bool:
+    """Enqueue the next job when an approval stamp exists without a queue row.
+
+    Approval sync is durable before spawn; if spawn/scaffold hangs or the
+    bounded catch-up cancel trips mid-upsert, status can show generating_*
+    with no claimable job. This path bypasses debounce and only repairs that
+    frontier miss.
+    """
+    _assert_project(project_id)
+    if not _queue_execution_enabled():
+        return False
+    workspace_state = _workspace_state()
+    approvals = dict(workspace_state.get("approvals") or {})
+    if not approvals:
+        return False
+    active_jobs = await _active_queue_jobs(project_id)
+    if active_jobs is None:
+        return False
+    if active_jobs:
+        return False
+    paused_job = await _any_paused_queue_job(project_id)
+    if paused_job is not None:
+        return False
+    manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
+    invalidations = load_pipeline_invalidations(PROJECT_DIR)
+    artifact_progress = pipeline_artifact_progress(PROJECT_DIR, manifest)
+    next_target = _next_pipeline_target(
+        manifest, approvals, artifact_progress, invalidations
+    )
+    if next_target is None:
+        return False
+    job_name, target_phase = next_target
+    failed_job = await _failed_queue_job(project_id, job_name)
+    if failed_job is not None:
+        return False
+    log(
+        "PipelineCatchup",
+        "Repairing approval frontier miss",
+        project_id=project_id,
+        job_name=job_name,
+        target_phase=target_phase,
+    )
+    try:
+        await _spawn_pipeline_phase_job(
+            job_name,
+            target_phase,
+            **_pipeline_spawn_kwargs(job_name, target_phase),
+        )
+    except HTTPException as exc:
+        blocked = _spend_block_reason(exc)
+        if blocked is None:
+            raise
+        log(
+            "PipelineCatchup",
+            f"Approval frontier repair paused: {blocked}",
+            project_id=project_id,
+            job_name=job_name,
+            target_phase=target_phase,
+        )
+        return False
+    return True
+
+
+async def _gate_approve_response(
+    project_id: str,
+    *,
+    gate: str,
+    job_name: str | None = None,
+) -> dict[str, Any]:
+    """Return workspace when cheap; never block approve on snapshot hang."""
+    try:
+        return await asyncio.wait_for(
+            _workspace_snapshot_async(project_id),
+            timeout=_GATE_APPROVE_SNAPSHOT_TIMEOUT_SECONDS,
+        )
+    except asyncio.TimeoutError:
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "gate_approve_snapshot_timeout",
+            project_id=project_id,
+            gate=str(gate or ""),
+            job_name=job_name,
+            timeout_seconds=_GATE_APPROVE_SNAPSHOT_TIMEOUT_SECONDS,
+        )
+    except Exception as exc:  # noqa: BLE001 - approve already durable
+        log_exception_with_context(
+            "WorkflowGate",
+            "gate_approve_snapshot_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            gate=str(gate or ""),
+            job_name=job_name,
+        )
+    state = _workspace_state()
+    return {
+        "projectId": project_id,
+        "gate": str(gate or "").strip().lower(),
+        "approved": True,
+        "jobName": job_name,
+        "approvals": dict(state.get("approvals") or {}),
+        "executionState": {
+            "state": "generating",
+            "readiness": "running",
+            "reasonCode": "gate_approved_snapshot_deferred",
+            "displayMessage": (
+                "Approval saved. Workspace snapshot deferred; pipeline continues."
+            ),
+            "action": "continue",
+            "retryable": False,
+            "gate": str(gate or "").strip().lower(),
+            "source": "gate_approve_ack",
+        },
+        "snapshotDeferred": True,
+    }
+
+
 async def _ensure_pipeline_catchup_bounded(project_id: str) -> None:
     """Keep opportunistic continuation from blocking workspace control reads."""
     try:
@@ -2602,6 +2732,21 @@ async def _ensure_pipeline_catchup_bounded(project_id: str) -> None:
             "pipeline_catchup_timeout",
             project_id=project_id,
             timeout_seconds=_PIPELINE_CATCHUP_READ_TIMEOUT_SECONDS,
+        )
+    # Frontier repair is independent of the short read budget: approval can be
+    # durable while spawn was cancelled mid-flight by the timeout above.
+    try:
+        await asyncio.wait_for(
+            _repair_approval_frontier_if_needed(project_id),
+            timeout=_APPROVAL_FRONTIER_REPAIR_TIMEOUT_SECONDS,
+        )
+    except asyncio.TimeoutError:
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "approval_frontier_repair_timeout",
+            project_id=project_id,
+            timeout_seconds=_APPROVAL_FRONTIER_REPAIR_TIMEOUT_SECONDS,
         )
 
 
@@ -2805,6 +2950,64 @@ async def _authorize_paid_stage_spend(
             error = SpendAuthorizationError(payload["displayMessage"])
             error.payload = payload
             raise error from exc
+
+    from core.media_item_billing import (
+        create_media_execution_authorization,
+        per_item_media_billing_enabled,
+    )
+
+    if per_item_media_billing_enabled():
+        actor_id = str(current_request_user_ctx().get("id") or "").strip()
+        if not actor_id:
+            raise HTTPException(
+                status_code=401,
+                detail="Authentication is required to authorize media execution",
+            )
+        plan = spend_plan
+        if plan is None:
+            try:
+                plan = _storyatom_plan(stage)
+            except SpendAuthorizationError as exc:
+                # No provider call is currently executable, but deterministic
+                # package materialization and gate healing still have to run.
+                # Per-item billing reserves at the call boundary, so an empty
+                # payable set needs consent, not a fake non-zero plan.
+                if "no payable items" not in str(exc).lower():
+                    raise HTTPException(status_code=409, detail=str(exc)) from exc
+                plan = None
+        captured_revision = str(expected_authoring_revision or "").strip()
+        plan_revision = str(
+            getattr(plan, "authoring_revision", "") or ""
+        ).strip()
+        revision = captured_revision or plan_revision
+        if captured_revision and plan_revision and captured_revision != plan_revision:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "authoring_revision_mismatch: "
+                    f"expected={captured_revision} current={plan_revision}"
+                ),
+            )
+        await create_media_execution_authorization(
+            project_dir=project_dir,
+            stage=stage,
+            actor_id=actor_id,
+            idempotency_key=(
+                f"gate:{gate_name}:{stage}:{revision or 'deferred'}"
+            ),
+            estimated_max_usd=float(
+                getattr(plan, "estimated_max_usd", 0.0) or 0.0
+            ),
+            authoring_revision=revision,
+            defer_authoring_binding=defer_authoring_binding,
+            metadata={
+                "gate": gate_name,
+                "plan_hash": str(getattr(plan, "plan_hash", "") or ""),
+                "billing_mode": "per_item",
+            },
+        )
+        return
+
     # The timeline gate only requests clips spend when a video-render
     # scope is active (_video_render_scope_active) and pages spend when
     # the comic scope is active, so an empty selection here is a real
@@ -3188,7 +3391,11 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             display_name="Film Render" if renders_video else "Page Assembly",
             **_pipeline_spawn_kwargs("video_generation", 6),
         )
-        return await _workspace_snapshot_async(project_id)
+        return await _gate_approve_response(
+            project_id,
+            gate=normalized_gate,
+            job_name="video_generation",
+        )
 
     if normalized_gate in {"skeleton", "outline"}:
         # Outline approve starts the spatial build only (LLM authoring, no
@@ -3444,7 +3651,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             },
         )
 
-    return await _workspace_snapshot_async(project_id)
+    return await _gate_approve_response(project_id, gate=normalized_gate)
 
 
 _chat_runtime = _sidecar_chat_runtime.SidecarChatRuntime(
@@ -4025,21 +4232,32 @@ async def _spawn_pipeline_phase_job(
         _legacy_takeover = is_legacy_takeover_job(project_dir, job_name)
     except Exception:
         _legacy_takeover = False
+    from core.media_item_billing import per_item_media_billing_enabled
+
+    _per_item_media_billing = per_item_media_billing_enabled()
     _prelaunch_only_unbilled = job_name == "media_style_change"
-    if _legacy_takeover or _prelaunch_only_unbilled:
+    if _legacy_takeover or _prelaunch_only_unbilled or _per_item_media_billing:
         log_event(
             logging.getLogger('EconomyGate'),
             logging.INFO,
             (
                 'media_style_change_prelaunch_unbilled'
                 if _prelaunch_only_unbilled
-                else 'legacy_takeover_unbilled'
+                else (
+                    'per_item_media_billing_deferred'
+                    if _per_item_media_billing
+                    else 'legacy_takeover_unbilled'
+                )
             ),
             project_id=project_id,
             job_key=job_name,
             target_phase=target_phase,
         )
-    if not _legacy_takeover and not _prelaunch_only_unbilled:
+    if (
+        not _legacy_takeover
+        and not _prelaunch_only_unbilled
+        and not _per_item_media_billing
+    ):
         try:
             from core.economy import (
                 economy_preflight_gate,

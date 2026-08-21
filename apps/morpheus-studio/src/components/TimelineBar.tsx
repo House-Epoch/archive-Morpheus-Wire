@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
@@ -366,7 +366,9 @@ export function TimelineBar() {
     intensity: 0,
   });
   const [activeClipFrameId, setActiveClipFrameId] = useState<string | null>(null);
+  const [measuredTimelineHeight, setMeasuredTimelineHeight] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const timelineBarRef = useRef<HTMLDivElement>(null);
   const timelineScrollRef = useRef<HTMLDivElement>(null);
   const scrollRafRef = useRef<number | null>(null);
   const edgeScrollRafRef = useRef<number | null>(null);
@@ -439,10 +441,18 @@ export function TimelineBar() {
   // The compact bar is applied inline, which beats every stylesheet — so the
   // `@media (max-height: 820px)` block in App.css that trims this strip on a
   // laptop was doing nothing here at all, and the panel above kept showing a
-  // fraction of its content. The threshold matches that media query; the
-  // thumbnails shrink to 74px there, so 172 clears header + padding + label
-  // without clipping anything.
-  const compactTimelineHeight = windowHeight <= 820 ? 172 : 210;
+  // fraction of its content.
+  //
+  // These constants are only the first-paint estimate. They cannot be the
+  // real answer because the strip's natural height depends on which media
+  // view is showing: a video clip card is a fixed 132px (210px expanded)
+  // against a frame thumb's 74–92px, so any single number that fits the
+  // frame strip clips every clip card in VIDEO view. `measuredTimelineHeight`
+  // replaces this with what the strip actually needs (see the layout effect
+  // that measures it) and `.timeline-bar-content` is `overflow-y: hidden`,
+  // so being short does not scroll — it silently cuts the cards in half.
+  const estimatedCompactHeight = windowHeight <= 820 ? 172 : 210;
+  const compactTimelineHeight = measuredTimelineHeight ?? estimatedCompactHeight;
   const timelineHeight = isTimelineCollapsed
     ? 'auto'
     : isTimelineExpanded
@@ -989,6 +999,65 @@ export function TimelineBar() {
   const [actionStatus, setActionStatus] = useState<string | null>(null);
   const actionStatusTimerRef = useRef<number | null>(null);
   const [revisionAvailability, setRevisionAvailability] = useState<Record<string, boolean>>({});
+
+  // Size the compact bar to the strip instead of guessing at it. The strip's
+  // own `min-height: 100%` makes it stretch to whatever the bar already is,
+  // so that is neutralised for the width of one synchronous measurement —
+  // otherwise we would read back the height we just set and never learn what
+  // the content actually wants. With it off, the strip reports the same
+  // natural height at every bar size, which is what makes this converge on
+  // the first pass rather than oscillating.
+  useLayoutEffect(() => {
+    if (isTimelineCollapsed || isTimelineExpanded) return;
+    const bar = timelineBarRef.current;
+    const content = timelineScrollRef.current;
+    const strip = linearStripRef.current;
+    if (!bar || !content || !strip) return;
+
+    // An empty strip is not a short strip. The workspace hydrates before the
+    // frames land, and measuring that gap collapsed the bar to 83px until the
+    // frames arrived — a visible shrink-and-spring on every load. With nothing
+    // to measure, keep whatever height we already had.
+    if (strip.querySelector('.timeline-frame, .timeline-video-segment') === null) return;
+
+    const restoreStripMinHeight = strip.style.minHeight;
+    strip.style.minHeight = '0px';
+    const naturalStripHeight = strip.offsetHeight;
+    strip.style.minHeight = restoreStripMinHeight;
+
+    const contentStyle = getComputedStyle(content);
+    const barStyle = getComputedStyle(bar);
+    const header = bar.querySelector<HTMLElement>('.timeline-bar-header');
+    const required = Math.ceil(
+      naturalStripHeight
+      + parseFloat(contentStyle.paddingTop)
+      + parseFloat(contentStyle.paddingBottom)
+      // The horizontal scrollbar sits inside the content box and steals from
+      // the same budget the cards are measured against.
+      + (content.offsetHeight - content.clientHeight)
+      + (header?.offsetHeight ?? 0)
+      + parseFloat(barStyle.borderTopWidth)
+      + parseFloat(barStyle.borderBottomWidth),
+    );
+    // Floor at the estimate and cap at half the window: the measurement should
+    // only ever give the strip more room than the old constant did, never less,
+    // and never enough to eat the workspace above it.
+    const capped = Math.min(
+      Math.max(required, estimatedCompactHeight),
+      Math.max(300, Math.round(windowHeight * 0.5)),
+    );
+    setMeasuredTimelineHeight((current) => (current === capped ? current : capped));
+
+  }, [
+    isTimelineCollapsed,
+    isTimelineExpanded,
+    mediaView,
+    timelineFrames,
+    videoClipSegments,
+    showDialogueOverlay,
+    windowHeight,
+    estimatedCompactHeight,
+  ]);
 
   const projectId = currentProject?.id ?? null;
 
@@ -2163,6 +2232,7 @@ export function TimelineBar() {
 
   return (
     <div
+      ref={timelineBarRef}
       className={`timeline-bar ${activeClipFrame ? 'clip-modal-open' : ''} ${isTimelineCollapsed ? 'is-collapsed' : ''} ${isTimelineExpanded ? 'is-expanded' : ''}`.trim()}
       data-testid="timeline-bar"
       style={{

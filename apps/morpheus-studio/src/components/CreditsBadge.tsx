@@ -3,7 +3,9 @@ import { Wallet } from 'lucide-react';
 import { getEconomyBalance } from '../lib/economyApi';
 import { formatCredits } from '../lib/projectSpend';
 
-const REFRESH_VISIBLE_MS = 45_000;
+// Per-item media charges settle while a job is running. Keep the wallet close
+// to those settlements without polling while the Studio tab is hidden.
+const REFRESH_VISIBLE_MS = 10_000;
 const LOW_BALANCE_THRESHOLD = 5;
 
 interface CreditsBadgeProps {
@@ -35,8 +37,14 @@ export function CreditsBadge({ onClick }: CreditsBadgeProps) {
 
     void tick();
     const onFocus = () => void tick();
-    const interval = window.setInterval(() => void tick(), REFRESH_VISIBLE_MS);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void tick();
+    };
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void tick();
+    }, REFRESH_VISIBLE_MS);
     window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('morpheus:economy-refresh', onFocus);
 
     return () => {
@@ -44,6 +52,7 @@ export function CreditsBadge({ onClick }: CreditsBadgeProps) {
       controller.abort();
       window.clearInterval(interval);
       window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('morpheus:economy-refresh', onFocus);
     };
   }, []);

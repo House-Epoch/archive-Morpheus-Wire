@@ -109,3 +109,13 @@ def test_storyatom_structurally_unreadable_output_is_retryable_provider_failure(
     ]
 
     assert worker._classify_failure_cause(stderr, 1, []) == "provider_output_invalid"
+
+
+def test_item_credit_shortfall_is_classified_as_resumable_pause() -> None:
+    stderr = [
+        "core.media_item_billing.InsufficientMediaCredits: "
+        "insufficient_credits: item=clip_scene_0001_0002 "
+        "balance=3 required=8 shortfall=5"
+    ]
+
+    assert worker._classify_failure_cause(stderr, 1, []) == "insufficient_credits"
