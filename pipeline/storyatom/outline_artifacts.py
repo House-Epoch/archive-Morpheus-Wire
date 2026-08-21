@@ -1,16 +1,19 @@
-"""Materialize Studio outline surfaces from Story Atom stages 1–4.
+"""Materialize Studio outline surfaces from the Story Atom outline stage.
 
 ``atom_outline`` is the product name for Story Atom phases:
 
   1. world
   2. story
   3. enrich (cast / locations / props)
-  4. scenes
 
-After stage-1 translate, the graph-v5 checkpoint is authoritative. Studio still
-reads a markdown outline plus bible summary files for review UI; this module
-writes those from the graph so outline/skeleton surfaces always reflect the
-Story Atom 1–4 result (never a separate legacy authoring path).
+The outline is the reading of the source and it stops there. Scenes are cut in
+stage 3, after the reference images are approved, so nothing here should treat a
+graph without them as unfinished.
+
+After the outline translate, the graph-v5 checkpoint is authoritative. Studio
+still reads a markdown outline plus bible summary files for review UI; this
+module writes those from the graph so outline/skeleton surfaces always reflect
+the Story Atom outline result (never a separate legacy authoring path).
 """
 
 from __future__ import annotations
@@ -21,9 +24,12 @@ from typing import Any
 
 from pipeline.graph.v5.models import NarrativeGraphV5
 
-# Story Atom stages 1–4 — the only authoring plan behind atom_outline.
-ATOM_OUTLINE_PHASE_NAMES: tuple[str, ...] = ("world", "story", "enrich", "scenes")
-# Canonical outline markdown path for atom_outline (Story Atom 1–4).
+# The only authoring plan behind atom_outline. `scenes` left this tuple when the
+# cut moved to stage 3: these names are stamped into the bible files as the
+# provenance of what produced them, so listing a phase the outline never ran
+# would credit it with the cut.
+ATOM_OUTLINE_PHASE_NAMES: tuple[str, ...] = ("world", "story", "enrich")
+# Canonical outline markdown path for atom_outline.
 ATOM_OUTLINE_MD = Path("creative_output") / "atom_outline.md"
 # Legacy path still read by older workspace helpers; dual-written for one cutover.
 LEGACY_OUTLINE_SKELETON_MD = Path("creative_output") / "outline_skeleton.md"
@@ -31,16 +37,6 @@ LEGACY_OUTLINE_SKELETON_MD = Path("creative_output") / "outline_skeleton.md"
 
 def _line(text: str) -> str:
     return str(text or "").strip()
-
-
-def _stage1_authors_scenes(project: dict[str, Any]) -> bool:
-    """Whether this project's scope segments scenes in its stage-1 plan."""
-    try:
-        from pipeline.storyatom.adapter import stage1_authors_scenes
-
-        return stage1_authors_scenes(str(project.get("scope") or "film"))
-    except Exception:  # noqa: BLE001 - outline copy must never break the phase
-        return True
 
 
 def atom_outline_markdown(graph: NarrativeGraphV5 | dict[str, Any]) -> str:
@@ -80,7 +76,7 @@ def atom_outline_markdown(graph: NarrativeGraphV5 | dict[str, Any]) -> str:
     lines: list[str] = [
         f"# {_line(project.get('title') or project.get('project_id') or 'Atom Outline')}",
         "",
-        "<!-- atom_outline: story_atom stages world/story/enrich/scenes -->",
+        "<!-- atom_outline: story_atom stages world/story/enrich -->",
         "",
         "## Summary",
         "",
@@ -123,14 +119,11 @@ def atom_outline_markdown(graph: NarrativeGraphV5 | dict[str, Any]) -> str:
         lines.append("- _(none)_")
     lines.extend(["", "## Scenes", ""])
     if not scenes:
-        # A trailer never runs the `scenes` phase: its containers are built by
-        # the stage-3 `cut`, which selects across the finished world. Calling
-        # that "incomplete" reads as a failure on a pass that did all it owed.
-        lines.append(
-            "_The cut assembles this trailer's shots after World approval._"
-            if not _stage1_authors_scenes(project)
-            else "_No scenes yet — Story Atom stage 4 (scenes) incomplete._"
-        )
+        # No scope cuts scenes during the outline: the cut runs in stage 3, once
+        # the reference images are approved. So an outline with no scenes is a
+        # finished outline, and saying "incomplete" here reported a failure on a
+        # pass that did everything it owed.
+        lines.append("_Scenes are cut once your reference images are approved._")
     for scene in scenes:
         sid = str(scene.get("scene_id") or "")
         ordinal = int(scene.get("ordinal") or scene.get("number") or 0)

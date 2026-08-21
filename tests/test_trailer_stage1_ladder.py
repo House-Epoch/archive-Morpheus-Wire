@@ -1,18 +1,21 @@
-"""A trailer's stage 1 authors a world, not scenes — and must not wedge on it.
+"""The outline authors a world, not scenes — and must not wedge on it.
 
-Story Atom runs a different phase plan per scope. A trailer's stage 1 stops
-after ``enrich``: the ``cut`` phase builds its containers at stage 3, selecting
-across the finished graph, so there is nothing to segment beforehand (see
-``pipeline.storyatom.adapter._SCOPE_STAGE_PHASES``).
+The outline stage stops after ``enrich``: wave 4 is the first wave that cuts, and
+it runs in stage 3 once the reference images are approved, so there is nothing to
+segment beforehand (see ``pipeline.storyatom.adapter._SCOPE_STAGE_PHASES``).
 
-Every reader downstream still asked "are there scenes?" as a proxy for "did
-stage 1 finish", which is only true for the scene-segmenting scopes. Live on
-2026-08-04 that pinned trailer projects three separate ways at once:
+Every reader downstream once asked "are there scenes?" as a proxy for "did the
+outline finish". Live on 2026-08-04 that pinned trailer projects three separate
+ways at once, back when the trailer was the only scope whose plan stopped early:
 
 * the phase-1 job contract failed them outright ("0 scenes after atom_outline"),
 * the status ladder could never leave the phase-1 authoring window, and
 * ``ensemble_next_operation`` kept re-issuing ``atom_outline`` for a pass that
   had already succeeded.
+
+Now that the cut moved out of the outline for every scope, that proxy would wedge
+every project the same three ways, so these tests cover all of them rather than
+the trailer alone.
 """
 from __future__ import annotations
 
@@ -108,25 +111,22 @@ def _storyatom_project(
 # --------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("scope", ["film", "short_story", "music_video"])
-def test_every_scene_segmenting_scope_authors_scenes_at_stage_one(scope: str) -> None:
-    assert stage1_authors_scenes(scope) is True
+@pytest.mark.parametrize(
+    "scope", ["film", "short_story", "music_video", "trailer", "comic"]
+)
+def test_no_scope_cuts_containers_during_the_outline(scope: str) -> None:
+    # The outline is the reading of the source: index, extract, declare. Wave 4
+    # is the first wave that cuts, and it runs in stage 3 once the reference
+    # images are approved -- so the gate after the outline approves the story
+    # that was found rather than a scene list nobody has been shown.
+    assert stage1_authors_scenes(scope) is False
 
 
-def test_a_trailer_does_not_author_scenes_at_stage_one() -> None:
-    assert stage1_authors_scenes("trailer") is False
-
-
-def test_a_comic_does_not_author_scenes_at_stage_one() -> None:
-    # Comic stage 1 stops after enrich; pages/panels land in stage 3 (waves 4–5).
-    assert stage1_authors_scenes("comic") is False
-
-
-def test_an_unknown_scope_keeps_the_scene_shaped_answer() -> None:
+def test_an_unknown_scope_is_graded_on_the_film_plan() -> None:
     # map_scope falls back to the film plan, so an unrecognised scope is graded
-    # exactly as before rather than silently skipping the contract.
-    assert stage1_authors_scenes("") is True
-    assert stage1_authors_scenes("something_new") is True
+    # exactly as a film is rather than silently skipping the contract.
+    assert stage1_authors_scenes("") is False
+    assert stage1_authors_scenes("something_new") is False
 
 
 # --------------------------------------------------------------------------
@@ -134,39 +134,49 @@ def test_an_unknown_scope_keeps_the_scene_shaped_answer() -> None:
 # --------------------------------------------------------------------------
 
 
-def test_phase1_contract_accepts_a_trailer_world_without_scenes(tmp_path: Path) -> None:
-    project = _storyatom_project(tmp_path, scope="trailer", scenes=0)
+@pytest.mark.parametrize("scope", ["film", "short_story", "trailer", "comic"])
+def test_phase1_contract_accepts_a_world_without_scenes(scope: str, tmp_path: Path) -> None:
+    project = _storyatom_project(tmp_path / scope, scope=scope, scenes=0, moments=5)
     assert _phase1_skeleton_success_contract_issues(project) == []
 
 
-def test_phase1_contract_still_fails_a_film_without_a_story(tmp_path: Path) -> None:
+def test_phase1_contract_fails_an_outline_that_indexed_no_story(tmp_path: Path) -> None:
+    """The chronology is the one thing the outline exists to produce.
+
+    Its `chr_` nodes are what scenes, beats, dialogue and states all cite later,
+    so an outline that declared a cast and a world but indexed nothing has not
+    produced an outline anyone can approve — however populated the tab looks.
+    """
     project = _storyatom_project(tmp_path, scope="film", scenes=0, moments=0)
     assert _phase1_skeleton_success_contract_issues(project) == [
-        "Story Atom finished with no scenes or moments after atom_outline "
-        "(stages world/story/enrich/scenes incomplete)"
+        "Story Atom finished with no chronology after atom_outline "
+        "(no chr_ nodes: the source was never indexed)"
     ]
 
 
 def test_a_film_with_moments_but_no_scene_bags_still_has_a_story(tmp_path: Path) -> None:
-    """Story Atom can land the chronicle before the scene bags are written.
+    """The chronicle is the story; the scene bags are a later reading of it.
 
     Counting only scenes reported such a project as having no story at all —
     which is what put "0 scenes" on a project whose synopsis, cast, locations
-    and five moments were all sitting on the graph.
+    and five moments were all sitting on the graph. It is now the normal shape
+    of a finished outline rather than a tolerated edge case.
     """
     project = _storyatom_project(tmp_path, scope="film", scenes=0, moments=5)
     assert _phase1_skeleton_success_contract_issues(project) == []
 
 
-def test_phase1_contract_still_requires_a_trailer_world(tmp_path: Path) -> None:
+def test_phase1_contract_still_requires_a_world(tmp_path: Path) -> None:
     # Dropping the scenes requirement must not make the rung unfalsifiable:
-    # world/story/enrich is what a trailer's stage 1 actually owes.
-    project = _storyatom_project(tmp_path, scope="trailer", scenes=0, cast=0)
+    # world/story/enrich is what the outline actually owes.
+    project = _storyatom_project(tmp_path, scope="trailer", scenes=0, moments=5, cast=0)
     assert _phase1_skeleton_success_contract_issues(project) == [
         "atom_outline missing cast after Story Atom enrich"
     ]
 
-    project = _storyatom_project(tmp_path / "b", scope="trailer", scenes=0, locations=0)
+    project = _storyatom_project(
+        tmp_path / "b", scope="trailer", scenes=0, moments=5, locations=0
+    )
     assert _phase1_skeleton_success_contract_issues(project) == [
         "atom_outline missing locations after Story Atom world/enrich"
     ]
@@ -182,19 +192,23 @@ def test_no_story_atom_graph_is_reported_as_the_author_producing_nothing(tmp_pat
     ]
 
 
-def test_phase1_contract_reads_scope_from_onboarding(tmp_path: Path) -> None:
-    """Scope is what the user asked for, so it comes from their onboarding.
+def test_phase1_contract_no_longer_depends_on_scope_at_all(tmp_path: Path) -> None:
+    """Every scope runs the same outline, so its contract cannot branch.
 
-    It used to be read off the graph, which made "is this a trailer?" depend on
-    whether a translate had succeeded — a project could change scope by
-    failing.
+    Scope used to decide whether scenes were demanded here, and reading it off
+    the graph once meant "is this a trailer?" depended on whether a translate
+    had succeeded — a project could change scope by failing. The plans converged,
+    so the question is gone rather than merely sourced more carefully.
     """
-    project = _storyatom_project(tmp_path, scope="trailer", scenes=0)
-    (project / "source_files" / "onboarding_config.json").write_text(
-        json.dumps({"projectScope": "trailer", "projectScopes": ["trailer"]}),
-        encoding="utf-8",
-    )
-    assert _phase1_skeleton_success_contract_issues(project) == []
+    verdicts = set()
+    for scope in ("film", "short_story", "trailer", "comic", "something_new"):
+        project = _storyatom_project(tmp_path / scope, scope=scope, scenes=0, moments=3)
+        (project / "source_files" / "onboarding_config.json").write_text(
+            json.dumps({"projectScope": scope, "projectScopes": [scope]}),
+            encoding="utf-8",
+        )
+        verdicts.add(tuple(_phase1_skeleton_success_contract_issues(project)))
+    assert verdicts == {()}
 
 
 # --------------------------------------------------------------------------
@@ -202,25 +216,16 @@ def test_phase1_contract_reads_scope_from_onboarding(tmp_path: Path) -> None:
 # --------------------------------------------------------------------------
 
 
-def test_a_finished_trailer_stage_one_reaches_its_world_gate() -> None:
-    graph = _stage1_graph("trailer", scenes=False)
+@pytest.mark.parametrize("scope", ["film", "short_story", "trailer", "comic"])
+def test_a_finished_outline_reaches_its_world_gate(scope: str) -> None:
+    graph = _stage1_graph(scope, scenes=False)
     status, _progress = ensemble_phase_status(graph, {}, concept_submitted=True)
     assert status == "skeleton_review"
 
 
-def test_a_film_without_scenes_stays_in_the_authoring_window() -> None:
-    graph = _stage1_graph("film", scenes=False)
-    status, _progress = ensemble_phase_status(graph, {}, concept_submitted=True)
-    assert status == "generating_assets"
-
-
-def test_a_finished_trailer_stage_one_stops_re_running_atom_outline() -> None:
+@pytest.mark.parametrize("scope", ["film", "short_story", "trailer", "comic"])
+def test_a_finished_outline_stops_re_running_atom_outline(scope: str) -> None:
     # The wedge: with the scene test, this returned ("atom_outline", 1) forever
-    # on a project whose stage 1 had already succeeded.
-    graph = _stage1_graph("trailer", scenes=False)
+    # on a project whose outline had already succeeded.
+    graph = _stage1_graph(scope, scenes=False)
     assert ensemble_next_operation(graph, {}) != ("atom_outline", 1)
-
-
-def test_a_film_without_scenes_still_needs_its_outline() -> None:
-    graph = _stage1_graph("film", scenes=False)
-    assert ensemble_next_operation(graph, {}) == ("atom_outline", 1)

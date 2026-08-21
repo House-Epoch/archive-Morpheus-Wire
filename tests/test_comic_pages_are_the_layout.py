@@ -189,4 +189,8 @@ def test_the_helper_tracks_the_vendor_phase_plan(tmp_path) -> None:
     # Comic stage 3 runs wave 4 (page) + wave 5 (panel).
     assert "4" in stage_phases("comic")[1]
     assert "5" in stage_phases("comic")[1]
-    assert stage_phases("feature-length")[1] == ("5",)
+    # A film's stage 3 is now the same shape: wave 4 cuts the scenes and wave 5
+    # fills them with beats. The cut left the outline so the operator approves
+    # the story before anything is cut from it; what a comic and a film argue
+    # about is only which container the wave 4 agent mints.
+    assert stage_phases("feature-length")[1] == ("4", "5")

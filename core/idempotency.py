@@ -285,6 +285,35 @@ async def _send_cached_response(
     })
 
 
+async def _await_pending_outcome(cache_key: str) -> tuple[str, dict[str, Any] | None]:
+    """Give an in-flight twin a moment to publish its result.
+
+    Returns ``("complete", row)`` to replay, ``("free", None)`` if the key was
+    released and the caller should proceed, or ``("pending", None)`` if the twin
+    is genuinely still working.
+
+    The cache write is fire-and-forget *after* the response has already
+    streamed to the client (see the tail of ``__call__``). So a client that
+    re-sends the same key the instant it reads the response — which the rebind
+    retry did on any 409 — could arrive while the row was still ``pending`` and
+    be told ``idempotent_request_pending`` about a request that had, in fact,
+    already answered it.
+
+    Waiting is also the honest answer to a genuine duplicate: the caller wants
+    the result of this operation and one is being produced. Only a duplicate
+    still unresolved after this window gets a conflict.
+    """
+    for delay in (0.05, 0.15, 0.3, 0.5):
+        await asyncio.sleep(delay)
+        row = await _fetch_cached(cache_key)
+        if row is None:
+            # Finalized as non-cacheable (5xx) and deleted, so the key is free.
+            return "free", None
+        if row.get("state") == "complete":
+            return "complete", row
+    return "pending", None
+
+
 async def _send_conflict(
     send: Callable[[dict[str, Any]], Awaitable[None]],
 ) -> None:
@@ -350,8 +379,15 @@ class IdempotencyASGIMiddleware:
             if _is_pending_stale(cached):
                 await _delete_key(cache_key)
             else:
-                await _send_conflict(send)
-                return
+                outcome, settled = await _await_pending_outcome(cache_key)
+                if outcome == "complete" and settled is not None:
+                    await _send_cached_response(send, settled)
+                    return
+                if outcome == "pending":
+                    await _send_conflict(send)
+                    return
+                # "free": the twin finalized as non-cacheable and released the
+                # key, so fall through and claim it rather than conflicting.
 
         claimed = await _insert_pending(cache_key, method, path)
         if not claimed:

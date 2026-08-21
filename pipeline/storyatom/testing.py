@@ -251,9 +251,9 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
             or wave_set >= set(STAGE3_WAVES)
             or wave_set >= set(STAGE4_WAVES)
             or "8" in wave_set  # package ends stage 4 for every scope
-            or wave_set >= {"4", "5"}  # comic stage 3
+            or wave_set >= {"4", "5"}  # film / comic stage 3
             or wave_set == {"4"}  # trailer stage 3
-            or wave_set == {"5"}  # film stage 3
+            or wave_set == {"5"}  # beats alone, for a resumed stage 3
             or wave_set >= {"6", "7", "8"}
             or wave_set >= {"7", "8"}
             or wave_set >= set(STAGE_VIDEO_WAVES)

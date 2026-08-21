@@ -59,6 +59,7 @@ import {
   isReferenceGenerationComplete,
   tabUnlockHint,
   isReferenceUploadCheckpoint,
+  scopeFillsContainersWithScript,
   REFERENCE_UPLOAD_TAB_IDS,
 } from '../lib/projectTabs';
 
@@ -2085,8 +2086,19 @@ export function DetailPanel() {
         const hasShotListFrames = Boolean(skeletonPlan?.outlineSections?.some((section) =>
           section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
         ));
+        // A trailer has no beat layer -- its cut containers *are* its script --
+        // so gating on beats alone left it waiting forever on a pass it never
+        // runs. ShotListView already draws scene cards when beats are absent;
+        // this only stops the gate from being stricter than the view.
+        //
+        // The same predicate decides whether this tab reads as populated
+        // (isTabPopulated), so the two cannot disagree and offer a clickable
+        // tab that then says "Preparing the script...".
+        const hasContainersAsScript =
+          !scopeFillsContainersWithScript(currentProject?.projectScopes) &&
+          Boolean(skeletonPlan?.scenes?.length);
         return (
-          scriptText || hasShotListFrames ? (
+          scriptText || hasShotListFrames || hasContainersAsScript ? (
             <>
               <DialogueCoverageNotice report={reports?.dialogueCoverage} />
               <ShotListView

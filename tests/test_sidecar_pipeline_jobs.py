@@ -48,11 +48,14 @@ def test_pipeline_job_labels_and_statuses() -> None:
 def test_atom_outline_phase_list_follows_the_scope_plan() -> None:
     from web.sidecar_pipeline_jobs import atom_outline_phase_list
 
-    # SA v1.5 stage-1 plans are wave ids (adapter._SCOPE_STAGE_WAVES). Trailer
-    # and comic stop before wave 4 containers; film includes wave 4 (scenes).
-    assert atom_outline_phase_list(["trailer"]) == "1 → 2 → 2.2 → 2.5 → 2.7 → 3 → 3.2 → 3.4 → 3.5"
-    assert atom_outline_phase_list(["comic"]) == "1 → 2 → 2.2 → 2.5 → 2.7 → 3 → 3.2 → 3.4 → 3.5"
-    assert atom_outline_phase_list(["film"]) == "1 → 2 → 2.2 → 2.5 → 2.7 → 3 → 3.2 → 3.4 → 3.5 → 4"
+    # SA v1.5 outline plans are wave ids (adapter._SCOPE_STAGE_WAVES). Every
+    # scope now stops before wave 4: the outline reads the source, and the cut
+    # runs in stage 3 once the reference images are approved. So the phase list
+    # an operator is shown is the same for all three.
+    reading = "1 → 2 → 2.2 → 2.5 → 2.7 → 3 → 3.2 → 3.4 → 3.5"
+    assert atom_outline_phase_list(["trailer"]) == reading
+    assert atom_outline_phase_list(["comic"]) == reading
+    assert atom_outline_phase_list(["film"]) == reading
 
 
 def test_atom_outline_message_stays_silent_when_the_scope_is_unknown() -> None:

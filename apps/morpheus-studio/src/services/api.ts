@@ -965,7 +965,23 @@ async function fetchApi<T>(
       // (apiBaseUrl=/runtime/A, path=/api/projects/B) come back as 500 from
       // the gateway when project A's runtime tries to serve project B's
       // payload. Without 500 here, the healer never fires.
-      [401, 404, 405, 409, 500, 502, 503].includes(response.status) &&
+      //
+      // 409 is deliberately NOT here. A rebind heals mis-routing, and a
+      // mis-routed request answers 401/404/405/500/502/503 -- never 409. A 409
+      // is the server describing state it understood perfectly, and this retry
+      // re-sends the *same* Idempotency-Key (mutated into `options` above), so
+      // the second attempt could only ever collide with the first attempt's own
+      // pending row and come back `idempotent_request_pending`.
+      //
+      // That overwrote the two 409 recovery contracts the UI is built on --
+      // `job_dead_lettered` (action: clear_failure) and
+      // `authoring_revision_mismatch` (action: replan). WorkersAPI.retry reads
+      // the first to clear a dead-letter and re-issue automatically; with the
+      // code replaced it saw an unknown error, skipped the clear, and surfaced
+      // "Could not retry project: idempotent_request_pending" on a project that
+      // then stayed stalled, because retry was the only affordance that could
+      // have freed it (live 2026-08-21).
+      [401, 404, 405, 500, 502, 503].includes(response.status) &&
       await rebindProjectRuntime(projectId)
     ) {
       return fetchApi<T>(endpoint, options, false);
@@ -1137,6 +1153,15 @@ export function normalizeAssetUrl(url: string | null | undefined): string | unde
     return withAccessTokenQuery(url);
   }
   if (url.startsWith('/')) {
+    // An already-routed URL names the runtime it belongs to, so routing it a
+    // second time prepends whichever project happens to be selected now and
+    // yields /runtime/a/runtime/b/api/... — a 404, and a blank tile wherever
+    // it renders. projectIdFromEndpoint is anchored at ^/api/projects, so it
+    // cannot see the project through the /runtime prefix and reports null,
+    // which is what sends this down the apiBaseUrl fallback below.
+    if (/^\/runtime\/[^/]+\//.test(url)) {
+      return withAccessTokenQuery(url);
+    }
     const endpointProjectId = projectIdFromEndpoint(url);
     const assetBase = endpointProjectId
       ? runtimeApiBaseForProject(endpointProjectId)
@@ -1161,7 +1186,6 @@ export function normalizeAssetUrl(url: string | null | undefined): string | unde
 //   - Entity card (location)   cap 300 wide, 16:9            (MAX 300 × 169)
 //   - Frame detail preview is NOT capped here — it feeds the detail
 //     panel hero, which wants crisper pixels. Keeping 640x360 there.
-
 
 // Thumbnail dimension caps. Changing these is the single lever for entity-
 // card / timeline thumbnail size — keep them here so it's one edit site.
@@ -1544,14 +1568,54 @@ export const ProjectsAPI = {
     fetchApi(`/api/projects/${id}/duplicate`, { method: 'POST' }),
 };
 
+// `/bridge/.../workspace` and `/api/projects/.../workspace` are two different
+// authorities, not two routes to one answer. The gateway reconciles approvals
+// against Supabase; the runtime path reads the sidecar's own
+// `ui_workspace_state.json`, which lags it. Answering one poll from each is
+// therefore not a retry, it is a swap of source mid-session — and it is why the
+// progress button flipped between "approve" and the generating wave (live
+// 2026-08-21: reported on Outline, seen on later phases too). A gateway blip
+// must cost one skipped poll, which leaves the last good state on screen, and
+// never a frame of a staler authority's disagreement.
+//
+// The fallback still exists for the case it was written for: a cold open where
+// the gateway has never answered for this project. And a sustained outage may
+// still degrade to the runtime rather than freezing forever.
+const workspaceGatewayProven = new Set<string>();
+const workspaceGatewayFailures = new Map<string, number>();
+const WORKSPACE_GATEWAY_FALLBACK_AFTER_FAILURES = 3;
+
+/** Test seam / sign-out reset for the workspace authority latch. */
+export function resetWorkspaceSourceTracking(): void {
+  workspaceGatewayProven.clear();
+  workspaceGatewayFailures.clear();
+}
+
+export function workspaceGatewayIsProven(projectId: string): boolean {
+  return workspaceGatewayProven.has(projectId);
+}
+
 export const WorkspaceAPI = {
   get: async (projectId: string, signal?: AbortSignal): Promise<WorkspaceSnapshot> => {
     try {
-      return normalizeWorkspace(
+      // Awaited rather than returned so an incomplete payload counts as a
+      // gateway miss here instead of resolving as a proven success.
+      const snapshot = await normalizeWorkspace(
         await fetchApi(`/bridge/projects/${projectId}/workspace`, { signal }),
       );
+      workspaceGatewayProven.add(projectId);
+      workspaceGatewayFailures.delete(projectId);
+      return snapshot;
     } catch (error) {
       if (signal?.aborted) {
+        throw error;
+      }
+      const failures = (workspaceGatewayFailures.get(projectId) ?? 0) + 1;
+      workspaceGatewayFailures.set(projectId, failures);
+      if (
+        workspaceGatewayProven.has(projectId) &&
+        failures < WORKSPACE_GATEWAY_FALLBACK_AFTER_FAILURES
+      ) {
         throw error;
       }
       return normalizeWorkspace(
@@ -2283,7 +2347,6 @@ export const AlphaFeedbackAPI = {
     return payload.feedback || [];
   },
 };
-
 
 export const AgentChatAPI = {
   // GET /api/projects/:id/chat - Returns {conversation_id, messages}.
