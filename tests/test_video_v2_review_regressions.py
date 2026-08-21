@@ -81,7 +81,11 @@ def _seed_scene(store: Store, scope: str | None = None) -> str:
         frame_id,
         wave="6",
         author="frame_agent",
-        fields={"container_id": "scene_0001", "delivery_order": 1},
+        fields={
+            "container_id": "scene_0001",
+            "delivery_order": 1,
+            "evt_id": "evt_scene_0001_0001",
+        },
         scope=scope,
     )
     _write(store, f"video_{frame_id}", wave="8", author="package_agent", scope=scope)

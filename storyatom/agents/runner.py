@@ -33,6 +33,8 @@ from storyatom.llm.client import DEFAULT_RETRY, RetryPolicy, chat_json_with_retr
 from storyatom.package.video_contract import (
     VIDEO_LAYER_FORMATS,
     canonical_video_context,
+    effective_spoken_dialogue,
+    video_agent_emit_problems,
     video_agent_intake_problems,
 )
 from storyatom.store.db import LockedFieldError, Store
@@ -99,12 +101,121 @@ class AgentResult:
     truncated: bool = False
 
 
-def _video_graph_context(store: Store, subject: str | None, scope: str | None, user_text: str) -> str:
+def _video_execution_ledger(
+    view: Any,
+    pictures: list[Any],
+    opener: Any | None,
+    subject: str,
+    agent_name: str,
+) -> list[str]:
+    """Build the small, closed Video contract placed immediately before output."""
+    effective = effective_spoken_dialogue(view, subject, pictures)
+    dialogue_rows: list[dict[str, Any]] = []
+    for dialogue_id, speaker_id in effective.items():
+        node = view.node(dialogue_id)
+        fields = dict(node.fields or {}) if node is not None else {}
+        dialogue_rows.append(
+            {
+                "dialogue_id": dialogue_id,
+                "speaker_id": speaker_id,
+                "text": str(fields.get("text") or fields.get("line") or "").strip(),
+            }
+        )
+
+    opener_fields = dict(opener.fields or {}) if opener is not None else {}
+    clip_plan = opener_fields.get("video_clip_plan_v2")
+    clip_rows = (
+        [row for row in clip_plan.get("clips", []) if isinstance(row, dict)]
+        if isinstance(clip_plan, dict)
+        else []
+    )
+    clip_budgets = [
+        {
+            "clip_id": row.get("clip_id"),
+            "sequence": row.get("sequence"),
+            "primary_duration_s": row.get("primary_duration_s"),
+            "extension_budget_s": row.get("extension_budget_s"),
+        }
+        for row in clip_rows
+    ]
+
+    acting = opener_fields.get("video_acting_plan_v2")
+    acting_rows = (
+        [row for row in acting.get("dialogue_ownership", []) if isinstance(row, dict)]
+        if isinstance(acting, dict)
+        else []
+    )
+    acting_ownership = [
+        {
+            key: row.get(key)
+            for key in (
+                "dialogue_id",
+                "clip_id",
+                "segment",
+                "speaker_id",
+                "start_s",
+                "end_s",
+                "reaction_after_s",
+                "overlap_with",
+            )
+            if key in row
+        }
+        for row in acting_rows
+    ]
+
+    lines = [
+        "# FINAL VIDEO V2 EXECUTION LEDGER — closed input, immediately before your answer",
+        f"agent: {agent_name}",
+        f"container_id: {subject}",
+        "Use these exact rows for ids, membership, and budgets. The larger registry is "
+        "provenance, not an additional execution list.",
+        "effective_dialogue:",
+        json.dumps(dialogue_rows, ensure_ascii=False, sort_keys=False),
+    ]
+    if agent_name in {"video_acting_agent", "video_motion_agent"}:
+        lines.extend(
+            [
+                "clip_budgets:",
+                json.dumps(clip_budgets, ensure_ascii=False, sort_keys=False),
+            ]
+        )
+    if agent_name == "video_motion_agent":
+        lines.extend(
+            [
+                "acting_ownership:",
+                json.dumps(acting_ownership, ensure_ascii=False, sort_keys=False),
+            ]
+        )
+    if agent_name == "clip_planner_agent":
+        lines.append(
+            "Planner invariant: author enough primary/extension capacity for every "
+            "effective_dialogue row while owning each approved frame exactly once."
+        )
+    elif agent_name == "video_acting_agent":
+        lines.append(
+            "Acting invariant: dialogue_ownership ids must equal effective_dialogue ids "
+            "exactly once, and every end_s must fit its listed local clip/segment budget."
+        )
+    elif agent_name == "video_motion_agent":
+        lines.append(
+            "Motion invariant: emit every listed clip exactly once and use only its "
+            "listed acting ids/times inside the corresponding local budget."
+        )
+    return lines
+
+
+def _video_graph_context(
+    store: Store,
+    subject: str | None,
+    scope: str | None,
+    user_text: str,
+    agent_name: str,
+) -> str:
     """Append the complete canonical picture/package working set for Video v2."""
     if not subject:
         return user_text
     try:
-        view, pictures, _opener = canonical_video_context(store, subject, scope)
+        view, pictures, opener = canonical_video_context(store, subject, scope)
     except Exception as exc:
         return user_text + (
             "\n\n# VIDEO V2 CONTAINER CONTEXT\n"
@@ -199,6 +310,13 @@ def _video_graph_context(store: Store, subject: str | None, scope: str | None, u
                 "frames. Do not emit event_ids or movement_ids. Every frames[].order "
                 "restarts at 1. primary_duration_s is an integer from 2 through 15.",
                 *closure_rows,
+            ]
+        )
+    if pictures and subject:
+        lines.extend(
+            [
+                "",
+                *_video_execution_ledger(view, pictures, opener, subject, agent_name),
             ]
         )
     return user_text + "\n\n" + "\n".join(lines)
@@ -399,7 +517,9 @@ async def call_agent(
                 parsed=False,
                 problems=intake_problems,
             )
-        user_text = _video_graph_context(store, subject, scope, user_text)
+        user_text = _video_graph_context(
+            store, subject, scope, user_text, spec.name
+        )
         # Generic intake/source pixels never leak into late Video. Planner and
         # Motion alone receive current rendered realization context; Acting is
         # deliberately graph/metadata-only.
@@ -506,7 +626,7 @@ async def call_agent(
         payload.prefix_hash,
         _has_more(spec, raw, problems, truncated=truncated),
         result.content,
-        True,
+        not problems if spec.name in VIDEO_AGENT_NAMES else True,
         problems,
         edge_writes,
         patch_writes,
@@ -733,6 +853,16 @@ def _validate_v2_patch_batch(
             f"{spec.name}: {cid}.{expected_field} container "
             f"{authored_container or '(none)'} != {subject}; patch refused"
         )
+        return False
+    emit_problems = video_agent_emit_problems(
+        store,
+        spec.name,
+        subject,
+        value,
+        scope,
+    )
+    if emit_problems:
+        problems.extend(emit_problems)
         return False
     return True
 

@@ -37,8 +37,31 @@ Mint nothing. Patch the same canonical first `video_` leaf. Owned field: `video_
 
 Connect rendered anchors; do not redesign them. Leave reaction room for Acting timestamps.
 
+## Exact-ledger procedure
+
+The provider input ends with a `FINAL VIDEO V2 EXECUTION LEDGER`. It is the
+closed execution contract:
+
+1. Emit exactly one `clips[]` row for every `clip_budgets[].clip_id`, in the
+   listed sequence, and no other clip.
+2. Keep every primary timeline entry inside `0..primary_duration_s`. Keep every
+   extension entry inside `0..extension_budget_s`; extension time restarts at
+   `0`.
+3. Use only dialogue ids assigned to that exact clip and segment in
+   `acting_ownership[]`. Do not quote, paraphrase, duplicate, move, or invent a
+   line.
+4. Acting owns spoken timing. Motion beats may surround or reference those
+   spans but must not contradict them. Preserve the listed reaction room.
+5. `extension` must be `null` exactly when `extension_budget_s == 0`; otherwise
+   it must be an authored `{direction, timeline}` object.
+6. Before emitting, compare clip-id sets and check every timeline bound against
+   the exact local budget.
+
 ## Fail conditions
 - Patching any field but `video_motion_plan_v2`
+- Missing, duplicating, reordering, or inventing a Planner clip
+- Referencing dialogue not assigned to the same clip and segment by Acting
+- Timeline bounds outside the corresponding local primary/extension budget
 - Generic i2v style prompt; quoting/paraphrasing dialogue
 - Redesigning anchors; inventing unsupported action
 - `extension: null` when budget `>= 2`, or inventing extension when budget `0`
