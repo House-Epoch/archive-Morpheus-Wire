@@ -319,7 +319,6 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "supabase_rest_write_failed",
     "sync_project_tree_empty_file_skipped",
     "sync_project_tree_file_vanished",
-    "sync_project_tree_heartbeat_failed",
     "sync_project_tree_nonessential_upload_failed",
     "sync_project_tree_unlink_failed",
     "admin_console_project_mirror_failed",
@@ -437,7 +436,6 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "worker_test_report_generated",
     "worker_test_report_row_write_failed",
     "worker_test_report_timeout",
-    "sidecar_prelaunch_hold_extend_failed",
     "worker_payload_refresh_failed",
     "worker_transient_supabase_requeue_failed",
     "worker_transient_supabase_requeued",
@@ -458,6 +456,41 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "featured_demo_scaffold_hydrate_timeout",
     "persistence_image_transform_unavailable_fallback_to_original",
     "project_dir_mtime_claim_failed",
+    # Authoring-revision transitions. The declined/requeued pair is how a
+    # phase that re-authors Story Atom mid-run explains itself; without them a
+    # declined replan is indistinguishable from one that never ran.
+    "worker_authoring_revision_auto_replan_declined",
+    "worker_authoring_revision_auto_replan_rejected",
+    "worker_authoring_revision_replan_requeued",
+    "worker_authoring_revision_replanned",
+    # Fence contention. worker_job_ownership_lost is the signal that two
+    # workers overlapped on one job, so it has to be in the catalog.
+    "worker_job_error_mark_skipped_ownership_lost",
+    "worker_job_ownership_lost",
+    "worker_media_style_mutation_committed",
+    "orphaned_prelaunch_hold_release_failed",
+    "orphaned_prelaunch_lookup_failed",
+    "wedged_media_style_hold_release_failed",
+    "sidecar_prelaunch_failed_before_fence",
+    "sidecar_prelaunch_fence_ownership_lost",
+    "sidecar_prelaunch_fence_release_failed",
+    "sidecar_prelaunch_post_transition_failed",
+    "checkpoint_state_read_reconcile_failed",
+    "bridge_cover_regenerate_queued",
+    "bridge_cover_regenerate_queued_row_patch_failed",
+    "bridge_project_create_failed",
+    "bridge_project_notify_profile_read_failed",
+    "bridge_project_notify_read_failed",
+    "bridge_project_notify_updated",
+    "bridge_project_notify_write_failed",
+    "project_delete_background_purge_failed",
+    "project_delete_cancel_jobs_failed",
+    "project_hidden_for_delete",
+    "project_list_served_from_stale_cache",
+    "workspace_checkpoint_overlay_failed",
+    "workspace_execution_state_attach_failed",
+    "workspace_workers_attach_failed",
+    "workspace_workers_attach_invalid_response",
 )
 
 KNOWN_EVENT_NAMES = frozenset(KNOWN_EVENT_NAMES_LIST)
@@ -468,6 +501,8 @@ KNOWN_EVENT_NAMES = frozenset(KNOWN_EVENT_NAMES_LIST)
 # re-register it above, which is how the catalog stays honest about what the
 # product actually emits today.
 RETIRED_EVENT_NAMES: tuple[str, ...] = (
+    "sidecar_prelaunch_hold_extend_failed",
+    "sync_project_tree_heartbeat_failed",
     "hosted_stage2_transaction_committed",
     "hosted_stage2_transaction_failed",
     "trial_credit_grant_failed",

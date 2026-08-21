@@ -1604,8 +1604,14 @@ async def test_derivation_exception_does_not_double_signal(
 
 
 class _RevisionHandoffPersistence:
-    def __init__(self, hold_revision: str | None) -> None:
+    def __init__(
+        self,
+        hold_revision: str | None,
+        *,
+        hold_estimated_cost_usd: float = 2.0,
+    ) -> None:
         self.hold_revision = hold_revision
+        self.hold_estimated_cost_usd = hold_estimated_cost_usd
         self.replans: list[dict] = []
         self.authorizations: list[dict] = []
 
@@ -1616,7 +1622,7 @@ class _RevisionHandoffPersistence:
                 "pipeline_job_id": "project-a:frame_generation",
                 "status": "held",
                 "authoring_revision": self.hold_revision,
-                "estimated_cost_usd": 2.0,
+                "estimated_cost_usd": self.hold_estimated_cost_usd,
                 "actual_cost_usd": 0.0,
                 "settled_credits": None,
             }
@@ -1812,6 +1818,96 @@ async def test_normal_revision_change_binds_unbound_voucher_then_requeues_b(
         "failed_items_summary",
     ):
         assert stale_key not in replan_payload
+
+
+@pytest.mark.asyncio
+async def test_an_undersized_voucher_declines_by_name_instead_of_silently(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A voucher sized on A can be short of B, and the decline must say so.
+
+    Live 2026-08-21, project the_last_signal_24f: frame_generation took out an
+    unbound $1.156 hold against revision 28958c, authored its way to 396f1c,
+    and the replan re-derived $1.224 from the new revision. $1.156 < $1.224, so
+    the transition was refused -- correctly, since the voucher is not authority
+    to spend more -- but it refused with a bare ``return None``. The job then
+    hard-failed as ``authoring_revision_replan_required`` and sat there until
+    someone pressed Retry, and the released hold booked a platform loss. The
+    guard has to name itself so the next one is one query, not a forensic dig.
+    """
+    _patch_revision_handoff_planner(monkeypatch, current_revision="rev-b")
+    events: list[tuple[str, dict]] = []
+    monkeypatch.setattr(
+        worker,
+        "log_event",
+        lambda _logger, _level, event, **fields: events.append((event, fields)),
+    )
+    # Plan requires 1.25; the voucher was sized on rev-a and only covers 1.10.
+    persistence = _RevisionHandoffPersistence(None, hold_estimated_cost_usd=1.10)
+
+    result = await worker._replan_fenced_authoring_transition(
+        persistence,
+        _revision_handoff_job("deferred"),
+        project_dir=tmp_path,
+        project_id="project-a",
+        job_key="frame_generation",
+        target_phase=5,
+        progress=40,
+        expected_authoring_revision="rev-a",
+        economy_hold_id="00000000-0000-0000-0000-000000000101",
+        stderr_tail=[],
+        stdout_tail=["AUTHORING_REVISION_TRANSITION old=rev-a new=rev-b"],
+    )
+
+    assert result is None
+    assert persistence.replans == []
+    declines = [
+        fields
+        for event, fields in events
+        if event == "worker_authoring_revision_auto_replan_declined"
+    ]
+    assert len(declines) == 1
+    assert declines[0]["guard"] == "hold_too_small_for_the_new_revision"
+    assert declines[0]["hold_estimated_usd"] == 1.1
+    assert declines[0]["required_max_usd"] == 1.25
+    assert declines[0]["shortfall_usd"] == 0.15
+
+
+@pytest.mark.asyncio
+async def test_a_missing_transition_marker_declines_by_name(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The earliest guard is also the least obvious one to diagnose blind."""
+    events: list[tuple[str, dict]] = []
+    monkeypatch.setattr(
+        worker,
+        "log_event",
+        lambda _logger, _level, event, **fields: events.append((event, fields)),
+    )
+    persistence = _RevisionHandoffPersistence(None)
+
+    result = await worker._replan_fenced_authoring_transition(
+        persistence,
+        _revision_handoff_job("deferred"),
+        project_dir=tmp_path,
+        project_id="project-a",
+        job_key="frame_generation",
+        target_phase=5,
+        progress=40,
+        expected_authoring_revision="rev-a",
+        economy_hold_id="00000000-0000-0000-0000-000000000101",
+        stderr_tail=[],
+        stdout_tail=["nothing the transition regex will match"],
+    )
+
+    assert result is None
+    assert [
+        fields["guard"]
+        for event, fields in events
+        if event == "worker_authoring_revision_auto_replan_declined"
+    ] == ["transition_marker_absent"]
 
 
 @pytest.mark.asyncio

@@ -1276,6 +1276,12 @@ class RuntimeManager:
                 "MORPHEUSWIRE_PROJECTS_ROOT": str(PROJECTS_ROOT),
                 "MORPHEUSWIRE_TEMPLATE_ROOT": str(TEMPLATE_ROOT),
                 "MORPHEUSWIRE_OWNER_USER_ID": resolved_owner,
+                # Every teardown path for this child (explicit stop, idle reap,
+                # backend cap, shutdown hook) runs inside this process, so a
+                # kill we cannot handle leaks the child: it keeps its port and
+                # its project tree with no parent left to reap it. Hand it our
+                # pid so it can notice and exit on its own.
+                "MORPHEUSWIRE_GATEWAY_PID": str(os.getpid()),
                 "PYTHONPATH": os.pathsep.join(
                     value for value in [str(APP_DIR), env.get("PYTHONPATH", "")] if value
                 ),

@@ -36,6 +36,7 @@ def _implied_up_to(key: str) -> tuple[str, ...]:
 
 
 IMPLIED_APPROVAL_KEYS_BY_GATE = {
+    "outline": _implied_up_to("skeletonApprovedAt"),
     "skeleton": _implied_up_to("skeletonApprovedAt"),
     "entity": _implied_up_to("preAssetsApprovedAt"),
     "entity_review": _implied_up_to("preAssetsApprovedAt"),
@@ -50,6 +51,7 @@ IMPLIED_APPROVAL_KEYS_BY_GATE = {
 }
 
 CURRENT_GATE_BY_APPROVAL_GATE = {
+    "outline": "skeleton",
     "skeleton": "skeleton",
     "entity": "entity_review",
     "entity_review": "entity_review",
@@ -64,6 +66,7 @@ CURRENT_GATE_BY_APPROVAL_GATE = {
 }
 
 TARGET_PHASE_THRESHOLD_BY_GATE_REVOKE = {
+    "outline": 2,
     "skeleton": 2,
     "entity": 4,
     "entity_review": 4,

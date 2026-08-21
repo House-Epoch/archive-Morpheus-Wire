@@ -4,7 +4,9 @@ from typing import Any
 
 import pytest
 
+from pipeline.ensemble.spec import GATE_CONTRACTS
 from web.sidecar_approval_gates import (
+    APPROVAL_KEY_BY_GATE,
     apply_gate_approval,
     approval_key,
     approval_keys_to_revoke,
@@ -31,6 +33,48 @@ def test_approval_key_maps_gate_aliases() -> None:
         "scriptApprovedAt",
         "timelineApprovedAt",
     )
+
+
+def test_the_specs_own_gate_name_is_mapped_like_its_studio_alias() -> None:
+    """`outline` must behave exactly like `skeleton`.
+
+    `outline` is the spec's gate name (GATE_CONTRACTS) and the value the
+    workspace reports as `executionState.gate`, while `skeleton` is only the
+    stored Studio alias. `approval_key` accepted both because it is derived
+    from the contracts, but the hand-written maps below it covered the alias
+    only, so an approve sent under the published name validated and then did
+    nothing.
+    """
+    assert approval_key("outline") == approval_key("skeleton")
+    assert implied_approval_keys("outline") == implied_approval_keys("skeleton")
+    assert current_gate_for_approval_gate("outline") == current_gate_for_approval_gate(
+        "skeleton"
+    )
+    assert target_phase_threshold_for_gate_revoke(
+        "outline"
+    ) == target_phase_threshold_for_gate_revoke("skeleton")
+    assert approval_keys_to_revoke("outline") == approval_keys_to_revoke("skeleton")
+
+
+@pytest.mark.parametrize("gate", sorted(APPROVAL_KEY_BY_GATE))
+def test_every_accepted_gate_spelling_is_fully_mapped(gate: str) -> None:
+    """A name `approval_key` accepts must be usable by every helper.
+
+    A spelling that resolves to an approval key but has no implied rungs, no
+    current-gate mirror and no revoke threshold is one the ladder can validate
+    but not act on, which is how the outline rung silently parked projects.
+    """
+    assert implied_approval_keys(gate), f"{gate} has no implied approval rungs"
+    assert current_gate_for_approval_gate(gate), f"{gate} has no current-gate mirror"
+    assert (
+        target_phase_threshold_for_gate_revoke(gate) is not None
+    ), f"{gate} has no revoke threshold"
+
+
+@pytest.mark.parametrize("contract", GATE_CONTRACTS, ids=lambda item: item.gate)
+def test_both_spellings_of_every_contract_gate_are_accepted(contract: object) -> None:
+    for alias in {contract.gate, contract.studio_gate}:  # type: ignore[attr-defined]
+        assert approval_key(alias) == contract.approval_key  # type: ignore[attr-defined]
 
 
 def test_current_gate_for_approval_gate_maps_aliases() -> None:
