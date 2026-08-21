@@ -24,6 +24,13 @@ from typing import Any, Iterable, Iterator
 _GRAPH_READ_SCOPE_CACHE: ContextVar[dict[str, dict[str, Any] | None] | None] = (
     ContextVar("story_atom_graph_read_scope_cache", default=None)
 )
+# Decoding the graph once is not enough: every read model then re-flattens it
+# per cid-prefix. Memoise those projections for the same scope, keyed by the
+# identity of the decoded graph (the graph is retained alongside so its id
+# stays valid for as long as the projection is cached).
+_NODE_PROJECTION_CACHE: ContextVar[
+    dict[int, tuple[dict[str, Any], dict[str, list[dict[str, Any]]]]] | None
+] = ContextVar("story_atom_node_projection_cache", default=None)
 
 
 @contextmanager
@@ -34,9 +41,11 @@ def story_atom_graph_read_scope() -> Iterator[None]:
         yield
         return
     token = _GRAPH_READ_SCOPE_CACHE.set({})
+    projection_token = _NODE_PROJECTION_CACHE.set({})
     try:
         yield
     finally:
+        _NODE_PROJECTION_CACHE.reset(projection_token)
         _GRAPH_READ_SCOPE_CACHE.reset(token)
 
 
@@ -738,31 +747,25 @@ def merge_raw_and_rehydrated_fields(
     return merged
 
 
-def _nodes_by_prefix(graph: dict[str, Any], prefix: str) -> list[dict[str, Any]]:
-    """Flatten nodes of one cid-prefix into field dicts for translate.
+_NODE_META_KEYS = frozenset(
+    {
+        "cid",
+        "id",
+        "type",
+        "fields",
+        "rehydrated",
+        "wave",
+        "authored_by",
+        "run",
+        "scope",
+        "tags",
+        "created_at",
+        "updated_at",
+    }
+)
 
-    Rehydration is additive display only — see :func:`merge_raw_and_rehydrated_fields`.
 
-    Accepts both package-export shape (``fields`` bag on the node) and flat
-    fixture/test nodes (top-level keys). Flat keys other than package metadata
-    are treated as authored fields.
-    """
-    _META = frozenset(
-        {
-            "cid",
-            "id",
-            "type",
-            "fields",
-            "rehydrated",
-            "wave",
-            "authored_by",
-            "run",
-            "scope",
-            "tags",
-            "created_at",
-            "updated_at",
-        }
-    )
+def _project_nodes_by_prefix(graph: dict[str, Any], prefix: str) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for node in graph.get("nodes") or []:
         if not isinstance(node, dict):
@@ -776,12 +779,45 @@ def _nodes_by_prefix(graph: dict[str, Any], prefix: str) -> list[dict[str, Any]]
             fields = {
                 key: value
                 for key, value in node.items()
-                if key not in _META and value not in (None, "")
+                if key not in _NODE_META_KEYS and value not in (None, "")
             }
         rehyd = node.get("rehydrated") if isinstance(node.get("rehydrated"), dict) else {}
         re_fields = rehyd.get("fields") if isinstance(rehyd.get("fields"), dict) else {}
         out.append(merge_raw_and_rehydrated_fields(fields, re_fields, machine_cid=cid))
     return out
+
+
+def _nodes_by_prefix(graph: dict[str, Any], prefix: str) -> list[dict[str, Any]]:
+    """Flatten nodes of one cid-prefix into field dicts for translate.
+
+    Rehydration is additive display only — see :func:`merge_raw_and_rehydrated_fields`.
+
+    Accepts both package-export shape (``fields`` bag on the node) and flat
+    fixture/test nodes (top-level keys). Flat keys other than package metadata
+    are treated as authored fields.
+
+    Inside a read scope the per-prefix projection is memoised. A composite read
+    such as a workspace snapshot asks for the same prefixes thousands of times
+    (every picture resolves its own leaves and dialogue), and re-merging the
+    whole node list each time is what pushed mature projects past the Studio's
+    open timeout. Rows are handed out as per-call shallow copies, which is the
+    same ownership the uncached path gives: a fresh top-level dict whose nested
+    values still belong to the graph.
+    """
+    cache = _NODE_PROJECTION_CACHE.get()
+    if cache is None:
+        return _project_nodes_by_prefix(graph, prefix)
+    entry = cache.get(id(graph))
+    if entry is None or entry[0] is not graph:
+        # Hold the graph in the entry so its id cannot be recycled by another
+        # object while this projection is still cached.
+        entry = (graph, {})
+        cache[id(graph)] = entry
+    rows = entry[1].get(prefix)
+    if rows is None:
+        rows = _project_nodes_by_prefix(graph, prefix)
+        entry[1][prefix] = rows
+    return [dict(row) for row in rows]
 
 
 def _first(graph: dict[str, Any], prefix: str) -> dict[str, Any]:
