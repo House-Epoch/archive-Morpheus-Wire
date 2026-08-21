@@ -1,8 +1,23 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
+from pathlib import Path
 
 import web.sidecar_app as server
+
+
+def _stub_assert_project(_pid: str) -> Path:
+    return Path(".")
+
+
+def _with_stubbed_project(monkeypatch) -> None:
+    monkeypatch.setattr(server, "_assert_project", _stub_assert_project)
+    monkeypatch.setattr(
+        server,
+        "_worker_runtime",
+        replace(server._worker_runtime, assert_project=_stub_assert_project),
+    )
 
 
 def test_untagged_queue_rows_match_deploy_hermetic_worker(monkeypatch) -> None:
@@ -85,6 +100,7 @@ def test_project_worker_payload_filters_foreign_origin_rows(monkeypatch) -> None
             ]
 
     monkeypatch.setattr(server, "get_pipeline_jobs_persistence", lambda _client: FakePersistence())
+    _with_stubbed_project(monkeypatch)
 
     workers = asyncio.run(server._project_workers_payload_async("project_1"))
 
@@ -173,6 +189,7 @@ def test_project_worker_payload_marks_claimable_queued_rows(monkeypatch) -> None
             ]
 
     monkeypatch.setattr(server, "get_pipeline_jobs_persistence", lambda _client: FakePersistence())
+    _with_stubbed_project(monkeypatch)
 
     workers = asyncio.run(server._project_workers_payload_async("project_1"))
 
@@ -203,6 +220,10 @@ def test_pipeline_catchup_timeout_does_not_block_control_read(monkeypatch) -> No
     async def never_returns(_project_id: str) -> None:
         await asyncio.Event().wait()
 
+    async def no_repair(_project_id: str) -> bool:
+        return False
+
     monkeypatch.setattr(server, "_ensure_pipeline_catchup", never_returns)
+    monkeypatch.setattr(server, "_repair_approval_frontier_if_needed", no_repair)
 
     assert asyncio.run(server._ensure_pipeline_catchup_bounded("project_1")) is None

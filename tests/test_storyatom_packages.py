@@ -366,7 +366,6 @@ async def test_targeted_cast_state_executes_declared_parent_chain(
     ]
     assert calls == [
         ("cast_image", None),
-        ("cast_image", project / "cast" / "composites" / "cast_ren_ref.png"),
         (
             "cast_image",
             project / "cast" / "composites" / "cast_ren_age_ren_adult_ref.png",
@@ -428,7 +427,10 @@ async def test_package_native_references_keep_provider_operation_prefixes(
     )
 
     assert report.failed == []
-    assert len(prompts) == 3
+    assert report.blocked_ids == []
+    # The sole/primary age plate is a deterministic copy of cast_base, so only
+    # the base and wardrobe-state packages cross the provider boundary.
+    assert len(prompts) == 2
     cast_base_prefix = (
         "White gray gradient background fullbody image of this character "
         "in safe undergarments, neutral pose."
@@ -437,13 +439,13 @@ async def test_package_native_references_keep_provider_operation_prefixes(
     assert prompts[0].index("live action") < prompts[0].index(cast_base_prefix)
     assert prompts[0].index(cast_base_prefix) < prompts[0].index("name: Ren")
     assert prompts[0].index("name: Ren") < prompts[0].index("Ren has a narrow face")
-    assert prompts[1].index("Maintain identity of the reference image") < prompts[
-        1
-    ].index("Ren at the exact authored adult age")
-    assert prompts[2].index("Edit image: change the outfit") < prompts[2].index(
-        "Tarred oilskin coat"
+    assert prompts[1].index("Edit image: change the outfit") < prompts[1].index(
+        "wardrobe: top: tarred oilskin"
     )
     production = load_production_state(project)
+    assert production["artifacts"]["pkg_cast_ren_age_ren_adult"][
+        "selected_branch"
+    ] == "primary_age_passthrough"
     base_row = production["artifacts"]["pkg_cast_ren"]
     assert base_row["provider_operation_preset_hash"]
     base_row["provider_operation_preset_hash"] = ""
@@ -1007,8 +1009,8 @@ async def test_batch_replans_child_binding_after_stale_parent_regeneration(
     assert first.failed == []
 
     # Replace the supplied source while retaining the old complete package
-    # ledger. The next targeted batch must rematerialize base -> age -> state,
-    # and every generated child must be current against its new parent.
+    # ledger. The next targeted batch must rematerialize base -> age -> state.
+    # Primary age is a deterministic copy; only state crosses the provider.
     upload.write_bytes(b"operator-replacement")
     calls.clear()
     repaired = await execute_packages(
@@ -1029,7 +1031,7 @@ async def test_batch_replans_child_binding_after_stale_parent_regeneration(
     )
 
     assert repaired.failed == []
-    assert len(calls) == 2, [
+    assert len(calls) == 1, [
         (item.identity, item.readiness, item.reason) for item in planned
     ]
     assert [item.readiness for item in planned] == ["complete", "complete", "complete"]
