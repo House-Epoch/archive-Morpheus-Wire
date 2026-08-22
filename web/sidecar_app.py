@@ -2895,6 +2895,8 @@ async def _authorize_paid_stage_spend(
         authorize_spend_for_gate_approval,
         build_spend_plan,
         gate_approval_rel_path,
+        gate_spend_buffer_multiplier,
+        record_gate_spend_approval,
         spend_authorization_rel_path,
         spend_authorization_required,
     )
@@ -2902,6 +2904,34 @@ async def _authorize_paid_stage_spend(
 
     if not spend_authorization_required():
         return
+
+    async def _publish_durable_records(relative_paths: Sequence[str]) -> None:
+        """Upload spend records, treating a failed upload as fatal.
+
+        Approving the gate and then spawning a job whose spend record never
+        reached Storage is the exact state that burned minutes of authoring
+        before dying on SpendAuthorizationError. Check the *result*, not just
+        for a raised exception: ``_sync_project_asset_if_needed`` logs and
+        returns None on any upload failure (and when persistence is
+        unavailable), so an exception-only guard never fired and this
+        durability promise was not real.
+        """
+        for rel in relative_paths:
+            try:
+                published = await _sync_project_asset_if_needed(project_dir, rel)
+            except Exception as exc:  # noqa: BLE001 - surfaced as a retryable 503
+                published = None
+                upload_error: Exception | None = exc
+            else:
+                upload_error = None
+            if not published:
+                raise HTTPException(
+                    status_code=503,
+                    detail=(
+                        f"Could not persist the spend authorization ({rel}); "
+                        "no provider call was started. Retry the approval."
+                    ),
+                ) from upload_error
 
     def _storyatom_plan(stage_name: str):
         """Price this gate from the Story Atom graph — the thing that authored it.
@@ -2988,6 +3018,30 @@ async def _authorize_paid_stage_spend(
                     f"expected={captured_revision} current={plan_revision}"
                 ),
             )
+        # Per-item billing reserves credits at each provider call, but the
+        # worker's A-to-B binder can only re-finance a revision it holds a gate
+        # voucher for. Skipping the voucher here left the worker with nothing
+        # to bind: live 2026-08-22 frame_generation authored a new revision
+        # mid-job, auto-replan was rejected ("frames awaits an approved gate
+        # voucher"), and the job dead-ended on "Authored Story Atom revision
+        # changed during execution". The voucher must also be uploaded, since
+        # cloud-first hydration excludes reports/.
+        ceiling = round(
+            float(getattr(plan, "estimated_max_usd", 0.0) or 0.0)
+            * gate_spend_buffer_multiplier(stage),
+            6,
+        )
+        if plan is not None and ceiling > 0:
+            record_gate_spend_approval(
+                project_dir,
+                stage=stage,
+                actor_id=actor_id,
+                max_usd=ceiling,
+                gate=gate_name,
+                plan=plan,
+                defer_authoring_binding=defer_authoring_binding,
+            )
+            await _publish_durable_records([gate_approval_rel_path(stage)])
         await create_media_execution_authorization(
             project_dir=project_dir,
             stage=stage,
@@ -3083,32 +3137,10 @@ async def _authorize_paid_stage_spend(
     except (OSError, ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-    # Fatal on failure: approving the gate and then spawning a job whose
-    # spend record never reached Storage is the exact state that burned
-    # minutes of authoring before dying on SpendAuthorizationError.
     durable_records = [gate_approval_rel_path(stage)]
     if not defer_authoring_binding:
         durable_records.append(spend_authorization_rel_path(stage, plan.plan_hash))
-    for rel in durable_records:
-        try:
-            published = await _sync_project_asset_if_needed(project_dir, rel)
-        except Exception as exc:  # noqa: BLE001 - surfaced as a retryable 503
-            published = None
-            _upload_error: Exception | None = exc
-        else:
-            _upload_error = None
-        # Check the RESULT, not just for a raised exception:
-        # sync_project_asset_if_needed logs and returns None on ANY upload
-        # failure (and when persistence is unavailable), so an exception-only
-        # guard never fired and this durability promise was not real.
-        if not published:
-            raise HTTPException(
-                status_code=503,
-                detail=(
-                    f"Could not persist the spend authorization ({rel}); "
-                    "no provider call was started. Retry the approval."
-                ),
-            ) from _upload_error
+    await _publish_durable_records(durable_records)
 
     # The runtime consumes the Storage copy, while finance/audit consumes this
     # central row. Both must exist before the approval can start provider work.
