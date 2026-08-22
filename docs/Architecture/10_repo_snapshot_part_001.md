@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-22T19:18:06.565966+00:00`
+- Generated at: `2026-08-22T19:48:51.274741+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2072`
 - Text files embedded: `2029`
 - Binary files summarized: `43`
-- Total bytes scanned: `31975697`
+- Total bytes scanned: `31989932`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -196160,7 +196160,7 @@ class EnsemblePipeline:
         pipeline_run_id = str(
             self.config.get("runId")
             or os.getenv("MORPHEUSWIRE_CURRENT_RUN_ID")
-            or f"ensemble-cover-{self._graph().project.project_id}"
+            or f"ensemble-cover-{self.project_dir.name}"
         )
 
         def stream_subprocess(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess:
@@ -300914,13 +300914,25 @@ def _state_tag_from_variant_rel(cast_id: str, rel: str) -> str:
     return remainder or "base"
 
 
+def _cover_stamp_value(row: dict[str, Any], *keys: str) -> str:
+    """Read a consume-only stamp field from the row or its authored package."""
+    package = row.get("story_atom_package")
+    sources = (row, package if isinstance(package, dict) else {})
+    for key in keys:
+        for source in sources:
+            value = str(source.get(key) or "").strip()
+            if value:
+                return value
+    return ""
+
+
 def _project_cover_graph_from_production_state(project_dir: Path) -> dict[str, Any]:
     """Hydrate a cover-readable registry from package-native production rows.
 
-    Story Atom package projects persist rendered cast-state plates only in
-    ``graph/production_state.json``. When ``narrative_graph.v5.json`` is absent
-    or empty, cover selection used to return zero entities and ship no
-    reference images even though ``cast/variants/`` was fully populated.
+    Story Atom package projects persist rendered plates only in
+    ``graph/production_state.json``. Consume-only stamps key rows by
+    ``pkg_`` ids and use ``cast_base`` / ``cast_variant`` kinds, not the
+    retired narrative-v5 ``cast_state`` shape.
     """
     try:
         from pipeline.storyatom.production_state import load_production_state
@@ -300928,6 +300940,11 @@ def _project_cover_graph_from_production_state(project_dir: Path) -> dict[str, A
         return {}
 
     state = load_production_state(project_dir)
+    meta = state.get("meta") if isinstance(state.get("meta"), dict) else {}
+    # In-memory leftover-v5 derivation is not consume-only production state.
+    # Using it here would hide frames/props and look like v5 still owns cover.
+    if str(meta.get("backfilled_from") or "") == "graph/narrative_graph.v5.json":
+        return {}
     artifacts = state.get("artifacts") if isinstance(state.get("artifacts"), dict) else {}
     if not artifacts:
         return {}
@@ -300998,61 +301015,91 @@ def _project_cover_graph_from_production_state(project_dir: Path) -> dict[str, A
         image = str(row.get("image_artifact_id") or "").strip()
         if not image:
             continue
-        kind = str(row.get("kind") or "").strip().lower()
-        entity_id = str(row.get("entity_id") or "").strip()
-        cast_id = str(row.get("cast_id") or "").strip()
-        state_id = str(row.get("state_id") or "").strip()
-        age_id = str(row.get("age_id") or "").strip()
+        kind = str(
+            row.get("package_kind") or row.get("kind") or ""
+        ).strip().lower()
+        if kind in {"frame", "clip", "page"}:
+            continue
+        entity_id = _cover_stamp_value(
+            row, "entity_id", "cast_id", "location_id", "prop_id"
+        )
+        cast_id = _cover_stamp_value(row, "cast_id", "entity_id")
+        location_id = _cover_stamp_value(row, "location_id")
+        prop_id = _cover_stamp_value(row, "prop_id")
+        state_id = _cover_stamp_value(row, "state_id", "target_state_id")
+        age_id = _cover_stamp_value(row, "age_id", "target_age_id")
         name = str(row.get("visible_label") or "").strip()
         token = str(cid or "").strip()
+        token_kind = _cover_entity_kind(token)
 
-        if kind in {"cast_state", "cast_variant"} or state_id:
-            target_cast = cast_id or entity_id
-            if target_cast and _cover_entity_kind(target_cast) == "cast":
-                _append_cast_state(
-                    target_cast,
-                    state_id=state_id,
-                    age_id=age_id,
-                    image=image,
-                    name=name,
-                )
+        target_cast = (
+            cast_id
+            if _cover_entity_kind(cast_id) == "cast"
+            else entity_id
+            if _cover_entity_kind(entity_id) == "cast"
+            else token
+            if token_kind == "cast"
+            else ""
+        )
+        if (
+            kind.startswith("cast_")
+            or kind in {"cast", "cast_state"}
+            or state_id
+            or _cover_entity_kind(target_cast) == "cast"
+        ) and _cover_entity_kind(target_cast) == "cast":
+            if _path_is_cast_identity_reference(image, target_cast):
+                entry = _ensure_cast(target_cast, name=name)
+                if entry:
+                    entry["composite_path"] = image
+            _append_cast_state(
+                target_cast,
+                state_id=state_id,
+                age_id=age_id,
+                image=image,
+                name=name,
+            )
             continue
 
-        entity_kind = _cover_entity_kind(token)
-        if entity_kind == "cast" and not token.startswith("pkg_"):
-            entry = _ensure_cast(token, name=name)
-            if _path_is_cast_identity_reference(image, token):
-                entry["composite_path"] = image
-            elif _path_is_cast_state_reference(image, token):
-                _append_cast_state(
-                    token,
-                    state_id=state_id,
-                    age_id=age_id,
-                    image=image,
-                    name=name,
-                )
+        target_location = (
+            location_id
+            if _cover_entity_kind(location_id) == "location"
+            else entity_id
+            if _cover_entity_kind(entity_id) == "location"
+            else token
+            if token_kind == "location"
+            else ""
+        )
+        if kind.startswith("location") or _cover_entity_kind(target_location) == "location":
+            if target_location:
+                locations[target_location] = {
+                    "location_id": target_location,
+                    "name": name or target_location,
+                    "uploaded_base_identity": image,
+                }
             continue
 
-        if entity_kind == "location":
-            locations[token] = {
-                "location_id": token,
-                "name": name or token,
-                "uploaded_base_identity": image,
-            }
-            continue
-
-        if entity_kind == "prop":
-            props[token] = {
-                "prop_id": token,
-                "name": name or token,
-                "uploaded_base_identity": image,
-            }
+        target_prop = (
+            prop_id
+            if _cover_entity_kind(prop_id) == "prop"
+            else entity_id
+            if _cover_entity_kind(entity_id) == "prop"
+            else token
+            if token_kind == "prop"
+            else ""
+        )
+        if kind.startswith("prop") or _cover_entity_kind(target_prop) == "prop":
+            if target_prop:
+                props[target_prop] = {
+                    "prop_id": target_prop,
+                    "name": name or target_prop,
+                    "uploaded_base_identity": image,
+                }
 
     if not cast and not locations and not props:
         return {}
 
     return {
-        "schema_version": 5,
+        "cover_source": "production_state",
         "cast": cast,
         "locations": locations,
         "props": props,
@@ -301060,6 +301107,144 @@ def _project_cover_graph_from_production_state(project_dir: Path) -> dict[str, A
         "scenes": {},
         "frames": {},
     }
+
+
+def _project_cover_graph_from_storyatom(project_dir: Path) -> dict[str, Any]:
+    """Seed cover entity ids and names from the authored Story Atom graph.
+
+    This is not a translate: wardrobe, plates, and frames stay empty until
+    ``production_state`` or on-disk reference media fills them.
+    """
+    try:
+        from pipeline.storyatom.v15_graph import (
+            _nodes_by_prefix,
+            find_sandbox_dir,
+            load_project_graph,
+        )
+    except Exception:
+        return {}
+
+    sandbox = find_sandbox_dir(project_dir)
+    if sandbox is None:
+        return {}
+    sa_graph = load_project_graph(sandbox)
+    if not isinstance(sa_graph, dict):
+        return {}
+
+    cast: dict[str, dict[str, Any]] = {}
+    locations: dict[str, dict[str, Any]] = {}
+    props: dict[str, dict[str, Any]] = {}
+
+    def _node_name(row: dict[str, Any], cid: str) -> str:
+        fields = row.get("fields") if isinstance(row.get("fields"), dict) else {}
+        return str(
+            row.get("name")
+            or row.get("title")
+            or fields.get("name")
+            or fields.get("title")
+            or cid
+        ).strip()
+
+    for prefix in ("cast_", "xtr_", "crd_"):
+        for row in _nodes_by_prefix(sa_graph, prefix):
+            if not isinstance(row, dict):
+                continue
+            cid = str(row.get("cid") or row.get("id") or "").strip()
+            if _cover_entity_kind(cid) != "cast":
+                continue
+            cast[cid] = {
+                "cast_id": cid,
+                "name": _node_name(row, cid),
+                "states": [],
+            }
+    for prefix in ("loc_", "subloc_"):
+        for row in _nodes_by_prefix(sa_graph, prefix):
+            if not isinstance(row, dict):
+                continue
+            cid = str(row.get("cid") or row.get("id") or "").strip()
+            if _cover_entity_kind(cid) != "location":
+                continue
+            locations[cid] = {
+                "location_id": cid,
+                "name": _node_name(row, cid),
+            }
+    for row in _nodes_by_prefix(sa_graph, "prop_"):
+        if not isinstance(row, dict):
+            continue
+        cid = str(row.get("cid") or row.get("id") or "").strip()
+        if _cover_entity_kind(cid) != "prop":
+            continue
+        props[cid] = {
+            "prop_id": cid,
+            "name": _node_name(row, cid),
+        }
+
+    if not cast and not locations and not props:
+        return {}
+    return {
+        "cover_source": "story_atom",
+        "cast": cast,
+        "locations": locations,
+        "props": props,
+        "beats": {},
+        "scenes": {},
+        "frames": {},
+    }
+
+
+def _merge_cover_registries(
+    base: dict[str, Any], overlay: dict[str, Any]
+) -> dict[str, Any]:
+    """Overlay production plates onto Story Atom identity rows."""
+    if not overlay:
+        return dict(base) if base else {}
+    if not base:
+        return dict(overlay)
+
+    merged: dict[str, Any] = {
+        "cover_source": str(overlay.get("cover_source") or base.get("cover_source") or ""),
+        "cast": dict(base.get("cast") or {}),
+        "locations": dict(base.get("locations") or {}),
+        "props": dict(base.get("props") or {}),
+        "beats": dict(base.get("beats") or {}),
+        "scenes": dict(base.get("scenes") or {}),
+        "frames": dict(base.get("frames") or {}),
+    }
+    for key in ("cast", "locations", "props"):
+        current_registry = merged[key]
+        for entity_id, node in (overlay.get(key) or {}).items():
+            if not isinstance(node, dict):
+                continue
+            existing = current_registry.get(entity_id)
+            if not isinstance(existing, dict):
+                current_registry[entity_id] = dict(node)
+                continue
+            updated = dict(existing)
+            for field, value in node.items():
+                if field == "states" or value in (None, "", [], {}):
+                    continue
+                updated[field] = value
+            if key == "cast":
+                by_id: dict[str, dict[str, Any]] = {}
+                for state in list(updated.get("states") or []) + list(node.get("states") or []):
+                    if not isinstance(state, dict):
+                        continue
+                    state_id = str(state.get("state_id") or "").strip()
+                    if state_id:
+                        by_id[state_id] = state
+                if by_id:
+                    updated["states"] = list(by_id.values())
+            current_registry[entity_id] = updated
+    return merged
+
+
+def _story_atom_owns_cover(project_dir: Path) -> bool:
+    try:
+        from pipeline.storyatom.legacy_v5 import SOURCE_STORY_ATOM, classify_story_source
+
+        return classify_story_source(project_dir) == SOURCE_STORY_ATOM
+    except Exception:
+        return False
 
 
 def _normalize_v5_cover_graph(graph: dict[str, Any]) -> dict[str, Any]:
@@ -301115,27 +301300,21 @@ def _normalize_v5_cover_graph(graph: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _project_cover_graph_has_entities(graph: dict[str, Any]) -> bool:
-    return bool(
-        (graph.get("cast") or {})
-        or (graph.get("locations") or {})
-        or (graph.get("props") or {})
-        or (graph.get("frames") or {})
-        or (graph.get("beats") or {})
-    )
-
-
 def _project_cover_graph(project_dir: Path) -> dict[str, Any]:
-    """Load either the legacy graph or the canonical graph-v5 shape.
+    """Load the cover registry without reviving retired narrative-v5.
 
-    Cover art runs at the beginning of frame generation, before legacy media
-    materialization exists on direct projects. The cover still needs the
-    approved cast/location/prop and beat relationships at that point.
-
-    Package-native Story Atom projects may have no ``narrative_graph.v5.json``
-    at all; fall back to ``production_state.json`` so cast-state plates still
-    reach the poster subprocess.
+    Active Story Atom projects are consume-only. Cover plates live in
+    ``graph/production_state.json`` and on disk; leftover
+    ``narrative_graph.v5.json`` is superseded debris and must not win
+    over those plates or be rewritten. Legacy v5-only titles still use
+    the compatibility reader when no Story Atom graph or production
+    plates exist.
     """
+    production = _project_cover_graph_from_production_state(project_dir)
+    storyatom = _project_cover_graph_from_storyatom(project_dir)
+    if _story_atom_owns_cover(project_dir) or production:
+        return _merge_cover_registries(storyatom, production)
+
     graph = read_json_file(project_dir / "graph" / "narrative_graph.json", {})
     if (
         isinstance(graph, dict)
@@ -301153,17 +301332,10 @@ def _project_cover_graph(project_dir: Path) -> dict[str, Any]:
             v5_graph = loaded
 
     if isinstance(v5_graph, dict):
-        normalized = _normalize_v5_cover_graph(v5_graph)
-        if _project_cover_graph_has_entities(normalized):
-            return normalized
-
-    production = _project_cover_graph_from_production_state(project_dir)
-    if production:
-        return production
-
-    if isinstance(v5_graph, dict):
         return _normalize_v5_cover_graph(v5_graph)
     return {}
+
+
 def find_existing_rel_path(project_dir: Path, candidates: list[str]) -> str | None:
     for rel in candidates:
         if not rel:
@@ -301404,7 +301576,15 @@ def _cast_state_reference_candidates(
             add_variant_paths(state_tag, {}, source="frame_cast_state")
 
     if payload_image_path and _path_is_cast_state_reference(payload_image_path, cast_id):
-        add_candidate(payload_image_path, state_tag="payload", source="payload")
+        add_candidate(
+            payload_image_path,
+            state_tag=(
+                _state_tag_from_variant_rel(cast_id, payload_image_path)
+                if cast_id
+                else "payload"
+            ),
+            source="payload",
+        )
 
     try:
         from pipeline.storyatom.production_state import load_production_state
@@ -301416,7 +301596,7 @@ def _cast_state_reference_candidates(
             image = str(row.get("image_artifact_id") or "").strip()
             if not image:
                 continue
-            row_cast = str(row.get("cast_id") or row.get("entity_id") or "").strip()
+            row_cast = _cover_stamp_value(row, "cast_id", "entity_id")
             if cast_id and row_cast and row_cast != cast_id:
                 continue
             if not cast_id and row_cast:
@@ -301425,8 +301605,11 @@ def _cast_state_reference_candidates(
                 continue
             add_candidate(
                 image,
-                state_tag=str(row.get("state_id") or _state_tag_from_variant_rel(row_cast, image)),
-                age_tag=str(row.get("age_id") or "default"),
+                state_tag=str(
+                    _cover_stamp_value(row, "state_id", "target_state_id")
+                    or _state_tag_from_variant_rel(row_cast, image)
+                ),
+                age_tag=str(_cover_stamp_value(row, "age_id", "target_age_id") or "default"),
                 source="production_state",
             )
     except Exception:
@@ -600929,6 +601112,7 @@ from pipeline.project_cover import (
     MIN_VALID_SIZE,
     PROJECT_COVER_REFERENCE_QUOTA,
     ProjectCoverContext,
+    _project_cover_graph,
     build_project_cover_context,
     build_project_cover_summary,
     ensure_project_cover_art,
@@ -602767,6 +602951,211 @@ def test_cover_generation_sends_state_refs_with_media_prefix_and_narrative(
     assert "Narrative thread: attention versus desire" in seen["prompt"]
     assert "Mei watches Lin tend orchids" in seen["prompt"]
     assert "Use the provided reference images" in seen["prompt"]
+
+
+def _write_consume_only_production_state(
+    project: Path,
+    *,
+    state_path: str,
+    location_path: str = "",
+) -> None:
+    graph_dir = project / "graph"
+    graph_dir.mkdir(parents=True, exist_ok=True)
+    artifacts: dict[str, dict] = {
+        "pkg_cast_mei_base": {
+            "kind": "cast_base",
+            "package_kind": "cast_base",
+            "package_id": "pkg_cast_mei_base",
+            "entity_id": "cast_mei",
+            "image_artifact_id": "cast/composites/cast_mei_ref.png",
+            "visible_label": "Mei",
+            "story_atom_package": {"cast_id": "cast_mei", "package_kind": "cast_base"},
+        },
+        "pkg_cast_mei_state_training": {
+            "kind": "cast_variant",
+            "package_kind": "cast_variant",
+            "package_id": "pkg_cast_mei_state_training",
+            "entity_id": "cast_mei",
+            "state_id": "state_mei_everyday_training",
+            "age_id": "age_mei_adult",
+            "image_artifact_id": state_path,
+            "visible_label": "Mei Everyday",
+            "story_atom_package": {
+                "cast_id": "cast_mei",
+                "target_state_id": "state_mei_everyday_training",
+                "target_age_id": "age_mei_adult",
+            },
+        },
+    }
+    if location_path:
+        artifacts["pkg_loc_shop_base"] = {
+            "kind": "location_base",
+            "package_kind": "location_base",
+            "package_id": "pkg_loc_shop_base",
+            "entity_id": "loc_shop",
+            "image_artifact_id": location_path,
+            "visible_label": "The Shop",
+            "story_atom_package": {"location_id": "loc_shop"},
+        }
+    (graph_dir / "production_state.json").write_text(
+        json.dumps(
+            {
+                "schema": "morpheus.production_state/v1",
+                "revision": 1,
+                "media_style": "live_clear",
+                "artifacts": artifacts,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_cover_prefers_consume_only_stamps_over_leftover_v5(tmp_path: Path) -> None:
+    """Leftover narrative-v5 is superseded debris and must not hide live plates."""
+    project = tmp_path / "consume_cover"
+    project.mkdir()
+    state_path = "cast/variants/cast_mei_age_mei_adult_state_mei_everyday_training.png"
+    _touch(project, state_path)
+    _touch(project, "cast/composites/cast_mei_ref.png")
+    leftover = {
+        "schema_version": 5,
+        "cast": [
+            {
+                "cast_id": "cast_ghost",
+                "name": "Ghost From V5",
+                "states": [
+                    {
+                        "state_id": "on_duty",
+                        "reference_artifact_ids": ["cast/variants/cast_ghost_on_duty.png"],
+                    }
+                ],
+            }
+        ],
+        "locations": [],
+        "props": [],
+        "beats": [{"beat_id": "beat_1", "cast_ids": ["cast_ghost"]}],
+        "frames": [
+            {
+                "frame_id": "f_001",
+                "visible_entity_ids": ["cast_ghost"],
+            }
+        ],
+    }
+    (project / "graph").mkdir(parents=True, exist_ok=True)
+    leftover_path = project / "graph" / "narrative_graph.v5.json"
+    leftover_raw = json.dumps(leftover, indent=2) + "\n"
+    leftover_path.write_text(leftover_raw, encoding="utf-8")
+    _write_consume_only_production_state(project, state_path=state_path)
+    _write_sa_sandbox(
+        project,
+        [
+            {
+                "cid": "nar_attention_vs_desire",
+                "title": "attention versus desire",
+                "spine": "Mei watches Lin tend orchids for their own sake.",
+                "principals": ["cast_mei"],
+            },
+            {"cid": "cast_mei", "role": "protagonist", "name": "Mei"},
+        ],
+    )
+
+    graph = _project_cover_graph(project)
+    assert graph.get("cover_source") in {"production_state", "story_atom"}
+    assert "schema_version" not in graph
+    assert "cast_mei" in (graph.get("cast") or {})
+    assert "cast_ghost" not in (graph.get("cast") or {})
+
+    shipped = {item["entityId"] for item in project_cover_entity_candidates(project)}
+    assert "cast_mei" in shipped
+    assert "cast_ghost" not in shipped
+    assert leftover_path.read_text(encoding="utf-8") == leftover_raw
+
+
+def test_cover_generation_does_not_write_narrative_v5(tmp_path: Path) -> None:
+    project = tmp_path / "no_v5_cover"
+    project.mkdir()
+    state_path = "cast/variants/cast_mei_age_mei_adult_state_mei_everyday_training.png"
+    _touch(project, state_path)
+    _write_consume_only_production_state(project, state_path=state_path)
+    _write_sa_sandbox(
+        project,
+        [
+            {
+                "cid": "nar_attention_vs_desire",
+                "title": "attention versus desire",
+                "spine": "Mei watches Lin tend orchids for their own sake.",
+                "principals": ["cast_mei"],
+            },
+            {"cid": "cast_mei", "role": "protagonist", "name": "Mei"},
+        ],
+    )
+    (project / "project_manifest.json").write_text(
+        json.dumps({"projectName": "No V5 Cover"}), encoding="utf-8"
+    )
+    (project / "source_files").mkdir(exist_ok=True)
+    (project / "source_files" / "onboarding_config.json").write_text(
+        json.dumps({"mediaStyle": "live_clear"}), encoding="utf-8"
+    )
+    v5_path = project / "graph" / "narrative_graph.v5.json"
+    assert not v5_path.exists()
+
+    def fake_stream(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        out = Path(cmd[cmd.index("--out") + 1])
+        out.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (32, 48), (10, 10, 10)).save(out)
+        with out.open("ab") as handle:
+            handle.write(b"\0" * MIN_VALID_SIZE)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    generate_project_cover_art(
+        project,
+        dry_run=False,
+        force_regenerate=True,
+        context=_cover_context(
+            project,
+            fake_stream,
+            summary_builder=lambda path: build_project_cover_summary(
+                path, log_warn=lambda *_: None, use_llm=False
+            ),
+        ),
+    )
+
+    assert not v5_path.exists()
+    assert (project / "reports" / "project_cover.png").exists()
+    meta = json.loads((project / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
+    assert any(item.get("entityId") == "cast_mei" for item in meta.get("topEntities") or [])
+
+
+def test_cover_hydrates_pkg_stamps_without_cast_id_column(tmp_path: Path) -> None:
+    project = tmp_path / "pkg_stamps"
+    project.mkdir()
+    state_path = "cast/variants/cast_mei_age_mei_adult_state_mei_everyday_training.png"
+    location_path = "locations/primary/loc_shop.png"
+    _touch(project, state_path)
+    _touch(project, location_path)
+    _write_consume_only_production_state(
+        project, state_path=state_path, location_path=location_path
+    )
+    _write_sa_sandbox(
+        project,
+        [
+            {
+                "cid": "nar_attention_vs_desire",
+                "title": "attention versus desire",
+                "spine": "Mei watches Lin tend orchids for their own sake.",
+                "principals": ["cast_mei"],
+            },
+            {"cid": "cast_mei", "role": "protagonist", "name": "Mei"},
+            {"cid": "loc_shop", "name": "The Shop"},
+        ],
+    )
+
+    selected = {
+        item["entityId"]: item for item in project_cover_entity_candidates(project)
+    }
+    assert selected["cast_mei"]["imagePath"] == state_path
+    assert selected["cast_mei"]["imageKind"] == "cast_state"
+    assert selected["loc_shop"]["imagePath"] == location_path
 ```
 
 ## `tests/test_project_execution_fence_migration.py`
@@ -681750,614 +682139,6 @@ def create_entity_router(deps: EntityRouteDependencies) -> APIRouter:
             if failures:
                 response["failedStates"] = failures
         return response
-
-    return router
-```
-
-## `web/routes/frame_review.py`
-
-```python
-from __future__ import annotations
-
-import asyncio
-import tempfile
-from collections.abc import Awaitable, Callable
-from contextlib import suppress
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Any
-
-from fastapi import APIRouter, File, HTTPException, Response, UploadFile
-from fastapi.responses import FileResponse
-from starlette.background import BackgroundTask
-
-from pipeline.export_archives import (
-    IMAGE_EXTENSIONS,
-    VIDEO_EXTENSIONS,
-    ArchiveEntry,
-    ExportArchiveError,
-    StoryboardPanel,
-    assemble_export_archive,
-    comic_page_entries,
-    entity_reference_entries,
-    frame_prompt_entry_name,
-    frame_prompt_sidecar_text,
-    is_renderable_image,
-    read_project_export_asset,
-    write_frame_storyboard_pdf,
-    zip_safe_name,
-)
-from pipeline.export_archives import _load_graph as _load_graph_v5_model
-from web.workspace_graph_v5 import attach_direct_frame_image
-from pipeline.storyatom.production_state import load_production_state
-
-
-@dataclass(frozen=True)
-class FrameReviewRouteDependencies:
-    assert_project: Callable[[str], Path]
-    refresh_project_scaffold: Callable[..., Awaitable[None]]
-    workspace_snapshot: Callable[[str], dict[str, Any]]
-    get_assets_persistence: Callable[[], Any]
-    should_persist_rel_path: Callable[[str], bool]
-    timeline_image_rel_from_url: Callable[[str | None], str | None]
-    continue_workflow_gate: Callable[[str, str], Awaitable[dict[str, Any]]]
-    frame_upload_path: Callable[[Path, str, str], Path]
-    sync_project_asset_if_needed: Callable[[Path, str | Path], Awaitable[dict[str, Any] | None]]
-    mark_frame_regeneration_dirty: Callable[..., Awaitable[None]]
-    ensure_pipeline_catchup: Callable[[str], Awaitable[None]]
-    project_file_url: Callable[[str | Path], str]
-    log_exception: Callable[..., None]
-
-
-# Retained aliases: the zip assembly moved to pipeline/export_archives.py so
-# the terminal CLI shares it; existing imports of these names keep working.
-_zip_safe_name = zip_safe_name
-_read_project_export_asset = read_project_export_asset
-
-
-def _cleanup_temp_file(path: Path) -> None:
-    with suppress(OSError):
-        path.unlink(missing_ok=True)
-
-
-def _ordered_snapshot_frames(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
-    """Frame-review records in story order — the order both exports ship in."""
-    return sorted(
-        [
-            frame
-            for frame in (snapshot.get("storyboardFrames") or [])
-            if isinstance(frame, dict)
-        ],
-        key=lambda item: int(item.get("sequence") or 0),
-    )
-
-
-def _frame_prompt_text(frame: dict[str, Any]) -> str:
-    """The prompt the Frames tab shows, minus its UI placeholder.
-
-    Mirrors DetailPanel's prompt/image toggle so an exported ``.txt`` says
-    exactly what the card said.
-    """
-    for key in ("prompt", "shotDescription", "description"):
-        text = str(frame.get(key) or "").strip()
-        if text:
-            return text
-    return ""
-
-
-def _production_entity_entries(project_dir: Path) -> list[ArchiveEntry]:
-    """Entity reference archive rows from Morpheus production state."""
-    entries: list[ArchiveEntry] = []
-    seen: set[str] = set()
-    production = load_production_state(project_dir)
-    for cid, record in sorted((production.get("artifacts") or {}).items()):
-        if not isinstance(record, dict):
-            continue
-        kind = str(record.get("kind") or "").lower()
-        family = next(
-            (name for name in ("cast", "location", "prop") if name in kind),
-            "",
-        )
-        source_rel = str(record.get("image_artifact_id") or "").strip()
-        if not family or not source_rel or source_rel in seen:
-            continue
-        seen.add(source_rel)
-        ext = Path(source_rel).suffix.lower()
-        if ext not in IMAGE_EXTENSIONS:
-            ext = ".png"
-        entries.append(
-            ArchiveEntry(
-                entry_name=f"{family}/{zip_safe_name(str(cid), family)}{ext}",
-                source_rel=source_rel,
-                row={
-                    "cid": str(cid),
-                    "kind": kind,
-                    "imagePath": None,
-                    "sourceImageRel": source_rel,
-                },
-                path_key="imagePath",
-            )
-        )
-    return entries
-
-
-def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
-    """Compatibility routes for the Studio Frames tab.
-
-    These endpoints no longer generate storyboard grids or multi-frame
-    composite images. They operate on frame review records derived from
-    timeline frames while preserving the existing /storyboard URL contract.
-    """
-    router = APIRouter()
-
-    def _snapshot_asset_reader(project_dir: Path):
-        persistence = deps.get_assets_persistence()
-
-        async def read_asset(rel_path: str | None) -> bytes | None:
-            return await read_project_export_asset(
-                project_dir,
-                rel_path,
-                persistence,
-                should_persist_rel_path=deps.should_persist_rel_path,
-                log_exception=deps.log_exception,
-            )
-
-        return read_asset
-
-    @router.get("/api/projects/{project_id}/storyboard")
-    async def get_project_storyboard(project_id: str) -> Any:
-        return deps.workspace_snapshot(project_id)["storyboardFrames"]
-
-    @router.get("/api/projects/{project_id}/storyboard/images.zip")
-    async def download_project_frame_images(project_id: str) -> FileResponse:
-        project_dir = deps.assert_project(project_id)
-        await deps.refresh_project_scaffold(project_id, force=True)
-        snapshot = deps.workspace_snapshot(project_id)
-        frames = _ordered_snapshot_frames(snapshot)
-        entries: list[ArchiveEntry] = []
-        for idx, frame in enumerate(frames, start=1):
-            frame_id = str(frame.get("id") or f"frame_{idx:03d}")
-            image_rel = deps.timeline_image_rel_from_url(str(frame.get("imageUrl") or ""))
-            ext = Path(image_rel or "").suffix.lower()
-            if ext not in IMAGE_EXTENSIONS:
-                ext = ".png"
-            entry_name = f"frames/{idx:03d}_{zip_safe_name(frame_id, f'frame_{idx:03d}')}{ext}"
-            prompt_name = frame_prompt_entry_name(entry_name)
-            entries.append(
-                ArchiveEntry(
-                    entry_name=entry_name,
-                    source_rel=image_rel,
-                    row={
-                        "sequence": frame.get("sequence") or idx,
-                        "frameId": frame_id,
-                        "sceneId": frame.get("sceneId") or "",
-                        "shotType": frame.get("shotType") or "",
-                        "description": frame.get("description") or "",
-                        "imagePath": None,
-                        "promptPath": prompt_name,
-                        "sourceImageRel": image_rel,
-                    },
-                    path_key="imagePath",
-                    sidecar_name=prompt_name,
-                    sidecar_text=frame_prompt_sidecar_text(
-                        {
-                            "Frame": f"{idx:03d}",
-                            "Frame ID": frame_id,
-                            "Scene": frame.get("sceneId") or "",
-                            "Beat": frame.get("beatId") or "",
-                            "Shot": frame.get("shotType") or "",
-                            "Image": entry_name,
-                        },
-                        _frame_prompt_text(frame),
-                    ),
-                    sidecar_key="promptPath",
-                )
-            )
-        tmp = tempfile.NamedTemporaryFile(
-            prefix=f"{zip_safe_name(project_id, 'project')}_frames_",
-            suffix=".zip",
-            delete=False,
-        )
-        tmp_path = Path(tmp.name)
-        tmp.close()
-
-        assembly = await assemble_export_archive(
-            tmp_path,
-            entries,
-            index_name="frame_index.json",
-            index_meta={
-                "projectId": project_id,
-                "projectName": (snapshot.get("project") or {}).get("name") or project_id,
-            },
-            count_key="imageCount",
-            rows_key="frames",
-            read_asset=_snapshot_asset_reader(project_dir),
-        )
-
-        if assembly.written <= 0:
-            _cleanup_temp_file(tmp_path)
-            raise HTTPException(status_code=404, detail="No frame images are available to export yet.")
-
-        project_name = zip_safe_name((snapshot.get("project") or {}).get("name"), project_id)
-        return FileResponse(
-            tmp_path,
-            media_type="application/zip",
-            filename=f"{project_name}_frame_images.zip",
-            background=BackgroundTask(_cleanup_temp_file, tmp_path),
-            headers={"Cache-Control": "no-store"},
-        )
-
-    @router.get("/api/projects/{project_id}/storyboard/storyboard.pdf")
-    async def download_project_frame_storyboard_pdf(project_id: str) -> FileResponse:
-        """Second Frames-tab export style: a paged board, six frames per sheet.
-
-        The images zip ships the assets; this ships the read. Frames without a
-        rendered image are skipped rather than drawn as holes — a board is for
-        reading the story, and the zip's index is where missing renders are
-        already accounted for.
-        """
-        project_dir = deps.assert_project(project_id)
-        await deps.refresh_project_scaffold(project_id, force=True)
-        snapshot = deps.workspace_snapshot(project_id)
-        frames = _ordered_snapshot_frames(snapshot)
-        read_asset = _snapshot_asset_reader(project_dir)
-        panels: list[StoryboardPanel] = []
-        for idx, frame in enumerate(frames, start=1):
-            image_rel = deps.timeline_image_rel_from_url(str(frame.get("imageUrl") or ""))
-            data = await read_asset(image_rel)
-            # An unreadable asset costs its own panel, not the whole board: the
-            # writer is strict for direct callers, so handing it corrupt bytes
-            # would 422 an export whose other frames are all fine.
-            if not is_renderable_image(data):
-                continue
-            shot = str(frame.get("shotType") or "").replace("_", " ").strip()
-            scene = str(frame.get("sceneId") or "").strip()
-            heading = f"#{frame.get('sequence') or idx}"
-            if shot:
-                heading += f"  {shot}"
-            if scene:
-                heading += f"  -  {scene}"
-            panels.append(
-                StoryboardPanel(
-                    image=data,
-                    heading=heading,
-                    caption=str(frame.get("description") or "").strip()
-                    or _frame_prompt_text(frame),
-                )
-            )
-        if not panels:
-            raise HTTPException(
-                status_code=404, detail="No frame images are available to export yet."
-            )
-
-        project_label = (snapshot.get("project") or {}).get("name") or project_id
-        tmp = tempfile.NamedTemporaryFile(
-            prefix=f"{zip_safe_name(project_id, 'project')}_storyboard_",
-            suffix=".pdf",
-            delete=False,
-        )
-        tmp_path = Path(tmp.name)
-        tmp.close()
-        try:
-            # Decoding and re-encoding every frame is CPU-bound and scales with
-            # the board; off the event loop so a long project's export does not
-            # stall every other request on this worker.
-            await asyncio.to_thread(
-                write_frame_storyboard_pdf,
-                panels,
-                tmp_path,
-                title=f"{project_label} - Storyboard",
-            )
-        except ExportArchiveError as exc:
-            _cleanup_temp_file(tmp_path)
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        except Exception:
-            _cleanup_temp_file(tmp_path)
-            raise
-
-        project_name = zip_safe_name((snapshot.get("project") or {}).get("name"), project_id)
-        return FileResponse(
-            tmp_path,
-            media_type="application/pdf",
-            filename=f"{project_name}_storyboard.pdf",
-            background=BackgroundTask(_cleanup_temp_file, tmp_path),
-            headers={"Cache-Control": "no-store"},
-        )
-
-    @router.get("/api/projects/{project_id}/bible/entities.zip")
-    async def download_project_entity_references(project_id: str) -> FileResponse:
-        """Every rendered reference the bible holds, foldered by entity kind.
-
-        Cast wardrobe and age variants, location states and camera views, prop
-        states — all of it media the project already paid to render, and all of
-        it previously reachable only one image at a time through the entity
-        tabs.
-        """
-        project_dir = deps.assert_project(project_id)
-        await deps.refresh_project_scaffold(project_id, force=True)
-        snapshot = deps.workspace_snapshot(project_id)
-        entries = _production_entity_entries(project_dir)
-        if not entries:
-            try:
-                from pipeline.storyatom.graph_handle import open_story_atom_graph
-
-                if not open_story_atom_graph(project_dir).ready:
-                    graph = _load_graph_v5_model(project_dir)
-                    entries = entity_reference_entries(graph)
-            except ExportArchiveError:
-                entries = []
-        if not entries:
-            raise HTTPException(
-                status_code=404,
-                detail="No entity reference images are available to export yet.",
-            )
-        tmp = tempfile.NamedTemporaryFile(
-            prefix=f"{zip_safe_name(project_id, 'project')}_entities_",
-            suffix=".zip",
-            delete=False,
-        )
-        tmp_path = Path(tmp.name)
-        tmp.close()
-
-        assembly = await assemble_export_archive(
-            tmp_path,
-            entries,
-            index_name="entity_index.json",
-            index_meta={
-                "projectId": project_id,
-                "projectName": (snapshot.get("project") or {}).get("name") or project_id,
-            },
-            count_key="imageCount",
-            rows_key="entities",
-            read_asset=_snapshot_asset_reader(project_dir),
-        )
-        if assembly.written <= 0:
-            _cleanup_temp_file(tmp_path)
-            raise HTTPException(
-                status_code=404,
-                detail="No entity reference images are available to export yet.",
-            )
-
-        project_name = zip_safe_name((snapshot.get("project") or {}).get("name"), project_id)
-        return FileResponse(
-            tmp_path,
-            media_type="application/zip",
-            filename=f"{project_name}_entity_references.zip",
-            background=BackgroundTask(_cleanup_temp_file, tmp_path),
-            headers={"Cache-Control": "no-store"},
-        )
-
-    @router.get("/api/projects/{project_id}/comic/pages.zip")
-    async def download_project_comic_pages(project_id: str) -> FileResponse:
-        """The issue's drawn pages in reading order, assembled per request.
-
-        The export pass also writes this archive and uploads it, and that is
-        where it died: a page renders at 3584x4800 and ~20 MB, so a 30-page
-        issue is ~600 MB against a 50 MB Storage object cap and the PUT came
-        back 413 EntityTooLarge — taking the whole export with it, including
-        the PDF beside it (live 2026-08-05).
-
-        Every other archive the studio offers — frame images, video clips,
-        bible media — is built on demand and streamed, never stored, and has
-        no size ceiling for exactly this reason. This is the comic's page zip
-        on that same footing; downsampling was the alternative and it is the
-        wrong one, because individual full-resolution pages are the point of
-        this deliverable.
-        """
-        project_dir = deps.assert_project(project_id)
-        await deps.refresh_project_scaffold(project_id, force=True)
-        snapshot = deps.workspace_snapshot(project_id)
-        pages = sorted(
-            [
-                page
-                for page in (snapshot.get("comicPages") or [])
-                if isinstance(page, dict) and page.get("imageUrl")
-            ],
-            key=lambda page: int(page.get("number") or page.get("sequence") or 0),
-        )
-        entries: list[ArchiveEntry] = []
-        for index, page in enumerate(pages, start=1):
-            page_id = str(page.get("id") or f"page_{index:03d}")
-            source_rel = str(page.get("imagePath") or "").strip() or deps.timeline_image_rel_from_url(
-                str(page.get("imageUrl") or "")
-            )
-            ext = Path(source_rel or "").suffix.lower()
-            if ext not in IMAGE_EXTENSIONS:
-                ext = ".png"
-            entries.append(
-                ArchiveEntry(
-                    entry_name=f"pages/{index:03d}_{zip_safe_name(page_id, f'page_{index:03d}')}{ext}",
-                    source_rel=source_rel,
-                    row={
-                        "sequence": index,
-                        "pageId": page_id,
-                        "number": page.get("number") or index,
-                        "frameIds": list(page.get("frameIds") or []),
-                        "pagePath": None,
-                        "sourcePageRel": source_rel,
-                    },
-                    path_key="pagePath",
-                )
-            )
-        if not entries:
-            raise HTTPException(
-                status_code=404, detail="No comic pages have been drawn yet."
-            )
-        tmp = tempfile.NamedTemporaryFile(
-            prefix=f"{zip_safe_name(project_id, 'project')}_pages_",
-            suffix=".zip",
-            delete=False,
-        )
-        tmp_path = Path(tmp.name)
-        tmp.close()
-
-        assembly = await assemble_export_archive(
-            tmp_path,
-            entries,
-            index_name="page_index.json",
-            index_meta={
-                "projectId": project_id,
-                "projectName": (snapshot.get("project") or {}).get("name") or project_id,
-            },
-            count_key="pageCount",
-            rows_key="pages",
-            read_asset=_snapshot_asset_reader(project_dir),
-        )
-        if assembly.written <= 0:
-            _cleanup_temp_file(tmp_path)
-            raise HTTPException(
-                status_code=404, detail="No comic pages have been drawn yet."
-            )
-
-        project_name = zip_safe_name((snapshot.get("project") or {}).get("name"), project_id)
-        return FileResponse(
-            tmp_path,
-            media_type="application/zip",
-            filename=f"{project_name}_comic_pages.zip",
-            background=BackgroundTask(_cleanup_temp_file, tmp_path),
-            headers={"Cache-Control": "no-store"},
-        )
-
-    @router.get("/api/projects/{project_id}/script.md")
-    async def download_project_script(project_id: str) -> Response:
-        """The script as the Script tab renders it, as a file.
-
-        Read straight off the snapshot rather than re-derived, so the download
-        and the tab can never disagree about what the script says.
-        """
-        deps.assert_project(project_id)
-        snapshot = deps.workspace_snapshot(project_id)
-        script_text = str(snapshot.get("scriptText") or "").strip()
-        if not script_text:
-            raise HTTPException(status_code=404, detail="No script has been authored yet.")
-        project_name = zip_safe_name((snapshot.get("project") or {}).get("name"), project_id)
-        return Response(
-            content=script_text + "\n",
-            media_type="text/markdown; charset=utf-8",
-            headers={
-                "Content-Disposition": f'attachment; filename="{project_name}_script.md"',
-                "Cache-Control": "no-store",
-            },
-        )
-
-    @router.get("/api/projects/{project_id}/video/clips.zip")
-    async def download_project_video_clips(project_id: str) -> FileResponse:
-        project_dir = deps.assert_project(project_id)
-        await deps.refresh_project_scaffold(project_id, force=True)
-        snapshot = deps.workspace_snapshot(project_id)
-        frames = sorted(
-            [
-                frame
-                for frame in (snapshot.get("timelineFrames") or [])
-                if isinstance(frame, dict)
-            ],
-            key=lambda item: int(item.get("sequence") or 0),
-        )
-        seen_sources: set[str] = set()
-        entries: list[ArchiveEntry] = []
-        for idx, frame in enumerate(frames, start=1):
-            frame_id = str(frame.get("id") or f"frame_{idx:03d}")
-            video_rel = deps.timeline_image_rel_from_url(str(frame.get("videoUrl") or ""))
-            if not video_rel or video_rel in seen_sources:
-                continue
-            seen_sources.add(video_rel)
-            ext = Path(video_rel or "").suffix.lower()
-            if ext not in VIDEO_EXTENSIONS:
-                ext = ".mp4"
-            entries.append(
-                ArchiveEntry(
-                    entry_name=f"clips/{idx:03d}_{zip_safe_name(frame_id, f'frame_{idx:03d}')}{ext}",
-                    source_rel=video_rel,
-                    row={
-                        "sequence": frame.get("sequence") or idx,
-                        "frameId": frame_id,
-                        "videoPath": None,
-                        "sourceVideoRel": video_rel,
-                        "duration": frame.get("duration"),
-                    },
-                    path_key="videoPath",
-                )
-            )
-        tmp = tempfile.NamedTemporaryFile(
-            prefix=f"{zip_safe_name(project_id, 'project')}_clips_",
-            suffix=".zip",
-            delete=False,
-        )
-        tmp_path = Path(tmp.name)
-        tmp.close()
-
-        assembly = await assemble_export_archive(
-            tmp_path,
-            entries,
-            index_name="clip_index.json",
-            index_meta={
-                "projectId": project_id,
-                "projectName": (snapshot.get("project") or {}).get("name") or project_id,
-            },
-            count_key="clipCount",
-            rows_key="clips",
-            read_asset=_snapshot_asset_reader(project_dir),
-        )
-
-        if assembly.written <= 0:
-            _cleanup_temp_file(tmp_path)
-            raise HTTPException(status_code=404, detail="No video clips are available to export yet.")
-
-        project_name = zip_safe_name((snapshot.get("project") or {}).get("name"), project_id)
-        return FileResponse(
-            tmp_path,
-            media_type="application/zip",
-            filename=f"{project_name}_video_clips.zip",
-            background=BackgroundTask(_cleanup_temp_file, tmp_path),
-            headers={"Cache-Control": "no-store"},
-        )
-
-    @router.post("/api/projects/{project_id}/storyboard/generate")
-    async def generate_project_storyboard(project_id: str) -> Any:
-        deps.assert_project(project_id)
-        await deps.ensure_pipeline_catchup(project_id)
-        return deps.workspace_snapshot(project_id)["storyboardFrames"]
-
-    @router.post("/api/projects/{project_id}/storyboard/approve")
-    async def approve_project_storyboard(project_id: str) -> Any:
-        snapshot = await deps.continue_workflow_gate(project_id, "references")
-        return snapshot["storyboardFrames"]
-
-    @router.post("/api/projects/{project_id}/storyboard/{frame_id}/upload")
-    async def upload_storyboard_frame(
-        project_id: str,
-        frame_id: str,
-        image: UploadFile = File(...),
-    ) -> dict[str, str]:
-        project_dir = deps.assert_project(project_id)
-        target = deps.frame_upload_path(project_dir, frame_id, image.filename or ".png")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(await image.read())
-        await deps.sync_project_asset_if_needed(project_dir, target.relative_to(project_dir))
-        from pipeline.storyatom.graph_handle import open_story_atom_graph
-
-        story_atom = open_story_atom_graph(project_dir)
-        if story_atom.ready:
-            story_atom.stamp_image(
-                frame_id,
-                image_artifact_id=target.relative_to(project_dir).as_posix(),
-                status="complete",
-            )
-            story_atom.save_production()
-        else:
-            attach_direct_frame_image(
-                project_dir,
-                frame_id,
-                target.relative_to(project_dir).as_posix(),
-                reason="frame_reference_uploaded",
-            )
-        await deps.mark_frame_regeneration_dirty(
-            "frame_reference_uploaded",
-            source="ui_frame_upload",
-            subject_id=frame_id,
-        )
-        await deps.ensure_pipeline_catchup(project_id)
-        return {"imageUrl": deps.project_file_url(target.relative_to(project_dir))}
 
     return router
 ```
