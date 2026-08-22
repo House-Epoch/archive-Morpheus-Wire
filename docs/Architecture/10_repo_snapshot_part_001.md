@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-22T13:08:27.674166+00:00`
+- Generated at: `2026-08-22T17:18:18.720046+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
-- Included files: `2058`
-- Text files embedded: `2015`
+- Included files: `2061`
+- Text files embedded: `2018`
 - Binary files summarized: `43`
-- Total bytes scanned: `31908717`
+- Total bytes scanned: `31924690`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -1096,7 +1096,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 COPY --from=frontend-build /app/apps/morpheus-studio/dist /app/apps/morpheus-studio/dist
 
-# Story Atom is a git submodule (vendors/story_atom, branch morpheus). Railway
+# Story Atom is a git submodule (vendors/story_atom, branch main). Railway
 # GitHub checkouts do not populate submodule trees, so restore the pin when the
 # package is missing. Set service variable GITHUB_TOKEN (repo scope) so the
 # private houseepoch/story-atom clone succeeds at build time.
@@ -141416,7 +141416,7 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Branch pin: **`fix/morpheus-authoring-revision`** @ `2bb43147f2593ba53826a07c468670b6853e5c19` (**#60 agent-authoritative package contract** — scoped generation handoffs carry a package fingerprint over exact agent-emitted truth; includes #58 layered video directing v2).
+- Branch pin: **`main`** @ `a6e09443571767ccf10f47a00f7333dab0354fb4` (outline packet after wave 3.5, scripts/frames packet after wave 7, extras get age and dress).
   Graph projection follows explicit fields and edges mechanically; it does not
   infer owners, prompts, required references, semantic order, or creative
   defaults. Missing or malformed authored facts become package gaps. Bump only
@@ -404740,6 +404740,226 @@ __all__ = [
 ]
 ```
 
+## `pipeline/storyatom/presentation.py`
+
+```python
+"""Read Story Atom outline and scripts packets without rewriting them.
+
+Story Atom writes ``graph/outline_package.json`` after wave 3.5 and
+``graph/scripts_package.json`` after wave 7. Those packets are the UI contract
+for the outline tab/source and the script/frames gate. Morpheus only loads
+what is already there.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from pipeline.storyatom.v15_graph import find_sandbox_dir
+
+LOGGER = logging.getLogger(__name__)
+
+OUTLINE_FORMAT = "storyatom.outline_package.v1"
+SCRIPTS_FORMAT = "storyatom.scripts_package.v1"
+OUTLINE_RELPATH = "graph/outline_package.json"
+SCRIPTS_RELPATH = "graph/scripts_package.json"
+
+
+def _text(value: Any) -> str:
+    return str(value or "").strip()
+
+
+@dataclass(frozen=True)
+class PresentationPacket:
+    """One authored presentation packet Story Atom already wrote."""
+
+    kind: str
+    format: str
+    wave: str
+    path: str
+    text: str
+    payload: dict[str, Any]
+
+    @property
+    def available(self) -> bool:
+        return bool(self.format and self.payload)
+
+
+def _sandbox_graph_file(project_dir: Path | str, relpath: str) -> Path | None:
+    sandbox = find_sandbox_dir(project_dir)
+    if sandbox is None:
+        return None
+    path = sandbox / relpath
+    try:
+        if path.is_file():
+            return path
+    except OSError:
+        return None
+    return None
+
+
+def _load_packet(
+    project_dir: Path | str,
+    *,
+    kind: str,
+    relpath: str,
+    expected_format: str,
+) -> PresentationPacket | None:
+    path = _sandbox_graph_file(project_dir, relpath)
+    if path is None:
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+        LOGGER.warning("storyatom_%s_unreadable path=%s error=%s", kind, path, exc)
+        return None
+    if not isinstance(payload, dict):
+        LOGGER.warning("storyatom_%s_invalid path=%s", kind, path)
+        return None
+    fmt = _text(payload.get("format"))
+    if fmt and fmt != expected_format:
+        LOGGER.warning(
+            "storyatom_%s_format_unexpected path=%s format=%s expected=%s",
+            kind,
+            path,
+            fmt,
+            expected_format,
+        )
+    return PresentationPacket(
+        kind=kind,
+        format=fmt or expected_format,
+        wave=_text(payload.get("wave")),
+        path=path.as_posix(),
+        text=str(payload.get("text") or ""),
+        payload=payload,
+    )
+
+
+def load_outline_package(project_dir: Path | str) -> PresentationPacket | None:
+    """Wave-3.5 outline packet, or None when Story Atom has not written it."""
+    return _load_packet(
+        project_dir,
+        kind="outline",
+        relpath=OUTLINE_RELPATH,
+        expected_format=OUTLINE_FORMAT,
+    )
+
+
+def load_scripts_package(project_dir: Path | str) -> PresentationPacket | None:
+    """Wave-7 scripts/frames packet, or None when Story Atom has not written it."""
+    return _load_packet(
+        project_dir,
+        kind="scripts",
+        relpath=SCRIPTS_RELPATH,
+        expected_format=SCRIPTS_FORMAT,
+    )
+
+
+def overlay_outline_sockets(
+    surface: dict[str, Any],
+    packet: PresentationPacket | None,
+) -> dict[str, Any]:
+    """Fill outline synopsis sockets from the packet when Story Atom wrote them."""
+    if packet is None or not packet.payload:
+        return surface
+    synopsis = next(
+        (row for row in (packet.payload.get("synopsis") or []) if isinstance(row, dict)),
+        None,
+    )
+    strings = synopsis.get("strings") if isinstance(synopsis, dict) else {}
+    if not isinstance(strings, dict):
+        strings = {}
+    mapping = {
+        "premise": "outline.synopsis.premise",
+        "follows": "outline.synopsis.follows",
+        "turns_on": "outline.synopsis.turnsOn",
+        "changes": "outline.synopsis.changes",
+        "costs": "outline.synopsis.costs",
+        "ends_on": "outline.synopsis.endsOn",
+        "not_this": "outline.synopsis.notThis",
+    }
+    values = dict(surface.get("values") or {})
+    labels = dict(surface.get("labels") or {})
+    unresolved = [
+        item
+        for item in (surface.get("unresolved") or [])
+        if item not in mapping.values()
+    ]
+    filled = False
+    for src, dest in mapping.items():
+        text = _text(strings.get(src))
+        if not text:
+            continue
+        values[dest] = text
+        labels.setdefault(dest, dest.rsplit(".", 1)[-1])
+        filled = True
+    if not filled:
+        return surface
+    return {
+        **surface,
+        "values": values,
+        "labels": labels,
+        "unresolved": unresolved,
+        "ready": True,
+        "source": "outline_package",
+    }
+
+
+def packet_snapshot(packet: PresentationPacket | None) -> dict[str, Any] | None:
+    """Studio-facing view of one packet. No reconstruction."""
+    if packet is None:
+        return None
+    payload = packet.payload
+    return {
+        "format": packet.format,
+        "wave": packet.wave,
+        "path": packet.path,
+        "text": packet.text,
+        "available": True,
+        "synopsis": payload.get("synopsis") if isinstance(payload.get("synopsis"), list) else [],
+        "arcs": payload.get("arcs") if isinstance(payload.get("arcs"), list) else [],
+        "events": payload.get("events") if isinstance(payload.get("events"), list) else [],
+        "containers": payload.get("containers") if isinstance(payload.get("containers"), list) else [],
+        "orphans": payload.get("orphans") if isinstance(payload.get("orphans"), list) else [],
+        "gaps": _collect_gaps(payload),
+    }
+
+
+def _collect_gaps(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    gaps: list[dict[str, Any]] = []
+    for event in payload.get("events") or []:
+        if isinstance(event, dict):
+            gaps.extend(row for row in (event.get("gaps") or []) if isinstance(row, dict))
+    for container in payload.get("containers") or []:
+        if not isinstance(container, dict):
+            continue
+        gaps.extend(row for row in (container.get("gaps") or []) if isinstance(row, dict))
+        for frame in container.get("frames") or []:
+            if isinstance(frame, dict):
+                gaps.extend(row for row in (frame.get("gaps") or []) if isinstance(row, dict))
+    for frame in payload.get("orphans") or []:
+        if isinstance(frame, dict):
+            gaps.extend(row for row in (frame.get("gaps") or []) if isinstance(row, dict))
+    return gaps
+
+
+__all__ = [
+    "OUTLINE_FORMAT",
+    "OUTLINE_RELPATH",
+    "PresentationPacket",
+    "SCRIPTS_FORMAT",
+    "SCRIPTS_RELPATH",
+    "load_outline_package",
+    "load_scripts_package",
+    "overlay_outline_sockets",
+    "packet_snapshot",
+]
+```
+
 ## `pipeline/storyatom/production_state.py`
 
 ```python
@@ -413129,7 +413349,12 @@ def find_sandbox_dir(project_dir: Path | str) -> Path | None:
     def _stamp(child: Path) -> float:
         graph = child / "graph"
         newest = 0.0
-        for name in ("project_graph.json", "generation_packages.json"):
+        for name in (
+            "project_graph.json",
+            "generation_packages.json",
+            "outline_package.json",
+            "scripts_package.json",
+        ):
             path = graph / name
             try:
                 if path.is_file():
@@ -436202,7 +436427,7 @@ fi
 if [ -f "${story_atom_dir}/storyatom/__init__.py" ]; then
   echo "story_atom present at '${installed_ref:-unknown}' but pin is ${story_atom_ref}; re-cloning"
 else
-  echo "story_atom submodule missing; cloning morpheus @ ${story_atom_ref}"
+  echo "story_atom submodule missing; cloning main @ ${story_atom_ref}"
 fi
 rm -rf "${story_atom_dir}"
 
@@ -436216,12 +436441,14 @@ if [ -z "${token}" ]; then
   exit 1
 fi
 
-git clone --depth 1 -b morpheus \
+# Story Atom's integration line for this repo is main. The historical
+# `morpheus` branch is weeks behind and must not be the clone default.
+git clone --depth 1 -b main \
   "https://x-access-token:${token}@github.com/houseepoch/story-atom.git" \
   "${story_atom_dir}"
 unset token
 
-# The pin may already be the morpheus tip, in which case the explicit fetch is
+# The pin may already be the main tip, in which case the explicit fetch is
 # redundant and may fail harmlessly. What matters is where HEAD ends up.
 git -C "${story_atom_dir}" fetch --depth 1 origin "${story_atom_ref}" 2>/dev/null \
   && git -C "${story_atom_dir}" checkout -q "${story_atom_ref}" 2>/dev/null \
@@ -631603,6 +631830,132 @@ def test_comic_page_number_and_sfx_come_from_the_authored_nodes() -> None:
     assert panel["prop_state"][0]["state_id"] == "mode_ledger_shut"
 ```
 
+## `tests/test_storyatom_consume_only_run.py`
+
+```python
+"""Fresh-project proof: Morpheus media consumes Story Atom's packaged stamp."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+from pipeline.ensemble import worker_bridge
+from pipeline.storyatom.adapter import run_stage1, run_stage3, run_stage4
+from pipeline.storyatom.consumption import resolve_presentation_revision
+from pipeline.storyatom.readiness import inspect_sandbox
+from pipeline.storyatom.testing import FixtureStoryAtomEngine
+from tests.test_ensemble_worker_bridge import _args, _flag_value
+from tests.test_storyatom_adapter import _make_project
+
+
+def _revision(project: Path) -> str:
+    packaged, _source, _available = resolve_presentation_revision(project)
+    return str(packaged or "")
+
+
+def test_fresh_fixture_project_authors_pictures_then_frames_are_consume_only(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    project = _make_project(tmp_path, scope="short_story")
+    engine = FixtureStoryAtomEngine()
+
+    from pipeline.project_runtime_config import read_onboarding_config
+    from pipeline.storyatom.adapter import sandbox_root, storyatom_project_id
+
+    sandbox = sandbox_root(project) / storyatom_project_id(
+        project, read_onboarding_config(project)
+    )
+
+    assert run_stage1(project, engine).ok
+    assert run_stage3(project, engine).ok
+    after_beats = inspect_sandbox(sandbox, "short_story")
+    assert after_beats.script.complete is True
+    revision_after_beats = _revision(project)
+
+    assert run_stage4(project, engine).ok
+    after_pictures = inspect_sandbox(sandbox, "short_story")
+    assert after_pictures.pictures.complete is True
+    revision_after_pictures = _revision(project)
+    assert revision_after_pictures
+    assert revision_after_pictures != revision_after_beats
+
+    frame_plan = worker_bridge.build_command_plan(
+        _args("frame_generation", project_dir=project)
+    )
+    assert [label for label, _ in frame_plan] == ["Native_media_render_frames"]
+    assert all("pipeline.storyatom" not in command for _label, command in frame_plan)
+
+    children: list[list[str]] = []
+
+    async def run_child(command, _active):
+        children.append(command)
+        return 0
+
+    monkeypatch.setattr(worker_bridge, "_run_child", run_child)
+    result = asyncio.run(
+        worker_bridge._main_async(
+            _args(
+                "frame_generation",
+                project_dir=project,
+                expected_revision=revision_after_pictures,
+            )
+        )
+    )
+    assert result == 0
+    assert children and children[0][1:3] == ["-m", "pipeline.media.cli"]
+    assert _revision(project) == revision_after_pictures
+
+
+def test_fresh_fixture_video_adopts_packaged_stamp_without_failing(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    project = _make_project(tmp_path, scope="short_story")
+    engine = FixtureStoryAtomEngine()
+    assert run_stage1(project, engine).ok
+    assert run_stage3(project, engine).ok
+    assert run_stage4(project, engine).ok
+    pictures_revision = _revision(project)
+    assert pictures_revision
+
+    from pipeline.storyatom.adapter import run_stage_video
+
+    assert run_stage_video(project, engine).ok
+    video_revision = _revision(project)
+    assert video_revision
+    assert video_revision != pictures_revision
+
+    monkeypatch.setattr(
+        "pipeline.storyatom.consumption.resolve_presentation_revision",
+        lambda *_args, **_kwargs: (video_revision, "package", True),
+    )
+    children: list[list[str]] = []
+
+    async def run_child(command, _active):
+        children.append(command)
+        return 0
+
+    monkeypatch.setattr(worker_bridge, "_run_child", run_child)
+    result = asyncio.run(
+        worker_bridge._main_async(
+            _args(
+                "video_generation",
+                target_phase=6,
+                project_dir=project,
+                expected_revision=pictures_revision,
+            )
+        )
+    )
+    assert result == 0
+    assert [command[1:3] for command in children] == [
+        ["-m", "pipeline.storyatom"],
+        ["-m", "pipeline.media.cli"],
+    ]
+    assert _flag_value(children[1], "--expected-authoring-revision") == video_revision
+```
+
 ## `tests/test_storyatom_dialogue_fidelity.py`
 
 ```python
@@ -637688,6 +638041,119 @@ def test_separate_page_numbers_stay_separate_pages(tmp_path: Path) -> None:
         [graph.beats[0].beat_id],
         [graph.beats[1].beat_id],
     ]
+```
+
+## `tests/test_storyatom_presentation.py`
+
+```python
+"""Outline and scripts packets are consumed, not reconstructed."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from pipeline.storyatom.presentation import (
+    OUTLINE_FORMAT,
+    SCRIPTS_FORMAT,
+    load_outline_package,
+    load_scripts_package,
+    overlay_outline_sockets,
+    packet_snapshot,
+)
+
+
+def _sandbox(tmp_path: Path) -> Path:
+    sandbox = tmp_path / "story_atom" / "proj"
+    graph = sandbox / "graph"
+    graph.mkdir(parents=True)
+    (graph / "project_graph.json").write_text("{}", encoding="utf-8")
+    return sandbox
+
+
+def test_outline_package_feeds_outline_sockets(tmp_path: Path) -> None:
+    sandbox = _sandbox(tmp_path)
+    (sandbox / "graph" / "outline_package.json").write_text(
+        json.dumps(
+            {
+                "format": OUTLINE_FORMAT,
+                "wave": "3.5",
+                "synopsis": [
+                    {
+                        "cid": "syn_main",
+                        "strings": {
+                            "premise": "Mei keeps the ledger.",
+                            "follows": "Mei",
+                            "turns_on": "The bell.",
+                        },
+                    }
+                ],
+                "arcs": [],
+                "events": [],
+                "text": "#synopsis\tsyn_main\npremise\tMei keeps the ledger.\n",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    packet = load_outline_package(tmp_path)
+    assert packet is not None
+    assert packet.format == OUTLINE_FORMAT
+    assert packet.wave == "3.5"
+    overlay = overlay_outline_sockets(
+        {"surface": "outline", "values": {}, "labels": {}, "unresolved": ["outline.synopsis.premise"], "ready": False},
+        packet,
+    )
+    assert overlay["source"] == "outline_package"
+    assert overlay["values"]["outline.synopsis.premise"] == "Mei keeps the ledger."
+    assert overlay["values"]["outline.synopsis.follows"] == "Mei"
+    assert "outline.synopsis.premise" not in overlay["unresolved"]
+    snap = packet_snapshot(packet)
+    assert snap is not None
+    assert "Mei keeps the ledger." in snap["text"]
+
+
+def test_scripts_package_is_the_frames_gate_text(tmp_path: Path) -> None:
+    sandbox = _sandbox(tmp_path)
+    (sandbox / "graph" / "scripts_package.json").write_text(
+        json.dumps(
+            {
+                "format": SCRIPTS_FORMAT,
+                "wave": "7",
+                "containers": [
+                    {
+                        "cid": "scene_0001",
+                        "kind": "scene",
+                        "frames": [
+                            {
+                                "cid": "frame_scene_0001_0001",
+                                "gaps": [{"cid": "xtr_xiao_hong", "what": "extra edged here is not in the store"}],
+                            }
+                        ],
+                        "gaps": [],
+                    }
+                ],
+                "orphans": [],
+                "text": "#scene\tscene_0001\n#frame\tframe_scene_0001_0001\n",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    packet = load_scripts_package(tmp_path)
+    assert packet is not None
+    assert packet.wave == "7"
+    snap = packet_snapshot(packet)
+    assert snap is not None
+    assert snap["text"].startswith("#scene")
+    assert snap["gaps"][0]["cid"] == "xtr_xiao_hong"
+
+
+def test_missing_packets_are_none(tmp_path: Path) -> None:
+    _sandbox(tmp_path)
+    assert load_outline_package(tmp_path) is None
+    assert load_scripts_package(tmp_path) is None
+    assert packet_snapshot(None) is None
 ```
 
 ## `tests/test_storyatom_progression_contract.py`
@@ -659471,7 +659937,7 @@ async def test_a_completed_response_with_no_clip_is_a_failure_not_a_success(
 ## `vendors/STORY_ATOM_REF`
 
 ```
-ea82c1d643e1ac20627e43d79406a73116c7d777
+a6e09443571767ccf10f47a00f7333dab0354fb4
 ```
 
 ## `web/__init__.py`
@@ -681775,451 +682241,4 @@ def register_gateway_bridge_lease_routes(
     @app.post("/bridge/projects/{project_id}/lease/claim")
     async def bridge_claim_write_lease_route(project_id: str, request: Request) -> dict[str, Any]:
         return await bridge_claim_write_lease(project_id, request, deps=deps_factory())
-```
-
-## `web/routes/gateway_bridge_media.py`
-
-```python
-from __future__ import annotations
-
-import asyncio
-import logging
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Any, Awaitable, Callable
-
-import httpx
-from fastapi import FastAPI, HTTPException, Request
-from pydantic import BaseModel, Field
-
-from media.paths import indexed_asset_kind_for_media_kind, relative_media_path_candidates
-
-
-@dataclass(frozen=True)
-class GatewayBridgeMediaDependencies:
-    require_authenticated_user: Callable[[Request], Awaitable[dict[str, Any]]]
-    resolve_authorized_project_dir: Callable[[str, str], Awaitable[Path]]
-    get_assets_persistence: Callable[[Any], Any]
-    media_mirror: Any
-    current_correlation_id: Callable[[], str | None]
-    gateway_log: Callable[..., None]
-    # Optional observer credential resolver (share-token → ShareAccess). Media
-    # signing is a pure read, so a valid view-only link may use it without a
-    # bearer. None disables observer access.
-    resolve_share_access: Callable[[Request, str], Awaitable[Any | None]] | None = None
-
-
-# Per-project asset index cache.
-#
-# Signing is per media FILE, and the studio asks for every visible asset as
-# soon as a workspace opens. Each call previously did its own
-# get_asset_by_rel_path round trip, so opening a project with ~1000 assets
-# fired hundreds of concurrent single-row queries against
-# morpheuswire_project_assets. Measured live on railway-dev 2026-07-24:
-# 326 lookups for one project open, which drained the 100-connection Supabase
-# pool and turned into 500s on unrelated endpoints (/api/economy/*).
-#
-# One paged read per project per TTL, shared by every signing request, with
-# single-flight so a cold cache cannot stampede either.
-_ASSET_INDEX_TTL_SECONDS = 20.0
-_asset_index_cache: dict[str, tuple[float, dict[str, dict[str, Any]]]] = {}
-_asset_index_locks: dict[str, asyncio.Lock] = {}
-
-
-def _normalized_rel_path(value: str) -> str:
-    return Path(value).as_posix().lstrip("./")
-
-
-def reset_asset_index_cache() -> None:
-    """Drop the cached per-project asset index (tests)."""
-    _asset_index_cache.clear()
-    _asset_index_locks.clear()
-
-
-async def _project_asset_index(persistence: Any, project_id: str) -> dict[str, dict[str, Any]]:
-    """logical_path -> asset row for `project_id`, cached briefly."""
-    cached = _asset_index_cache.get(project_id)
-    now = asyncio.get_running_loop().time()
-    if cached is not None and now < cached[0]:
-        return cached[1]
-
-    lock = _asset_index_locks.setdefault(project_id, asyncio.Lock())
-    async with lock:
-        cached = _asset_index_cache.get(project_id)
-        now = asyncio.get_running_loop().time()
-        if cached is not None and now < cached[0]:
-            return cached[1]
-        rows = await persistence.list_project_assets(project_id)
-        index = {
-            _normalized_rel_path(str(row.get("logical_path") or "")): row
-            for row in rows
-            if row.get("logical_path")
-        }
-        _asset_index_cache[project_id] = (now + _ASSET_INDEX_TTL_SECONDS, index)
-        if len(_asset_index_cache) > 50:
-            # Bounded: drop the coldest entries rather than grow unbounded.
-            for key in sorted(_asset_index_cache, key=lambda k: _asset_index_cache[k][0])[:10]:
-                _asset_index_cache.pop(key, None)
-                _asset_index_locks.pop(key, None)
-        return index
-
-
-class BridgeMediaSignedUrlBatchItem(BaseModel):
-    kind: str
-    filename: str
-    ttl: int = 3600
-    width: int | None = None
-    height: int | None = None
-    resize: str | None = None
-    quality: int | None = None
-    format: str | None = None
-
-
-class BridgeMediaSignedUrlBatchRequest(BaseModel):
-    items: list[BridgeMediaSignedUrlBatchItem] = Field(default_factory=list, max_length=80)
-
-
-async def bridge_media_signed_url(
-    project_id: str,
-    request: Request,
-    *,
-    kind: str,
-    filename: str,
-    ttl: int = 3600,
-    width: int | None = None,
-    height: int | None = None,
-    resize: str | None = None,
-    quality: int | None = None,
-    format: str | None = None,
-    deps: GatewayBridgeMediaDependencies,
-) -> dict[str, Any]:
-    """Issue a Supabase Storage signed URL for one media object in this project."""
-    share_access = (
-        await deps.resolve_share_access(request, project_id)
-        if deps.resolve_share_access is not None
-        else None
-    )
-    if share_access is not None:
-        owner_user_id = str(share_access.owner_user_id)
-    else:
-        user = await deps.require_authenticated_user(request)
-        owner_user_id = str(user.get("id") or "")
-    project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
-
-    kind_norm = (kind or "").strip().lower()
-    if kind_norm not in {"covers", "cast", "locations", "props", "frames", "clips", "exports", "misc"}:
-        raise HTTPException(status_code=400, detail=f"Unsupported media kind: {kind}")
-    safe_filename = Path(filename).name
-    if not safe_filename:
-        raise HTTPException(status_code=400, detail="Filename is required.")
-
-    ttl_seconds = max(60, min(int(ttl or 3600), 24 * 3600))
-    transform_kwargs: dict[str, Any] = {
-        "width": width,
-        "height": height,
-        "resize": resize,
-        "quality": quality,
-        "output_format": format,
-    }
-
-    # DB-first branch: cast / locations / props / frames / covers / clips / exports
-    # are stored in morpheuswire_project_assets + project-assets bucket, not user-media.
-    # 'misc' has no indexed project-asset kind and falls through to user-media.
-    indexed_asset_kind = indexed_asset_kind_for_media_kind(kind_norm)
-    indexed_candidates = relative_media_path_candidates(kind_norm, safe_filename)
-    if indexed_asset_kind and indexed_candidates:
-        persistence = deps.get_assets_persistence(None)
-        if persistence is not None:
-            row = None
-            try:
-                index = await _project_asset_index(persistence, project_id)
-            except Exception as exc:
-                deps.gateway_log(
-                    logging.WARNING,
-                    "media_signed_url_db_lookup_failed",
-                    project_id=project_id,
-                    kind=kind_norm,
-                    candidate=",".join(indexed_candidates[:3]),
-                    error=str(exc)[:300],
-                )
-                index = None
-            if index is not None:
-                for candidate in indexed_candidates:
-                    row = index.get(_normalized_rel_path(candidate))
-                    if row:
-                        break
-            if row and row.get("storage_bucket") and row.get("storage_object_path"):
-                try:
-                    signed = await persistence.create_signed_url(
-                        row["storage_bucket"],
-                        row["storage_object_path"],
-                        expires_in=ttl_seconds,
-                        response_content_type=str(row.get("content_type") or "") or None,
-                    )
-                    return {
-                        "url": signed,
-                        "signedUrl": signed,
-                        "object_key": row["storage_object_path"],
-                        "objectKey": row["storage_object_path"],
-                        "bucket": row["storage_bucket"],
-                        "ttlSeconds": ttl_seconds,
-                    }
-                except Exception as exc:
-                    cid = deps.current_correlation_id()
-                    deps.gateway_log(
-                        logging.ERROR,
-                        "media_signed_url_db_sign_failed",
-                        project_id=project_id,
-                        kind=kind_norm,
-                        filename=safe_filename,
-                        logical_path=row.get("logical_path"),
-                        error=str(exc)[:500],
-                        correlation_id=cid,
-                    )
-                    raise HTTPException(
-                        status_code=502,
-                        detail="Media sign failed.",
-                        headers={"x-correlation-id": cid},
-                    )
-            # A DB miss for generated project media is usually an indexing race:
-            # the UI can ask for a cover/frame as soon as phase progress moves,
-            # while the worker is still uploading or upserting the asset row.
-            # Return a pending payload so the client can keep its local fallback
-            # without recording a false warning/error in pipeline_events.
-            deps.gateway_log(
-                logging.INFO,
-                "media_signed_url_db_pending",
-                project_id=project_id,
-                kind=kind_norm,
-                filename=safe_filename,
-                candidates=indexed_candidates,
-            )
-            return {
-                "url": None,
-                "signedUrl": None,
-                "object_key": None,
-                "objectKey": None,
-                "bucket": None,
-                "ttlSeconds": ttl_seconds,
-                "pending": True,
-            }
-
-    object_key = deps.media_mirror.object_path(owner_user_id, project_id, kind_norm, safe_filename)
-    local_path = deps.media_mirror.local_media_path(project_dir, kind_norm, safe_filename)
-    try:
-        result = await deps.media_mirror.create_signed_url(
-            object_key,
-            ttl_seconds=ttl_seconds,
-            **transform_kwargs,
-        )
-    except deps.media_mirror.MediaMirrorUnavailable:
-        raise HTTPException(status_code=503, detail="Media storage is not configured.")
-    except httpx.HTTPStatusError as exc:
-        status_code = exc.response.status_code if exc.response is not None else None
-        if not (
-            status_code in {400, 404}
-            and local_path is not None
-            and local_path.exists()
-            and local_path.is_file()
-        ):
-            if local_path is not None and not local_path.exists():
-                deps.gateway_log(
-                    logging.WARNING,
-                    "media_signed_url_missing",
-                    owner_user_id=owner_user_id,
-                    project_id=project_id,
-                    kind=kind_norm,
-                    filename=safe_filename,
-                    storage_status=status_code,
-                )
-                raise HTTPException(status_code=404, detail="Media asset not found.")
-            cid = deps.current_correlation_id()
-            deps.gateway_log(
-                logging.ERROR,
-                "media_signed_url_failed",
-                owner_user_id=owner_user_id,
-                project_id=project_id,
-                kind=kind_norm,
-                filename=safe_filename,
-                storage_status=status_code,
-                error=str(exc)[:500],
-                correlation_id=cid,
-            )
-            raise HTTPException(
-                status_code=502,
-                detail="Storage sign failed.",
-                headers={"x-correlation-id": cid},
-            )
-        try:
-            await deps.media_mirror.upload_media_file(
-                owner_user_id,
-                project_id,
-                kind_norm,
-                local_path,
-                filename=safe_filename,
-            )
-            result = await deps.media_mirror.create_signed_url(
-                object_key,
-                ttl_seconds=ttl_seconds,
-                **transform_kwargs,
-            )
-            deps.gateway_log(
-                logging.INFO,
-                "media_signed_url_backfilled",
-                owner_user_id=owner_user_id,
-                project_id=project_id,
-                kind=kind_norm,
-                filename=safe_filename,
-            )
-        except deps.media_mirror.MediaMirrorUnavailable:
-            raise HTTPException(status_code=503, detail="Media storage is not configured.")
-        except httpx.HTTPStatusError as retry_exc:
-            cid = deps.current_correlation_id()
-            deps.gateway_log(
-                logging.ERROR,
-                "media_signed_url_backfill_failed",
-                owner_user_id=owner_user_id,
-                project_id=project_id,
-                kind=kind_norm,
-                filename=safe_filename,
-                storage_status=retry_exc.response.status_code if retry_exc.response is not None else None,
-                error=str(retry_exc)[:500],
-                correlation_id=cid,
-            )
-            raise HTTPException(
-                status_code=502,
-                detail="Storage sign failed.",
-                headers={"x-correlation-id": cid},
-            )
-        except Exception as backfill_exc:
-            cid = deps.current_correlation_id()
-            deps.gateway_log(
-                logging.ERROR,
-                "media_signed_url_backfill_failed",
-                owner_user_id=owner_user_id,
-                project_id=project_id,
-                kind=kind_norm,
-                filename=safe_filename,
-                error_type=type(backfill_exc).__name__,
-                error=str(backfill_exc)[:500],
-                correlation_id=cid,
-            )
-            raise HTTPException(
-                status_code=502,
-                detail="Storage backfill failed.",
-                headers={"x-correlation-id": cid},
-            )
-    return result
-
-
-async def bridge_media_signed_url_batch(
-    project_id: str,
-    request: Request,
-    payload: BridgeMediaSignedUrlBatchRequest,
-    *,
-    deps: GatewayBridgeMediaDependencies,
-) -> dict[str, Any]:
-    """Issue signed URLs for multiple media objects in one browser request."""
-    items = payload.items[:80]
-    if not items:
-        return {"items": []}
-
-    share_access = (
-        await deps.resolve_share_access(request, project_id)
-        if deps.resolve_share_access is not None
-        else None
-    )
-    if share_access is not None:
-        user = {"id": str(share_access.owner_user_id)}
-    else:
-        user = await deps.require_authenticated_user(request)
-    resolved_project_dir = await deps.resolve_authorized_project_dir(str(user.get("id") or ""), project_id)
-
-    async def _one(index: int, item: BridgeMediaSignedUrlBatchItem) -> dict[str, Any]:
-        item_deps = GatewayBridgeMediaDependencies(
-            require_authenticated_user=lambda _request: _return_user(user),
-            resolve_authorized_project_dir=lambda _owner_user_id, _project_id: _return_path(resolved_project_dir),
-            get_assets_persistence=deps.get_assets_persistence,
-            media_mirror=deps.media_mirror,
-            current_correlation_id=deps.current_correlation_id,
-            gateway_log=deps.gateway_log,
-        )
-        try:
-            result = await bridge_media_signed_url(
-                project_id,
-                request,
-                kind=item.kind,
-                filename=item.filename,
-                ttl=item.ttl,
-                width=item.width,
-                height=item.height,
-                resize=item.resize,
-                quality=item.quality,
-                format=item.format,
-                deps=item_deps,
-            )
-            return {"index": index, "ok": True, **result}
-        except HTTPException as exc:
-            return {
-                "index": index,
-                "ok": False,
-                "status": exc.status_code,
-                "detail": exc.detail,
-            }
-
-    results = await asyncio.gather(*(_one(index, item) for index, item in enumerate(items)))
-    return {"items": results}
-
-
-async def _return_user(user: dict[str, Any]) -> dict[str, Any]:
-    return user
-
-
-async def _return_path(path: Path) -> Path:
-    return path
-
-
-def register_gateway_bridge_media_routes(
-    app: FastAPI,
-    deps_factory: Callable[[], GatewayBridgeMediaDependencies],
-) -> None:
-    @app.get("/bridge/projects/{project_id}/media/signed-url")
-    async def bridge_media_signed_url_route(
-        project_id: str,
-        request: Request,
-        kind: str,
-        filename: str,
-        ttl: int = 3600,
-        width: int | None = None,
-        height: int | None = None,
-        resize: str | None = None,
-        quality: int | None = None,
-        format: str | None = None,
-    ) -> dict[str, Any]:
-        return await bridge_media_signed_url(
-            project_id,
-            request,
-            kind=kind,
-            filename=filename,
-            ttl=ttl,
-            width=width,
-            height=height,
-            resize=resize,
-            quality=quality,
-            format=format,
-            deps=deps_factory(),
-        )
-
-    @app.post("/bridge/projects/{project_id}/media/signed-urls")
-    async def bridge_media_signed_url_batch_route(
-        project_id: str,
-        request: Request,
-        payload: BridgeMediaSignedUrlBatchRequest,
-    ) -> dict[str, Any]:
-        return await bridge_media_signed_url_batch(
-            project_id,
-            request,
-            payload,
-            deps=deps_factory(),
-        )
 ```

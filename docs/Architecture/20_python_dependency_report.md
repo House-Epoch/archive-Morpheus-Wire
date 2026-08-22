@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-08-22T13:08:27.833561+00:00`
+- Generated at: `2026-08-22T17:18:18.997623+00:00`
 - Repo root: `REPO_ROOT`
-- Python modules indexed: `1210`
-- Internal dependency edges: `3808`
+- Python modules indexed: `1213`
+- Internal dependency edges: `3820`
 - Standard-library modules referenced: `69`
 - Third-party packages referenced: `32`
 
@@ -19,20 +19,20 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `workers.supabase_pipeline_worker` -> `44` internal imports
 - `pipeline.ensemble.media_runtime` -> `44` internal imports
 - `pipeline.llm.project_tools` -> `32` internal imports
-- `web.admin_console_api` -> `31` internal imports
 - `web.routes.media_tools` -> `31` internal imports
 - `pipeline.ensemble.runner` -> `31` internal imports
+- `web.admin_console_api` -> `31` internal imports
 - `pipeline.phases.phase_6_video` -> `28` internal imports
 - `pipeline.spatial.worldform.worldform` -> `26` internal imports
-- `pipeline.phases.phase_3_graph` -> `22` internal imports
-- `web.workspace_snapshot` -> `22` internal imports
+- `web.workspace_snapshot` -> `23` internal imports
 - `web.workspace_api` -> `22` internal imports
+- `pipeline.phases.phase_3_graph` -> `22` internal imports
 - `pipeline.phases.phase_5_frames` -> `20` internal imports
-- `tests.test_media_tools_review_regressions` -> `19` internal imports
-- `pipeline.llm.media_tools_agent` -> `19` internal imports
 - `tests.test_storyatom_packages` -> `19` internal imports
-- `pipeline.handlers.location_grid` -> `18` internal imports
+- `pipeline.llm.media_tools_agent` -> `19` internal imports
+- `tests.test_media_tools_review_regressions` -> `19` internal imports
 - `pipeline.storyatom.packages.execute` -> `18` internal imports
+- `pipeline.handlers.location_grid` -> `18` internal imports
 
 ## Highest Fan-In Modules
 
@@ -43,15 +43,15 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `persistence` <- `52` internal dependents
 - `pipeline.graph.store` <- `50` internal dependents
 - `pipeline.ensemble.spec` <- `46` internal dependents
-- `pipeline` <- `44` internal dependents
+- `pipeline.storyatom.adapter` <- `45` internal dependents
 - `pipeline.storyatom.production_state` <- `44` internal dependents
-- `pipeline.storyatom.adapter` <- `44` internal dependents
-- `pipeline.project_runtime_config` <- `42` internal dependents
-- `pipeline.storyatom.v15_graph` <- `41` internal dependents
-- `core.usage_tracking` <- `40` internal dependents
+- `pipeline` <- `44` internal dependents
+- `pipeline.project_runtime_config` <- `43` internal dependents
+- `pipeline.storyatom.v15_graph` <- `42` internal dependents
 - `web.workspace_graph_v5` <- `40` internal dependents
-- `pipeline.graph.schema_support` <- `37` internal dependents
+- `core.usage_tracking` <- `40` internal dependents
 - `pipeline.ensemble.media_runtime` <- `37` internal dependents
+- `pipeline.graph.schema_support` <- `37` internal dependents
 - `web` <- `36` internal dependents
 - `pipeline.handlers.models` <- `35` internal dependents
 - `web.workspace_api` <- `33` internal dependents
@@ -59,14 +59,14 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Standard Library Modules
 
-- `__future__` referenced `1121` time(s)
-- `pathlib` referenced `717` time(s)
-- `typing` referenced `635` time(s)
-- `json` referenced `432` time(s)
+- `__future__` referenced `1124` time(s)
+- `pathlib` referenced `720` time(s)
+- `typing` referenced `636` time(s)
+- `json` referenced `434` time(s)
 - `os` referenced `245` time(s)
-- `asyncio` referenced `237` time(s)
-- `dataclasses` referenced `225` time(s)
-- `logging` referenced `185` time(s)
+- `asyncio` referenced `238` time(s)
+- `dataclasses` referenced `226` time(s)
+- `logging` referenced `186` time(s)
 - `datetime` referenced `168` time(s)
 - `re` referenced `138` time(s)
 - `collections` referenced `117` time(s)
@@ -564,6 +564,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.storyatom.packages.resolver` -> `pipeline/storyatom/packages/resolver.py`
 - `pipeline.storyatom.packages.spend` -> `pipeline/storyatom/packages/spend.py`
 - `pipeline.storyatom.packages.video_capabilities` -> `pipeline/storyatom/packages/video_capabilities.py`
+- `pipeline.storyatom.presentation` -> `pipeline/storyatom/presentation.py`
 - `pipeline.storyatom.production_state` -> `pipeline/storyatom/production_state.py`
 - `pipeline.storyatom.progression` -> `pipeline/storyatom/progression.py`
 - `pipeline.storyatom.readiness` -> `pipeline/storyatom/readiness.py`
@@ -1080,6 +1081,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_storyatom_agent_authority_boundary` -> `tests/test_storyatom_agent_authority_boundary.py`
 - `tests.test_storyatom_billing_bridge` -> `tests/test_storyatom_billing_bridge.py`
 - `tests.test_storyatom_cast_age_state_contract` -> `tests/test_storyatom_cast_age_state_contract.py`
+- `tests.test_storyatom_consume_only_run` -> `tests/test_storyatom_consume_only_run.py`
 - `tests.test_storyatom_dialogue_fidelity` -> `tests/test_storyatom_dialogue_fidelity.py`
 - `tests.test_storyatom_frame_prompt` -> `tests/test_storyatom_frame_prompt.py`
 - `tests.test_storyatom_frozen_production_rehearsal` -> `tests/test_storyatom_frozen_production_rehearsal.py`
@@ -1093,6 +1095,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_storyatom_package_smoke_studio` -> `tests/test_storyatom_package_smoke_studio.py`
 - `tests.test_storyatom_packages` -> `tests/test_storyatom_packages.py`
 - `tests.test_storyatom_panel_dialogue` -> `tests/test_storyatom_panel_dialogue.py`
+- `tests.test_storyatom_presentation` -> `tests/test_storyatom_presentation.py`
 - `tests.test_storyatom_progression_contract` -> `tests/test_storyatom_progression_contract.py`
 - `tests.test_storyatom_readiness` -> `tests/test_storyatom_readiness.py`
 - `tests.test_storyatom_recovery` -> `tests/test_storyatom_recovery.py`
@@ -2761,6 +2764,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.storyatom.packages.resolver` -> `pipeline.storyatom.production_state`
 - `pipeline.storyatom.packages.spend` -> `pipeline.storyatom.packages.planner`
 - `pipeline.storyatom.packages.spend` -> `pipeline.storyatom.packages.registry`
+- `pipeline.storyatom.presentation` -> `pipeline.storyatom.v15_graph`
 - `pipeline.storyatom.production_state` -> `core.file_lock`
 - `pipeline.storyatom.production_state` -> `media.paths`
 - `pipeline.storyatom.production_state` -> `persistence.runtime`
@@ -4135,6 +4139,15 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_storyatom_cast_age_state_contract` -> `pipeline.storyatom.translate`
 - `tests.test_storyatom_cast_age_state_contract` -> `pipeline.storyatom.v15_graph`
 - `tests.test_storyatom_cast_age_state_contract` -> `web.workspace_graph_v5`
+- `tests.test_storyatom_consume_only_run` -> `pipeline.ensemble`
+- `tests.test_storyatom_consume_only_run` -> `pipeline.ensemble.worker_bridge`
+- `tests.test_storyatom_consume_only_run` -> `pipeline.project_runtime_config`
+- `tests.test_storyatom_consume_only_run` -> `pipeline.storyatom.adapter`
+- `tests.test_storyatom_consume_only_run` -> `pipeline.storyatom.consumption`
+- `tests.test_storyatom_consume_only_run` -> `pipeline.storyatom.readiness`
+- `tests.test_storyatom_consume_only_run` -> `pipeline.storyatom.testing`
+- `tests.test_storyatom_consume_only_run` -> `tests.test_ensemble_worker_bridge`
+- `tests.test_storyatom_consume_only_run` -> `tests.test_storyatom_adapter`
 - `tests.test_storyatom_dialogue_fidelity` -> `pipeline.storyatom.translate`
 - `tests.test_storyatom_frame_prompt` -> `pipeline.frame_prompt_preset`
 - `tests.test_storyatom_frame_prompt` -> `pipeline.graph.v5.models`
@@ -4197,6 +4210,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_storyatom_packages` -> `pipeline.storyatom.testing`
 - `tests.test_storyatom_panel_dialogue` -> `pipeline.graph.v5.models`
 - `tests.test_storyatom_panel_dialogue` -> `pipeline.storyatom.translate`
+- `tests.test_storyatom_presentation` -> `pipeline.storyatom.presentation`
 - `tests.test_storyatom_progression_contract` -> `pipeline.storyatom.consumption`
 - `tests.test_storyatom_progression_contract` -> `pipeline.storyatom.packages.reader`
 - `tests.test_storyatom_progression_contract` -> `pipeline.storyatom.packages.resolver`
@@ -5072,6 +5086,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.workspace_schema` -> `pipeline.storyatom.video_plan_migration`
 - `web.workspace_snapshot` -> `pipeline.storyatom.graph_handle`
 - `web.workspace_snapshot` -> `pipeline.storyatom.legacy_v5`
+- `web.workspace_snapshot` -> `pipeline.storyatom.presentation`
 - `web.workspace_snapshot` -> `pipeline.storyatom.progression`
 - `web.workspace_snapshot` -> `pipeline.storyatom.recovery`
 - `web.workspace_snapshot` -> `pipeline.storyatom.v15_graph`

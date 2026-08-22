@@ -1,28 +1,28 @@
 # Architecture Summary
 
-- Generated at: `2026-08-22T13:08:27.841014+00:00`
+- Generated at: `2026-08-22T17:18:19.005390+00:00`
 - Repo root: `REPO_ROOT`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 10_repo_snapshot_part_002.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
-- Files scanned: `2058`
-- Python modules indexed: `1210`
-- Internal dependency edges: `3808`
+- Files scanned: `2061`
+- Python modules indexed: `1213`
+- Internal dependency edges: `3820`
 - Repo snapshot parts: `2`
 - Repo snapshot max part size: `26214400` bytes
 
 ## Top-Level Directory Coverage
 
-- `tests`: `575` files, `7519620` bytes
-- `pipeline`: `552` files, `10434960` bytes
+- `tests`: `577` files, `7527331` bytes
+- `pipeline`: `553` files, `10441858` bytes
 - `apps`: `339` files, `6936552` bytes
-- `web`: `155` files, `2635670` bytes
+- `web`: `155` files, `2637020` bytes
 - `supabase`: `126` files, `572451` bytes
 - `agent_prompts`: `105` files, `536643` bytes
-- `scripts`: `52` files, `808487` bytes
+- `scripts`: `52` files, `808616` bytes
 - `core`: `39` files, `442805` bytes
 - `persistence`: `22` files, `391098` bytes
-- `docs`: `20` files, `262349` bytes
-- `.`: `17` files, `46028` bytes
+- `docs`: `20` files, `262238` bytes
+- `.`: `17` files, `46024` bytes
 - `observability`: `12` files, `176555` bytes
 - `legal`: `9` files, `50120` bytes
 - `open`: `8` files, `382822` bytes
@@ -62,12 +62,12 @@
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260822T130823Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260822T130823Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260822T130823Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260822T130823Z/10_repo_snapshot_part_002.md`
-- `docs/Architecture/0_archived/20260822T130823Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260822T130823Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260822T171814Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260822T171814Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260822T171814Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260822T171814Z/10_repo_snapshot_part_002.md`
+- `docs/Architecture/0_archived/20260822T171814Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260822T171814Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 

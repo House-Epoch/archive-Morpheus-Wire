@@ -50,7 +50,7 @@ fi
 if [ -f "${story_atom_dir}/storyatom/__init__.py" ]; then
   echo "story_atom present at '${installed_ref:-unknown}' but pin is ${story_atom_ref}; re-cloning"
 else
-  echo "story_atom submodule missing; cloning morpheus @ ${story_atom_ref}"
+  echo "story_atom submodule missing; cloning main @ ${story_atom_ref}"
 fi
 rm -rf "${story_atom_dir}"
 
@@ -64,12 +64,14 @@ if [ -z "${token}" ]; then
   exit 1
 fi
 
-git clone --depth 1 -b morpheus \
+# Story Atom's integration line for this repo is main. The historical
+# `morpheus` branch is weeks behind and must not be the clone default.
+git clone --depth 1 -b main \
   "https://x-access-token:${token}@github.com/houseepoch/story-atom.git" \
   "${story_atom_dir}"
 unset token
 
-# The pin may already be the morpheus tip, in which case the explicit fetch is
+# The pin may already be the main tip, in which case the explicit fetch is
 # redundant and may fail harmlessly. What matters is where HEAD ends up.
 git -C "${story_atom_dir}" fetch --depth 1 origin "${story_atom_ref}" 2>/dev/null \
   && git -C "${story_atom_dir}" checkout -q "${story_atom_ref}" 2>/dev/null \

@@ -324,26 +324,48 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             media_surface=media_sockets,
         )
         creative_output = read_text(project_dir / "creative_output" / "creative_output.md")
+        outline_package = None
+        scripts_package = None
+        try:
+            from pipeline.storyatom.presentation import (
+                load_outline_package,
+                load_scripts_package,
+                overlay_outline_sockets,
+                packet_snapshot,
+            )
+
+            outline_packet = load_outline_package(project_dir)
+            scripts_packet = load_scripts_package(project_dir)
+            outline_package = packet_snapshot(outline_packet)
+            scripts_package = packet_snapshot(scripts_packet)
+            outline_sockets = overlay_outline_sockets(outline_sockets, outline_packet)
+        except Exception:  # noqa: BLE001 - packets must never blank the workspace
+            logger.warning("storyatom_presentation_failed dir=%s", project_dir, exc_info=True)
         # Script + media sockets: Story Atom graph is the authoring source.
         # narrative_graph.v5 is no longer required for the shell to show a script.
-        script_text = script_markdown_from_surface(script_sockets)
+        # Prefer the wave-7 scripts packet when Story Atom has written it —
+        # that is the frames-ready text the image-generation gate reviews.
+        script_text = str((scripts_package or {}).get("text") or "").strip()
+        if not script_text:
+            script_text = script_markdown_from_surface(script_sockets)
         # The Story Atom graph is the authoring source, so it writes the script
         # when it can. The socket walk above builds from `script.scenes` and
         # `script.beats`, and a comic has neither — its structure is pages and
         # panels — so a twelve-panel issue came out as a heading and a few
         # lines of movement prose while the graph held the whole issue.
-        story_atom_ready = False
-        try:
-            from pipeline.storyatom.graph_handle import open_story_atom_graph
+        story_atom_ready = bool((scripts_package or {}).get("text"))
+        if not story_atom_ready:
+            try:
+                from pipeline.storyatom.graph_handle import open_story_atom_graph
 
-            story_atom = open_story_atom_graph(project_dir)
-            if story_atom.ready:
-                story_atom_ready = True
-                authored = story_atom.script_markdown()
-                if len(authored.strip()) > len("# Script"):
-                    script_text = authored
-        except Exception:  # noqa: BLE001 - a script must never blank the workspace
-            logger.warning("story_atom_script_failed dir=%s", project_dir, exc_info=True)
+                story_atom = open_story_atom_graph(project_dir)
+                if story_atom.ready:
+                    story_atom_ready = True
+                    authored = story_atom.script_markdown()
+                    if len(authored.strip()) > len("# Script"):
+                        script_text = authored
+            except Exception:  # noqa: BLE001 - a script must never blank the workspace
+                logger.warning("story_atom_script_failed dir=%s", project_dir, exc_info=True)
         if not story_atom_ready and not script_sockets.get("ready") and not script_text.strip():
             from web.workspace_graph_v5 import (
                 is_direct_graph,
@@ -395,8 +417,10 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             "creativeConcept": creative_concept,
             "skeletonPlan": skeleton_plan,
             "outlineSockets": outline_sockets,
+            "outlinePackage": outline_package,
             "entitySockets": entity_sockets,
             "scriptSockets": script_sockets,
+            "scriptsPackage": scripts_package,
             "mediaSockets": media_sockets,
             "scriptText": script_text,
             "entities": entities,
@@ -469,8 +493,10 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             "creativeConcept": None,
             "skeletonPlan": None,
             "outlineSockets": {"surface": "outline", "values": {}, "labels": {}, "unresolved": [], "ready": False},
+            "outlinePackage": None,
             "entitySockets": {"surface": "entities", "values": {}, "labels": {}, "unresolved": [], "ready": False},
             "scriptSockets": {"surface": "script", "values": {}, "labels": {}, "unresolved": [], "ready": False},
+            "scriptsPackage": None,
             "mediaSockets": {"surface": "media", "values": {}, "labels": {}, "unresolved": [], "ready": False},
             "scriptText": None,
             "entities": {"cast": [], "locations": [], "props": []},

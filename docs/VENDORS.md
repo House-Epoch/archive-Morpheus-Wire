@@ -110,7 +110,7 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Branch pin: **`fix/morpheus-authoring-revision`** @ `2bb43147f2593ba53826a07c468670b6853e5c19` (**#60 agent-authoritative package contract** — scoped generation handoffs carry a package fingerprint over exact agent-emitted truth; includes #58 layered video directing v2).
+- Branch pin: **`main`** @ `a6e09443571767ccf10f47a00f7333dab0354fb4` (outline packet after wave 3.5, scripts/frames packet after wave 7, extras get age and dress).
   Graph projection follows explicit fields and edges mechanically; it does not
   infer owners, prompts, required references, semantic order, or creative
   defaults. Missing or malformed authored facts become package gaps. Bump only
