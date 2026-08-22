@@ -243,6 +243,8 @@ class PrimitiveTests(unittest.TestCase):
             "marks": "no shared permanent marks",
             "genotype": "spc_human",
             "gender": "mixed",
+            "sex_mix": "Five men, one woman.",
+            "age_mix": "Adult; no children.",
             "how_many": "six",
         }
         fields = cast_identity_fields(
@@ -268,7 +270,7 @@ class PrimitiveTests(unittest.TestCase):
             [
                 "name", "label", "description", "appearance", "physical_description",
                 "phenotype", "build", "face", "hair", "marks", "genotype",
-                "gender", "how_many", "spc_name", "spc_general",
+                "gender", "sex_mix", "age_mix", "how_many", "spc_name", "spc_general",
             ],
         )
 

@@ -31,3 +31,16 @@ None of it is new and none of it was chosen for you. It is a join on the ids alr
 Where a `## NAMED AND NOT DECLARED` list follows it, those ids are named in your material and **no node declares them**. Nothing was renamed and nothing was invented to close the gap. Compose against what is actually there and report the rest — an event you were told to draw that does not exist is a finding, not something to fill in.
 
 Segments 1 through 8 are identical for every other chunk running right now. Only your chunk slice — the record, the working set, and the ask — differs. Forty scenes share one payload. Every other chunk in this fan-out is being composed at this moment by a call you cannot see.
+
+### Extras carry age and state the same way principals do
+
+`cast_age_state[]` names who, which body, which wardrobe. `presence[]` does that job for everyone who is not a principal. An extra in shot without a band and a dress is the same hole as a `cast_` with no `age_`.
+
+Walk the extras the camera actually reveals. Each visible `xtr_` is a row `{xtr_id, band, state}`:
+
+- `band` copies `xtr_.band` — one of the five life-stage tokens the roster wrote.
+- `state` copies `xtr_.dress` (and `condition` when the node wrote one). That is their wardrobe. Do not mint a `state_` id for them.
+
+Copy. Do not invent a band the roster did not write, do not rewrite the coat, do not promote the extra to `cast_`, do not fill empty fields from prose. If the `xtr_` node is missing `band` or `dress`, keep the id on the row, leave the empty field empty, and report the gap.
+
+A crowd stays `{crd_id}`. A mass has no per-head age. A bare `xtr_` string is a fail — the renderer then has an id and no body. Out of shot is `presence: []` for that extra, not a thinner row.

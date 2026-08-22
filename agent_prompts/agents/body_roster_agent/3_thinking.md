@@ -22,3 +22,7 @@ Choreography needs all source-established bodies available while it maps physica
 `dialogue_agent` can resolve non-cast speakers. `choreography_agent` may use these ids before Chrono. After Chrono, `presence_agent` maps each canonical `xtr_`/`crd_` to the scoped `chr_` events it factually occupies. Frame and Panel receive applicable presence and decide visual manifestation.
 
 Identity is authored once. Presence mapping never remints it.
+
+An extra is not a thinner person. Write the body at the same depth `cast_agent` writes an `age_`, and write the one look they wear (`dress`) so a later frame can fill `presence[].band` and `presence[].state` by copying, not by inventing.
+
+A crowd is a demographic mass, not wallpaper. `appearance` is the collective body. `sex_mix` says how male and female sit in it. `age_mix` says which of the five bands are present and which dominate. Do not flatten every room to adults of unspecified sex. Do not enumerate heads. Cast already saw this population when it wrote featured bodies; do not contradict that demographic with a generic street.

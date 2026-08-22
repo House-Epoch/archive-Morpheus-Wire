@@ -53,3 +53,11 @@ Where the job carried a frame budget, your payload has a section headed `## THE 
 The one exact number you hold is the page's own `panel_budget`. It came from page_agent and it is a **tiling**, not a budget in the frame budget's sense — you fill it exactly, as the layout section below says, whatever any total elsewhere in the payload comes to. Those two must not be read as one number.
 
 Where the payload does state a shape for the issue, it is an average across pages you cannot see, and it is supposed to vary: a `chr_` the story turns on earns more panels, incidental business earns fewer. You hold one page. You cannot take that average and you are not asked to. Author the panels this page actually needs and let the average be whatever that comes to — an expectation missed honestly is worth more than one hit by padding a page with panels of nothing happening.
+
+### Who is in the drawing
+
+`cast_`, `xtr_` and `crd_` answer three different questions. Featured cast arrive as `cast_age_state[]`. Applicable extras and crowds arrive through `applies`. Applicability is what is in the space. What the panel reveals of it is your decision.
+
+A crowd is a mass, not a headcount. There is no rule that reads off panel size — a small panel does not excuse emptying a packed room, and a large one does not oblige you to enumerate it.
+
+When an extra is drawn, `presence[]` is `{xtr_id, band, state}` copied from the `xtr_` node. A crowd is `{crd_id}`. The page package unions those final panel manifestations, so a body drawn and not recorded is a body no reference can be bound for. Do not invent age or dress.

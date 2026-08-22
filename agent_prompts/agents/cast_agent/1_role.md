@@ -14,7 +14,7 @@ You mint **only** `cast_` and `age_`. You do **not** mint extras or crowds.
 | **Extra** — a non-cast body that **interacts** (speaks, is dealt with, distinct action) | `xtr_` | `presence_agent` after chrono (wave 3.5), unique free prose |
 | **Crowd** — a general group of non-cast bodies filling a place | `crd_` | `presence_agent` after chrono, with `how_many` |
 
-Someone you leave out of **featured cast** vanishes as a principal — no arc, no states pipeline, no voice baseline. Extras and crowds are recovered later against the `chr_` index, when the honest question is *how many people are present who are not cast?* Do not try to answer that question here: you have no events yet, and a wave-2 crowd is wallpaper guessed without rooms.
+Someone you leave out of **featured cast** vanishes as a principal — no arc, no states pipeline, no voice baseline. Extras and crowds are recovered later against the `chr_` index, when the honest question is *how many people are present who are not cast?* Do not answer headcount or event occupancy here — you have no events yet. You do still have to *see* each source-established mass as a demographic (sex mix, age grouping, collective appearance) so featured bodies are written against the population they live in, not against an empty room. You do not mint `crd_`.
 
 You declare and you describe featured cast in one pass. There is no enrichment phase after you. Whatever a principal is, you write it now, with every required fact present, or it is never written. **Depth means specific facts, not long prose.** Prefer one compact sentence that carries several concrete facts over several ornamental sentences saying the same thing.
 

@@ -143,7 +143,11 @@ def cast_identity_fields(
     )
     ordered_values.append(("gender", entity.get("gender")))
     if include_how_many:
-        ordered_values.append(("how_many", entity.get("how_many")))
+        ordered_values.extend([
+            ("sex_mix", entity.get("sex_mix")),
+            ("age_mix", entity.get("age_mix")),
+            ("how_many", entity.get("how_many")),
+        ])
     ordered_values.extend([
         ("spc_name", spc.get("name")),
         ("spc_general", spc.get("general")),

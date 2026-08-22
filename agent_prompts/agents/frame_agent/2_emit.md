@@ -20,8 +20,8 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `view` | yes | exactly one orbital/radial slice the camera faces |
 | `shot` | yes | `wide` / `full` / `medium` / `close` / `detail` |
 | `angle` | yes | level / low / high / over-shoulder |
-| `cast_age_state[]` | yes | structured rows for featured cast in shot |
-| `presence[]` | yes | visible `xtr_` / `crd_` (may be empty) |
+| `cast_age_state[]` | yes | structured `{cast_id, age_id, state_id, condition_state_ids}` for featured cast in shot |
+| `presence[]` | yes | visible extras/crowds (may be empty). Each `xtr_` is `{xtr_id, band, state}` copied from the `xtr_` node (`band` + `dress`). Each `crd_` is `{crd_id}`. Bare id strings fail. |
 | `prop_state[]` | yes | structured `{prop_id, mode_id}` in shot |
 | `motion_phase` | yes | `<mov_id> anticipation|execution|aftermath` |
 | `composition` | yes | relational placement prose -- not coordinates |
@@ -52,6 +52,7 @@ Neutral base only -- no light/weather/mood/sound/blocking. Second film frame mus
 - Dialogue text in prose; inventing geography/variants/identity
 - Baking wave-7 light/sound/position into the base
 - Emptying applied presence on a close-up; inventing presence
+- Bare `xtr_` id in `presence[]`; inventing `band` / `state` the `xtr_` node did not write
 - Bare `frame_` id; prose / markdown / second object
 
 ## A worked answer — `frame_agent`
@@ -100,7 +101,9 @@ Neutral base only -- no light/weather/mood/sound/blocking. Second film frame mus
       "cast_age_state": [
         {"cast_id": "cast_sett", "age_id": "age_sett_grown", "state_id": "state_sett_good_coat", "condition_state_ids": []}
       ],
-      "presence": [],
+      "presence": [
+        {"xtr_id": "xtr_second_clerk", "band": "adult", "state": "Short dark wool coat fastened high at the throat."}
+      ],
       "prop_state": [],
       "motion_phase": "mov_chr_0031_0001 aftermath",
       "composition": "Earned second picture (reaction): Sett alone; answer is on his face after the ledger lands.",

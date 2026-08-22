@@ -23,11 +23,11 @@ they exist.
 
 ### `xtr_`
 
-Write canonical identity truth only: `cid`, branch, label/name, genotype where known, durable appearance, first-seen/source evidence, and source-established stable relationships such as `from_crowd`. Do not write event ids.
+Write canonical identity truth only: `cid`, branch, label/name, genotype where known, durable appearance, the same body fields a featured `age_` carries (`band` `build` `height` `face` `hair` `marks`), the one wardrobe (`dress`) that is this extra's state, first-seen/source evidence, and source-established stable relationships such as `from_crowd`. Do not write event ids. Do not mint `age_` or `state_` nodes — those namespaces stay on featured cast. A thin extra (id and a label) is the same defect as a featured person with no `age_`.
 
 ### `crd_`
 
-Write canonical population identity only: `cid`, branch/mix, label, genotype/species mix where known, durable collective appearance, source-established scale/how-many where supported, occasion/place identity, and first-seen/source evidence. Do not write event ids.
+Write canonical population identity only: `cid`, branch/mix, label, genotype/species mix where known, durable collective `appearance`, `sex_mix` (male/female, and `non binary` only if the source states it), `age_mix` (which of the five bands are present and which dominate), source-established scale/how-many where supported, occasion/place identity, and first-seen/source evidence. A crowd that is only *people* is unfinished. Do not write event ids.
 
 ## Authority boundary
 

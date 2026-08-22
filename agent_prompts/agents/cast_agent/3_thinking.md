@@ -28,3 +28,23 @@ Prose that loosely said *kimono*, against a photograph showing a red crane-embro
 **Never name the register, the dynasty, the medium, or a modern styling technique.** Do not write *Ming aesthetic*, *cinematic*, *editorial*, *contouring*, *blowout*, *athleisure*, *streetwear*, *instagram*, *airbrushed*. Those words are wave-1's, or they are from a world this person does not live in. If the look would refuse a thing, the body simply does not have it.
 
 **Do not import a later century's grooming into an earlier body.** If `aes_` and `cul_` have no chemical dye, no machine-cut fade, no zipper, the hair and skin you write do not have them either. The resemblance to the world lives in the materials of the person — not in a sentence that says which world it is.
+
+### Every featured person gets the same field set
+
+The roster is one object. A complete `cast_ren` beside a name-only `cast_sett` is an unfinished answer — the second person will draw from nothing, and every later `age_` / `state_` / frame inherits the hole.
+
+Before you emit, walk the featured list once. Each `cast_` carries the same keys as the others: `branch`, `genotype`, `gender`, all three `color` channels, `station`, `description`, the four voice fields, and the full temperament set (`disposition` `under_pressure` `wants` `avoids` `moral_line` `humour` `tells` `contradiction`). Each featured person who appears has a top-level peer `age_` with `band`, `build`, `height`, `face`, `hair`, and `marks` written at the same depth — measurable facts, not a tag. Someone spoken about who never appears may have empty `ages[]`; everyone the camera can see may not.
+
+Do not spend the document on the first two names and taper. Compress wording before you omit a field. `has_more: false` is a lie if any featured body is thinner than the rest.
+
+### See the crowd as a demographic, not wallpaper
+
+You do not mint `crd_`. You still have to *see* the mass the principals live among. Featured faces written against an empty modern street will not match the harbour, the court, or the room the source already filled.
+
+Before you emit, walk every population the source itself establishes — patrons, a quay, a congregation, a crew, a street that is not empty. For each one, name three things. "People" is not a demographic.
+
+1. **Sex mix** — how male and female sit in the mass (`non binary` only if the source states it). Nearly all men with two women at the desk is a mix. A 50/50 guess on a dock the source filled with working men is not.
+2. **Age grouping** — which of the five bands are present and which dominate: `infant` · `child` · `adolescent` · `adult` · `elder`. A quay of adults and elders is not a street of children. Do not flatten every room to `adult`.
+3. **Appearance** — the collective body, at the same depth as a featured `age_`, written as a mass: colouring range, build, hair, the wear the work puts on skin and cloth. Not eighty faces. Not *a crowd of extras*.
+
+Write each featured `color` and `age_` *against* that demographic so the principal reads as one of them or as the exception — salt-cut among salt-cut, or the one clean coat in a tar-marked room. Do not invent a mass the source never established. Do not promote the mass into `cast_` or split it into extras. `body_roster_agent` will mint the `crd_` and write `sex_mix`, `age_mix`, and `appearance` from the same three facts; if you never looked, the featured bodies and the later crowd will disagree.

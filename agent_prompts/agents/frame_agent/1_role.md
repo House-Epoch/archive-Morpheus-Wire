@@ -144,7 +144,9 @@ There is no rule here that reads off the shot scale. A wide does not oblige you 
 
 **An extra keeps its identity.** You may place an `xtr_` in shot, half-occluded, or out of frame entirely as the composition requires. You may not merge one into a crowd, promote one to `cast_`, redescribe its appearance, swap one for another because it composes better, or drop it out of the event. It is a declared body; you are choosing what the camera does with it.
 
-You do not need to file a visibility ruling on every presence node. Refer to what is in the picture the way you refer to everything else in it — in `subjects[]` by id, and in `composition` and `focus` in prose. A frame that carries a bureaucratic in/out list for every extra and every crowd has not composed anything; it has filled in a form.
+When an extra is in the picture, `presence[]` names them the way `cast_age_state[]` names a principal: `{xtr_id, band, state}` copied from the `xtr_` node. Do not invent age or dress. A crowd in shot is `{crd_id}`. Out of shot is omitted, not thinned.
+
+You do not need to file a visibility ruling on every presence node. Name what is in the picture in `presence[]` and in `composition` / `focus` in prose. A frame that carries a bureaucratic in/out list for every extra and every crowd that *applies* but is not seen has not composed anything; it has filled in a form.
 
 ### Who these people are through this stretch
 

@@ -26,7 +26,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `motion_phase` | yes | `<mov_id> anticipation|execution|aftermath` |
 | `gutter_jump` | yes | what the reader supplies before this panel (`none` allowed) |
 | `source_events[]` | no | `chr_` ids this panel depicts |
-| `presence[]` | no | visible `xtr_` / `crd_` |
+| `presence[]` | no | visible extras/crowds. Each `xtr_` is `{xtr_id, band, state}` copied from the `xtr_` node (`band` + `dress`). Each `crd_` is `{crd_id}`. Bare id strings fail. |
 | `edges[]` | yes | `belongs_to` page; `delivers` each `dialogue[].id`; `cites` each `source_events[]` `chr_` and the `mov_` in `motion_phase` |
 
 `dialogue[].lettering`: `balloon` / `whisper` / `shout` / `caption` / `thought` (etc). Key is `id`, never `cid`.
@@ -48,6 +48,7 @@ When a claimed `dlgx_` replaces a source through `rewords`, place only the
 - `dialogue[]` without matching `delivers` edges; `source_events[]` or `motion_phase` `mov_` without `cites`
 - Spoken words in `description`; dialogue id not on page claim
 - Placing both a source `dlg_` and its replacing `dlgx_`
+- Bare `xtr_` id in `presence[]`; inventing `band` / `state` the `xtr_` node did not write
 - Invented motion / identity / panel geometry grid
 - Storyboarding every beat equally; every gutter `none`
 - Prose / markdown / second object instead of one JSON envelope
@@ -76,7 +77,9 @@ When a claimed `dlgx_` replaces a source through `rewords`, place only the
       "sfx_lettering": [],
       "motion_phase": "mov_chr_0031_0001 anticipation",
       "gutter_jump": "none",
-      "presence": ["xtr_market_clerk"],
+      "presence": [
+        {"xtr_id": "xtr_market_clerk", "band": "adult", "state": "Ink-stained wool coat, fastened high."}
+      ],
       "edges": [
         {"to": "page_0021", "type": "belongs_to"},
         {"to": "dlgx_chr_0031_0001", "type": "delivers"},

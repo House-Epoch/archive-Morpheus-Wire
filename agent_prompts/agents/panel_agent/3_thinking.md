@@ -21,8 +21,10 @@ Six things carry your work:
 2. **Bagged `chr_`** — progress points on the page (excerpts + **mode A `dialogue[]` claims**).
 3. **Resolved `dlg_` / `dlgx_`** for those claims — full line text in the working set so you know weight; you **emit ids only**.
 4. **`mov_`** — motion each panel is an instant of.
-5. **`state_` / cast / loc** — wardrobe and place for what is drawn.
+5. **`state_` / cast / loc** — wardrobe and place for featured cast; `xtr_` nodes carry their own `band` and `dress`.
 6. **Lettering** — balloon vs caption style is your craft decision on each id you place.
+
+When an extra is drawn, `presence[]` is `{xtr_id, band, state}` copied from that `xtr_` — same job as `cast_age_state[]`, not a bare id. A crowd is `{crd_id}`. Do not invent a band or a coat.
 
 **Mode A (same law as film beats):** place only lines already claimed on **this page's
 `dialogue[]`** (which page_agent assigned with the bagged `chr_`). Those ids also sit on

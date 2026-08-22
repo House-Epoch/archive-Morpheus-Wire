@@ -99,7 +99,17 @@ class ScriptsCase(unittest.TestCase):
             motion_phase="mov_chr_0031_0001 aftermath",
             cast_age_state=[],
             prop_state=[],
-            presence=[],
+            presence=[{
+                "xtr_id": "xtr_second_clerk",
+                "band": "adult",
+                "state": "Short dark wool coat fastened high at the throat.",
+            }],
+        )
+        self.node(
+            "xtr_second_clerk", "xtr", wave="2.2",
+            label="the second clerk",
+            band="adult",
+            dress="Short dark wool coat fastened high at the throat.",
         )
         self.node(
             "frame_scene_0012_0001", "frame",
@@ -213,6 +223,16 @@ class ScriptsCase(unittest.TestCase):
             chunk.index("#place\tsubloc_harbour_countinghouse"),
         ]
         self.assertEqual(markers, sorted(markers))
+
+    def test_structured_presence_binds_the_extra_body(self) -> None:
+        self._seed_film()
+        frame = compile_scripts(self.store)["containers"][0]["frames"][1]
+        self.assertEqual(frame["extras"][0]["cid"], "xtr_second_clerk")
+        self.assertEqual(frame["extras"][0]["strings"]["band"], "adult")
+        self.assertEqual(
+            frame["extras"][0]["strings"]["dress"],
+            "Short dark wool coat fastened high at the throat.",
+        )
 
     def test_empty_scene_is_a_gap(self) -> None:
         self._seed_film()

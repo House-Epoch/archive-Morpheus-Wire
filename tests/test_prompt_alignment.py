@@ -203,6 +203,41 @@ class FrameExampleEmphasisTests(unittest.TestCase):
             msg="second frame must state why it was earned",
         )
 
+    def test_example_presence_names_extra_band_and_state(self) -> None:
+        raw = example_document("frame_agent")
+        assert raw is not None
+        doc = json.loads(raw)
+        rows = [
+            row
+            for fr in doc["nodes"]
+            for row in fr.get("presence") or []
+        ]
+        extras = [row for row in rows if isinstance(row, dict) and row.get("xtr_id")]
+        self.assertTrue(extras, msg="worked frame must show an extra with age and state")
+        for row in extras:
+            self.assertTrue(row["xtr_id"].startswith("xtr_"))
+            self.assertTrue(row.get("band"))
+            self.assertTrue(row.get("state"))
+
+    def test_cast_thinking_requires_the_same_field_set(self) -> None:
+        text = default_prompts().role_text("cast_agent") or ""
+        self.assertIn("Every featured person gets the same field set", text)
+        self.assertIn("band", text)
+        self.assertIn("contradiction", text)
+
+    def test_cast_thinking_requires_crowd_demographics(self) -> None:
+        text = default_prompts().role_text("cast_agent") or ""
+        self.assertIn("See the crowd as a demographic", text)
+        self.assertIn("Sex mix", text)
+        self.assertIn("Age grouping", text)
+        self.assertIn("Appearance", text)
+
+    def test_frame_thinking_requires_extra_age_and_state(self) -> None:
+        text = default_prompts().role_text("frame_agent") or ""
+        self.assertIn("Extras carry age and state", text)
+        self.assertIn("xtr_id", text)
+        self.assertIn("band", text)
+
 
 class DeadOverlayTests(unittest.TestCase):
     def test_comic_scene_agent_overlay_is_gone(self) -> None:

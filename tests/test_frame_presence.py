@@ -396,12 +396,18 @@ class TestComicBranch(unittest.TestCase):
         self.assertIn("presence[]", text)
         self.assertIn("union", text)
         example = json.loads(example_document("panel_agent") or "{}")
-        drawn = [n for n in example["nodes"] if "presence" in n]
+        drawn = [n for n in example["nodes"] if n.get("presence")]
         self.assertTrue(drawn)
         for node in drawn:
             with self.subTest(cid=node["cid"]):
-                for cid in node["presence"]:
+                for row in node["presence"]:
+                    if isinstance(row, str):
+                        self.fail("presence[] is a bare id; extras need band and state")
+                    cid = row.get("xtr_id") or row.get("crd_id")
                     self.assertTrue(cid.startswith(("xtr_", "crd_")))
+                    if cid.startswith("xtr_"):
+                        self.assertIn("band", row)
+                        self.assertIn("state", row)
 
     def test_the_panel_prompt_carries_the_same_authority_line(self) -> None:
         text = default_prompts().role_text("panel_agent") or ""

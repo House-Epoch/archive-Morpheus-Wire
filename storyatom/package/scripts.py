@@ -65,7 +65,7 @@ _STATE_KEYS = ("name", "kind", "cast_id", "age_id", "dress_source", "condition",
 _PROP_KEYS = ("name", "description", "function", "operation")
 _MODE_KEYS = ("name", "description", "state")
 _PLACE_KEYS = ("name", "description", "scale")
-_XTR_KEYS = ("label", "appearance", "branch")
+_XTR_KEYS = ("label", "appearance", "branch", "band", "build", "height", "face", "hair", "marks", "dress", "condition", "sex_mix", "age_mix")
 _CONTAINERS = ("scene_", "page_", "cut_")
 _PICTURES = ("frame_", "panel_")
 
@@ -519,7 +519,7 @@ def _as_cids(value: Any) -> list[str]:
             if isinstance(item, str) and item:
                 out.append(item)
             elif isinstance(item, dict):
-                cid = item.get("id") or item.get("cid")
+                cid = item.get("id") or item.get("cid") or item.get("xtr_id") or item.get("crd_id")
                 if isinstance(cid, str) and cid:
                     out.append(cid)
         return out
