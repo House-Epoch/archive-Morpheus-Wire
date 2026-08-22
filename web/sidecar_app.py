@@ -3996,7 +3996,12 @@ async def _spawn_pipeline_phase_job(
                     project_id=project_id,
                     requested_job_name=job_name,
                 )
-    if target_phase == 5 and not references_downstream_ready and not retry_targets:
+    if (
+        target_phase == 5
+        and not references_downstream_ready
+        and not retry_targets
+        and requested_job_name not in {"frame_generation", "video_generation"}
+    ):
         log(
             "Pipeline",
             "Routing phase 5 request through phase 4 because references are not downstream-ready",
