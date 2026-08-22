@@ -12,6 +12,7 @@ from pipeline.project_cover import (
     MIN_VALID_SIZE,
     PROJECT_COVER_REFERENCE_QUOTA,
     ProjectCoverContext,
+    _project_cover_graph,
     build_project_cover_context,
     build_project_cover_summary,
     ensure_project_cover_art,
@@ -1850,3 +1851,208 @@ def test_cover_generation_sends_state_refs_with_media_prefix_and_narrative(
     assert "Narrative thread: attention versus desire" in seen["prompt"]
     assert "Mei watches Lin tend orchids" in seen["prompt"]
     assert "Use the provided reference images" in seen["prompt"]
+
+
+def _write_consume_only_production_state(
+    project: Path,
+    *,
+    state_path: str,
+    location_path: str = "",
+) -> None:
+    graph_dir = project / "graph"
+    graph_dir.mkdir(parents=True, exist_ok=True)
+    artifacts: dict[str, dict] = {
+        "pkg_cast_mei_base": {
+            "kind": "cast_base",
+            "package_kind": "cast_base",
+            "package_id": "pkg_cast_mei_base",
+            "entity_id": "cast_mei",
+            "image_artifact_id": "cast/composites/cast_mei_ref.png",
+            "visible_label": "Mei",
+            "story_atom_package": {"cast_id": "cast_mei", "package_kind": "cast_base"},
+        },
+        "pkg_cast_mei_state_training": {
+            "kind": "cast_variant",
+            "package_kind": "cast_variant",
+            "package_id": "pkg_cast_mei_state_training",
+            "entity_id": "cast_mei",
+            "state_id": "state_mei_everyday_training",
+            "age_id": "age_mei_adult",
+            "image_artifact_id": state_path,
+            "visible_label": "Mei Everyday",
+            "story_atom_package": {
+                "cast_id": "cast_mei",
+                "target_state_id": "state_mei_everyday_training",
+                "target_age_id": "age_mei_adult",
+            },
+        },
+    }
+    if location_path:
+        artifacts["pkg_loc_shop_base"] = {
+            "kind": "location_base",
+            "package_kind": "location_base",
+            "package_id": "pkg_loc_shop_base",
+            "entity_id": "loc_shop",
+            "image_artifact_id": location_path,
+            "visible_label": "The Shop",
+            "story_atom_package": {"location_id": "loc_shop"},
+        }
+    (graph_dir / "production_state.json").write_text(
+        json.dumps(
+            {
+                "schema": "morpheus.production_state/v1",
+                "revision": 1,
+                "media_style": "live_clear",
+                "artifacts": artifacts,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_cover_prefers_consume_only_stamps_over_leftover_v5(tmp_path: Path) -> None:
+    """Leftover narrative-v5 is superseded debris and must not hide live plates."""
+    project = tmp_path / "consume_cover"
+    project.mkdir()
+    state_path = "cast/variants/cast_mei_age_mei_adult_state_mei_everyday_training.png"
+    _touch(project, state_path)
+    _touch(project, "cast/composites/cast_mei_ref.png")
+    leftover = {
+        "schema_version": 5,
+        "cast": [
+            {
+                "cast_id": "cast_ghost",
+                "name": "Ghost From V5",
+                "states": [
+                    {
+                        "state_id": "on_duty",
+                        "reference_artifact_ids": ["cast/variants/cast_ghost_on_duty.png"],
+                    }
+                ],
+            }
+        ],
+        "locations": [],
+        "props": [],
+        "beats": [{"beat_id": "beat_1", "cast_ids": ["cast_ghost"]}],
+        "frames": [
+            {
+                "frame_id": "f_001",
+                "visible_entity_ids": ["cast_ghost"],
+            }
+        ],
+    }
+    (project / "graph").mkdir(parents=True, exist_ok=True)
+    leftover_path = project / "graph" / "narrative_graph.v5.json"
+    leftover_raw = json.dumps(leftover, indent=2) + "\n"
+    leftover_path.write_text(leftover_raw, encoding="utf-8")
+    _write_consume_only_production_state(project, state_path=state_path)
+    _write_sa_sandbox(
+        project,
+        [
+            {
+                "cid": "nar_attention_vs_desire",
+                "title": "attention versus desire",
+                "spine": "Mei watches Lin tend orchids for their own sake.",
+                "principals": ["cast_mei"],
+            },
+            {"cid": "cast_mei", "role": "protagonist", "name": "Mei"},
+        ],
+    )
+
+    graph = _project_cover_graph(project)
+    assert graph.get("cover_source") in {"production_state", "story_atom"}
+    assert "schema_version" not in graph
+    assert "cast_mei" in (graph.get("cast") or {})
+    assert "cast_ghost" not in (graph.get("cast") or {})
+
+    shipped = {item["entityId"] for item in project_cover_entity_candidates(project)}
+    assert "cast_mei" in shipped
+    assert "cast_ghost" not in shipped
+    assert leftover_path.read_text(encoding="utf-8") == leftover_raw
+
+
+def test_cover_generation_does_not_write_narrative_v5(tmp_path: Path) -> None:
+    project = tmp_path / "no_v5_cover"
+    project.mkdir()
+    state_path = "cast/variants/cast_mei_age_mei_adult_state_mei_everyday_training.png"
+    _touch(project, state_path)
+    _write_consume_only_production_state(project, state_path=state_path)
+    _write_sa_sandbox(
+        project,
+        [
+            {
+                "cid": "nar_attention_vs_desire",
+                "title": "attention versus desire",
+                "spine": "Mei watches Lin tend orchids for their own sake.",
+                "principals": ["cast_mei"],
+            },
+            {"cid": "cast_mei", "role": "protagonist", "name": "Mei"},
+        ],
+    )
+    (project / "project_manifest.json").write_text(
+        json.dumps({"projectName": "No V5 Cover"}), encoding="utf-8"
+    )
+    (project / "source_files").mkdir(exist_ok=True)
+    (project / "source_files" / "onboarding_config.json").write_text(
+        json.dumps({"mediaStyle": "live_clear"}), encoding="utf-8"
+    )
+    v5_path = project / "graph" / "narrative_graph.v5.json"
+    assert not v5_path.exists()
+
+    def fake_stream(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        out = Path(cmd[cmd.index("--out") + 1])
+        out.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (32, 48), (10, 10, 10)).save(out)
+        with out.open("ab") as handle:
+            handle.write(b"\0" * MIN_VALID_SIZE)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    generate_project_cover_art(
+        project,
+        dry_run=False,
+        force_regenerate=True,
+        context=_cover_context(
+            project,
+            fake_stream,
+            summary_builder=lambda path: build_project_cover_summary(
+                path, log_warn=lambda *_: None, use_llm=False
+            ),
+        ),
+    )
+
+    assert not v5_path.exists()
+    assert (project / "reports" / "project_cover.png").exists()
+    meta = json.loads((project / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
+    assert any(item.get("entityId") == "cast_mei" for item in meta.get("topEntities") or [])
+
+
+def test_cover_hydrates_pkg_stamps_without_cast_id_column(tmp_path: Path) -> None:
+    project = tmp_path / "pkg_stamps"
+    project.mkdir()
+    state_path = "cast/variants/cast_mei_age_mei_adult_state_mei_everyday_training.png"
+    location_path = "locations/primary/loc_shop.png"
+    _touch(project, state_path)
+    _touch(project, location_path)
+    _write_consume_only_production_state(
+        project, state_path=state_path, location_path=location_path
+    )
+    _write_sa_sandbox(
+        project,
+        [
+            {
+                "cid": "nar_attention_vs_desire",
+                "title": "attention versus desire",
+                "spine": "Mei watches Lin tend orchids for their own sake.",
+                "principals": ["cast_mei"],
+            },
+            {"cid": "cast_mei", "role": "protagonist", "name": "Mei"},
+            {"cid": "loc_shop", "name": "The Shop"},
+        ],
+    )
+
+    selected = {
+        item["entityId"]: item for item in project_cover_entity_candidates(project)
+    }
+    assert selected["cast_mei"]["imagePath"] == state_path
+    assert selected["cast_mei"]["imageKind"] == "cast_state"
+    assert selected["loc_shop"]["imagePath"] == location_path

@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-08-22T19:18:06.729783+00:00`
+- Generated at: `2026-08-22T19:48:51.437212+00:00`
 - Repo root: `REPO_ROOT`
 - Python modules indexed: `1213`
-- Internal dependency edges: `3821`
+- Internal dependency edges: `3822`
 - Standard-library modules referenced: `69`
 - Third-party packages referenced: `32`
 
@@ -19,9 +19,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `workers.supabase_pipeline_worker` -> `44` internal imports
 - `pipeline.ensemble.media_runtime` -> `44` internal imports
 - `pipeline.llm.project_tools` -> `32` internal imports
-- `pipeline.ensemble.runner` -> `31` internal imports
 - `web.routes.media_tools` -> `31` internal imports
 - `web.admin_console_api` -> `31` internal imports
+- `pipeline.ensemble.runner` -> `31` internal imports
 - `pipeline.phases.phase_6_video` -> `28` internal imports
 - `pipeline.spatial.worldform.worldform` -> `26` internal imports
 - `web.workspace_snapshot` -> `23` internal imports
@@ -48,8 +48,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline` <- `44` internal dependents
 - `pipeline.project_runtime_config` <- `43` internal dependents
 - `pipeline.storyatom.v15_graph` <- `42` internal dependents
-- `core.usage_tracking` <- `40` internal dependents
 - `web.workspace_graph_v5` <- `40` internal dependents
+- `core.usage_tracking` <- `40` internal dependents
 - `pipeline.graph.schema_support` <- `37` internal dependents
 - `pipeline.ensemble.media_runtime` <- `37` internal dependents
 - `web` <- `36` internal dependents
@@ -2374,6 +2374,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.project_cover` -> `pipeline.llm.xai_client`
 - `pipeline.project_cover` -> `pipeline.media_style`
 - `pipeline.project_cover` -> `pipeline.project_runtime_config`
+- `pipeline.project_cover` -> `pipeline.storyatom.legacy_v5`
 - `pipeline.project_cover` -> `pipeline.storyatom.production_state`
 - `pipeline.project_cover` -> `pipeline.storyatom.v15_graph`
 - `pipeline.project_report` -> `pipeline.video_prompt_projection`

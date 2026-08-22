@@ -441,13 +441,25 @@ def _state_tag_from_variant_rel(cast_id: str, rel: str) -> str:
     return remainder or "base"
 
 
+def _cover_stamp_value(row: dict[str, Any], *keys: str) -> str:
+    """Read a consume-only stamp field from the row or its authored package."""
+    package = row.get("story_atom_package")
+    sources = (row, package if isinstance(package, dict) else {})
+    for key in keys:
+        for source in sources:
+            value = str(source.get(key) or "").strip()
+            if value:
+                return value
+    return ""
+
+
 def _project_cover_graph_from_production_state(project_dir: Path) -> dict[str, Any]:
     """Hydrate a cover-readable registry from package-native production rows.
 
-    Story Atom package projects persist rendered cast-state plates only in
-    ``graph/production_state.json``. When ``narrative_graph.v5.json`` is absent
-    or empty, cover selection used to return zero entities and ship no
-    reference images even though ``cast/variants/`` was fully populated.
+    Story Atom package projects persist rendered plates only in
+    ``graph/production_state.json``. Consume-only stamps key rows by
+    ``pkg_`` ids and use ``cast_base`` / ``cast_variant`` kinds, not the
+    retired narrative-v5 ``cast_state`` shape.
     """
     try:
         from pipeline.storyatom.production_state import load_production_state
@@ -455,6 +467,11 @@ def _project_cover_graph_from_production_state(project_dir: Path) -> dict[str, A
         return {}
 
     state = load_production_state(project_dir)
+    meta = state.get("meta") if isinstance(state.get("meta"), dict) else {}
+    # In-memory leftover-v5 derivation is not consume-only production state.
+    # Using it here would hide frames/props and look like v5 still owns cover.
+    if str(meta.get("backfilled_from") or "") == "graph/narrative_graph.v5.json":
+        return {}
     artifacts = state.get("artifacts") if isinstance(state.get("artifacts"), dict) else {}
     if not artifacts:
         return {}
@@ -525,61 +542,91 @@ def _project_cover_graph_from_production_state(project_dir: Path) -> dict[str, A
         image = str(row.get("image_artifact_id") or "").strip()
         if not image:
             continue
-        kind = str(row.get("kind") or "").strip().lower()
-        entity_id = str(row.get("entity_id") or "").strip()
-        cast_id = str(row.get("cast_id") or "").strip()
-        state_id = str(row.get("state_id") or "").strip()
-        age_id = str(row.get("age_id") or "").strip()
+        kind = str(
+            row.get("package_kind") or row.get("kind") or ""
+        ).strip().lower()
+        if kind in {"frame", "clip", "page"}:
+            continue
+        entity_id = _cover_stamp_value(
+            row, "entity_id", "cast_id", "location_id", "prop_id"
+        )
+        cast_id = _cover_stamp_value(row, "cast_id", "entity_id")
+        location_id = _cover_stamp_value(row, "location_id")
+        prop_id = _cover_stamp_value(row, "prop_id")
+        state_id = _cover_stamp_value(row, "state_id", "target_state_id")
+        age_id = _cover_stamp_value(row, "age_id", "target_age_id")
         name = str(row.get("visible_label") or "").strip()
         token = str(cid or "").strip()
+        token_kind = _cover_entity_kind(token)
 
-        if kind in {"cast_state", "cast_variant"} or state_id:
-            target_cast = cast_id or entity_id
-            if target_cast and _cover_entity_kind(target_cast) == "cast":
-                _append_cast_state(
-                    target_cast,
-                    state_id=state_id,
-                    age_id=age_id,
-                    image=image,
-                    name=name,
-                )
+        target_cast = (
+            cast_id
+            if _cover_entity_kind(cast_id) == "cast"
+            else entity_id
+            if _cover_entity_kind(entity_id) == "cast"
+            else token
+            if token_kind == "cast"
+            else ""
+        )
+        if (
+            kind.startswith("cast_")
+            or kind in {"cast", "cast_state"}
+            or state_id
+            or _cover_entity_kind(target_cast) == "cast"
+        ) and _cover_entity_kind(target_cast) == "cast":
+            if _path_is_cast_identity_reference(image, target_cast):
+                entry = _ensure_cast(target_cast, name=name)
+                if entry:
+                    entry["composite_path"] = image
+            _append_cast_state(
+                target_cast,
+                state_id=state_id,
+                age_id=age_id,
+                image=image,
+                name=name,
+            )
             continue
 
-        entity_kind = _cover_entity_kind(token)
-        if entity_kind == "cast" and not token.startswith("pkg_"):
-            entry = _ensure_cast(token, name=name)
-            if _path_is_cast_identity_reference(image, token):
-                entry["composite_path"] = image
-            elif _path_is_cast_state_reference(image, token):
-                _append_cast_state(
-                    token,
-                    state_id=state_id,
-                    age_id=age_id,
-                    image=image,
-                    name=name,
-                )
+        target_location = (
+            location_id
+            if _cover_entity_kind(location_id) == "location"
+            else entity_id
+            if _cover_entity_kind(entity_id) == "location"
+            else token
+            if token_kind == "location"
+            else ""
+        )
+        if kind.startswith("location") or _cover_entity_kind(target_location) == "location":
+            if target_location:
+                locations[target_location] = {
+                    "location_id": target_location,
+                    "name": name or target_location,
+                    "uploaded_base_identity": image,
+                }
             continue
 
-        if entity_kind == "location":
-            locations[token] = {
-                "location_id": token,
-                "name": name or token,
-                "uploaded_base_identity": image,
-            }
-            continue
-
-        if entity_kind == "prop":
-            props[token] = {
-                "prop_id": token,
-                "name": name or token,
-                "uploaded_base_identity": image,
-            }
+        target_prop = (
+            prop_id
+            if _cover_entity_kind(prop_id) == "prop"
+            else entity_id
+            if _cover_entity_kind(entity_id) == "prop"
+            else token
+            if token_kind == "prop"
+            else ""
+        )
+        if kind.startswith("prop") or _cover_entity_kind(target_prop) == "prop":
+            if target_prop:
+                props[target_prop] = {
+                    "prop_id": target_prop,
+                    "name": name or target_prop,
+                    "uploaded_base_identity": image,
+                }
 
     if not cast and not locations and not props:
         return {}
 
     return {
-        "schema_version": 5,
+        "cover_source": "production_state",
         "cast": cast,
         "locations": locations,
         "props": props,
@@ -587,6 +634,144 @@ def _project_cover_graph_from_production_state(project_dir: Path) -> dict[str, A
         "scenes": {},
         "frames": {},
     }
+
+
+def _project_cover_graph_from_storyatom(project_dir: Path) -> dict[str, Any]:
+    """Seed cover entity ids and names from the authored Story Atom graph.
+
+    This is not a translate: wardrobe, plates, and frames stay empty until
+    ``production_state`` or on-disk reference media fills them.
+    """
+    try:
+        from pipeline.storyatom.v15_graph import (
+            _nodes_by_prefix,
+            find_sandbox_dir,
+            load_project_graph,
+        )
+    except Exception:
+        return {}
+
+    sandbox = find_sandbox_dir(project_dir)
+    if sandbox is None:
+        return {}
+    sa_graph = load_project_graph(sandbox)
+    if not isinstance(sa_graph, dict):
+        return {}
+
+    cast: dict[str, dict[str, Any]] = {}
+    locations: dict[str, dict[str, Any]] = {}
+    props: dict[str, dict[str, Any]] = {}
+
+    def _node_name(row: dict[str, Any], cid: str) -> str:
+        fields = row.get("fields") if isinstance(row.get("fields"), dict) else {}
+        return str(
+            row.get("name")
+            or row.get("title")
+            or fields.get("name")
+            or fields.get("title")
+            or cid
+        ).strip()
+
+    for prefix in ("cast_", "xtr_", "crd_"):
+        for row in _nodes_by_prefix(sa_graph, prefix):
+            if not isinstance(row, dict):
+                continue
+            cid = str(row.get("cid") or row.get("id") or "").strip()
+            if _cover_entity_kind(cid) != "cast":
+                continue
+            cast[cid] = {
+                "cast_id": cid,
+                "name": _node_name(row, cid),
+                "states": [],
+            }
+    for prefix in ("loc_", "subloc_"):
+        for row in _nodes_by_prefix(sa_graph, prefix):
+            if not isinstance(row, dict):
+                continue
+            cid = str(row.get("cid") or row.get("id") or "").strip()
+            if _cover_entity_kind(cid) != "location":
+                continue
+            locations[cid] = {
+                "location_id": cid,
+                "name": _node_name(row, cid),
+            }
+    for row in _nodes_by_prefix(sa_graph, "prop_"):
+        if not isinstance(row, dict):
+            continue
+        cid = str(row.get("cid") or row.get("id") or "").strip()
+        if _cover_entity_kind(cid) != "prop":
+            continue
+        props[cid] = {
+            "prop_id": cid,
+            "name": _node_name(row, cid),
+        }
+
+    if not cast and not locations and not props:
+        return {}
+    return {
+        "cover_source": "story_atom",
+        "cast": cast,
+        "locations": locations,
+        "props": props,
+        "beats": {},
+        "scenes": {},
+        "frames": {},
+    }
+
+
+def _merge_cover_registries(
+    base: dict[str, Any], overlay: dict[str, Any]
+) -> dict[str, Any]:
+    """Overlay production plates onto Story Atom identity rows."""
+    if not overlay:
+        return dict(base) if base else {}
+    if not base:
+        return dict(overlay)
+
+    merged: dict[str, Any] = {
+        "cover_source": str(overlay.get("cover_source") or base.get("cover_source") or ""),
+        "cast": dict(base.get("cast") or {}),
+        "locations": dict(base.get("locations") or {}),
+        "props": dict(base.get("props") or {}),
+        "beats": dict(base.get("beats") or {}),
+        "scenes": dict(base.get("scenes") or {}),
+        "frames": dict(base.get("frames") or {}),
+    }
+    for key in ("cast", "locations", "props"):
+        current_registry = merged[key]
+        for entity_id, node in (overlay.get(key) or {}).items():
+            if not isinstance(node, dict):
+                continue
+            existing = current_registry.get(entity_id)
+            if not isinstance(existing, dict):
+                current_registry[entity_id] = dict(node)
+                continue
+            updated = dict(existing)
+            for field, value in node.items():
+                if field == "states" or value in (None, "", [], {}):
+                    continue
+                updated[field] = value
+            if key == "cast":
+                by_id: dict[str, dict[str, Any]] = {}
+                for state in list(updated.get("states") or []) + list(node.get("states") or []):
+                    if not isinstance(state, dict):
+                        continue
+                    state_id = str(state.get("state_id") or "").strip()
+                    if state_id:
+                        by_id[state_id] = state
+                if by_id:
+                    updated["states"] = list(by_id.values())
+            current_registry[entity_id] = updated
+    return merged
+
+
+def _story_atom_owns_cover(project_dir: Path) -> bool:
+    try:
+        from pipeline.storyatom.legacy_v5 import SOURCE_STORY_ATOM, classify_story_source
+
+        return classify_story_source(project_dir) == SOURCE_STORY_ATOM
+    except Exception:
+        return False
 
 
 def _normalize_v5_cover_graph(graph: dict[str, Any]) -> dict[str, Any]:
@@ -642,27 +827,21 @@ def _normalize_v5_cover_graph(graph: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _project_cover_graph_has_entities(graph: dict[str, Any]) -> bool:
-    return bool(
-        (graph.get("cast") or {})
-        or (graph.get("locations") or {})
-        or (graph.get("props") or {})
-        or (graph.get("frames") or {})
-        or (graph.get("beats") or {})
-    )
-
-
 def _project_cover_graph(project_dir: Path) -> dict[str, Any]:
-    """Load either the legacy graph or the canonical graph-v5 shape.
+    """Load the cover registry without reviving retired narrative-v5.
 
-    Cover art runs at the beginning of frame generation, before legacy media
-    materialization exists on direct projects. The cover still needs the
-    approved cast/location/prop and beat relationships at that point.
-
-    Package-native Story Atom projects may have no ``narrative_graph.v5.json``
-    at all; fall back to ``production_state.json`` so cast-state plates still
-    reach the poster subprocess.
+    Active Story Atom projects are consume-only. Cover plates live in
+    ``graph/production_state.json`` and on disk; leftover
+    ``narrative_graph.v5.json`` is superseded debris and must not win
+    over those plates or be rewritten. Legacy v5-only titles still use
+    the compatibility reader when no Story Atom graph or production
+    plates exist.
     """
+    production = _project_cover_graph_from_production_state(project_dir)
+    storyatom = _project_cover_graph_from_storyatom(project_dir)
+    if _story_atom_owns_cover(project_dir) or production:
+        return _merge_cover_registries(storyatom, production)
+
     graph = read_json_file(project_dir / "graph" / "narrative_graph.json", {})
     if (
         isinstance(graph, dict)
@@ -680,17 +859,10 @@ def _project_cover_graph(project_dir: Path) -> dict[str, Any]:
             v5_graph = loaded
 
     if isinstance(v5_graph, dict):
-        normalized = _normalize_v5_cover_graph(v5_graph)
-        if _project_cover_graph_has_entities(normalized):
-            return normalized
-
-    production = _project_cover_graph_from_production_state(project_dir)
-    if production:
-        return production
-
-    if isinstance(v5_graph, dict):
         return _normalize_v5_cover_graph(v5_graph)
     return {}
+
+
 def find_existing_rel_path(project_dir: Path, candidates: list[str]) -> str | None:
     for rel in candidates:
         if not rel:
@@ -931,7 +1103,15 @@ def _cast_state_reference_candidates(
             add_variant_paths(state_tag, {}, source="frame_cast_state")
 
     if payload_image_path and _path_is_cast_state_reference(payload_image_path, cast_id):
-        add_candidate(payload_image_path, state_tag="payload", source="payload")
+        add_candidate(
+            payload_image_path,
+            state_tag=(
+                _state_tag_from_variant_rel(cast_id, payload_image_path)
+                if cast_id
+                else "payload"
+            ),
+            source="payload",
+        )
 
     try:
         from pipeline.storyatom.production_state import load_production_state
@@ -943,7 +1123,7 @@ def _cast_state_reference_candidates(
             image = str(row.get("image_artifact_id") or "").strip()
             if not image:
                 continue
-            row_cast = str(row.get("cast_id") or row.get("entity_id") or "").strip()
+            row_cast = _cover_stamp_value(row, "cast_id", "entity_id")
             if cast_id and row_cast and row_cast != cast_id:
                 continue
             if not cast_id and row_cast:
@@ -952,8 +1132,11 @@ def _cast_state_reference_candidates(
                 continue
             add_candidate(
                 image,
-                state_tag=str(row.get("state_id") or _state_tag_from_variant_rel(row_cast, image)),
-                age_tag=str(row.get("age_id") or "default"),
+                state_tag=str(
+                    _cover_stamp_value(row, "state_id", "target_state_id")
+                    or _state_tag_from_variant_rel(row_cast, image)
+                ),
+                age_tag=str(_cover_stamp_value(row, "age_id", "target_age_id") or "default"),
                 source="production_state",
             )
     except Exception:
