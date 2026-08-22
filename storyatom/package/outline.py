@@ -375,6 +375,11 @@ def _dlgx_order(cid: str, index: dict[str, Any]) -> tuple[int, int, str]:
     )
 
 
+def _one_line(value: Any) -> str:
+    """Flatten newlines without putting a backslash inside an f-string."""
+    return str(value or "").replace("\n", r"\n")
+
+
 def _block(lines: list[str], kind: str, row: dict[str, Any]) -> None:
     cid = str(row.get("cid") or "")
     header = f"#{kind}\t{cid}"
@@ -388,12 +393,13 @@ def _block(lines: list[str], kind: str, row: dict[str, Any]) -> None:
         if isinstance(value, list):
             text = " | ".join(str(item) for item in value)
         else:
-            text = str(value).replace("\n", "\\n")
+            text = _one_line(value)
         lines.append(f"{key}\t{text}")
     for phase in row.get("progression") or []:
+        text = _one_line(phase.get("text"))
         lines.append(
             "phase\t"
             f"{phase.get('from_chr', '')}..{phase.get('to_chr', '')}\t"
-            f"{str(phase.get('text') or '').replace(chr(10), '\\n')}"
+            f"{text}"
         )
     lines.append("")

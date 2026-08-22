@@ -157,7 +157,7 @@ def _frame_text(lines: list[str], frame: dict[str, Any]) -> None:
         _block(lines, "motion", row)
     if frame.get("staging"):
         lines.append("#staging")
-        lines.append(f"staging\t{str(frame['staging']).replace(chr(10), '\\n')}")
+        lines.append(f"staging\t{_one_line(frame['staging'])}")
         lines.append("")
     for row in frame.get("marks") or []:
         _block(lines, "mark", row)
@@ -568,6 +568,11 @@ def _prefix(cid: str) -> str:
     return ns.prefix if ns is not None else ""
 
 
+def _one_line(value: Any) -> str:
+    """Flatten newlines without putting a backslash inside an f-string."""
+    return str(value or "").replace("\n", r"\n")
+
+
 def _block(lines: list[str], kind: str, row: dict[str, Any]) -> None:
     cid = str(row.get("cid") or "")
     header = f"#{kind}\t{cid}"
@@ -581,13 +586,14 @@ def _block(lines: list[str], kind: str, row: dict[str, Any]) -> None:
         if isinstance(value, list):
             text = " | ".join(str(item) for item in value)
         else:
-            text = str(value).replace("\n", "\\n")
+            text = _one_line(value)
         lines.append(f"{key}\t{text}")
     for phase in row.get("progression") or []:
+        text = _one_line(phase.get("text"))
         lines.append(
             "phase\t"
             f"{phase.get('from_chr', '')}..{phase.get('to_chr', '')}\t"
-            f"{str(phase.get('text') or '').replace(chr(10), '\\n')}"
+            f"{text}"
         )
     lines.append("")
 
@@ -609,7 +615,7 @@ def _object_block(lines: list[str], kind: str, value: dict[str, Any]) -> None:
             text = " ".join(f"{name}={item[name]}" for name in item)
             lines.append(f"{key}\t{text}")
         else:
-            lines.append(f"{key}\t{str(item).replace(chr(10), '\\n')}")
+            lines.append(f"{key}\t{_one_line(item)}")
     lines.append("")
 
 
