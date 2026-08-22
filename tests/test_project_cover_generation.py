@@ -1971,6 +1971,41 @@ def test_cover_prefers_consume_only_stamps_over_leftover_v5(tmp_path: Path) -> N
     assert leftover_path.read_text(encoding="utf-8") == leftover_raw
 
 
+def test_cover_skips_leftover_v5_when_hollow_story_atom_owns_project(tmp_path: Path) -> None:
+    """A hollow SA sandbox still owns the project; leftover v5 must not hydrate cover."""
+    project = tmp_path / "hollow_sa_cover"
+    project.mkdir()
+    leftover = {
+        "schema_version": 5,
+        "cast": [
+            {
+                "cast_id": "cast_ghost",
+                "name": "Ghost From V5",
+                "states": [
+                    {
+                        "state_id": "on_duty",
+                        "reference_artifact_ids": ["cast/variants/cast_ghost_on_duty.png"],
+                    }
+                ],
+            }
+        ],
+        "locations": [],
+        "props": [],
+        "beats": [{"beat_id": "beat_1", "cast_ids": ["cast_ghost"]}],
+        "frames": [{"frame_id": "f_001", "visible_entity_ids": ["cast_ghost"]}],
+    }
+    leftover_path = project / "graph" / "narrative_graph.v5.json"
+    leftover_path.parent.mkdir(parents=True, exist_ok=True)
+    leftover_raw = json.dumps(leftover, indent=2) + "\n"
+    leftover_path.write_text(leftover_raw, encoding="utf-8")
+    _write_sa_sandbox(project, [])
+
+    graph = _project_cover_graph(project)
+    assert "schema_version" not in graph
+    assert "cast_ghost" not in (graph.get("cast") or {})
+    assert leftover_path.read_text(encoding="utf-8") == leftover_raw
+
+
 def test_cover_generation_does_not_write_narrative_v5(tmp_path: Path) -> None:
     project = tmp_path / "no_v5_cover"
     project.mkdir()

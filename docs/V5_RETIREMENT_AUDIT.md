@@ -39,7 +39,7 @@ keeps leftover v5 from acting like a second authored graph:
 - Runner phase 0 no longer writes a v5 scaffold for `storyEngine=storyatom`.
 - Resume reconstructs an in-memory project holder; a missing v5 file is normal.
 - `_write_graph_v5`, snapshot→local v5 sync, spend classification, gate/job
-  pricing, and the media-runtime planner all fail closed or skip when Story
-  Atom owns the project, including a hollow sandbox.
+  pricing, the media-runtime planner, and project-cover registry load all fail
+  closed or skip when Story Atom owns the project, including a hollow sandbox.
 - Ensemble (`storyEngine=ensemble`) and sealed v5-only leftovers keep the
   compatibility reader.
