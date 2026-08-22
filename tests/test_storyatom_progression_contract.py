@@ -274,6 +274,19 @@ def test_clean_run_walks_the_gate_ladder() -> None:
         assert snapshot.next_operation == nxt
 
 
+def test_outline_authored_is_the_graphing_done_fact() -> None:
+    snapshot = _snapshot(facts=_facts(outline_authored=False, has_story=True))
+    outline = next(item for item in snapshot.stages if item.stage == "outline")
+    assert outline.completion_true is False
+    assert outline.completion_fact == "outline_authored"
+    assert snapshot.workspace_status == "onboarding"
+
+    snapshot = _snapshot(facts=_facts(outline_authored=True, has_story=True))
+    outline = next(item for item in snapshot.stages if item.stage == "outline")
+    assert outline.completion_true is True
+    assert snapshot.workspace_status == "skeleton_review"
+
+
 @pytest.mark.parametrize("stage_job", ["reference_build", "script_generation", "frame_generation", "video_generation"])
 def test_worker_or_web_restart_does_not_change_durable_completion(stage_job: str) -> None:
     facts = _facts(references_complete=True, beats_compiled=True, frames_rendered=True)

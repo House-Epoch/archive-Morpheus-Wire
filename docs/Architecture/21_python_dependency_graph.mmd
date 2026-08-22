@@ -428,6 +428,7 @@ graph TD
     pipeline_storyatom_packages_video_capabilities["pipeline.storyatom.packages.video_capabilities"]
     pipeline_storyatom_production_state["pipeline.storyatom.production_state"]
     pipeline_storyatom_progression["pipeline.storyatom.progression"]
+    pipeline_storyatom_readiness["pipeline.storyatom.readiness"]
     pipeline_storyatom_recovery["pipeline.storyatom.recovery"]
     pipeline_storyatom_reuse["pipeline.storyatom.reuse"]
     pipeline_storyatom_sa_video_prompt["pipeline.storyatom.sa_video_prompt"]
@@ -477,6 +478,7 @@ graph TD
     scripts_inventory_story_sources["scripts.inventory_story_sources"]
     scripts_live_media_canary["scripts.live_media_canary"]
     scripts_live_pipeline_probe["scripts.live_pipeline_probe"]
+    scripts_live_storyatom_full_run["scripts.live_storyatom_full_run"]
     scripts_mechanical_directional_report["scripts.mechanical_directional_report"]
     scripts_morpheus_agent_local["scripts.morpheus_agent_local"]
     scripts_morpheus_lint["scripts.morpheus_lint"]
@@ -940,6 +942,7 @@ graph TD
     tests_test_storyatom_agent_authority_boundary["tests.test_storyatom_agent_authority_boundary"]
     tests_test_storyatom_billing_bridge["tests.test_storyatom_billing_bridge"]
     tests_test_storyatom_cast_age_state_contract["tests.test_storyatom_cast_age_state_contract"]
+    tests_test_storyatom_consume_only_run["tests.test_storyatom_consume_only_run"]
     tests_test_storyatom_dialogue_fidelity["tests.test_storyatom_dialogue_fidelity"]
     tests_test_storyatom_frame_prompt["tests.test_storyatom_frame_prompt"]
     tests_test_storyatom_frozen_production_rehearsal["tests.test_storyatom_frozen_production_rehearsal"]
@@ -954,6 +957,7 @@ graph TD
     tests_test_storyatom_packages["tests.test_storyatom_packages"]
     tests_test_storyatom_panel_dialogue["tests.test_storyatom_panel_dialogue"]
     tests_test_storyatom_progression_contract["tests.test_storyatom_progression_contract"]
+    tests_test_storyatom_readiness["tests.test_storyatom_readiness"]
     tests_test_storyatom_recovery["tests.test_storyatom_recovery"]
     tests_test_storyatom_rehydration_merge["tests.test_storyatom_rehydration_merge"]
     tests_test_storyatom_runner_switch["tests.test_storyatom_runner_switch"]
@@ -1559,6 +1563,7 @@ graph TD
     pipeline_ensemble_worker_bridge --> pipeline_phase_schedule
     pipeline_ensemble_worker_bridge --> pipeline_runtime_processes
     pipeline_ensemble_worker_bridge --> pipeline_storyatom_adapter
+    pipeline_ensemble_worker_bridge --> pipeline_storyatom_consumption
     pipeline_ensemble_worker_bridge --> web_workspace_progress_v5
     pipeline_export_archives --> core_pdf_report
     pipeline_export_archives --> pipeline_ensemble_media_plan
@@ -2502,11 +2507,13 @@ graph TD
     pipeline_spatial_worldform_worldform --> pipeline_spatial_worldform_form_unicode_sigils
     pipeline_spatial_worldform_worldform --> pipeline_spatial_worldform_worldform_catalog
     pipeline_storyatom --> pipeline_storyatom_adapter
+    pipeline_storyatom --> pipeline_storyatom_readiness
     pipeline_storyatom___main__ --> pipeline_storyatom_cli
     pipeline_storyatom_adapter --> core_vendor_pins
     pipeline_storyatom_adapter --> pipeline_project_runtime_config
     pipeline_storyatom_adapter --> pipeline_storyatom_consumption
     pipeline_storyatom_adapter --> pipeline_storyatom_packages
+    pipeline_storyatom_adapter --> pipeline_storyatom_readiness
     pipeline_storyatom_adapter --> pipeline_storyatom_v15_graph
     pipeline_storyatom_adapter --> pipeline_storyatom_video_context
     pipeline_storyatom_agent_edit --> pipeline_storyatom_graph_edit
@@ -2535,6 +2542,7 @@ graph TD
     pipeline_storyatom_graph_handle --> pipeline_storyatom_consumption
     pipeline_storyatom_graph_handle --> pipeline_storyatom_legacy_v5
     pipeline_storyatom_graph_handle --> pipeline_storyatom_production_state
+    pipeline_storyatom_graph_handle --> pipeline_storyatom_readiness
     pipeline_storyatom_graph_handle --> pipeline_storyatom_recovery
     pipeline_storyatom_graph_handle --> pipeline_storyatom_v15_graph
     pipeline_storyatom_graph_operations --> pipeline_handlers_models
@@ -2626,6 +2634,9 @@ graph TD
     pipeline_storyatom_progression --> pipeline_storyatom_diagnostics
     pipeline_storyatom_progression --> pipeline_storyatom_graph_handle
     pipeline_storyatom_progression --> pipeline_storyatom_recovery
+    pipeline_storyatom_readiness --> pipeline_project_runtime_config
+    pipeline_storyatom_readiness --> pipeline_storyatom_adapter
+    pipeline_storyatom_readiness --> pipeline_storyatom_v15_graph
     pipeline_storyatom_recovery --> media_paths
     pipeline_storyatom_recovery --> pipeline_project_runtime_config
     pipeline_storyatom_recovery --> pipeline_storyatom_graph_handle
@@ -2718,6 +2729,7 @@ graph TD
     scripts_live_media_canary --> pipeline_ensemble_runner
     scripts_live_media_canary --> pipeline_ensemble_spend
     scripts_live_pipeline_probe --> scripts_generate_test_report
+    scripts_live_storyatom_full_run --> pipeline_storyatom_readiness
     scripts_mechanical_directional_report --> media_paths
     scripts_mechanical_directional_report --> pipeline_directional
     scripts_mechanical_directional_report --> pipeline_graph_store
@@ -3050,7 +3062,7 @@ graph TD
     tests_test_ensemble_worker_bridge --> pipeline_media
     tests_test_ensemble_worker_bridge --> pipeline_media_items
     tests_test_ensemble_worker_bridge --> pipeline_storyatom
-    tests_test_ensemble_worker_bridge --> pipeline_storyatom_adapter
+    tests_test_ensemble_worker_bridge --> pipeline_storyatom_consumption
     tests_test_entity_hydrate_states --> pipeline_graph_v5_models
     tests_test_entity_hydrate_states --> pipeline_storyatom_entity_hydrate
     tests_test_entity_media_canonicalization --> pipeline_graph_prompt_assembler
@@ -3340,6 +3352,8 @@ graph TD
     tests_test_media_item_billing --> core_economy
     tests_test_media_item_billing --> core_media_item_billing
     tests_test_media_item_billing --> core_usage_tracking
+    tests_test_media_item_billing --> pipeline_ensemble_spend
+    tests_test_media_item_billing --> web_sidecar_app
     tests_test_media_references --> pipeline_media_references
     tests_test_media_references --> pipeline_storyatom_graph_handle
     tests_test_media_references --> pipeline_storyatom_production_state
@@ -3983,6 +3997,15 @@ graph TD
     tests_test_storyatom_cast_age_state_contract --> pipeline_storyatom_translate
     tests_test_storyatom_cast_age_state_contract --> pipeline_storyatom_v15_graph
     tests_test_storyatom_cast_age_state_contract --> web_workspace_graph_v5
+    tests_test_storyatom_consume_only_run --> pipeline_ensemble
+    tests_test_storyatom_consume_only_run --> pipeline_ensemble_worker_bridge
+    tests_test_storyatom_consume_only_run --> pipeline_project_runtime_config
+    tests_test_storyatom_consume_only_run --> pipeline_storyatom_adapter
+    tests_test_storyatom_consume_only_run --> pipeline_storyatom_consumption
+    tests_test_storyatom_consume_only_run --> pipeline_storyatom_readiness
+    tests_test_storyatom_consume_only_run --> pipeline_storyatom_testing
+    tests_test_storyatom_consume_only_run --> tests_test_ensemble_worker_bridge
+    tests_test_storyatom_consume_only_run --> tests_test_storyatom_adapter
     tests_test_storyatom_dialogue_fidelity --> pipeline_storyatom_translate
     tests_test_storyatom_frame_prompt --> pipeline_frame_prompt_preset
     tests_test_storyatom_frame_prompt --> pipeline_graph_v5_models
@@ -4050,6 +4073,12 @@ graph TD
     tests_test_storyatom_progression_contract --> pipeline_storyatom_packages_resolver
     tests_test_storyatom_progression_contract --> pipeline_storyatom_production_state
     tests_test_storyatom_progression_contract --> pipeline_storyatom_progression
+    tests_test_storyatom_readiness --> core_vendor_pins
+    tests_test_storyatom_readiness --> pipeline_storyatom
+    tests_test_storyatom_readiness --> pipeline_storyatom_adapter
+    tests_test_storyatom_readiness --> pipeline_storyatom_readiness
+    tests_test_storyatom_readiness --> pipeline_storyatom_testing
+    tests_test_storyatom_readiness --> web_workspace_progress_storyatom
     tests_test_storyatom_recovery --> persistence
     tests_test_storyatom_recovery --> pipeline_storyatom_graph_handle
     tests_test_storyatom_recovery --> pipeline_storyatom_packages
@@ -4975,18 +5004,21 @@ graph TD
     workers_supabase_pipeline_worker --> pipeline_ensemble_media_plan
     workers_supabase_pipeline_worker --> pipeline_ensemble_spec
     workers_supabase_pipeline_worker --> pipeline_ensemble_spend
+    workers_supabase_pipeline_worker --> pipeline_ensemble_worker_bridge
     workers_supabase_pipeline_worker --> pipeline_graph_api
     workers_supabase_pipeline_worker --> pipeline_media_items
     workers_supabase_pipeline_worker --> pipeline_project_runtime_config
     workers_supabase_pipeline_worker --> pipeline_rep_health_coordinator
     workers_supabase_pipeline_worker --> pipeline_runtime_processes
     workers_supabase_pipeline_worker --> pipeline_storyatom_adapter
+    workers_supabase_pipeline_worker --> pipeline_storyatom_consumption
     workers_supabase_pipeline_worker --> pipeline_storyatom_graph_handle
     workers_supabase_pipeline_worker --> pipeline_storyatom_observability
     workers_supabase_pipeline_worker --> pipeline_storyatom_packages
     workers_supabase_pipeline_worker --> pipeline_storyatom_packages_planner
     workers_supabase_pipeline_worker --> pipeline_storyatom_production_state
     workers_supabase_pipeline_worker --> pipeline_storyatom_progression
+    workers_supabase_pipeline_worker --> pipeline_storyatom_readiness
     workers_supabase_pipeline_worker --> pipeline_storyatom_recovery
     workers_supabase_pipeline_worker --> pipeline_storyatom_v15_graph
     workers_supabase_pipeline_worker --> web_media_style_service

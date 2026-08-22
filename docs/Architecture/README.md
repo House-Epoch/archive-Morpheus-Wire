@@ -6,7 +6,7 @@ The active source-of-truth chain is:
 
 1. `docs/morpheus_wire_v0.2.1.md` — product and pipeline contract.
 2. `GRAPH_V5_ENSEMBLE_PIPELINE.md` — implemented graph-v5 runtime.
-3. `../storyatom_consumption_and_progression.md` — Story Atom adapter and progression authority.
+3. `../storyatom_consumption_and_progression.md` — Story Atom adapter, graph-shape monitor, and progression authority.
 4. `PRODUCTION_OPERATIONS.md` and `WORKFLOW_LEDGER_OBSERVABILITY.md` — hosted
    operations, transaction, consent, and integrity invariants.
 

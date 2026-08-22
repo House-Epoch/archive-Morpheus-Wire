@@ -1,10 +1,15 @@
 """Studio/worker bridge for the Story Atom-native Morpheus pipeline.
 
-Authoring operations execute Story Atom stages directly. Media operations read
-that package and Morpheus production state through ``pipeline.media.cli``. The
-retired REP/legacy orchestrator is never invoked — scenes tell beats what to
-do, beats are separate per-scene agent calls, and Story Atom authors frame
-descriptions after the script approval gate.
+Authoring operations execute Story Atom stages directly. Media operations only
+read the packaged handoff and Morpheus production state through
+``pipeline.media.cli``. They do not rewrite Story Atom nodes. The retired
+REP/legacy orchestrator is never invoked.
+
+Picture authoring (waves 6-8 / ``image_`` leaves) runs in ``script_generation``
+so ``frame_generation`` is consume-only. Video directing (waves 9-11) still
+runs in ``video_generation`` because it needs rendered-frame context; after
+that child exits, Morpheus adopts Story Atom's packaged ``authoring_revision``
+and renders. It does not fail-close on the planned next-wave stamp.
 """
 
 from __future__ import annotations
@@ -45,6 +50,9 @@ DIRECT_PHASE_BY_OPERATION = {
     # Keep this after the contract expansion: the legacy pre-assets contract
     # also names preproduction_build and would otherwise restore phase 2.
     "preproduction_build": None,
+    # Pictures are authored during script_generation. Frames only consume
+    # the packaged handoff; do not invoke Story Atom again.
+    "frame_generation": None,
 }
 # Native media render executed after (or instead of) the authoring phase.
 RENDER_BY_OPERATION = {
@@ -256,6 +264,10 @@ def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
     ):
         label = "Spatial_build_phase_2" if phase == 2 else f"Story_Atom_authoring_stage_{phase}"
         plan.append((label, _phase_command(args, phase)))
+        if operation == "script_generation":
+            # Story Atom authors picture leaves here so the later frames job
+            # is a consume-only render against a frozen packaged revision.
+            plan.append(("Story_Atom_authoring_stage_4", _phase_command(args, 4)))
     if render is None:
         return plan
     if targeted_media_retry:
@@ -331,6 +343,20 @@ def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
     # its own operation, routed by ensemble_next_operation once video is
     # approved.
     return plan
+
+
+def _with_expected_revision(command: list[str], revision: str) -> list[str]:
+    """Point an already-built media child at Story Atom's packaged stamp."""
+    rewritten = list(command)
+    flag = "--expected-authoring-revision"
+    value = str(revision or "").strip()
+    if not value:
+        return rewritten
+    if flag in rewritten:
+        rewritten[rewritten.index(flag) + 1] = value
+    else:
+        rewritten.extend([flag, value])
+    return rewritten
 
 
 async def _run_child(command: list[str], active: dict[str, asyncio.subprocess.Process]) -> int:
@@ -415,6 +441,13 @@ async def _main_async(args: argparse.Namespace) -> int:
     plan = build_command_plan(args)
     operation = _operation(args) or ""
     if not plan:
+        if operation == "frame_generation":
+            print(
+                f"SUBSTAGE phase={args.target_phase} stage={PIPELINE_ENGINE} "
+                "label=Consume_only_no_frame_render",
+                flush=True,
+            )
+            return 0
         if operation in PARK_ONLY_OPERATIONS:
             return _complete_entity_review_park(args)
         if operation in FENCE_COMPLETED_OPERATIONS:
@@ -444,16 +477,6 @@ async def _main_async(args: argparse.Namespace) -> int:
             next_label.startswith("Native_media_")
             for next_label, _next_command in plan[index + 1 :]
         )
-        if stage_label.startswith("Story_Atom_authoring_stage_") and future_media_child:
-            # A normal authoring+media operation is deliberately split into
-            # two project-fenced claims.  Validate input A immediately before
-            # the authoring process: a revision that drifted after the queue
-            # claim may not be silently adopted as that child's input.
-            try:
-                _require_expected_authoring_revision(args)
-            except Exception as exc:  # noqa: BLE001 - deterministic worker signal
-                print(f"FAIL: {exc}", flush=True)
-                return 75
         if stage_label.startswith("Native_media_"):
             try:
                 _require_expected_authoring_revision(args)
@@ -465,13 +488,23 @@ async def _main_async(args: argparse.Namespace) -> int:
             return code
         if (
             stage_label.startswith("Story_Atom_authoring_stage_")
-            and str(getattr(args, "expected_authoring_revision", "") or "").strip()
             and future_media_child
         ):
-            from pipeline.storyatom.adapter import current_authoring_revision
+            from pipeline.storyatom.consumption import resolve_presentation_revision
 
-            old_revision = str(args.expected_authoring_revision).strip()
-            new_revision = str(current_authoring_revision(args.project_dir) or "").strip()
+            packaged, _source, _available = resolve_presentation_revision(
+                args.project_dir
+            )
+            new_revision = str(packaged or "").strip()
+            if not new_revision:
+                from pipeline.storyatom.adapter import current_authoring_revision
+
+                new_revision = str(
+                    current_authoring_revision(args.project_dir) or ""
+                ).strip()
+            old_revision = str(
+                getattr(args, "expected_authoring_revision", "") or ""
+            ).strip()
             if not new_revision:
                 print(
                     "FAIL: authoring_revision_replan_required: "
@@ -479,23 +512,21 @@ async def _main_async(args: argparse.Namespace) -> int:
                     flush=True,
                 )
                 return 75
-            # Always stop before paid media, including the idempotent A -> A
-            # case.  The first claim holds only an unbound graph-floor voucher
-            # and credit reservation.  The owning worker binds those to the
-            # actual authoring output and atomically queues a media-only claim;
-            # provider work can therefore never run against an uncommitted A.
-            print(
-                "AUTHORING_REVISION_TRANSITION "
-                f"old={old_revision} new={new_revision} "
-                f"operation={operation}",
-                flush=True,
-            )
-            print(
-                "FAIL: authoring_revision_replan_required: "
-                f"old={old_revision} new={new_revision}",
-                flush=True,
-            )
-            return 75
+            # Story Atom just packaged the next wave. Morpheus does not rewrite
+            # that graph. Adopt the stamped authoring_revision and continue
+            # into consume-only media in this same claim.
+            if new_revision != old_revision:
+                print(
+                    "AUTHORING_REVISION_ADOPTED "
+                    f"old={old_revision or 'none'} new={new_revision} "
+                    f"operation={operation}",
+                    flush=True,
+                )
+                args.expected_authoring_revision = new_revision
+                plan[index + 1 :] = [
+                    (next_label, _with_expected_revision(next_command, new_revision))
+                    for next_label, next_command in plan[index + 1 :]
+                ]
         if stop_requested.is_set():
             return 130
     return 0

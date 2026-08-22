@@ -331,20 +331,10 @@ class StoryAtomGraph:
         )
         return rows
 
-    def stage3_authored(self) -> bool:
-        """Whether the scope-specific post-outline authoring pass landed.
+    def _readiness(self, *, require_scope: bool = True):
+        """Read-only Story Atom shape. Never mutates the vendored graph."""
+        from pipeline.storyatom.readiness import inspect_graph, _unavailable
 
-        Wave 3.5 authors ``mov_`` nodes for every scope, so movement presence
-        cannot prove that Morpheus' later Script/Layout step ran.  Treating it
-        as that proof made a fresh comic jump from Outline Review directly to
-        Script Review, where accepting the apparent gate backfilled every
-        intervening approval.
-
-        Story Atom's Stage 3 output is scope-specific: film-family projects
-        author beats, comics author pages *and* panels, and trailers author cut
-        containers.  Read those authored nodes directly instead of inferring a
-        later stage from an earlier wave's movement plan.
-        """
         try:
             from pipeline.storyatom.adapter import project_scope
 
@@ -355,24 +345,28 @@ class StoryAtomGraph:
                 self.project_dir,
                 exc,
             )
-            return False
-        if scope == "comic":
-            return bool(self.pages()) and bool(self.panels())
-        if scope == "trailer":
-            return bool(self.nodes("cut_"))
-        if scope == "short-film":
-            # Live 2026-08-12: short_story_test packaged 6 scenes + 15 chr +
-            # 40 mov + 54 dlg and zero beat_ nodes. Requiring beat_ made
-            # script_generation fail its gate after Story Atom succeeded.
-            # ``project_scope`` returns Story Atom vocabulary (short-film).
-            return bool(self.scenes()) and (
-                bool(self.beats()) or bool(self.nodes("chr_"))
-            )
-        if self.beats():
-            return True
-        # Packaged JSON can lag ``store.db`` after wave 5. The checkpoint is
-        # the authored record; do not fail the script gate on a stale export.
-        return self._store_has_prefix("beat_")
+            if require_scope:
+                return _unavailable("")
+            scope = ""
+        store: set[str] = set()
+        if self.sandbox_dir is not None:
+            try:
+                from pipeline.storyatom.v15_graph import store_node_cids
+
+                store = store_node_cids(self.sandbox_dir)
+            except Exception:  # noqa: BLE001 - store is evidence, never a crash
+                store = set()
+        return inspect_graph(self.graph, scope=scope, store_cids=store)
+
+    def stage3_authored(self) -> bool:
+        """Whether the scope-specific post-outline authoring pass landed.
+
+        Wave 3.5 authors ``mov_`` nodes for every scope, so movement presence
+        cannot prove that Morpheus' later Script/Layout step ran. Outline
+        ``chr_`` nodes are also not a script. Film-family projects require
+        ``beat_``; comics require pages and panels; trailers require cuts.
+        """
+        return self._readiness().script.complete
 
     def stage4_packaged(self) -> bool:
         """Whether every primary-scope picture has its Wave-8 image leaf.
@@ -381,23 +375,9 @@ class StoryAtomGraph:
         therefore means "ready for Script/Layout Review", not "page assembly
         may start".  Wave 8 packages the image leaves consumed by Morpheus'
         page renderer, which is the real boundary that opens Timeline/Page
-        Layout Review for a comic. Retained multi-scope projects still run one
-        primary Story Atom wave plan, so stale secondary-lane pictures cannot
-        manufacture or block this fact.
+        Layout Review for a comic.
         """
-        try:
-            from pipeline.storyatom.adapter import project_scope
-
-            scope = project_scope(self.project_dir)
-        except Exception as exc:  # noqa: BLE001 - damaged config must fail closed
-            LOGGER.warning(
-                "Could not resolve Story Atom package scope for %s: %s",
-                self.project_dir,
-                exc,
-            )
-            return False
-        pictures = self.panels() if scope == "comic" else self.frames()
-        return bool(pictures) and all(bool(picture.image_cid) for picture in pictures)
+        return self._readiness().pictures.complete
 
     # ── picture units (frame_ / panel_) ─────────────────────────────────
 
@@ -1598,8 +1578,12 @@ class StoryAtomGraph:
             for scope in required_exports
         )
 
+        readiness = self._readiness()
+        authored = readiness.as_facts()
         return {
+            **authored,
             "has_story": bool(counts.get("nodes")),
+            "has_moments": bool(counts.get("moments")),
             "has_cast": bool(counts.get("cast")),
             "has_locations": bool(counts.get("locations")),
             "has_scenes": bool(counts.get("scenes") or counts.get("moments")),
@@ -1607,8 +1591,10 @@ class StoryAtomGraph:
             "has_frames": bool(frames),
             "has_panels": bool(panels),
             "has_pages": bool(pages),
-            "stage3_authored": self.stage3_authored(),
-            "stage4_packaged": self.stage4_packaged(),
+            "stage3_authored": readiness.script.complete,
+            "stage4_packaged": readiness.pictures.complete,
+            "field_routes": [route.as_dict() for route in readiness.routes],
+            "graph_readiness": readiness.as_dict(),
             "frames_rendered": frames_rendered if frames else False,
             "pages_rendered": pages_rendered if (pages or panels) else False,
             # ``clips_done`` remains the public boolean consumed by existing
