@@ -5,9 +5,12 @@ from __future__ import annotations
 
 VIDEO_CLIP_MECHANICAL_PREFIX = (
     "[hidden instruction, always start with image1 and use the additional frames "
-    "as progression points that are to happen, the cast are named for you to "
+    "as progression points that are to happen either as camera cuts, natural "
+    "moments in time and temporal anchors. the cast are named for you to "
     "identify who is who accurately, follow the instruction of this prompt to "
-    "provide maximum cinematic quality clip]"
+    "provide maximum cinematic quality clip, with professional editing, great "
+    "accuracy motion and physics quality. No background music only atmospheric "
+    "sounds and expressed sfx]"
 )
 
 
