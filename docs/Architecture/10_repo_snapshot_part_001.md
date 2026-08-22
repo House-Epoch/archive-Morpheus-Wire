@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-22T19:48:51.274741+00:00`
+- Generated at: `2026-08-22T20:02:47.945250+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2072`
 - Text files embedded: `2029`
 - Binary files summarized: `43`
-- Total bytes scanned: `31989932`
+- Total bytes scanned: `32007972`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -142541,6 +142541,19 @@ These still exist for the ensemble test engine and historical fixtures. They are
 - Ensemble runner phases when `storyEngine=ensemble`
 
 A repository search for `NarrativeGraphV5` will still find those files. That is leftover isolation work, not a live Story Atom fallback. The live SA path does not require a `narrative_graph.v5.json` harvest after stages 1/3/4.
+
+## Live remnant guards (2026-08-22)
+
+`pipeline.storyatom.legacy_v5.story_atom_owns_project` is the choke point that
+keeps leftover v5 from acting like a second authored graph:
+
+- Runner phase 0 no longer writes a v5 scaffold for `storyEngine=storyatom`.
+- Resume reconstructs an in-memory project holder; a missing v5 file is normal.
+- `_write_graph_v5`, snapshot→local v5 sync, spend classification, gate/job
+  pricing, the media-runtime planner, and project-cover registry load all fail
+  closed or skip when Story Atom owns the project, including a hollow sandbox.
+- Ensemble (`storyEngine=ensemble`) and sealed v5-only leftovers keep the
+  compatibility reader.
 ```
 
 ## `docs/VENDORS.md`
@@ -162426,7 +162439,7 @@ def write_local_graph_files(project_dir: Path, graph_payload: dict[str, Any]) ->
     graph_dir = Path(project_dir) / "graph"
     graph_dir.mkdir(parents=True, exist_ok=True)
     raw = json.dumps(graph_payload, indent=2, ensure_ascii=False) + "\n"
-    # Always keep v5 as canonical for ensemble/story-atom projects.
+    # Dual-write the compatibility v5 path for ensemble/legacy projects only.
     v5 = graph_dir / "narrative_graph.v5.json"
     tmp = v5.with_suffix(v5.suffix + ".tmp")
     tmp.write_text(raw, encoding="utf-8")
@@ -165688,6 +165701,10 @@ def _sync_snapshot_to_local_v5(project_dir: Path, graph_payload: dict) -> bool:
 
     v5_path = project_dir / "graph" / "narrative_graph.v5.json"
     try:
+        from pipeline.storyatom.legacy_v5 import story_atom_owns_project
+
+        if story_atom_owns_project(project_dir):
+            return False
         if int(graph_payload.get("schema_version") or 0) != 5:
             # Legacy-shaped snapshot: the v5 file is not ours to write.
             return False
@@ -186976,6 +186993,20 @@ class EnsembleMediaRuntime:
             xai_key=self.xai_key,
         )
 
+    def _refuse_retired_v5_planner(self, operation: str) -> MediaRenderReport | None:
+        """Fail closed instead of planning paid media from leftover v5 debris."""
+        from pipeline.storyatom.legacy_v5 import story_atom_owns_project
+
+        if not story_atom_owns_project(self.project_dir):
+            return None
+        report = MediaRenderReport(operation=operation)
+        report.fail(
+            "packages",
+            "story_atom_owns_project: refusing retired NarrativeGraphV5 planner",
+        )
+        report.notes.append("refused_v5_planner")
+        return report
+
     async def _render_packages(
         self,
         operation: str,
@@ -188262,6 +188293,9 @@ class EnsembleMediaRuntime:
         if packaged is not None:
             self._launch_project_cover_after_references()
             return packaged
+        refused = self._refuse_retired_v5_planner("reference_build")
+        if refused is not None:
+            return refused
         report = MediaRenderReport(operation="reference_build")
         graph = self._graph()
         dirty_entities, degrade = self._resolve_dirty_scope(
@@ -191541,6 +191575,9 @@ class EnsembleMediaRuntime:
         if packaged is not None:
             self._launch_project_cover_after_references()
             return packaged
+        refused = self._refuse_retired_v5_planner("frame_generation")
+        if refused is not None:
+            return refused
         report = MediaRenderReport(operation="frame_generation")
         scopes = self._active_scopes()
         if not (FRAME_RENDER_SCOPES & set(scopes)):
@@ -192145,6 +192182,9 @@ class EnsembleMediaRuntime:
         if packaged is not None:
             self._launch_project_cover_after_references()
             return packaged
+        refused = self._refuse_retired_v5_planner("page_generation")
+        if refused is not None:
+            return refused
         report = MediaRenderReport(operation="page_generation")
         graph = self._graph()
         missing_refs = self._missing_reference_ids(graph)
@@ -192754,6 +192794,9 @@ class EnsembleMediaRuntime:
             report.notes.append(blocked)
             LOGGER.error("clip_packages_absent project_dir=%s detail=%s", self.project_dir, blocked)
             return report
+        refused = self._refuse_retired_v5_planner("video_generation")
+        if refused is not None:
+            return refused
 
         report = MediaRenderReport(operation="video_generation")
         # Wave 9 only fires on produce / video clips — not frame_generation.
@@ -194147,8 +194190,6 @@ class EnsemblePipeline:
         config_path = self.project_dir / "source_files" / "onboarding_config.json"
         if not config_path.is_file() or not self.source_freeze_path.is_file():
             raise FileNotFoundError("resume requires onboarding_config.json and source_freeze.v1.json")
-        if not self.graph_path.is_file():
-            raise FileNotFoundError(f"resume requires graph checkpoint: {self.graph_path}")
         self.config = _read_json(config_path)
         freeze = _read_json(self.source_freeze_path)
         freeze_by_path = {
@@ -194179,6 +194220,23 @@ class EnsemblePipeline:
         if set(freeze_by_path) != {Path(str(item)).as_posix() for item in self.config.get("sourceFiles") or []}:
             raise RuntimeError("frozen source set differs from onboarding declaration")
         self._source_context = source_context
+        from pipeline.storyatom.legacy_v5 import story_atom_owns_project
+
+        if story_atom_owns_project(self.project_dir) or self._story_engine() == STORY_ENGINE_STORYATOM:
+            if self.graph_path.is_file():
+                try:
+                    self.graph = NarrativeGraphV5.model_validate(
+                        _migrate_checkpoint_payload(_read_json(self.graph_path))
+                    )
+                except Exception:  # noqa: BLE001 - leftover v5 is debris, not a resume gate
+                    self.graph = None
+            if self.graph is None:
+                self.graph = self._memory_scaffold_from_config()
+            self._load_existing_call_ledger()
+            self.completed_phases = self._storyatom_resume_phases()
+            return self.graph
+        if not self.graph_path.is_file():
+            raise FileNotFoundError(f"resume requires graph checkpoint: {self.graph_path}")
         checkpoint = _migrate_checkpoint_payload(_read_json(self.graph_path))
         self.graph = NarrativeGraphV5.model_validate(checkpoint)
         self._load_existing_call_ledger()
@@ -197971,10 +198029,14 @@ class EnsemblePipeline:
             LegacyV5ReadOnlyError,
             assert_v5_writable,
             classify_story_source,
+            story_atom_owns_project,
         )
 
-        source = classify_story_source(self.project_dir)
-        if source == SOURCE_STORY_ATOM:
+        if (
+            story_atom_owns_project(self.project_dir)
+            or self._story_engine() == STORY_ENGINE_STORYATOM
+            or classify_story_source(self.project_dir) == SOURCE_STORY_ATOM
+        ):
             self._mark_phase_complete(phase)
             return
         try:
@@ -198033,6 +198095,57 @@ class EnsemblePipeline:
     def _mark_phase_complete(self, phase: int | None) -> None:
         if phase is not None and phase not in self.completed_phases:
             self.completed_phases.append(phase)
+
+    def _memory_scaffold_from_config(self) -> NarrativeGraphV5:
+        """In-memory project holder for Story Atom resume without a v5 file."""
+        scopes = project_scopes_from_config(self.config)
+        scope = scopes[0] if scopes else "film"
+        creativity = str(self.config.get("creativeFreedom") or "balanced")
+        if creativity not in {"strict", "balanced", "creative"}:
+            creativity = "balanced"
+        registry = load_registry()
+        stacks = [self._stack(role) for role in ROLE_CONTRACTS]
+        prompt_hash = _sha([stack.stack_hash for stack in stacks])
+        project = ProjectNode(
+            project_id=str(self.config.get("projectId") or self.project_dir.name),
+            title=str(self.config.get("projectName") or self.project_dir.name),
+            pipeline_engine=PIPELINE_ENGINE,
+            pipeline_spec_version=PIPELINE_SPEC_VERSION,
+            scope=scope,
+            creativity=creativity,
+            media_style=str(self.config.get("mediaStyle") or "live_clear"),
+            media_style_prefix=resolve_media_style_prefix(
+                str(self.config.get("mediaStylePrefix") or ""),
+                str(self.config.get("mediaStyle") or "live_clear"),
+            ),
+            frame_budget=self.config.get("frameBudget", "auto"),
+            aspect_ratio=str(self.config.get("aspectRatio") or "16:9"),
+            output_size=str(self.config.get("outputSize") or "landscape_16_9"),
+            derived_from=str(self.config.get("derivedFrom") or ""),
+            trailer_mode=str(self.config.get("trailerMode") or ""),
+            trailer_narrator_voice=str(self.config.get("trailerNarratorVoice") or ""),
+            audio_track=str(self.config.get("audioTrack") or ""),
+            spatial_registry_hash=registry.sha256,
+            prompt_stack_hash=prompt_hash,
+        )
+        return NarrativeGraphV5(project=project)
+
+    def _storyatom_resume_phases(self) -> list[int]:
+        """Completed rungs for a Story Atom project, without reading v5 debris."""
+        phases = [0]
+        reports = self.project_dir / "reports"
+        if (reports / "storyatom_usage_stage1.json").is_file() or self._storyatom_authored_ready():
+            phases.append(1)
+        graph = self.graph
+        if graph is not None and graph.spatial_world.status in {"built", "failed"}:
+            phases.append(2)
+        if (reports / "storyatom_usage_stage3.json").is_file():
+            phases.append(3)
+        if (reports / "storyatom_usage_stage4.json").is_file():
+            phases.append(4)
+        if (reports / "phase5_plan.json").is_file():
+            phases.append(5)
+        return phases
 
     def _storyatom_authored_ready(self) -> bool:
         from pipeline.storyatom.v15_graph import find_sandbox_dir, load_project_graph
@@ -199832,6 +199945,17 @@ def classify_stage_spend(
         verdict = _story_atom_verdict(project_dir, stage, only=only)
         if verdict is not None:
             return verdict
+        from pipeline.storyatom.legacy_v5 import story_atom_owns_project
+
+        if story_atom_owns_project(project_dir):
+            return StageSpendVerdict(
+                UNPRICEABLE,
+                source="storyatom.graph",
+                reason=(
+                    f"{stage} cannot be priced: Story Atom owns this project "
+                    "and the authored graph is not readable"
+                ),
+            )
 
     if graph is None:
         return StageSpendVerdict(
@@ -301240,9 +301364,9 @@ def _merge_cover_registries(
 
 def _story_atom_owns_cover(project_dir: Path) -> bool:
     try:
-        from pipeline.storyatom.legacy_v5 import SOURCE_STORY_ATOM, classify_story_source
+        from pipeline.storyatom.legacy_v5 import story_atom_owns_project
 
-        return classify_story_source(project_dir) == SOURCE_STORY_ATOM
+        return story_atom_owns_project(project_dir)
     except Exception:
         return False
 
@@ -303800,9 +303924,10 @@ def story_engine_from_config(config: dict[str, Any]) -> str:
     The ``MORPHEUSWIRE_STORY_ENGINE`` environment key overrides the
     onboarding ``storyEngine`` value.  When neither is set, the default is
     Story Atom (``storyatom``) — Morpheuswire.io stages 1 and 3 call the
-    vendor story-atom phases via subprocess, then translate into graph-v5.
-    Set ``storyEngine`` / the env key to ``ensemble`` only for the retained
-    in-process authoring lane (unit FakeClient tests and explicit opt-out).
+    vendor story-atom phases via subprocess and harvest packages. They do
+    not persist a second NarrativeGraphV5. Set ``storyEngine`` / the env
+    key to ``ensemble`` only for the retained in-process authoring lane
+    (unit FakeClient tests and explicit opt-out).
 
     This deliberately does NOT read ``pipelineEngine`` — the Studio read models
     branch on that key (``pipeline.ensemble.spec.PIPELINE_ENGINE_ALIASES``)
@@ -397270,6 +397395,43 @@ def classify_story_source(project_dir: Path | str) -> str:
     return SOURCE_EMPTY
 
 
+def story_atom_owns_project(project_dir: Path | str) -> bool:
+    """True when NarrativeGraphV5 must not be written or used as live authority.
+
+    Story Atom is ready as soon as the sandbox has nodes. A hollow sandbox is
+    still an authored-graph project — the worker already fail-closes that case
+    — so leftover ``narrative_graph.v5.json`` must not become a second source
+    of truth. New onboarding also defaults to ``storyEngine=storyatom``; those
+    projects must not grow a phase-0 v5 scaffold before the vendor runs.
+
+    A stored v5-only leftover with no Story Atom sandbox stays a compatibility
+    graph, even if onboarding omitted an explicit ``storyEngine`` key.
+    """
+    if is_story_atom_ready(project_dir):
+        return True
+    try:
+        from pipeline.storyatom.v15_graph import find_sandbox_dir
+
+        if find_sandbox_dir(Path(project_dir)) is not None:
+            return True
+    except Exception:  # noqa: BLE001 - unreadable SA still may be configured
+        pass
+    try:
+        from pipeline.project_runtime_config import read_onboarding_config
+
+        config = read_onboarding_config(Path(project_dir))
+    except Exception:  # noqa: BLE001 - missing onboarding is not ownership
+        return False
+    raw = str(config.get("storyEngine") or config.get("story_engine") or "").strip().lower()
+    if raw == "ensemble":
+        return False
+    if raw == "storyatom":
+        return True
+    if config:
+        return classify_story_source(project_dir) != SOURCE_LEGACY_V5
+    return False
+
+
 def load_story_source_record(project_dir: Path | str) -> dict[str, Any]:
     path = story_source_path(project_dir)
     if not path.is_file():
@@ -397310,6 +397472,17 @@ def ensure_legacy_v5_frozen(project_dir: Path | str) -> dict[str, Any] | None:
         }
         _write_json(story_source_path(root), record)
         return record
+    try:
+        from pipeline.project_runtime_config import read_onboarding_config
+
+        config = read_onboarding_config(root)
+        engine = str(
+            config.get("storyEngine") or config.get("story_engine") or ""
+        ).strip().lower()
+        if engine == "ensemble":
+            return None
+    except Exception:  # noqa: BLE001 - missing onboarding keeps the freeze path
+        pass
     if not has_v5_file(root):
         return None
 
@@ -397351,8 +397524,7 @@ def is_legacy_takeover_job(project_dir: Path | str, job_name: str) -> bool:
 
 def assert_v5_writable(project_dir: Path | str, payload: dict[str, Any] | None = None) -> None:
     """Raise if the caller would mutate a sealed or superseded v5 graph."""
-    source = classify_story_source(project_dir)
-    if source == SOURCE_STORY_ATOM:
+    if story_atom_owns_project(project_dir):
         raise LegacyV5ReadOnlyError(
             "Story Atom owns this project; narrative_graph.v5.json is read-only debris"
         )
@@ -397397,6 +397569,7 @@ __all__ = [
     "is_story_atom_ready",
     "load_legacy_v5",
     "load_story_source_record",
+    "story_atom_owns_project",
     "story_source_path",
     "v5_path",
 ]
@@ -546471,6 +546644,37 @@ def test_run_render_operation_is_idempotent(monkeypatch, tmp_path: Path) -> None
     third = run_render_operation(pipeline, "references")
     assert not third.rendered
     assert not third.failures
+
+
+def test_storyatom_owned_project_refuses_retired_v5_planner(tmp_path: Path) -> None:
+    source = tmp_path / "source_files"
+    source.mkdir()
+    (source / "onboarding_config.json").write_text(
+        json.dumps({"storyEngine": "storyatom", "projectScope": "film"}),
+        encoding="utf-8",
+    )
+    sandbox = tmp_path / "story_atom" / "proj" / "graph"
+    sandbox.mkdir(parents=True)
+    (sandbox / "project_graph.json").write_text(
+        json.dumps({"nodes": [{"cid": "cast_a", "type": "cast_"}]}),
+        encoding="utf-8",
+    )
+
+    class _StubPipeline:
+        project_dir = tmp_path
+
+        def _graph(self):
+            raise AssertionError("Story Atom projects must not plan from NarrativeGraphV5")
+
+    runtime = EnsembleMediaRuntime(_StubPipeline())
+
+    async def _no_packages(*_args, **_kwargs):
+        return None
+
+    runtime._render_packages = _no_packages  # type: ignore[method-assign]
+    report = asyncio.run(runtime.render_references())
+    assert report.failures == ["packages"]
+    assert "refused_v5_planner" in report.notes
 ```
 
 ## `tests/test_ensemble_multi_scope.py`
@@ -562652,6 +562856,19 @@ def test_snapshot_sync_writes_v5_when_absent(tmp_path: Path) -> None:
     assert (tmp_path / "graph" / "narrative_graph.v5.json").is_file()
 
 
+def test_snapshot_sync_skips_story_atom_owned_projects(tmp_path: Path) -> None:
+    from persistence.runtime import _sync_snapshot_to_local_v5
+
+    sandbox = tmp_path / "story_atom" / "proj" / "graph"
+    sandbox.mkdir(parents=True)
+    (sandbox / "project_graph.json").write_text(
+        json.dumps({"nodes": [{"cid": "cast_a", "type": "cast_"}]}),
+        encoding="utf-8",
+    )
+    assert _sync_snapshot_to_local_v5(tmp_path, _v5(8)) is False
+    assert not (tmp_path / "graph" / "narrative_graph.v5.json").exists()
+
+
 def test_snapshot_sync_never_downgrades_a_richer_local_graph(tmp_path: Path) -> None:
     """A stale/poorer snapshot must not roll back local stamps."""
     from persistence.runtime import _sync_snapshot_to_local_v5
@@ -566625,12 +566842,14 @@ from pathlib import Path
 import pytest
 
 from pipeline.storyatom.legacy_v5 import (
+    SOURCE_EMPTY,
     SOURCE_LEGACY_V5,
     SOURCE_STORY_ATOM,
     LegacyV5ReadOnlyError,
     classify_story_source,
     ensure_legacy_v5_frozen,
     is_legacy_takeover_job,
+    story_atom_owns_project,
 )
 from persistence.graph_snapshots import write_local_graph_files
 
@@ -566707,6 +566926,65 @@ def test_takeover_jobs_are_unbilled_only_on_legacy_v5(tmp_path: Path) -> None:
     assert is_legacy_takeover_job(tmp_path, "atom_outline") is False
 
 
+def test_configured_storyatom_owns_the_project_before_sandbox_exists(tmp_path: Path) -> None:
+    source = tmp_path / "source_files"
+    source.mkdir()
+    (source / "onboarding_config.json").write_text(
+        json.dumps({"storyEngine": "storyatom", "projectScope": "film"}),
+        encoding="utf-8",
+    )
+    assert classify_story_source(tmp_path) == SOURCE_EMPTY
+    assert story_atom_owns_project(tmp_path) is True
+    with pytest.raises(LegacyV5ReadOnlyError, match="Story Atom owns"):
+        write_local_graph_files(tmp_path, _v5(1))
+    assert not (tmp_path / "graph" / "narrative_graph.v5.json").exists()
+
+
+def test_legacy_v5_without_sandbox_is_not_owned_by_story_atom(tmp_path: Path) -> None:
+    _write_v5(tmp_path, _v5(3))
+    assert classify_story_source(tmp_path) == SOURCE_LEGACY_V5
+    assert story_atom_owns_project(tmp_path) is False
+
+
+def test_hollow_story_atom_sandbox_owns_the_project(tmp_path: Path) -> None:
+    sandbox = tmp_path / "story_atom" / "proj" / "graph"
+    sandbox.mkdir(parents=True)
+    (sandbox / "project_graph.json").write_text(json.dumps({"nodes": []}), encoding="utf-8")
+    _write_v5(tmp_path, _v5(1))
+    assert story_atom_owns_project(tmp_path) is True
+    with pytest.raises(LegacyV5ReadOnlyError, match="Story Atom owns"):
+        write_local_graph_files(tmp_path, _v5(2))
+
+
+def test_ensemble_engine_is_not_sealed_as_legacy_v5(tmp_path: Path) -> None:
+    source = tmp_path / "source_files"
+    source.mkdir()
+    (source / "onboarding_config.json").write_text(
+        json.dumps({"storyEngine": "ensemble", "projectScope": "film"}),
+        encoding="utf-8",
+    )
+    _write_v5(tmp_path, _v5(2))
+    assert ensure_legacy_v5_frozen(tmp_path) is None
+    written = write_local_graph_files(tmp_path, _v5(3))
+    assert written.is_file()
+
+
+def test_write_graph_v5_refuses_story_atom_owned_projects(tmp_path: Path) -> None:
+    from pipeline.graph.v5.models import NarrativeGraphV5, ProjectNode
+    from web.workspace_graph_v5 import _write_graph_v5
+
+    source = tmp_path / "source_files"
+    source.mkdir()
+    (source / "onboarding_config.json").write_text(
+        json.dumps({"storyEngine": "storyatom", "projectScope": "film"}),
+        encoding="utf-8",
+    )
+    graph = NarrativeGraphV5(project=ProjectNode(project_id="p", title="t", scope="film"))
+    with pytest.raises(LegacyV5ReadOnlyError, match="Story Atom owns"):
+        _write_graph_v5(tmp_path, graph)
+    assert not (tmp_path / "graph" / "narrative_graph.v5.json").exists()
+
+
 def test_ensemble_save_graph_skips_when_story_atom_owns_the_project(tmp_path: Path) -> None:
     sandbox = tmp_path / "story_atom" / "proj" / "graph"
     sandbox.mkdir(parents=True)
@@ -566722,6 +567000,12 @@ def test_ensemble_save_graph_skips_when_story_atom_owns_the_project(tmp_path: Pa
 
         def _graph(self):
             raise AssertionError("SA-ready projects must not persist v5")
+
+        def _mark_phase_complete(self, phase=None):
+            return None
+
+        def _story_engine(self):
+            return "storyatom"
 
     EnsemblePipeline._save_graph(_Stub())
     assert (tmp_path / "graph" / "narrative_graph.v5.json").is_file()
@@ -603071,6 +603355,41 @@ def test_cover_prefers_consume_only_stamps_over_leftover_v5(tmp_path: Path) -> N
     assert leftover_path.read_text(encoding="utf-8") == leftover_raw
 
 
+def test_cover_skips_leftover_v5_when_hollow_story_atom_owns_project(tmp_path: Path) -> None:
+    """A hollow SA sandbox still owns the project; leftover v5 must not hydrate cover."""
+    project = tmp_path / "hollow_sa_cover"
+    project.mkdir()
+    leftover = {
+        "schema_version": 5,
+        "cast": [
+            {
+                "cast_id": "cast_ghost",
+                "name": "Ghost From V5",
+                "states": [
+                    {
+                        "state_id": "on_duty",
+                        "reference_artifact_ids": ["cast/variants/cast_ghost_on_duty.png"],
+                    }
+                ],
+            }
+        ],
+        "locations": [],
+        "props": [],
+        "beats": [{"beat_id": "beat_1", "cast_ids": ["cast_ghost"]}],
+        "frames": [{"frame_id": "f_001", "visible_entity_ids": ["cast_ghost"]}],
+    }
+    leftover_path = project / "graph" / "narrative_graph.v5.json"
+    leftover_path.parent.mkdir(parents=True, exist_ok=True)
+    leftover_raw = json.dumps(leftover, indent=2) + "\n"
+    leftover_path.write_text(leftover_raw, encoding="utf-8")
+    _write_sa_sandbox(project, [])
+
+    graph = _project_cover_graph(project)
+    assert "schema_version" not in graph
+    assert "cast_ghost" not in (graph.get("cast") or {})
+    assert leftover_path.read_text(encoding="utf-8") == leftover_raw
+
+
 def test_cover_generation_does_not_write_narrative_v5(tmp_path: Path) -> None:
     project = tmp_path / "no_v5_cover"
     project.mkdir()
@@ -629299,6 +629618,42 @@ def test_unpackaged_locations_survive_a_fully_rendered_cast(tmp_path: Path) -> N
     joined = " ".join(verdict.items)
     assert "loc" in joined and "prop" in joined
     assert "cast_base:" not in joined, "a finished cast plate must not be re-priced"
+
+
+def test_storyatom_owned_project_does_not_price_from_v5_debris(tmp_path: Path) -> None:
+    from pipeline.ensemble.spend import UNPRICEABLE
+
+    source = tmp_path / "source_files"
+    source.mkdir()
+    (source / "onboarding_config.json").write_text(
+        json.dumps({"storyEngine": "storyatom", "projectScope": "film"}),
+        encoding="utf-8",
+    )
+    graph_dir = tmp_path / "graph"
+    graph_dir.mkdir()
+    (graph_dir / "narrative_graph.v5.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 5,
+                "project": {
+                    "project_id": "ghost",
+                    "pipeline_engine": "ensemble_v0_2_1",
+                    "scope": "film",
+                },
+                "cast": [{"cast_id": "ghost", "name": "Ghost"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    from pipeline.graph.v5.models import NarrativeGraphV5
+
+    debris = NarrativeGraphV5.model_validate_json(
+        (graph_dir / "narrative_graph.v5.json").read_text(encoding="utf-8")
+    )
+    verdict = classify_stage_spend(debris, "references", project_dir=tmp_path)
+    assert verdict.verdict == UNPRICEABLE
+    assert verdict.source == "storyatom.graph"
+    assert "authored graph is not readable" in verdict.reason
 ```
 
 ## `tests/test_stale_running_repair.py`
@@ -641664,7 +642019,6 @@ import pytest
 
 from pipeline.ensemble.runner import EnsemblePipeline
 from pipeline.ensemble.spec import PIPELINE_ENGINE
-from pipeline.graph.v5.models import NarrativeGraphV5
 from pipeline.project_runtime_config import (
     STORY_ENGINE_ENSEMBLE,
     STORY_ENGINE_STORYATOM,
@@ -641730,10 +642084,8 @@ def _project(tmp_path: Path, *, story_engine: str | None = STORY_ENGINE_STORYATO
     return project
 
 
-def _reload(project: Path) -> NarrativeGraphV5:
-    return NarrativeGraphV5.model_validate_json(
-        (project / "graph" / "narrative_graph.v5.json").read_text(encoding="utf-8")
-    )
+def _v5_path(project: Path) -> Path:
+    return project / "graph" / "narrative_graph.v5.json"
 
 
 def _authored_cids(project: Path, prefix: str) -> list[str]:
@@ -641782,7 +642134,13 @@ class _Stage3FailingEngine(FixtureStoryAtomEngine):
 
 class _WikiFailingEngine(FixtureStoryAtomEngine):
     def package(self, *, sandbox_root, project_id):
-        raise StoryAtomError("package exploded")
+        calls = getattr(self, "_package_calls", 0) + 1
+        object.__setattr__(self, "_package_calls", calls)
+        # Stage 1 now harvests packages so the outline can complete. Fail the
+        # later canonical package/wiki step that phase 3 still requires.
+        if calls > 1:
+            raise StoryAtomError("package exploded")
+        return super().package(sandbox_root=sandbox_root, project_id=project_id)
 
 
 # ---------------------------------------------------------------------------
@@ -641840,6 +642198,7 @@ def test_pipeline_defaults_to_the_storyatom_engine(tmp_path: Path) -> None:
     pipeline = EnsemblePipeline(project, storyatom_engine=FixtureStoryAtomEngine())
     pipeline.phase0_freeze_sources()
     assert pipeline._story_engine() == STORY_ENGINE_STORYATOM
+    assert not _v5_path(project).exists()
 
 
 def test_pipeline_explicit_ensemble_engine_skips_storyatom(tmp_path: Path) -> None:
@@ -641859,6 +642218,7 @@ def test_phase1_and_phase3_delegate_to_storyatom_end_to_end(tmp_path: Path) -> N
     pipeline = EnsemblePipeline(project, storyatom_engine=FixtureStoryAtomEngine())
     pipeline.phase0_freeze_sources()
     assert pipeline.graph is not None
+    assert not _v5_path(project).exists()
     registry_hash = pipeline.graph.project.spatial_registry_hash
     prompt_stack_hash = pipeline.graph.project.prompt_stack_hash
     assert registry_hash and prompt_stack_hash
@@ -641929,8 +642289,8 @@ def test_stage1_engine_failure_raises_without_partial_checkpoint(tmp_path: Path)
     with pytest.raises(StoryAtomError, match=r"stage 1 .*failed"):
         pipeline.phase1_outline()
 
-    # No silent ensemble fallback and no partial phase-1 save.
-    assert _reload(project).scenes == []
+    # No silent ensemble fallback, no v5 scaffold, and no partial phase-1 save.
+    assert not _v5_path(project).exists()
     assert pipeline.completed_phases == [0]
 
 
@@ -641945,9 +642305,7 @@ def test_stage3_engine_failure_is_not_degraded_into_spatial_fallback(
     with pytest.raises(StoryAtomError, match="stage 3 failed"):
         pipeline.phase3_beats_and_acts()
 
-    reloaded = _reload(project)
-    assert reloaded.beats == []
-    assert reloaded.spatial_world.status == "pending"
+    assert not _v5_path(project).exists()
     assert not (project / "reports" / "spatial_degraded.json").is_file()
     assert pipeline.completed_phases == [0, 1]
 
@@ -642014,6 +642372,21 @@ def test_recorded_pipeline_wraps_delegated_storyatom_phases(tmp_path: Path) -> N
     with pytest.raises(StoryAtomError):
         broken.phase1_outline()
     assert failing.events[-1] == ("fail", 1)
+
+
+def test_storyatom_resume_does_not_require_a_v5_checkpoint(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    pipeline = EnsemblePipeline(project, storyatom_engine=FixtureStoryAtomEngine())
+    pipeline.phase0_freeze_sources()
+    pipeline.phase1_outline()
+    assert not _v5_path(project).exists()
+
+    resumed = EnsemblePipeline(project, storyatom_engine=FixtureStoryAtomEngine())
+    graph = resumed.load_existing()
+    assert graph.project.project_id == "blue_door_switch"
+    assert 0 in resumed.completed_phases
+    assert 1 in resumed.completed_phases
+    assert not _v5_path(project).exists()
 ```
 
 ## `tests/test_storyatom_sandbox_discovery.py`
@@ -681434,711 +681807,6 @@ def create_current_project_router(deps: CurrentProjectRouteDependencies) -> APIR
             return deps.load_json(project_dir / "project_manifest.json", {})
         finally:
             deps.reset_project_context(token)
-
-    return router
-```
-
-## `web/routes/entities.py`
-
-```python
-from __future__ import annotations
-
-import asyncio
-import json
-import logging
-import shutil
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
-from datetime import datetime, timezone
-from pathlib import Path
-from typing import Any
-
-from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
-from pydantic import BaseModel, Field
-
-# An operator uploading one photograph usually means it for more than one card:
-# the same actor is the same person in every wardrobe state of an age branch.
-# Uploading once per state meant re-picking the same file five times, and any
-# state they got bored before reaching rendered a generated interpretation of a
-# person whose photograph was already on file.
-MAX_APPLY_STATE_TARGETS = 64
-
-
-class UIEntityCreateRequest(BaseModel):
-    type: str
-    name: str
-    description: str = ""
-    metadata: dict[str, Any] = Field(default_factory=dict)
-
-
-class UIEntityUpdateRequest(BaseModel):
-    name: str | None = None
-    description: str | None = None
-    metadata: dict[str, Any] = Field(default_factory=dict)
-
-
-@dataclass(frozen=True)
-class EntityRouteDependencies:
-    assert_project: Callable[[str], Path]
-    workspace_snapshot: Callable[[str], dict[str, Any]]
-    project_entity_by_id: Callable[[str, str], dict[str, Any]]
-    create_graph_node: Callable[..., dict[str, Any]]
-    patch_graph_node: Callable[..., Any]
-    delete_graph_node: Callable[..., Any]
-    save_entity_upload_as_png: Callable[..., tuple[Path, list[str]]]
-    save_entity_state_upload_as_png: Callable[[Path, str, bytes], Path]
-    resolve_entity_state_upload: Callable[[Path, str, str, str], tuple[str, str] | None]
-    attach_entity_image: Callable[..., Any]
-    attach_entity_state_image: Callable[..., Any]
-    sync_project_asset_if_needed: Callable[[Path, str | Path], Awaitable[dict[str, Any] | None]]
-    delete_stale_project_assets_if_needed: Callable[[Path, list[str]], Awaitable[None]]
-    queue_execution_enabled: Callable[[], bool]
-    active_queue_jobs: Callable[[str], Awaitable[list[dict[str, Any]] | None]]
-    cancel_queue_job: Callable[..., Awaitable[None]]
-    ui_pipeline_jobs: dict[str, dict[str, Any]]
-    cancel_ui_pipeline_job: Callable[..., Awaitable[None]]
-    sync_context_review_if_needed: Callable[[], Awaitable[None]]
-    ensure_pipeline_catchup: Callable[[str], Awaitable[None]]
-    project_file_url: Callable[[str | Path], str]
-    log: Callable[..., None]
-    log_exception: Callable[..., None]
-    log_event: Callable[..., None]
-
-
-def _parse_apply_state_tags(raw: str | None) -> list[str]:
-    """Parse the multipart ``apply_state_tags`` field into ordered tags.
-
-    Accepts a JSON array (what the Studio modal sends) or a comma-separated
-    list, so the endpoint stays usable by hand. Order is preserved and
-    duplicates collapse — the caller applies one image per state and a repeated
-    tag would otherwise version the previous write aside for no reason.
-    """
-    text = str(raw or "").strip()
-    if not text:
-        return []
-    values: list[Any]
-    if text.startswith("["):
-        try:
-            parsed = json.loads(text)
-        except ValueError as exc:
-            raise HTTPException(
-                status_code=400, detail=f"apply_state_tags is not valid JSON: {exc}"
-            ) from exc
-        if not isinstance(parsed, list):
-            raise HTTPException(
-                status_code=400, detail="apply_state_tags must be a JSON array of tags"
-            )
-        values = parsed
-    else:
-        values = text.split(",")
-
-    tags: list[str] = []
-    for value in values:
-        tag = str(value or "").strip()
-        # A state tag addresses a graph node, never a path. Reject separators
-        # outright rather than relying on the resolver downstream to notice.
-        if not tag or "/" in tag or "\\" in tag or ".." in tag:
-            continue
-        if tag not in tags:
-            tags.append(tag)
-    if len(tags) > MAX_APPLY_STATE_TARGETS:
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                f"apply_state_tags carries {len(tags)} targets; "
-                f"the maximum is {MAX_APPLY_STATE_TARGETS}"
-            ),
-        )
-    return tags
-
-
-def _version_aside(target: Path) -> str:
-    """Move a superseded upload target to a versioned sibling (never delete).
-
-    Mirrors ``EnsembleMediaRuntime._version_aside``. Applying an upload across
-    an age branch can land on states that already carry an image, and the
-    operator's previous pick is not this feature's to destroy.
-    """
-    if not target.exists():
-        return ""
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
-    sibling = target.with_name(f"{target.stem}_replaced_{stamp}{target.suffix}")
-    counter = 1
-    while sibling.exists():
-        sibling = target.with_name(
-            f"{target.stem}_replaced_{stamp}_{counter}{target.suffix}"
-        )
-        counter += 1
-    shutil.move(str(target), str(sibling))
-    return sibling.name
-
-
-async def _apply_upload_to_states(
-    deps: EntityRouteDependencies,
-    project_dir: Path,
-    *,
-    entity_type: str,
-    entity_id: str,
-    raw_bytes: bytes,
-    state_tags: list[str],
-    already_applied: set[str],
-) -> list[dict[str, Any]]:
-    """Write one uploaded image onto each additional state, reporting per target.
-
-    A failure on one state does NOT abort the rest: the primary upload has
-    already succeeded by the time this runs, and losing four good writes
-    because the fifth state was renamed out from under the request would be
-    worse than a partial apply the response names precisely.
-    """
-    results: list[dict[str, Any]] = []
-    for tag in state_tags:
-        if tag in already_applied or tag in {"", "base", "default"}:
-            continue
-        already_applied.add(tag)
-        entry: dict[str, Any] = {"stateTag": tag, "applied": False}
-        try:
-            resolved = deps.resolve_entity_state_upload(
-                project_dir, entity_type, entity_id, tag
-            )
-            if resolved is None:
-                entry["error"] = "state not found"
-                results.append(entry)
-                continue
-            rel_path, state_label = resolved
-
-            def _write_state() -> Path:
-                """Version aside, decode, re-encode and tag — all blocking."""
-                replaced = _version_aside(project_dir / rel_path)
-                if replaced:
-                    # Record the rename the moment it succeeds. If the write
-                    # below then raises, this is the only name under which the
-                    # operator's previous image still exists — reporting just
-                    # the error would leave them unable to find it.
-                    entry["replaced"] = replaced
-                written = deps.save_entity_state_upload_as_png(
-                    project_dir, rel_path, raw_bytes
-                )
-                deps.attach_entity_state_image(
-                    project_dir,
-                    entity_type,
-                    entity_id,
-                    tag,
-                    written,
-                    modified_by="ui_upload",
-                )
-                try:
-                    from media.image_tagger import tag_image
-
-                    tag_image(written, state_label, project_dir, force=True)
-                except Exception as exc:  # noqa: BLE001 - tagging is advisory
-                    deps.log(
-                        "ImageTagger", f"Inline tag failed for upload {written.name}: {exc}"
-                    )
-                return written
-
-            # PIL decode/re-encode plus tagging, up to MAX_APPLY_STATE_TARGETS
-            # times, would otherwise stall the event loop for the whole fan-out.
-            # Still sequential: the versioned filenames and the tag manifest are
-            # shared state, and racing them is how two states collide on one.
-            target = await asyncio.to_thread(_write_state)
-            await deps.sync_project_asset_if_needed(
-                project_dir, target.relative_to(project_dir)
-            )
-            entry.update(
-                {
-                    "applied": True,
-                    "label": state_label,
-                    "path": rel_path,
-                    "imageUrl": deps.project_file_url(target.relative_to(project_dir)),
-                }
-            )
-        except (ValueError, KeyError) as exc:
-            entry["error"] = str(exc) or type(exc).__name__
-        except Exception as exc:  # noqa: BLE001 - one bad state must not sink the rest
-            entry["error"] = f"{type(exc).__name__}: {exc}"
-            deps.log_exception(
-                "EntityStateUpload",
-                f"apply-to-state failed for {entity_id}:{tag}",
-            )
-        results.append(entry)
-    return results
-
-
-async def _cancel_downstream_jobs_for_reference_upload(
-    deps: EntityRouteDependencies,
-    project_id: str,
-    request: Request,
-) -> list[str]:
-    reason = "Reference image uploaded; downstream generation will restart with the latest source."
-    cancelled: list[str] = []
-    if deps.queue_execution_enabled():
-        try:
-            active_jobs = await deps.active_queue_jobs(project_id) or []
-        except Exception as exc:  # noqa: BLE001 - queue cleanup is advisory
-            deps.log_exception(
-                "Queue",
-                "reference_upload_active_jobs_lookup_failed",
-                exc,
-                level=logging.WARNING,
-                project_id=project_id,
-            )
-            return cancelled
-        for job in active_jobs:
-            target_phase = int(job.get("target_phase") or 0)
-            status = str(job.get("status") or "").strip().lower()
-            if target_phase < 4 or status not in {"queued", "running"}:
-                continue
-            try:
-                await deps.cancel_queue_job(
-                    job,
-                    reason=reason,
-                    request=request,
-                    invalidate=False,
-                )
-                cancelled.append(str(job.get("job_key") or ""))
-            except Exception as exc:  # noqa: BLE001 - queue cleanup is advisory
-                deps.log_exception(
-                    "Queue",
-                    "reference_upload_downstream_cancel_failed",
-                    exc,
-                    level=logging.WARNING,
-                    project_id=project_id,
-                    job_key=str(job.get("job_key") or ""),
-                    target_phase=target_phase,
-                )
-        return cancelled
-
-    for job in list(deps.ui_pipeline_jobs.values()):
-        target_phase = int(job.get("targetPhase") or 0)
-        status = str(job.get("status") or "").strip().lower()
-        if target_phase < 4 or status not in {"queued", "running"}:
-            continue
-        try:
-            await deps.cancel_ui_pipeline_job(job, reason=reason, invalidate=False)
-            cancelled.append(str(job.get("id") or ""))
-        except Exception as exc:  # noqa: BLE001 - local job cleanup is advisory
-            deps.log_exception(
-                "UIJob",
-                "reference_upload_downstream_cancel_failed",
-                exc,
-                level=logging.WARNING,
-                project_id=project_id,
-                job_id=str(job.get("id") or ""),
-                target_phase=target_phase,
-            )
-    return cancelled
-
-
-def _entity_id_from_created(created: dict[str, Any]) -> str:
-    return str(
-        created.get("cast_id")
-        or created.get("location_id")
-        or created.get("prop_id")
-        or ""
-    )
-
-
-def create_entity_router(deps: EntityRouteDependencies) -> APIRouter:
-    router = APIRouter()
-
-    @router.get("/api/projects/{project_id}/entities")
-    async def get_project_entities(project_id: str) -> Any:
-        return deps.workspace_snapshot(project_id)["entities"]
-
-    @router.get("/api/projects/{project_id}/entities/{entity_id}")
-    async def get_project_entity(project_id: str, entity_id: str) -> dict[str, Any]:
-        deps.assert_project(project_id)
-        return deps.project_entity_by_id(project_id, entity_id)
-
-    @router.post("/api/projects/{project_id}/entities")
-    async def create_project_entity(
-        project_id: str,
-        req: UIEntityCreateRequest,
-    ) -> dict[str, Any]:
-        project_dir = deps.assert_project(project_id)
-        try:
-            created = deps.create_graph_node(
-                project_dir,
-                req.type,
-                {
-                    "name": req.name,
-                    "description": req.description,
-                    "metadata": req.metadata,
-                },
-                modified_by="ui_create",
-            )
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        entity_id = _entity_id_from_created(created)
-        await deps.sync_context_review_if_needed()
-        await deps.ensure_pipeline_catchup(project_id)
-        return deps.project_entity_by_id(project_id, entity_id)
-
-    @router.put("/api/projects/{project_id}/entities/{entity_id}")
-    async def update_project_entity(
-        project_id: str,
-        entity_id: str,
-        req: UIEntityUpdateRequest,
-    ) -> dict[str, Any]:
-        project_dir = deps.assert_project(project_id)
-        entity = deps.project_entity_by_id(project_id, entity_id)
-        node_type = entity["type"]
-        metadata = req.metadata if isinstance(req.metadata, dict) else {}
-        updates: dict[str, Any] = {}
-        if req.name is not None:
-            if node_type == "cast":
-                updates["name"] = req.name
-                updates["display_name"] = req.name
-                updates["source_name"] = req.name
-            else:
-                updates["name"] = req.name
-        if req.description is not None:
-            if node_type == "cast":
-                updates["personality"] = req.description
-            elif node_type == "location":
-                updates["description"] = req.description
-            else:
-                updates["description"] = req.description
-
-        if metadata:
-            if node_type == "cast":
-                identity_updates = {}
-                raw_identity = metadata.get("identity") if isinstance(metadata.get("identity"), dict) else {}
-                for field in (
-                    "age_descriptor",
-                    "gender",
-                    "ethnicity",
-                    "head",
-                    "eyes",
-                    "hair",
-                    "face",
-                    "skin",
-                    "build",
-                    "stature",
-                    "upperbody",
-                    "lowerbody",
-                ):
-                    if field in raw_identity:
-                        identity_updates[field] = raw_identity.get(field)
-                    elif field in metadata:
-                        identity_updates[field] = metadata.get(field)
-                if "appearance" in metadata and not any(
-                    field in identity_updates
-                    for field in ("head", "eyes", "hair", "face", "build", "stature", "upperbody", "lowerbody")
-                ):
-                    identity_updates["head"] = metadata.get("appearance")
-                if identity_updates:
-                    updates["identity"] = identity_updates
-                if "story_summary" in metadata:
-                    updates["story_summary"] = metadata.get("story_summary")
-            elif node_type == "location":
-                for field in (
-                    "size",
-                    "structures",
-                    "appearance",
-                    "views",
-                    "northfacing",
-                    "southfacing",
-                    "eastfacing",
-                    "westfacing",
-                ):
-                    if field in metadata:
-                        updates[field] = metadata.get(field)
-                if "story_summary" in metadata:
-                    updates["story_summary"] = metadata.get("story_summary")
-            elif node_type == "prop":
-                for field in ("appearance", "use"):
-                    if field in metadata:
-                        updates[field] = metadata.get(field)
-                if "story_summary" in metadata:
-                    updates["story_summary"] = metadata.get("story_summary")
-
-        try:
-            deps.patch_graph_node(project_dir, node_type, entity_id, updates, modified_by="ui_entity_update")
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except KeyError as exc:
-            raise HTTPException(status_code=404, detail=f"{node_type}:{entity_id} not found") from exc
-        await deps.sync_context_review_if_needed()
-        await deps.ensure_pipeline_catchup(project_id)
-        return deps.project_entity_by_id(project_id, entity_id)
-
-    @router.delete("/api/projects/{project_id}/entities/{entity_id}")
-    async def delete_project_entity(project_id: str, entity_id: str) -> dict[str, bool]:
-        project_dir = deps.assert_project(project_id)
-        entity = deps.project_entity_by_id(project_id, entity_id)
-        try:
-            deps.delete_graph_node(project_dir, entity["type"], entity_id, modified_by="ui_delete")
-        except ValueError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-        except KeyError as exc:
-            raise HTTPException(status_code=404, detail=f"{entity['type']}:{entity_id} not found") from exc
-        await deps.sync_context_review_if_needed()
-        await deps.ensure_pipeline_catchup(project_id)
-        return {"ok": True}
-
-    @router.delete("/api/projects/{project_id}/entities/{entity_id}/reference")
-    async def clear_project_entity_reference(
-        project_id: str,
-        entity_id: str,
-        state_tag: str | None = Query(None),
-    ) -> dict[str, Any]:
-        """Unoccupy a base or state plate. The story node stays."""
-        from web.workspace_graph import clear_entity_reference
-
-        project_dir = deps.assert_project(project_id)
-        entity = deps.project_entity_by_id(project_id, entity_id)
-        entity_type = str(entity.get("type") or "cast")
-        target_id = entity_id
-        target_state = str(state_tag or "").strip() or None
-        if entity_type == "cast_age" and not target_state:
-            metadata = entity.get("metadata") if isinstance(entity.get("metadata"), dict) else {}
-            parent_id = str(
-                entity.get("parentId") or metadata.get("parent_cast_id") or ""
-            ).strip()
-            sibling_ages = [
-                item
-                for item in (deps.workspace_snapshot(project_id).get("entities") or [])
-                if isinstance(item, dict)
-                and str(item.get("type") or "") == "cast_age"
-                and str(
-                    item.get("parentId")
-                    or (item.get("metadata") or {}).get("parent_cast_id")
-                    or ""
-                ).strip()
-                == parent_id
-            ]
-            if parent_id and len(sibling_ages) <= 1:
-                target_id = parent_id
-                entity_type = "cast"
-        elif entity_type == "cast_variant":
-            metadata = entity.get("metadata") if isinstance(entity.get("metadata"), dict) else {}
-            parent_id = str(
-                entity.get("parentId") or metadata.get("parent_cast_id") or ""
-            ).strip()
-            variant_tag = str(entity.get("tag") or "").strip()
-            if not parent_id:
-                raise HTTPException(status_code=400, detail="Cast state card is missing its parent")
-            target_id = parent_id
-            entity_type = "cast"
-            target_state = target_state or variant_tag
-        try:
-            result = clear_entity_reference(
-                project_dir, entity_type, target_id, target_state
-            )
-        except KeyError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
-        except ValueError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-        await deps.sync_context_review_if_needed()
-        await deps.ensure_pipeline_catchup(project_id)
-        return result
-
-    @router.post("/api/projects/{project_id}/entities/{entity_id}/upload")
-    async def upload_entity_image(
-        project_id: str,
-        entity_id: str,
-        request: Request,
-        image: UploadFile = File(...),
-        label: str | None = Form(None),
-        state_tag: str | None = Form(None),
-        # Additional states this one image should occupy — the Studio
-        # apply-to-states popup sends the branch the operator ticked.
-        apply_state_tags: str | None = Form(None),
-    ) -> dict[str, Any]:
-        project_dir = deps.assert_project(project_id)
-        entity = deps.project_entity_by_id(project_id, entity_id)
-
-        entity_type = str(entity["type"])
-        original_age_id = ""
-        age_parent_id = ""
-        if entity_type == "cast_age":
-            # One age lane is the base plate. A drop on Adult must occupy the
-            # parent composite, not invent props/generated/age_….png while
-            # generate draws a second person.
-            metadata = entity.get("metadata") if isinstance(entity.get("metadata"), dict) else {}
-            parent_id = str(
-                entity.get("parentId") or metadata.get("parent_cast_id") or ""
-            ).strip()
-            age_parent_id = parent_id
-            sibling_ages = [
-                item
-                for item in (deps.workspace_snapshot(project_id).get("entities") or [])
-                if isinstance(item, dict)
-                and str(item.get("type") or "") == "cast_age"
-                and str(
-                    item.get("parentId")
-                    or (item.get("metadata") or {}).get("parent_cast_id")
-                    or ""
-                ).strip()
-                == parent_id
-            ]
-            if parent_id and len(sibling_ages) <= 1:
-                original_age_id = entity_id
-                entity_id = parent_id
-                entity_type = "cast"
-                entity = deps.project_entity_by_id(project_id, parent_id)
-        target_state_tag = str(state_tag or "").strip()
-        # A drop on a top-level cast_variant row is a per-state upload against
-        # its parent cast member (row id shape: "{cast_id}:{tag}").
-        if entity_type == "cast_variant":
-            metadata = entity.get("metadata") if isinstance(entity.get("metadata"), dict) else {}
-            parent_id = str(
-                entity.get("parentId") or metadata.get("parent_cast_id") or ""
-            ).strip()
-            variant_tag = str(entity.get("tag") or "").strip()
-            if not parent_id or not variant_tag:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Cast state card '{entity_id}' is missing its parent cast reference",
-                )
-            entity_id = parent_id
-            entity_type = "cast"
-            target_state_tag = target_state_tag or variant_tag
-            entity = deps.project_entity_by_id(project_id, parent_id)
-
-        raw_bytes = await image.read()
-        fan_out_tags = _parse_apply_state_tags(apply_state_tags)
-        fan_out_entity_type = entity_type
-        fan_out_entity_id = entity_id
-        if entity_type == "cast_age" and fan_out_tags:
-            metadata = entity.get("metadata") if isinstance(entity.get("metadata"), dict) else {}
-            parent_id = str(
-                entity.get("parentId") or metadata.get("parent_cast_id") or ""
-            ).strip()
-            if not parent_id:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Age plate '{entity_id}' is missing its parent cast reference",
-                )
-            fan_out_entity_type = "cast"
-            fan_out_entity_id = parent_id
-        elif fan_out_tags and entity_type not in {"cast", "prop"}:
-            raise HTTPException(
-                status_code=400,
-                detail=f"apply_state_tags is only supported for cast and prop entities, not '{entity_type}'",
-            )
-        is_state_upload = target_state_tag not in {"", "base", "default"}
-        if is_state_upload:
-            resolved = deps.resolve_entity_state_upload(
-                project_dir, entity_type, entity_id, target_state_tag
-            )
-            if resolved is None:
-                raise HTTPException(
-                    status_code=404,
-                    detail=f"State '{target_state_tag}' not found for {entity_type} '{entity_id}'",
-                )
-            rel_path, state_label = resolved
-            target = deps.save_entity_state_upload_as_png(project_dir, rel_path, raw_bytes)
-            stale_rel_paths: list[str] = []
-            try:
-                deps.attach_entity_state_image(
-                    project_dir,
-                    entity_type,
-                    entity_id,
-                    target_state_tag,
-                    target,
-                    modified_by="ui_upload",
-                )
-            except ValueError as exc:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
-            except KeyError as exc:
-                raise HTTPException(
-                    status_code=404,
-                    detail=f"State '{target_state_tag}' not found for {entity_type} '{entity_id}'",
-                ) from exc
-            card_label = (str(label or "").strip() or state_label).strip() or state_label
-        else:
-            target, stale_rel_paths = deps.save_entity_upload_as_png(
-                project_dir,
-                entity_id,
-                entity_type,
-                raw_bytes,
-                **({"cast_id": age_parent_id} if age_parent_id else {}),
-            )
-            deps.attach_entity_image(
-                project_dir,
-                entity_type,
-                entity_id,
-                target,
-                modified_by="ui_upload",
-            )
-            card_label = (str(label or "").strip() or entity.get("name") or entity_id).strip() or entity_id
-
-        try:
-            from media.image_tagger import tag_image
-
-            tag_image(target, card_label, project_dir, force=True)
-        except Exception as exc:  # noqa: BLE001 - image tagger failure is advisory
-            deps.log("ImageTagger", f"Inline tag failed for upload {target.name}: {exc}")
-
-        asset_row = await deps.sync_project_asset_if_needed(project_dir, target.relative_to(project_dir))
-        await deps.delete_stale_project_assets_if_needed(project_dir, stale_rel_paths)
-        if not is_state_upload:
-            deps.attach_entity_image(
-                project_dir,
-                entity_type,
-                entity_id,
-                target,
-                modified_by="ui_upload",
-                storage_object_path=str((asset_row or {}).get("storage_object_path") or "") or None,
-                storage_bucket=str((asset_row or {}).get("storage_bucket") or "") or None,
-            )
-            if original_age_id:
-                try:
-                    deps.attach_entity_image(
-                        project_dir,
-                        "cast_age",
-                        original_age_id,
-                        target,
-                        modified_by="ui_upload",
-                        storage_object_path=str((asset_row or {}).get("storage_object_path") or "") or None,
-                        storage_bucket=str((asset_row or {}).get("storage_bucket") or "") or None,
-                    )
-                except KeyError:
-                    pass
-        # Fan the same bytes out to the other states the operator ticked. This
-        # runs after the primary write so a rejected fan-out target can never
-        # cost them the upload they actually dropped.
-        applied_states = await _apply_upload_to_states(
-            deps,
-            project_dir,
-            entity_type=fan_out_entity_type,
-            entity_id=fan_out_entity_id,
-            raw_bytes=raw_bytes,
-            state_tags=fan_out_tags,
-            already_applied={target_state_tag} if is_state_upload else set(),
-        )
-
-        cancelled_jobs = await _cancel_downstream_jobs_for_reference_upload(deps, project_id, request)
-        if cancelled_jobs:
-            deps.log_event(
-                logging.getLogger("Queue"),
-                logging.INFO,
-                "reference_upload_cancelled_downstream_jobs",
-                project_id=project_id,
-                entity_type=str(entity.get("type") or ""),
-                entity_id=entity_id,
-                job_keys=cancelled_jobs,
-            )
-        await deps.sync_context_review_if_needed()
-        await deps.ensure_pipeline_catchup(project_id)
-        response: dict[str, Any] = {
-            "imageUrl": deps.project_file_url(target.relative_to(project_dir)),
-            "cancelledJobs": cancelled_jobs,
-        }
-        if fan_out_tags:
-            # Name every target and its outcome. A partial apply that reported
-            # only a count would read as success while a state the operator
-            # ticked quietly kept its generated plate.
-            response["appliedStates"] = applied_states
-            response["appliedStateCount"] = sum(
-                1 for item in applied_states if item.get("applied")
-            )
-            failures = [item for item in applied_states if not item.get("applied")]
-            if failures:
-                response["failedStates"] = failures
-        return response
 
     return router
 ```
