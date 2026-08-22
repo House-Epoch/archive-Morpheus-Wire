@@ -62,7 +62,7 @@ def _readiness_reason_code(readiness: str, reason: str = "") -> str:
     if (
         readiness == "waiting_for_story_atom"
         and "_authored_" in reason
-        and "invalid" in reason
+        and ("invalid" in reason or "missing" in reason)
     ):
         return "authored_package_contract_invalid"
     return _READINESS_REASON_CODES.get(readiness, "artifact_missing")

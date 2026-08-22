@@ -1300,6 +1300,92 @@ async def test_frame_uses_package_prompt_and_bound_refs(tmp_path: Path) -> None:
     assert still in seen["refs"]
 
 
+def test_generated_cast_upload_overlay_stays_complete_when_source_bytes_match(
+    tmp_path: Path,
+) -> None:
+    revision = "sha256:" + "b" * 64
+    package = {
+        **CAST_BASE,
+        "source_mode": "generated",
+        "description": "Ren has a narrow face and a permanent white forelock.",
+        "reference_assets": [],
+        "reference_contract": {
+            "gen_reference": {
+                "identity_authority": "story_atom",
+                "generation": {"fields": {"name": "Ren"}},
+            }
+        },
+    }
+    payload = {**_manifest(package), "authoring_revision": revision}
+    project = _project_with_handoff(tmp_path, payload)
+    rel = "cast/composites/cast_ren_ref.png"
+    image = project / rel
+    image.parent.mkdir(parents=True)
+    image.write_bytes(b"operator-upload-bytes")
+    digest = __import__("hashlib").sha256(b"operator-upload-bytes").hexdigest()
+    state = empty_state()
+    stamp_package_execution(
+        state,
+        "pkg_cast_ren",
+        package_id="pkg_cast_ren",
+        package_kind="cast_base",
+        input_package_hash=package_hash(package),
+        input_authoring_revision=revision,
+        current_authoring_revision=revision,
+        reference_binding_hash="0" * 64,
+        status="complete",
+        artifact=rel,
+        artifact_content_hash=digest,
+        source_mode="supplied",
+        source_asset_id=rel,
+    )
+    stamp_package_execution(
+        state,
+        "cast_ren",
+        package_id="pkg_cast_ren",
+        package_kind="cast_base",
+        input_package_hash=package_hash(package),
+        input_authoring_revision=revision,
+        current_authoring_revision=revision,
+        reference_binding_hash="0" * 64,
+        artifact_alias_of="pkg_cast_ren",
+        status="user_uploaded",
+        artifact=rel,
+        artifact_content_hash=digest,
+        source_mode="supplied",
+        source_asset_id=rel,
+        modified_by="ui_upload",
+    )
+    save_production_state(project, state)
+    planned = plan_packages(
+        project,
+        PackageRegistry.load(
+            project,
+            scope="short-film",
+            current_authoring_revision=revision,
+            expected_authoring_revision=revision,
+        ),
+        kinds={"cast_base"},
+    )
+    assert planned[0].identity == "pkg_cast_ren"
+    assert planned[0].readiness == "complete"
+    assert planned[0].reason == "supplied_source_bytes_unchanged"
+
+    image.write_bytes(b"replaced-upload-bytes")
+    replaced = plan_packages(
+        project,
+        PackageRegistry.load(
+            project,
+            scope="short-film",
+            current_authoring_revision=revision,
+            expected_authoring_revision=revision,
+        ),
+        kinds={"cast_base"},
+    )
+    assert replaced[0].readiness == "stale"
+    assert replaced[0].reason == "reference_binding_hash_changed"
+
+
 def test_comic_preserves_panel_order_and_lettering() -> None:
     text = package_instruction(PAGE)
     assert "Ren over the ledger." in text

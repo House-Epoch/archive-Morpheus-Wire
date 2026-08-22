@@ -2284,6 +2284,9 @@ async def execute_packages(
         can_execute = item.readiness == READY_FOR_GENERATION or (
             not gate_required and item.readiness == STALE
         ) or (
+            item.readiness == STALE
+            and not _package_uses_provider(item, packages_by_id)
+        ) or (
             _forced(item) and not gate_required and item.readiness == COMPLETE
         )
         if not can_execute:
@@ -2361,6 +2364,10 @@ async def execute_packages(
             and (
                 item.readiness == READY_FOR_GENERATION
                 or (not gate_required and item.readiness == STALE)
+                or (
+                    item.readiness == STALE
+                    and not _package_uses_provider(item, packages_by_id)
+                )
                 or (_forced(item) and not gate_required and item.readiness == COMPLETE)
             )
         ]

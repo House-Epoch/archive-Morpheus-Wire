@@ -391,6 +391,12 @@ _REASON_COPY = {
     "already_queued": "Waiting in the generation queue.",
     "already_generating": "Generation is in progress.",
     "complete": "This generation pass completed.",
+    "authored_package_contract_invalid": (
+        "A character reference plate had no renderer instruction. "
+        "Try again to rebuild it."
+    ),
+    "package_not_provider_ready": "A story package was not ready for generation. Try again.",
+    "waiting_for_story_atom": "A story package was not ready for generation. Try again.",
 }
 
 
@@ -435,6 +441,19 @@ def _safe_failure_diagnostic(
         if mapped is not None:
             reason_code, display_message = mapped
             return reason_code, display_message, failure_class
+    message_l = message.lower()
+    if "authored_renderer_instruction_missing" in message_l:
+        return (
+            "authored_package_contract_invalid",
+            _REASON_COPY["authored_package_contract_invalid"],
+            "AuthoredRendererInstructionMissing",
+        )
+    if "waiting_for_story_atom" in message_l:
+        return (
+            "package_not_provider_ready",
+            _REASON_COPY["package_not_provider_ready"],
+            "WaitingForStoryAtom",
+        )
     return None
 
 

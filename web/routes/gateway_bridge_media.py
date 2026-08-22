@@ -386,6 +386,17 @@ async def bridge_media_signed_url_batch(
             }
 
     results = await asyncio.gather(*(_one(index, item) for index, item in enumerate(items)))
+    # #region agent log
+    try:
+        import json as _dbg_json
+        from pathlib import Path as _DbgPath
+        _pending = sum(1 for row in results if isinstance(row, dict) and row.get("pending"))
+        _ok = sum(1 for row in results if isinstance(row, dict) and row.get("ok") and row.get("url"))
+        _fail = sum(1 for row in results if isinstance(row, dict) and not row.get("ok"))
+        _DbgPath(__file__).resolve().parents[2].joinpath("debug-8af2c3.log").open("a", encoding="utf-8").write(_dbg_json.dumps({"sessionId":"8af2c3","hypothesisId":"H5","location":"web/routes/gateway_bridge_media.py:batch","message":"signed url batch result","data":{"project_id":project_id,"requested":len(items),"ok":_ok,"pending":_pending,"fail":_fail},"timestamp":int(__import__("time").time()*1000),"runId":"pre-fix"})+"\n")
+    except Exception:
+        pass
+    # #endregion
     return {"items": results}
 
 

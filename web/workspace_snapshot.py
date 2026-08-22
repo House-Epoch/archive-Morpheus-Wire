@@ -522,6 +522,14 @@ def build_workspace_snapshot(project_id: str, project_dir: Path) -> dict[str, An
         if cached is not None:
             cached_at, cached_signature, snapshot = cached
             if cached_signature == signature and (now - cached_at) < _WORKSPACE_SNAPSHOT_TTL_SECONDS:
+                # #region agent log
+                try:
+                    import json as _dbg_json
+                    from pathlib import Path as _DbgPath
+                    _DbgPath(__file__).resolve().parents[1].joinpath("debug-8af2c3.log").open("a", encoding="utf-8").write(_dbg_json.dumps({"sessionId":"8af2c3","hypothesisId":"H3","location":"web/workspace_snapshot.py:build_workspace_snapshot","message":"workspace snapshot cache hit","data":{"project_id":project_id,"cache":"ttl","age_ms":int((now-cached_at)*1000)},"timestamp":int(__import__("time").time()*1000),"runId":"pre-fix"})+"\n")
+                except Exception:
+                    pass
+                # #endregion
                 return snapshot
             if cached_signature == signature:
                 _WORKSPACE_SNAPSHOT_CACHE[cache_key] = (now, cached_signature, snapshot)
@@ -544,6 +552,16 @@ def build_workspace_snapshot(project_id: str, project_dir: Path) -> dict[str, An
 
     with story_atom_graph_read_scope():
         snapshot = _build_workspace_snapshot_uncached(project_id, project_dir)
+    # #region agent log
+    try:
+        import json as _dbg_json
+        from pathlib import Path as _DbgPath
+        _build_ms = int((time.monotonic() - now) * 1000)
+        _status = str(((snapshot or {}).get("project") or {}).get("status") or "")
+        _DbgPath(__file__).resolve().parents[1].joinpath("debug-8af2c3.log").open("a", encoding="utf-8").write(_dbg_json.dumps({"sessionId":"8af2c3","hypothesisId":"H3","location":"web/workspace_snapshot.py:build_workspace_snapshot","message":"workspace snapshot rebuilt","data":{"project_id":project_id,"build_ms":_build_ms,"status":_status},"timestamp":int(__import__("time").time()*1000),"runId":"pre-fix"})+"\n")
+    except Exception:
+        pass
+    # #endregion
 
     if cache_key is not None:
         try:

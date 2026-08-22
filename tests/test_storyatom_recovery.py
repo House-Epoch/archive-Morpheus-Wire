@@ -733,6 +733,14 @@ def test_authored_contract_violation_is_not_displayed_as_waiting() -> None:
     assert row["state"] == "blocked"
     assert "re-author" in row["displayMessage"].lower()
 
+    missing_instruction = (
+        "cast_variant_authored_renderer_instruction_missing"
+    )
+    assert (
+        _readiness_reason_code("waiting_for_story_atom", missing_instruction)
+        == "authored_package_contract_invalid"
+    )
+
     # A genuinely unauthored package keeps the waiting message.
     plain = _readiness_reason_code(
         "waiting_for_story_atom", "package is not provider_ready"

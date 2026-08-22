@@ -1171,6 +1171,14 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                     current_revision,
                 ),
             )
+            # #region agent log
+            try:
+                import json as _dbg_json
+                from pathlib import Path as _DbgPath
+                _DbgPath(__file__).resolve().parents[2].joinpath("debug-8af2c3.log").open("a", encoding="utf-8").write(_dbg_json.dumps({"sessionId":"8af2c3","hypothesisId":"H2","location":"web/routes/workers.py:retry_worker","message":"retry spawned queue job","data":{"project_id":project_id,"worker_id":worker_id,"target_phase":target_phase,"revision_matches":revision_matches,"retry_target_count":len(retry_targets or []),"spawned_status":str((spawned or {}).get("status") or ""),"spawned_job_key":str((spawned or {}).get("jobKey") or (spawned or {}).get("job_key") or "")},"timestamp":int(__import__("time").time()*1000),"runId":"pre-fix"})+"\n")
+            except Exception:
+                pass
+            # #endregion
             return {
                 **spawned,
                 **_retry_revision_response(

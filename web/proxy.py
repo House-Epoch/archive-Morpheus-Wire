@@ -275,6 +275,14 @@ async def proxy_runtime_http(
             error=str(last_transient)[:300] if last_transient else "",
             correlation_id=correlation_id,
         )
+        # #region agent log
+        try:
+            import json as _dbg_json
+            from pathlib import Path as _DbgPath
+            _DbgPath(__file__).resolve().parents[1].joinpath("debug-8af2c3.log").open("a", encoding="utf-8").write(_dbg_json.dumps({"sessionId":"8af2c3","hypothesisId":"H4","location":"web/proxy.py:proxy_runtime_http","message":"runtime sidecar unavailable 503","data":{"project_id":project_id,"target_path":str(target_path)[:120],"error_type":type(last_transient).__name__ if last_transient else "","error":str(last_transient)[:200] if last_transient else ""},"timestamp":int(__import__("time").time()*1000),"runId":"pre-fix"})+"\n")
+        except Exception:
+            pass
+        # #endregion
         raise HTTPException(
             status_code=503,
             detail="Runtime is starting; retry shortly.",

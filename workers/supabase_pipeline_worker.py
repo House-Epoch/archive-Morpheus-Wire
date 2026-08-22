@@ -5853,7 +5853,9 @@ def _classify_failure_cause(
     ``project_path_too_long`` | ``project_files_missing`` |
     ``media_path_validation`` | ``replicate_api`` | ``xai_api`` |
     ``oom`` | ``disk_full`` | ``supabase_timeout`` | ``graph_validation`` |
-    ``pipeline_fail`` | ``provider_output_invalid`` | ``unknown``.
+    ``pipeline_fail`` | ``provider_output_invalid`` |
+    ``authored_package_contract_invalid`` | ``waiting_for_story_atom`` |
+    ``unknown``.
 
     ``stderr_tail`` and ``stdout_tail`` are the last N lines from each
     stream captured by ``_stream_subprocess_output``; only the final 40
@@ -5951,6 +5953,13 @@ def _classify_failure_cause(
     # actionable cause and the breaker can fingerprint it.
     if any(marker in joined_all for marker in _FAILURE_PIPELINE_FAIL_MARKERS):
         return "pipeline_fail"
+    # Live Probe D049 2026-08-21: phase 4 exited 1 with
+    # waiting_for_story_atom (cast_variant_authored_renderer_instruction_missing)
+    # and classified as unknown, so Studio only showed "This step stopped."
+    if "authored_renderer_instruction_missing" in joined_all:
+        return "authored_package_contract_invalid"
+    if "waiting_for_story_atom" in joined_all:
+        return "waiting_for_story_atom"
     return "unknown"
 
 
@@ -10077,6 +10086,15 @@ async def _run_claimed_job_body(
                     stderr_tail, effective_returncode, stdout_tail
                 )
             )
+            # #region agent log
+            try:
+                import json as _dbg_json
+                from pathlib import Path as _DbgPath
+                _excerpt = _failure_excerpt(stderr_tail, stdout_tail)[:240]
+                _DbgPath(__file__).resolve().parents[1].joinpath("debug-8af2c3.log").open("a", encoding="utf-8").write(_dbg_json.dumps({"sessionId":"8af2c3","hypothesisId":"H1","location":"workers/supabase_pipeline_worker.py:classify","message":"pipeline job classified failure","data":{"project_id":project_id,"job_key":job_key,"target_phase":target_phase,"returncode":effective_returncode,"failure_cause":failure_cause,"success_contract_failed":bool(success_contract_failed),"excerpt":_excerpt},"timestamp":int(__import__("time").time()*1000),"runId":"pre-fix"})+"\n")
+            except Exception:
+                pass
+            # #endregion
             failure_detail: dict[str, str | None] | None = None
             if failure_cause == "pydantic_validation":
                 failure_detail = _extract_pydantic_failure_detail(stderr_tail)

@@ -391,6 +391,31 @@ def test_pipeline_job_status_surfaces_safe_file_hydration_failure() -> None:
     assert "C:\\private" not in repr(execution)
 
 
+def test_pipeline_job_status_surfaces_live_age_plate_instruction_gap() -> None:
+    """Live Probe D049 2026-08-21 stored this exact unknown message."""
+    projected = pipeline_job_status_from_row(
+        {
+            "job_key": "reference_build",
+            "status": "error",
+            "message": (
+                "Pipeline job failed (exit 1, unknown): "
+                "pkg_cast_violinist_age_violinist_adult (reference): "
+                "pkg_cast_violinist_age_violinist_adult: waiting_for_story_atom "
+                "(cast_variant_authored_renderer_instruction_missing)"
+            ),
+            "payload": {"failure_cause": "unknown"},
+        }
+    )
+
+    assert projected is not None
+    execution = projected["execution"]
+    assert execution["state"] == "failed"
+    assert execution["reasonCode"] == "authored_package_contract_invalid"
+    assert execution["retryable"] is True
+    assert "renderer instruction" in execution["displayMessage"].lower()
+    assert "pkg_cast_violinist" not in repr(execution)
+
+
 def test_pipeline_job_status_explains_classified_windows_path_limit() -> None:
     projected = pipeline_job_status_from_row(
         {

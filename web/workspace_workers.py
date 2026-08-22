@@ -564,4 +564,21 @@ async def workspace_queue_workers(
                 project_id,
                 type(exc).__name__,
             )
+    # #region agent log
+    try:
+        import json as _dbg_json
+        from pathlib import Path as _DbgPath
+        _summary = [
+            {
+                "id": str(w.get("id") or ""),
+                "status": str(w.get("status") or ""),
+                "reason": str(((w.get("execution") or {}) if isinstance(w.get("execution"), dict) else {}).get("reasonCode") or ""),
+                "wait": str(w.get("waitReason") or ""),
+            }
+            for w in workers
+        ]
+        _DbgPath(__file__).resolve().parents[1].joinpath("debug-8af2c3.log").open("a", encoding="utf-8").write(_dbg_json.dumps({"sessionId":"8af2c3","hypothesisId":"H1","location":"web/workspace_workers.py:workspace_queue_workers","message":"workspace workers payload","data":{"project_id":project_id,"workers":_summary},"timestamp":int(__import__("time").time()*1000),"runId":"pre-fix"})+"\n")
+    except Exception:
+        pass
+    # #endregion
     return workers

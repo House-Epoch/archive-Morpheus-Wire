@@ -412,6 +412,33 @@ def package_missing_frame_ids(
     )
 
 
+def _supplied_source_bytes_unchanged(
+    existing: dict[str, Any],
+    bindings: ResolvedBindings,
+) -> bool:
+    """True when the operator source image is the same bytes already stamped.
+
+    Live Probe D049 (2026-08-22): a generated cast_base with a UI upload kept
+    ``status=complete`` and the original ``reference_binding_hash``, but the
+    next plan hashed the upload overlay (path + file digest + alias status)
+    and marked the package stale. Age/state/prop/location plates were current.
+    Execute had already skipped the base, so the worker gate failed closed
+    after a successful subprocess. If the durable content hash still matches
+    the resolved supplied-root digest, the envelope drifted, not the image.
+    """
+    durable_hash = str(existing.get("artifact_content_hash") or "").strip()
+    if not durable_hash:
+        return False
+    supplied = [
+        row
+        for row in bindings.items
+        if str(row.get("role") or "") == "supplied_root" and row.get("exists")
+    ]
+    if len(supplied) != 1:
+        return False
+    return str(supplied[0].get("digest") or "").strip() == durable_hash
+
+
 def _readiness(
     record: PackageRecord,
     bindings: ResolvedBindings,
@@ -532,6 +559,16 @@ def _readiness(
         if prior_pkg != record.package_hash:
             return STALE, "package_hash_changed"
         if prior_ref != bindings.digest:
+            if durable and _supplied_source_bytes_unchanged(existing, bindings):
+                # #region agent log
+                try:
+                    import json as _dbg_json
+                    from pathlib import Path as _DbgPath
+                    _DbgPath(__file__).resolve().parents[3].joinpath("debug-8af2c3.log").open("a", encoding="utf-8").write(_dbg_json.dumps({"sessionId":"8af2c3","hypothesisId":"H6","location":"pipeline/storyatom/packages/planner.py:_readiness","message":"supplied source bytes unchanged; keep complete","data":{"package_id":record.identity,"prior_ref":prior_ref,"current_ref":bindings.digest,"artifact_content_hash":str(existing.get("artifact_content_hash") or "")},"timestamp":int(__import__("time").time()*1000),"runId":"post-fix"})+"\n")
+                except Exception:
+                    pass
+                # #endregion
+                return COMPLETE, "supplied_source_bytes_unchanged"
             return STALE, "reference_binding_hash_changed"
         if (
             expected_provider_preset

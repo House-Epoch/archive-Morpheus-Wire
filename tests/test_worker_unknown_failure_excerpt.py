@@ -119,3 +119,17 @@ def test_item_credit_shortfall_is_classified_as_resumable_pause() -> None:
     ]
 
     assert worker._classify_failure_cause(stderr, 1, []) == "insufficient_credits"
+
+
+def test_live_age_plate_instruction_gap_is_not_unknown() -> None:
+    """Probe D049 2026-08-21 died in 8s with this exact stdout line."""
+    stdout = [
+        "Pipeline job failed (exit 1, unknown): "
+        "pkg_cast_violinist_age_violinist_adult (reference): "
+        "pkg_cast_violinist_age_violinist_adult: waiting_for_story_atom "
+        "(cast_variant_authored_renderer_instruction_missing)"
+    ]
+    assert (
+        worker._classify_failure_cause([], 1, stdout)
+        == "authored_package_contract_invalid"
+    )
