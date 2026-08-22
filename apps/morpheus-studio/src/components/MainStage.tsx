@@ -27,7 +27,6 @@ export function MainStage() {
   const {
     currentProject,
     skeletonPlan,
-    storyboardFrames,
     timelineFrames,
     selectedFrameId,
 	    dialogueBlocks,
