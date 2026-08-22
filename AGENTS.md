@@ -1,13 +1,10 @@
 # Agent Workflow Rules
 
-## Architecture Snapshot
+## Source of truth
 
-- `docs/Architectural_Report.md` is the mandatory stable entrypoint for the repo snapshot.
-- After major code changes or architectural decisions, run `powershell -ExecutionPolicy Bypass -File scripts\Update-ArchitecturalReport.ps1` on Windows or `bash docs/Architecture/run_architecture_reports.sh` on Linux/macOS. The PowerShell entrypoint delegates to the maintained batch generator.
-- The refreshed snapshot must include codebase context and instruction material such as `docs/AGENT_READ_HERE_FIRST/`.
-- The snapshot must exclude `.env`, `.env.*`, secrets, generated runtime artifacts, media outputs, and other non-codebase representative files.
+- Start at `docs/AGENT_READ_HERE_FIRST/README.md`.
+- Product and pipeline contract: `docs/morpheus_wire_v0.2.1.md`.
+- Architecture workflow: `docs/Architecture/README.md`.
 
-## Scope Expectations
-
-- Treat the architecture report refresh as part of completing substantial repo work.
-- Keep `docs/AGENT_READ_HERE_FIRST/README.md` and `docs/Architecture/README.md` aligned with this rule whenever the workflow changes.
+Do not generate or commit a concatenated repo snapshot. There is no
+`docs/Architectural_Report.md` and no required architecture-report refresh.

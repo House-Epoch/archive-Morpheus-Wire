@@ -32,25 +32,8 @@ manifest/node-REP orchestration where it conflicts with v0.2.1.
 - REP-Box UI verification rules: the root `AGENTS.md` and the REP-WEB quick
   reference named there. The external REP definition is not vendored in this
   repository.
-- Stable repo snapshot: `docs/Architectural_Report.md`
 - Canonical cost truth, daily invoice imports, and pricing policy:
   `docs/AGENT_READ_HERE_FIRST/FINANCIAL_RECONCILIATION.md`
-
-## Required Architecture Refresh
-
-After substantial code changes or architecture decisions, refresh the repo snapshot:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\Update-ArchitecturalReport.ps1
-```
-
-```bash
-bash docs/Architecture/run_architecture_reports.sh
-```
-
-The generated entrypoint is `docs/Architectural_Report.md`. The snapshot must include codebase and instruction material, including this folder, while excluding secrets, generated runtime artifacts such as `.local/`, generated media, local projects, and other non-representative outputs.
-The generator snapshots tracked repo files only so untracked local work is not
-published through architecture artifacts.
 
 ## Local Harness Auth Rule
 

@@ -110,7 +110,7 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Branch pin: **`cursor/py311-packet-fstrings-ba45`** @ `88412b781a08b7e027287926be9accc0cfee5e8f` (Python 3.11-safe outline/scripts packet text flattening; outline packet after wave 3.5, scripts/frames packet after wave 7, extras get age and dress).
+- Branch pin: **`main`** @ `110a6016c4879ec41d534b5cc857feed529e5bfa` (BALANCED no longer rolls implied speech into speakerless narration; dlgx keeps yielded hours and called takes as authored dialogue).
   Graph projection follows explicit fields and edges mechanically; it does not
   infer owners, prompts, required references, semantic order, or creative
   defaults. Missing or malformed authored facts become package gaps. Bump only
@@ -208,7 +208,7 @@ Rolling back is the same flow with an older `<sha>` in step 2.
   is also the only sequencing with no mismatch window — the `ARG` on `main` is
   correct both before and after a bump merges, whereas a variable is wrong on
   one side of the merge whichever order you choose. Failing that, set both to
-  `2bb43147f2593ba53826a07c468670b6853e5c19` when this merges:
+  `110a6016c4879ec41d534b5cc857feed529e5bfa` when this merges:
 
   Syntax below is Railway CLI 4.x, which took `variables set` / `variables
   delete` subcommands. There is no `--unset` flag, and the top-level `--set`
@@ -222,9 +222,9 @@ Rolling back is the same flow with an older `<sha>` in step 2.
   railway variables delete STORY_ATOM_REF --service worker --environment production
 
   # or, keeping the override, move it with this bump
-  railway variables set STORY_ATOM_REF=2bb43147f2593ba53826a07c468670b6853e5c19 \
+  railway variables set STORY_ATOM_REF=110a6016c4879ec41d534b5cc857feed529e5bfa \
     --service web    --environment production --skip-deploys
-  railway variables set STORY_ATOM_REF=2bb43147f2593ba53826a07c468670b6853e5c19 \
+  railway variables set STORY_ATOM_REF=110a6016c4879ec41d534b5cc857feed529e5bfa \
     --service worker --environment production --skip-deploys
   ```
 

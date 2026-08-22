@@ -17,22 +17,11 @@ runs through a Python sidecar, gateway, and worker split.
 ## Documentation
 
 - Team workflow: `CONTRIBUTING.md`
-- Architecture entrypoint: `docs/Architectural_Report.md`
-- Architecture workflow: `docs/Architecture/README.md`
 - Agent onboarding: `docs/AGENT_READ_HERE_FIRST/README.md`
+- Architecture workflow: `docs/Architecture/README.md`
 - Current work tracking: `docs/PROJECT_STATUS/ACTIVE_OBJECTS.md`
 - Agent output contracts: `docs/Architecture/AGENT_OUTPUT_CONTRACTS.md`
 - Historical documents: `docs/archive/`
-
-After substantial code or architecture changes, refresh the architecture snapshot:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\Update-ArchitecturalReport.ps1
-```
-
-```bash
-bash docs/Architecture/run_architecture_reports.sh
-```
 
 ## Environment
 
