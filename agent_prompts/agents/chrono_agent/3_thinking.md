@@ -280,6 +280,12 @@ speech, graph-authored turn, freedom-authorized beat with no extract), the `line
 brief summary cue of the verbal act and `dialogue[]` stays empty. That empty claim plus
 the cue is the handoff `dlgx_agent` scripts into. Do not invent ids to fill the gap.
 
+A speakerless `narration` `dlg_` does not license one bullet that also holds every
+later verbal act in the same paragraph. Yielding a session, calling a take, telling
+someone the track is off — those are their own bullets. Tag the implied `dlg_` when
+the extract split them; cue with empty `dialogue[]` when it did not. Do not file
+Dean yielding the hour under the legend sentence.
+
 ## Write the bullet in ids, not in names
 
 `cast_sett refuses to open prop_ledger` is the line. Ids sit in the sentence where the

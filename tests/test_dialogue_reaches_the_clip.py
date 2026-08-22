@@ -182,6 +182,17 @@ class QuotedSiblingDoesNotCoverAReportTests(unittest.TestCase):
         self.assertIn("the quote does not cover the report", text)
         self.assertIn("speakerless `narration`", text)
 
+    def test_implied_talk_inside_narration_is_a_fill(self) -> None:
+        text = self._thinking()
+        self.assertIn("reports a verbal act", text)
+        self.assertIn("The narration id is not a mute", text)
+        role = self._role()
+        self.assertIn("implied moments need words", role)
+        extract = (
+            default_prompts().prompts_dir / "agents" / "dialogue_agent" / "1_role.md"
+        ).read_text(encoding="utf-8")
+        self.assertIn("Do not swallow a saying into the narrator", extract)
+
     def test_emit_fails_none_on_a_reported_speaker(self) -> None:
         text = self._emit()
         self.assertIn("quoted sibling does not cover", text)

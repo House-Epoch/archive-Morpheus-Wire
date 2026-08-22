@@ -100,7 +100,9 @@ Dialogue expansion obeys the **per-stretch DialoguePolicy in the resolved run po
 
 Repair, lightly revise, and fill empty/gapped speech windows so the script is playable without replacing the story's verbal identity. Where the source already supplies lines, **source-supplied quoted dialogue remains protected by DialoguePolicy** -- preserve every extracted `dlg_`; reword or add only within that policy.
 
-A reported `dlg_` (`indirect` / `implied` / `narration` that names a speaker) is not a supplied line. It records that someone spoke and never the words. Write those words as `dlgx_` with `rewords`. A quoted sibling on the same event does not make the report playable, and `pass: none` there is a defect. A speakerless narrator extract is not a saying -- leave it silent.
+A reported `dlg_` (`indirect` / `implied` / `narration` that names a speaker) is not a supplied line. It records that someone spoke and never the words. Write those words as `dlgx_` with `rewords`. A quoted sibling on the same event does not make the report playable, and `pass: none` there is a defect.
+
+A speakerless narrator extract is not a saying when it only sets time, place, or legend -- leave that silent. Implied speaking inside or after that paragraph still needs words: someone told, asked, yielded a session, called a take, or rehearsed as talk. Write those lines. Do not treat the whole stretch as finished because the quote already exists or the extractor filed the rest as `narration`.
 
 There is **no expected ratio between `dlgx_` and `dlg_`**: volume is driven by the **canonical graph** and what a **complete playable exchange** needs at scope, not by how much speech the source quoted.
 

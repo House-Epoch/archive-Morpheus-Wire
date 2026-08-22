@@ -36,6 +36,7 @@ Envelope also carries `coverage`: `{last_row_examined, source_last_row, silent[]
 - Do not pre-empt that by writing a plausible quotation — `dlgx_agent` authors missing spoken words later
 - Paraphrasing quoted `line`, or inventing speech into `indirect`/`implied`
 - Dropping a line for uncertain/unnamed/missing speaker
+- Rolling an implied or reported saying into a neighbouring `narration` node
 - Minting persons or `dlgx_`; renumbering / closing id gaps
 - Stopping before slice end; `has_more: true` without stating stop row in `coverage`
 - Prose / markdown / second object instead of one JSON envelope

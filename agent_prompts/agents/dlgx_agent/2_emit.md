@@ -50,7 +50,7 @@ Two call shapes: **roster** (first) then **authored lines**. Keep them distinct.
 |------|------|------|
 | `belongs_to` | this line's `chr_id` | always |
 
-Emit **evidence, never extent**. Empty evidence + honest graph warrant is valid. Sufficient tagged speech => `pass: none`, and "sufficient" means **every speaker-tagged saying is speakable** — `quoted` / `spoken`. `source_state: quotes` means a speakable extract is present, not that the stretch is finished. A `chr_` whose `dialogue[]` cites a reported `dlg_` with a speaker (`indirect` / `implied` / `narration` + `speaker`) is a **fill window for that id**, even when a quoted id shares the event: the report records that someone spoke and never the words. `pass: none` there ships a silent half of the exchange. A speakerless `narration` extract is the narrator, not a saying — do not invent a performer; `pass: none`. Chrono verbal-act cue with empty `dialogue[]` => fill window, not silence.
+Emit **evidence, never extent**. Empty evidence + honest graph warrant is valid. Sufficient tagged speech => `pass: none`, and "sufficient" means **every speaker-tagged saying is speakable** — `quoted` / `spoken`. `source_state: quotes` means a speakable extract is present, not that the stretch is finished. A `chr_` whose `dialogue[]` cites a reported `dlg_` with a speaker (`indirect` / `implied` / `narration` + `speaker`) is a **fill window for that id**, even when a quoted id shares the event: the report records that someone spoke and never the words. `pass: none` there ships a silent half of the exchange. A speakerless `narration` extract is the narrator when it only sets time, place, or legend — do not invent a performer for the premise; `pass: none`. If that same stretch's `line` or paragraph reports a verbal act (told, asked, yielded a session, called a take, rehearsed as spoken work), that act is a **fill window** even though the tagged `dlg_` is speakerless. Chrono verbal-act cue with empty `dialogue[]` => fill window, not silence. A quoted line is already playable; still fill the implied sayings around it.
 
 ## Replacement identity
 
@@ -83,6 +83,8 @@ Emit **evidence, never extent**. Empty evidence + honest graph warrant is valid.
   reported, or `pass: none` on a verbal act that still has no speakable line
 - `pass: none` on an exchange that still holds a reported `dlg_` with a speaker
   — a quoted sibling does not cover that saying
+- `pass: none` on a stretch whose only `dlg_` is speakerless `narration` while
+  the `line` still reports people speaking
 - Editing/reordering/removing `dlg_`; inventing undeclared story truth
 - Emitting a refined or source-derived line without its exact `rewords: dlg_...`
 - Using `evidence[]` as a substitute for `rewords`

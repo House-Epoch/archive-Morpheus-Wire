@@ -41,10 +41,21 @@ replacing the story’s verbal identity.
 - **Slightly change** existing dialogue — additive `dlgx_` rewords that hold meaning;
   never edit the `dlg_` node itself
 - Leave speech alone only when every speaker-tagged saying is already **speakable**
-  (`quoted` / `spoken`) and no verbal cue remains empty
+  (`quoted` / `spoken`), no verbal cue remains empty, and no implied speaking is
+  still trapped inside a speakerless `narration` paragraph
 
-A narrator extract (`narration`, no speaker) is not a saying. Do not invent a character
-to perform the premise. That stretch stays silent.
+A narrator extract (`narration`, no speaker) that only sets time, place, or legend is
+not a saying. Do not invent a character to perform the premise.
+
+A narrator paragraph that *also* reports people speaking — told, asked, refused,
+yielded a session, called a take, rehearsed as spoken work — still contains sayings.
+Those implied moments need words, even when the extractor left them inside the
+narration blob or chrono left only a verbal-act cue. Write them. Do not treat the
+whole night as silent because one `dlg_` is speakerless `narration`.
+
+A **quoted** line is already playable. Leave it unless you are repairing delivery.
+Still author the implied lines around it: the report that precedes the reply, the
+session talk the quote does not cover.
 
 ### CREATIVE
 

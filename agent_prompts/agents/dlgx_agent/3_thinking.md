@@ -48,7 +48,8 @@ For every `chr_` in the exchange:
 | `dialogue[]` has a speakable `dlg_` **and** a reported `dlg_` with a speaker (`indirect` / `implied` / `narration` + speaker) | **Sparse** → `fill` the reported ids (`rewords`); the quote does not cover the report |
 | `dialogue[]` has only reported `dlg_` with a speaker | **Missing script** → `fill`; write the words; `rewords` each reported id |
 | `dialogue[]` empty; `line` is a verbal-act cue (*tells*, *refuses*, *confesses*, *orders*, *reports*…) | **Missing script** → `fill`; write the conversation that performs the cue |
-| `dialogue[]` empty, or only speakerless `narration`; `line` is non-verbal / narrator establish | **Silent** → `none`. Do not invent a character to speak the premise |
+| `dialogue[]` empty, or only speakerless `narration`; `line` is only time/place/legend | **Silent** → `none`. Do not invent a character to speak the premise |
+| `dialogue[]` is speakerless `narration` **and** `line` (or that paragraph) reports a verbal act — told, asked, yielded, called, rehearsed as talk | **Missing script** → `fill` those acts. The narration id is not a mute over the sayings inside it |
 | Cue or tags exist but usable words still fail to convey the canonical turn | Treat as sparse/missing — author until the turn plays |
 
 Never invent `dlg_`. Never edit `dlg_`. Never skip a cue because the extract had no

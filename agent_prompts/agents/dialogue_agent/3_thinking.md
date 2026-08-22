@@ -20,3 +20,16 @@ You are blind in the other direction, deliberately. `rel_`, `fac_` and `thm_` do
 An addressee may be a crowd. *"Brothers—"* is a vocative aimed at a `crd_`, and a `crd_` id belongs in `addressee[]` exactly as a `cast_` id does. Do not drop the addressee because the target is a mass, and do not substitute some individual standing in it — relation_agent draws address edges onto crowds at wave 3 and it draws them from this field, so a crowd vocative you leave unaddressed is an edge that cannot be written.
 
 You see no images. By 2.5 every supplied picture has already become nodes in the registries above you.
+
+### One paragraph can hold several sayings
+
+Walk the slice for every verbal act, not every quotation mark. A block of prose that opens as scene-setting often continues into reported and implied speech. Those are different ids:
+
+| What the source is doing | Mode | Speaker |
+|---|---|---|
+| Time, place, legend, what the night became | `narration` | omit |
+| Quoted words | `quoted` | the mouth that said them |
+| Narrator reports that someone told / asked / refused / announced | `indirect` | that person |
+| A social act that only happens in speech (yielded the hour, called the take, argued, agreed, rehearsed as spoken counts) | `implied` | the person who performed it |
+
+A live extract wrote four ids on a studio night and put Dean yielding the hour, the crew rehearsing, and the take being called inside one speakerless `narration` with the legend sentence. Those were sayings. Split them. Do not invent the words — `line` on `indirect`/`implied` stays the source's sentence about the saying. `dlgx_agent` writes what was said.
