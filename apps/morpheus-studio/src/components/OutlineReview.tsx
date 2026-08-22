@@ -5,7 +5,9 @@ import {
   outlineWaitLabel,
   phasePanelState,
 } from '../lib/pipelineDisplay';
+import { isOutlinePackageAvailable } from '../lib/storyAtomPackets';
 import { OnboardingSummary } from './OnboardingSummary';
+import { OutlinePackageView } from './OutlinePackageView';
 import { OutlineStoryBrief } from './OutlineStoryBrief';
 import { SceneOutlineCard } from './SceneOutlineCard';
 
@@ -86,7 +88,7 @@ function narrativeCardDescription(narrative: {
 
 /** Graph-backed Outline surface matching the Northstar review composition. */
 export function OutlineReview() {
-  const { skeletonPlan, entities, currentProject, workers, outlineSockets } = useMorpheusStore();
+  const { skeletonPlan, entities, currentProject, workers, outlineSockets, outlinePackage } = useMorpheusStore();
   const status = currentProject?.status;
   const committedScenes = skeletonPlan?.scenes ?? [];
 
@@ -114,7 +116,8 @@ export function OutlineReview() {
   // Story Atom first. The legacy counts stay as a fallback for projects that
   // predate the sockets, but they can no longer report "no outline" for a
   // project whose story the author has plainly written.
-  const hasOutlineContent = storyLanded || worldLanded;
+  const packageReady = isOutlinePackageAvailable(outlinePackage);
+  const hasOutlineContent = storyLanded || worldLanded || packageReady;
   // The atom-outline job row -- not project.status -- decides what this panel
   // says. A failed outline leaves the project at `generating_assets`, so
   // deriving from status alone rendered "generating, ~5min" forever while the
@@ -156,6 +159,7 @@ export function OutlineReview() {
         data-outline-pending={outlinePending ? 'true' : 'false'}
         data-outline-failed={failed ? 'true' : 'false'}
       >
+        {currentProject?.id ? <OnboardingSummary projectId={currentProject.id} /> : null}
         <div className="outline-empty-wait" data-testid="outline-empty-wait">
           <span className="outline-empty-wait-kicker">Outline</span>
           <h3 className="outline-empty-wait-title">{title}</h3>
@@ -189,59 +193,65 @@ export function OutlineReview() {
           is what they came here to check against everything generated below. */}
       {currentProject?.id ? <OnboardingSummary projectId={currentProject.id} /> : null}
 
-      <OutlineStoryBrief />
+      {packageReady && outlinePackage ? (
+        <OutlinePackageView packet={outlinePackage} />
+      ) : (
+        <>
+          <OutlineStoryBrief />
 
-      <section className="outline-artifact-summary">
-        {!socketPremise ? (
-          <div className="outline-summary-line">
-            <span className="outline-summary-label">Story Synopsis:</span>
-            <span className="outline-summary-value">{summary?.storyPremise || 'Story synopsis pending.'}</span>
+          <section className="outline-artifact-summary">
+            {!socketPremise ? (
+              <div className="outline-summary-line">
+                <span className="outline-summary-label">Story Synopsis:</span>
+                <span className="outline-summary-value">{summary?.storyPremise || 'Story synopsis pending.'}</span>
+              </div>
+            ) : null}
+            <span className="outline-summary-span">{span}</span>
+            <div className="outline-artifact-counts">
+              {/* The outline has no scene count to report until the cut runs, and
+                  "0 scenes" next to a real cast and location list reads as a
+                  failure. Say when they arrive instead. */}
+              {scenes.length > 0 ? (
+                <span><strong>{scenes.length}</strong> scenes</span>
+              ) : (
+                <span>scenes cut after references</span>
+              )}
+              <span><strong>{castCount}</strong> cast</span>
+              <span><strong>{locationCount}</strong> locations</span>
+              <span><strong>{propCount}</strong> props</span>
+            </div>
+          </section>
+
+          {narratives.length > 0 ? (
+            <div className="outline-narrative-list" data-testid="outline-narratives">
+              {narratives.map((narrative) => {
+                const title = narrativeCardTitle(narrative);
+                const description = narrativeCardDescription(narrative);
+                return (
+                  <article
+                    key={narrative.id || title}
+                    className="outline-narrative-card"
+                    data-testid="outline-narrative-card"
+                  >
+                    <div className="outline-narrative-copy">
+                      <h2 className="outline-narrative-title">{title}</h2>
+                      {description ? (
+                        <p className="outline-narrative-description">{description}</p>
+                      ) : null}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : null}
+
+          <div className="outline-scene-pack-list">
+            {scenes.map((scene) => (
+              <SceneOutlineCard key={scene.id} scene={scene} entities={entities} />
+            ))}
           </div>
-        ) : null}
-        <span className="outline-summary-span">{span}</span>
-        <div className="outline-artifact-counts">
-          {/* The outline has no scene count to report until the cut runs, and
-              "0 scenes" next to a real cast and location list reads as a
-              failure. Say when they arrive instead. */}
-          {scenes.length > 0 ? (
-            <span><strong>{scenes.length}</strong> scenes</span>
-          ) : (
-            <span>scenes cut after references</span>
-          )}
-          <span><strong>{castCount}</strong> cast</span>
-          <span><strong>{locationCount}</strong> locations</span>
-          <span><strong>{propCount}</strong> props</span>
-        </div>
-      </section>
-
-      {narratives.length > 0 ? (
-        <div className="outline-narrative-list" data-testid="outline-narratives">
-          {narratives.map((narrative) => {
-            const title = narrativeCardTitle(narrative);
-            const description = narrativeCardDescription(narrative);
-            return (
-              <article
-                key={narrative.id || title}
-                className="outline-narrative-card"
-                data-testid="outline-narrative-card"
-              >
-                <div className="outline-narrative-copy">
-                  <h2 className="outline-narrative-title">{title}</h2>
-                  {description ? (
-                    <p className="outline-narrative-description">{description}</p>
-                  ) : null}
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      ) : null}
-
-      <div className="outline-scene-pack-list">
-        {scenes.map((scene) => (
-          <SceneOutlineCard key={scene.id} scene={scene} entities={entities} />
-        ))}
-      </div>
+        </>
+      )}
     </div>
   );
 }

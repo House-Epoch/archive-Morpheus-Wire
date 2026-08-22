@@ -23944,3 +23944,136 @@ button.outline-section-item {
     padding: 0;
   }
 }
+
+/* Story Atom outline / scripts packets. Reuses the outline tokens so the
+   package reads as the same review surface, just with the authored fields. */
+.packet-package,
+.packet-event,
+.packet-container,
+.packet-frame {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.packet-package-head,
+.packet-event-head,
+.packet-container-head,
+.packet-frame-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.packet-package-title,
+.packet-event-title,
+.packet-container-title,
+.packet-frame-title {
+  margin: 0;
+  color: rgba(238, 242, 249, 0.92);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.packet-frame-title {
+  font-size: 18px;
+}
+
+.packet-package-copy,
+.packet-cid {
+  margin: 0;
+  color: rgba(238, 242, 249, 0.62);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.packet-cid {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 12px;
+}
+
+.packet-event,
+.packet-container,
+.packet-frame,
+.packet-record {
+  padding: 18px 20px;
+  border-radius: 20px;
+  background: rgba(18, 25, 36, 0.92);
+  border: 1px solid rgba(178, 193, 214, 0.26);
+}
+
+.packet-frame,
+.packet-record {
+  background: rgba(13, 19, 29, 0.72);
+}
+
+.packet-record--missing {
+  border-style: dashed;
+}
+
+.packet-record-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.packet-record-title {
+  margin: 0;
+  color: rgba(238, 242, 249, 0.9);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.packet-kind,
+.packet-missing {
+  color: rgba(101, 211, 255, 0.85);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.packet-missing {
+  color: rgba(255, 176, 132, 0.95);
+}
+
+.packet-replaces {
+  margin: 0;
+  color: rgba(238, 242, 249, 0.55);
+  font-size: 12px;
+}
+
+.packet-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.packet-group-title {
+  margin: 0;
+  color: rgba(238, 242, 249, 0.78);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.packet-group-list,
+.packet-fields {
+  display: grid;
+  gap: 10px;
+}
+
+.packet-gap-list {
+  margin: 0;
+  padding-left: 18px;
+  color: rgba(238, 242, 249, 0.7);
+  font-size: 13px;
+}
+
+.packet-gap-list strong {
+  margin-right: 8px;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+}

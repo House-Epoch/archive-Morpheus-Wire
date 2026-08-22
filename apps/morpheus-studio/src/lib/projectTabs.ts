@@ -29,7 +29,14 @@ import {
   Download,
   Scissors,
 } from 'lucide-react';
-import type { ProjectScope, ProjectStatus, TabType } from '../types';
+import type {
+  OutlinePackageSnapshot,
+  ProjectScope,
+  ProjectStatus,
+  ScriptsPackageSnapshot,
+  TabType,
+} from '../types';
+import { isOutlinePackageAvailable, isScriptsPackageAvailable } from './storyAtomPackets';
 
 export interface ProjectTabDef {
   id: TabType;
@@ -177,6 +184,8 @@ export interface TabPopulationContext {
     outlineSections?: Array<{ kind?: string; items?: Array<Record<string, unknown>> }>;
   } | null | undefined;
   scriptText: string | null | undefined;
+  outlinePackage?: OutlinePackageSnapshot | null;
+  scriptsPackage?: ScriptsPackageSnapshot | null;
   cast: Array<unknown>;
   locations: Array<unknown>;
   props: Array<unknown>;
@@ -330,9 +339,36 @@ export const REFERENCE_UPLOAD_TAB_IDS: ReadonlySet<TabType> = new Set<TabType>([
   'props',
 ]);
 
+export function scriptReviewHasContent(
+  ctx: Pick<TabPopulationContext, 'scopes' | 'skeletonPlan' | 'scriptText' | 'scriptsPackage'>,
+): boolean {
+  // The wave-7 packet is the script/cut surface after frame prompts land.
+  if (isScriptsPackageAvailable(ctx.scriptsPackage)) {
+    return true;
+  }
+  // Legacy fallback: beats (film/short-story) or page-ordered panels stuffed
+  // into the same beats section (comic). Authored script text always counts.
+  const hasScriptLayer =
+    Boolean((ctx.scriptText ?? '').trim()) ||
+    Boolean(
+      ctx.skeletonPlan?.outlineSections?.some((section) =>
+        section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
+      ),
+    );
+  if (scopeFillsContainersWithScript(ctx.scopes)) {
+    return hasScriptLayer;
+  }
+  // A trailer has no fill pass, so its cut containers are the script.
+  return hasScriptLayer || Boolean(ctx.skeletonPlan?.scenes?.length);
+}
+
 export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boolean {
   switch (tabId) {
     case 'outline': {
+      // The wave-3.5 packet is the outline surface once Story Atom wrote it.
+      if (isOutlinePackageAvailable(ctx.outlinePackage)) {
+        return true;
+      }
       // Empty while atom outline is running; populated only once the stage-1
       // containers land (typically at skeleton_review).
       const status = String(ctx.projectStatus || '').trim().toLowerCase();
@@ -350,22 +386,8 @@ export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boole
       return ctx.cast.length > 0 && ctx.locations.length > 0;
     }
     case 'script':
-    case 'cut': {
-      // Beats (film/short-story) or page-ordered panels stuffed into the same
-      // beats section (comic). Authored script text always counts.
-      const hasScriptLayer =
-        Boolean((ctx.scriptText ?? '').trim()) ||
-        Boolean(
-          ctx.skeletonPlan?.outlineSections?.some((section) =>
-            section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
-          ),
-        );
-      if (scopeFillsContainersWithScript(ctx.scopes)) {
-        return hasScriptLayer;
-      }
-      // A trailer has no fill pass, so its cut containers are the script.
-      return hasScriptLayer || Boolean(ctx.skeletonPlan?.scenes?.length);
-    }
+    case 'cut':
+      return scriptReviewHasContent(ctx);
     case 'cast':
       return ctx.cast.length > 0;
     case 'locations':

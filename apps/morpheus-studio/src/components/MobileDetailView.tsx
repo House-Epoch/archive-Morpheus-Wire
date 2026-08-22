@@ -6,68 +6,16 @@ import type { TabType, Entity, StoryboardFrame } from '../types';
 import { MediaImage } from './MediaImage';
 import { OutlineReview } from './OutlineReview';
 import { OutputTab } from './OutputTab';
-import { ShotListView } from './ShotListView';
+import { ScriptReviewSurface } from './ScriptReviewSurface';
 import {
   isReferenceUploadCheckpoint,
   isTabInteractive,
+  isTabPopulated,
   projectTabsForScopes,
   REFERENCE_UPLOAD_TAB_IDS,
 } from '../lib/projectTabs';
 import { projectDisplayName } from '../lib/projectDisplay';
 import { dialogueEntriesForComicPage } from '../lib/dialogueDisplay';
-
-type TabPopCtx = {
-  skeletonPlan: {
-    scenes?: Array<unknown>;
-    markdown?: string | null;
-    outlineSections?: Array<{ kind?: string; items?: Array<Record<string, unknown>> }>;
-  } | null | undefined;
-  scriptText: string | null | undefined;
-  cast: Array<unknown>;
-  locations: Array<unknown>;
-  props: Array<unknown>;
-  storyboardFrames: Array<{ imageUrl?: string | null; thumbnailUrl?: string | null }>;
-  timelineFrames: Array<{ imageUrl?: string | null; videoUrl?: string | null }>;
-  comicPages: Array<{ imageUrl?: string | null }>;
-  finalExport: string | null | undefined;
-};
-
-function isMobileTabPopulated(tabId: TabType, ctx: TabPopCtx): boolean {
-  switch (tabId) {
-    case 'outline': {
-      return true;
-    }
-    case 'script':
-    case 'cut':
-      return Boolean((ctx.scriptText ?? '').trim()) ||
-        Boolean(ctx.skeletonPlan?.outlineSections?.some((section) =>
-          section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
-        ));
-    case 'cast':
-      return ctx.cast.length > 0;
-    case 'locations':
-      return ctx.locations.length > 0;
-    case 'props':
-      return ctx.props.length > 0;
-    case 'storyboard':
-      // Story Atom frames are reviewable as prompt-only cards before image
-      // rendering completes, matching the desktop Frames tab.
-      return ctx.storyboardFrames.length > 0;
-    case 'video':
-      return Boolean(ctx.finalExport) || ctx.timelineFrames.some((f) => f.videoUrl);
-    case 'pages':
-      // Same rule as the desktop strip: a page counts once it has been drawn.
-      return ctx.comicPages.some((page) => Boolean(page.imageUrl));
-    case 'output':
-      return (
-        Boolean(ctx.finalExport) ||
-        ctx.timelineFrames.some((f) => f.videoUrl) ||
-        ctx.storyboardFrames.some((f) => f.imageUrl || f.thumbnailUrl)
-      );
-    default:
-      return true;
-  }
-}
 
 interface FocusTarget {
   type: string;
@@ -279,6 +227,8 @@ export function MobileDetailView() {
     storyboardFrames,
     skeletonPlan,
     scriptText,
+    outlinePackage,
+    scriptsPackage,
     dialogueBlocks,
     timelineFrames,
     comicPages,
@@ -298,9 +248,13 @@ export function MobileDetailView() {
   // default, so it could not have followed the scope even in principle: a
   // comic got Frames and Video on mobile and no way to reach its pages.
   const tabs = projectTabsForScopes(currentProject?.projectScopes);
-  const activeTabPopulated = isMobileTabPopulated(activeTabState, {
+  const activeTabPopulated = isTabPopulated(activeTabState, {
+    projectStatus: currentProject?.status,
+    scopes: currentProject?.projectScopes,
     skeletonPlan,
     scriptText,
+    outlinePackage,
+    scriptsPackage,
     cast: entities.filter((e) => e.type === 'cast' || e.type === 'cast_variant'),
     locations: entities.filter((e) => e.type === 'location'),
     props: entities.filter((e) => e.type === 'prop'),
@@ -397,35 +351,25 @@ export function MobileDetailView() {
         );
 
       case 'script':
-      case 'cut': {
-        const hasShotListFrames = Boolean(skeletonPlan?.outlineSections?.some((section) =>
-          section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
-        ));
+      case 'cut':
         return (
-          <div
-            style={{
-              padding: scriptText || hasShotListFrames ? 0 : '14px',
-              background: scriptText || hasShotListFrames ? 'transparent' : 'var(--bg-secondary)',
-              borderRadius: '10px',
-              border: scriptText || hasShotListFrames ? 0 : '1px solid var(--border-subtle)',
-            }}
-          >
-            {scriptText || hasShotListFrames ? (
-              <ShotListView
-                skeletonPlan={skeletonPlan}
-                scriptText={scriptText}
-                dialogueBlocks={dialogueBlocks}
-                storyboardFrames={storyboardFrames}
-                timelineFrames={timelineFrames}
-              />
-            ) : (
-              <p style={{ fontSize: '13px', color: 'var(--text-secondary)', textAlign: 'center' }}>
-                Upload or paste script material to see the source text here.
-              </p>
+          <ScriptReviewSurface
+            empty={(
+              <div
+                style={{
+                  padding: '14px',
+                  background: 'var(--bg-secondary)',
+                  borderRadius: '10px',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                <p style={{ fontSize: '13px', color: 'var(--text-secondary)', textAlign: 'center' }}>
+                  Frame prompts appear here after the script waves land.
+                </p>
+              </div>
             )}
-          </div>
+          />
         );
-      }
 
       case 'props':
         return (
@@ -613,9 +557,13 @@ export function MobileDetailView() {
           // Mute tabs whose phase hasn't produced anything yet — same
           // logic as the desktop LeftPanel, naturally guiding the user
           // forward instead of into empty surfaces.
-          const populated = isMobileTabPopulated(tab.id, {
+          const populated = isTabPopulated(tab.id, {
+            projectStatus: currentProject?.status,
+            scopes: currentProject?.projectScopes,
             skeletonPlan,
             scriptText,
+            outlinePackage,
+            scriptsPackage,
             cast,
             locations,
             props,

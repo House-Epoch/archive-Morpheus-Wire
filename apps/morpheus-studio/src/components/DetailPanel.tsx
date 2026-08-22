@@ -8,7 +8,7 @@ import { MediaLightbox, type LightboxItem } from './MediaLightbox';
 import { OutlineReview } from './OutlineReview';
 import { LoadingScreen, type HeadlineItem } from './LoadingScreen';
 import { OutputTab } from './OutputTab';
-import { ShotListView } from './ShotListView';
+import { ScriptReviewSurface } from './ScriptReviewSurface';
 // StagingBlockMap import removed with the deleted detail-editor-bar block.
 import {
   Users,
@@ -59,7 +59,6 @@ import {
   isReferenceGenerationComplete,
   tabUnlockHint,
   isReferenceUploadCheckpoint,
-  scopeFillsContainersWithScript,
   REFERENCE_UPLOAD_TAB_IDS,
 } from '../lib/projectTabs';
 
@@ -67,7 +66,7 @@ const TAB_WAIT_TIPS: HeadlineItem[] = [
   { kind: 'snippet', kicker: 'Shift focus', text: 'Click a story card, then ask Morpheus for that exact change.' },
   { kind: 'tip', kicker: 'Reference', text: 'Drop your own face, prop, place, or mood image to steer the next pass.' },
   { kind: 'tip', kicker: 'Tools', text: 'Icons are commands. Hover them when the button looks too mysterious.' },
-  { kind: 'snippet', kicker: 'Script', text: 'Frames appear after the full structure lands.' },
+  { kind: 'snippet', kicker: 'Script', text: 'Approve the script to start image generation.' },
   { kind: 'tip', kicker: 'Dialogue', text: 'Lines are tracked per frame, not dumped in one dramatic soup bowl.' },
 ];
 
@@ -280,6 +279,8 @@ export function DetailPanel() {
     setIsExportWizardOpen,
     skeletonPlan,
     scriptText,
+    outlinePackage,
+    scriptsPackage,
     dialogueBlocks,
     currentProject,
     toggleItemSelection,
@@ -381,6 +382,8 @@ export function DetailPanel() {
       scopes: currentProject?.projectScopes,
       skeletonPlan,
       scriptText,
+      outlinePackage,
+      scriptsPackage,
       cast: entities.filter((e) => e.type === 'cast' || e.type === 'cast_variant'),
       locations: entities.filter((e) => e.type === 'location'),
       props: entities.filter((e) => e.type === 'prop'),
@@ -402,7 +405,9 @@ export function DetailPanel() {
     currentProject?.status,
     entities,
     reports?.finalExport,
+    outlinePackage,
     scriptText,
+    scriptsPackage,
     setActiveTab,
     skeletonPlan,
     storyboardFrames,
@@ -2082,39 +2087,16 @@ export function DetailPanel() {
       // beat phase does — a movement becomes a scene, a montage run becomes a
       // beat — so both tabs review the same shot list.
       case 'script':
-      case 'cut': {
-        const hasShotListFrames = Boolean(skeletonPlan?.outlineSections?.some((section) =>
-          section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
-        ));
-        // A trailer has no beat layer -- its cut containers *are* its script --
-        // so gating on beats alone left it waiting forever on a pass it never
-        // runs. ShotListView already draws scene cards when beats are absent;
-        // this only stops the gate from being stricter than the view.
-        //
-        // The same predicate decides whether this tab reads as populated
-        // (isTabPopulated), so the two cannot disagree and offer a clickable
-        // tab that then says "Preparing the script...".
-        const hasContainersAsScript =
-          !scopeFillsContainersWithScript(currentProject?.projectScopes) &&
-          Boolean(skeletonPlan?.scenes?.length);
+      case 'cut':
+        // The same predicate as isTabPopulated / scriptReviewHasContent, so a
+        // clickable tab cannot then say "Preparing the script...".
         return (
-          scriptText || hasShotListFrames || hasContainersAsScript ? (
-            <>
-              <DialogueCoverageNotice report={reports?.dialogueCoverage} />
-              <ShotListView
-                skeletonPlan={skeletonPlan}
-                scriptText={scriptText}
-                dialogueBlocks={dialogueBlocks}
-                storyboardFrames={storyboardFrames}
-                timelineFrames={timelineFrames}
-                entityNames={entityNames}
-              />
-            </>
-          ) : (
-            <TabWaitSurface message="Preparing the script..." />
-          )
+          <ScriptReviewSurface
+            coverage={<DialogueCoverageNotice report={reports?.dialogueCoverage} />}
+            entityNames={entityNames}
+            empty={<TabWaitSurface message="Preparing the script..." />}
+          />
         );
-      }
 
       case 'cast': {
         // One card per cast member. The big portrait is the current age
@@ -3077,6 +3059,8 @@ export function DetailPanel() {
             scopes: currentProject?.projectScopes,
             skeletonPlan,
             scriptText,
+            outlinePackage,
+            scriptsPackage,
             cast: entities.filter(
               (e) => e.type === 'cast' || e.type === 'cast_variant',
             ),

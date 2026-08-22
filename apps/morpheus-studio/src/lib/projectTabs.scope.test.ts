@@ -5,6 +5,7 @@ import {
   isTabPopulated,
   projectTabsForScopes,
   scopeFillsContainersWithScript,
+  scriptReviewHasContent,
 } from './projectTabs';
 import type { ProjectScope } from '../types';
 
@@ -297,5 +298,37 @@ describe('isTabPopulated: outline', () => {
         }),
       ),
     ).toBe(false);
+  });
+
+  it('populates the outline from the wave-3.5 packet even without a world yet', () => {
+    expect(
+      isTabPopulated(
+        'outline',
+        ctx({
+          scopes: ['film'],
+          projectStatus: 'generating_assets',
+          outlinePackage: { available: true, events: [{ cid: 'chr_0001' }] },
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it('populates script and cut from the wave-7 packet before beats land', () => {
+    const packet = {
+      available: true,
+      containers: [{ cid: 'scene_0001', frames: [{ cid: 'frame_scene_0001_0001' }] }],
+    };
+    expect(
+      isTabPopulated('script', ctx({ scopes: ['film'], scriptText: '', scriptsPackage: packet })),
+    ).toBe(true);
+    expect(
+      isTabPopulated('cut', ctx({ scopes: ['trailer'], scriptText: '', scriptsPackage: packet })),
+    ).toBe(true);
+    expect(scriptReviewHasContent({
+      scopes: ['film'],
+      skeletonPlan: { scenes: [], outlineSections: [{ kind: 'beats', items: [] }] },
+      scriptText: '',
+      scriptsPackage: packet,
+    })).toBe(true);
   });
 });
