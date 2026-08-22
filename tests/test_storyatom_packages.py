@@ -409,6 +409,23 @@ async def test_package_native_references_keep_provider_operation_prefixes(
     }
     project = _project_with_handoff(tmp_path, payload)
     prompts: list[str] = []
+    initial_plan = plan_packages(
+        project,
+        PackageRegistry.load(
+            project,
+            scope="short-film",
+            current_authoring_revision=revision,
+            expected_authoring_revision=revision,
+        ),
+        kinds={"cast_base", "cast_variant"},
+    )
+    primary_age = next(
+        item
+        for item in initial_plan
+        if item.identity == "pkg_cast_ren_age_ren_adult"
+    )
+    assert primary_age.readiness == "waiting_for_parent"
+    assert primary_age.reason == "age_reference_parent_missing"
 
     async def generate(name: str, provider_payload: object) -> object:
         prompts.append(str(getattr(provider_payload, "prompt", "")))
