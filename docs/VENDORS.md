@@ -110,7 +110,7 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Branch pin: **`main`** @ `a6e09443571767ccf10f47a00f7333dab0354fb4` (outline packet after wave 3.5, scripts/frames packet after wave 7, extras get age and dress).
+- Branch pin: **`cursor/py311-packet-fstrings-ba45`** @ `88412b781a08b7e027287926be9accc0cfee5e8f` (Python 3.11-safe outline/scripts packet text flattening; outline packet after wave 3.5, scripts/frames packet after wave 7, extras get age and dress).
   Graph projection follows explicit fields and edges mechanically; it does not
   infer owners, prompts, required references, semantic order, or creative
   defaults. Missing or malformed authored facts become package gaps. Bump only
