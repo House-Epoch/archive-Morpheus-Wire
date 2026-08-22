@@ -48,6 +48,12 @@ STATUS_TO_GATE = {
     "video_review": "video",
 }
 
+RETRYABLE_JOB_MARKERS = (
+    "authoring_revision_mismatch",
+    "replan and retry against the current revision",
+    "Transient Supabase 5xx",
+)
+
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -289,6 +295,20 @@ def create_project(session: LiveSession, name: str, *, scope: str, frame_budget:
     }
 
 
+def retry_job(session: LiveSession, project_id: str, job_key: str) -> dict[str, Any]:
+    status, payload = session.api(
+        "POST",
+        f"/api/projects/{project_id}/workers/{job_key}/retry",
+        timeout=180,
+    )
+    return {"http": status, "ok": 200 <= status < 300, "payload": payload}
+
+
+def _retryable_failure(message: str) -> bool:
+    text = str(message or "")
+    return any(marker.lower() in text.lower() for marker in RETRYABLE_JOB_MARKERS)
+
+
 def wait_for_job(
     session: LiveSession,
     project_id: str,
@@ -300,6 +320,7 @@ def wait_for_job(
 ) -> dict[str, Any]:
     deadline = time.monotonic() + timeout
     last: dict[str, Any] = {}
+    retries = 0
     while time.monotonic() < deadline:
         session.refresh_if_needed()
         rows = job_rows(session, project_id)
@@ -324,6 +345,12 @@ def wait_for_job(
         if status in {"complete", "completed", "success", "succeeded"}:
             return last
         if status in {"error", "failed", "dead_letter"}:
+            if retries < 3 and _retryable_failure(last["job_message"]):
+                retries += 1
+                print(f"retrying {job_key} ({retries}/3): {last['job_message']}", flush=True)
+                last["retry"] = retry_job(session, project_id, job_key)
+                time.sleep(min(poll, 5.0))
+                continue
             return last
         time.sleep(poll)
     last["job_status"] = f"timeout:{last.get('job_status')}"
@@ -347,6 +374,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Uninterrupted live-site Story Atom full run")
     parser.add_argument("--session", type=Path, default=DEFAULT_SESSION)
     parser.add_argument("--existing-project-id", default="")
+    parser.add_argument("--from-job", default="", help="Resume the ladder at this job key")
     parser.add_argument("--scope", default="short_story", choices=["short_story", "trailer", "film", "comic"])
     parser.add_argument("--frame-budget", type=int, default=2)
     parser.add_argument("--poll", type=float, default=20.0)
@@ -388,7 +416,12 @@ def main() -> int:
     print(f"driving {project_id} on {session.gateway_url}", flush=True)
 
     failed = False
+    started = not args.from_job
     for job_key, gate, readiness_fact in SEQUENCE:
+        if not started:
+            if job_key != args.from_job:
+                continue
+            started = True
         waited = wait_for_job(
             session,
             project_id,
