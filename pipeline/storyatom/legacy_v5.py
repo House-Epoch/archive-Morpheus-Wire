@@ -107,13 +107,6 @@ def story_atom_owns_project(project_dir: Path | str) -> bool:
     if is_story_atom_ready(project_dir):
         return True
     try:
-        from pipeline.storyatom.v15_graph import find_sandbox_dir
-
-        if find_sandbox_dir(Path(project_dir)) is not None:
-            return True
-    except Exception:  # noqa: BLE001 - unreadable SA still may be configured
-        pass
-    try:
         from pipeline.project_runtime_config import (
             STORY_ENGINE_ENSEMBLE,
             read_onboarding_config,
@@ -122,17 +115,25 @@ def story_atom_owns_project(project_dir: Path | str) -> bool:
 
         config = read_onboarding_config(Path(project_dir))
         engine = story_engine_from_config(config)
-    except Exception:  # noqa: BLE001 - missing onboarding is not ownership
-        return False
+    except Exception:  # noqa: BLE001 - missing onboarding is not an ensemble opt-out
+        config = {}
+        engine = ""
     if engine == STORY_ENGINE_ENSEMBLE:
+        return False
+    try:
+        from pipeline.storyatom.v15_graph import find_sandbox_dir
+
+        if find_sandbox_dir(Path(project_dir)) is not None:
+            return True
+    except Exception:  # noqa: BLE001 - unreadable SA still may be configured
+        pass
+    if not config:
         return False
     stored = str(config.get("storyEngine") or config.get("story_engine") or "").strip().lower()
     env_raw = str(os.getenv("MORPHEUSWIRE_STORY_ENGINE") or "").strip().lower()
     if stored == "storyatom" or env_raw == "storyatom":
         return True
-    if config:
-        return classify_story_source(project_dir) != SOURCE_LEGACY_V5
-    return False
+    return classify_story_source(project_dir) != SOURCE_LEGACY_V5
 
 
 def load_story_source_record(project_dir: Path | str) -> dict[str, Any]:
@@ -167,7 +168,7 @@ def ensure_legacy_v5_frozen(project_dir: Path | str) -> dict[str, Any] | None:
     no v5 file to freeze.
     """
     root = Path(project_dir)
-    if is_story_atom_ready(root):
+    if is_story_atom_ready(root) or story_atom_owns_project(root):
         record = {
             "source": SOURCE_STORY_ATOM,
             "writable": False,

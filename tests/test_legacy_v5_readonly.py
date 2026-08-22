@@ -127,6 +127,22 @@ def test_legacy_v5_without_sandbox_is_not_owned_by_story_atom(tmp_path: Path) ->
     assert story_atom_owns_project(tmp_path) is False
 
 
+def test_explicit_ensemble_keeps_ownership_despite_hollow_sandbox(tmp_path: Path) -> None:
+    source = tmp_path / "source_files"
+    source.mkdir()
+    (source / "onboarding_config.json").write_text(
+        json.dumps({"storyEngine": "ensemble", "projectScope": "film"}),
+        encoding="utf-8",
+    )
+    sandbox = tmp_path / "story_atom" / "probe" / "graph"
+    sandbox.mkdir(parents=True)
+    (sandbox / "project_graph.json").write_text(json.dumps({"nodes": []}), encoding="utf-8")
+    _write_v5(tmp_path, _v5(1))
+    assert story_atom_owns_project(tmp_path) is False
+    written = write_local_graph_files(tmp_path, _v5(2))
+    assert written.is_file()
+
+
 def test_hollow_story_atom_sandbox_owns_the_project(tmp_path: Path) -> None:
     sandbox = tmp_path / "story_atom" / "proj" / "graph"
     sandbox.mkdir(parents=True)
@@ -135,6 +151,9 @@ def test_hollow_story_atom_sandbox_owns_the_project(tmp_path: Path) -> None:
     assert story_atom_owns_project(tmp_path) is True
     with pytest.raises(LegacyV5ReadOnlyError, match="Story Atom owns"):
         write_local_graph_files(tmp_path, _v5(2))
+    record = ensure_legacy_v5_frozen(tmp_path)
+    assert record is not None
+    assert record["source"] == SOURCE_STORY_ATOM
 
 
 def test_ensemble_engine_is_not_sealed_as_legacy_v5(tmp_path: Path) -> None:
