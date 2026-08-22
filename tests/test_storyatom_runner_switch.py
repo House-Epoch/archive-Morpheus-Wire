@@ -386,3 +386,32 @@ def test_storyatom_resume_does_not_require_a_v5_checkpoint(tmp_path: Path) -> No
     assert 0 in resumed.completed_phases
     assert 1 in resumed.completed_phases
     assert not _v5_path(project).exists()
+
+
+def test_storyatom_resume_ignores_valid_leftover_v5(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    pipeline = EnsemblePipeline(project, storyatom_engine=FixtureStoryAtomEngine())
+    pipeline.phase0_freeze_sources()
+    pipeline.phase1_outline()
+
+    leftover = {
+        "schema_version": 5,
+        "project": {
+            "project_id": "stale_v5_title",
+            "title": "Leftover V5",
+            "pipeline_engine": PIPELINE_ENGINE,
+            "pipeline_spec_version": "0.2.1",
+            "scope": "film",
+        },
+        "spatial_world": {"status": "built", "construct_ref_map": {"room": "x"}},
+        "scenes": [{"scene_id": "scene_stale", "ordinal": 1, "title": "Stale"}],
+    }
+    _v5_path(project).parent.mkdir(parents=True, exist_ok=True)
+    _v5_path(project).write_text(json.dumps(leftover), encoding="utf-8")
+
+    resumed = EnsemblePipeline(project, storyatom_engine=FixtureStoryAtomEngine())
+    graph = resumed.load_existing()
+    assert graph.project.project_id == "blue_door_switch"
+    assert graph.project.title != "Leftover V5"
+    assert graph.spatial_world.status != "built"
+    assert 2 not in resumed.completed_phases

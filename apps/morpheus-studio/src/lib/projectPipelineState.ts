@@ -30,6 +30,26 @@ export function isPipelineFailureActionable(
 }
 
 /**
+ * True when a queue row failed but the durable result later completed.
+ *
+ * A completed-after-failure reference_build can stay `error` on the queue
+ * while plates are complete and the review gate is open. That row must not
+ * keep painting the continue control as a live failure.
+ */
+export function isHistoricalPipelineFailure(
+  execution?: {
+    statusClass?: string | null;
+    reasonCode?: string | null;
+  } | null,
+): boolean {
+  if (!execution) return false;
+  return (
+    execution.statusClass === 'failed_nonblocking' ||
+    execution.reasonCode === 'historical_failed_attempt'
+  );
+}
+
+/**
  * Compact dashboard health derived from the latest durable queue row.
  * Creative status alone cannot distinguish active generation from a failed
  * or cancelled worker, which previously left stale cards looking healthy.

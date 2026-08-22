@@ -520,15 +520,9 @@ class EnsemblePipeline:
         from pipeline.storyatom.legacy_v5 import story_atom_owns_project
 
         if story_atom_owns_project(self.project_dir) or self._story_engine() == STORY_ENGINE_STORYATOM:
-            if self.graph_path.is_file():
-                try:
-                    self.graph = NarrativeGraphV5.model_validate(
-                        _migrate_checkpoint_payload(_read_json(self.graph_path))
-                    )
-                except Exception:  # noqa: BLE001 - leftover v5 is debris, not a resume gate
-                    self.graph = None
-            if self.graph is None:
-                self.graph = self._memory_scaffold_from_config()
+            # Leftover narrative_graph.v5.json is debris even when it still
+            # validates. Resume from Story Atom reports / the in-memory holder.
+            self.graph = self._memory_scaffold_from_config()
             self._load_existing_call_ledger()
             self.completed_phases = self._storyatom_resume_phases()
             return self.graph
@@ -4433,9 +4427,6 @@ class EnsemblePipeline:
         reports = self.project_dir / "reports"
         if (reports / "storyatom_usage_stage1.json").is_file() or self._storyatom_authored_ready():
             phases.append(1)
-        graph = self.graph
-        if graph is not None and graph.spatial_world.status in {"built", "failed"}:
-            phases.append(2)
         if (reports / "storyatom_usage_stage3.json").is_file():
             phases.append(3)
         if (reports / "storyatom_usage_stage4.json").is_file():

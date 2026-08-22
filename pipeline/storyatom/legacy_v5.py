@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -113,15 +114,21 @@ def story_atom_owns_project(project_dir: Path | str) -> bool:
     except Exception:  # noqa: BLE001 - unreadable SA still may be configured
         pass
     try:
-        from pipeline.project_runtime_config import read_onboarding_config
+        from pipeline.project_runtime_config import (
+            STORY_ENGINE_ENSEMBLE,
+            read_onboarding_config,
+            story_engine_from_config,
+        )
 
         config = read_onboarding_config(Path(project_dir))
+        engine = story_engine_from_config(config)
     except Exception:  # noqa: BLE001 - missing onboarding is not ownership
         return False
-    raw = str(config.get("storyEngine") or config.get("story_engine") or "").strip().lower()
-    if raw == "ensemble":
+    if engine == STORY_ENGINE_ENSEMBLE:
         return False
-    if raw == "storyatom":
+    stored = str(config.get("storyEngine") or config.get("story_engine") or "").strip().lower()
+    env_raw = str(os.getenv("MORPHEUSWIRE_STORY_ENGINE") or "").strip().lower()
+    if stored == "storyatom" or env_raw == "storyatom":
         return True
     if config:
         return classify_story_source(project_dir) != SOURCE_LEGACY_V5
@@ -169,13 +176,14 @@ def ensure_legacy_v5_frozen(project_dir: Path | str) -> dict[str, Any] | None:
         _write_json(story_source_path(root), record)
         return record
     try:
-        from pipeline.project_runtime_config import read_onboarding_config
+        from pipeline.project_runtime_config import (
+            STORY_ENGINE_ENSEMBLE,
+            read_onboarding_config,
+            story_engine_from_config,
+        )
 
         config = read_onboarding_config(root)
-        engine = str(
-            config.get("storyEngine") or config.get("story_engine") or ""
-        ).strip().lower()
-        if engine == "ensemble":
+        if story_engine_from_config(config) == STORY_ENGINE_ENSEMBLE:
             return None
     except Exception:  # noqa: BLE001 - missing onboarding keeps the freeze path
         pass

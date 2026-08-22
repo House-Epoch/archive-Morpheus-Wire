@@ -106,6 +106,21 @@ def test_configured_storyatom_owns_the_project_before_sandbox_exists(tmp_path: P
     assert not (tmp_path / "graph" / "narrative_graph.v5.json").exists()
 
 
+def test_environment_ensemble_override_wins_before_sandbox_exists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "source_files"
+    source.mkdir()
+    (source / "onboarding_config.json").write_text(
+        json.dumps({"storyEngine": "storyatom", "projectScope": "film"}),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("MORPHEUSWIRE_STORY_ENGINE", "ensemble")
+    assert story_atom_owns_project(tmp_path) is False
+    written = write_local_graph_files(tmp_path, _v5(1))
+    assert written.is_file()
+
+
 def test_legacy_v5_without_sandbox_is_not_owned_by_story_atom(tmp_path: Path) -> None:
     _write_v5(tmp_path, _v5(3))
     assert classify_story_source(tmp_path) == SOURCE_LEGACY_V5
