@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-22T18:55:15.203986+00:00`
+- Generated at: `2026-08-22T19:08:52.845314+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2069`
 - Text files embedded: `2026`
 - Binary files summarized: `43`
-- Total bytes scanned: `31964051`
+- Total bytes scanned: `31959453`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -27082,7 +27082,9 @@ if __name__ == "__main__":
   min-width: 0;
 }
 
-.featured-demo-tour-timeline .timeline-video-segment-preview {
+.featured-demo-tour-timeline .timeline-video-segment-preview,
+.featured-demo-tour-timeline .timeline-video-segment-preview-image,
+.featured-demo-tour-timeline .timeline-video-segment-preview img {
   object-fit: contain;
 }
 
@@ -27207,6 +27209,7 @@ if __name__ == "__main__":
 .featured-demo-video-strip .timeline-video-segment-stills {
   max-width: calc(100% - 64px);
   flex-wrap: nowrap;
+  overflow: hidden;
 }
 
 .access-manifesto {
@@ -40070,8 +40073,11 @@ button.outline-section-item {
 }
 
 .timeline-video-segment-card {
+  position: relative;
   width: 100%;
   height: 100%;
+  min-width: 0;
+  min-height: 0;
   padding: 0;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
@@ -40082,6 +40088,7 @@ button.outline-section-item {
   color: var(--text-primary);
   cursor: pointer;
   box-shadow: 0 18px 34px rgba(0, 0, 0, 0.26);
+  contain: layout paint;
 }
 
 .timeline-video-segment.compact .timeline-video-segment-card {
@@ -40114,18 +40121,32 @@ button.outline-section-item {
 
 .timeline-video-segment-media {
   position: relative;
+  min-width: 0;
   min-height: 0;
+  overflow: hidden;
   background: linear-gradient(180deg, rgba(10, 18, 34, 0.92), rgba(5, 9, 15, 0.98));
 }
 
 .timeline-video-segment-preview {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
+  min-width: 0;
   min-height: 0;
-  object-fit: contain;
-  display: block;
+  overflow: hidden;
   pointer-events: none;
   background: rgba(6, 11, 18, 0.92);
+}
+
+.timeline-video-segment-preview-image,
+.timeline-video-segment-preview img,
+.timeline-video-segment-preview .media-image {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center;
+  display: block;
 }
 
 .timeline-video-segment-play {
@@ -40188,10 +40209,13 @@ button.outline-section-item {
   display: flex;
   gap: 4px;
   max-width: calc(100% - 56px);
+  overflow: hidden;
   pointer-events: none;
 }
 
-.timeline-video-segment-still {
+.timeline-video-segment-still,
+.timeline-video-segment-still.media-image-wrapper {
+  position: relative;
   width: 34px;
   height: 24px;
   flex: 0 0 auto;
@@ -40201,7 +40225,8 @@ button.outline-section-item {
   background: rgba(6, 11, 18, 0.74);
 }
 
-.timeline-video-segment-still img {
+.timeline-video-segment-still img,
+.timeline-video-segment-still .media-image {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -40668,18 +40693,36 @@ button.outline-section-item {
 }
 
 .timeline-clip-modal-stage {
+  position: relative;
   min-height: 0;
-  border-radius: 24px;
   overflow: hidden;
+  border-radius: 24px;
   background: #04070c;
   border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.timeline-clip-player-stack {
+  position: relative;
+  overflow: hidden;
+  background: #04070c;
 }
 
 .timeline-clip-player {
   width: 100%;
   max-height: calc(100vh - 260px);
   display: block;
+  object-fit: contain;
   background: #04070c;
+}
+
+.timeline-clip-player.is-preloaded {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 /* Workers */
@@ -40876,6 +40919,18 @@ button.outline-section-item {
   width: 100%;
   height: 100%;
   overflow: hidden;
+}
+
+.timeline-video-segment-media > .media-image-wrapper.timeline-video-segment-preview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.timeline-video-segment-media > .media-image-wrapper.timeline-video-segment-preview .media-image {
+  object-fit: contain;
 }
 
 .media-image {
@@ -55931,6 +55986,15 @@ import {
 } from './applyReferenceToStates';
 import { prepareImageUpload } from '../lib/prepareImageUpload';
 import { dialogueEntriesForComicPage } from '../lib/dialogueDisplay';
+import {
+  buildVideoClipSegments,
+  clipPosterUrl,
+  isolateClipAnchors,
+  queueIndexForFrame,
+  segmentForFrame,
+  videoClipSegmentLabel,
+} from '../lib/videoClipSegments';
+import { DualClipPlayer, type DualClipPlayerHandle } from './DualClipPlayer';
 import { buildCastAgePages, CAST_BASE_AGE_PAGE_ID } from './castAgePages';
 import type {
   CastMember,
@@ -56139,19 +56203,9 @@ function OverflowMediaImage({
   );
 }
 
-interface VideoPlayerSlot {
-  src: string | null;
-  poster: string | null;
-}
-
 // Distinguishes two uploads aimed at the same card. Module-scoped so it keeps
 // counting across a panel remount, which an in-flight upload can outlive.
 let referenceUploadSeq = 0;
-
-const EMPTY_VIDEO_PLAYER_SLOT: VideoPlayerSlot = {
-  src: null,
-  poster: null,
-};
 
 export function DetailPanel() {
   const {
@@ -56188,7 +56242,7 @@ export function DetailPanel() {
 
   const [dragState, setDragState] = useState<DragState>({ isDragging: false, entityId: null });
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const videoPreviewRefs = useRef<Array<HTMLVideoElement | null>>([null, null]);
+  const videoPreviewPlayerRef = useRef<DualClipPlayerHandle | null>(null);
   const [uploadTargetEntity, setUploadTargetEntity] = useState<string | null>(null);
   /** In-flight reference drop awaiting the operator's apply-to-states answer. */
   const [pendingStateApply, setPendingStateApply] = useState<{
@@ -56215,12 +56269,6 @@ export function DetailPanel() {
   const [videoPlaybackMode, setVideoPlaybackMode] = useState<'isolate' | 'playthrough'>('isolate');
   /** Which Frames-tab export is in flight, if any (one at a time). */
   const [storyboardExportKind, setStoryboardExportKind] = useState<'zip' | 'pdf' | null>(null);
-  const [shouldAutoplayQueuedVideo, setShouldAutoplayQueuedVideo] = useState(false);
-  const [activeVideoSlot, setActiveVideoSlot] = useState<0 | 1>(0);
-  const [videoPlayerSlots, setVideoPlayerSlots] = useState<[VideoPlayerSlot, VideoPlayerSlot]>([
-    { ...EMPTY_VIDEO_PLAYER_SLOT },
-    { ...EMPTY_VIDEO_PLAYER_SLOT },
-  ]);
   /** Locations tab: photo generations vs spatial-previs-only (when spatial is enabled). */
   const [locationViewMode, setLocationViewMode] = useState<'photo' | 'spatial'>('photo');
   // The large cast portrait is the in-tab main viewer for state references.
@@ -56305,11 +56353,30 @@ export function DetailPanel() {
   const selectedTimelineFrame = selectedFrameId
     ? timelineFrames.find((frame) => frame.id === selectedFrameId) ?? null
     : null;
-  const previewVideoFrame =
-    (selectedTimelineFrame?.videoUrl ? selectedTimelineFrame : null) ??
-    timelineFrames.find((frame) => frame.videoUrl) ??
-    null;
-  const playableTimelineFrames = timelineFrames.filter((frame) => Boolean(frame.videoUrl));
+  const playableClipSegments = useMemo(
+    () => buildVideoClipSegments(timelineFrames),
+    [timelineFrames],
+  );
+  const playableClipAnchors = useMemo(
+    () => playableClipSegments.map((segment) => segment.anchor),
+    [playableClipSegments],
+  );
+  const isolatedClipAnchors = useMemo(() => {
+    const selectedIds = new Set(
+      selectedItems
+        .filter((item) => item.type === 'frame' || item.type === 'storyboard')
+        .map((item) => item.id),
+    );
+    return isolateClipAnchors(playableClipSegments, selectedIds);
+  }, [playableClipSegments, selectedItems]);
+  const previewClipSegment =
+    segmentForFrame(playableClipSegments, selectedTimelineFrame?.id)
+    ?? playableClipSegments[0]
+    ?? null;
+  const previewVideoFrame = previewClipSegment?.anchor
+    ?? (selectedTimelineFrame?.videoUrl ? selectedTimelineFrame : null)
+    ?? timelineFrames.find((frame) => frame.videoUrl)
+    ?? null;
   const useFinalExportForPreview = (
     videoPlaybackMode !== 'playthrough' &&
     !previewVideoFrame?.videoUrl &&
@@ -56318,7 +56385,7 @@ export function DetailPanel() {
   const previewVideoUrl = useFinalExportForPreview
     ? reports.finalExport || null
     : previewVideoFrame?.videoUrl || reports.finalExport || null;
-  const previewPosterUrl = previewVideoFrame?.thumbnailUrl || previewVideoFrame?.imageUrl;
+  const previewPosterUrl = previewClipSegment?.posterUrl || clipPosterUrl(previewVideoFrame);
   const previewVideoLabel = useFinalExportForPreview
     ? 'Final Export'
     : previewVideoFrame
@@ -56328,37 +56395,31 @@ export function DetailPanel() {
         : 'Video Preview';
   const previewVideoTitle = useFinalExportForPreview
     ? currentProject?.name || 'Final export'
-    : previewVideoFrame
-      ? `Frame ${previewVideoFrame.sequence}`
-      : reports.finalExport
-        ? currentProject?.name || 'Final export'
-        : 'Render output pending';
-  // framePositionBlockTokens retired alongside the deleted detail-editor-bar.
-  const selectedFrameIds = new Set(
-    selectedItems
-      .filter((item) => item.type === 'frame' || item.type === 'storyboard')
-      .map((item) => item.id),
-  );
-  const isolatedPlayableFrames = playableTimelineFrames.filter((frame) => selectedFrameIds.has(frame.id));
+    : previewClipSegment
+      ? videoClipSegmentLabel(previewClipSegment)
+      : previewVideoFrame
+        ? `Frame ${previewVideoFrame.sequence}`
+        : reports.finalExport
+          ? currentProject?.name || 'Final export'
+          : 'Render output pending';
   const playbackQueue = videoPlaybackMode === 'playthrough'
-    ? playableTimelineFrames
-    : isolatedPlayableFrames.length > 0
-      ? isolatedPlayableFrames
+    ? playableClipAnchors
+    : isolatedClipAnchors.length > 0
+      ? isolatedClipAnchors
       : previewVideoFrame?.videoUrl
         ? [previewVideoFrame]
         : [];
-  const currentPlaybackQueueIndex = previewVideoFrame
-    ? playbackQueue.findIndex((frame) => frame.id === previewVideoFrame.id)
-    : -1;
-  const inactiveVideoSlot = activeVideoSlot === 0 ? 1 : 0;
+  const currentPlaybackQueueIndex = queueIndexForFrame(
+    playbackQueue,
+    playableClipSegments,
+    previewVideoFrame?.id ?? selectedTimelineFrame?.id,
+  );
   const queuedPlaybackFrame =
     !useFinalExportForPreview &&
     currentPlaybackQueueIndex >= 0 &&
     currentPlaybackQueueIndex < playbackQueue.length - 1
       ? playbackQueue[currentPlaybackQueueIndex + 1]
       : null;
-
-  const getVideoPlayer = (slot: 0 | 1) => videoPreviewRefs.current[slot];
 
   useEffect(() => {
     // First-paint warm-up: cover the visible tile in each tab so the user can
@@ -56432,102 +56493,22 @@ export function DetailPanel() {
   }, [activeTab, cast, locations, props, storyboardFrames, timelineFrames]);
 
   useEffect(() => {
-    setIsVideoPreviewPlaying(false);
-  }, [previewVideoUrl]);
-
-  useEffect(() => {
-    const currentSlot: VideoPlayerSlot = previewVideoUrl
-      ? {
-          src: previewVideoUrl,
-          poster: previewPosterUrl || null,
-        }
-      : { ...EMPTY_VIDEO_PLAYER_SLOT };
-    const queuedSlot: VideoPlayerSlot = queuedPlaybackFrame?.videoUrl
-      ? {
-          src: queuedPlaybackFrame.videoUrl,
-          poster: queuedPlaybackFrame.thumbnailUrl || queuedPlaybackFrame.imageUrl || null,
-        }
-      : { ...EMPTY_VIDEO_PLAYER_SLOT };
-
-    setVideoPlayerSlots((previous) => {
-      const nextSlots: [VideoPlayerSlot, VideoPlayerSlot] = [...previous] as [VideoPlayerSlot, VideoPlayerSlot];
-      const activeChanged =
-        previous[activeVideoSlot].src !== currentSlot.src ||
-        previous[activeVideoSlot].poster !== currentSlot.poster;
-      const inactiveChanged =
-        previous[inactiveVideoSlot].src !== queuedSlot.src ||
-        previous[inactiveVideoSlot].poster !== queuedSlot.poster;
-
-      if (!activeChanged && !inactiveChanged) {
-        return previous;
-      }
-
-      nextSlots[activeVideoSlot] = currentSlot;
-      nextSlots[inactiveVideoSlot] = queuedSlot;
-      return nextSlots;
-    });
-  }, [
-    activeVideoSlot,
-    inactiveVideoSlot,
-    previewPosterUrl,
-    previewVideoUrl,
-    queuedPlaybackFrame?.id,
-    queuedPlaybackFrame?.imageUrl,
-    queuedPlaybackFrame?.thumbnailUrl,
-    queuedPlaybackFrame?.videoUrl,
-  ]);
-
-  useEffect(() => {
-    const queuedPlayer = getVideoPlayer(inactiveVideoSlot);
-    const queuedSource = videoPlayerSlots[inactiveVideoSlot];
-    if (!queuedPlayer || !queuedSource.src) {
+    if (videoPlaybackMode !== 'isolate' || isolatedClipAnchors.length === 0) {
       return;
     }
-    queuedPlayer.pause();
-    queuedPlayer.currentTime = 0;
-    queuedPlayer.load();
-  }, [inactiveVideoSlot, videoPlayerSlots]);
+    if (!previewClipSegment || !isolatedClipAnchors.some((frame) => frame.id === previewClipSegment.anchor.id)) {
+      setSelectedFrameId(isolatedClipAnchors[0].id);
+    }
+  }, [isolatedClipAnchors, previewClipSegment, setSelectedFrameId, videoPlaybackMode]);
 
   useEffect(() => {
-    if (videoPlaybackMode !== 'isolate' || isolatedPlayableFrames.length === 0) {
+    if (videoPlaybackMode !== 'playthrough' || playableClipAnchors.length === 0) {
       return;
     }
-    if (!previewVideoFrame || !isolatedPlayableFrames.some((frame) => frame.id === previewVideoFrame.id)) {
-      setSelectedFrameId(isolatedPlayableFrames[0].id);
+    if (!previewClipSegment) {
+      setSelectedFrameId(playableClipAnchors[0].id);
     }
-  }, [isolatedPlayableFrames, previewVideoFrame, setSelectedFrameId, videoPlaybackMode]);
-
-  useEffect(() => {
-    if (videoPlaybackMode !== 'playthrough' || playableTimelineFrames.length === 0) {
-      return;
-    }
-    if (!previewVideoFrame || !playableTimelineFrames.some((frame) => frame.id === previewVideoFrame.id)) {
-      setSelectedFrameId(playableTimelineFrames[0].id);
-    }
-  }, [playableTimelineFrames, previewVideoFrame, setSelectedFrameId, videoPlaybackMode]);
-
-  useEffect(() => {
-    if (!shouldAutoplayQueuedVideo || !videoPlayerSlots[activeVideoSlot].src) {
-      return;
-    }
-    const timeoutId = window.setTimeout(() => {
-      const player = getVideoPlayer(activeVideoSlot);
-      if (!player) {
-        return;
-      }
-      if (player.readyState === 0) {
-        player.load();
-      }
-      if (Number.isFinite(player.duration) && player.duration > 0 && player.currentTime >= player.duration - 0.05) {
-        player.currentTime = 0;
-      }
-      void player.play().catch((error) => {
-        console.error('Failed to autoplay queued video preview:', error);
-      });
-      setShouldAutoplayQueuedVideo(false);
-    }, 80);
-    return () => window.clearTimeout(timeoutId);
-  }, [activeVideoSlot, shouldAutoplayQueuedVideo, videoPlayerSlots]);
+  }, [playableClipAnchors, previewClipSegment, setSelectedFrameId, videoPlaybackMode]);
 
   useEffect(() => {
     if (activeTab === 'cast') {
@@ -57039,42 +57020,24 @@ export function DetailPanel() {
   };
 
   const handlePlayVideoPreview = () => {
-    const player = getVideoPlayer(activeVideoSlot);
-    if (!player) {
-      return;
-    }
-    if (player.readyState === 0) {
-      player.load();
-    }
-    if (Number.isFinite(player.duration) && player.duration > 0 && player.currentTime >= player.duration - 0.05) {
-      player.currentTime = 0;
-    }
-    void player.play().catch((error) => {
-      console.error('Failed to start video preview:', error);
-    });
+    videoPreviewPlayerRef.current?.play();
   };
 
   const handleVideoPlaybackModeToggle = () => {
     const nextMode = videoPlaybackMode === 'playthrough' ? 'isolate' : 'playthrough';
     setVideoPlaybackMode(nextMode);
-    setShouldAutoplayQueuedVideo(false);
     setIsVideoPreviewPlaying(false);
-    if (nextMode === 'playthrough' && playableTimelineFrames[0]) {
-      setSelectedFrameId(playableTimelineFrames[0].id);
-      setActiveVideoSlot(0);
+    if (nextMode === 'playthrough' && playableClipAnchors[0]) {
+      setSelectedFrameId(playableClipAnchors[0].id);
     }
   };
 
   const handleVideoPreviewEnded = () => {
-    setIsVideoPreviewPlaying(false);
     if (useFinalExportForPreview || currentPlaybackQueueIndex < 0 || currentPlaybackQueueIndex >= playbackQueue.length - 1) {
+      setIsVideoPreviewPlaying(false);
       return;
     }
-    const nextFrame = playbackQueue[currentPlaybackQueueIndex + 1];
-    const nextSlot = activeVideoSlot === 0 ? 1 : 0;
-    setSelectedFrameId(nextFrame.id);
-    setActiveVideoSlot(nextSlot);
-    setShouldAutoplayQueuedVideo(true);
+    setSelectedFrameId(playbackQueue[currentPlaybackQueueIndex + 1].id);
   };
 
   const entityMetadataText = (entity: Entity, ...keys: string[]) => {
@@ -58791,42 +58754,22 @@ export function DetailPanel() {
           <div className="video-panel-shell">
             <div className={`video-panel-stage ${previewVideoUrl ? 'has-video' : 'is-empty'}`.trim()}>
               {previewVideoUrl ? (
-                <div className="video-panel-player-stack">
-                  {videoPlayerSlots.map((slot, slotIndex) => {
-                    const isActiveSlot = slotIndex === activeVideoSlot;
-                    return (
-                      <video
-                        key={`video-slot-${slotIndex}`}
-                        ref={(node) => {
-                          videoPreviewRefs.current[slotIndex] = node;
-                        }}
-                        className={`video-panel-player ${isActiveSlot ? 'is-active' : 'is-preloaded'}`.trim()}
-                        src={slot.src || undefined}
-                        poster={slot.poster || undefined}
-                        preload="auto"
-                        controls={isActiveSlot}
-                        playsInline
-                        aria-hidden={!isActiveSlot}
-                        tabIndex={isActiveSlot ? 0 : -1}
-                        onPlay={() => {
-                          if (isActiveSlot) {
-                            setIsVideoPreviewPlaying(true);
-                          }
-                        }}
-                        onPause={() => {
-                          if (isActiveSlot) {
-                            setIsVideoPreviewPlaying(false);
-                          }
-                        }}
-                        onEnded={() => {
-                          if (isActiveSlot) {
-                            handleVideoPreviewEnded();
-                          }
-                        }}
-                      />
-                    );
-                  })}
-                </div>
+                <DualClipPlayer
+                  ref={videoPreviewPlayerRef}
+                  current={{
+                    src: previewVideoUrl,
+                    poster: previewPosterUrl,
+                  }}
+                  next={queuedPlaybackFrame?.videoUrl ? {
+                    src: queuedPlaybackFrame.videoUrl,
+                    poster: clipPosterUrl(queuedPlaybackFrame),
+                  } : null}
+                  className="video-panel-player-stack"
+                  playerClassName="video-panel-player"
+                  onPlay={() => setIsVideoPreviewPlaying(true)}
+                  onPause={() => setIsVideoPreviewPlaying(false)}
+                  onEnded={handleVideoPreviewEnded}
+                />
               ) : (
                 <div className="video-panel-empty-state">
                   <div className="video-panel-empty-icon">
@@ -79176,6 +79119,11 @@ import {
   uploadFrameImage,
 } from '../services/mediaTools';
 import { dialogueCaptionForFrame, dialoguesForFrame } from '../lib/dialogueDisplay';
+import {
+  buildVideoClipSegments,
+  type VideoClipSegment,
+} from '../lib/videoClipSegments';
+import { DualClipPlayer } from './DualClipPlayer';
 
 // React Compiler note: this timeline surface is large and highly stateful, so
 // the compiler bails on optimizing it wholesale. That means its otherwise
@@ -79215,22 +79163,6 @@ interface FrameTimingDraft {
   duration: number;
   trimStart: number;
   trimEnd: number;
-}
-
-interface VideoClipSegment {
-  id: string;
-  frames: TimelineFrame[];
-  anchor: TimelineFrame;
-  frameIds: string[];
-  startIndex: number;
-  endIndex: number;
-  startSequence: number;
-  endSequence: number;
-  span: number;
-  duration: number;
-  videoUrl: string;
-  posterUrl?: string;
-  shape: 'single' | 'bundle';
 }
 
 interface ResizeState {
@@ -79306,70 +79238,6 @@ function getBaseTiming(frame: TimelineFrame): FrameTimingDraft {
     trimStart: clampTrim(frame.trimStart ?? 0),
     trimEnd: clampTrim(frame.trimEnd ?? 0),
   };
-}
-
-function videoClipKeyForFrame(frame: TimelineFrame): string | null {
-  if (!frame.videoUrl) {
-    return null;
-  }
-  return frame.videoPushId || frame.videoPath || frame.videoUrl || frame.id;
-}
-
-function buildVideoClipSegments(
-  frames: TimelineFrame[],
-  getTiming: (frame: TimelineFrame) => FrameTimingDraft,
-): VideoClipSegment[] {
-  const segments: VideoClipSegment[] = [];
-  let cursor = 0;
-
-  while (cursor < frames.length) {
-    const key = videoClipKeyForFrame(frames[cursor]);
-    if (!key) {
-      cursor += 1;
-      continue;
-    }
-
-    let end = cursor + 1;
-    while (end < frames.length && videoClipKeyForFrame(frames[end]) === key) {
-      end += 1;
-    }
-
-    const segmentFrames = frames.slice(cursor, end);
-    const anchor = segmentFrames[0];
-    const segmentFrameIds = Array.from(new Set([
-      ...(anchor.videoPushFrameIds ?? []),
-      ...segmentFrames.map((frame) => frame.id),
-    ]));
-    const duration = roundTiming(
-      segmentFrames.reduce((total, frame) => total + getTiming(frame).duration, 0)
-        || anchor.videoPushDuration
-        || anchor.duration
-        || 0,
-    );
-    const startSequence = anchor.videoPushStartSequence ?? anchor.sequence;
-    const endSequence = anchor.videoPushEndSequence ?? segmentFrames[segmentFrames.length - 1].sequence;
-    const span = Math.max(anchor.videoPushSpan ?? segmentFrames.length, segmentFrameIds.length, 1);
-
-    segments.push({
-      id: anchor.videoPushId || `${anchor.id}-${cursor}`,
-      frames: segmentFrames,
-      anchor,
-      frameIds: segmentFrameIds,
-      startIndex: cursor,
-      endIndex: end - 1,
-      startSequence,
-      endSequence,
-      span,
-      duration,
-      videoUrl: anchor.videoUrl || '',
-      posterUrl: anchor.thumbnailUrl || anchor.imageUrl,
-      shape: span > 1 || anchor.videoShape === 'bundle' ? 'bundle' : 'single',
-    });
-
-    cursor = end;
-  }
-
-  return segments;
 }
 
 function applyResizeDelta(current: FrameTimingDraft, side: ResizeSide, deltaPx: number): FrameTimingDraft {
@@ -79637,6 +79505,9 @@ export function TimelineBar() {
   const activePlayableIndex = activeClipSegment
     ? videoClipSegments.findIndex((segment) => segment.id === activeClipSegment.id)
     : -1;
+  const nextClipSegment = activePlayableIndex >= 0
+    ? videoClipSegments[activePlayableIndex + 1] ?? null
+    : null;
   const isVerticalScrollLocked = edgeScrollState.direction !== null;
 
   const getDialoguesForFrame = (frame: TimelineFrame): DialogueBlock[] => {
@@ -81198,20 +81069,18 @@ export function TimelineBar() {
             aria-label={`Play ${segmentKind.toLowerCase()} ${segmentLabel}`}
           >
             <div className="timeline-video-segment-media">
-              {shouldMountMedia ? (
-                <video
-                  key={`${segment.id}-${segment.videoUrl}`}
-                  className="timeline-video-segment-preview"
-                  src={segment.videoUrl}
-                  poster={segment.posterUrl}
-                  preload="none"
-                  muted
-                  playsInline
+              {shouldMountMedia && segment.posterUrl ? (
+                <MediaImage
+                  src={segment.posterUrl}
+                  alt=""
+                  loading="lazy"
+                  wrapperClassName="timeline-video-segment-preview"
+                  className="timeline-video-segment-preview-image"
                 />
               ) : (
-                <div className="timeline-media-window-placeholder">
+                <div className="timeline-video-segment-preview timeline-media-window-placeholder">
                   <Play size={16} />
-                  <span>Ready on scroll</span>
+                  <span>{shouldMountMedia ? 'Clip ready' : 'Ready on scroll'}</span>
                 </div>
               )}
               {totalTrimStart > 0 ? (
@@ -81230,6 +81099,19 @@ export function TimelineBar() {
               <span className="timeline-video-segment-play">
                 <Play size={14} fill="currentColor" />
               </span>
+              {stillFrames.length > 1 ? (
+                <div className="timeline-video-segment-stills" aria-hidden="true">
+                  {stillFrames.map((frame) => (
+                    <MediaImage
+                      key={`${segment.id}-${frame.id}`}
+                      src={frame.thumbnailUrl || frame.imageUrl}
+                      alt=""
+                      loading="lazy"
+                      wrapperClassName="timeline-video-segment-still"
+                    />
+                  ))}
+                </div>
+              ) : null}
             </div>
             <div className="timeline-video-segment-meta">
               <span className="timeline-video-segment-kicker">{segmentKind}</span>
@@ -81238,19 +81120,6 @@ export function TimelineBar() {
                 {frameCountLabel} · {segment.duration.toFixed(1)}s
               </span>
             </div>
-            {stillFrames.length > 1 ? (
-              <div className="timeline-video-segment-stills" aria-hidden="true">
-                {stillFrames.map((frame) => (
-                  <MediaImage
-                    key={`${segment.id}-${frame.id}`}
-                    src={frame.thumbnailUrl || frame.imageUrl}
-                    alt=""
-                    loading="lazy"
-                    wrapperClassName="timeline-video-segment-still"
-                  />
-                ))}
-              </div>
-            ) : null}
           </button>
           <button
             type="button"
@@ -81354,15 +81223,18 @@ export function TimelineBar() {
                 </div>
               </div>
               <div className="timeline-clip-modal-stage">
-                <video
-                  key={activeClipSegment?.id ?? activeClipFrame.id}
-                  className="timeline-clip-player"
-                  src={activeClipFrame.videoUrl}
-                  poster={activeClipSegment?.posterUrl || activeClipFrame.imageUrl}
-                  controls
+                <DualClipPlayer
+                  current={{
+                    src: activeClipFrame.videoUrl,
+                    poster: activeClipSegment?.posterUrl || activeClipFrame.imageUrl,
+                  }}
+                  next={nextClipSegment?.videoUrl ? {
+                    src: nextClipSegment.videoUrl,
+                    poster: nextClipSegment.posterUrl,
+                  } : null}
                   autoPlay
-                  playsInline
-                  preload="auto"
+                  className="timeline-clip-player-stack"
+                  playerClassName="timeline-clip-player"
                   onEnded={continuePlayableClip}
                 />
               </div>

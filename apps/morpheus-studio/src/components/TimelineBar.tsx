@@ -33,6 +33,11 @@ import {
   uploadFrameImage,
 } from '../services/mediaTools';
 import { dialogueCaptionForFrame, dialoguesForFrame } from '../lib/dialogueDisplay';
+import {
+  buildVideoClipSegments,
+  type VideoClipSegment,
+} from '../lib/videoClipSegments';
+import { DualClipPlayer } from './DualClipPlayer';
 
 // React Compiler note: this timeline surface is large and highly stateful, so
 // the compiler bails on optimizing it wholesale. That means its otherwise
@@ -72,22 +77,6 @@ interface FrameTimingDraft {
   duration: number;
   trimStart: number;
   trimEnd: number;
-}
-
-interface VideoClipSegment {
-  id: string;
-  frames: TimelineFrame[];
-  anchor: TimelineFrame;
-  frameIds: string[];
-  startIndex: number;
-  endIndex: number;
-  startSequence: number;
-  endSequence: number;
-  span: number;
-  duration: number;
-  videoUrl: string;
-  posterUrl?: string;
-  shape: 'single' | 'bundle';
 }
 
 interface ResizeState {
@@ -163,70 +152,6 @@ function getBaseTiming(frame: TimelineFrame): FrameTimingDraft {
     trimStart: clampTrim(frame.trimStart ?? 0),
     trimEnd: clampTrim(frame.trimEnd ?? 0),
   };
-}
-
-function videoClipKeyForFrame(frame: TimelineFrame): string | null {
-  if (!frame.videoUrl) {
-    return null;
-  }
-  return frame.videoPushId || frame.videoPath || frame.videoUrl || frame.id;
-}
-
-function buildVideoClipSegments(
-  frames: TimelineFrame[],
-  getTiming: (frame: TimelineFrame) => FrameTimingDraft,
-): VideoClipSegment[] {
-  const segments: VideoClipSegment[] = [];
-  let cursor = 0;
-
-  while (cursor < frames.length) {
-    const key = videoClipKeyForFrame(frames[cursor]);
-    if (!key) {
-      cursor += 1;
-      continue;
-    }
-
-    let end = cursor + 1;
-    while (end < frames.length && videoClipKeyForFrame(frames[end]) === key) {
-      end += 1;
-    }
-
-    const segmentFrames = frames.slice(cursor, end);
-    const anchor = segmentFrames[0];
-    const segmentFrameIds = Array.from(new Set([
-      ...(anchor.videoPushFrameIds ?? []),
-      ...segmentFrames.map((frame) => frame.id),
-    ]));
-    const duration = roundTiming(
-      segmentFrames.reduce((total, frame) => total + getTiming(frame).duration, 0)
-        || anchor.videoPushDuration
-        || anchor.duration
-        || 0,
-    );
-    const startSequence = anchor.videoPushStartSequence ?? anchor.sequence;
-    const endSequence = anchor.videoPushEndSequence ?? segmentFrames[segmentFrames.length - 1].sequence;
-    const span = Math.max(anchor.videoPushSpan ?? segmentFrames.length, segmentFrameIds.length, 1);
-
-    segments.push({
-      id: anchor.videoPushId || `${anchor.id}-${cursor}`,
-      frames: segmentFrames,
-      anchor,
-      frameIds: segmentFrameIds,
-      startIndex: cursor,
-      endIndex: end - 1,
-      startSequence,
-      endSequence,
-      span,
-      duration,
-      videoUrl: anchor.videoUrl || '',
-      posterUrl: anchor.thumbnailUrl || anchor.imageUrl,
-      shape: span > 1 || anchor.videoShape === 'bundle' ? 'bundle' : 'single',
-    });
-
-    cursor = end;
-  }
-
-  return segments;
 }
 
 function applyResizeDelta(current: FrameTimingDraft, side: ResizeSide, deltaPx: number): FrameTimingDraft {
@@ -494,6 +419,9 @@ export function TimelineBar() {
   const activePlayableIndex = activeClipSegment
     ? videoClipSegments.findIndex((segment) => segment.id === activeClipSegment.id)
     : -1;
+  const nextClipSegment = activePlayableIndex >= 0
+    ? videoClipSegments[activePlayableIndex + 1] ?? null
+    : null;
   const isVerticalScrollLocked = edgeScrollState.direction !== null;
 
   const getDialoguesForFrame = (frame: TimelineFrame): DialogueBlock[] => {
@@ -2055,20 +1983,18 @@ export function TimelineBar() {
             aria-label={`Play ${segmentKind.toLowerCase()} ${segmentLabel}`}
           >
             <div className="timeline-video-segment-media">
-              {shouldMountMedia ? (
-                <video
-                  key={`${segment.id}-${segment.videoUrl}`}
-                  className="timeline-video-segment-preview"
-                  src={segment.videoUrl}
-                  poster={segment.posterUrl}
-                  preload="none"
-                  muted
-                  playsInline
+              {shouldMountMedia && segment.posterUrl ? (
+                <MediaImage
+                  src={segment.posterUrl}
+                  alt=""
+                  loading="lazy"
+                  wrapperClassName="timeline-video-segment-preview"
+                  className="timeline-video-segment-preview-image"
                 />
               ) : (
-                <div className="timeline-media-window-placeholder">
+                <div className="timeline-video-segment-preview timeline-media-window-placeholder">
                   <Play size={16} />
-                  <span>Ready on scroll</span>
+                  <span>{shouldMountMedia ? 'Clip ready' : 'Ready on scroll'}</span>
                 </div>
               )}
               {totalTrimStart > 0 ? (
@@ -2087,6 +2013,19 @@ export function TimelineBar() {
               <span className="timeline-video-segment-play">
                 <Play size={14} fill="currentColor" />
               </span>
+              {stillFrames.length > 1 ? (
+                <div className="timeline-video-segment-stills" aria-hidden="true">
+                  {stillFrames.map((frame) => (
+                    <MediaImage
+                      key={`${segment.id}-${frame.id}`}
+                      src={frame.thumbnailUrl || frame.imageUrl}
+                      alt=""
+                      loading="lazy"
+                      wrapperClassName="timeline-video-segment-still"
+                    />
+                  ))}
+                </div>
+              ) : null}
             </div>
             <div className="timeline-video-segment-meta">
               <span className="timeline-video-segment-kicker">{segmentKind}</span>
@@ -2095,19 +2034,6 @@ export function TimelineBar() {
                 {frameCountLabel} · {segment.duration.toFixed(1)}s
               </span>
             </div>
-            {stillFrames.length > 1 ? (
-              <div className="timeline-video-segment-stills" aria-hidden="true">
-                {stillFrames.map((frame) => (
-                  <MediaImage
-                    key={`${segment.id}-${frame.id}`}
-                    src={frame.thumbnailUrl || frame.imageUrl}
-                    alt=""
-                    loading="lazy"
-                    wrapperClassName="timeline-video-segment-still"
-                  />
-                ))}
-              </div>
-            ) : null}
           </button>
           <button
             type="button"
@@ -2211,15 +2137,18 @@ export function TimelineBar() {
                 </div>
               </div>
               <div className="timeline-clip-modal-stage">
-                <video
-                  key={activeClipSegment?.id ?? activeClipFrame.id}
-                  className="timeline-clip-player"
-                  src={activeClipFrame.videoUrl}
-                  poster={activeClipSegment?.posterUrl || activeClipFrame.imageUrl}
-                  controls
+                <DualClipPlayer
+                  current={{
+                    src: activeClipFrame.videoUrl,
+                    poster: activeClipSegment?.posterUrl || activeClipFrame.imageUrl,
+                  }}
+                  next={nextClipSegment?.videoUrl ? {
+                    src: nextClipSegment.videoUrl,
+                    poster: nextClipSegment.posterUrl,
+                  } : null}
                   autoPlay
-                  playsInline
-                  preload="auto"
+                  className="timeline-clip-player-stack"
+                  playerClassName="timeline-clip-player"
                   onEnded={continuePlayableClip}
                 />
               </div>

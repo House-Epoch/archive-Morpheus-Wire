@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-22T18:55:15.358797+00:00`
+- Generated at: `2026-08-22T19:08:52.992315+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `2` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2069`
 - Text files embedded: `2026`
 - Binary files summarized: `43`
-- Total bytes scanned: `31964051`
+- Total bytes scanned: `31959453`
 
 ## `web/routes/gateway_bridge_covers.py`
 
