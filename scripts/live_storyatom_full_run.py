@@ -187,7 +187,7 @@ def job_rows(session: LiveSession, project_id: str) -> list[dict[str, Any]]:
     return session.rest(
         "morpheuswire_pipeline_jobs",
         {
-            "select": "job_key,status,message,progress,worker_name,updated_at,created_at",
+            "select": "job_key,status,message,progress,worker_name,updated_at,created_at,payload,result",
             "project_id": f"eq.{project_id}",
             "order": "created_at.desc",
             "limit": "40",
@@ -200,6 +200,21 @@ def latest_job(rows: list[dict[str, Any]], job_key: str) -> dict[str, Any] | Non
         if str(row.get("job_key") or "") == job_key:
             return row
     return None
+
+
+def job_stamps(job: dict[str, Any] | None) -> dict[str, Any]:
+    row = job or {}
+    payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    result = row.get("result") if isinstance(row.get("result"), dict) else {}
+    message = str(row.get("message") or "")
+    return {
+        "expectedAuthoringRevision": payload.get("expectedAuthoringRevision"),
+        "mediaOnly": payload.get("mediaOnly"),
+        "resultRevision": result.get("authoringRevision") or result.get("authoring_revision"),
+        "adopted": "AUTHORING_REVISION_ADOPTED" in message or "adopted" in message.lower(),
+        "mismatch": "authoring_revision_mismatch" in message.lower(),
+        "message": message[:240],
+    }
 
 
 def download_graph(session: LiveSession, project_id: str) -> dict[str, Any] | None:
@@ -345,11 +360,13 @@ def wait_for_job(
         )
         log.append(last)
         status = str(last["job_status"]).lower()
+        last["driver_retries"] = retries
         if status in {"complete", "completed", "success", "succeeded"}:
             return last
         if status in {"error", "failed", "dead_letter"}:
             if retries < 4 and _retryable_failure(last["job_message"]):
                 retries += 1
+                last["driver_retries"] = retries
                 print(f"retrying {job_key} ({retries}/4): {last['job_message']}", flush=True)
                 clear_status, _ = session.api(
                     "POST",
@@ -389,16 +406,45 @@ def main() -> int:
     parser.add_argument("--poll", type=float, default=20.0)
     parser.add_argument("--per-phase-timeout", type=int, default=2400)
     parser.add_argument("--out", type=Path, default=Path("/tmp/live_storyatom_full_run.json"))
+    parser.add_argument(
+        "--require-commit",
+        default="",
+        help="Refuse to start until GET /version commit contains this prefix.",
+    )
+    parser.add_argument(
+        "--wait-for-commit-seconds",
+        type=int,
+        default=0,
+        help="Poll /version this long before giving up on --require-commit.",
+    )
     args = parser.parse_args()
 
     session = LiveSession(args.session)
     session.refresh_if_needed(min_ttl=0)
     health_status, health = session._request("GET", f"{session.gateway_url}/ready", timeout=20)
+    version_status, version = session._request("GET", f"{session.gateway_url}/version", timeout=20)
+    required = str(args.require_commit or "").strip().lower()
+    if required:
+        deadline = time.monotonic() + max(0, int(args.wait_for_commit_seconds))
+        while True:
+            live_commit = str((version or {}).get("commit") or "").lower() if isinstance(version, dict) else ""
+            if required in live_commit:
+                break
+            if time.monotonic() >= deadline:
+                raise SystemExit(
+                    f"live commit {live_commit or version!r} is not {required}; "
+                    "refusing to spend a run on old workers"
+                )
+            print(f"waiting for live commit {required}; now {live_commit or version}", flush=True)
+            time.sleep(20)
+            version_status, version = session._request("GET", f"{session.gateway_url}/version", timeout=20)
     report: dict[str, Any] = {
         "started_at": _now(),
         "gateway": session.gateway_url,
         "health_http": health_status,
         "health": health if isinstance(health, dict) else {"raw": str(health)[:300]},
+        "version_http": version_status,
+        "version": version if isinstance(version, dict) else {"raw": str(version)[:300]},
         "scope": args.scope,
         "frame_budget": args.frame_budget,
         "stages": [],
@@ -442,12 +488,16 @@ def main() -> int:
         graph = download_graph(session, project_id)
         scored = score_graph(graph, args.scope)
         facts = scored.get("facts") or {}
+        stamps = job_stamps(latest_job(job_rows(session, project_id), job_key))
         stage_row = {
             "job_key": job_key,
             "job_status": waited.get("job_status"),
             "workspace_status": waited.get("workspace_status"),
             "readiness_fact": readiness_fact,
             "readiness_true": bool(facts.get(readiness_fact)) if readiness_fact else None,
+            "pictures_packaged": bool(facts.get("pictures_packaged")),
+            "stamps": stamps,
+            "driver_retries": waited.get("driver_retries") or 0,
             "readiness": {
                 "available": scored.get("available"),
                 "counts": scored.get("counts"),
@@ -458,6 +508,12 @@ def main() -> int:
             },
             "graph_present": bool(graph),
         }
+        if job_key == "script_generation" and not stage_row["pictures_packaged"]:
+            stage_row["proof_error"] = "script finished without pictures_packaged; workers are not consume-only"
+            failed = True
+            report["stages"].append(stage_row)
+            print(json.dumps({"stage": job_key, "proof_error": stage_row["proof_error"], "counts": scored.get("counts")}, indent=2), flush=True)
+            break
         if gate and str(waited.get("job_status") or "").lower() in {"complete", "completed", "success", "succeeded"}:
             stage_row["approve"] = maybe_approve_from_workspace(session, project_id, gate)
         report["stages"].append(stage_row)
@@ -476,6 +532,20 @@ def main() -> int:
         "http": final_ws.get("http"),
     }
     report["completed_at"] = _now()
+    script_stage = next((row for row in report["stages"] if row.get("job_key") == "script_generation"), {})
+    frames_stage = next((row for row in report["stages"] if row.get("job_key") == "frame_generation"), {})
+    video_stage = next((row for row in report["stages"] if row.get("job_key") == "video_generation"), {})
+    retry_count = sum(int(row.get("driver_retries") or 0) for row in report["stages"])
+    report["proof"] = {
+        "live_commit": (report.get("version") or {}).get("commit") if isinstance(report.get("version"), dict) else None,
+        "pictures_after_script": bool(script_stage.get("pictures_packaged")),
+        "frames_media_only": (frames_stage.get("stamps") or {}).get("mediaOnly"),
+        "frames_mismatch": bool((frames_stage.get("stamps") or {}).get("mismatch")),
+        "video_adopted": bool((video_stage.get("stamps") or {}).get("adopted")),
+        "video_mismatch": bool((video_stage.get("stamps") or {}).get("mismatch")),
+        "driver_retries": retry_count,
+        "clean_zero_block": (not failed) and retry_count == 0,
+    }
     report["ok"] = (not failed) and str(final_ws.get("status") or "") in {"complete", "video_review"}
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")

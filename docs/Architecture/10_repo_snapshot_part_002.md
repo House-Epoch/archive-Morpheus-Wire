@@ -1,13 +1,1501 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-22T10:27:23.403917+00:00`
+- Generated at: `2026-08-22T13:53:10.715690+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `2` of `2`
 - Max part size: `26214400` bytes
-- Included files: `2055`
-- Text files embedded: `2012`
+- Included files: `2059`
+- Text files embedded: `2016`
 - Binary files summarized: `43`
-- Total bytes scanned: `32623715`
+- Total bytes scanned: `31946334`
+
+## `web/routes/gateway_bridge_covers.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import re
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Awaitable, Callable
+
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, RedirectResponse, Response
+from PIL import Image, ImageDraw, ImageFont
+
+from web.sidecar_upload_helpers import record_cover_upload_meta, save_cover_upload_as_png
+
+
+@dataclass(frozen=True)
+class GatewayBridgeCoverDependencies:
+    require_authenticated_user: Callable[[Request], Awaitable[dict[str, Any]]]
+    resolve_authorized_project_dir: Callable[[str, str], Awaitable[Path]]
+    regenerate_project_cover: Callable[[str, Path], Awaitable[dict[str, Any]]]
+    read_json_if_exists: Callable[[Path, Any], Any]
+    phase_completion_state: Callable[[Path, dict[str, Any]], dict[int, bool]]
+    get_assets_persistence: Callable[[Any], Any]
+    touch_user_project_row: Callable[..., Awaitable[None]]
+    now_utc: Callable[[], datetime]
+    gateway_log: Callable[..., None]
+    # Tests set True so regenerate finishes before the HTTP handler returns.
+    # Production returns 202 the moment the job is queued.
+    run_directory_jobs_inline: bool = False
+    schedule_background: Callable[[Awaitable[Any]], Any] | None = None
+
+
+_COVER_JOBS: set[asyncio.Task[Any]] = set()
+
+
+def _schedule_cover_job(coro: Awaitable[Any]) -> asyncio.Task[Any]:
+    task = asyncio.create_task(coro)
+    _COVER_JOBS.add(task)
+    task.add_done_callback(_COVER_JOBS.discard)
+    return task
+
+
+COVER_REDIRECT_CACHE_CONTROL = "private, max-age=3300"
+COVER_PLACEHOLDER_CACHE_CONTROL = "private, max-age=300"
+COVER_MIN_VALID_SIZE = 10240
+COVER_PLACEHOLDERS = (
+    "/storyboard-01.jpg",
+    "/storyboard-02.jpg",
+    "/storyboard-03.jpg",
+    "/storyboard-04.jpg",
+    "/storyboard-05.jpg",
+    "/storyboard-06.jpg",
+    "/timeline-01.jpg",
+    "/timeline-02.jpg",
+    "/timeline-03.jpg",
+)
+
+
+def placeholder_project_cover_url(project_id: str) -> str:
+    seed = sum(ord(ch) for ch in str(project_id or "project"))
+    return COVER_PLACEHOLDERS[seed % len(COVER_PLACEHOLDERS)]
+
+
+def bridge_cover_is_valid(project_dir: Path) -> bool:
+    cover_path = project_dir / "reports" / "project_cover.png"
+    try:
+        if not cover_path.exists() or not cover_path.is_file():
+            return False
+        if cover_path.stat().st_size >= COVER_MIN_VALID_SIZE:
+            return True
+        with Image.open(cover_path) as image:
+            image.verify()
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def bridge_cover_heal_allowed(project_dir: Path, *, deps: GatewayBridgeCoverDependencies) -> bool:
+    manifest = deps.read_json_if_exists(project_dir / "project_manifest.json", {})
+    if not isinstance(manifest, dict):
+        manifest = {}
+    phase4 = (manifest.get("phases") or {}).get("phase_4") or {}
+    if isinstance(phase4, dict) and str(phase4.get("status") or "").strip().lower() == "complete":
+        return True
+    try:
+        completion = deps.phase_completion_state(project_dir, manifest)
+        if completion.get(4):
+            return True
+    except Exception:  # noqa: bare-except-ok
+        pass
+    # Story Atom package projects often never stamp phase_4 on the hydrate
+    # scaffold. A cover sidecar or packaged cast refs still means the poster
+    # is allowed to launch / heal instead of 204 / 409 forever.
+    meta = project_dir / "reports" / "project_cover_meta.json"
+    if meta.is_file():
+        return True
+    try:
+        from pipeline.storyatom.packages import PackageRegistry, packages_available
+
+        if packages_available(project_dir) and PackageRegistry.load(project_dir).of_kind(
+            "cast_base", "cast_variant"
+        ):
+            return True
+    except Exception:  # noqa: bare-except-ok
+        pass
+    return False
+
+
+def bridge_cover_excerpt(project_dir: Path, *, deps: GatewayBridgeCoverDependencies) -> str:
+    candidates = (
+        project_dir / "reports" / "project_cover_meta.json",
+        project_dir / "source_files" / "onboarding_config.json",
+        project_dir / "creative_output" / "creative_output.md",
+        project_dir / "creative_output" / "outline_skeleton.md",
+    )
+    meta = deps.read_json_if_exists(candidates[0], {})
+    if isinstance(meta, dict) and isinstance(meta.get("summary"), str) and meta["summary"].strip():
+        return meta["summary"].strip()
+    onboarding = deps.read_json_if_exists(candidates[1], {})
+    if isinstance(onboarding, dict):
+        for key in ("extraDetails", "initialDescription", "logline", "synopsis"):
+            value = str(onboarding.get(key) or "").strip()
+            if value:
+                return value
+    for path in candidates[2:]:
+        if not path.exists():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        cleaned: list[str] = []
+        for line in text.splitlines():
+            stripped = re.sub(r"^\s*(?:#+|\*\*|///+|//:|/:|\||[-*])\s*", "", line).strip(" *`")
+            if len(stripped) >= 24:
+                cleaned.append(stripped)
+            if len(" ".join(cleaned)) > 320:
+                break
+        if cleaned:
+            return " ".join(cleaned)[:620]
+    return "A cinematic Morpheus Wire project is ready for review."
+
+
+def _graph_nodes(value: Any, id_key: str) -> list[tuple[str, dict[str, Any]]]:
+    """Read either the legacy registry or Story Atom's canonical node list."""
+    if isinstance(value, dict):
+        return [
+            (str(node_id), node)
+            for node_id, node in value.items()
+            if isinstance(node, dict)
+        ]
+    if isinstance(value, list):
+        return [
+            (str(node.get(id_key) or node.get("id") or ""), node)
+            for node in value
+            if isinstance(node, dict) and (node.get(id_key) or node.get("id"))
+        ]
+    return []
+
+
+def bridge_cover_entities(project_dir: Path, *, deps: GatewayBridgeCoverDependencies) -> list[dict[str, Any]]:
+    graph = deps.read_json_if_exists(project_dir / "graph" / "narrative_graph.json", {})
+    if not isinstance(graph, dict):
+        return []
+    counts: dict[str, int] = {}
+    for state in (graph.get("cast_frame_states") or {}).values():
+        if isinstance(state, dict) and state.get("cast_id"):
+            counts[str(state["cast_id"])] = counts.get(str(state["cast_id"]), 0) + 1
+    entities: list[dict[str, Any]] = []
+    for cast_id, node in _graph_nodes(graph.get("cast"), "cast_id"):
+        identity = node.get("identity") if isinstance(node.get("identity"), dict) else {}
+        entities.append(
+            {
+                "name": str(node.get("display_name") or node.get("name") or cast_id),
+                "entityType": "cast",
+                "frameCount": counts.get(str(cast_id), 0),
+                "description": str(
+                    node.get("description")
+                    or identity.get("physical_description")
+                    or identity.get("wardrobe_description")
+                    or ""
+                ).strip(),
+            }
+        )
+    for location_id, node in _graph_nodes(graph.get("locations"), "location_id"):
+        entities.append(
+            {
+                "name": str(node.get("name") or location_id),
+                "entityType": "location",
+                "frameCount": 0,
+                "description": str(node.get("description") or node.get("atmosphere") or "").strip(),
+            }
+        )
+    entities.sort(key=lambda item: (-int(item.get("frameCount") or 0), str(item.get("name") or "")))
+    return entities[:3]
+
+
+def bridge_cover_font(size: int, *, bold: bool = False) -> ImageFont.ImageFont:
+    names = ("DejaVuSans-Bold.ttf", "DejaVuSans.ttf") if bold else ("DejaVuSans.ttf", "DejaVuSans-Bold.ttf")
+    for name in names:
+        try:
+            return ImageFont.truetype(name, size=size)
+        except Exception:  # noqa: bare-except-ok
+            continue
+    return ImageFont.load_default()
+
+
+def bridge_cover_lines(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    font: ImageFont.ImageFont,
+    *,
+    max_width: int,
+    max_lines: int,
+) -> list[str]:
+    words = str(text or "").replace("\n", " ").split()
+    lines: list[str] = []
+    current = ""
+    for word in words:
+        candidate = f"{current} {word}".strip()
+        if not current or draw.textlength(candidate, font=font) <= max_width:
+            current = candidate
+            continue
+        lines.append(current)
+        current = word
+        if len(lines) >= max_lines:
+            break
+    if current and len(lines) < max_lines:
+        lines.append(current)
+    if len(lines) == max_lines and len(words) > len(" ".join(lines).split()):
+        lines[-1] = lines[-1].rstrip(".") + "..."
+    return lines
+
+
+def write_bridge_cover_fallback(project_dir: Path, payload: dict[str, Any]) -> Path:
+    width, height = 1536, 2048
+    image = Image.new("RGB", (width, height), (8, 11, 18))
+    draw = ImageDraw.Draw(image)
+    for y in range(height):
+        t = y / max(height - 1, 1)
+        draw.line((0, y, width, y), fill=(int(9 + 30 * t), int(14 + 20 * t), int(24 + 36 * t)))
+
+    accent = (94, 216, 255)
+    warm = (255, 210, 138)
+    draw.rectangle((78, 88, width - 78, height - 88), outline=(229, 237, 247), width=5)
+    draw.rectangle((116, 126, width - 116, height - 126), outline=accent, width=2)
+    draw.line((166, 346, width - 166, 346), fill=warm, width=4)
+    draw.line((166, height - 374, width - 166, height - 374), fill=accent, width=4)
+
+    title_font = bridge_cover_font(106, bold=True)
+    body_font = bridge_cover_font(40)
+    small_font = bridge_cover_font(30, bold=True)
+
+    y = 430
+    title = str(payload.get("projectName") or project_dir.name).strip().upper()
+    for line in bridge_cover_lines(draw, title, title_font, max_width=width - 300, max_lines=4):
+        bbox = draw.textbbox((0, 0), line, font=title_font)
+        draw.text(((width - (bbox[2] - bbox[0])) / 2, y), line, font=title_font, fill=(246, 250, 255))
+        y += (bbox[3] - bbox[1]) + 18
+
+    summary = str(payload.get("summary") or "").strip()
+    y = max(y + 110, 1110)
+    for line in bridge_cover_lines(draw, summary, body_font, max_width=width - 360, max_lines=8):
+        draw.text((180, y), line, font=body_font, fill=(218, 228, 239))
+        bbox = draw.textbbox((180, y), line, font=body_font)
+        y += (bbox[3] - bbox[1]) + 12
+
+    entity_names = " / ".join(
+        str(item.get("name") or "").strip()
+        for item in (payload.get("topEntities") or [])[:3]
+        if item.get("name")
+    )
+    if entity_names:
+        footer_y = height - 306
+        for line in bridge_cover_lines(draw, entity_names.upper(), small_font, max_width=width - 320, max_lines=2):
+            draw.text((180, footer_y), line, font=small_font, fill=(170, 226, 255))
+            bbox = draw.textbbox((180, footer_y), line, font=small_font)
+            footer_y += (bbox[3] - bbox[1]) + 10
+
+    draw.text((180, height - 188), "MORPHEUS WIRE PROJECT COVER", font=small_font, fill=(116, 132, 150))
+    cover_path = project_dir / "reports" / "project_cover.png"
+    cover_path.parent.mkdir(parents=True, exist_ok=True)
+    image.save(cover_path, format="PNG", optimize=True)
+    return cover_path
+
+
+def write_bridge_cover_meta(
+    project_dir: Path,
+    payload: dict[str, Any],
+    *,
+    status: str,
+    deps: GatewayBridgeCoverDependencies,
+) -> None:
+    reports_dir = project_dir / "reports"
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    now = deps.now_utc().isoformat()
+    summary_path = reports_dir / "project_cover_summary.md"
+    meta_path = reports_dir / "project_cover_meta.json"
+    summary_path.write_text(
+        "\n".join(
+            [
+                "# Project Cover Summary",
+                "",
+                f"- Project: `{payload.get('projectName') or project_dir.name}`",
+                "",
+                str(payload.get("summary") or "").strip(),
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    meta = dict(payload)
+    meta.update(
+        {
+            "imagePath": "reports/project_cover.png",
+            "summaryPath": "reports/project_cover_summary.md",
+            "model": "local/bridge-fallback-poster",
+            "generationStatus": status,
+            "generatedAt": now,
+        }
+    )
+    meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+
+    manifest_path = project_dir / "project_manifest.json"
+    manifest = deps.read_json_if_exists(manifest_path, {})
+    if isinstance(manifest, dict):
+        project = manifest.setdefault("project", {})
+        if not isinstance(project, dict):
+            project = {}
+            manifest["project"] = project
+        cover = {
+            "imagePath": "reports/project_cover.png",
+            "summaryPath": "reports/project_cover_summary.md",
+            "metaPath": "reports/project_cover_meta.json",
+            "summary": str(payload.get("summary") or "").strip(),
+            "generationStatus": status,
+            "generatedAt": now,
+        }
+        project["cover"] = cover
+        project["coverImagePath"] = cover["imagePath"]
+        project["coverSummaryPath"] = cover["summaryPath"]
+        project["coverMetaPath"] = cover["metaPath"]
+        tmp_path = manifest_path.with_suffix(".json.tmp")
+        tmp_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp_path, manifest_path)
+
+
+def build_bridge_cover_payload(project_dir: Path, *, deps: GatewayBridgeCoverDependencies) -> dict[str, Any]:
+    manifest = deps.read_json_if_exists(project_dir / "project_manifest.json", {})
+    onboarding = deps.read_json_if_exists(project_dir / "source_files" / "onboarding_config.json", {})
+    if not isinstance(manifest, dict):
+        manifest = {}
+    if not isinstance(onboarding, dict):
+        onboarding = {}
+    return {
+        "projectName": manifest.get("projectName") or onboarding.get("projectName") or project_dir.name,
+        "mediaStyle": onboarding.get("mediaStyle") or "live_clear",
+        "summary": bridge_cover_excerpt(project_dir, deps=deps),
+        "tagline": "",
+        "topEntities": bridge_cover_entities(project_dir, deps=deps),
+    }
+
+
+async def ensure_bridge_project_cover(
+    project_id: str,
+    owner_user_id: str,
+    project_dir: Path,
+    *,
+    deps: GatewayBridgeCoverDependencies,
+) -> bool:
+    cover_path = project_dir / "reports" / "project_cover.png"
+    sync_status = "existing"
+    if not bridge_cover_is_valid(project_dir):
+        if not bridge_cover_heal_allowed(project_dir, deps=deps):
+            return False
+        payload = build_bridge_cover_payload(project_dir, deps=deps)
+        write_bridge_cover_fallback(project_dir, payload)
+        write_bridge_cover_meta(project_dir, payload, status="healed_fallback", deps=deps)
+        sync_status = "healed_fallback"
+        deps.gateway_log(
+            logging.INFO,
+            "bridge_cover_auto_healed",
+            project_id=project_id,
+            cover_path=str(cover_path),
+        )
+    else:
+        cover_meta = deps.read_json_if_exists(project_dir / "reports" / "project_cover_meta.json", {})
+        if isinstance(cover_meta, dict):
+            sync_status = str(cover_meta.get("generationStatus") or sync_status).strip() or sync_status
+
+    persistence = deps.get_assets_persistence(None)
+    if persistence is not None:
+        # ensure_asset_synced() defaults to re-verifying the project row on
+        # every call (see persistence/assets/core.py). Looping it over 4
+        # files without _skip_ensure_project meant every /cover request
+        # re-ran ensure_project() -- 2 Supabase round trips -- four times in
+        # a row, observed live adding up to a ~20s hang on every cover load
+        # (all cards falling back to the placeholder). Verify the project
+        # row once up front instead, same pattern as the fix in
+        # persistence/projects.py:ensure_project's own export-sync call.
+        try:
+            await persistence.ensure_project(project_dir)
+        except Exception as exc:
+            deps.gateway_log(
+                logging.WARNING,
+                "bridge_cover_heal_ensure_project_failed",
+                project_id=project_id,
+                error=str(exc)[:300],
+            )
+        for rel in (
+            "reports/project_cover.png",
+            "reports/project_cover_summary.md",
+            "reports/project_cover_meta.json",
+            "project_manifest.json",
+        ):
+            path = project_dir / rel
+            if not path.exists() or not path.is_file():
+                continue
+            try:
+                await persistence.ensure_asset_synced(
+                    project_dir,
+                    rel,
+                    local_path=path,
+                    metadata={"source": "bridge_cover_heal", "status": sync_status},
+                    _skip_ensure_project=True,
+                )
+            except Exception as exc:
+                deps.gateway_log(
+                    logging.WARNING,
+                    "bridge_cover_heal_sync_failed",
+                    project_id=project_id,
+                    rel_path=rel,
+                    error=str(exc)[:300],
+                )
+    try:
+        await deps.touch_user_project_row(
+            owner_user_id,
+            project_id,
+            cover_image_url=f"/bridge/projects/{project_id}/cover?v={cover_path.stat().st_mtime_ns}",
+        )
+    except Exception as exc:
+        deps.gateway_log(
+            logging.WARNING,
+            "bridge_cover_heal_project_row_patch_failed",
+            project_id=project_id,
+            error=str(exc)[:300],
+        )
+    return bridge_cover_is_valid(project_dir)
+
+
+async def sync_bridge_project_cover_outputs(
+    project_id: str,
+    project_dir: Path,
+    *,
+    status: str,
+    deps: GatewayBridgeCoverDependencies,
+) -> None:
+    persistence = deps.get_assets_persistence(None)
+    if persistence is None:
+        return
+    for rel in (
+        "reports/project_cover.png",
+        "reports/project_cover_summary.md",
+        "reports/project_cover_meta.json",
+        "project_manifest.json",
+    ):
+        path = project_dir / rel
+        if not path.exists() or not path.is_file():
+            continue
+        try:
+            await persistence.ensure_asset_synced(
+                project_dir,
+                rel,
+                local_path=path,
+                metadata={"source": "bridge_project_cover", "status": status},
+            )
+        except Exception as exc:
+            deps.gateway_log(
+                logging.WARNING,
+                "bridge_cover_sync_failed",
+                project_id=project_id,
+                rel_path=rel,
+                status=status,
+                error=str(exc)[:300],
+            )
+
+
+async def touch_bridge_project_cover_row(
+    owner_user_id: str,
+    project_id: str,
+    image_url: str,
+    *,
+    cover_summary: str | None = None,
+    cover_generation_status: str | None = None,
+    deps: GatewayBridgeCoverDependencies,
+    event_name: str,
+) -> None:
+    try:
+        kwargs: dict[str, Any] = {"cover_image_url": image_url}
+        summary: dict[str, Any] = {}
+        if cover_summary is not None:
+            summary["coverSummary"] = cover_summary
+        if cover_generation_status:
+            summary["coverGenerationStatus"] = cover_generation_status
+        if summary:
+            kwargs["manifest_summary"] = summary
+        await deps.touch_user_project_row(
+            owner_user_id,
+            project_id,
+            **kwargs,
+        )
+    except Exception as exc:
+        deps.gateway_log(
+            logging.WARNING,
+            event_name,
+            project_id=project_id,
+            error=str(exc)[:300],
+        )
+
+
+def bridge_project_cover_response(
+    project_id: str,
+    project_dir: Path,
+    *,
+    deps: GatewayBridgeCoverDependencies,
+) -> dict[str, Any]:
+    cover_path = project_dir / "reports" / "project_cover.png"
+    meta = deps.read_json_if_exists(project_dir / "reports" / "project_cover_meta.json", {})
+    meta = meta if isinstance(meta, dict) else {}
+    image_url = f"/bridge/projects/{project_id}/cover?v={cover_path.stat().st_mtime_ns}"
+    cover_summary = str(meta.get("summary") or "").strip() or None
+    return {
+        "applied": True,
+        "projectId": project_id,
+        "path": "reports/project_cover.png",
+        "imageUrl": image_url,
+        "coverImageUrl": image_url,
+        "coverSummary": cover_summary,
+        "generationStatus": meta.get("generationStatus"),
+        "bytes": cover_path.stat().st_size,
+    }
+
+
+# Projects whose row has already been told a cover exists, so a hot dashboard
+# cannot re-patch on every cover GET.
+_cover_row_stamped: set[str] = set()
+_COVER_ROW_STAMPED_MAX = 500
+
+
+def reset_cover_row_stamp_memo() -> None:
+    """Drop the per-process stamp memo (tests)."""
+    _cover_row_stamped.clear()
+
+
+def _remember_project_cover_url(
+    project_id: str,
+    owner_user_id: str,
+    *,
+    deps: GatewayBridgeCoverDependencies,
+) -> None:
+    """Record that this project has a cover, at most once per pod.
+
+    Deliberately NOT awaited by the request: serving the image must not block
+    on a database write. Deliberately versionless too -- a request-time token
+    would differ on every GET, so each fetch would patch the row again AND
+    hand the browser a new cache key for an image that never changed. The heal
+    and upload paths stamp a real mtime when they run locally; this write only
+    needs to answer "does a cover exist at all?" for row-only summaries.
+    """
+    if project_id in _cover_row_stamped:
+        return
+    _cover_row_stamped.add(project_id)
+    if len(_cover_row_stamped) > _COVER_ROW_STAMPED_MAX:
+        _cover_row_stamped.clear()
+        _cover_row_stamped.add(project_id)
+
+    async def _patch() -> None:
+        try:
+            await deps.touch_user_project_row(
+                owner_user_id,
+                project_id,
+                cover_image_url=f"/bridge/projects/{project_id}/cover",
+            )
+        except Exception as exc:  # noqa: BLE001
+            _cover_row_stamped.discard(project_id)
+            deps.gateway_log(
+                logging.WARNING,
+                "bridge_cover_project_row_patch_failed",
+                project_id=project_id,
+                error=str(exc)[:300],
+            )
+
+    task = asyncio.create_task(_patch())
+    _cover_row_patch_tasks.add(task)
+    task.add_done_callback(_cover_row_patch_tasks.discard)
+
+
+_cover_row_patch_tasks: set[asyncio.Task[None]] = set()
+
+
+async def bridge_project_cover(
+    project_id: str,
+    request: Request,
+    *,
+    deps: GatewayBridgeCoverDependencies,
+):
+    user = await deps.require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
+
+    persistence = deps.get_assets_persistence(None)
+    if persistence is not None:
+        try:
+            signed_url = await persistence.get_signed_url_for_rel_path(
+                project_dir,
+                "reports/project_cover.png",
+            )
+            # The cover exists in Storage. Record that on the row so row-only
+            # summaries (cold pod, project dir absent) and the dashboard's
+            # listing fallback stop reporting "no cover" for a project that
+            # demonstrably has one. Best-effort: serving the image must never
+            # fail because the bookkeeping write did.
+            _remember_project_cover_url(project_id, owner_user_id, deps=deps)
+            return RedirectResponse(
+                signed_url,
+                status_code=307,
+                headers={"Cache-Control": COVER_REDIRECT_CACHE_CONTROL},
+            )
+        except FileNotFoundError:
+            pass
+        except Exception as exc:
+            deps.gateway_log(
+                logging.WARNING,
+                "bridge_cover_signed_url_failed",
+                project_id=project_id,
+                error=str(exc),
+            )
+        if await ensure_bridge_project_cover(project_id, owner_user_id, project_dir, deps=deps):
+            try:
+                signed_url = await persistence.get_signed_url_for_rel_path(
+                    project_dir,
+                    "reports/project_cover.png",
+                )
+                return RedirectResponse(
+                    signed_url,
+                    status_code=307,
+                    headers={"Cache-Control": COVER_REDIRECT_CACHE_CONTROL},
+                )
+            except Exception as exc:
+                deps.gateway_log(
+                    logging.WARNING,
+                    "bridge_cover_healed_signed_url_failed",
+                    project_id=project_id,
+                    error=str(exc),
+                )
+
+    if await ensure_bridge_project_cover(project_id, owner_user_id, project_dir, deps=deps):
+        return FileResponse(
+            project_dir / "reports" / "project_cover.png",
+            headers={"Cache-Control": COVER_REDIRECT_CACHE_CONTROL},
+        )
+
+    deps.gateway_log(
+        logging.INFO,
+        "bridge_cover_missing",
+        project_id=project_id,
+    )
+    return Response(status_code=204, headers={"Cache-Control": COVER_PLACEHOLDER_CACHE_CONTROL})
+
+
+async def bridge_upload_project_cover(
+    project_id: str,
+    request: Request,
+    file: UploadFile,
+    *,
+    deps: GatewayBridgeCoverDependencies,
+) -> dict[str, Any]:
+    user = await deps.require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
+
+    if file.content_type and not file.content_type.startswith("image/"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cover must be an image, got {file.content_type}",
+        )
+
+    data = await file.read()
+    save_cover_upload_as_png(project_dir, data)
+    record_cover_upload_meta(project_dir)
+    if not bridge_cover_is_valid(project_dir):
+        raise HTTPException(status_code=415, detail="Uploaded cover did not produce a valid image.")
+
+    await sync_bridge_project_cover_outputs(project_id, project_dir, status="uploaded", deps=deps)
+    response = bridge_project_cover_response(project_id, project_dir, deps=deps)
+    await touch_bridge_project_cover_row(
+        owner_user_id,
+        project_id,
+        str(response["coverImageUrl"]),
+        cover_summary=response.get("coverSummary"),
+        deps=deps,
+        event_name="bridge_cover_upload_project_row_patch_failed",
+    )
+    deps.gateway_log(
+        logging.INFO,
+        "bridge_cover_uploaded",
+        project_id=project_id,
+        bytes=response["bytes"],
+    )
+    return response
+
+
+async def _finish_project_cover_regenerate(
+    owner_user_id: str,
+    project_id: str,
+    project_dir: Path,
+    *,
+    deps: GatewayBridgeCoverDependencies,
+) -> dict[str, Any]:
+    """Hydrate project data, pick a random SA narrative, render the poster."""
+    result: dict[str, Any] = {}
+    fallback_reason = ""
+    try:
+        result = await deps.regenerate_project_cover(project_id, project_dir) or {}
+    except Exception as exc:
+        fallback_reason = str(exc)[:500]
+        deps.gateway_log(
+            logging.WARNING,
+            "bridge_cover_regenerate_failed_writing_fallback",
+            project_id=project_id,
+            error=fallback_reason,
+        )
+
+    if not bridge_cover_is_valid(project_dir):
+        payload = build_bridge_cover_payload(project_dir, deps=deps)
+        write_bridge_cover_fallback(project_dir, payload)
+        write_bridge_cover_meta(project_dir, payload, status="regenerate_fallback", deps=deps)
+        result = {
+            **result,
+            "generationStatus": "regenerate_fallback",
+            "generationError": fallback_reason or "regenerate_missing_valid_output",
+        }
+
+    status = str(result.get("generationStatus") or "").strip() or "generated"
+    await sync_bridge_project_cover_outputs(project_id, project_dir, status=status, deps=deps)
+    response = bridge_project_cover_response(project_id, project_dir, deps=deps)
+    if result.get("generationStatus") and not response.get("generationStatus"):
+        response["generationStatus"] = result.get("generationStatus")
+    await touch_bridge_project_cover_row(
+        owner_user_id,
+        project_id,
+        str(response["coverImageUrl"]),
+        cover_summary=response.get("coverSummary"),
+        cover_generation_status=str(response.get("generationStatus") or status),
+        deps=deps,
+        event_name="bridge_cover_regenerate_project_row_patch_failed",
+    )
+
+    deps.gateway_log(
+        logging.INFO,
+        "bridge_cover_regenerated",
+        project_id=project_id,
+        status=str(response.get("generationStatus") or result.get("generationStatus") or ""),
+        narrative_id=str(result.get("narrativeId") or ""),
+    )
+    return response
+
+
+async def bridge_regenerate_project_cover(
+    project_id: str,
+    request: Request,
+    *,
+    deps: GatewayBridgeCoverDependencies,
+) -> dict[str, Any]:
+    user = await deps.require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
+
+    # Cover art is built FROM the project's reference media -- the poster prompt
+    # feeds on approved cast states, location plates and props (see
+    # pipeline/project_cover.project_cover_reference_image_paths). Before
+    # references render there is nothing to compose from, so a "regenerate"
+    # could only ever produce the generic fallback poster and would bill the
+    # user for it. Refuse with a reason the studio can show verbatim instead of
+    # silently handing back the same placeholder.
+    if not bridge_cover_heal_allowed(project_dir, deps=deps):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Cover art needs your project's reference images. "
+                "Progress the project further to unlock cover generation — "
+                "once entity references finish rendering you can generate a cover."
+            ),
+        )
+
+    existing_meta = deps.read_json_if_exists(project_dir / "reports" / "project_cover_meta.json", {})
+    existing_summary = None
+    if isinstance(existing_meta, dict):
+        existing_summary = str(existing_meta.get("summary") or "").strip() or None
+    existing_url = f"/bridge/projects/{project_id}/cover"
+    cover_file = project_dir / "reports" / "project_cover.png"
+    if cover_file.exists():
+        existing_url = f"{existing_url}?v={cover_file.stat().st_mtime_ns}"
+
+    await touch_bridge_project_cover_row(
+        owner_user_id,
+        project_id,
+        existing_url,
+        cover_summary=existing_summary,
+        cover_generation_status="queued",
+        deps=deps,
+        event_name="bridge_cover_regenerate_queued_row_patch_failed",
+    )
+
+    queued = {
+        "accepted": True,
+        "applied": False,
+        "projectId": project_id,
+        "path": "reports/project_cover.png",
+        "imageUrl": existing_url,
+        "coverImageUrl": existing_url,
+        "coverSummary": existing_summary,
+        "generationStatus": "queued",
+    }
+
+    if deps.run_directory_jobs_inline:
+        finished = await _finish_project_cover_regenerate(
+            owner_user_id,
+            project_id,
+            project_dir,
+            deps=deps,
+        )
+        return {**finished, "accepted": True}
+
+    scheduler = deps.schedule_background or _schedule_cover_job
+    scheduler(
+        _finish_project_cover_regenerate(
+            owner_user_id,
+            project_id,
+            project_dir,
+            deps=deps,
+        )
+    )
+    deps.gateway_log(
+        logging.INFO,
+        "bridge_cover_regenerate_queued",
+        project_id=project_id,
+    )
+    return queued
+
+
+def register_gateway_bridge_cover_routes(
+    app: FastAPI,
+    deps_factory: Callable[[], GatewayBridgeCoverDependencies],
+) -> None:
+    @app.get("/bridge/projects/{project_id}/cover")
+    async def bridge_project_cover_route(project_id: str, request: Request):
+        return await bridge_project_cover(project_id, request, deps=deps_factory())
+
+    @app.post("/bridge/projects/{project_id}/cover")
+    async def bridge_upload_project_cover_route(
+        project_id: str,
+        request: Request,
+        file: UploadFile = File(...),
+    ) -> dict[str, Any]:
+        return await bridge_upload_project_cover(project_id, request, file, deps=deps_factory())
+
+    @app.post("/bridge/projects/{project_id}/cover/regenerate")
+    async def bridge_regenerate_project_cover_route(project_id: str, request: Request):
+        from fastapi.responses import JSONResponse
+
+        result = await bridge_regenerate_project_cover(project_id, request, deps=deps_factory())
+        status_code = 202 if result.get("generationStatus") == "queued" else 200
+        return JSONResponse(status_code=status_code, content=result)
+```
+
+## `web/routes/gateway_bridge_jobs.py`
+
+```python
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Awaitable, Callable
+
+from fastapi import FastAPI, Request
+
+
+@dataclass(frozen=True)
+class GatewayBridgeJobDependencies:
+    require_authenticated_user: Callable[[Request], Awaitable[dict[str, Any]]]
+    resolve_authorized_project_dir: Callable[[str, str], Awaitable[Any]]
+    supabase_rest_write: Callable[..., Awaitable[list[dict[str, Any]]]]
+
+
+async def bridge_cancel_project_jobs(
+    project_id: str,
+    request: Request,
+    *,
+    deps: GatewayBridgeJobDependencies,
+) -> dict[str, Any]:
+    user = await deps.require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    await deps.resolve_authorized_project_dir(owner_user_id, project_id)
+
+    # Split the PATCH by claim state. A `running` row must go through the
+    # `cancel_requested` request status so its owning worker observes the flag
+    # and stops the subprocess it spawned. A `queued` row has no owner, and
+    # nothing would ever transition it out of `cancel_requested` (the claim RPC
+    # filters `cancel_requested = false`), so park it in the terminal cancelled
+    # shape — status='error' + cancel_requested=True — which /retry and
+    # /clear-failure accept.
+    #
+    # `queued` goes first: a row claimed between the two PATCHes moves
+    # queued -> running, so cancelling `running` last still catches it. The
+    # reverse order leaves that window uncancelled by either statement.
+    queued_rows = await deps.supabase_rest_write(
+        "PATCH",
+        "morpheuswire_pipeline_jobs",
+        params={
+            "project_id": f"eq.{project_id}",
+            "status": "eq.queued",
+        },
+        body={
+            "status": "error",
+            "cancel_requested": True,
+            "message": "Cancelled from bridge fallback before a worker claimed the job",
+        },
+    )
+    running_rows = await deps.supabase_rest_write(
+        "PATCH",
+        "morpheuswire_pipeline_jobs",
+        params={
+            "project_id": f"eq.{project_id}",
+            "status": "eq.running",
+        },
+        body={
+            "status": "cancel_requested",
+            "cancel_requested": True,
+            "message": "Cancellation requested from bridge fallback",
+        },
+    )
+    cancelled_ids = [
+        str(row.get("job_key") or row.get("id") or "")
+        for row in [*queued_rows, *running_rows]
+    ]
+    return {"cancelled": cancelled_ids, "count": len(cancelled_ids)}
+
+
+def register_gateway_bridge_job_routes(
+    app: FastAPI,
+    deps_factory: Callable[[], GatewayBridgeJobDependencies],
+) -> None:
+    @app.post("/bridge/projects/{project_id}/cancel-jobs")
+    async def bridge_cancel_project_jobs_route(project_id: str, request: Request) -> dict[str, Any]:
+        return await bridge_cancel_project_jobs(project_id, request, deps=deps_factory())
+```
+
+## `web/routes/gateway_bridge_leases.py`
+
+```python
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from typing import Any, Awaitable, Callable
+
+from fastapi import FastAPI, Request
+
+
+@dataclass(frozen=True)
+class GatewayBridgeLeaseDependencies:
+    require_authenticated_user: Callable[[Request], Awaitable[dict[str, Any]]]
+    resolve_authorized_project_dir: Callable[[str, str], Awaitable[Any]]
+    session_id_from_request: Callable[[Request], str]
+    implicit_session_id: Callable[[str], str]
+    upsert_write_lease: Callable[..., Any]
+    write_lease_payload: Callable[[str, str, str], dict[str, Any] | None]
+    gateway_log: Callable[..., None]
+
+
+async def bridge_claim_write_lease(
+    project_id: str,
+    request: Request,
+    *,
+    deps: GatewayBridgeLeaseDependencies,
+) -> dict[str, Any]:
+    user = await deps.require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    owner_email = str(user.get("email") or "")
+    await deps.resolve_authorized_project_dir(owner_user_id, project_id)
+    session_id = deps.session_id_from_request(request) or deps.implicit_session_id(owner_user_id)
+    lease = deps.upsert_write_lease(
+        project_id,
+        owner_user_id,
+        owner_email,
+        session_id,
+        force=True,
+        claim_if_missing=True,
+        renew=True,
+    )
+    deps.gateway_log(
+        logging.INFO,
+        "writer_lease_claimed",
+        project_id=project_id,
+        owner_user_id=owner_user_id,
+        owner_email=owner_email,
+        session_id=session_id,
+    )
+    return {
+        "lease": deps.write_lease_payload(project_id, owner_user_id, session_id),
+        "ok": lease is not None,
+    }
+
+
+def register_gateway_bridge_lease_routes(
+    app: FastAPI,
+    deps_factory: Callable[[], GatewayBridgeLeaseDependencies],
+) -> None:
+    @app.post("/bridge/projects/{project_id}/lease/claim")
+    async def bridge_claim_write_lease_route(project_id: str, request: Request) -> dict[str, Any]:
+        return await bridge_claim_write_lease(project_id, request, deps=deps_factory())
+```
+
+## `web/routes/gateway_bridge_media.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Awaitable, Callable
+
+import httpx
+from fastapi import FastAPI, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from media.paths import indexed_asset_kind_for_media_kind, relative_media_path_candidates
+
+
+@dataclass(frozen=True)
+class GatewayBridgeMediaDependencies:
+    require_authenticated_user: Callable[[Request], Awaitable[dict[str, Any]]]
+    resolve_authorized_project_dir: Callable[[str, str], Awaitable[Path]]
+    get_assets_persistence: Callable[[Any], Any]
+    media_mirror: Any
+    current_correlation_id: Callable[[], str | None]
+    gateway_log: Callable[..., None]
+    # Optional observer credential resolver (share-token → ShareAccess). Media
+    # signing is a pure read, so a valid view-only link may use it without a
+    # bearer. None disables observer access.
+    resolve_share_access: Callable[[Request, str], Awaitable[Any | None]] | None = None
+
+
+# Per-project asset index cache.
+#
+# Signing is per media FILE, and the studio asks for every visible asset as
+# soon as a workspace opens. Each call previously did its own
+# get_asset_by_rel_path round trip, so opening a project with ~1000 assets
+# fired hundreds of concurrent single-row queries against
+# morpheuswire_project_assets. Measured live on railway-dev 2026-07-24:
+# 326 lookups for one project open, which drained the 100-connection Supabase
+# pool and turned into 500s on unrelated endpoints (/api/economy/*).
+#
+# One paged read per project per TTL, shared by every signing request, with
+# single-flight so a cold cache cannot stampede either.
+_ASSET_INDEX_TTL_SECONDS = 20.0
+_asset_index_cache: dict[str, tuple[float, dict[str, dict[str, Any]]]] = {}
+_asset_index_locks: dict[str, asyncio.Lock] = {}
+
+
+def _normalized_rel_path(value: str) -> str:
+    return Path(value).as_posix().lstrip("./")
+
+
+def reset_asset_index_cache() -> None:
+    """Drop the cached per-project asset index (tests)."""
+    _asset_index_cache.clear()
+    _asset_index_locks.clear()
+
+
+async def _project_asset_index(persistence: Any, project_id: str) -> dict[str, dict[str, Any]]:
+    """logical_path -> asset row for `project_id`, cached briefly."""
+    cached = _asset_index_cache.get(project_id)
+    now = asyncio.get_running_loop().time()
+    if cached is not None and now < cached[0]:
+        return cached[1]
+
+    lock = _asset_index_locks.setdefault(project_id, asyncio.Lock())
+    async with lock:
+        cached = _asset_index_cache.get(project_id)
+        now = asyncio.get_running_loop().time()
+        if cached is not None and now < cached[0]:
+            return cached[1]
+        rows = await persistence.list_project_assets(project_id)
+        index = {
+            _normalized_rel_path(str(row.get("logical_path") or "")): row
+            for row in rows
+            if row.get("logical_path")
+        }
+        _asset_index_cache[project_id] = (now + _ASSET_INDEX_TTL_SECONDS, index)
+        if len(_asset_index_cache) > 50:
+            # Bounded: drop the coldest entries rather than grow unbounded.
+            for key in sorted(_asset_index_cache, key=lambda k: _asset_index_cache[k][0])[:10]:
+                _asset_index_cache.pop(key, None)
+                _asset_index_locks.pop(key, None)
+        return index
+
+
+class BridgeMediaSignedUrlBatchItem(BaseModel):
+    kind: str
+    filename: str
+    ttl: int = 3600
+    width: int | None = None
+    height: int | None = None
+    resize: str | None = None
+    quality: int | None = None
+    format: str | None = None
+
+
+class BridgeMediaSignedUrlBatchRequest(BaseModel):
+    items: list[BridgeMediaSignedUrlBatchItem] = Field(default_factory=list, max_length=80)
+
+
+async def bridge_media_signed_url(
+    project_id: str,
+    request: Request,
+    *,
+    kind: str,
+    filename: str,
+    ttl: int = 3600,
+    width: int | None = None,
+    height: int | None = None,
+    resize: str | None = None,
+    quality: int | None = None,
+    format: str | None = None,
+    deps: GatewayBridgeMediaDependencies,
+) -> dict[str, Any]:
+    """Issue a Supabase Storage signed URL for one media object in this project."""
+    share_access = (
+        await deps.resolve_share_access(request, project_id)
+        if deps.resolve_share_access is not None
+        else None
+    )
+    if share_access is not None:
+        owner_user_id = str(share_access.owner_user_id)
+    else:
+        user = await deps.require_authenticated_user(request)
+        owner_user_id = str(user.get("id") or "")
+    project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
+
+    kind_norm = (kind or "").strip().lower()
+    if kind_norm not in {"covers", "cast", "locations", "props", "frames", "clips", "exports", "misc"}:
+        raise HTTPException(status_code=400, detail=f"Unsupported media kind: {kind}")
+    safe_filename = Path(filename).name
+    if not safe_filename:
+        raise HTTPException(status_code=400, detail="Filename is required.")
+
+    ttl_seconds = max(60, min(int(ttl or 3600), 24 * 3600))
+    transform_kwargs: dict[str, Any] = {
+        "width": width,
+        "height": height,
+        "resize": resize,
+        "quality": quality,
+        "output_format": format,
+    }
+
+    # DB-first branch: cast / locations / props / frames / covers / clips / exports
+    # are stored in morpheuswire_project_assets + project-assets bucket, not user-media.
+    # 'misc' has no indexed project-asset kind and falls through to user-media.
+    indexed_asset_kind = indexed_asset_kind_for_media_kind(kind_norm)
+    indexed_candidates = relative_media_path_candidates(kind_norm, safe_filename)
+    if indexed_asset_kind and indexed_candidates:
+        persistence = deps.get_assets_persistence(None)
+        if persistence is not None:
+            row = None
+            try:
+                index = await _project_asset_index(persistence, project_id)
+            except Exception as exc:
+                deps.gateway_log(
+                    logging.WARNING,
+                    "media_signed_url_db_lookup_failed",
+                    project_id=project_id,
+                    kind=kind_norm,
+                    candidate=",".join(indexed_candidates[:3]),
+                    error=str(exc)[:300],
+                )
+                index = None
+            if index is not None:
+                for candidate in indexed_candidates:
+                    row = index.get(_normalized_rel_path(candidate))
+                    if row:
+                        break
+            if row and row.get("storage_bucket") and row.get("storage_object_path"):
+                try:
+                    signed = await persistence.create_signed_url(
+                        row["storage_bucket"],
+                        row["storage_object_path"],
+                        expires_in=ttl_seconds,
+                        response_content_type=str(row.get("content_type") or "") or None,
+                    )
+                    return {
+                        "url": signed,
+                        "signedUrl": signed,
+                        "object_key": row["storage_object_path"],
+                        "objectKey": row["storage_object_path"],
+                        "bucket": row["storage_bucket"],
+                        "ttlSeconds": ttl_seconds,
+                    }
+                except Exception as exc:
+                    cid = deps.current_correlation_id()
+                    deps.gateway_log(
+                        logging.ERROR,
+                        "media_signed_url_db_sign_failed",
+                        project_id=project_id,
+                        kind=kind_norm,
+                        filename=safe_filename,
+                        logical_path=row.get("logical_path"),
+                        error=str(exc)[:500],
+                        correlation_id=cid,
+                    )
+                    raise HTTPException(
+                        status_code=502,
+                        detail="Media sign failed.",
+                        headers={"x-correlation-id": cid},
+                    )
+            # A DB miss for generated project media is usually an indexing race:
+            # the UI can ask for a cover/frame as soon as phase progress moves,
+            # while the worker is still uploading or upserting the asset row.
+            # Return a pending payload so the client can keep its local fallback
+            # without recording a false warning/error in pipeline_events.
+            deps.gateway_log(
+                logging.INFO,
+                "media_signed_url_db_pending",
+                project_id=project_id,
+                kind=kind_norm,
+                filename=safe_filename,
+                candidates=indexed_candidates,
+            )
+            return {
+                "url": None,
+                "signedUrl": None,
+                "object_key": None,
+                "objectKey": None,
+                "bucket": None,
+                "ttlSeconds": ttl_seconds,
+                "pending": True,
+            }
+
+    object_key = deps.media_mirror.object_path(owner_user_id, project_id, kind_norm, safe_filename)
+    local_path = deps.media_mirror.local_media_path(project_dir, kind_norm, safe_filename)
+    try:
+        result = await deps.media_mirror.create_signed_url(
+            object_key,
+            ttl_seconds=ttl_seconds,
+            **transform_kwargs,
+        )
+    except deps.media_mirror.MediaMirrorUnavailable:
+        raise HTTPException(status_code=503, detail="Media storage is not configured.")
+    except httpx.HTTPStatusError as exc:
+        status_code = exc.response.status_code if exc.response is not None else None
+        if not (
+            status_code in {400, 404}
+            and local_path is not None
+            and local_path.exists()
+            and local_path.is_file()
+        ):
+            if local_path is not None and not local_path.exists():
+                deps.gateway_log(
+                    logging.WARNING,
+                    "media_signed_url_missing",
+                    owner_user_id=owner_user_id,
+                    project_id=project_id,
+                    kind=kind_norm,
+                    filename=safe_filename,
+                    storage_status=status_code,
+                )
+                raise HTTPException(status_code=404, detail="Media asset not found.")
+            cid = deps.current_correlation_id()
+            deps.gateway_log(
+                logging.ERROR,
+                "media_signed_url_failed",
+                owner_user_id=owner_user_id,
+                project_id=project_id,
+                kind=kind_norm,
+                filename=safe_filename,
+                storage_status=status_code,
+                error=str(exc)[:500],
+                correlation_id=cid,
+            )
+            raise HTTPException(
+                status_code=502,
+                detail="Storage sign failed.",
+                headers={"x-correlation-id": cid},
+            )
+        try:
+            await deps.media_mirror.upload_media_file(
+                owner_user_id,
+                project_id,
+                kind_norm,
+                local_path,
+                filename=safe_filename,
+            )
+            result = await deps.media_mirror.create_signed_url(
+                object_key,
+                ttl_seconds=ttl_seconds,
+                **transform_kwargs,
+            )
+            deps.gateway_log(
+                logging.INFO,
+                "media_signed_url_backfilled",
+                owner_user_id=owner_user_id,
+                project_id=project_id,
+                kind=kind_norm,
+                filename=safe_filename,
+            )
+        except deps.media_mirror.MediaMirrorUnavailable:
+            raise HTTPException(status_code=503, detail="Media storage is not configured.")
+        except httpx.HTTPStatusError as retry_exc:
+            cid = deps.current_correlation_id()
+            deps.gateway_log(
+                logging.ERROR,
+                "media_signed_url_backfill_failed",
+                owner_user_id=owner_user_id,
+                project_id=project_id,
+                kind=kind_norm,
+                filename=safe_filename,
+                storage_status=retry_exc.response.status_code if retry_exc.response is not None else None,
+                error=str(retry_exc)[:500],
+                correlation_id=cid,
+            )
+            raise HTTPException(
+                status_code=502,
+                detail="Storage sign failed.",
+                headers={"x-correlation-id": cid},
+            )
+        except Exception as backfill_exc:
+            cid = deps.current_correlation_id()
+            deps.gateway_log(
+                logging.ERROR,
+                "media_signed_url_backfill_failed",
+                owner_user_id=owner_user_id,
+                project_id=project_id,
+                kind=kind_norm,
+                filename=safe_filename,
+                error_type=type(backfill_exc).__name__,
+                error=str(backfill_exc)[:500],
+                correlation_id=cid,
+            )
+            raise HTTPException(
+                status_code=502,
+                detail="Storage backfill failed.",
+                headers={"x-correlation-id": cid},
+            )
+    return result
+
+
+async def bridge_media_signed_url_batch(
+    project_id: str,
+    request: Request,
+    payload: BridgeMediaSignedUrlBatchRequest,
+    *,
+    deps: GatewayBridgeMediaDependencies,
+) -> dict[str, Any]:
+    """Issue signed URLs for multiple media objects in one browser request."""
+    items = payload.items[:80]
+    if not items:
+        return {"items": []}
+
+    share_access = (
+        await deps.resolve_share_access(request, project_id)
+        if deps.resolve_share_access is not None
+        else None
+    )
+    if share_access is not None:
+        user = {"id": str(share_access.owner_user_id)}
+    else:
+        user = await deps.require_authenticated_user(request)
+    resolved_project_dir = await deps.resolve_authorized_project_dir(str(user.get("id") or ""), project_id)
+
+    async def _one(index: int, item: BridgeMediaSignedUrlBatchItem) -> dict[str, Any]:
+        item_deps = GatewayBridgeMediaDependencies(
+            require_authenticated_user=lambda _request: _return_user(user),
+            resolve_authorized_project_dir=lambda _owner_user_id, _project_id: _return_path(resolved_project_dir),
+            get_assets_persistence=deps.get_assets_persistence,
+            media_mirror=deps.media_mirror,
+            current_correlation_id=deps.current_correlation_id,
+            gateway_log=deps.gateway_log,
+        )
+        try:
+            result = await bridge_media_signed_url(
+                project_id,
+                request,
+                kind=item.kind,
+                filename=item.filename,
+                ttl=item.ttl,
+                width=item.width,
+                height=item.height,
+                resize=item.resize,
+                quality=item.quality,
+                format=item.format,
+                deps=item_deps,
+            )
+            return {"index": index, "ok": True, **result}
+        except HTTPException as exc:
+            return {
+                "index": index,
+                "ok": False,
+                "status": exc.status_code,
+                "detail": exc.detail,
+            }
+
+    results = await asyncio.gather(*(_one(index, item) for index, item in enumerate(items)))
+    # #region agent log
+    try:
+        import json as _dbg_json
+        from pathlib import Path as _DbgPath
+        _pending = sum(1 for row in results if isinstance(row, dict) and row.get("pending"))
+        _ok = sum(1 for row in results if isinstance(row, dict) and row.get("ok") and row.get("url"))
+        _fail = sum(1 for row in results if isinstance(row, dict) and not row.get("ok"))
+        _DbgPath(__file__).resolve().parents[2].joinpath("debug-8af2c3.log").open("a", encoding="utf-8").write(_dbg_json.dumps({"sessionId":"8af2c3","hypothesisId":"H5","location":"web/routes/gateway_bridge_media.py:batch","message":"signed url batch result","data":{"project_id":project_id,"requested":len(items),"ok":_ok,"pending":_pending,"fail":_fail},"timestamp":int(__import__("time").time()*1000),"runId":"pre-fix"})+"\n")
+    except Exception:
+        pass
+    # #endregion
+    return {"items": results}
+
+
+async def _return_user(user: dict[str, Any]) -> dict[str, Any]:
+    return user
+
+
+async def _return_path(path: Path) -> Path:
+    return path
+
+
+def register_gateway_bridge_media_routes(
+    app: FastAPI,
+    deps_factory: Callable[[], GatewayBridgeMediaDependencies],
+) -> None:
+    @app.get("/bridge/projects/{project_id}/media/signed-url")
+    async def bridge_media_signed_url_route(
+        project_id: str,
+        request: Request,
+        kind: str,
+        filename: str,
+        ttl: int = 3600,
+        width: int | None = None,
+        height: int | None = None,
+        resize: str | None = None,
+        quality: int | None = None,
+        format: str | None = None,
+    ) -> dict[str, Any]:
+        return await bridge_media_signed_url(
+            project_id,
+            request,
+            kind=kind,
+            filename=filename,
+            ttl=ttl,
+            width=width,
+            height=height,
+            resize=resize,
+            quality=quality,
+            format=format,
+            deps=deps_factory(),
+        )
+
+    @app.post("/bridge/projects/{project_id}/media/signed-urls")
+    async def bridge_media_signed_url_batch_route(
+        project_id: str,
+        request: Request,
+        payload: BridgeMediaSignedUrlBatchRequest,
+    ) -> dict[str, Any]:
+        return await bridge_media_signed_url_batch(
+            project_id,
+            request,
+            payload,
+            deps=deps_factory(),
+        )
+```
 
 ## `web/routes/gateway_bridge_projects.py`
 
@@ -13403,6 +14891,8 @@ async def _authorize_paid_stage_spend(
         authorize_spend_for_gate_approval,
         build_spend_plan,
         gate_approval_rel_path,
+        gate_spend_buffer_multiplier,
+        record_gate_spend_approval,
         spend_authorization_rel_path,
         spend_authorization_required,
     )
@@ -13410,6 +14900,34 @@ async def _authorize_paid_stage_spend(
 
     if not spend_authorization_required():
         return
+
+    async def _publish_durable_records(relative_paths: Sequence[str]) -> None:
+        """Upload spend records, treating a failed upload as fatal.
+
+        Approving the gate and then spawning a job whose spend record never
+        reached Storage is the exact state that burned minutes of authoring
+        before dying on SpendAuthorizationError. Check the *result*, not just
+        for a raised exception: ``_sync_project_asset_if_needed`` logs and
+        returns None on any upload failure (and when persistence is
+        unavailable), so an exception-only guard never fired and this
+        durability promise was not real.
+        """
+        for rel in relative_paths:
+            try:
+                published = await _sync_project_asset_if_needed(project_dir, rel)
+            except Exception as exc:  # noqa: BLE001 - surfaced as a retryable 503
+                published = None
+                upload_error: Exception | None = exc
+            else:
+                upload_error = None
+            if not published:
+                raise HTTPException(
+                    status_code=503,
+                    detail=(
+                        f"Could not persist the spend authorization ({rel}); "
+                        "no provider call was started. Retry the approval."
+                    ),
+                ) from upload_error
 
     def _storyatom_plan(stage_name: str):
         """Price this gate from the Story Atom graph — the thing that authored it.
@@ -13496,6 +15014,30 @@ async def _authorize_paid_stage_spend(
                     f"expected={captured_revision} current={plan_revision}"
                 ),
             )
+        # Per-item billing reserves credits at each provider call, but the
+        # worker's A-to-B binder can only re-finance a revision it holds a gate
+        # voucher for. Skipping the voucher here left the worker with nothing
+        # to bind: live 2026-08-22 frame_generation authored a new revision
+        # mid-job, auto-replan was rejected ("frames awaits an approved gate
+        # voucher"), and the job dead-ended on "Authored Story Atom revision
+        # changed during execution". The voucher must also be uploaded, since
+        # cloud-first hydration excludes reports/.
+        ceiling = round(
+            float(getattr(plan, "estimated_max_usd", 0.0) or 0.0)
+            * gate_spend_buffer_multiplier(stage),
+            6,
+        )
+        if plan is not None and ceiling > 0:
+            record_gate_spend_approval(
+                project_dir,
+                stage=stage,
+                actor_id=actor_id,
+                max_usd=ceiling,
+                gate=gate_name,
+                plan=plan,
+                defer_authoring_binding=defer_authoring_binding,
+            )
+            await _publish_durable_records([gate_approval_rel_path(stage)])
         await create_media_execution_authorization(
             project_dir=project_dir,
             stage=stage,
@@ -13591,32 +15133,10 @@ async def _authorize_paid_stage_spend(
     except (OSError, ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-    # Fatal on failure: approving the gate and then spawning a job whose
-    # spend record never reached Storage is the exact state that burned
-    # minutes of authoring before dying on SpendAuthorizationError.
     durable_records = [gate_approval_rel_path(stage)]
     if not defer_authoring_binding:
         durable_records.append(spend_authorization_rel_path(stage, plan.plan_hash))
-    for rel in durable_records:
-        try:
-            published = await _sync_project_asset_if_needed(project_dir, rel)
-        except Exception as exc:  # noqa: BLE001 - surfaced as a retryable 503
-            published = None
-            _upload_error: Exception | None = exc
-        else:
-            _upload_error = None
-        # Check the RESULT, not just for a raised exception:
-        # sync_project_asset_if_needed logs and returns None on ANY upload
-        # failure (and when persistence is unavailable), so an exception-only
-        # guard never fired and this durability promise was not real.
-        if not published:
-            raise HTTPException(
-                status_code=503,
-                detail=(
-                    f"Could not persist the spend authorization ({rel}); "
-                    "no provider call was started. Retry the approval."
-                ),
-            ) from _upload_error
+    await _publish_durable_records(durable_records)
 
     # The runtime consumes the Storage copy, while finance/audit consumes this
     # central row. Both must exist before the approval can start provider work.
@@ -14371,8 +15891,9 @@ async def _spawn_pipeline_phase_job(
         # A normal enqueue may reuse a prior terminal row that was the
         # media-only half of an A -> B handoff. Reset the one-claim execution
         # mode explicitly so payload preservation cannot skip future authoring.
-        "mediaOnly": False,
-        "media_only": False,
+        # frame_generation is consume-only: pictures were authored in script.
+        "mediaOnly": job_name == "frame_generation" and not retry_targets,
+        "media_only": job_name == "frame_generation" and not retry_targets,
         "skipAuthoringOnce": False,
         "skip_authoring_once": False,
     }
@@ -14504,7 +16025,12 @@ async def _spawn_pipeline_phase_job(
                     project_id=project_id,
                     requested_job_name=job_name,
                 )
-    if target_phase == 5 and not references_downstream_ready and not retry_targets:
+    if (
+        target_phase == 5
+        and not references_downstream_ready
+        and not retry_targets
+        and requested_job_name not in {"frame_generation", "video_generation"}
+    ):
         log(
             "Pipeline",
             "Routing phase 5 request through phase 4 because references are not downstream-ready",
@@ -29886,20 +31412,8 @@ def _build_location_grid_artifact(
     )
     spatial_previs_enabled = _location_spatial_previs_enabled()
     any_grid_available = any(bool((photo_grids.get(k) or {}).get("available")) for k in ("exterior", "interior"))
-    declared = bool(
-        degree_keys
-        or persisted_cells
-        or [str(item).strip() for item in (declared_grid_artifacts or []) if str(item).strip()]
-    )
-    any_cell_available = any(bool(cell.get("available")) for cell in cells)
-    # Default tour mode synthesizes six compass slots. If the planner never
-    # declared a grid and no cell exists on disk, do not advertise pending views.
-    if cells and not any_cell_available and not declared:
-        cells = []
     ready_count = sum(1 for cell in cells if cell["available"])
-    if (cells and ready_count == len(cells) and (primary_available or any_grid_available)) or (
-        not cells and primary_available
-    ):
+    if cells and ready_count == len(cells) and (primary_available or any_grid_available):
         status = "ready"
     elif primary_available or ready_count or rough_available or any_grid_available:
         # Partial grid coverage is expected until every orbital view lands.
@@ -35038,63 +36552,6 @@ def _location_name_map_from_bible(bible: dict[str, Any]) -> dict[str, str]:
     return out
 
 
-def _catalog_lookup(rows: list[dict[str, Any]]) -> dict[str, str]:
-    """Map catalog id and lowercase display name to the canonical entity id."""
-
-    lookup: dict[str, str] = {}
-    for row in rows:
-        if not isinstance(row, dict):
-            continue
-        entity_id = str(row.get("id") or row.get("cid") or "").strip()
-        if not entity_id:
-            continue
-        lookup[entity_id.lower()] = entity_id
-        name = str(row.get("name") or row.get("title") or "").strip().lower()
-        if name:
-            lookup[name] = entity_id
-            if name.startswith("the "):
-                lookup[name[4:]] = entity_id
-    return lookup
-
-
-def _classify_presence_tokens(
-    tokens: list[str],
-    bible: dict[str, Any],
-) -> tuple[list[str], list[str], list[str]]:
-    """Split presence tokens into catalog cast / props / locations.
-
-    Story Atom moments often bag names, state adjectives, and real ids in one
-    participants list. Adjectives such as "played" or "open" are not entities.
-    """
-
-    cast_lookup = _catalog_lookup(list(bible.get("cast") or []))
-    prop_lookup = _catalog_lookup(list(bible.get("props") or []))
-    location_lookup = _catalog_lookup(list(bible.get("locations") or []))
-    cast_ids: list[str] = []
-    prop_ids: list[str] = []
-    location_ids: list[str] = []
-
-    def _add(bucket: list[str], entity_id: str) -> None:
-        if entity_id and entity_id not in bucket:
-            bucket.append(entity_id)
-
-    for raw in tokens:
-        token = str(raw or "").strip()
-        if not token:
-            continue
-        key = token.lower()
-        if token.startswith(("cast_", "xtr_", "crd_")) or key in cast_lookup:
-            _add(cast_ids, cast_lookup.get(key, token))
-            continue
-        if token.startswith("prop_") or key in prop_lookup:
-            _add(prop_ids, prop_lookup.get(key, token))
-            continue
-        if token.startswith(("loc_", "subloc_")) or key in location_lookup:
-            _add(location_ids, location_lookup.get(key, token))
-            continue
-    return cast_ids, prop_ids, location_ids
-
-
 def _outline_scene_projection(
     frames: list[dict[str, Any]],
     *,
@@ -36516,12 +37973,7 @@ def _socket_skeleton_plan(
                     for item in (moment.get("participants") or moment.get("cast") or [])
                     if str(item or "").strip()
                 ]
-                moment_cast, moment_props, moment_locations = _classify_presence_tokens(
-                    participants, bible
-                )
-                cast_ids.extend(moment_cast)
-                prop_ids.extend(moment_props)
-                location_ids.extend(moment_locations)
+                cast_ids.extend(participants)
                 frames.append(
                     {
                         "localFrame": index,
@@ -36537,10 +37989,10 @@ def _socket_skeleton_plan(
                         "camera": "",
                         "shotTypeTag": "",
                         "shotDescription": "",
-                        "locationId": moment_locations[-1] if moment_locations else "",
-                        "cast": moment_cast,
+                        "locationId": "",
+                        "cast": participants,
                         "castVariants": {},
-                        "props": moment_props,
+                        "props": [],
                         "hasDialogue": False,
                         "dialogue": "",
                         "dialogueLines": [],
@@ -38778,7 +40230,7 @@ def derive_storyatom_status(
         status = "generating_references"
     elif _approved(approvals, "outline"):
         status = "entity_review"
-    elif facts["has_story"]:
+    elif facts.get("outline_authored"):
         status = "skeleton_review"
     else:
         status = "onboarding"
@@ -46617,42 +48069,18 @@ def _phase1_skeleton_success_contract_issues(project_dir: Path) -> list[str]:
     # Demanding them here failed every trailer job when the per-scope plans
     # landed (live: "Interknotted ep1", 2026-08-04), and would now fail every
     # job for the same reason.
-    # Measured against Story Atom, which is the author. This used to count
-    # scenes on narrative_graph.v5.json — a derived artifact — so a translate
-    # that produced nothing reported the story itself as missing, and a project
-    # with a full synopsis, cast, locations and chronicle failed its own success
-    # contract with "0 scenes". Ask the writer whether it wrote, not the copy.
+    # Measured against Story Atom through the shared readiness monitor.
+    # File existence is not graphing-done. The outline owes chronology,
+    # cast, and locations. Ask the writer whether it wrote, not a derived copy.
     try:
-        from pipeline.storyatom.v15_graph import story_counts
+        from pipeline.storyatom.readiness import outline_issues
 
-        counts = story_counts(project_dir)
+        return outline_issues(project_dir)
     except Exception:  # noqa: BLE001 - a contract must never crash the job
         LOGGER.warning(
             "phase1_contract_story_counts_failed project_dir=%s", project_dir, exc_info=True
         )
         return []
-
-    if not counts.get("nodes"):
-        return [
-            "Story Atom produced no graph after atom_outline "
-            "(no story_atom/<id>/graph/project_graph.json, or it is unreadable)"
-        ]
-
-    # The chronology is what the outline exists to produce: `chrono_agent` at
-    # wave 3 indexing the source into `chr_`. It is also what the whole rest of
-    # the ladder reads — scenes, beats, dialogue and states all cite it — so an
-    # outline that declared a cast and a world but indexed no story is not an
-    # outline anyone can approve, however populated it looks on the tab.
-    if not counts.get("moments"):
-        return [
-            "Story Atom finished with no chronology after atom_outline "
-            "(no chr_ nodes: the source was never indexed)"
-        ]
-    if not counts.get("cast"):
-        return ["atom_outline missing cast after Story Atom enrich"]
-    if not counts.get("locations"):
-        return ["atom_outline missing locations after Story Atom world/enrich"]
-    return []
 
 
 def _media_job_empty_progress_contract_issues(
@@ -48843,6 +50271,7 @@ async def _requeue_transient_supabase_job(
     payload: dict[str, Any] | None = None,
     reason: str,
     error_summary: str,
+    project_dir: Path | None = None,
 ) -> bool:
     current = None
     try:
@@ -48864,6 +50293,20 @@ async def _requeue_transient_supabase_job(
     ):
         return True
     requeue_payload = _clear_dispatch_revision_metadata(dict(payload or {}))
+    if project_dir is not None:
+        try:
+            from pipeline.storyatom.consumption import resolve_presentation_revision
+
+            packaged, _source, _available = resolve_presentation_revision(project_dir)
+        except Exception:
+            packaged = ""
+        packaged = str(packaged or "").strip()
+        if packaged:
+            requeue_payload["expected_authoring_revision"] = packaged
+            requeue_payload["expectedAuthoringRevision"] = packaged
+            requeue_payload["current_authoring_revision"] = packaged
+            requeue_payload["currentAuthoringRevision"] = packaged
+            requeue_payload["revisionState"] = "current"
     requeue_payload.update(
         {
             "interrupted_at": _utc_iso(),
@@ -52114,7 +53557,34 @@ async def _run_claimed_job_body(
         story_atom_active = bool(open_story_atom_graph(project_dir).ready)
     except Exception:  # noqa: BLE001 - legacy projects remain unfenced
         story_atom_active = False
+    will_author_story_atom = False
     if story_atom_active:
+        from pipeline.ensemble.worker_bridge import (
+            DIRECT_PHASE_BY_OPERATION,
+            normalize_pipeline_operation,
+        )
+
+        operation_name = normalize_pipeline_operation(job_key)
+        media_only_claim = bool(
+            payload.get("mediaOnly")
+            or payload.get("media_only")
+            or payload.get("skipAuthoringOnce")
+            or payload.get("skip_authoring_once")
+        )
+        retry_targets = payload.get("retryTargets")
+        if not isinstance(retry_targets, list):
+            retry_targets = payload.get("retry_targets")
+        targeted_retry = bool(
+            isinstance(retry_targets, list)
+            and any(str(item or "").strip() for item in retry_targets)
+        )
+        will_author_story_atom = (
+            bool(operation_name)
+            and DIRECT_PHASE_BY_OPERATION.get(operation_name) is not None
+            and not media_only_claim
+            and not targeted_retry
+        )
+    if story_atom_active and not will_author_story_atom:
         current_authoring_revision_value = ""
         revision_error = ""
         try:
@@ -54166,6 +55636,7 @@ async def _run_claimed_job_body(
                     payload=progress_state.snapshot_payload(target_phase=target_phase),
                     reason="phase_6_subprocess_transient_supabase_5xx",
                     error_summary=transient_summary,
+                    project_dir=project_dir,
                 )
                 if requeued:
                     if usage_handle is not None and tracker is not None:
@@ -54210,6 +55681,7 @@ async def _run_claimed_job_body(
                             "A Story Atom authoring response was structurally unreadable; "
                             "the preserved checkpoint will be retried."
                         ),
+                        project_dir=project_dir,
                     )
                     if requeued:
                         if usage_handle is not None and tracker is not None:
@@ -54307,6 +55779,7 @@ async def _run_claimed_job_body(
                             "Authoring changed the Story Atom revision; requeued "
                             "to replan against the authored revision."
                         ),
+                        project_dir=project_dir,
                     )
                     if requeued:
                         if usage_handle is not None and tracker is not None:

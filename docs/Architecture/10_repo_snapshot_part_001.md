@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-22T10:27:23.180510+00:00`
+- Generated at: `2026-08-22T13:53:10.585468+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
-- Included files: `2055`
-- Text files embedded: `2012`
+- Included files: `2059`
+- Text files embedded: `2016`
 - Binary files summarized: `43`
-- Total bytes scanned: `32623715`
+- Total bytes scanned: `31946334`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -57732,7 +57732,7 @@ export function DetailPanel() {
     const tour = locationTourComposite(entity);
     const gridCompositeUrl = tour?.url || null;
     const availableCells = cells.filter((cell) => Boolean(cell.available && cell.imageUrl));
-    const showCellStrip = availableCells.length > 0;
+    const showCellStrip = cells.length > 0;
     const lightboxItems: LightboxItem[] = [
       ...(gridCompositeUrl
         ? [{
@@ -57751,11 +57751,14 @@ export function DetailPanel() {
     ];
     // The raw mode is a layout code (`spatial_tour_2x3`). What the reader
     // cares about is how many angles of the place they are looking at.
-    const modeLabel = availableCells.length
-      ? `${availableCells.length} view${availableCells.length === 1 ? '' : 's'}`
-      : artifact?.primary?.available
-        ? 'Primary view'
-        : 'No views yet';
+    const modeLabel =
+      artifact?.mode === 'spatial_tour_2x3'
+        ? '6 views'
+        : artifact?.mode === 'cardinal_2x2'
+          ? '4 views'
+          : artifact?.mode
+            ? String(artifact.mode).replace(/_/g, ' ')
+            : 'Part of this place';
     return (
       <section className="location-sublocation-card" key={entity.id} data-testid={`location-sublocation-card-${entity.id}`}>
         <div className="location-sublocation-header">
@@ -57814,14 +57817,14 @@ export function DetailPanel() {
               );
             })}
           </div>
-        ) : !artifact?.primary?.available ? (
+        ) : (
           // No cells authored yet. The hero used to carry this pending
           // state; keep an affordance so the card is not an empty shell.
           <div className="location-cardinal-cell-pending" data-testid={`location-sublocation-pending-${entity.id}`}>
             <MapPin size={18} />
             <span>Grid pending</span>
           </div>
-        ) : null}
+        )}
       </section>
     );
   };
@@ -77561,35 +77564,11 @@ import type { Entity, Scene } from '../types';
 
 function displayName(id: string, names: Record<string, string>): string {
   return names[id] || id
-    .replace(/^(cast|prop|loc|subloc)_/, '')
+    .replace(/^(cast|prop|loc)_/, '')
     .split('_')
     .filter(Boolean)
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join(' ');
-}
-
-export function outlineEntityKind(
-  entityId: string,
-  entities: Entity[],
-): 'cast' | 'prop' | 'location' | null {
-  const exact = entities.find((entity) => entity.id === entityId);
-  if (exact?.type === 'cast' || exact?.type === 'prop' || exact?.type === 'location') {
-    return exact.type;
-  }
-  if (entityId.startsWith('prop_')) return 'prop';
-  if (entityId.startsWith('loc_') || entityId.startsWith('subloc_')) return 'location';
-  if (entityId.startsWith('cast_') || entityId.startsWith('xtr_') || entityId.startsWith('crd_')) {
-    return 'cast';
-  }
-  const lowered = entityId.replace(/^the\s+/i, '').toLowerCase();
-  const named = entities.find((entity) => {
-    const name = (entity.name || '').replace(/^the\s+/i, '').toLowerCase();
-    return Boolean(name) && name === lowered;
-  });
-  if (named?.type === 'cast' || named?.type === 'prop' || named?.type === 'location') {
-    return named.type;
-  }
-  return null;
 }
 
 function textValue(value: unknown): string {
@@ -77683,14 +77662,13 @@ interface SceneOutlineCardProps {
 /** Outline-only scene card. Beat, frame, and staging detail belongs downstream. */
 export function SceneOutlineCard({ scene, entities = [] }: SceneOutlineCardProps) {
   const names = Object.fromEntries(entities.map((entity) => [entity.id, entity.name || entity.id]));
+  const entityTypes = Object.fromEntries(entities.map((entity) => [entity.id, entity.type]));
   const entityIds = Array.from(new Set([
     ...(scene.presentEntityIds ?? []),
     ...(scene.characters ?? []),
     ...(scene.propsPresent ?? []),
     ...(scene.locationId ? [scene.locationId] : []),
-  ].filter(Boolean)))
-    .map((entityId) => ({ entityId, kind: outlineEntityKind(entityId, entities) }))
-    .filter((item): item is { entityId: string; kind: 'cast' | 'prop' | 'location' } => item.kind !== null);
+  ].filter(Boolean)));
   const title = textValue(scene.title) || textValue(scene.heading) || `Scene ${scene.number}`;
   const synopsis = textValue(scene.summary) || textValue(scene.synopsis) || textValue(scene.description) || textValue(scene.start);
   const dialogue = dialogueLines(scene);
@@ -77705,10 +77683,10 @@ export function SceneOutlineCard({ scene, entities = [] }: SceneOutlineCardProps
         </div>
         {entityIds.length > 0 ? (
           <div className="scene-card-entity-rail" aria-label="Scene entities">
-            {entityIds.slice(0, 12).map(({ entityId, kind }) => (
+            {entityIds.slice(0, 12).map((entityId) => (
               <span key={entityId} className="outline-entity-pill">
                 <span>{displayName(entityId, names)}</span>
-                <small>{kind}</small>
+                <small>{entityTypes[entityId] || (entityId.startsWith('prop_') ? 'prop' : entityId.startsWith('loc_') ? 'location' : 'cast')}</small>
               </span>
             ))}
           </div>
@@ -140236,7 +140214,7 @@ It replaces the prior accumulated notes with the current rebuild contract.
 
 1. `../morpheus_wire_v0.2.1.md` — controlling product/pipeline truth
 2. `../Architecture/GRAPH_V5_ENSEMBLE_PIPELINE.md` — implemented runtime map
-3. `../storyatom_consumption_and_progression.md` — Story Atom adapter and progression authority
+3. `../storyatom_consumption_and_progression.md` — Story Atom adapter, graph-shape monitor, and progression authority
 4. `../Architecture/NATIVE_3D_ENGINE.md` — native renderer guidance
 5. `../Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`
 6. `../Architecture/PRODUCTION_OPERATIONS.md`
@@ -140313,7 +140291,9 @@ infer relationships, calculate missing story facts, select creative defaults,
 or synthesize content. Determinism belongs only to packaging: stable validation,
 serialization, ordering, gap reporting, and the package fingerprint carried on
 the wire as `authoring_revision`. That fingerprint identifies packaged
-agent-authored truth; it does not author the truth.
+agent-authored truth; it does not author the truth. Morpheus paid media reads
+that stamp and does not rewrite Story Atom nodes. Picture authoring happens in
+`script_generation`; `frame_generation` is consume-only.
 
 Wave 9 writes frame-local primary and continuation video prompts with local
 timestamps and a ten-second maximum. Morpheus consumes those fields directly;
@@ -140433,15 +140413,11 @@ The staged authoring report uses the active graph-v5 phase names:
 | Phase | Testbed stage |
 |---|---|
 | 0 | Source freeze |
-| 1 | World / Story / Cast |
+| 1 | World / Story / Scene / Cast |
 | 2 | Prop / Spatial BUILD |
 | 3 | Beat / ACTS |
-| 4 | Story Atom frame images |
+| 4 | Mechanical six-camera frames |
 | 5 | Scope media plan |
-
-Phase 3 (waves 4-5) requires `DEEPSEEK_API` or the local alias `DEEPSEEK_API_KEY`.
-Phase 1 is the reading (world/cast/locations/props). The cut (scenes/events/beats)
-is phase 3 after references.
 
 Billable work remains a separate operation. `--render` may be repeated in live
 mode for `references`, `frames`, `clips`, and `export`. The existing immutable
@@ -144647,7 +144623,8 @@ Mechanical graph / package compilation
         ↓
 authoring_revision  (immutable contract)
         ↓
-pipeline.storyatom.consumption   ← one adapter
+pipeline.storyatom.readiness     ← one graph-shape monitor
+pipeline.storyatom.consumption   ← one package adapter
         ↓
 Morpheus control (schedule / gate / spend)
         ↓
@@ -144715,6 +144692,34 @@ reference contracts never fall back to graph-field reconstruction.
 The packaged fingerprint *is* the authored revision. Workers that hydrate
 the Store may pass an explicit Store hash to fence execution. Web pods use
 the handoff.
+
+Paid media never rewrites Story Atom. `script_generation` runs Story Atom
+stages 3 and 4 (beats, then `image_` leaves). `frame_generation` only
+renders that frozen handoff. `video_generation` may still invoke Story Atom
+waves 9-11 because clip packages need rendered-frame context; after that
+child exits, Morpheus adopts the new packaged `authoring_revision` and
+renders. It does not fail-close on the planned next-wave stamp.
+
+## Graphing-done is one monitor
+
+`pipeline.storyatom.readiness` is the only read of Story Atom CID prefixes
+for "has this stage been authored?". It does not change Story Atom data.
+It inventories the prefixes and fields image/video generation consume.
+
+| Fact | Graphing-done contract | Not this |
+| --- | --- | --- |
+| `outline_authored` | `chr_` + `cast_` + `loc_` + at least one node | a `store.db` or `project_graph.json` file existing |
+| `script_authored` | film/short-film `beat_`; comic `page_` + `panel_`; trailer `cut_` | outline `chr_` or `mov_` nodes |
+| `pictures_packaged` | every `frame_`/`evt_`/`panel_` has an `image_` leaf | a rendered PNG existing |
+| video packages | current provider-ready Video v2 packages | a `video_prompts.json` file existing |
+
+Approvals stay in progression. Durable renders stay in production state.
+`has_story` still means "the graph has nodes"; it is not outline-complete.
+
+`adapter.stage1_complete`, `stage3_complete`, `stage4_complete`,
+`StoryAtomGraph.gate_facts()`, the worker outline contract, and
+progression all read this monitor. Stage-specific reinterpretation of
+Story Atom output is not allowed.
 
 ## Operations vs attempts
 
@@ -193649,12 +193654,12 @@ class EnsemblePipeline:
                 )
 
     def _phase1_storyatom(self) -> NarrativeGraphV5:
-        """Atom outline: Story Atom waves 1–3.5 (world/story/cast/locations/props).
+        """Atom outline: Story Atom phases 1–4 (world/story/enrich/scenes).
 
         Product operation name: ``atom_outline``. Runs the vendor Story Atom
-        reading, translates into graph-v5, then materializes Studio outline
-        artifacts (markdown + bible) from that graph only — no separate
-        legacy skeleton authoring path. Scene and beat waves are stage 3.
+        plan through scenes, translates into graph-v5, then materializes Studio
+        outline artifacts (markdown + bible) from that graph only — no separate
+        legacy skeleton authoring path.
 
         The translated checkpoint preserves the phase-0 project node (gates,
         registry/prompt-stack hashes, engine id) via ``existing_graph`` and is
@@ -197575,7 +197580,7 @@ GATE_CONTRACTS: tuple[GateContinueContract, ...] = (
         stop_status="script_review",
         evidence=("beats", "compiled_acts", "continuity_evidence"),
         continue_operation="frame_generation",
-        resume_phase=4,
+        resume_phase=None,
         requires_approved=("outline", "entity", "references"),
     ),
     GateContinueContract(
@@ -199429,11 +199434,16 @@ __all__ = [
 ```python
 """Studio/worker bridge for the Story Atom-native Morpheus pipeline.
 
-Authoring operations execute Story Atom stages directly. Media operations read
-that package and Morpheus production state through ``pipeline.media.cli``. The
-retired REP/legacy orchestrator is never invoked — scenes tell beats what to
-do, beats are separate per-scene agent calls, and Story Atom authors frame
-descriptions after the script approval gate.
+Authoring operations execute Story Atom stages directly. Media operations only
+read the packaged handoff and Morpheus production state through
+``pipeline.media.cli``. They do not rewrite Story Atom nodes. The retired
+REP/legacy orchestrator is never invoked.
+
+Picture authoring (waves 6-8 / ``image_`` leaves) runs in ``script_generation``
+so ``frame_generation`` is consume-only. Video directing (waves 9-11) still
+runs in ``video_generation`` because it needs rendered-frame context; after
+that child exits, Morpheus adopts Story Atom's packaged ``authoring_revision``
+and renders. It does not fail-close on the planned next-wave stamp.
 """
 
 from __future__ import annotations
@@ -199474,6 +199484,9 @@ DIRECT_PHASE_BY_OPERATION = {
     # Keep this after the contract expansion: the legacy pre-assets contract
     # also names preproduction_build and would otherwise restore phase 2.
     "preproduction_build": None,
+    # Pictures are authored during script_generation. Frames only consume
+    # the packaged handoff; do not invoke Story Atom again.
+    "frame_generation": None,
 }
 # Native media render executed after (or instead of) the authoring phase.
 RENDER_BY_OPERATION = {
@@ -199685,6 +199698,10 @@ def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
     ):
         label = "Spatial_build_phase_2" if phase == 2 else f"Story_Atom_authoring_stage_{phase}"
         plan.append((label, _phase_command(args, phase)))
+        if operation == "script_generation":
+            # Story Atom authors picture leaves here so the later frames job
+            # is a consume-only render against a frozen packaged revision.
+            plan.append(("Story_Atom_authoring_stage_4", _phase_command(args, 4)))
     if render is None:
         return plan
     if targeted_media_retry:
@@ -199760,6 +199777,20 @@ def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
     # its own operation, routed by ensemble_next_operation once video is
     # approved.
     return plan
+
+
+def _with_expected_revision(command: list[str], revision: str) -> list[str]:
+    """Point an already-built media child at Story Atom's packaged stamp."""
+    rewritten = list(command)
+    flag = "--expected-authoring-revision"
+    value = str(revision or "").strip()
+    if not value:
+        return rewritten
+    if flag in rewritten:
+        rewritten[rewritten.index(flag) + 1] = value
+    else:
+        rewritten.extend([flag, value])
+    return rewritten
 
 
 async def _run_child(command: list[str], active: dict[str, asyncio.subprocess.Process]) -> int:
@@ -199844,6 +199875,13 @@ async def _main_async(args: argparse.Namespace) -> int:
     plan = build_command_plan(args)
     operation = _operation(args) or ""
     if not plan:
+        if operation == "frame_generation":
+            print(
+                f"SUBSTAGE phase={args.target_phase} stage={PIPELINE_ENGINE} "
+                "label=Consume_only_no_frame_render",
+                flush=True,
+            )
+            return 0
         if operation in PARK_ONLY_OPERATIONS:
             return _complete_entity_review_park(args)
         if operation in FENCE_COMPLETED_OPERATIONS:
@@ -199873,16 +199911,6 @@ async def _main_async(args: argparse.Namespace) -> int:
             next_label.startswith("Native_media_")
             for next_label, _next_command in plan[index + 1 :]
         )
-        if stage_label.startswith("Story_Atom_authoring_stage_") and future_media_child:
-            # A normal authoring+media operation is deliberately split into
-            # two project-fenced claims.  Validate input A immediately before
-            # the authoring process: a revision that drifted after the queue
-            # claim may not be silently adopted as that child's input.
-            try:
-                _require_expected_authoring_revision(args)
-            except Exception as exc:  # noqa: BLE001 - deterministic worker signal
-                print(f"FAIL: {exc}", flush=True)
-                return 75
         if stage_label.startswith("Native_media_"):
             try:
                 _require_expected_authoring_revision(args)
@@ -199894,13 +199922,23 @@ async def _main_async(args: argparse.Namespace) -> int:
             return code
         if (
             stage_label.startswith("Story_Atom_authoring_stage_")
-            and str(getattr(args, "expected_authoring_revision", "") or "").strip()
             and future_media_child
         ):
-            from pipeline.storyatom.adapter import current_authoring_revision
+            from pipeline.storyatom.consumption import resolve_presentation_revision
 
-            old_revision = str(args.expected_authoring_revision).strip()
-            new_revision = str(current_authoring_revision(args.project_dir) or "").strip()
+            packaged, _source, _available = resolve_presentation_revision(
+                args.project_dir
+            )
+            new_revision = str(packaged or "").strip()
+            if not new_revision:
+                from pipeline.storyatom.adapter import current_authoring_revision
+
+                new_revision = str(
+                    current_authoring_revision(args.project_dir) or ""
+                ).strip()
+            old_revision = str(
+                getattr(args, "expected_authoring_revision", "") or ""
+            ).strip()
             if not new_revision:
                 print(
                     "FAIL: authoring_revision_replan_required: "
@@ -199908,23 +199946,21 @@ async def _main_async(args: argparse.Namespace) -> int:
                     flush=True,
                 )
                 return 75
-            # Always stop before paid media, including the idempotent A -> A
-            # case.  The first claim holds only an unbound graph-floor voucher
-            # and credit reservation.  The owning worker binds those to the
-            # actual authoring output and atomically queues a media-only claim;
-            # provider work can therefore never run against an uncommitted A.
-            print(
-                "AUTHORING_REVISION_TRANSITION "
-                f"old={old_revision} new={new_revision} "
-                f"operation={operation}",
-                flush=True,
-            )
-            print(
-                "FAIL: authoring_revision_replan_required: "
-                f"old={old_revision} new={new_revision}",
-                flush=True,
-            )
-            return 75
+            # Story Atom just packaged the next wave. Morpheus does not rewrite
+            # that graph. Adopt the stamped authoring_revision and continue
+            # into consume-only media in this same claim.
+            if new_revision != old_revision:
+                print(
+                    "AUTHORING_REVISION_ADOPTED "
+                    f"old={old_revision or 'none'} new={new_revision} "
+                    f"operation={operation}",
+                    flush=True,
+                )
+                args.expected_authoring_revision = new_revision
+                plan[index + 1 :] = [
+                    (next_label, _with_expected_revision(next_command, new_revision))
+                    for next_label, next_command in plan[index + 1 :]
+                ]
         if stop_requested.is_set():
             return 130
     return 0
@@ -390555,6 +390591,11 @@ remain in their migration module but are not loaded by this runtime package.
 
 from __future__ import annotations
 
+from pipeline.storyatom.readiness import (
+    inspect_project,
+    inspect_sandbox,
+    outline_issues,
+)
 from pipeline.storyatom.adapter import (
     ATOM_OUTLINE_PHASES,
     DEFAULT_TIMEOUT_SECONDS,
@@ -390608,6 +390649,9 @@ __all__ = [
     "run_stage4",
     "sandbox_root",
     "select_intake_files",
+    "inspect_project",
+    "inspect_sandbox",
+    "outline_issues",
     "stage_phases",
     "storyatom_project_id",
 ]
@@ -390901,9 +390945,20 @@ def intake_complete(sandbox_dir: Path | str) -> bool:
     return (root / "source" / "grid.json").is_file() or (root / "source" / "source_grid.json").is_file()
 
 
-def stage1_complete(sandbox_dir: Path | str) -> bool:
+def _outline_artifacts_present(sandbox_dir: Path | str) -> bool:
     root = Path(sandbox_dir)
-    return (root / "store.db").is_file() or (root / "graph" / "project_graph.json").is_file() or (root / "graph" / "scenes.json").is_file()
+    return (root / "store.db").is_file() or (root / "graph" / "project_graph.json").is_file()
+
+
+def stage1_complete(sandbox_dir: Path | str) -> bool:
+    """True when the outline CID contract is present, not merely a graph file.
+
+    File existence is not graphing-done. The outline owes chronology, cast,
+    and locations. See ``pipeline.storyatom.readiness.outline_shape``.
+    """
+    from pipeline.storyatom.readiness import inspect_sandbox
+
+    return inspect_sandbox(sandbox_dir).outline.complete
 
 
 def store_checkpoint_complete(sandbox_dir: Path | str) -> bool:
@@ -390914,74 +390969,22 @@ def store_checkpoint_complete(sandbox_dir: Path | str) -> bool:
         return False
 
 
-def _packaged_node_cids(sandbox_dir: Path | str) -> set[str]:
-    from pipeline.storyatom.v15_graph import _load_packaged_graph_files, _node_cids, store_node_cids
-    packaged = _load_packaged_graph_files(sandbox_dir)
-    return _node_cids(packaged) | store_node_cids(sandbox_dir)
-
-
-def _json_has_nonempty_rows(path: Path, *keys: str) -> bool:
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        return False
-    if isinstance(payload, list):
-        return bool(payload)
-    if not isinstance(payload, dict):
-        return False
-    if any(isinstance(payload.get(key), list) and bool(payload[key]) for key in keys):
-        return True
-    by_scene = payload.get("by_scene")
-    return isinstance(by_scene, dict) and any(
-        isinstance(group, dict) and any(isinstance(group.get(key), list) and bool(group[key]) for key in keys)
-        for group in by_scene.values()
-    )
-
-
 def _stage3_package_complete(sandbox_dir: Path | str, scope: str) -> bool:
-    authored = _packaged_node_cids(sandbox_dir)
-    normalized = WIRE_SCOPE_TO_STORYATOM.get(str(scope or "").strip().lower(), scope)
-    if normalized == "comic":
-        return any(cid.startswith("page_") for cid in authored) and any(cid.startswith("panel_") for cid in authored)
-    if normalized == "trailer":
-        return any(cid.startswith("cut_") for cid in authored)
-    return any(cid.startswith("beat_") for cid in authored)
+    from pipeline.storyatom.readiness import inspect_sandbox
+
+    return inspect_sandbox(sandbox_dir, scope).script.complete
 
 
 def stage3_complete(sandbox_dir: Path | str, storyatom_scope: str = "") -> bool:
-    root = Path(sandbox_dir)
-    scope = str(storyatom_scope or "").strip().lower()
-    if scope in WIRE_SCOPE_TO_STORYATOM:
-        scope = WIRE_SCOPE_TO_STORYATOM[scope]
-    graph_path = root / "graph" / "project_graph.json"
-    if scope == "comic":
-        if graph_path.is_file():
-            cids = _packaged_node_cids(root)
-            return any(cid.startswith("page_") for cid in cids) and any(cid.startswith("panel_") for cid in cids)
-        return _json_has_nonempty_rows(root / "graph" / "pages.json", "pages", "nodes") and _json_has_nonempty_rows(root / "graph" / "panels.json", "panels", "nodes")
-    if scope == "trailer":
-        if graph_path.is_file():
-            return any(cid.startswith("cut_") for cid in _packaged_node_cids(root))
-        return _json_has_nonempty_rows(root / "graph" / "scenes.json", "cuts", "scenes", "nodes") or _json_has_nonempty_rows(root / "agents" / "phase_04_cut" / "output.json", "cuts", "scenes", "nodes")
-    if graph_path.is_file():
-        return any(cid.startswith("beat_") for cid in _packaged_node_cids(root))
-    return _json_has_nonempty_rows(root / "graph" / "beats.json", "beats", "nodes") or _json_has_nonempty_rows(root / "agents" / "phase_05_beats" / "output.json", "beats", "nodes")
+    from pipeline.storyatom.readiness import inspect_sandbox
+
+    return inspect_sandbox(sandbox_dir, storyatom_scope).script.complete
 
 
 def stage4_complete(sandbox_dir: Path | str, storyatom_scope: str = "") -> bool:
-    cids = _packaged_node_cids(sandbox_dir)
-    if not cids:
-        return False
-    scope = WIRE_SCOPE_TO_STORYATOM.get(str(storyatom_scope or "").strip().lower(), str(storyatom_scope or "").strip().lower())
-    if scope == "comic":
-        pictures = {cid for cid in cids if cid.startswith("panel_")}
-    else:
-        pictures = {cid for cid in cids if cid.startswith("frame_")}
-        if not pictures:
-            pictures = {cid for cid in cids if cid.startswith("evt_")}
-    if not pictures:
-        return False
-    return all(f"image_{cid}" in cids for cid in pictures)
+    from pipeline.storyatom.readiness import inspect_sandbox
+
+    return inspect_sandbox(sandbox_dir, storyatom_scope).pictures.complete
 
 
 def stage_video_complete(
@@ -391349,6 +391352,21 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
         else:
             if not export.ok:
                 logger.warning("storyatom graph export after stage 1 failed (translate may be empty): %s", export.stderr_tail or export.stdout_tail)
+        if _outline_artifacts_present(sandbox_dir) and not stage1_complete(sandbox_dir):
+            try:
+                from pipeline.storyatom.v15_graph import refresh_project_graph_if_store_ahead
+
+                refresh_project_graph_if_store_ahead(sandbox_dir)
+            except Exception:
+                logger.warning("stage1_store_projection_refresh_failed sandbox=%s", sandbox_dir, exc_info=True)
+        if _outline_artifacts_present(sandbox_dir) and not stage1_complete(sandbox_dir):
+            from pipeline.storyatom.readiness import inspect_sandbox
+
+            missing = ", ".join(inspect_sandbox(sandbox_dir).outline.missing) or "outline nodes"
+            raise StoryAtomStageError(
+                "story-atom stage 1 returned success without a complete outline "
+                f"at {sandbox_dir} (need chr_, cast_, loc_; missing {missing})"
+            )
     return result
 
 
@@ -391397,22 +391415,8 @@ def run_stage4(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
         return StoryAtomRunResult(ok=True, returncode=0, phases=(), sandbox_dir=sandbox_dir, project_id=project_id, stdout_tail=f"scope {scope!r} has an empty stage-4 wave plan; nothing to run")
     if stage4_complete(sandbox_dir, scope):
         logger.info("storyatom stage 4 already authored every picture and its image leaf for scope %r; skipping waves %s so the render can run", scope, ",".join(str(wave) for wave in waves))
-        # Pictures can exist while generation_packages.json is still a cast-only
-        # checkpoint. Skipping wave 8 then left frames unexecutable (live D049:
-        # two ready frame nodes, handoff with 16 reference packages only).
-        try:
-            export = engine.package(sandbox_root=sandbox, project_id=project_id)
-        except StoryAtomError as exc:
-            raise StoryAtomStageError(
-                f"story-atom canonical package after skipped stage 4 raised: {exc}"
-            ) from exc
-        if not export.ok:
-            raise StoryAtomStageError(
-                "story-atom canonical package after skipped stage 4 failed: "
-                + (export.stderr_tail or export.stdout_tail or "no vendor detail")
-            )
         return StoryAtomRunResult(ok=True, returncode=0, phases=(), sandbox_dir=sandbox_dir, project_id=project_id,
-            stdout_tail="stage 4 already complete: every picture carries an image_ leaf; skipped waves 6-8 and refreshed generation packages so the frame render can run")
+            stdout_tail="stage 4 already complete: every picture carries an image_ leaf; skipped waves 6-8 so the frame render can run")
     result = engine.run_waves(sandbox_root=sandbox, project_id=project_id, waves=waves, frame_budget=project_frame_budget_int(root, config))
     if result.ok and "8" not in {str(wave) for wave in waves}:
         try:
@@ -394024,20 +394028,10 @@ class StoryAtomGraph:
         )
         return rows
 
-    def stage3_authored(self) -> bool:
-        """Whether the scope-specific post-outline authoring pass landed.
+    def _readiness(self, *, require_scope: bool = True):
+        """Read-only Story Atom shape. Never mutates the vendored graph."""
+        from pipeline.storyatom.readiness import inspect_graph, _unavailable
 
-        Wave 3.5 authors ``mov_`` nodes for every scope, so movement presence
-        cannot prove that Morpheus' later Script/Layout step ran.  Treating it
-        as that proof made a fresh comic jump from Outline Review directly to
-        Script Review, where accepting the apparent gate backfilled every
-        intervening approval.
-
-        Story Atom's Stage 3 output is scope-specific: film-family projects
-        author beats, comics author pages *and* panels, and trailers author cut
-        containers.  Read those authored nodes directly instead of inferring a
-        later stage from an earlier wave's movement plan.
-        """
         try:
             from pipeline.storyatom.adapter import project_scope
 
@@ -394048,24 +394042,28 @@ class StoryAtomGraph:
                 self.project_dir,
                 exc,
             )
-            return False
-        if scope == "comic":
-            return bool(self.pages()) and bool(self.panels())
-        if scope == "trailer":
-            return bool(self.nodes("cut_"))
-        if scope == "short-film":
-            # Live 2026-08-12: short_story_test packaged 6 scenes + 15 chr +
-            # 40 mov + 54 dlg and zero beat_ nodes. Requiring beat_ made
-            # script_generation fail its gate after Story Atom succeeded.
-            # ``project_scope`` returns Story Atom vocabulary (short-film).
-            return bool(self.scenes()) and (
-                bool(self.beats()) or bool(self.nodes("chr_"))
-            )
-        if self.beats():
-            return True
-        # Packaged JSON can lag ``store.db`` after wave 5. The checkpoint is
-        # the authored record; do not fail the script gate on a stale export.
-        return self._store_has_prefix("beat_")
+            if require_scope:
+                return _unavailable("")
+            scope = ""
+        store: set[str] = set()
+        if self.sandbox_dir is not None:
+            try:
+                from pipeline.storyatom.v15_graph import store_node_cids
+
+                store = store_node_cids(self.sandbox_dir)
+            except Exception:  # noqa: BLE001 - store is evidence, never a crash
+                store = set()
+        return inspect_graph(self.graph, scope=scope, store_cids=store)
+
+    def stage3_authored(self) -> bool:
+        """Whether the scope-specific post-outline authoring pass landed.
+
+        Wave 3.5 authors ``mov_`` nodes for every scope, so movement presence
+        cannot prove that Morpheus' later Script/Layout step ran. Outline
+        ``chr_`` nodes are also not a script. Film-family projects require
+        ``beat_``; comics require pages and panels; trailers require cuts.
+        """
+        return self._readiness().script.complete
 
     def stage4_packaged(self) -> bool:
         """Whether every primary-scope picture has its Wave-8 image leaf.
@@ -394074,23 +394072,9 @@ class StoryAtomGraph:
         therefore means "ready for Script/Layout Review", not "page assembly
         may start".  Wave 8 packages the image leaves consumed by Morpheus'
         page renderer, which is the real boundary that opens Timeline/Page
-        Layout Review for a comic. Retained multi-scope projects still run one
-        primary Story Atom wave plan, so stale secondary-lane pictures cannot
-        manufacture or block this fact.
+        Layout Review for a comic.
         """
-        try:
-            from pipeline.storyatom.adapter import project_scope
-
-            scope = project_scope(self.project_dir)
-        except Exception as exc:  # noqa: BLE001 - damaged config must fail closed
-            LOGGER.warning(
-                "Could not resolve Story Atom package scope for %s: %s",
-                self.project_dir,
-                exc,
-            )
-            return False
-        pictures = self.panels() if scope == "comic" else self.frames()
-        return bool(pictures) and all(bool(picture.image_cid) for picture in pictures)
+        return self._readiness().pictures.complete
 
     # ── picture units (frame_ / panel_) ─────────────────────────────────
 
@@ -395291,8 +395275,12 @@ class StoryAtomGraph:
             for scope in required_exports
         )
 
+        readiness = self._readiness()
+        authored = readiness.as_facts()
         return {
+            **authored,
             "has_story": bool(counts.get("nodes")),
+            "has_moments": bool(counts.get("moments")),
             "has_cast": bool(counts.get("cast")),
             "has_locations": bool(counts.get("locations")),
             "has_scenes": bool(counts.get("scenes") or counts.get("moments")),
@@ -395300,8 +395288,10 @@ class StoryAtomGraph:
             "has_frames": bool(frames),
             "has_panels": bool(panels),
             "has_pages": bool(pages),
-            "stage3_authored": self.stage3_authored(),
-            "stage4_packaged": self.stage4_packaged(),
+            "stage3_authored": readiness.script.complete,
+            "stage4_packaged": readiness.pictures.complete,
+            "field_routes": [route.as_dict() for route in readiness.routes],
+            "graph_readiness": readiness.as_dict(),
             "frames_rendered": frames_rendered if frames else False,
             "pages_rendered": pages_rendered if (pages or panels) else False,
             # ``clips_done`` remains the public boolean consumed by existing
@@ -406865,6 +406855,8 @@ def _stage_completion(
     primary_authors_pages: bool = False,
 ) -> tuple[bool, str]:
     if stage == "outline":
+        if "outline_authored" in facts:
+            return bool(facts.get("outline_authored")), "outline_authored"
         return bool(facts.get("has_story")), "has_story"
     if stage == "entity":
         return bool(facts.get("has_cast") or facts.get("has_locations")), "entities_authored"
@@ -406905,6 +406897,7 @@ def _workspace_status(
     renders_video: bool,
     has_story: bool,
     primary_authors_pages: bool = False,
+    outline_authored: bool | None = None,
 ) -> str:
     if stages.get("export") and stages["export"].completion_true:
         return "complete"
@@ -406935,7 +406928,8 @@ def _workspace_status(
         return "generating_references"
     if _approved(approvals, "outline"):
         return "entity_review"
-    if has_story:
+    outline_ready = has_story if outline_authored is None else bool(outline_authored)
+    if outline_ready:
         return "skeleton_review"
     return "onboarding"
 
@@ -407092,6 +407086,11 @@ def evaluate(
         renders_video=renders_video,
         has_story=bool(known.get("has_story")),
         primary_authors_pages=primary_authors_pages,
+        outline_authored=(
+            bool(known.get("outline_authored"))
+            if "outline_authored" in known
+            else None
+        ),
     )
     next_status_to_op = {
         "generating_references": "reference_build",
@@ -407105,6 +407104,11 @@ def evaluate(
     extra: dict[str, Any] = {}
     if consumed is not None:
         extra["consumed"] = consumed.as_dict()
+    extra["graphReadiness"] = {
+        "outlineAuthored": bool(known.get("outline_authored", known.get("has_story"))),
+        "scriptAuthored": bool(known.get("script_authored", known.get("beats_compiled"))),
+        "picturesPackaged": bool(known.get("pictures_packaged", known.get("stage4_packaged"))),
+    }
     return ProgressionSnapshot(
         authoring_revision=revision,
         revision_source=revision_source,
@@ -407302,6 +407306,556 @@ __all__ = [
     "next_pipeline_job",
     "producer_approval_blockers",
     "uses_legacy_prelaunch",
+]
+```
+
+## `pipeline/storyatom/readiness.py`
+
+```python
+"""Read-only Story Atom graph-shape monitor.
+
+Morpheus does not author, infer, or mutate Story Atom nodes here. This
+module answers one question per stage: did the vendored graph emit the
+CID prefixes that stage promised?
+
+File existence, queue rows, and approvals are not answers. Those stay in
+production state and progression. This monitor only reads what Story Atom
+already wrote and reports which fields image generation and video
+generation may consume.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Iterable, Mapping
+
+LOGGER = logging.getLogger(__name__)
+
+SCOPE_ALIASES = {
+    "film": "feature-length",
+    "short_story": "short-film",
+    "comic": "comic",
+    "trailer": "trailer",
+    "music_video": "short-film",
+    "full-feature": "feature-length",
+}
+
+OUTLINE_PREFIXES = ("chr_", "cast_", "loc_")
+
+SCRIPT_PREFIXES: dict[str, tuple[str, ...]] = {
+    "comic": ("page_", "panel_"),
+    "trailer": ("cut_",),
+    "feature-length": ("beat_",),
+    "short-film": ("beat_",),
+    "full-feature": ("beat_",),
+}
+
+OUTLINE_ISSUE_NODES = (
+    "Story Atom produced no graph after atom_outline "
+    "(no story_atom/<id>/graph/project_graph.json, or it is unreadable)"
+)
+OUTLINE_ISSUE_CHRONOLOGY = (
+    "Story Atom finished with no chronology after atom_outline "
+    "(no chr_ nodes: the source was never indexed)"
+)
+OUTLINE_ISSUE_CAST = "atom_outline missing cast after Story Atom enrich"
+OUTLINE_ISSUE_LOCATIONS = "atom_outline missing locations after Story Atom world/enrich"
+
+_IMAGE_NODE_FIELDS = (
+    "packaged_prompt",
+    "shot_description",
+    "composition",
+    "description",
+    "prompt",
+)
+_VIDEO_NODE_FIELDS = (
+    "video_prompt",
+    "packaged_motion_prompt",
+    "motion_prompt",
+    "prompt",
+)
+
+
+def _text(value: Any) -> str:
+    return str(value or "").strip()
+
+
+def normalize_scope(scope: str) -> str:
+    token = _text(scope).lower()
+    return SCOPE_ALIASES.get(token, token or "feature-length")
+
+
+def _cid_of(node: Any) -> str:
+    if not isinstance(node, dict):
+        return ""
+    return _text(node.get("cid") or node.get("id"))
+
+
+def prefix_count(cids: Iterable[str], prefix: str) -> int:
+    return sum(1 for cid in cids if str(cid or "").startswith(prefix))
+
+
+def count_prefixes(cids: Iterable[str], prefixes: Iterable[str]) -> dict[str, int]:
+    tokens = [str(cid or "").strip() for cid in cids if str(cid or "").strip()]
+    return {prefix: prefix_count(tokens, prefix) for prefix in prefixes}
+
+
+def _node_field_present(node: Mapping[str, Any], *keys: str) -> bool:
+    fields = node.get("fields") if isinstance(node.get("fields"), Mapping) else {}
+    for key in keys:
+        if _text(node.get(key)) or _text(fields.get(key)):
+            return True
+    return False
+
+
+@dataclass(frozen=True)
+class StageShape:
+    """One authored-stage contract measured against observed CID prefixes."""
+
+    stage: str
+    complete: bool
+    fact: str
+    required_prefixes: tuple[str, ...]
+    observed: dict[str, int] = field(default_factory=dict)
+    missing: tuple[str, ...] = ()
+    issues: tuple[str, ...] = ()
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "stage": self.stage,
+            "complete": self.complete,
+            "fact": self.fact,
+            "requiredPrefixes": list(self.required_prefixes),
+            "observed": dict(self.observed),
+            "missing": list(self.missing),
+            "issues": list(self.issues),
+        }
+
+
+@dataclass(frozen=True)
+class FieldRoute:
+    """One authored field routed to an image or video consumer.
+
+    ``present`` is an inventory flag. A missing field stays missing; this
+    report never invents a value.
+    """
+
+    use: str
+    cid: str
+    field: str
+    present: bool
+    source: str
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "use": self.use,
+            "cid": self.cid,
+            "field": self.field,
+            "present": self.present,
+            "source": self.source,
+        }
+
+
+@dataclass(frozen=True)
+class GraphReadiness:
+    """Census of what Story Atom authored. Production and approvals are elsewhere."""
+
+    available: bool
+    scope: str
+    counts: dict[str, int]
+    outline: StageShape
+    script: StageShape
+    pictures: StageShape
+    routes: tuple[FieldRoute, ...] = ()
+
+    @property
+    def outline_authored(self) -> bool:
+        return self.outline.complete
+
+    @property
+    def script_authored(self) -> bool:
+        return self.script.complete
+
+    @property
+    def pictures_packaged(self) -> bool:
+        return self.pictures.complete
+
+    def as_facts(self) -> dict[str, Any]:
+        """Overlay consumed by ``gate_facts`` and progression."""
+        return {
+            "has_story": bool(self.counts.get("nodes")),
+            "has_moments": bool(self.counts.get("moments")),
+            "has_cast": bool(self.counts.get("cast")),
+            "has_locations": bool(self.counts.get("locations")),
+            "outline_authored": self.outline.complete,
+            "script_authored": self.script.complete,
+            "pictures_packaged": self.pictures.complete,
+            "stage3_authored": self.script.complete,
+            "stage4_packaged": self.pictures.complete,
+            "beats_authored": self.script.complete,
+            "beats_compiled": self.script.complete,
+        }
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "available": self.available,
+            "scope": self.scope,
+            "counts": dict(self.counts),
+            "outline": self.outline.as_dict(),
+            "script": self.script.as_dict(),
+            "pictures": self.pictures.as_dict(),
+            "routes": [route.as_dict() for route in self.routes],
+            "facts": self.as_facts(),
+        }
+
+
+def _empty_shape(stage: str, fact: str, required: tuple[str, ...], issue: str) -> StageShape:
+    return StageShape(
+        stage=stage,
+        complete=False,
+        fact=fact,
+        required_prefixes=required,
+        observed={prefix: 0 for prefix in required},
+        missing=required,
+        issues=(issue,) if issue else required,
+    )
+
+
+def _unavailable(scope: str = "") -> GraphReadiness:
+    return GraphReadiness(
+        available=False,
+        scope=normalize_scope(scope),
+        counts={
+            "nodes": 0,
+            "moments": 0,
+            "cast": 0,
+            "locations": 0,
+            "scenes": 0,
+            "beats": 0,
+            "frames": 0,
+            "events": 0,
+            "pages": 0,
+            "panels": 0,
+            "cuts": 0,
+            "images": 0,
+        },
+        outline=_empty_shape("outline", "outline_authored", OUTLINE_PREFIXES, OUTLINE_ISSUE_NODES),
+        script=_empty_shape("script", "script_authored", SCRIPT_PREFIXES["feature-length"], ""),
+        pictures=_empty_shape("pictures", "pictures_packaged", ("image_",), ""),
+    )
+
+
+def outline_shape(cids: Iterable[str], *, node_count: int | None = None) -> StageShape:
+    tokens = [str(cid or "").strip() for cid in cids if str(cid or "").strip()]
+    observed = {
+        "nodes": int(node_count) if node_count is not None else len(tokens),
+        "moments": prefix_count(tokens, "chr_"),
+        "cast": prefix_count(tokens, "cast_"),
+        "locations": prefix_count(tokens, "loc_"),
+    }
+    missing: list[str] = []
+    issues: list[str] = []
+    if observed["nodes"] < 1:
+        missing.append("nodes")
+        issues.append(OUTLINE_ISSUE_NODES)
+    if observed["moments"] < 1:
+        missing.append("chr_")
+        issues.append(OUTLINE_ISSUE_CHRONOLOGY)
+    if observed["cast"] < 1:
+        missing.append("cast_")
+        issues.append(OUTLINE_ISSUE_CAST)
+    if observed["locations"] < 1:
+        missing.append("loc_")
+        issues.append(OUTLINE_ISSUE_LOCATIONS)
+    return StageShape(
+        stage="outline",
+        complete=not missing,
+        fact="outline_authored",
+        required_prefixes=OUTLINE_PREFIXES,
+        observed=observed,
+        missing=tuple(missing),
+        issues=tuple(issues),
+    )
+
+
+def script_shape(cids: Iterable[str], scope: str) -> StageShape:
+    normalized = normalize_scope(scope)
+    required = SCRIPT_PREFIXES.get(normalized, SCRIPT_PREFIXES["feature-length"])
+    tokens = [str(cid or "").strip() for cid in cids if str(cid or "").strip()]
+    observed = count_prefixes(tokens, required)
+    missing = tuple(prefix for prefix in required if observed.get(prefix, 0) < 1)
+    return StageShape(
+        stage="script",
+        complete=not missing,
+        fact="script_authored",
+        required_prefixes=required,
+        observed=observed,
+        missing=missing,
+        issues=tuple(
+            f"Story Atom script stage has no {prefix} nodes for scope {normalized}"
+            for prefix in missing
+        ),
+    )
+
+
+def picture_cids(cids: Iterable[str], scope: str) -> set[str]:
+    tokens = {str(cid or "").strip() for cid in cids if str(cid or "").strip()}
+    if normalize_scope(scope) == "comic":
+        return {cid for cid in tokens if cid.startswith("panel_")}
+    pictures = {cid for cid in tokens if cid.startswith("frame_")}
+    if pictures:
+        return pictures
+    return {cid for cid in tokens if cid.startswith("evt_")}
+
+
+def pictures_shape(cids: Iterable[str], scope: str) -> StageShape:
+    tokens = {str(cid or "").strip() for cid in cids if str(cid or "").strip()}
+    pictures = picture_cids(tokens, scope)
+    missing = tuple(
+        sorted(cid for cid in pictures if f"image_{cid}" not in tokens)
+    )
+    observed = {
+        "pictures": len(pictures),
+        "image_leaves": len(pictures) - len(missing),
+    }
+    return StageShape(
+        stage="pictures",
+        complete=bool(pictures) and not missing,
+        fact="pictures_packaged",
+        required_prefixes=("image_",),
+        observed=observed,
+        missing=missing,
+        issues=tuple(f"missing image leaf for {cid}" for cid in missing[:8]),
+    )
+
+
+def _census(cids: Iterable[str], *, node_count: int | None = None) -> dict[str, int]:
+    tokens = [str(cid or "").strip() for cid in cids if str(cid or "").strip()]
+    return {
+        "nodes": int(node_count) if node_count is not None else len(tokens),
+        "moments": prefix_count(tokens, "chr_"),
+        "cast": prefix_count(tokens, "cast_"),
+        "locations": prefix_count(tokens, "loc_"),
+        "scenes": prefix_count(tokens, "scene_"),
+        "beats": prefix_count(tokens, "beat_"),
+        "frames": prefix_count(tokens, "frame_"),
+        "events": prefix_count(tokens, "evt_"),
+        "pages": prefix_count(tokens, "page_"),
+        "panels": prefix_count(tokens, "panel_"),
+        "cuts": prefix_count(tokens, "cut_"),
+        "images": prefix_count(tokens, "image_"),
+    }
+
+
+def field_routes_from_nodes(
+    nodes: Iterable[Mapping[str, Any]],
+    scope: str,
+) -> tuple[FieldRoute, ...]:
+    """Inventory image/video fields without assembling replacement prompts."""
+    rows = [node for node in nodes if isinstance(node, Mapping)]
+    by_cid = {_cid_of(node): node for node in rows if _cid_of(node)}
+    pictures = picture_cids(by_cid, scope)
+    routes: list[FieldRoute] = []
+    for cid in sorted(pictures):
+        node = by_cid.get(cid) or {}
+        image_leaf = by_cid.get(f"image_{cid}")
+        video_leaf = by_cid.get(f"video_{cid}")
+        image_present = bool(image_leaf) and _node_field_present(image_leaf, "prompt")
+        if not image_present:
+            image_present = _node_field_present(node, *_IMAGE_NODE_FIELDS)
+        video_present = bool(video_leaf) and _node_field_present(
+            video_leaf, *_VIDEO_NODE_FIELDS
+        )
+        if not video_present:
+            video_present = _node_field_present(node, *_VIDEO_NODE_FIELDS)
+        plan_present = bool(video_leaf) and isinstance(
+            (video_leaf.get("fields") or {}).get("video_prompt_plan")
+            if isinstance(video_leaf.get("fields"), Mapping)
+            else video_leaf.get("video_prompt_plan"),
+            dict,
+        )
+        routes.append(
+            FieldRoute(
+                use="image",
+                cid=cid,
+                field="image_prompt",
+                present=image_present,
+                source="image_leaf" if image_leaf else "node",
+            )
+        )
+        routes.append(
+            FieldRoute(
+                use="video",
+                cid=cid,
+                field="video_prompt",
+                present=video_present,
+                source="video_leaf" if video_leaf else "node",
+            )
+        )
+        routes.append(
+            FieldRoute(
+                use="video",
+                cid=cid,
+                field="video_prompt_plan",
+                present=plan_present,
+                source="video_leaf" if video_leaf else "node",
+            )
+        )
+    return tuple(routes)
+
+
+def inspect_graph(
+    graph: Mapping[str, Any] | None,
+    *,
+    scope: str = "",
+    store_cids: Iterable[str] = (),
+) -> GraphReadiness:
+    nodes = list((graph or {}).get("nodes") or []) if isinstance(graph, Mapping) else []
+    packaged = {_cid_of(node) for node in nodes if _cid_of(node)}
+    store = {str(cid or "").strip() for cid in store_cids if str(cid or "").strip()}
+    cids = packaged | store
+    if not cids:
+        return _unavailable(scope)
+    normalized = normalize_scope(scope)
+    node_count = max(len(nodes), len(cids))
+    return GraphReadiness(
+        available=True,
+        scope=normalized,
+        counts=_census(cids, node_count=node_count),
+        outline=outline_shape(cids, node_count=node_count),
+        script=script_shape(cids, normalized),
+        pictures=pictures_shape(cids, normalized),
+        routes=field_routes_from_nodes(nodes, normalized),
+    )
+
+
+def _json_has_nonempty_rows(path: Path, *keys: str) -> bool:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return False
+    if isinstance(payload, list):
+        return bool(payload)
+    if not isinstance(payload, dict):
+        return False
+    if any(isinstance(payload.get(key), list) and bool(payload[key]) for key in keys):
+        return True
+    by_scene = payload.get("by_scene")
+    return isinstance(by_scene, dict) and any(
+        isinstance(group, dict)
+        and any(isinstance(group.get(key), list) and bool(group[key]) for key in keys)
+        for group in by_scene.values()
+    )
+
+
+def _offline_script_cids(sandbox_dir: Path, scope: str) -> set[str]:
+    """Legacy per-file artifacts when ``project_graph.json`` is absent."""
+    normalized = normalize_scope(scope)
+    root = Path(sandbox_dir)
+    found: set[str] = set()
+    if normalized == "comic":
+        if _json_has_nonempty_rows(root / "graph" / "pages.json", "pages", "nodes"):
+            found.add("page_offline")
+        if _json_has_nonempty_rows(root / "graph" / "panels.json", "panels", "nodes"):
+            found.add("panel_offline")
+        return found
+    if normalized == "trailer":
+        if _json_has_nonempty_rows(
+            root / "graph" / "scenes.json", "cuts", "scenes", "nodes"
+        ) or _json_has_nonempty_rows(
+            root / "agents" / "phase_04_cut" / "output.json", "cuts", "scenes", "nodes"
+        ):
+            found.add("cut_offline")
+        return found
+    if _json_has_nonempty_rows(
+        root / "graph" / "beats.json", "beats", "nodes"
+    ) or _json_has_nonempty_rows(
+        root / "agents" / "phase_05_beats" / "output.json", "beats", "nodes"
+    ):
+        found.add("beat_offline")
+    return found
+
+
+def inspect_sandbox(sandbox_dir: Path | str, scope: str = "") -> GraphReadiness:
+    """Measure a Story Atom sandbox without opening a Morpheus project."""
+    from pipeline.storyatom.v15_graph import (
+        _load_packaged_graph_files,
+        _node_cids,
+        load_project_graph,
+        store_node_cids,
+    )
+
+    root = Path(sandbox_dir)
+    graph = None
+    try:
+        graph = load_project_graph(root) or _load_packaged_graph_files(root)
+    except Exception:  # noqa: BLE001 - monitor never crashes a job
+        LOGGER.debug("readiness_sandbox_graph_unreadable dir=%s", root, exc_info=True)
+        graph = None
+    try:
+        store = store_node_cids(root)
+    except Exception:  # noqa: BLE001
+        store = set()
+    packaged = _node_cids(graph) if isinstance(graph, dict) else set()
+    if not packaged and not store:
+        offline = _offline_script_cids(root, scope)
+        if offline:
+            return inspect_graph(
+                {"nodes": [{"cid": cid} for cid in offline]},
+                scope=scope,
+            )
+        return _unavailable(scope)
+    return inspect_graph(graph, scope=scope, store_cids=store)
+
+
+def inspect_project(project_dir: Path | str, *, scope: str = "") -> GraphReadiness:
+    """Measure the current Story Atom sandbox inside a Morpheus project."""
+    from pipeline.project_runtime_config import read_onboarding_config
+    from pipeline.storyatom.adapter import project_scope
+    from pipeline.storyatom.v15_graph import find_sandbox_dir
+
+    root = Path(project_dir)
+    resolved_scope = scope
+    if not resolved_scope:
+        try:
+            resolved_scope = project_scope(root, read_onboarding_config(root))
+        except Exception:  # noqa: BLE001
+            resolved_scope = ""
+    sandbox = find_sandbox_dir(root)
+    if sandbox is None:
+        return _unavailable(resolved_scope)
+    return inspect_sandbox(sandbox, resolved_scope)
+
+
+def outline_issues(project_dir: Path | str) -> list[str]:
+    """Worker-facing outline contract. Empty list means graphing is done."""
+    return list(inspect_project(project_dir).outline.issues)
+
+
+__all__ = [
+    "FieldRoute",
+    "GraphReadiness",
+    "OUTLINE_ISSUE_CAST",
+    "OUTLINE_ISSUE_CHRONOLOGY",
+    "OUTLINE_ISSUE_LOCATIONS",
+    "OUTLINE_ISSUE_NODES",
+    "OUTLINE_PREFIXES",
+    "SCRIPT_PREFIXES",
+    "StageShape",
+    "count_prefixes",
+    "field_routes_from_nodes",
+    "inspect_graph",
+    "inspect_project",
+    "inspect_sandbox",
+    "normalize_scope",
+    "outline_issues",
+    "outline_shape",
+    "picture_cids",
+    "pictures_shape",
+    "script_shape",
 ]
 ```
 
@@ -409520,6 +410074,18 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
                 ]
             )
         try:
+            story = json.loads((graph_dir / "story.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            story = {}
+        narratives = story.get("narratives") if isinstance(story, dict) else []
+        for index, narrative in enumerate(narratives or [], start=1):
+            if not isinstance(narrative, dict):
+                continue
+            moment_id = str(narrative.get("id") or f"chr_{index:04d}").strip()
+            if not moment_id.startswith("chr_"):
+                moment_id = f"chr_{moment_id}"
+            nodes.append({"cid": moment_id, "type": "chrono"})
+        try:
             entities = json.loads((graph_dir / "entities.json").read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             entities = {}
@@ -409545,8 +410111,9 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
             if frame_id in used_frame_ids:
                 frame_id = f"{frame_id}_{index:04d}"
             used_frame_ids.add(frame_id)
-            nodes.append({"cid": frame_id, "type": "frame"})
             prompt = str(frame.get("shot_description") or "").strip()
+            nodes.append({"cid": frame_id, "type": "frame"})
+            nodes.append({"cid": f"image_{frame_id}", "type": "image", "prompt": prompt or "fixture"})
             packages.append(
                 {
                     "package_kind": "frame",
@@ -415570,28 +416137,11 @@ from dotenv import load_dotenv
 APP_DIR = Path(os.getenv("MORPHEUSWIRE_APP_ROOT", Path(__file__).resolve().parents[2])).resolve()
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
-
-
-def alias_provider_keys(environ: dict[str, str] | None = None) -> None:
-    """Forward local DeepSeek key names to the vendor env Story Atom reads.
-
-    Root `.env` stores `DEEPSEEK_API`. Operator `.env.local` commonly stores
-    `DEEPSEEK_API_KEY`. Waves 4-5 fail closed without the alias.
-    """
-
-    env = os.environ if environ is None else environ
-    if not str(env.get("DEEPSEEK_API") or "").strip():
-        alias = str(env.get("DEEPSEEK_API_KEY") or env.get("DEEPSEEK_API_TOKEN") or "").strip()
-        if alias:
-            env["DEEPSEEK_API"] = alias
-
-
 if not os.getenv("MORPHEUSWIRE_TESTBED_DOTENV_LOADED"):
     # The terminal envelope deliberately reads exactly one dotenv file.  It
     # does not inherit the direct runner's historical .env.local override.
     load_dotenv(APP_DIR / ".env", override=False)
     os.environ["MORPHEUSWIRE_TESTBED_DOTENV_LOADED"] = "1"
-alias_provider_keys()
 
 from core.vendor_pins import vendor_status
 from observability.api_call_logger import full_pipeline_observability_enabled
@@ -415852,14 +416402,8 @@ def run_testbed(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
     heartbeat = LeaseHeartbeat(envelope, lease)
     heartbeat.__enter__()
     try:
-        alias_provider_keys()
         if args.through_phase >= 1 and not os.getenv("XAI_API_KEY"):
             raise RuntimeError("live authoring requires the XAI_API_KEY environment key")
-        if args.through_phase >= 3 and not os.getenv("DEEPSEEK_API"):
-            raise RuntimeError(
-                "story-atom waves 4-5 require DEEPSEEK_API "
-                "(or DEEPSEEK_API_KEY / DEEPSEEK_API_TOKEN)"
-            )
         os.environ["MORPHEUSWIRE_GROK_MODEL"] = str(args.model)
         os.environ["MORPHEUSWIRE_HONOR_PER_CALL_MODEL"] = "1"
         if args.single_call_quality_check:
@@ -416080,15 +416624,6 @@ def doctor(args: argparse.Namespace) -> dict[str, Any]:
         "available" if shutil.which("node") else "not found (needed only for vendors/spatial_lang tooling)",
         warning=True,
     )
-    alias_provider_keys()
-    check(
-        "deepseek_for_cut_waves",
-        bool(os.getenv("DEEPSEEK_API")),
-        "DEEPSEEK_API set"
-        if os.getenv("DEEPSEEK_API")
-        else "missing (waves 4-5 / phase 3+ fail closed without DEEPSEEK_API or DEEPSEEK_API_KEY)",
-        warning=True,
-    )
     if args.project_dir is not None:
         project = args.project_dir.resolve()
         check("project_directory", project.is_dir(), str(project))
@@ -416112,7 +416647,6 @@ def doctor(args: argparse.Namespace) -> dict[str, Any]:
             "XAI_API_KEY": bool(os.getenv("XAI_API_KEY")),
             "REPLICATE_API_TOKEN": bool(os.getenv("REPLICATE_API_TOKEN")),
             "DEEPSEEK_API": bool(os.getenv("DEEPSEEK_API")),
-            "DEEPSEEK_API_KEY": bool(os.getenv("DEEPSEEK_API_KEY")),
         },
         "checks": checks,
     }
@@ -416142,7 +416676,6 @@ def main(argv: list[str] | None = None) -> int:
 
 __all__ = [
     "RecordedEnsemblePipeline",
-    "alias_provider_keys",
     "approve_gate",
     "doctor",
     "envelope_status",
@@ -416618,7 +417151,7 @@ PHASE_INPUT_PATTERNS: dict[int, tuple[str, ...]] = {
 
 PHASE_LABELS = {
     0: "Source freeze",
-    1: "World / Story / Cast",
+    1: "World / Story / Scene / Cast",
     2: "Prop / Spatial BUILD",
     3: "Beat / ACTS",
     4: "Story Atom frame images",
@@ -416826,7 +417359,9 @@ def validate_phase(project_dir: Path, phase: int) -> list[dict[str, Any]]:
         cast_ids, referenced_cast_ids, unresolved_cast_ids = _cast_reference_inventory(graph)
         checks.extend(
             (
+                _check("story events", bool(graph.events), f"count={len(graph.events)}"),
                 _check("world locations", bool(graph.locations), f"count={len(graph.locations)}"),
+                _check("scene coverage", bool(graph.scenes), f"count={len(graph.scenes)}"),
                 _check(
                     "cast reference coverage",
                     not unresolved_cast_ids,
@@ -416890,12 +417425,6 @@ def validate_phase(project_dir: Path, phase: int) -> list[dict[str, Any]]:
         )
         checks.extend(
             (
-                # Wave 4/5 (scene_agent, beat_agent) run in stage 3 after
-                # references, not in the stage-1 reading. Requiring a cut here
-                # at phase 1 was a handling false-fail: the outline graph is
-                # supposed to have locations/cast and zero scenes.
-                _check("story events", bool(graph.events), f"count={len(graph.events)}"),
-                _check("scene coverage", bool(graph.scenes), f"count={len(graph.scenes)}"),
                 _check("beat coverage", bool(graph.beats), f"count={len(graph.beats)}"),
                 _check(
                     "scene beat coverage",
@@ -417214,34 +417743,8 @@ class EvidenceRecorder:
         self.write_manifest(status="failed")
 
 
-def _directory_is_writable(path: Path) -> bool:
-    try:
-        path.mkdir(parents=True, exist_ok=True)
-        probe = path / ".morpheuswire_write_probe"
-        probe.write_text("ok", encoding="utf-8")
-        probe.unlink(missing_ok=True)
-        return True
-    except OSError:
-        return False
-
-
 def default_central_docs_dir() -> Path:
-    """Resolve the content-free process-log directory.
-
-    The historical default is a machine-specific Dropbox path. When that
-    directory is missing or not writable, fall back to a per-user local
-    folder so a testbed run cannot fail closed on another operator's
-    home path.
-    """
-    configured = str(os.getenv("CENTRAL_DOCS_DIR") or "").strip()
-    if configured:
-        return Path(configured).expanduser().resolve()
-    historical = DEFAULT_CENTRAL_DOCS_DIR
-    if _directory_is_writable(historical):
-        return historical.resolve()
-    fallback = Path(os.getenv("XDG_DATA_HOME") or (Path.home() / ".local" / "share")) / "morpheus-wire" / "central-docs"
-    fallback.mkdir(parents=True, exist_ok=True)
-    return fallback.resolve()
+    return Path(os.getenv("CENTRAL_DOCS_DIR") or DEFAULT_CENTRAL_DOCS_DIR).resolve()
 
 
 __all__ = [
@@ -433453,6 +433956,498 @@ def main(argv: list[str] | None = None) -> int:
         json_path, md_path = write_report(args.out_dir, args.run_id, report)
         print(json.dumps({"report_json": str(json_path), "summary_md": str(md_path), "error": report["error"]}, indent=2), file=sys.stderr)
         return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+```
+
+## `scripts/live_storyatom_full_run.py`
+
+```python
+#!/usr/bin/env python3
+"""Drive an uninterrupted full ladder on the live website and score readiness.
+
+Uses an owner session against https://app.morpheuswire.io. After each durable
+stage it downloads the live Story Atom graph and measures it with
+``pipeline.storyatom.readiness`` without rewriting nodes.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from pipeline.storyatom.readiness import inspect_graph  # noqa: E402
+
+DEFAULT_GATEWAY = "https://app.morpheuswire.io"
+DEFAULT_SESSION = Path("/tmp/morpheus_live_session.json")
+SEED = """Two people share a rainy dusk bus stop. A florist in a green coat holds one white orchid. A courier in a yellow jacket checks a cracked phone. Beat one: they wait under the same shelter. Beat two: the courier leaves and the florist stays with the orchid."""
+
+SEQUENCE = [
+    ("atom_outline", "skeleton", "outline_authored"),
+    ("preproduction_build", "pre_assets", None),
+    ("reference_build", "references", None),
+    ("script_generation", "script", "script_authored"),
+    ("frame_generation", "timeline", "pictures_packaged"),
+    ("video_generation", "video", None),
+    ("export", None, None),
+]
+
+STATUS_TO_GATE = {
+    "skeleton_review": "skeleton",
+    "entity_review": "pre_assets",
+    "reference_review": "references",
+    "script_review": "script",
+    "timeline_review": "timeline",
+    "video_review": "video",
+}
+
+RETRYABLE_JOB_MARKERS = (
+    "authoring_revision_mismatch",
+    "replan and retry against the current revision",
+    "Transient Supabase 5xx",
+    "No master graph",
+    "could not find a required project file",
+    "FileNotFoundError",
+)
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _json(data: Any) -> bytes:
+    return json.dumps(data).encode("utf-8")
+
+
+class LiveSession:
+    def __init__(self, path: Path):
+        self.path = path
+        self.data = json.loads(path.read_text(encoding="utf-8"))
+        self.gateway_url = str(self.data.get("gateway_url") or DEFAULT_GATEWAY).rstrip("/")
+        self.supabase = str(self.data["supabase_url"]).rstrip("/")
+        self.anon = str(self.data["anon_key"])
+
+    def save(self) -> None:
+        self.path.write_text(json.dumps(self.data), encoding="utf-8")
+
+    def refresh_if_needed(self, *, min_ttl: int = 300) -> None:
+        expires_at = int(self.data.get("expires_at") or 0)
+        if expires_at and expires_at - int(time.time()) > min_ttl:
+            return
+        status, payload = self._request(
+            "POST",
+            f"{self.supabase}/auth/v1/token?grant_type=refresh_token",
+            headers={"apikey": self.anon, "Content-Type": "application/json"},
+            body={"refresh_token": self.data["refresh_token"]},
+            timeout=30,
+        )
+        if status >= 400 or not isinstance(payload, dict) or not payload.get("access_token"):
+            raise RuntimeError(f"session refresh failed: {status} {payload}")
+        self.data["access_token"] = payload["access_token"]
+        if payload.get("refresh_token"):
+            self.data["refresh_token"] = payload["refresh_token"]
+        self.data["expires_at"] = payload.get("expires_at")
+        self.data["expires_in"] = payload.get("expires_in")
+        self.save()
+
+    def auth_headers(self) -> dict[str, str]:
+        self.refresh_if_needed()
+        return {
+            "Authorization": f"Bearer {self.data['access_token']}",
+            "Content-Type": "application/json",
+        }
+
+    def _request(
+        self,
+        method: str,
+        url: str,
+        *,
+        headers: dict[str, str] | None = None,
+        body: Any | None = None,
+        timeout: float = 60,
+    ) -> tuple[int, Any]:
+        raw = _json(body) if body is not None else None
+        req = urllib.request.Request(url, data=raw, headers=headers or {}, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                parsed = _parse(resp.read(), resp.headers.get("content-type", ""))
+                return int(resp.status), parsed
+        except urllib.error.HTTPError as exc:
+            parsed = _parse(exc.read(), exc.headers.get("content-type", ""))
+            return int(exc.code), parsed
+
+    def api(self, method: str, path: str, body: Any | None = None, timeout: float = 180) -> tuple[int, Any]:
+        url = f"{self.gateway_url}{path}" if path.startswith("/") else f"{self.gateway_url}/{path}"
+        return self._request(method, url, headers=self.auth_headers(), body=body, timeout=timeout)
+
+    def rest(self, table: str, params: dict[str, str]) -> list[dict[str, Any]]:
+        self.refresh_if_needed()
+        query = urllib.parse.urlencode(params)
+        url = f"{self.supabase}/rest/v1/{table}?{query}"
+        headers = {
+            "apikey": self.anon,
+            "Authorization": f"Bearer {self.data['access_token']}",
+        }
+        status, payload = self._request("GET", url, headers=headers, timeout=45)
+        if status >= 400 or not isinstance(payload, list):
+            return []
+        return [row for row in payload if isinstance(row, dict)]
+
+
+def _parse(raw: bytes, content_type: str) -> Any:
+    if not raw:
+        return None
+    text = raw.decode("utf-8", errors="replace")
+    if "json" in (content_type or "").lower():
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            return text[:1000]
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return text[:1000]
+
+
+def workspace_status(session: LiveSession, project_id: str) -> dict[str, Any]:
+    status, payload = session.api("GET", f"/bridge/projects/{project_id}/workspace", timeout=120)
+    if not isinstance(payload, dict):
+        return {
+            "http": status,
+            "status": "",
+            "progress": None,
+            "workers": [],
+            "progression": {},
+            "entities": {},
+            "keys": [],
+            "error_shape": type(payload).__name__,
+        }
+    project = payload.get("project") if isinstance(payload.get("project"), dict) else {}
+    workers = payload.get("workers") if isinstance(payload.get("workers"), list) else []
+    progression = payload.get("progression") if isinstance(payload.get("progression"), dict) else {}
+    return {
+        "http": status,
+        "status": str(project.get("status") or payload.get("status") or ""),
+        "progress": project.get("progress", payload.get("progress")),
+        "workers": workers,
+        "progression": progression,
+        "entities": payload.get("entities") if isinstance(payload.get("entities"), dict) else {},
+        "keys": sorted(str(k) for k in payload.keys()),
+    }
+
+
+def job_rows(session: LiveSession, project_id: str) -> list[dict[str, Any]]:
+    return session.rest(
+        "morpheuswire_pipeline_jobs",
+        {
+            "select": "job_key,status,message,progress,worker_name,updated_at,created_at",
+            "project_id": f"eq.{project_id}",
+            "order": "created_at.desc",
+            "limit": "40",
+        },
+    )
+
+
+def latest_job(rows: list[dict[str, Any]], job_key: str) -> dict[str, Any] | None:
+    for row in rows:
+        if str(row.get("job_key") or "") == job_key:
+            return row
+    return None
+
+
+def download_graph(session: LiveSession, project_id: str) -> dict[str, Any] | None:
+    assets = session.rest(
+        "morpheuswire_project_assets",
+        {
+            "select": "logical_path,storage_bucket,storage_object_path",
+            "project_id": f"eq.{project_id}",
+            "logical_path": "like.*project_graph.json",
+            "limit": "5",
+        },
+    )
+    paths = [str(row.get("logical_path") or "") for row in assets if row.get("logical_path")]
+    if not paths:
+        paths = [
+            f"story_atom/sw_lg_{project_id}/graph/project_graph.json",
+            f"story_atom/{project_id}/graph/project_graph.json",
+        ]
+    for rel in paths:
+        status, payload = session.api(
+            "GET",
+            f"/api/projects/{project_id}/file/{urllib.parse.quote(rel, safe='/')}",
+            timeout=60,
+        )
+        if status == 200 and isinstance(payload, dict) and payload.get("nodes"):
+            return payload
+        if status in {301, 302, 303, 307, 308}:
+            continue
+    return None
+
+
+def score_graph(graph: dict[str, Any] | None, scope: str) -> dict[str, Any]:
+    readiness = inspect_graph(graph, scope=scope)
+    return readiness.as_dict()
+
+
+def approve(session: LiveSession, project_id: str, gate: str) -> dict[str, Any]:
+    status, payload = session.api(
+        "POST",
+        f"/api/projects/{project_id}/approve",
+        body={"gate": gate},
+        timeout=180,
+    )
+    return {"http": status, "gate": gate, "ok": 200 <= status < 300, "payload": payload}
+
+
+def create_project(session: LiveSession, name: str, *, scope: str, frame_budget: int) -> dict[str, Any]:
+    status, payload = session.api(
+        "POST",
+        "/bridge/projects",
+        body={
+            "name": name,
+            "description": SEED,
+            "creativityLevel": "strict",
+            "projectScope": scope,
+            "beatBudget": 2,
+            "frameBudget": frame_budget,
+            "mediaStyle": "live_clear",
+        },
+        timeout=180,
+    )
+    if status >= 400 or not isinstance(payload, dict):
+        raise RuntimeError(f"create failed: {status} {payload}")
+    project_id = str(payload.get("id") or payload.get("projectId") or "")
+    if not project_id:
+        raise RuntimeError(f"create returned no project id: {payload}")
+    session.api("POST", f"/bridge/projects/{project_id}/select", timeout=120)
+    concept_status, concept_payload = session.api(
+        "POST",
+        f"/api/projects/{project_id}/concept",
+        body={
+            "sourceText": SEED,
+            "mediaStyle": "live_clear",
+            "projectScope": scope,
+            "projectScopes": [scope],
+            "frameBudget": frame_budget,
+            "creativityLevel": "strict",
+        },
+        timeout=180,
+    )
+    if concept_status >= 400:
+        raise RuntimeError(f"concept submit failed: {concept_status} {concept_payload}")
+    gen_status, gen_payload = session.api(
+        "POST",
+        f"/api/projects/{project_id}/skeleton/generate",
+        timeout=180,
+    )
+    if gen_status >= 400:
+        raise RuntimeError(f"outline generate failed: {gen_status} {gen_payload}")
+    return {
+        "project_id": project_id,
+        "create": payload,
+        "concept_http": concept_status,
+        "generate_http": gen_status,
+        "generate": gen_payload,
+    }
+
+
+def retry_job(session: LiveSession, project_id: str, job_key: str) -> dict[str, Any]:
+    status, payload = session.api(
+        "POST",
+        f"/api/projects/{project_id}/workers/{job_key}/retry",
+        timeout=180,
+    )
+    return {"http": status, "ok": 200 <= status < 300, "payload": payload}
+
+
+def _retryable_failure(message: str) -> bool:
+    text = str(message or "")
+    return any(marker.lower() in text.lower() for marker in RETRYABLE_JOB_MARKERS)
+
+
+def wait_for_job(
+    session: LiveSession,
+    project_id: str,
+    job_key: str,
+    *,
+    timeout: int,
+    poll: float,
+    log: list[dict[str, Any]],
+) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout
+    last: dict[str, Any] = {}
+    retries = 0
+    while time.monotonic() < deadline:
+        session.refresh_if_needed()
+        rows = job_rows(session, project_id)
+        ws = workspace_status(session, project_id)
+        job = latest_job(rows, job_key) or {}
+        last = {
+            "at": _now(),
+            "job_key": job_key,
+            "job_status": job.get("status") or "absent",
+            "job_message": str(job.get("message") or "")[:240],
+            "workspace_status": ws.get("status"),
+            "progress": ws.get("progress"),
+            "worker": job.get("worker_name") or "",
+        }
+        print(
+            f"[{job_key}] job={last['job_status']} workspace={last['workspace_status']} "
+            f"progress={last['progress']} worker={last['worker']}",
+            flush=True,
+        )
+        log.append(last)
+        status = str(last["job_status"]).lower()
+        if status in {"complete", "completed", "success", "succeeded"}:
+            return last
+        if status in {"error", "failed", "dead_letter"}:
+            if retries < 4 and _retryable_failure(last["job_message"]):
+                retries += 1
+                print(f"retrying {job_key} ({retries}/4): {last['job_message']}", flush=True)
+                clear_status, _ = session.api(
+                    "POST",
+                    f"/api/projects/{project_id}/workers/{job_key}/clear-failure",
+                    timeout=120,
+                )
+                last["clear_failure_http"] = clear_status
+                last["retry"] = retry_job(session, project_id, job_key)
+                time.sleep(min(poll, 5.0))
+                continue
+            return last
+        time.sleep(poll)
+    last["job_status"] = f"timeout:{last.get('job_status')}"
+    return last
+
+
+def maybe_approve_from_workspace(session: LiveSession, project_id: str, expected_gate: str | None) -> dict[str, Any] | None:
+    if not expected_gate:
+        return None
+    ws = workspace_status(session, project_id)
+    status = str(ws.get("status") or "")
+    gate = STATUS_TO_GATE.get(status) or expected_gate
+    if gate != expected_gate and status not in STATUS_TO_GATE:
+        # Approve the planned gate once the job is complete even if status lags.
+        gate = expected_gate
+    print(f"approving gate={gate} from workspace={status}", flush=True)
+    return approve(session, project_id, gate)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Uninterrupted live-site Story Atom full run")
+    parser.add_argument("--session", type=Path, default=DEFAULT_SESSION)
+    parser.add_argument("--existing-project-id", default="")
+    parser.add_argument("--from-job", default="", help="Resume the ladder at this job key")
+    parser.add_argument("--scope", default="short_story", choices=["short_story", "trailer", "film", "comic"])
+    parser.add_argument("--frame-budget", type=int, default=2)
+    parser.add_argument("--poll", type=float, default=20.0)
+    parser.add_argument("--per-phase-timeout", type=int, default=2400)
+    parser.add_argument("--out", type=Path, default=Path("/tmp/live_storyatom_full_run.json"))
+    args = parser.parse_args()
+
+    session = LiveSession(args.session)
+    session.refresh_if_needed(min_ttl=0)
+    health_status, health = session._request("GET", f"{session.gateway_url}/ready", timeout=20)
+    report: dict[str, Any] = {
+        "started_at": _now(),
+        "gateway": session.gateway_url,
+        "health_http": health_status,
+        "health": health if isinstance(health, dict) else {"raw": str(health)[:300]},
+        "scope": args.scope,
+        "frame_budget": args.frame_budget,
+        "stages": [],
+        "poll_log": [],
+    }
+    if health_status >= 400:
+        raise SystemExit(f"live site not ready: {health_status} {health}")
+
+    if args.existing_project_id:
+        project_id = args.existing_project_id
+        report["project_created"] = False
+    else:
+        name = f"Readiness Live {datetime.now(timezone.utc).strftime('%m%d %H%M')}"
+        created = create_project(session, name, scope=args.scope, frame_budget=args.frame_budget)
+        project_id = created["project_id"]
+        report["project_created"] = True
+        report["create"] = {
+            "name": name,
+            "project_id": project_id,
+            "generate_http": created["generate_http"],
+        }
+    report["project_id"] = project_id
+    report["studio_url"] = f"{session.gateway_url}/?project={project_id}"
+    print(f"driving {project_id} on {session.gateway_url}", flush=True)
+
+    failed = False
+    started = not args.from_job
+    for job_key, gate, readiness_fact in SEQUENCE:
+        if not started:
+            if job_key != args.from_job:
+                continue
+            started = True
+        waited = wait_for_job(
+            session,
+            project_id,
+            job_key,
+            timeout=args.per_phase_timeout,
+            poll=args.poll,
+            log=report["poll_log"],
+        )
+        graph = download_graph(session, project_id)
+        scored = score_graph(graph, args.scope)
+        facts = scored.get("facts") or {}
+        stage_row = {
+            "job_key": job_key,
+            "job_status": waited.get("job_status"),
+            "workspace_status": waited.get("workspace_status"),
+            "readiness_fact": readiness_fact,
+            "readiness_true": bool(facts.get(readiness_fact)) if readiness_fact else None,
+            "readiness": {
+                "available": scored.get("available"),
+                "counts": scored.get("counts"),
+                "outline": scored.get("outline"),
+                "script": scored.get("script"),
+                "pictures": scored.get("pictures"),
+                "facts": facts,
+            },
+            "graph_present": bool(graph),
+        }
+        if gate and str(waited.get("job_status") or "").lower() in {"complete", "completed", "success", "succeeded"}:
+            stage_row["approve"] = maybe_approve_from_workspace(session, project_id, gate)
+        report["stages"].append(stage_row)
+        print(json.dumps({"stage": stage_row["job_key"], "job": stage_row["job_status"], "fact": readiness_fact, "true": stage_row["readiness_true"], "counts": scored.get("counts")}, indent=2), flush=True)
+        if str(waited.get("job_status") or "").lower() not in {"complete", "completed", "success", "succeeded"}:
+            failed = True
+            break
+        if readiness_fact and not stage_row["readiness_true"]:
+            failed = True
+            break
+
+    final_ws = workspace_status(session, project_id)
+    report["final_workspace"] = {
+        "status": final_ws.get("status"),
+        "progress": final_ws.get("progress"),
+        "http": final_ws.get("http"),
+    }
+    report["completed_at"] = _now()
+    report["ok"] = (not failed) and str(final_ws.get("status") or "") in {"complete", "video_review"}
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print(json.dumps({"ok": report["ok"], "project_id": project_id, "studio_url": report["studio_url"], "report": str(args.out), "final": report["final_workspace"]}, indent=2), flush=True)
+    return 0 if report["ok"] else 2
 
 
 if __name__ == "__main__":
@@ -544611,7 +545606,7 @@ def test_directing_payload_exposes_stop_and_resume_contract() -> None:
     assert contract is not None
     assert contract["gate"] == "script"
     assert contract["continue_operation"] == "frame_generation"
-    assert contract["resume_phase"] == 4
+    assert contract["resume_phase"] is None
     assert continue_contract_for_status("generating_script") is None
     assert continue_contract_for_status("entity_review") is not None
     assert continue_contract_for_status("entity_review")["continue_operation"] == (
@@ -544637,6 +545632,14 @@ def test_worker_resume_phases_are_derived_from_continue_contracts() -> None:
     # longer chained as a child of the video_generation job.
     expected.update(
         {gate.continue_operation: gate.resume_phase for gate in GATE_CONTRACTS}
+    )
+    expected.update(
+        {
+            "preproduction_build": None,
+            "frame_generation": None,
+            "media_restyle": None,
+            "media_style_change": None,
+        }
     )
     assert DIRECT_PHASE_BY_OPERATION == expected
     assert expected["export"] is None
@@ -546135,7 +547138,7 @@ def test_no_operation_ever_invokes_the_legacy_orchestrator(
 
 
 def test_picture_clip_and_page_renders_use_the_story_atom_media_cli() -> None:
-    frame = build_command_plan(_args("frame_generation"))[1][1]
+    frame = build_command_plan(_args("frame_generation"))[0][1]
     film = build_command_plan(_args("video_generation", target_phase=6))[1][1]
     comic = build_command_plan(
         _args("video_generation", target_phase=6, comic_pages=True)
@@ -546174,22 +547177,24 @@ def test_reference_operation_runs_native_reference_render() -> None:
     assert _flag_value(plan[0][1], "--render") == "references"
 
 
-def test_script_operation_runs_phase_three_per_scene_beats() -> None:
+def test_script_operation_authors_beats_then_picture_leaves() -> None:
     plan = build_command_plan(_args("script_generation"))
-    assert [label for label, _ in plan] == ["Story_Atom_authoring_stage_3"]
-    assert _flag_value(plan[0][1], "--stage") == "3"
-    assert "--package-wiki" in plan[0][1]
-
-
-def test_frame_operation_runs_mechanical_phase_four_then_native_render() -> None:
-    plan = build_command_plan(_args("frame_generation"))
     assert [label for label, _ in plan] == [
+        "Story_Atom_authoring_stage_3",
         "Story_Atom_authoring_stage_4",
-        "Native_media_render_frames",
     ]
-    assert _flag_value(plan[0][1], "--stage") == "4"
-    assert "--package-wiki" not in plan[0][1]
-    assert _flag_value(plan[1][1], "--render") == "frames"
+    assert _flag_value(plan[0][1], "--stage") == "3"
+    assert _flag_value(plan[1][1], "--stage") == "4"
+    assert "--package-wiki" in plan[0][1]
+    assert "--package-wiki" not in plan[1][1]
+
+
+def test_frame_operation_is_consume_only_media() -> None:
+    plan = build_command_plan(_args("frame_generation"))
+    assert [label for label, _ in plan] == ["Native_media_render_frames"]
+    assert plan[0][1][1:3] == ["-m", "pipeline.media.cli"]
+    assert _flag_value(plan[0][1], "--render") == "frames"
+    assert all("pipeline.storyatom" not in command for _label, command in plan)
 
 
 def test_media_retry_scope_reaches_the_native_media_child_only() -> None:
@@ -546277,7 +547282,7 @@ def test_targeted_mixed_phase_six_retry_splits_clip_and_page_children(
     ] == ["clip-a", "page-b"]
 
 
-def test_comic_frame_operation_authors_panels_without_rendering_frames(
+def test_comic_frame_operation_has_no_paid_frame_lane(
     tmp_path: Path,
 ) -> None:
     config = tmp_path / "source_files" / "onboarding_config.json"
@@ -546289,8 +547294,7 @@ def test_comic_frame_operation_authors_panels_without_rendering_frames(
 
     plan = build_command_plan(_args("frame_generation", project_dir=tmp_path))
 
-    assert [label for label, _ in plan] == ["Story_Atom_authoring_stage_4"]
-    assert _flag_value(plan[0][1], "--stage") == "4"
+    assert plan == []
 
 
 def test_video_operation_runs_phase_five_then_native_clips() -> None:
@@ -546376,49 +547380,17 @@ def test_export_is_its_own_operation_not_a_phase_six_child() -> None:
     assert plan[0][1][1:3] == ["-m", "pipeline.media.cli"]
 
 
-def test_normal_authoring_always_splits_before_provider_when_revision_is_unchanged(
+def test_video_authoring_adopts_packaged_revision_and_continues_media(
     tmp_path: Path,
     monkeypatch,
     capsys,
 ) -> None:
-    """A -> A still needs the transactional unbound-voucher/hold binding."""
-    from pipeline.storyatom import adapter
+    from pipeline.storyatom import consumption
 
-    monkeypatch.setattr(adapter, "current_authoring_revision", lambda *_args: "rev-a")
-    children: list[list[str]] = []
-
-    async def run_child(command, _active):
-        children.append(command)
-        return 0
-
-    monkeypatch.setattr(worker_bridge, "_run_child", run_child)
-    result = asyncio.run(
-        worker_bridge._main_async(
-            _args(
-                "frame_generation",
-                project_dir=tmp_path,
-                expected_revision="rev-a",
-            )
-        )
-    )
-
-    assert result == 75
-    assert [command[1:3] for command in children] == [["-m", "pipeline.storyatom"]]
-    assert "AUTHORING_REVISION_TRANSITION old=rev-a new=rev-a" in capsys.readouterr().out
-
-
-def test_normal_authoring_revision_change_stops_before_provider(
-    tmp_path: Path,
-    monkeypatch,
-    capsys,
-) -> None:
-    from pipeline.storyatom import adapter
-
-    revisions = iter(("rev-a", "rev-b"))
     monkeypatch.setattr(
-        adapter,
-        "current_authoring_revision",
-        lambda *_args: next(revisions),
+        consumption,
+        "resolve_presentation_revision",
+        lambda *_args, **_kwargs: ("rev-b", "package", True),
     )
     children: list[list[str]] = []
 
@@ -546438,9 +547410,30 @@ def test_normal_authoring_revision_change_stops_before_provider(
         )
     )
 
-    assert result == 75
-    assert [command[1:3] for command in children] == [["-m", "pipeline.storyatom"]]
-    assert "AUTHORING_REVISION_TRANSITION old=rev-a new=rev-b" in capsys.readouterr().out
+    assert result == 0
+    assert [command[1:3] for command in children] == [
+        ["-m", "pipeline.storyatom"],
+        ["-m", "pipeline.media.cli"],
+    ]
+    assert _flag_value(children[1], "--expected-authoring-revision") == "rev-b"
+    assert "AUTHORING_REVISION_ADOPTED old=rev-a new=rev-b" in capsys.readouterr().out
+
+
+def test_comic_frame_job_exits_clean_when_there_is_no_frame_lane(
+    tmp_path: Path,
+) -> None:
+    config = tmp_path / "source_files" / "onboarding_config.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(
+        '{"projectScope":"comic","projectScopes":["comic"]}',
+        encoding="utf-8",
+    )
+    result = asyncio.run(
+        worker_bridge._main_async(
+            _args("frame_generation", project_dir=tmp_path)
+        )
+    )
+    assert result == 0
 
 
 def test_media_only_claim_is_exact_revision_bound_and_skips_authoring(
@@ -570845,6 +571838,81 @@ def test_stale_reservation_without_artifact_is_released_and_retried(
     assert lease.lease_token == "lease-2"
     assert len(persistence.reservations) == 2
     assert persistence.releases[0]["reason"] == "stale_reservation_recovered"
+
+
+def test_per_item_gate_approval_still_publishes_the_durable_voucher(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """The worker's A-to-B binder has no other authority to re-finance with.
+
+    Live 2026-08-22: per-item billing wrote only the authorization row, so
+    frame_generation authored a new revision mid-job, auto-replan was rejected
+    ("frames awaits an approved gate voucher"), and the job dead-ended on
+    "Authored Story Atom revision changed during execution".
+    """
+    import web.sidecar_app as server
+    from pipeline.ensemble.spend import (
+        MediaSpendPlan,
+        gate_approval_rel_path,
+        load_gate_spend_approval,
+    )
+
+    monkeypatch.setenv(billing.MEDIA_BILLING_MODE_ENV, billing.PER_ITEM_BILLING_MODE)
+    monkeypatch.setenv("MORPHEUSWIRE_REQUIRE_MEDIA_SPEND_AUTHORIZATION", "1")
+    plan = MediaSpendPlan(
+        schema_version=1,
+        project_id=tmp_path.name,
+        stage="frames",
+        authoring_hash="a" * 64,
+        expected_items=("frame:frame_1",),
+        provider="replicate",
+        model="google/nano-banana-2-lite",
+        unit_max_usd=0.04,
+        estimated_max_usd=0.04,
+        plan_hash="b" * 64,
+        authoring_revision="sha256:" + "c" * 64,
+    )
+    published: list[str] = []
+    authorizations: list[dict] = []
+
+    async def _sync(_project_dir, rel):
+        published.append(rel)
+        return {"logical_path": rel}
+
+    async def _create_authorization(**kwargs):
+        authorizations.append(kwargs)
+
+    monkeypatch.setattr(server, "_sync_project_asset_if_needed", _sync)
+    monkeypatch.setattr(
+        server,
+        "current_request_user_ctx",
+        lambda: {"id": "00000000-0000-0000-0000-000000000001"},
+    )
+    monkeypatch.setattr(
+        billing, "create_media_execution_authorization", _create_authorization
+    )
+    monkeypatch.setattr(server, "get_persistence_bundle", lambda _client: None)
+
+    asyncio.run(
+        server._authorize_paid_stage_spend(
+            tmp_path,
+            "frames",
+            gate_name="script",
+            spend_plan=plan,
+            defer_authoring_binding=True,
+        )
+    )
+
+    assert authorizations, "per-item authorization must still be created"
+    assert published == [gate_approval_rel_path("frames")]
+    voucher = load_gate_spend_approval(tmp_path, "frames")
+    assert voucher is not None
+    assert voucher["gate"] == "script"
+    # Deferred binding leaves the revision open so the worker can bind the
+    # revision authoring actually produces, exactly once, before spending.
+    assert voucher["authoringRevisionAtApproval"] is None
+    assert voucher["authorizedMaxUsd"] >= plan.estimated_max_usd
 ```
 
 ## `tests/test_media_references.py`
@@ -581792,64 +582860,6 @@ def test_socket_skeleton_plan_falls_back_to_moments_when_beats_empty(tmp_path: P
     assert beats["items"][0]["description"] == "Mei waters the orchid."
     assert beats["items"][1]["description"] == "A customer enters."
     assert beats["items"][0]["source"] == "storyatom_moment_fallback"
-
-
-def test_socket_skeleton_plan_classifies_moment_participants_against_catalog(tmp_path: Path) -> None:
-    from web.workspace_outline import _socket_skeleton_plan
-
-    outline = {"ready": True, "values": {}}
-    entities = {
-        "ready": True,
-        "values": {
-            "entities.cast.items": [{"id": "cast_violinist", "name": "the violinist"}],
-            "entities.locations.items": [{"id": "loc_neon_awning_street", "name": "the neon awning street"}],
-            "entities.props.items": [
-                {"id": "prop_violin", "name": "violin"},
-                {"id": "prop_case", "name": "violin case"},
-                {"id": "prop_coins", "name": "coins"},
-            ],
-        },
-    }
-    script = {
-        "ready": True,
-        "values": {
-            "script.scenes": [{"id": "scene_01", "number": 1, "title": "Street", "events": ["mom_1"]}],
-            "script.beats": [],
-            "script.moments": [
-                {
-                    "id": "mom_1",
-                    "line": "The violinist plays.",
-                    "participants": [
-                        "the violinist",
-                        "the neon awning street",
-                        "violin",
-                        "played",
-                        "violin case",
-                        "open",
-                        "coins",
-                        "in case",
-                    ],
-                }
-            ],
-            "script.events": [],
-            "script.dialogue": [],
-        },
-    }
-
-    plan = _socket_skeleton_plan(tmp_path, outline, entities, script)
-    scene = plan["scenes"][0]
-    assert scene["characters"] == ["cast_violinist"]
-    assert scene["propsPresent"] == ["prop_violin", "prop_case", "prop_coins"]
-    assert scene["locationId"] == "loc_neon_awning_street"
-    assert scene["presentEntityIds"] == [
-        "cast_violinist",
-        "prop_violin",
-        "prop_case",
-        "prop_coins",
-        "loc_neon_awning_street",
-    ]
-    assert "played" not in scene["presentEntityIds"]
-    assert "open" not in scene["presentEntityIds"]
 ```
 
 ## `tests/test_package_revision_authority.py`
@@ -628847,10 +629857,7 @@ def test_run_stage4_skips_waves_when_the_pictures_are_already_authored(
     assert result.ok is True
     assert result.phases == ()
     assert "already complete" in result.stdout_tail
-    run_calls = [c for c in recorder.calls if c["command"][3] == "run"]
-    package_calls = [c for c in recorder.calls if c["command"][3] == "package"]
-    assert run_calls == [], "a complete stage 4 must not re-run picture waves"
-    assert package_calls, "a complete stage 4 must still refresh generation packages"
+    assert recorder.calls == [], "a complete stage 4 must not spawn the vendor"
 
 
 def test_run_stage4_still_runs_when_a_picture_has_no_image_leaf(
@@ -631070,6 +632077,132 @@ def test_comic_page_number_and_sfx_come_from_the_authored_nodes() -> None:
     assert panel["prop_state"][0]["state_id"] == "mode_ledger_shut"
 ```
 
+## `tests/test_storyatom_consume_only_run.py`
+
+```python
+"""Fresh-project proof: Morpheus media consumes Story Atom's packaged stamp."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+from pipeline.ensemble import worker_bridge
+from pipeline.storyatom.adapter import run_stage1, run_stage3, run_stage4
+from pipeline.storyatom.consumption import resolve_presentation_revision
+from pipeline.storyatom.readiness import inspect_sandbox
+from pipeline.storyatom.testing import FixtureStoryAtomEngine
+from tests.test_ensemble_worker_bridge import _args, _flag_value
+from tests.test_storyatom_adapter import _make_project
+
+
+def _revision(project: Path) -> str:
+    packaged, _source, _available = resolve_presentation_revision(project)
+    return str(packaged or "")
+
+
+def test_fresh_fixture_project_authors_pictures_then_frames_are_consume_only(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    project = _make_project(tmp_path, scope="short_story")
+    engine = FixtureStoryAtomEngine()
+
+    from pipeline.project_runtime_config import read_onboarding_config
+    from pipeline.storyatom.adapter import sandbox_root, storyatom_project_id
+
+    sandbox = sandbox_root(project) / storyatom_project_id(
+        project, read_onboarding_config(project)
+    )
+
+    assert run_stage1(project, engine).ok
+    assert run_stage3(project, engine).ok
+    after_beats = inspect_sandbox(sandbox, "short_story")
+    assert after_beats.script.complete is True
+    revision_after_beats = _revision(project)
+
+    assert run_stage4(project, engine).ok
+    after_pictures = inspect_sandbox(sandbox, "short_story")
+    assert after_pictures.pictures.complete is True
+    revision_after_pictures = _revision(project)
+    assert revision_after_pictures
+    assert revision_after_pictures != revision_after_beats
+
+    frame_plan = worker_bridge.build_command_plan(
+        _args("frame_generation", project_dir=project)
+    )
+    assert [label for label, _ in frame_plan] == ["Native_media_render_frames"]
+    assert all("pipeline.storyatom" not in command for _label, command in frame_plan)
+
+    children: list[list[str]] = []
+
+    async def run_child(command, _active):
+        children.append(command)
+        return 0
+
+    monkeypatch.setattr(worker_bridge, "_run_child", run_child)
+    result = asyncio.run(
+        worker_bridge._main_async(
+            _args(
+                "frame_generation",
+                project_dir=project,
+                expected_revision=revision_after_pictures,
+            )
+        )
+    )
+    assert result == 0
+    assert children and children[0][1:3] == ["-m", "pipeline.media.cli"]
+    assert _revision(project) == revision_after_pictures
+
+
+def test_fresh_fixture_video_adopts_packaged_stamp_without_failing(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    project = _make_project(tmp_path, scope="short_story")
+    engine = FixtureStoryAtomEngine()
+    assert run_stage1(project, engine).ok
+    assert run_stage3(project, engine).ok
+    assert run_stage4(project, engine).ok
+    pictures_revision = _revision(project)
+    assert pictures_revision
+
+    from pipeline.storyatom.adapter import run_stage_video
+
+    assert run_stage_video(project, engine).ok
+    video_revision = _revision(project)
+    assert video_revision
+    assert video_revision != pictures_revision
+
+    monkeypatch.setattr(
+        "pipeline.storyatom.consumption.resolve_presentation_revision",
+        lambda *_args, **_kwargs: (video_revision, "package", True),
+    )
+    children: list[list[str]] = []
+
+    async def run_child(command, _active):
+        children.append(command)
+        return 0
+
+    monkeypatch.setattr(worker_bridge, "_run_child", run_child)
+    result = asyncio.run(
+        worker_bridge._main_async(
+            _args(
+                "video_generation",
+                target_phase=6,
+                project_dir=project,
+                expected_revision=pictures_revision,
+            )
+        )
+    )
+    assert result == 0
+    assert [command[1:3] for command in children] == [
+        ["-m", "pipeline.storyatom"],
+        ["-m", "pipeline.media.cli"],
+    ]
+    assert _flag_value(children[1], "--expected-authoring-revision") == video_revision
+```
+
 ## `tests/test_storyatom_dialogue_fidelity.py`
 
 ```python
@@ -632385,6 +633518,7 @@ def test_outline_movements_do_not_impersonate_comic_layout_authoring(
     project = _project(
         tmp_path,
         [
+            {"cid": "chr_0001", "fields": {"text": "Ada turns toward the window."}},
             {"cid": "cast_ada", "fields": {"name": "Ada"}},
             {"cid": "loc_shop", "fields": {"name": "Shop"}},
             {
@@ -632418,13 +633552,16 @@ def test_short_story_outline_stays_at_skeleton_until_prior_gates(
             {"cid": "scene_0001", "fields": {"title": "The pavilion"}},
             {"cid": "chr_0001", "fields": {"text": "Mei watches Lin tend orchids."}},
             {"cid": "cast_mei", "fields": {"name": "Mei"}},
+            {"cid": "loc_pavilion", "fields": {"name": "The pavilion"}},
         ],
         scope="short_story",
     )
 
     facts = open_story_atom_graph(project).gate_facts()
     assert facts["has_story"] is True
-    assert facts["stage3_authored"] is True
+    assert facts["outline_authored"] is True
+    assert facts["stage3_authored"] is False
+    assert facts["script_authored"] is False
     assert derive_storyatom_status(project) == ("skeleton_review", 20)
     assert derive_storyatom_status(
         project, {"skeletonApprovedAt": "one"}
@@ -632443,7 +633580,7 @@ def test_short_story_outline_stays_at_skeleton_until_prior_gates(
             "preAssetsApprovedAt": "two",
             "referencesApprovedAt": "three",
         },
-    ) == ("script_review", 66)
+    ) == ("generating_script", 62)
 
 
 def test_trailer_stage3_requires_authored_cuts_not_outline_scenes(
@@ -637518,6 +638655,19 @@ def test_clean_run_walks_the_gate_ladder() -> None:
         assert snapshot.next_operation == nxt
 
 
+def test_outline_authored_is_the_graphing_done_fact() -> None:
+    snapshot = _snapshot(facts=_facts(outline_authored=False, has_story=True))
+    outline = next(item for item in snapshot.stages if item.stage == "outline")
+    assert outline.completion_true is False
+    assert outline.completion_fact == "outline_authored"
+    assert snapshot.workspace_status == "onboarding"
+
+    snapshot = _snapshot(facts=_facts(outline_authored=True, has_story=True))
+    outline = next(item for item in snapshot.stages if item.stage == "outline")
+    assert outline.completion_true is True
+    assert snapshot.workspace_status == "skeleton_review"
+
+
 @pytest.mark.parametrize("stage_job", ["reference_build", "script_generation", "frame_generation", "video_generation"])
 def test_worker_or_web_restart_does_not_change_durable_completion(stage_job: str) -> None:
     facts = _facts(references_complete=True, beats_compiled=True, frames_rendered=True)
@@ -637799,6 +638949,256 @@ def test_incomplete_is_not_failed() -> None:
     assert frames.status == STATUS_INCOMPLETE
     assert frames.blocking is False
     assert snapshot.next_operation == "frame_generation"
+```
+
+## `tests/test_storyatom_readiness.py`
+
+```python
+"""Story Atom graph-shape monitor: one authored contract per Morpheus stage."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from pipeline.storyatom.adapter import (
+    StoryAtomStageError,
+    SubprocessStoryAtomEngine,
+    run_stage1,
+    stage1_complete,
+)
+from pipeline.storyatom.readiness import (
+    OUTLINE_ISSUE_CHRONOLOGY,
+    OUTLINE_ISSUE_NODES,
+    inspect_graph,
+    inspect_project,
+    inspect_sandbox,
+    outline_issues,
+    outline_shape,
+    pictures_shape,
+    script_shape,
+)
+from pipeline.storyatom.testing import FixtureStoryAtomEngine
+from web.workspace_progress_storyatom import derive_storyatom_status
+
+
+def test_outline_requires_chronology_cast_and_locations() -> None:
+    empty = outline_shape([])
+    assert empty.complete is False
+    assert OUTLINE_ISSUE_NODES in empty.issues
+
+    partial = outline_shape(["cast_ada", "loc_shop"])
+    assert partial.complete is False
+    assert OUTLINE_ISSUE_CHRONOLOGY in partial.issues
+
+    complete = outline_shape(["chr_0001", "cast_ada", "loc_shop"])
+    assert complete.complete is True
+    assert complete.issues == ()
+
+
+def test_script_does_not_treat_outline_chronology_as_a_cut() -> None:
+    outline_cids = ["chr_0001", "cast_mei", "loc_pavilion", "scene_0001"]
+    assert script_shape(outline_cids, "short_story").complete is False
+    assert script_shape(outline_cids, "film").complete is False
+    assert script_shape([*outline_cids, "beat_0001"], "short_story").complete is True
+    assert script_shape(["page_0001"], "comic").complete is False
+    assert script_shape(["page_0001", "panel_0001"], "comic").complete is True
+    assert script_shape(["cut_0001"], "trailer").complete is True
+
+
+def test_pictures_require_an_image_leaf_for_every_picture() -> None:
+    assert pictures_shape(["frame_0001"], "film").complete is False
+    assert pictures_shape(["frame_0001", "image_frame_0001"], "film").complete is True
+    assert pictures_shape(["evt_0001", "image_evt_0001"], "short_story").complete is True
+    assert pictures_shape(["panel_0001", "image_panel_0001"], "comic").complete is True
+
+
+def test_field_routes_inventory_image_and_video_without_inventing() -> None:
+    report = inspect_graph(
+        {
+            "nodes": [
+                {"cid": "frame_0001", "fields": {"shot_description": "A still."}},
+                {"cid": "image_frame_0001", "fields": {"prompt": "Draw the still."}},
+                {"cid": "video_frame_0001", "fields": {"video_prompt": "Hold, then turn."}},
+            ]
+        },
+        scope="film",
+    )
+    image = next(route for route in report.routes if route.use == "image")
+    video = next(
+        route
+        for route in report.routes
+        if route.use == "video" and route.field == "video_prompt"
+    )
+    assert image.present is True
+    assert image.source == "image_leaf"
+    assert video.present is True
+    assert video.source == "video_leaf"
+    assert report.as_facts()["outline_authored"] is False
+    assert report.pictures.complete is True
+
+
+def test_inspect_project_and_worker_issues_agree(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    graph = project / "story_atom" / "sw_test" / "graph"
+    graph.mkdir(parents=True)
+    (project / "source_files").mkdir()
+    (project / "source_files" / "onboarding_config.json").write_text(
+        json.dumps({"projectScope": "film"}),
+        encoding="utf-8",
+    )
+    (graph / "project_graph.json").write_text(
+        json.dumps({"nodes": [{"cid": "cast_ada"}, {"cid": "loc_shop"}]}),
+        encoding="utf-8",
+    )
+    issues = outline_issues(project)
+    assert OUTLINE_ISSUE_CHRONOLOGY in issues
+    assert inspect_project(project).outline.complete is False
+
+    payload = json.loads((graph / "project_graph.json").read_text(encoding="utf-8"))
+    payload["nodes"].append({"cid": "chr_0001"})
+    (graph / "project_graph.json").write_text(json.dumps(payload), encoding="utf-8")
+    assert outline_issues(project) == []
+    report = inspect_project(project)
+    assert report.outline.complete is True
+    assert report.script.complete is False
+
+
+def test_stage1_complete_rejects_a_graph_file_without_outline_shape(tmp_path: Path) -> None:
+    sandbox = tmp_path / "story_atom" / "proj"
+    graph = sandbox / "graph"
+    graph.mkdir(parents=True)
+    (sandbox / "store.db").write_bytes(b"checkpoint")
+    (graph / "project_graph.json").write_text(
+        json.dumps({"nodes": [{"cid": "scene_0001"}]}),
+        encoding="utf-8",
+    )
+    assert stage1_complete(sandbox) is False
+    (graph / "project_graph.json").write_text(
+        json.dumps(
+            {
+                "nodes": [
+                    {"cid": "chr_0001"},
+                    {"cid": "cast_ada"},
+                    {"cid": "loc_shop"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert stage1_complete(sandbox) is True
+
+
+def _project(tmp_path: Path, *, scope: str = "film") -> Path:
+    project = tmp_path / "proj"
+    source = project / "source_files"
+    source.mkdir(parents=True)
+    (source / "pitch.md").write_text("A pitch.", encoding="utf-8")
+    (source / "onboarding_config.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Blue Door",
+                "projectId": "blue_door_001",
+                "creativeFreedom": "balanced",
+                "projectScope": scope,
+                "mediaStyle": "live_clear",
+                "sourceFiles": ["source_files/pitch.md"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return project
+
+
+def test_run_stage1_fails_when_a_present_graph_is_not_an_outline(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from core.vendor_pins import STORY_SUBMODULE
+    from pipeline.storyatom import adapter as sa_adapter
+
+    vendor = tmp_path / "vendors" / STORY_SUBMODULE / "storyatom"
+    vendor.mkdir(parents=True)
+    (vendor / "__init__.py").write_text("", encoding="utf-8")
+    monkeypatch.setenv("MORPHEUSWIRE_VENDORS_ROOT", str(tmp_path / "vendors"))
+    project = _project(tmp_path)
+
+    def _spawn(command, **kwargs):
+        sandbox = project / "story_atom" / "blue_door_001"
+        (sandbox / "source").mkdir(parents=True, exist_ok=True)
+        (sandbox / "source" / "grid.json").write_text("{}", encoding="utf-8")
+        (sandbox / "store.db").write_bytes(b"checkpoint")
+        graph = sandbox / "graph"
+        graph.mkdir(parents=True, exist_ok=True)
+        (graph / "project_graph.json").write_text(
+            json.dumps({"nodes": [{"cid": "cast_only"}]}),
+            encoding="utf-8",
+        )
+        return 0, "ok\n", ""
+
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", _spawn)
+    try:
+        run_stage1(project, SubprocessStoryAtomEngine())
+    except StoryAtomStageError as exc:
+        assert "missing" in str(exc)
+    else:
+        raise AssertionError("incomplete outline must not complete stage 1")
+
+
+def test_fixture_stage1_lands_a_complete_outline(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    result = run_stage1(project, FixtureStoryAtomEngine())
+    assert result.ok is True
+    assert stage1_complete(result.sandbox_dir) is True
+    report = inspect_sandbox(result.sandbox_dir, "film")
+    assert report.outline.complete is True
+    assert report.script.complete is False
+
+
+def test_short_film_outline_does_not_open_script_review(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    graph = project / "story_atom" / "sa_project" / "graph"
+    graph.mkdir(parents=True)
+    (graph / "project_graph.json").write_text(
+        json.dumps(
+            {
+                "nodes": [
+                    {"cid": "scene_0001", "fields": {"title": "Cut later"}},
+                    {"cid": "chr_0001", "fields": {"text": "A moment."}},
+                    {"cid": "cast_mei", "fields": {"name": "Mei"}},
+                    {"cid": "loc_shop", "fields": {"name": "Shop"}},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    config = project / "source_files" / "onboarding_config.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(
+        json.dumps(
+            {
+                "projectScope": "short_story",
+                "projectScopes": ["short_story"],
+                "mediaStyle": "live_clear",
+            }
+        ),
+        encoding="utf-8",
+    )
+    facts = inspect_project(project).as_facts()
+    assert facts["outline_authored"] is True
+    assert facts["script_authored"] is False
+    assert derive_storyatom_status(
+        project,
+        {
+            "skeletonApprovedAt": "one",
+            "preAssetsApprovedAt": "two",
+            "referencesApprovedAt": "three",
+        },
+    ) == ("generating_script", 62)
+
+
+def test_missing_project_uses_the_same_no_graph_issue(tmp_path: Path) -> None:
+    assert outline_issues(tmp_path) == [OUTLINE_ISSUE_NODES]
+    assert inspect_project(tmp_path).available is False
 ```
 
 ## `tests/test_storyatom_recovery.py`
@@ -652581,8 +653981,7 @@ def test_graph_empty_location_grid_hides_stale_root_grid_files(tmp_path):
     assert artifact["primary"]["relPath"] == base_rel
     assert artifact["grids"]["interior"]["available"] is False
     assert artifact["grids"]["exterior"]["available"] is False
-    assert artifact["cells"] == []
-    assert artifact["status"] == "ready"
+    assert not any(cell["available"] for cell in artifact["cells"])
 
 
 def test_empty_grid_artifact_ids_still_recover_single_tour_and_cells(tmp_path):
@@ -680141,1492 +681540,4 @@ def register_gateway_auth_routes(
     @app.get("/auth/bootstrap")
     async def auth_bootstrap_route(request: Request) -> dict[str, Any]:
         return await auth_bootstrap(request, deps=deps_factory())
-```
-
-## `web/routes/gateway_bridge_covers.py`
-
-```python
-from __future__ import annotations
-
-import asyncio
-import json
-import logging
-import os
-import re
-from dataclasses import dataclass
-from datetime import datetime
-from pathlib import Path
-from typing import Any, Awaitable, Callable
-
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, RedirectResponse, Response
-from PIL import Image, ImageDraw, ImageFont
-
-from web.sidecar_upload_helpers import record_cover_upload_meta, save_cover_upload_as_png
-
-
-@dataclass(frozen=True)
-class GatewayBridgeCoverDependencies:
-    require_authenticated_user: Callable[[Request], Awaitable[dict[str, Any]]]
-    resolve_authorized_project_dir: Callable[[str, str], Awaitable[Path]]
-    regenerate_project_cover: Callable[[str, Path], Awaitable[dict[str, Any]]]
-    read_json_if_exists: Callable[[Path, Any], Any]
-    phase_completion_state: Callable[[Path, dict[str, Any]], dict[int, bool]]
-    get_assets_persistence: Callable[[Any], Any]
-    touch_user_project_row: Callable[..., Awaitable[None]]
-    now_utc: Callable[[], datetime]
-    gateway_log: Callable[..., None]
-    # Tests set True so regenerate finishes before the HTTP handler returns.
-    # Production returns 202 the moment the job is queued.
-    run_directory_jobs_inline: bool = False
-    schedule_background: Callable[[Awaitable[Any]], Any] | None = None
-
-
-_COVER_JOBS: set[asyncio.Task[Any]] = set()
-
-
-def _schedule_cover_job(coro: Awaitable[Any]) -> asyncio.Task[Any]:
-    task = asyncio.create_task(coro)
-    _COVER_JOBS.add(task)
-    task.add_done_callback(_COVER_JOBS.discard)
-    return task
-
-
-COVER_REDIRECT_CACHE_CONTROL = "private, max-age=3300"
-COVER_PLACEHOLDER_CACHE_CONTROL = "private, max-age=300"
-COVER_MIN_VALID_SIZE = 10240
-COVER_PLACEHOLDERS = (
-    "/storyboard-01.jpg",
-    "/storyboard-02.jpg",
-    "/storyboard-03.jpg",
-    "/storyboard-04.jpg",
-    "/storyboard-05.jpg",
-    "/storyboard-06.jpg",
-    "/timeline-01.jpg",
-    "/timeline-02.jpg",
-    "/timeline-03.jpg",
-)
-
-
-def placeholder_project_cover_url(project_id: str) -> str:
-    seed = sum(ord(ch) for ch in str(project_id or "project"))
-    return COVER_PLACEHOLDERS[seed % len(COVER_PLACEHOLDERS)]
-
-
-def bridge_cover_is_valid(project_dir: Path) -> bool:
-    cover_path = project_dir / "reports" / "project_cover.png"
-    try:
-        if not cover_path.exists() or not cover_path.is_file():
-            return False
-        if cover_path.stat().st_size >= COVER_MIN_VALID_SIZE:
-            return True
-        with Image.open(cover_path) as image:
-            image.verify()
-        return True
-    except (OSError, ValueError):
-        return False
-
-
-def bridge_cover_heal_allowed(project_dir: Path, *, deps: GatewayBridgeCoverDependencies) -> bool:
-    manifest = deps.read_json_if_exists(project_dir / "project_manifest.json", {})
-    if not isinstance(manifest, dict):
-        manifest = {}
-    phase4 = (manifest.get("phases") or {}).get("phase_4") or {}
-    if isinstance(phase4, dict) and str(phase4.get("status") or "").strip().lower() == "complete":
-        return True
-    try:
-        completion = deps.phase_completion_state(project_dir, manifest)
-        if completion.get(4):
-            return True
-    except Exception:  # noqa: bare-except-ok
-        pass
-    # Story Atom package projects often never stamp phase_4 on the hydrate
-    # scaffold. A cover sidecar or packaged cast refs still means the poster
-    # is allowed to launch / heal instead of 204 / 409 forever.
-    meta = project_dir / "reports" / "project_cover_meta.json"
-    if meta.is_file():
-        return True
-    try:
-        from pipeline.storyatom.packages import PackageRegistry, packages_available
-
-        if packages_available(project_dir) and PackageRegistry.load(project_dir).of_kind(
-            "cast_base", "cast_variant"
-        ):
-            return True
-    except Exception:  # noqa: bare-except-ok
-        pass
-    return False
-
-
-def bridge_cover_excerpt(project_dir: Path, *, deps: GatewayBridgeCoverDependencies) -> str:
-    candidates = (
-        project_dir / "reports" / "project_cover_meta.json",
-        project_dir / "source_files" / "onboarding_config.json",
-        project_dir / "creative_output" / "creative_output.md",
-        project_dir / "creative_output" / "outline_skeleton.md",
-    )
-    meta = deps.read_json_if_exists(candidates[0], {})
-    if isinstance(meta, dict) and isinstance(meta.get("summary"), str) and meta["summary"].strip():
-        return meta["summary"].strip()
-    onboarding = deps.read_json_if_exists(candidates[1], {})
-    if isinstance(onboarding, dict):
-        for key in ("extraDetails", "initialDescription", "logline", "synopsis"):
-            value = str(onboarding.get(key) or "").strip()
-            if value:
-                return value
-    for path in candidates[2:]:
-        if not path.exists():
-            continue
-        try:
-            text = path.read_text(encoding="utf-8", errors="ignore")
-        except OSError:
-            continue
-        cleaned: list[str] = []
-        for line in text.splitlines():
-            stripped = re.sub(r"^\s*(?:#+|\*\*|///+|//:|/:|\||[-*])\s*", "", line).strip(" *`")
-            if len(stripped) >= 24:
-                cleaned.append(stripped)
-            if len(" ".join(cleaned)) > 320:
-                break
-        if cleaned:
-            return " ".join(cleaned)[:620]
-    return "A cinematic Morpheus Wire project is ready for review."
-
-
-def _graph_nodes(value: Any, id_key: str) -> list[tuple[str, dict[str, Any]]]:
-    """Read either the legacy registry or Story Atom's canonical node list."""
-    if isinstance(value, dict):
-        return [
-            (str(node_id), node)
-            for node_id, node in value.items()
-            if isinstance(node, dict)
-        ]
-    if isinstance(value, list):
-        return [
-            (str(node.get(id_key) or node.get("id") or ""), node)
-            for node in value
-            if isinstance(node, dict) and (node.get(id_key) or node.get("id"))
-        ]
-    return []
-
-
-def bridge_cover_entities(project_dir: Path, *, deps: GatewayBridgeCoverDependencies) -> list[dict[str, Any]]:
-    graph = deps.read_json_if_exists(project_dir / "graph" / "narrative_graph.json", {})
-    if not isinstance(graph, dict):
-        return []
-    counts: dict[str, int] = {}
-    for state in (graph.get("cast_frame_states") or {}).values():
-        if isinstance(state, dict) and state.get("cast_id"):
-            counts[str(state["cast_id"])] = counts.get(str(state["cast_id"]), 0) + 1
-    entities: list[dict[str, Any]] = []
-    for cast_id, node in _graph_nodes(graph.get("cast"), "cast_id"):
-        identity = node.get("identity") if isinstance(node.get("identity"), dict) else {}
-        entities.append(
-            {
-                "name": str(node.get("display_name") or node.get("name") or cast_id),
-                "entityType": "cast",
-                "frameCount": counts.get(str(cast_id), 0),
-                "description": str(
-                    node.get("description")
-                    or identity.get("physical_description")
-                    or identity.get("wardrobe_description")
-                    or ""
-                ).strip(),
-            }
-        )
-    for location_id, node in _graph_nodes(graph.get("locations"), "location_id"):
-        entities.append(
-            {
-                "name": str(node.get("name") or location_id),
-                "entityType": "location",
-                "frameCount": 0,
-                "description": str(node.get("description") or node.get("atmosphere") or "").strip(),
-            }
-        )
-    entities.sort(key=lambda item: (-int(item.get("frameCount") or 0), str(item.get("name") or "")))
-    return entities[:3]
-
-
-def bridge_cover_font(size: int, *, bold: bool = False) -> ImageFont.ImageFont:
-    names = ("DejaVuSans-Bold.ttf", "DejaVuSans.ttf") if bold else ("DejaVuSans.ttf", "DejaVuSans-Bold.ttf")
-    for name in names:
-        try:
-            return ImageFont.truetype(name, size=size)
-        except Exception:  # noqa: bare-except-ok
-            continue
-    return ImageFont.load_default()
-
-
-def bridge_cover_lines(
-    draw: ImageDraw.ImageDraw,
-    text: str,
-    font: ImageFont.ImageFont,
-    *,
-    max_width: int,
-    max_lines: int,
-) -> list[str]:
-    words = str(text or "").replace("\n", " ").split()
-    lines: list[str] = []
-    current = ""
-    for word in words:
-        candidate = f"{current} {word}".strip()
-        if not current or draw.textlength(candidate, font=font) <= max_width:
-            current = candidate
-            continue
-        lines.append(current)
-        current = word
-        if len(lines) >= max_lines:
-            break
-    if current and len(lines) < max_lines:
-        lines.append(current)
-    if len(lines) == max_lines and len(words) > len(" ".join(lines).split()):
-        lines[-1] = lines[-1].rstrip(".") + "..."
-    return lines
-
-
-def write_bridge_cover_fallback(project_dir: Path, payload: dict[str, Any]) -> Path:
-    width, height = 1536, 2048
-    image = Image.new("RGB", (width, height), (8, 11, 18))
-    draw = ImageDraw.Draw(image)
-    for y in range(height):
-        t = y / max(height - 1, 1)
-        draw.line((0, y, width, y), fill=(int(9 + 30 * t), int(14 + 20 * t), int(24 + 36 * t)))
-
-    accent = (94, 216, 255)
-    warm = (255, 210, 138)
-    draw.rectangle((78, 88, width - 78, height - 88), outline=(229, 237, 247), width=5)
-    draw.rectangle((116, 126, width - 116, height - 126), outline=accent, width=2)
-    draw.line((166, 346, width - 166, 346), fill=warm, width=4)
-    draw.line((166, height - 374, width - 166, height - 374), fill=accent, width=4)
-
-    title_font = bridge_cover_font(106, bold=True)
-    body_font = bridge_cover_font(40)
-    small_font = bridge_cover_font(30, bold=True)
-
-    y = 430
-    title = str(payload.get("projectName") or project_dir.name).strip().upper()
-    for line in bridge_cover_lines(draw, title, title_font, max_width=width - 300, max_lines=4):
-        bbox = draw.textbbox((0, 0), line, font=title_font)
-        draw.text(((width - (bbox[2] - bbox[0])) / 2, y), line, font=title_font, fill=(246, 250, 255))
-        y += (bbox[3] - bbox[1]) + 18
-
-    summary = str(payload.get("summary") or "").strip()
-    y = max(y + 110, 1110)
-    for line in bridge_cover_lines(draw, summary, body_font, max_width=width - 360, max_lines=8):
-        draw.text((180, y), line, font=body_font, fill=(218, 228, 239))
-        bbox = draw.textbbox((180, y), line, font=body_font)
-        y += (bbox[3] - bbox[1]) + 12
-
-    entity_names = " / ".join(
-        str(item.get("name") or "").strip()
-        for item in (payload.get("topEntities") or [])[:3]
-        if item.get("name")
-    )
-    if entity_names:
-        footer_y = height - 306
-        for line in bridge_cover_lines(draw, entity_names.upper(), small_font, max_width=width - 320, max_lines=2):
-            draw.text((180, footer_y), line, font=small_font, fill=(170, 226, 255))
-            bbox = draw.textbbox((180, footer_y), line, font=small_font)
-            footer_y += (bbox[3] - bbox[1]) + 10
-
-    draw.text((180, height - 188), "MORPHEUS WIRE PROJECT COVER", font=small_font, fill=(116, 132, 150))
-    cover_path = project_dir / "reports" / "project_cover.png"
-    cover_path.parent.mkdir(parents=True, exist_ok=True)
-    image.save(cover_path, format="PNG", optimize=True)
-    return cover_path
-
-
-def write_bridge_cover_meta(
-    project_dir: Path,
-    payload: dict[str, Any],
-    *,
-    status: str,
-    deps: GatewayBridgeCoverDependencies,
-) -> None:
-    reports_dir = project_dir / "reports"
-    reports_dir.mkdir(parents=True, exist_ok=True)
-    now = deps.now_utc().isoformat()
-    summary_path = reports_dir / "project_cover_summary.md"
-    meta_path = reports_dir / "project_cover_meta.json"
-    summary_path.write_text(
-        "\n".join(
-            [
-                "# Project Cover Summary",
-                "",
-                f"- Project: `{payload.get('projectName') or project_dir.name}`",
-                "",
-                str(payload.get("summary") or "").strip(),
-                "",
-            ]
-        ),
-        encoding="utf-8",
-    )
-    meta = dict(payload)
-    meta.update(
-        {
-            "imagePath": "reports/project_cover.png",
-            "summaryPath": "reports/project_cover_summary.md",
-            "model": "local/bridge-fallback-poster",
-            "generationStatus": status,
-            "generatedAt": now,
-        }
-    )
-    meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
-
-    manifest_path = project_dir / "project_manifest.json"
-    manifest = deps.read_json_if_exists(manifest_path, {})
-    if isinstance(manifest, dict):
-        project = manifest.setdefault("project", {})
-        if not isinstance(project, dict):
-            project = {}
-            manifest["project"] = project
-        cover = {
-            "imagePath": "reports/project_cover.png",
-            "summaryPath": "reports/project_cover_summary.md",
-            "metaPath": "reports/project_cover_meta.json",
-            "summary": str(payload.get("summary") or "").strip(),
-            "generationStatus": status,
-            "generatedAt": now,
-        }
-        project["cover"] = cover
-        project["coverImagePath"] = cover["imagePath"]
-        project["coverSummaryPath"] = cover["summaryPath"]
-        project["coverMetaPath"] = cover["metaPath"]
-        tmp_path = manifest_path.with_suffix(".json.tmp")
-        tmp_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-        os.replace(tmp_path, manifest_path)
-
-
-def build_bridge_cover_payload(project_dir: Path, *, deps: GatewayBridgeCoverDependencies) -> dict[str, Any]:
-    manifest = deps.read_json_if_exists(project_dir / "project_manifest.json", {})
-    onboarding = deps.read_json_if_exists(project_dir / "source_files" / "onboarding_config.json", {})
-    if not isinstance(manifest, dict):
-        manifest = {}
-    if not isinstance(onboarding, dict):
-        onboarding = {}
-    return {
-        "projectName": manifest.get("projectName") or onboarding.get("projectName") or project_dir.name,
-        "mediaStyle": onboarding.get("mediaStyle") or "live_clear",
-        "summary": bridge_cover_excerpt(project_dir, deps=deps),
-        "tagline": "",
-        "topEntities": bridge_cover_entities(project_dir, deps=deps),
-    }
-
-
-async def ensure_bridge_project_cover(
-    project_id: str,
-    owner_user_id: str,
-    project_dir: Path,
-    *,
-    deps: GatewayBridgeCoverDependencies,
-) -> bool:
-    cover_path = project_dir / "reports" / "project_cover.png"
-    sync_status = "existing"
-    if not bridge_cover_is_valid(project_dir):
-        if not bridge_cover_heal_allowed(project_dir, deps=deps):
-            return False
-        payload = build_bridge_cover_payload(project_dir, deps=deps)
-        write_bridge_cover_fallback(project_dir, payload)
-        write_bridge_cover_meta(project_dir, payload, status="healed_fallback", deps=deps)
-        sync_status = "healed_fallback"
-        deps.gateway_log(
-            logging.INFO,
-            "bridge_cover_auto_healed",
-            project_id=project_id,
-            cover_path=str(cover_path),
-        )
-    else:
-        cover_meta = deps.read_json_if_exists(project_dir / "reports" / "project_cover_meta.json", {})
-        if isinstance(cover_meta, dict):
-            sync_status = str(cover_meta.get("generationStatus") or sync_status).strip() or sync_status
-
-    persistence = deps.get_assets_persistence(None)
-    if persistence is not None:
-        # ensure_asset_synced() defaults to re-verifying the project row on
-        # every call (see persistence/assets/core.py). Looping it over 4
-        # files without _skip_ensure_project meant every /cover request
-        # re-ran ensure_project() -- 2 Supabase round trips -- four times in
-        # a row, observed live adding up to a ~20s hang on every cover load
-        # (all cards falling back to the placeholder). Verify the project
-        # row once up front instead, same pattern as the fix in
-        # persistence/projects.py:ensure_project's own export-sync call.
-        try:
-            await persistence.ensure_project(project_dir)
-        except Exception as exc:
-            deps.gateway_log(
-                logging.WARNING,
-                "bridge_cover_heal_ensure_project_failed",
-                project_id=project_id,
-                error=str(exc)[:300],
-            )
-        for rel in (
-            "reports/project_cover.png",
-            "reports/project_cover_summary.md",
-            "reports/project_cover_meta.json",
-            "project_manifest.json",
-        ):
-            path = project_dir / rel
-            if not path.exists() or not path.is_file():
-                continue
-            try:
-                await persistence.ensure_asset_synced(
-                    project_dir,
-                    rel,
-                    local_path=path,
-                    metadata={"source": "bridge_cover_heal", "status": sync_status},
-                    _skip_ensure_project=True,
-                )
-            except Exception as exc:
-                deps.gateway_log(
-                    logging.WARNING,
-                    "bridge_cover_heal_sync_failed",
-                    project_id=project_id,
-                    rel_path=rel,
-                    error=str(exc)[:300],
-                )
-    try:
-        await deps.touch_user_project_row(
-            owner_user_id,
-            project_id,
-            cover_image_url=f"/bridge/projects/{project_id}/cover?v={cover_path.stat().st_mtime_ns}",
-        )
-    except Exception as exc:
-        deps.gateway_log(
-            logging.WARNING,
-            "bridge_cover_heal_project_row_patch_failed",
-            project_id=project_id,
-            error=str(exc)[:300],
-        )
-    return bridge_cover_is_valid(project_dir)
-
-
-async def sync_bridge_project_cover_outputs(
-    project_id: str,
-    project_dir: Path,
-    *,
-    status: str,
-    deps: GatewayBridgeCoverDependencies,
-) -> None:
-    persistence = deps.get_assets_persistence(None)
-    if persistence is None:
-        return
-    for rel in (
-        "reports/project_cover.png",
-        "reports/project_cover_summary.md",
-        "reports/project_cover_meta.json",
-        "project_manifest.json",
-    ):
-        path = project_dir / rel
-        if not path.exists() or not path.is_file():
-            continue
-        try:
-            await persistence.ensure_asset_synced(
-                project_dir,
-                rel,
-                local_path=path,
-                metadata={"source": "bridge_project_cover", "status": status},
-            )
-        except Exception as exc:
-            deps.gateway_log(
-                logging.WARNING,
-                "bridge_cover_sync_failed",
-                project_id=project_id,
-                rel_path=rel,
-                status=status,
-                error=str(exc)[:300],
-            )
-
-
-async def touch_bridge_project_cover_row(
-    owner_user_id: str,
-    project_id: str,
-    image_url: str,
-    *,
-    cover_summary: str | None = None,
-    cover_generation_status: str | None = None,
-    deps: GatewayBridgeCoverDependencies,
-    event_name: str,
-) -> None:
-    try:
-        kwargs: dict[str, Any] = {"cover_image_url": image_url}
-        summary: dict[str, Any] = {}
-        if cover_summary is not None:
-            summary["coverSummary"] = cover_summary
-        if cover_generation_status:
-            summary["coverGenerationStatus"] = cover_generation_status
-        if summary:
-            kwargs["manifest_summary"] = summary
-        await deps.touch_user_project_row(
-            owner_user_id,
-            project_id,
-            **kwargs,
-        )
-    except Exception as exc:
-        deps.gateway_log(
-            logging.WARNING,
-            event_name,
-            project_id=project_id,
-            error=str(exc)[:300],
-        )
-
-
-def bridge_project_cover_response(
-    project_id: str,
-    project_dir: Path,
-    *,
-    deps: GatewayBridgeCoverDependencies,
-) -> dict[str, Any]:
-    cover_path = project_dir / "reports" / "project_cover.png"
-    meta = deps.read_json_if_exists(project_dir / "reports" / "project_cover_meta.json", {})
-    meta = meta if isinstance(meta, dict) else {}
-    image_url = f"/bridge/projects/{project_id}/cover?v={cover_path.stat().st_mtime_ns}"
-    cover_summary = str(meta.get("summary") or "").strip() or None
-    return {
-        "applied": True,
-        "projectId": project_id,
-        "path": "reports/project_cover.png",
-        "imageUrl": image_url,
-        "coverImageUrl": image_url,
-        "coverSummary": cover_summary,
-        "generationStatus": meta.get("generationStatus"),
-        "bytes": cover_path.stat().st_size,
-    }
-
-
-# Projects whose row has already been told a cover exists, so a hot dashboard
-# cannot re-patch on every cover GET.
-_cover_row_stamped: set[str] = set()
-_COVER_ROW_STAMPED_MAX = 500
-
-
-def reset_cover_row_stamp_memo() -> None:
-    """Drop the per-process stamp memo (tests)."""
-    _cover_row_stamped.clear()
-
-
-def _remember_project_cover_url(
-    project_id: str,
-    owner_user_id: str,
-    *,
-    deps: GatewayBridgeCoverDependencies,
-) -> None:
-    """Record that this project has a cover, at most once per pod.
-
-    Deliberately NOT awaited by the request: serving the image must not block
-    on a database write. Deliberately versionless too -- a request-time token
-    would differ on every GET, so each fetch would patch the row again AND
-    hand the browser a new cache key for an image that never changed. The heal
-    and upload paths stamp a real mtime when they run locally; this write only
-    needs to answer "does a cover exist at all?" for row-only summaries.
-    """
-    if project_id in _cover_row_stamped:
-        return
-    _cover_row_stamped.add(project_id)
-    if len(_cover_row_stamped) > _COVER_ROW_STAMPED_MAX:
-        _cover_row_stamped.clear()
-        _cover_row_stamped.add(project_id)
-
-    async def _patch() -> None:
-        try:
-            await deps.touch_user_project_row(
-                owner_user_id,
-                project_id,
-                cover_image_url=f"/bridge/projects/{project_id}/cover",
-            )
-        except Exception as exc:  # noqa: BLE001
-            _cover_row_stamped.discard(project_id)
-            deps.gateway_log(
-                logging.WARNING,
-                "bridge_cover_project_row_patch_failed",
-                project_id=project_id,
-                error=str(exc)[:300],
-            )
-
-    task = asyncio.create_task(_patch())
-    _cover_row_patch_tasks.add(task)
-    task.add_done_callback(_cover_row_patch_tasks.discard)
-
-
-_cover_row_patch_tasks: set[asyncio.Task[None]] = set()
-
-
-async def bridge_project_cover(
-    project_id: str,
-    request: Request,
-    *,
-    deps: GatewayBridgeCoverDependencies,
-):
-    user = await deps.require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
-
-    persistence = deps.get_assets_persistence(None)
-    if persistence is not None:
-        try:
-            signed_url = await persistence.get_signed_url_for_rel_path(
-                project_dir,
-                "reports/project_cover.png",
-            )
-            # The cover exists in Storage. Record that on the row so row-only
-            # summaries (cold pod, project dir absent) and the dashboard's
-            # listing fallback stop reporting "no cover" for a project that
-            # demonstrably has one. Best-effort: serving the image must never
-            # fail because the bookkeeping write did.
-            _remember_project_cover_url(project_id, owner_user_id, deps=deps)
-            return RedirectResponse(
-                signed_url,
-                status_code=307,
-                headers={"Cache-Control": COVER_REDIRECT_CACHE_CONTROL},
-            )
-        except FileNotFoundError:
-            pass
-        except Exception as exc:
-            deps.gateway_log(
-                logging.WARNING,
-                "bridge_cover_signed_url_failed",
-                project_id=project_id,
-                error=str(exc),
-            )
-        if await ensure_bridge_project_cover(project_id, owner_user_id, project_dir, deps=deps):
-            try:
-                signed_url = await persistence.get_signed_url_for_rel_path(
-                    project_dir,
-                    "reports/project_cover.png",
-                )
-                return RedirectResponse(
-                    signed_url,
-                    status_code=307,
-                    headers={"Cache-Control": COVER_REDIRECT_CACHE_CONTROL},
-                )
-            except Exception as exc:
-                deps.gateway_log(
-                    logging.WARNING,
-                    "bridge_cover_healed_signed_url_failed",
-                    project_id=project_id,
-                    error=str(exc),
-                )
-
-    if await ensure_bridge_project_cover(project_id, owner_user_id, project_dir, deps=deps):
-        return FileResponse(
-            project_dir / "reports" / "project_cover.png",
-            headers={"Cache-Control": COVER_REDIRECT_CACHE_CONTROL},
-        )
-
-    deps.gateway_log(
-        logging.INFO,
-        "bridge_cover_missing",
-        project_id=project_id,
-    )
-    return Response(status_code=204, headers={"Cache-Control": COVER_PLACEHOLDER_CACHE_CONTROL})
-
-
-async def bridge_upload_project_cover(
-    project_id: str,
-    request: Request,
-    file: UploadFile,
-    *,
-    deps: GatewayBridgeCoverDependencies,
-) -> dict[str, Any]:
-    user = await deps.require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
-
-    if file.content_type and not file.content_type.startswith("image/"):
-        raise HTTPException(
-            status_code=400,
-            detail=f"Cover must be an image, got {file.content_type}",
-        )
-
-    data = await file.read()
-    save_cover_upload_as_png(project_dir, data)
-    record_cover_upload_meta(project_dir)
-    if not bridge_cover_is_valid(project_dir):
-        raise HTTPException(status_code=415, detail="Uploaded cover did not produce a valid image.")
-
-    await sync_bridge_project_cover_outputs(project_id, project_dir, status="uploaded", deps=deps)
-    response = bridge_project_cover_response(project_id, project_dir, deps=deps)
-    await touch_bridge_project_cover_row(
-        owner_user_id,
-        project_id,
-        str(response["coverImageUrl"]),
-        cover_summary=response.get("coverSummary"),
-        deps=deps,
-        event_name="bridge_cover_upload_project_row_patch_failed",
-    )
-    deps.gateway_log(
-        logging.INFO,
-        "bridge_cover_uploaded",
-        project_id=project_id,
-        bytes=response["bytes"],
-    )
-    return response
-
-
-async def _finish_project_cover_regenerate(
-    owner_user_id: str,
-    project_id: str,
-    project_dir: Path,
-    *,
-    deps: GatewayBridgeCoverDependencies,
-) -> dict[str, Any]:
-    """Hydrate project data, pick a random SA narrative, render the poster."""
-    result: dict[str, Any] = {}
-    fallback_reason = ""
-    try:
-        result = await deps.regenerate_project_cover(project_id, project_dir) or {}
-    except Exception as exc:
-        fallback_reason = str(exc)[:500]
-        deps.gateway_log(
-            logging.WARNING,
-            "bridge_cover_regenerate_failed_writing_fallback",
-            project_id=project_id,
-            error=fallback_reason,
-        )
-
-    if not bridge_cover_is_valid(project_dir):
-        payload = build_bridge_cover_payload(project_dir, deps=deps)
-        write_bridge_cover_fallback(project_dir, payload)
-        write_bridge_cover_meta(project_dir, payload, status="regenerate_fallback", deps=deps)
-        result = {
-            **result,
-            "generationStatus": "regenerate_fallback",
-            "generationError": fallback_reason or "regenerate_missing_valid_output",
-        }
-
-    status = str(result.get("generationStatus") or "").strip() or "generated"
-    await sync_bridge_project_cover_outputs(project_id, project_dir, status=status, deps=deps)
-    response = bridge_project_cover_response(project_id, project_dir, deps=deps)
-    if result.get("generationStatus") and not response.get("generationStatus"):
-        response["generationStatus"] = result.get("generationStatus")
-    await touch_bridge_project_cover_row(
-        owner_user_id,
-        project_id,
-        str(response["coverImageUrl"]),
-        cover_summary=response.get("coverSummary"),
-        cover_generation_status=str(response.get("generationStatus") or status),
-        deps=deps,
-        event_name="bridge_cover_regenerate_project_row_patch_failed",
-    )
-
-    deps.gateway_log(
-        logging.INFO,
-        "bridge_cover_regenerated",
-        project_id=project_id,
-        status=str(response.get("generationStatus") or result.get("generationStatus") or ""),
-        narrative_id=str(result.get("narrativeId") or ""),
-    )
-    return response
-
-
-async def bridge_regenerate_project_cover(
-    project_id: str,
-    request: Request,
-    *,
-    deps: GatewayBridgeCoverDependencies,
-) -> dict[str, Any]:
-    user = await deps.require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
-
-    # Cover art is built FROM the project's reference media -- the poster prompt
-    # feeds on approved cast states, location plates and props (see
-    # pipeline/project_cover.project_cover_reference_image_paths). Before
-    # references render there is nothing to compose from, so a "regenerate"
-    # could only ever produce the generic fallback poster and would bill the
-    # user for it. Refuse with a reason the studio can show verbatim instead of
-    # silently handing back the same placeholder.
-    if not bridge_cover_heal_allowed(project_dir, deps=deps):
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                "Cover art needs your project's reference images. "
-                "Progress the project further to unlock cover generation — "
-                "once entity references finish rendering you can generate a cover."
-            ),
-        )
-
-    existing_meta = deps.read_json_if_exists(project_dir / "reports" / "project_cover_meta.json", {})
-    existing_summary = None
-    if isinstance(existing_meta, dict):
-        existing_summary = str(existing_meta.get("summary") or "").strip() or None
-    existing_url = f"/bridge/projects/{project_id}/cover"
-    cover_file = project_dir / "reports" / "project_cover.png"
-    if cover_file.exists():
-        existing_url = f"{existing_url}?v={cover_file.stat().st_mtime_ns}"
-
-    await touch_bridge_project_cover_row(
-        owner_user_id,
-        project_id,
-        existing_url,
-        cover_summary=existing_summary,
-        cover_generation_status="queued",
-        deps=deps,
-        event_name="bridge_cover_regenerate_queued_row_patch_failed",
-    )
-
-    queued = {
-        "accepted": True,
-        "applied": False,
-        "projectId": project_id,
-        "path": "reports/project_cover.png",
-        "imageUrl": existing_url,
-        "coverImageUrl": existing_url,
-        "coverSummary": existing_summary,
-        "generationStatus": "queued",
-    }
-
-    if deps.run_directory_jobs_inline:
-        finished = await _finish_project_cover_regenerate(
-            owner_user_id,
-            project_id,
-            project_dir,
-            deps=deps,
-        )
-        return {**finished, "accepted": True}
-
-    scheduler = deps.schedule_background or _schedule_cover_job
-    scheduler(
-        _finish_project_cover_regenerate(
-            owner_user_id,
-            project_id,
-            project_dir,
-            deps=deps,
-        )
-    )
-    deps.gateway_log(
-        logging.INFO,
-        "bridge_cover_regenerate_queued",
-        project_id=project_id,
-    )
-    return queued
-
-
-def register_gateway_bridge_cover_routes(
-    app: FastAPI,
-    deps_factory: Callable[[], GatewayBridgeCoverDependencies],
-) -> None:
-    @app.get("/bridge/projects/{project_id}/cover")
-    async def bridge_project_cover_route(project_id: str, request: Request):
-        return await bridge_project_cover(project_id, request, deps=deps_factory())
-
-    @app.post("/bridge/projects/{project_id}/cover")
-    async def bridge_upload_project_cover_route(
-        project_id: str,
-        request: Request,
-        file: UploadFile = File(...),
-    ) -> dict[str, Any]:
-        return await bridge_upload_project_cover(project_id, request, file, deps=deps_factory())
-
-    @app.post("/bridge/projects/{project_id}/cover/regenerate")
-    async def bridge_regenerate_project_cover_route(project_id: str, request: Request):
-        from fastapi.responses import JSONResponse
-
-        result = await bridge_regenerate_project_cover(project_id, request, deps=deps_factory())
-        status_code = 202 if result.get("generationStatus") == "queued" else 200
-        return JSONResponse(status_code=status_code, content=result)
-```
-
-## `web/routes/gateway_bridge_jobs.py`
-
-```python
-from __future__ import annotations
-
-from dataclasses import dataclass
-from typing import Any, Awaitable, Callable
-
-from fastapi import FastAPI, Request
-
-
-@dataclass(frozen=True)
-class GatewayBridgeJobDependencies:
-    require_authenticated_user: Callable[[Request], Awaitable[dict[str, Any]]]
-    resolve_authorized_project_dir: Callable[[str, str], Awaitable[Any]]
-    supabase_rest_write: Callable[..., Awaitable[list[dict[str, Any]]]]
-
-
-async def bridge_cancel_project_jobs(
-    project_id: str,
-    request: Request,
-    *,
-    deps: GatewayBridgeJobDependencies,
-) -> dict[str, Any]:
-    user = await deps.require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    await deps.resolve_authorized_project_dir(owner_user_id, project_id)
-
-    # Split the PATCH by claim state. A `running` row must go through the
-    # `cancel_requested` request status so its owning worker observes the flag
-    # and stops the subprocess it spawned. A `queued` row has no owner, and
-    # nothing would ever transition it out of `cancel_requested` (the claim RPC
-    # filters `cancel_requested = false`), so park it in the terminal cancelled
-    # shape — status='error' + cancel_requested=True — which /retry and
-    # /clear-failure accept.
-    #
-    # `queued` goes first: a row claimed between the two PATCHes moves
-    # queued -> running, so cancelling `running` last still catches it. The
-    # reverse order leaves that window uncancelled by either statement.
-    queued_rows = await deps.supabase_rest_write(
-        "PATCH",
-        "morpheuswire_pipeline_jobs",
-        params={
-            "project_id": f"eq.{project_id}",
-            "status": "eq.queued",
-        },
-        body={
-            "status": "error",
-            "cancel_requested": True,
-            "message": "Cancelled from bridge fallback before a worker claimed the job",
-        },
-    )
-    running_rows = await deps.supabase_rest_write(
-        "PATCH",
-        "morpheuswire_pipeline_jobs",
-        params={
-            "project_id": f"eq.{project_id}",
-            "status": "eq.running",
-        },
-        body={
-            "status": "cancel_requested",
-            "cancel_requested": True,
-            "message": "Cancellation requested from bridge fallback",
-        },
-    )
-    cancelled_ids = [
-        str(row.get("job_key") or row.get("id") or "")
-        for row in [*queued_rows, *running_rows]
-    ]
-    return {"cancelled": cancelled_ids, "count": len(cancelled_ids)}
-
-
-def register_gateway_bridge_job_routes(
-    app: FastAPI,
-    deps_factory: Callable[[], GatewayBridgeJobDependencies],
-) -> None:
-    @app.post("/bridge/projects/{project_id}/cancel-jobs")
-    async def bridge_cancel_project_jobs_route(project_id: str, request: Request) -> dict[str, Any]:
-        return await bridge_cancel_project_jobs(project_id, request, deps=deps_factory())
-```
-
-## `web/routes/gateway_bridge_leases.py`
-
-```python
-from __future__ import annotations
-
-import logging
-from dataclasses import dataclass
-from typing import Any, Awaitable, Callable
-
-from fastapi import FastAPI, Request
-
-
-@dataclass(frozen=True)
-class GatewayBridgeLeaseDependencies:
-    require_authenticated_user: Callable[[Request], Awaitable[dict[str, Any]]]
-    resolve_authorized_project_dir: Callable[[str, str], Awaitable[Any]]
-    session_id_from_request: Callable[[Request], str]
-    implicit_session_id: Callable[[str], str]
-    upsert_write_lease: Callable[..., Any]
-    write_lease_payload: Callable[[str, str, str], dict[str, Any] | None]
-    gateway_log: Callable[..., None]
-
-
-async def bridge_claim_write_lease(
-    project_id: str,
-    request: Request,
-    *,
-    deps: GatewayBridgeLeaseDependencies,
-) -> dict[str, Any]:
-    user = await deps.require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    owner_email = str(user.get("email") or "")
-    await deps.resolve_authorized_project_dir(owner_user_id, project_id)
-    session_id = deps.session_id_from_request(request) or deps.implicit_session_id(owner_user_id)
-    lease = deps.upsert_write_lease(
-        project_id,
-        owner_user_id,
-        owner_email,
-        session_id,
-        force=True,
-        claim_if_missing=True,
-        renew=True,
-    )
-    deps.gateway_log(
-        logging.INFO,
-        "writer_lease_claimed",
-        project_id=project_id,
-        owner_user_id=owner_user_id,
-        owner_email=owner_email,
-        session_id=session_id,
-    )
-    return {
-        "lease": deps.write_lease_payload(project_id, owner_user_id, session_id),
-        "ok": lease is not None,
-    }
-
-
-def register_gateway_bridge_lease_routes(
-    app: FastAPI,
-    deps_factory: Callable[[], GatewayBridgeLeaseDependencies],
-) -> None:
-    @app.post("/bridge/projects/{project_id}/lease/claim")
-    async def bridge_claim_write_lease_route(project_id: str, request: Request) -> dict[str, Any]:
-        return await bridge_claim_write_lease(project_id, request, deps=deps_factory())
-```
-
-## `web/routes/gateway_bridge_media.py`
-
-```python
-from __future__ import annotations
-
-import asyncio
-import logging
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Any, Awaitable, Callable
-
-import httpx
-from fastapi import FastAPI, HTTPException, Request
-from pydantic import BaseModel, Field
-
-from media.paths import indexed_asset_kind_for_media_kind, relative_media_path_candidates
-
-
-@dataclass(frozen=True)
-class GatewayBridgeMediaDependencies:
-    require_authenticated_user: Callable[[Request], Awaitable[dict[str, Any]]]
-    resolve_authorized_project_dir: Callable[[str, str], Awaitable[Path]]
-    get_assets_persistence: Callable[[Any], Any]
-    media_mirror: Any
-    current_correlation_id: Callable[[], str | None]
-    gateway_log: Callable[..., None]
-    # Optional observer credential resolver (share-token → ShareAccess). Media
-    # signing is a pure read, so a valid view-only link may use it without a
-    # bearer. None disables observer access.
-    resolve_share_access: Callable[[Request, str], Awaitable[Any | None]] | None = None
-
-
-# Per-project asset index cache.
-#
-# Signing is per media FILE, and the studio asks for every visible asset as
-# soon as a workspace opens. Each call previously did its own
-# get_asset_by_rel_path round trip, so opening a project with ~1000 assets
-# fired hundreds of concurrent single-row queries against
-# morpheuswire_project_assets. Measured live on railway-dev 2026-07-24:
-# 326 lookups for one project open, which drained the 100-connection Supabase
-# pool and turned into 500s on unrelated endpoints (/api/economy/*).
-#
-# One paged read per project per TTL, shared by every signing request, with
-# single-flight so a cold cache cannot stampede either.
-_ASSET_INDEX_TTL_SECONDS = 20.0
-_asset_index_cache: dict[str, tuple[float, dict[str, dict[str, Any]]]] = {}
-_asset_index_locks: dict[str, asyncio.Lock] = {}
-
-
-def _normalized_rel_path(value: str) -> str:
-    return Path(value).as_posix().lstrip("./")
-
-
-def reset_asset_index_cache() -> None:
-    """Drop the cached per-project asset index (tests)."""
-    _asset_index_cache.clear()
-    _asset_index_locks.clear()
-
-
-async def _project_asset_index(persistence: Any, project_id: str) -> dict[str, dict[str, Any]]:
-    """logical_path -> asset row for `project_id`, cached briefly."""
-    cached = _asset_index_cache.get(project_id)
-    now = asyncio.get_running_loop().time()
-    if cached is not None and now < cached[0]:
-        return cached[1]
-
-    lock = _asset_index_locks.setdefault(project_id, asyncio.Lock())
-    async with lock:
-        cached = _asset_index_cache.get(project_id)
-        now = asyncio.get_running_loop().time()
-        if cached is not None and now < cached[0]:
-            return cached[1]
-        rows = await persistence.list_project_assets(project_id)
-        index = {
-            _normalized_rel_path(str(row.get("logical_path") or "")): row
-            for row in rows
-            if row.get("logical_path")
-        }
-        _asset_index_cache[project_id] = (now + _ASSET_INDEX_TTL_SECONDS, index)
-        if len(_asset_index_cache) > 50:
-            # Bounded: drop the coldest entries rather than grow unbounded.
-            for key in sorted(_asset_index_cache, key=lambda k: _asset_index_cache[k][0])[:10]:
-                _asset_index_cache.pop(key, None)
-                _asset_index_locks.pop(key, None)
-        return index
-
-
-class BridgeMediaSignedUrlBatchItem(BaseModel):
-    kind: str
-    filename: str
-    ttl: int = 3600
-    width: int | None = None
-    height: int | None = None
-    resize: str | None = None
-    quality: int | None = None
-    format: str | None = None
-
-
-class BridgeMediaSignedUrlBatchRequest(BaseModel):
-    items: list[BridgeMediaSignedUrlBatchItem] = Field(default_factory=list, max_length=80)
-
-
-async def bridge_media_signed_url(
-    project_id: str,
-    request: Request,
-    *,
-    kind: str,
-    filename: str,
-    ttl: int = 3600,
-    width: int | None = None,
-    height: int | None = None,
-    resize: str | None = None,
-    quality: int | None = None,
-    format: str | None = None,
-    deps: GatewayBridgeMediaDependencies,
-) -> dict[str, Any]:
-    """Issue a Supabase Storage signed URL for one media object in this project."""
-    share_access = (
-        await deps.resolve_share_access(request, project_id)
-        if deps.resolve_share_access is not None
-        else None
-    )
-    if share_access is not None:
-        owner_user_id = str(share_access.owner_user_id)
-    else:
-        user = await deps.require_authenticated_user(request)
-        owner_user_id = str(user.get("id") or "")
-    project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
-
-    kind_norm = (kind or "").strip().lower()
-    if kind_norm not in {"covers", "cast", "locations", "props", "frames", "clips", "exports", "misc"}:
-        raise HTTPException(status_code=400, detail=f"Unsupported media kind: {kind}")
-    safe_filename = Path(filename).name
-    if not safe_filename:
-        raise HTTPException(status_code=400, detail="Filename is required.")
-
-    ttl_seconds = max(60, min(int(ttl or 3600), 24 * 3600))
-    transform_kwargs: dict[str, Any] = {
-        "width": width,
-        "height": height,
-        "resize": resize,
-        "quality": quality,
-        "output_format": format,
-    }
-
-    # DB-first branch: cast / locations / props / frames / covers / clips / exports
-    # are stored in morpheuswire_project_assets + project-assets bucket, not user-media.
-    # 'misc' has no indexed project-asset kind and falls through to user-media.
-    indexed_asset_kind = indexed_asset_kind_for_media_kind(kind_norm)
-    indexed_candidates = relative_media_path_candidates(kind_norm, safe_filename)
-    if indexed_asset_kind and indexed_candidates:
-        persistence = deps.get_assets_persistence(None)
-        if persistence is not None:
-            row = None
-            try:
-                index = await _project_asset_index(persistence, project_id)
-            except Exception as exc:
-                deps.gateway_log(
-                    logging.WARNING,
-                    "media_signed_url_db_lookup_failed",
-                    project_id=project_id,
-                    kind=kind_norm,
-                    candidate=",".join(indexed_candidates[:3]),
-                    error=str(exc)[:300],
-                )
-                index = None
-            if index is not None:
-                for candidate in indexed_candidates:
-                    row = index.get(_normalized_rel_path(candidate))
-                    if row:
-                        break
-            if row and row.get("storage_bucket") and row.get("storage_object_path"):
-                try:
-                    signed = await persistence.create_signed_url(
-                        row["storage_bucket"],
-                        row["storage_object_path"],
-                        expires_in=ttl_seconds,
-                        response_content_type=str(row.get("content_type") or "") or None,
-                    )
-                    return {
-                        "url": signed,
-                        "signedUrl": signed,
-                        "object_key": row["storage_object_path"],
-                        "objectKey": row["storage_object_path"],
-                        "bucket": row["storage_bucket"],
-                        "ttlSeconds": ttl_seconds,
-                    }
-                except Exception as exc:
-                    cid = deps.current_correlation_id()
-                    deps.gateway_log(
-                        logging.ERROR,
-                        "media_signed_url_db_sign_failed",
-                        project_id=project_id,
-                        kind=kind_norm,
-                        filename=safe_filename,
-                        logical_path=row.get("logical_path"),
-                        error=str(exc)[:500],
-                        correlation_id=cid,
-                    )
-                    raise HTTPException(
-                        status_code=502,
-                        detail="Media sign failed.",
-                        headers={"x-correlation-id": cid},
-                    )
-            # A DB miss for generated project media is usually an indexing race:
-            # the UI can ask for a cover/frame as soon as phase progress moves,
-            # while the worker is still uploading or upserting the asset row.
-            # Return a pending payload so the client can keep its local fallback
-            # without recording a false warning/error in pipeline_events.
-            deps.gateway_log(
-                logging.INFO,
-                "media_signed_url_db_pending",
-                project_id=project_id,
-                kind=kind_norm,
-                filename=safe_filename,
-                candidates=indexed_candidates,
-            )
-            return {
-                "url": None,
-                "signedUrl": None,
-                "object_key": None,
-                "objectKey": None,
-                "bucket": None,
-                "ttlSeconds": ttl_seconds,
-                "pending": True,
-            }
-
-    object_key = deps.media_mirror.object_path(owner_user_id, project_id, kind_norm, safe_filename)
-    local_path = deps.media_mirror.local_media_path(project_dir, kind_norm, safe_filename)
-    try:
-        result = await deps.media_mirror.create_signed_url(
-            object_key,
-            ttl_seconds=ttl_seconds,
-            **transform_kwargs,
-        )
-    except deps.media_mirror.MediaMirrorUnavailable:
-        raise HTTPException(status_code=503, detail="Media storage is not configured.")
-    except httpx.HTTPStatusError as exc:
-        status_code = exc.response.status_code if exc.response is not None else None
-        if not (
-            status_code in {400, 404}
-            and local_path is not None
-            and local_path.exists()
-            and local_path.is_file()
-        ):
-            if local_path is not None and not local_path.exists():
-                deps.gateway_log(
-                    logging.WARNING,
-                    "media_signed_url_missing",
-                    owner_user_id=owner_user_id,
-                    project_id=project_id,
-                    kind=kind_norm,
-                    filename=safe_filename,
-                    storage_status=status_code,
-                )
-                raise HTTPException(status_code=404, detail="Media asset not found.")
-            cid = deps.current_correlation_id()
-            deps.gateway_log(
-                logging.ERROR,
-                "media_signed_url_failed",
-                owner_user_id=owner_user_id,
-                project_id=project_id,
-                kind=kind_norm,
-                filename=safe_filename,
-                storage_status=status_code,
-                error=str(exc)[:500],
-                correlation_id=cid,
-            )
-            raise HTTPException(
-                status_code=502,
-                detail="Storage sign failed.",
-                headers={"x-correlation-id": cid},
-            )
-        try:
-            await deps.media_mirror.upload_media_file(
-                owner_user_id,
-                project_id,
-                kind_norm,
-                local_path,
-                filename=safe_filename,
-            )
-            result = await deps.media_mirror.create_signed_url(
-                object_key,
-                ttl_seconds=ttl_seconds,
-                **transform_kwargs,
-            )
-            deps.gateway_log(
-                logging.INFO,
-                "media_signed_url_backfilled",
-                owner_user_id=owner_user_id,
-                project_id=project_id,
-                kind=kind_norm,
-                filename=safe_filename,
-            )
-        except deps.media_mirror.MediaMirrorUnavailable:
-            raise HTTPException(status_code=503, detail="Media storage is not configured.")
-        except httpx.HTTPStatusError as retry_exc:
-            cid = deps.current_correlation_id()
-            deps.gateway_log(
-                logging.ERROR,
-                "media_signed_url_backfill_failed",
-                owner_user_id=owner_user_id,
-                project_id=project_id,
-                kind=kind_norm,
-                filename=safe_filename,
-                storage_status=retry_exc.response.status_code if retry_exc.response is not None else None,
-                error=str(retry_exc)[:500],
-                correlation_id=cid,
-            )
-            raise HTTPException(
-                status_code=502,
-                detail="Storage sign failed.",
-                headers={"x-correlation-id": cid},
-            )
-        except Exception as backfill_exc:
-            cid = deps.current_correlation_id()
-            deps.gateway_log(
-                logging.ERROR,
-                "media_signed_url_backfill_failed",
-                owner_user_id=owner_user_id,
-                project_id=project_id,
-                kind=kind_norm,
-                filename=safe_filename,
-                error_type=type(backfill_exc).__name__,
-                error=str(backfill_exc)[:500],
-                correlation_id=cid,
-            )
-            raise HTTPException(
-                status_code=502,
-                detail="Storage backfill failed.",
-                headers={"x-correlation-id": cid},
-            )
-    return result
-
-
-async def bridge_media_signed_url_batch(
-    project_id: str,
-    request: Request,
-    payload: BridgeMediaSignedUrlBatchRequest,
-    *,
-    deps: GatewayBridgeMediaDependencies,
-) -> dict[str, Any]:
-    """Issue signed URLs for multiple media objects in one browser request."""
-    items = payload.items[:80]
-    if not items:
-        return {"items": []}
-
-    share_access = (
-        await deps.resolve_share_access(request, project_id)
-        if deps.resolve_share_access is not None
-        else None
-    )
-    if share_access is not None:
-        user = {"id": str(share_access.owner_user_id)}
-    else:
-        user = await deps.require_authenticated_user(request)
-    resolved_project_dir = await deps.resolve_authorized_project_dir(str(user.get("id") or ""), project_id)
-
-    async def _one(index: int, item: BridgeMediaSignedUrlBatchItem) -> dict[str, Any]:
-        item_deps = GatewayBridgeMediaDependencies(
-            require_authenticated_user=lambda _request: _return_user(user),
-            resolve_authorized_project_dir=lambda _owner_user_id, _project_id: _return_path(resolved_project_dir),
-            get_assets_persistence=deps.get_assets_persistence,
-            media_mirror=deps.media_mirror,
-            current_correlation_id=deps.current_correlation_id,
-            gateway_log=deps.gateway_log,
-        )
-        try:
-            result = await bridge_media_signed_url(
-                project_id,
-                request,
-                kind=item.kind,
-                filename=item.filename,
-                ttl=item.ttl,
-                width=item.width,
-                height=item.height,
-                resize=item.resize,
-                quality=item.quality,
-                format=item.format,
-                deps=item_deps,
-            )
-            return {"index": index, "ok": True, **result}
-        except HTTPException as exc:
-            return {
-                "index": index,
-                "ok": False,
-                "status": exc.status_code,
-                "detail": exc.detail,
-            }
-
-    results = await asyncio.gather(*(_one(index, item) for index, item in enumerate(items)))
-    # #region agent log
-    try:
-        import json as _dbg_json
-        from pathlib import Path as _DbgPath
-        _pending = sum(1 for row in results if isinstance(row, dict) and row.get("pending"))
-        _ok = sum(1 for row in results if isinstance(row, dict) and row.get("ok") and row.get("url"))
-        _fail = sum(1 for row in results if isinstance(row, dict) and not row.get("ok"))
-        _DbgPath(__file__).resolve().parents[2].joinpath("debug-8af2c3.log").open("a", encoding="utf-8").write(_dbg_json.dumps({"sessionId":"8af2c3","hypothesisId":"H5","location":"web/routes/gateway_bridge_media.py:batch","message":"signed url batch result","data":{"project_id":project_id,"requested":len(items),"ok":_ok,"pending":_pending,"fail":_fail},"timestamp":int(__import__("time").time()*1000),"runId":"pre-fix"})+"\n")
-    except Exception:
-        pass
-    # #endregion
-    return {"items": results}
-
-
-async def _return_user(user: dict[str, Any]) -> dict[str, Any]:
-    return user
-
-
-async def _return_path(path: Path) -> Path:
-    return path
-
-
-def register_gateway_bridge_media_routes(
-    app: FastAPI,
-    deps_factory: Callable[[], GatewayBridgeMediaDependencies],
-) -> None:
-    @app.get("/bridge/projects/{project_id}/media/signed-url")
-    async def bridge_media_signed_url_route(
-        project_id: str,
-        request: Request,
-        kind: str,
-        filename: str,
-        ttl: int = 3600,
-        width: int | None = None,
-        height: int | None = None,
-        resize: str | None = None,
-        quality: int | None = None,
-        format: str | None = None,
-    ) -> dict[str, Any]:
-        return await bridge_media_signed_url(
-            project_id,
-            request,
-            kind=kind,
-            filename=filename,
-            ttl=ttl,
-            width=width,
-            height=height,
-            resize=resize,
-            quality=quality,
-            format=format,
-            deps=deps_factory(),
-        )
-
-    @app.post("/bridge/projects/{project_id}/media/signed-urls")
-    async def bridge_media_signed_url_batch_route(
-        project_id: str,
-        request: Request,
-        payload: BridgeMediaSignedUrlBatchRequest,
-    ) -> dict[str, Any]:
-        return await bridge_media_signed_url_batch(
-            project_id,
-            request,
-            payload,
-            deps=deps_factory(),
-        )
 ```
