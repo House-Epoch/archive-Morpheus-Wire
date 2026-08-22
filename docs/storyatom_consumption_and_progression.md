@@ -83,6 +83,13 @@ The packaged fingerprint *is* the authored revision. Workers that hydrate
 the Store may pass an explicit Store hash to fence execution. Web pods use
 the handoff.
 
+Paid media never rewrites Story Atom. `script_generation` runs Story Atom
+stages 3 and 4 (beats, then `image_` leaves). `frame_generation` only
+renders that frozen handoff. `video_generation` may still invoke Story Atom
+waves 9-11 because clip packages need rendered-frame context; after that
+child exits, Morpheus adopts the new packaged `authoring_revision` and
+renders. It does not fail-close on the planned next-wave stamp.
+
 ## Graphing-done is one monitor
 
 `pipeline.storyatom.readiness` is the only read of Story Atom CID prefixes

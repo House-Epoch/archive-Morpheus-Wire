@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-22T11:54:05.170402+00:00`
+- Generated at: `2026-08-22T13:08:27.674166+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
-- Included files: `2055`
-- Text files embedded: `2012`
+- Included files: `2058`
+- Text files embedded: `2015`
 - Binary files summarized: `43`
-- Total bytes scanned: `31859129`
+- Total bytes scanned: `31908717`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -140149,7 +140149,9 @@ infer relationships, calculate missing story facts, select creative defaults,
 or synthesize content. Determinism belongs only to packaging: stable validation,
 serialization, ordering, gap reporting, and the package fingerprint carried on
 the wire as `authoring_revision`. That fingerprint identifies packaged
-agent-authored truth; it does not author the truth.
+agent-authored truth; it does not author the truth. Morpheus paid media reads
+that stamp and does not rewrite Story Atom nodes. Picture authoring happens in
+`script_generation`; `frame_generation` is consume-only.
 
 Wave 9 writes frame-local primary and continuation video prompts with local
 timestamps and a ten-second maximum. Morpheus consumes those fields directly;
@@ -144543,6 +144545,13 @@ reference contracts never fall back to graph-field reconstruction.
 The packaged fingerprint *is* the authored revision. Workers that hydrate
 the Store may pass an explicit Store hash to fence execution. Web pods use
 the handoff.
+
+Paid media never rewrites Story Atom. `script_generation` runs Story Atom
+stages 3 and 4 (beats, then `image_` leaves). `frame_generation` only
+renders that frozen handoff. `video_generation` may still invoke Story Atom
+waves 9-11 because clip packages need rendered-frame context; after that
+child exits, Morpheus adopts the new packaged `authoring_revision` and
+renders. It does not fail-close on the planned next-wave stamp.
 
 ## Graphing-done is one monitor
 
@@ -197428,7 +197437,7 @@ GATE_CONTRACTS: tuple[GateContinueContract, ...] = (
         stop_status="script_review",
         evidence=("beats", "compiled_acts", "continuity_evidence"),
         continue_operation="frame_generation",
-        resume_phase=4,
+        resume_phase=None,
         requires_approved=("outline", "entity", "references"),
     ),
     GateContinueContract(
@@ -199282,11 +199291,16 @@ __all__ = [
 ```python
 """Studio/worker bridge for the Story Atom-native Morpheus pipeline.
 
-Authoring operations execute Story Atom stages directly. Media operations read
-that package and Morpheus production state through ``pipeline.media.cli``. The
-retired REP/legacy orchestrator is never invoked — scenes tell beats what to
-do, beats are separate per-scene agent calls, and Story Atom authors frame
-descriptions after the script approval gate.
+Authoring operations execute Story Atom stages directly. Media operations only
+read the packaged handoff and Morpheus production state through
+``pipeline.media.cli``. They do not rewrite Story Atom nodes. The retired
+REP/legacy orchestrator is never invoked.
+
+Picture authoring (waves 6-8 / ``image_`` leaves) runs in ``script_generation``
+so ``frame_generation`` is consume-only. Video directing (waves 9-11) still
+runs in ``video_generation`` because it needs rendered-frame context; after
+that child exits, Morpheus adopts Story Atom's packaged ``authoring_revision``
+and renders. It does not fail-close on the planned next-wave stamp.
 """
 
 from __future__ import annotations
@@ -199327,6 +199341,9 @@ DIRECT_PHASE_BY_OPERATION = {
     # Keep this after the contract expansion: the legacy pre-assets contract
     # also names preproduction_build and would otherwise restore phase 2.
     "preproduction_build": None,
+    # Pictures are authored during script_generation. Frames only consume
+    # the packaged handoff; do not invoke Story Atom again.
+    "frame_generation": None,
 }
 # Native media render executed after (or instead of) the authoring phase.
 RENDER_BY_OPERATION = {
@@ -199538,6 +199555,10 @@ def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
     ):
         label = "Spatial_build_phase_2" if phase == 2 else f"Story_Atom_authoring_stage_{phase}"
         plan.append((label, _phase_command(args, phase)))
+        if operation == "script_generation":
+            # Story Atom authors picture leaves here so the later frames job
+            # is a consume-only render against a frozen packaged revision.
+            plan.append(("Story_Atom_authoring_stage_4", _phase_command(args, 4)))
     if render is None:
         return plan
     if targeted_media_retry:
@@ -199613,6 +199634,20 @@ def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
     # its own operation, routed by ensemble_next_operation once video is
     # approved.
     return plan
+
+
+def _with_expected_revision(command: list[str], revision: str) -> list[str]:
+    """Point an already-built media child at Story Atom's packaged stamp."""
+    rewritten = list(command)
+    flag = "--expected-authoring-revision"
+    value = str(revision or "").strip()
+    if not value:
+        return rewritten
+    if flag in rewritten:
+        rewritten[rewritten.index(flag) + 1] = value
+    else:
+        rewritten.extend([flag, value])
+    return rewritten
 
 
 async def _run_child(command: list[str], active: dict[str, asyncio.subprocess.Process]) -> int:
@@ -199697,6 +199732,13 @@ async def _main_async(args: argparse.Namespace) -> int:
     plan = build_command_plan(args)
     operation = _operation(args) or ""
     if not plan:
+        if operation == "frame_generation":
+            print(
+                f"SUBSTAGE phase={args.target_phase} stage={PIPELINE_ENGINE} "
+                "label=Consume_only_no_frame_render",
+                flush=True,
+            )
+            return 0
         if operation in PARK_ONLY_OPERATIONS:
             return _complete_entity_review_park(args)
         if operation in FENCE_COMPLETED_OPERATIONS:
@@ -199726,16 +199768,6 @@ async def _main_async(args: argparse.Namespace) -> int:
             next_label.startswith("Native_media_")
             for next_label, _next_command in plan[index + 1 :]
         )
-        if stage_label.startswith("Story_Atom_authoring_stage_") and future_media_child:
-            # A normal authoring+media operation is deliberately split into
-            # two project-fenced claims.  Validate input A immediately before
-            # the authoring process: a revision that drifted after the queue
-            # claim may not be silently adopted as that child's input.
-            try:
-                _require_expected_authoring_revision(args)
-            except Exception as exc:  # noqa: BLE001 - deterministic worker signal
-                print(f"FAIL: {exc}", flush=True)
-                return 75
         if stage_label.startswith("Native_media_"):
             try:
                 _require_expected_authoring_revision(args)
@@ -199747,13 +199779,23 @@ async def _main_async(args: argparse.Namespace) -> int:
             return code
         if (
             stage_label.startswith("Story_Atom_authoring_stage_")
-            and str(getattr(args, "expected_authoring_revision", "") or "").strip()
             and future_media_child
         ):
-            from pipeline.storyatom.adapter import current_authoring_revision
+            from pipeline.storyatom.consumption import resolve_presentation_revision
 
-            old_revision = str(args.expected_authoring_revision).strip()
-            new_revision = str(current_authoring_revision(args.project_dir) or "").strip()
+            packaged, _source, _available = resolve_presentation_revision(
+                args.project_dir
+            )
+            new_revision = str(packaged or "").strip()
+            if not new_revision:
+                from pipeline.storyatom.adapter import current_authoring_revision
+
+                new_revision = str(
+                    current_authoring_revision(args.project_dir) or ""
+                ).strip()
+            old_revision = str(
+                getattr(args, "expected_authoring_revision", "") or ""
+            ).strip()
             if not new_revision:
                 print(
                     "FAIL: authoring_revision_replan_required: "
@@ -199761,23 +199803,21 @@ async def _main_async(args: argparse.Namespace) -> int:
                     flush=True,
                 )
                 return 75
-            # Always stop before paid media, including the idempotent A -> A
-            # case.  The first claim holds only an unbound graph-floor voucher
-            # and credit reservation.  The owning worker binds those to the
-            # actual authoring output and atomically queues a media-only claim;
-            # provider work can therefore never run against an uncommitted A.
-            print(
-                "AUTHORING_REVISION_TRANSITION "
-                f"old={old_revision} new={new_revision} "
-                f"operation={operation}",
-                flush=True,
-            )
-            print(
-                "FAIL: authoring_revision_replan_required: "
-                f"old={old_revision} new={new_revision}",
-                flush=True,
-            )
-            return 75
+            # Story Atom just packaged the next wave. Morpheus does not rewrite
+            # that graph. Adopt the stamped authoring_revision and continue
+            # into consume-only media in this same claim.
+            if new_revision != old_revision:
+                print(
+                    "AUTHORING_REVISION_ADOPTED "
+                    f"old={old_revision or 'none'} new={new_revision} "
+                    f"operation={operation}",
+                    flush=True,
+                )
+                args.expected_authoring_revision = new_revision
+                plan[index + 1 :] = [
+                    (next_label, _with_expected_revision(next_command, new_revision))
+                    for next_label, next_command in plan[index + 1 :]
+                ]
         if stop_requested.is_set():
             return 130
     return 0
@@ -406989,6 +407029,556 @@ __all__ = [
 ]
 ```
 
+## `pipeline/storyatom/readiness.py`
+
+```python
+"""Read-only Story Atom graph-shape monitor.
+
+Morpheus does not author, infer, or mutate Story Atom nodes here. This
+module answers one question per stage: did the vendored graph emit the
+CID prefixes that stage promised?
+
+File existence, queue rows, and approvals are not answers. Those stay in
+production state and progression. This monitor only reads what Story Atom
+already wrote and reports which fields image generation and video
+generation may consume.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Iterable, Mapping
+
+LOGGER = logging.getLogger(__name__)
+
+SCOPE_ALIASES = {
+    "film": "feature-length",
+    "short_story": "short-film",
+    "comic": "comic",
+    "trailer": "trailer",
+    "music_video": "short-film",
+    "full-feature": "feature-length",
+}
+
+OUTLINE_PREFIXES = ("chr_", "cast_", "loc_")
+
+SCRIPT_PREFIXES: dict[str, tuple[str, ...]] = {
+    "comic": ("page_", "panel_"),
+    "trailer": ("cut_",),
+    "feature-length": ("beat_",),
+    "short-film": ("beat_",),
+    "full-feature": ("beat_",),
+}
+
+OUTLINE_ISSUE_NODES = (
+    "Story Atom produced no graph after atom_outline "
+    "(no story_atom/<id>/graph/project_graph.json, or it is unreadable)"
+)
+OUTLINE_ISSUE_CHRONOLOGY = (
+    "Story Atom finished with no chronology after atom_outline "
+    "(no chr_ nodes: the source was never indexed)"
+)
+OUTLINE_ISSUE_CAST = "atom_outline missing cast after Story Atom enrich"
+OUTLINE_ISSUE_LOCATIONS = "atom_outline missing locations after Story Atom world/enrich"
+
+_IMAGE_NODE_FIELDS = (
+    "packaged_prompt",
+    "shot_description",
+    "composition",
+    "description",
+    "prompt",
+)
+_VIDEO_NODE_FIELDS = (
+    "video_prompt",
+    "packaged_motion_prompt",
+    "motion_prompt",
+    "prompt",
+)
+
+
+def _text(value: Any) -> str:
+    return str(value or "").strip()
+
+
+def normalize_scope(scope: str) -> str:
+    token = _text(scope).lower()
+    return SCOPE_ALIASES.get(token, token or "feature-length")
+
+
+def _cid_of(node: Any) -> str:
+    if not isinstance(node, dict):
+        return ""
+    return _text(node.get("cid") or node.get("id"))
+
+
+def prefix_count(cids: Iterable[str], prefix: str) -> int:
+    return sum(1 for cid in cids if str(cid or "").startswith(prefix))
+
+
+def count_prefixes(cids: Iterable[str], prefixes: Iterable[str]) -> dict[str, int]:
+    tokens = [str(cid or "").strip() for cid in cids if str(cid or "").strip()]
+    return {prefix: prefix_count(tokens, prefix) for prefix in prefixes}
+
+
+def _node_field_present(node: Mapping[str, Any], *keys: str) -> bool:
+    fields = node.get("fields") if isinstance(node.get("fields"), Mapping) else {}
+    for key in keys:
+        if _text(node.get(key)) or _text(fields.get(key)):
+            return True
+    return False
+
+
+@dataclass(frozen=True)
+class StageShape:
+    """One authored-stage contract measured against observed CID prefixes."""
+
+    stage: str
+    complete: bool
+    fact: str
+    required_prefixes: tuple[str, ...]
+    observed: dict[str, int] = field(default_factory=dict)
+    missing: tuple[str, ...] = ()
+    issues: tuple[str, ...] = ()
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "stage": self.stage,
+            "complete": self.complete,
+            "fact": self.fact,
+            "requiredPrefixes": list(self.required_prefixes),
+            "observed": dict(self.observed),
+            "missing": list(self.missing),
+            "issues": list(self.issues),
+        }
+
+
+@dataclass(frozen=True)
+class FieldRoute:
+    """One authored field routed to an image or video consumer.
+
+    ``present`` is an inventory flag. A missing field stays missing; this
+    report never invents a value.
+    """
+
+    use: str
+    cid: str
+    field: str
+    present: bool
+    source: str
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "use": self.use,
+            "cid": self.cid,
+            "field": self.field,
+            "present": self.present,
+            "source": self.source,
+        }
+
+
+@dataclass(frozen=True)
+class GraphReadiness:
+    """Census of what Story Atom authored. Production and approvals are elsewhere."""
+
+    available: bool
+    scope: str
+    counts: dict[str, int]
+    outline: StageShape
+    script: StageShape
+    pictures: StageShape
+    routes: tuple[FieldRoute, ...] = ()
+
+    @property
+    def outline_authored(self) -> bool:
+        return self.outline.complete
+
+    @property
+    def script_authored(self) -> bool:
+        return self.script.complete
+
+    @property
+    def pictures_packaged(self) -> bool:
+        return self.pictures.complete
+
+    def as_facts(self) -> dict[str, Any]:
+        """Overlay consumed by ``gate_facts`` and progression."""
+        return {
+            "has_story": bool(self.counts.get("nodes")),
+            "has_moments": bool(self.counts.get("moments")),
+            "has_cast": bool(self.counts.get("cast")),
+            "has_locations": bool(self.counts.get("locations")),
+            "outline_authored": self.outline.complete,
+            "script_authored": self.script.complete,
+            "pictures_packaged": self.pictures.complete,
+            "stage3_authored": self.script.complete,
+            "stage4_packaged": self.pictures.complete,
+            "beats_authored": self.script.complete,
+            "beats_compiled": self.script.complete,
+        }
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "available": self.available,
+            "scope": self.scope,
+            "counts": dict(self.counts),
+            "outline": self.outline.as_dict(),
+            "script": self.script.as_dict(),
+            "pictures": self.pictures.as_dict(),
+            "routes": [route.as_dict() for route in self.routes],
+            "facts": self.as_facts(),
+        }
+
+
+def _empty_shape(stage: str, fact: str, required: tuple[str, ...], issue: str) -> StageShape:
+    return StageShape(
+        stage=stage,
+        complete=False,
+        fact=fact,
+        required_prefixes=required,
+        observed={prefix: 0 for prefix in required},
+        missing=required,
+        issues=(issue,) if issue else required,
+    )
+
+
+def _unavailable(scope: str = "") -> GraphReadiness:
+    return GraphReadiness(
+        available=False,
+        scope=normalize_scope(scope),
+        counts={
+            "nodes": 0,
+            "moments": 0,
+            "cast": 0,
+            "locations": 0,
+            "scenes": 0,
+            "beats": 0,
+            "frames": 0,
+            "events": 0,
+            "pages": 0,
+            "panels": 0,
+            "cuts": 0,
+            "images": 0,
+        },
+        outline=_empty_shape("outline", "outline_authored", OUTLINE_PREFIXES, OUTLINE_ISSUE_NODES),
+        script=_empty_shape("script", "script_authored", SCRIPT_PREFIXES["feature-length"], ""),
+        pictures=_empty_shape("pictures", "pictures_packaged", ("image_",), ""),
+    )
+
+
+def outline_shape(cids: Iterable[str], *, node_count: int | None = None) -> StageShape:
+    tokens = [str(cid or "").strip() for cid in cids if str(cid or "").strip()]
+    observed = {
+        "nodes": int(node_count) if node_count is not None else len(tokens),
+        "moments": prefix_count(tokens, "chr_"),
+        "cast": prefix_count(tokens, "cast_"),
+        "locations": prefix_count(tokens, "loc_"),
+    }
+    missing: list[str] = []
+    issues: list[str] = []
+    if observed["nodes"] < 1:
+        missing.append("nodes")
+        issues.append(OUTLINE_ISSUE_NODES)
+    if observed["moments"] < 1:
+        missing.append("chr_")
+        issues.append(OUTLINE_ISSUE_CHRONOLOGY)
+    if observed["cast"] < 1:
+        missing.append("cast_")
+        issues.append(OUTLINE_ISSUE_CAST)
+    if observed["locations"] < 1:
+        missing.append("loc_")
+        issues.append(OUTLINE_ISSUE_LOCATIONS)
+    return StageShape(
+        stage="outline",
+        complete=not missing,
+        fact="outline_authored",
+        required_prefixes=OUTLINE_PREFIXES,
+        observed=observed,
+        missing=tuple(missing),
+        issues=tuple(issues),
+    )
+
+
+def script_shape(cids: Iterable[str], scope: str) -> StageShape:
+    normalized = normalize_scope(scope)
+    required = SCRIPT_PREFIXES.get(normalized, SCRIPT_PREFIXES["feature-length"])
+    tokens = [str(cid or "").strip() for cid in cids if str(cid or "").strip()]
+    observed = count_prefixes(tokens, required)
+    missing = tuple(prefix for prefix in required if observed.get(prefix, 0) < 1)
+    return StageShape(
+        stage="script",
+        complete=not missing,
+        fact="script_authored",
+        required_prefixes=required,
+        observed=observed,
+        missing=missing,
+        issues=tuple(
+            f"Story Atom script stage has no {prefix} nodes for scope {normalized}"
+            for prefix in missing
+        ),
+    )
+
+
+def picture_cids(cids: Iterable[str], scope: str) -> set[str]:
+    tokens = {str(cid or "").strip() for cid in cids if str(cid or "").strip()}
+    if normalize_scope(scope) == "comic":
+        return {cid for cid in tokens if cid.startswith("panel_")}
+    pictures = {cid for cid in tokens if cid.startswith("frame_")}
+    if pictures:
+        return pictures
+    return {cid for cid in tokens if cid.startswith("evt_")}
+
+
+def pictures_shape(cids: Iterable[str], scope: str) -> StageShape:
+    tokens = {str(cid or "").strip() for cid in cids if str(cid or "").strip()}
+    pictures = picture_cids(tokens, scope)
+    missing = tuple(
+        sorted(cid for cid in pictures if f"image_{cid}" not in tokens)
+    )
+    observed = {
+        "pictures": len(pictures),
+        "image_leaves": len(pictures) - len(missing),
+    }
+    return StageShape(
+        stage="pictures",
+        complete=bool(pictures) and not missing,
+        fact="pictures_packaged",
+        required_prefixes=("image_",),
+        observed=observed,
+        missing=missing,
+        issues=tuple(f"missing image leaf for {cid}" for cid in missing[:8]),
+    )
+
+
+def _census(cids: Iterable[str], *, node_count: int | None = None) -> dict[str, int]:
+    tokens = [str(cid or "").strip() for cid in cids if str(cid or "").strip()]
+    return {
+        "nodes": int(node_count) if node_count is not None else len(tokens),
+        "moments": prefix_count(tokens, "chr_"),
+        "cast": prefix_count(tokens, "cast_"),
+        "locations": prefix_count(tokens, "loc_"),
+        "scenes": prefix_count(tokens, "scene_"),
+        "beats": prefix_count(tokens, "beat_"),
+        "frames": prefix_count(tokens, "frame_"),
+        "events": prefix_count(tokens, "evt_"),
+        "pages": prefix_count(tokens, "page_"),
+        "panels": prefix_count(tokens, "panel_"),
+        "cuts": prefix_count(tokens, "cut_"),
+        "images": prefix_count(tokens, "image_"),
+    }
+
+
+def field_routes_from_nodes(
+    nodes: Iterable[Mapping[str, Any]],
+    scope: str,
+) -> tuple[FieldRoute, ...]:
+    """Inventory image/video fields without assembling replacement prompts."""
+    rows = [node for node in nodes if isinstance(node, Mapping)]
+    by_cid = {_cid_of(node): node for node in rows if _cid_of(node)}
+    pictures = picture_cids(by_cid, scope)
+    routes: list[FieldRoute] = []
+    for cid in sorted(pictures):
+        node = by_cid.get(cid) or {}
+        image_leaf = by_cid.get(f"image_{cid}")
+        video_leaf = by_cid.get(f"video_{cid}")
+        image_present = bool(image_leaf) and _node_field_present(image_leaf, "prompt")
+        if not image_present:
+            image_present = _node_field_present(node, *_IMAGE_NODE_FIELDS)
+        video_present = bool(video_leaf) and _node_field_present(
+            video_leaf, *_VIDEO_NODE_FIELDS
+        )
+        if not video_present:
+            video_present = _node_field_present(node, *_VIDEO_NODE_FIELDS)
+        plan_present = bool(video_leaf) and isinstance(
+            (video_leaf.get("fields") or {}).get("video_prompt_plan")
+            if isinstance(video_leaf.get("fields"), Mapping)
+            else video_leaf.get("video_prompt_plan"),
+            dict,
+        )
+        routes.append(
+            FieldRoute(
+                use="image",
+                cid=cid,
+                field="image_prompt",
+                present=image_present,
+                source="image_leaf" if image_leaf else "node",
+            )
+        )
+        routes.append(
+            FieldRoute(
+                use="video",
+                cid=cid,
+                field="video_prompt",
+                present=video_present,
+                source="video_leaf" if video_leaf else "node",
+            )
+        )
+        routes.append(
+            FieldRoute(
+                use="video",
+                cid=cid,
+                field="video_prompt_plan",
+                present=plan_present,
+                source="video_leaf" if video_leaf else "node",
+            )
+        )
+    return tuple(routes)
+
+
+def inspect_graph(
+    graph: Mapping[str, Any] | None,
+    *,
+    scope: str = "",
+    store_cids: Iterable[str] = (),
+) -> GraphReadiness:
+    nodes = list((graph or {}).get("nodes") or []) if isinstance(graph, Mapping) else []
+    packaged = {_cid_of(node) for node in nodes if _cid_of(node)}
+    store = {str(cid or "").strip() for cid in store_cids if str(cid or "").strip()}
+    cids = packaged | store
+    if not cids:
+        return _unavailable(scope)
+    normalized = normalize_scope(scope)
+    node_count = max(len(nodes), len(cids))
+    return GraphReadiness(
+        available=True,
+        scope=normalized,
+        counts=_census(cids, node_count=node_count),
+        outline=outline_shape(cids, node_count=node_count),
+        script=script_shape(cids, normalized),
+        pictures=pictures_shape(cids, normalized),
+        routes=field_routes_from_nodes(nodes, normalized),
+    )
+
+
+def _json_has_nonempty_rows(path: Path, *keys: str) -> bool:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return False
+    if isinstance(payload, list):
+        return bool(payload)
+    if not isinstance(payload, dict):
+        return False
+    if any(isinstance(payload.get(key), list) and bool(payload[key]) for key in keys):
+        return True
+    by_scene = payload.get("by_scene")
+    return isinstance(by_scene, dict) and any(
+        isinstance(group, dict)
+        and any(isinstance(group.get(key), list) and bool(group[key]) for key in keys)
+        for group in by_scene.values()
+    )
+
+
+def _offline_script_cids(sandbox_dir: Path, scope: str) -> set[str]:
+    """Legacy per-file artifacts when ``project_graph.json`` is absent."""
+    normalized = normalize_scope(scope)
+    root = Path(sandbox_dir)
+    found: set[str] = set()
+    if normalized == "comic":
+        if _json_has_nonempty_rows(root / "graph" / "pages.json", "pages", "nodes"):
+            found.add("page_offline")
+        if _json_has_nonempty_rows(root / "graph" / "panels.json", "panels", "nodes"):
+            found.add("panel_offline")
+        return found
+    if normalized == "trailer":
+        if _json_has_nonempty_rows(
+            root / "graph" / "scenes.json", "cuts", "scenes", "nodes"
+        ) or _json_has_nonempty_rows(
+            root / "agents" / "phase_04_cut" / "output.json", "cuts", "scenes", "nodes"
+        ):
+            found.add("cut_offline")
+        return found
+    if _json_has_nonempty_rows(
+        root / "graph" / "beats.json", "beats", "nodes"
+    ) or _json_has_nonempty_rows(
+        root / "agents" / "phase_05_beats" / "output.json", "beats", "nodes"
+    ):
+        found.add("beat_offline")
+    return found
+
+
+def inspect_sandbox(sandbox_dir: Path | str, scope: str = "") -> GraphReadiness:
+    """Measure a Story Atom sandbox without opening a Morpheus project."""
+    from pipeline.storyatom.v15_graph import (
+        _load_packaged_graph_files,
+        _node_cids,
+        load_project_graph,
+        store_node_cids,
+    )
+
+    root = Path(sandbox_dir)
+    graph = None
+    try:
+        graph = load_project_graph(root) or _load_packaged_graph_files(root)
+    except Exception:  # noqa: BLE001 - monitor never crashes a job
+        LOGGER.debug("readiness_sandbox_graph_unreadable dir=%s", root, exc_info=True)
+        graph = None
+    try:
+        store = store_node_cids(root)
+    except Exception:  # noqa: BLE001
+        store = set()
+    packaged = _node_cids(graph) if isinstance(graph, dict) else set()
+    if not packaged and not store:
+        offline = _offline_script_cids(root, scope)
+        if offline:
+            return inspect_graph(
+                {"nodes": [{"cid": cid} for cid in offline]},
+                scope=scope,
+            )
+        return _unavailable(scope)
+    return inspect_graph(graph, scope=scope, store_cids=store)
+
+
+def inspect_project(project_dir: Path | str, *, scope: str = "") -> GraphReadiness:
+    """Measure the current Story Atom sandbox inside a Morpheus project."""
+    from pipeline.project_runtime_config import read_onboarding_config
+    from pipeline.storyatom.adapter import project_scope
+    from pipeline.storyatom.v15_graph import find_sandbox_dir
+
+    root = Path(project_dir)
+    resolved_scope = scope
+    if not resolved_scope:
+        try:
+            resolved_scope = project_scope(root, read_onboarding_config(root))
+        except Exception:  # noqa: BLE001
+            resolved_scope = ""
+    sandbox = find_sandbox_dir(root)
+    if sandbox is None:
+        return _unavailable(resolved_scope)
+    return inspect_sandbox(sandbox, resolved_scope)
+
+
+def outline_issues(project_dir: Path | str) -> list[str]:
+    """Worker-facing outline contract. Empty list means graphing is done."""
+    return list(inspect_project(project_dir).outline.issues)
+
+
+__all__ = [
+    "FieldRoute",
+    "GraphReadiness",
+    "OUTLINE_ISSUE_CAST",
+    "OUTLINE_ISSUE_CHRONOLOGY",
+    "OUTLINE_ISSUE_LOCATIONS",
+    "OUTLINE_ISSUE_NODES",
+    "OUTLINE_PREFIXES",
+    "SCRIPT_PREFIXES",
+    "StageShape",
+    "count_prefixes",
+    "field_routes_from_nodes",
+    "inspect_graph",
+    "inspect_project",
+    "inspect_sandbox",
+    "normalize_scope",
+    "outline_issues",
+    "outline_shape",
+    "picture_cids",
+    "pictures_shape",
+    "script_shape",
+]
+```
+
 ## `pipeline/storyatom/recovery.py`
 
 ```python
@@ -409241,8 +409831,9 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
             if frame_id in used_frame_ids:
                 frame_id = f"{frame_id}_{index:04d}"
             used_frame_ids.add(frame_id)
-            nodes.append({"cid": frame_id, "type": "frame"})
             prompt = str(frame.get("shot_description") or "").strip()
+            nodes.append({"cid": frame_id, "type": "frame"})
+            nodes.append({"cid": f"image_{frame_id}", "type": "image", "prompt": prompt or "fixture"})
             packages.append(
                 {
                     "package_kind": "frame",
@@ -433085,6 +433676,498 @@ def main(argv: list[str] | None = None) -> int:
         json_path, md_path = write_report(args.out_dir, args.run_id, report)
         print(json.dumps({"report_json": str(json_path), "summary_md": str(md_path), "error": report["error"]}, indent=2), file=sys.stderr)
         return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+```
+
+## `scripts/live_storyatom_full_run.py`
+
+```python
+#!/usr/bin/env python3
+"""Drive an uninterrupted full ladder on the live website and score readiness.
+
+Uses an owner session against https://app.morpheuswire.io. After each durable
+stage it downloads the live Story Atom graph and measures it with
+``pipeline.storyatom.readiness`` without rewriting nodes.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from pipeline.storyatom.readiness import inspect_graph  # noqa: E402
+
+DEFAULT_GATEWAY = "https://app.morpheuswire.io"
+DEFAULT_SESSION = Path("/tmp/morpheus_live_session.json")
+SEED = """Two people share a rainy dusk bus stop. A florist in a green coat holds one white orchid. A courier in a yellow jacket checks a cracked phone. Beat one: they wait under the same shelter. Beat two: the courier leaves and the florist stays with the orchid."""
+
+SEQUENCE = [
+    ("atom_outline", "skeleton", "outline_authored"),
+    ("preproduction_build", "pre_assets", None),
+    ("reference_build", "references", None),
+    ("script_generation", "script", "script_authored"),
+    ("frame_generation", "timeline", "pictures_packaged"),
+    ("video_generation", "video", None),
+    ("export", None, None),
+]
+
+STATUS_TO_GATE = {
+    "skeleton_review": "skeleton",
+    "entity_review": "pre_assets",
+    "reference_review": "references",
+    "script_review": "script",
+    "timeline_review": "timeline",
+    "video_review": "video",
+}
+
+RETRYABLE_JOB_MARKERS = (
+    "authoring_revision_mismatch",
+    "replan and retry against the current revision",
+    "Transient Supabase 5xx",
+    "No master graph",
+    "could not find a required project file",
+    "FileNotFoundError",
+)
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _json(data: Any) -> bytes:
+    return json.dumps(data).encode("utf-8")
+
+
+class LiveSession:
+    def __init__(self, path: Path):
+        self.path = path
+        self.data = json.loads(path.read_text(encoding="utf-8"))
+        self.gateway_url = str(self.data.get("gateway_url") or DEFAULT_GATEWAY).rstrip("/")
+        self.supabase = str(self.data["supabase_url"]).rstrip("/")
+        self.anon = str(self.data["anon_key"])
+
+    def save(self) -> None:
+        self.path.write_text(json.dumps(self.data), encoding="utf-8")
+
+    def refresh_if_needed(self, *, min_ttl: int = 300) -> None:
+        expires_at = int(self.data.get("expires_at") or 0)
+        if expires_at and expires_at - int(time.time()) > min_ttl:
+            return
+        status, payload = self._request(
+            "POST",
+            f"{self.supabase}/auth/v1/token?grant_type=refresh_token",
+            headers={"apikey": self.anon, "Content-Type": "application/json"},
+            body={"refresh_token": self.data["refresh_token"]},
+            timeout=30,
+        )
+        if status >= 400 or not isinstance(payload, dict) or not payload.get("access_token"):
+            raise RuntimeError(f"session refresh failed: {status} {payload}")
+        self.data["access_token"] = payload["access_token"]
+        if payload.get("refresh_token"):
+            self.data["refresh_token"] = payload["refresh_token"]
+        self.data["expires_at"] = payload.get("expires_at")
+        self.data["expires_in"] = payload.get("expires_in")
+        self.save()
+
+    def auth_headers(self) -> dict[str, str]:
+        self.refresh_if_needed()
+        return {
+            "Authorization": f"Bearer {self.data['access_token']}",
+            "Content-Type": "application/json",
+        }
+
+    def _request(
+        self,
+        method: str,
+        url: str,
+        *,
+        headers: dict[str, str] | None = None,
+        body: Any | None = None,
+        timeout: float = 60,
+    ) -> tuple[int, Any]:
+        raw = _json(body) if body is not None else None
+        req = urllib.request.Request(url, data=raw, headers=headers or {}, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                parsed = _parse(resp.read(), resp.headers.get("content-type", ""))
+                return int(resp.status), parsed
+        except urllib.error.HTTPError as exc:
+            parsed = _parse(exc.read(), exc.headers.get("content-type", ""))
+            return int(exc.code), parsed
+
+    def api(self, method: str, path: str, body: Any | None = None, timeout: float = 180) -> tuple[int, Any]:
+        url = f"{self.gateway_url}{path}" if path.startswith("/") else f"{self.gateway_url}/{path}"
+        return self._request(method, url, headers=self.auth_headers(), body=body, timeout=timeout)
+
+    def rest(self, table: str, params: dict[str, str]) -> list[dict[str, Any]]:
+        self.refresh_if_needed()
+        query = urllib.parse.urlencode(params)
+        url = f"{self.supabase}/rest/v1/{table}?{query}"
+        headers = {
+            "apikey": self.anon,
+            "Authorization": f"Bearer {self.data['access_token']}",
+        }
+        status, payload = self._request("GET", url, headers=headers, timeout=45)
+        if status >= 400 or not isinstance(payload, list):
+            return []
+        return [row for row in payload if isinstance(row, dict)]
+
+
+def _parse(raw: bytes, content_type: str) -> Any:
+    if not raw:
+        return None
+    text = raw.decode("utf-8", errors="replace")
+    if "json" in (content_type or "").lower():
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            return text[:1000]
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return text[:1000]
+
+
+def workspace_status(session: LiveSession, project_id: str) -> dict[str, Any]:
+    status, payload = session.api("GET", f"/bridge/projects/{project_id}/workspace", timeout=120)
+    if not isinstance(payload, dict):
+        return {
+            "http": status,
+            "status": "",
+            "progress": None,
+            "workers": [],
+            "progression": {},
+            "entities": {},
+            "keys": [],
+            "error_shape": type(payload).__name__,
+        }
+    project = payload.get("project") if isinstance(payload.get("project"), dict) else {}
+    workers = payload.get("workers") if isinstance(payload.get("workers"), list) else []
+    progression = payload.get("progression") if isinstance(payload.get("progression"), dict) else {}
+    return {
+        "http": status,
+        "status": str(project.get("status") or payload.get("status") or ""),
+        "progress": project.get("progress", payload.get("progress")),
+        "workers": workers,
+        "progression": progression,
+        "entities": payload.get("entities") if isinstance(payload.get("entities"), dict) else {},
+        "keys": sorted(str(k) for k in payload.keys()),
+    }
+
+
+def job_rows(session: LiveSession, project_id: str) -> list[dict[str, Any]]:
+    return session.rest(
+        "morpheuswire_pipeline_jobs",
+        {
+            "select": "job_key,status,message,progress,worker_name,updated_at,created_at",
+            "project_id": f"eq.{project_id}",
+            "order": "created_at.desc",
+            "limit": "40",
+        },
+    )
+
+
+def latest_job(rows: list[dict[str, Any]], job_key: str) -> dict[str, Any] | None:
+    for row in rows:
+        if str(row.get("job_key") or "") == job_key:
+            return row
+    return None
+
+
+def download_graph(session: LiveSession, project_id: str) -> dict[str, Any] | None:
+    assets = session.rest(
+        "morpheuswire_project_assets",
+        {
+            "select": "logical_path,storage_bucket,storage_object_path",
+            "project_id": f"eq.{project_id}",
+            "logical_path": "like.*project_graph.json",
+            "limit": "5",
+        },
+    )
+    paths = [str(row.get("logical_path") or "") for row in assets if row.get("logical_path")]
+    if not paths:
+        paths = [
+            f"story_atom/sw_lg_{project_id}/graph/project_graph.json",
+            f"story_atom/{project_id}/graph/project_graph.json",
+        ]
+    for rel in paths:
+        status, payload = session.api(
+            "GET",
+            f"/api/projects/{project_id}/file/{urllib.parse.quote(rel, safe='/')}",
+            timeout=60,
+        )
+        if status == 200 and isinstance(payload, dict) and payload.get("nodes"):
+            return payload
+        if status in {301, 302, 303, 307, 308}:
+            continue
+    return None
+
+
+def score_graph(graph: dict[str, Any] | None, scope: str) -> dict[str, Any]:
+    readiness = inspect_graph(graph, scope=scope)
+    return readiness.as_dict()
+
+
+def approve(session: LiveSession, project_id: str, gate: str) -> dict[str, Any]:
+    status, payload = session.api(
+        "POST",
+        f"/api/projects/{project_id}/approve",
+        body={"gate": gate},
+        timeout=180,
+    )
+    return {"http": status, "gate": gate, "ok": 200 <= status < 300, "payload": payload}
+
+
+def create_project(session: LiveSession, name: str, *, scope: str, frame_budget: int) -> dict[str, Any]:
+    status, payload = session.api(
+        "POST",
+        "/bridge/projects",
+        body={
+            "name": name,
+            "description": SEED,
+            "creativityLevel": "strict",
+            "projectScope": scope,
+            "beatBudget": 2,
+            "frameBudget": frame_budget,
+            "mediaStyle": "live_clear",
+        },
+        timeout=180,
+    )
+    if status >= 400 or not isinstance(payload, dict):
+        raise RuntimeError(f"create failed: {status} {payload}")
+    project_id = str(payload.get("id") or payload.get("projectId") or "")
+    if not project_id:
+        raise RuntimeError(f"create returned no project id: {payload}")
+    session.api("POST", f"/bridge/projects/{project_id}/select", timeout=120)
+    concept_status, concept_payload = session.api(
+        "POST",
+        f"/api/projects/{project_id}/concept",
+        body={
+            "sourceText": SEED,
+            "mediaStyle": "live_clear",
+            "projectScope": scope,
+            "projectScopes": [scope],
+            "frameBudget": frame_budget,
+            "creativityLevel": "strict",
+        },
+        timeout=180,
+    )
+    if concept_status >= 400:
+        raise RuntimeError(f"concept submit failed: {concept_status} {concept_payload}")
+    gen_status, gen_payload = session.api(
+        "POST",
+        f"/api/projects/{project_id}/skeleton/generate",
+        timeout=180,
+    )
+    if gen_status >= 400:
+        raise RuntimeError(f"outline generate failed: {gen_status} {gen_payload}")
+    return {
+        "project_id": project_id,
+        "create": payload,
+        "concept_http": concept_status,
+        "generate_http": gen_status,
+        "generate": gen_payload,
+    }
+
+
+def retry_job(session: LiveSession, project_id: str, job_key: str) -> dict[str, Any]:
+    status, payload = session.api(
+        "POST",
+        f"/api/projects/{project_id}/workers/{job_key}/retry",
+        timeout=180,
+    )
+    return {"http": status, "ok": 200 <= status < 300, "payload": payload}
+
+
+def _retryable_failure(message: str) -> bool:
+    text = str(message or "")
+    return any(marker.lower() in text.lower() for marker in RETRYABLE_JOB_MARKERS)
+
+
+def wait_for_job(
+    session: LiveSession,
+    project_id: str,
+    job_key: str,
+    *,
+    timeout: int,
+    poll: float,
+    log: list[dict[str, Any]],
+) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout
+    last: dict[str, Any] = {}
+    retries = 0
+    while time.monotonic() < deadline:
+        session.refresh_if_needed()
+        rows = job_rows(session, project_id)
+        ws = workspace_status(session, project_id)
+        job = latest_job(rows, job_key) or {}
+        last = {
+            "at": _now(),
+            "job_key": job_key,
+            "job_status": job.get("status") or "absent",
+            "job_message": str(job.get("message") or "")[:240],
+            "workspace_status": ws.get("status"),
+            "progress": ws.get("progress"),
+            "worker": job.get("worker_name") or "",
+        }
+        print(
+            f"[{job_key}] job={last['job_status']} workspace={last['workspace_status']} "
+            f"progress={last['progress']} worker={last['worker']}",
+            flush=True,
+        )
+        log.append(last)
+        status = str(last["job_status"]).lower()
+        if status in {"complete", "completed", "success", "succeeded"}:
+            return last
+        if status in {"error", "failed", "dead_letter"}:
+            if retries < 4 and _retryable_failure(last["job_message"]):
+                retries += 1
+                print(f"retrying {job_key} ({retries}/4): {last['job_message']}", flush=True)
+                clear_status, _ = session.api(
+                    "POST",
+                    f"/api/projects/{project_id}/workers/{job_key}/clear-failure",
+                    timeout=120,
+                )
+                last["clear_failure_http"] = clear_status
+                last["retry"] = retry_job(session, project_id, job_key)
+                time.sleep(min(poll, 5.0))
+                continue
+            return last
+        time.sleep(poll)
+    last["job_status"] = f"timeout:{last.get('job_status')}"
+    return last
+
+
+def maybe_approve_from_workspace(session: LiveSession, project_id: str, expected_gate: str | None) -> dict[str, Any] | None:
+    if not expected_gate:
+        return None
+    ws = workspace_status(session, project_id)
+    status = str(ws.get("status") or "")
+    gate = STATUS_TO_GATE.get(status) or expected_gate
+    if gate != expected_gate and status not in STATUS_TO_GATE:
+        # Approve the planned gate once the job is complete even if status lags.
+        gate = expected_gate
+    print(f"approving gate={gate} from workspace={status}", flush=True)
+    return approve(session, project_id, gate)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Uninterrupted live-site Story Atom full run")
+    parser.add_argument("--session", type=Path, default=DEFAULT_SESSION)
+    parser.add_argument("--existing-project-id", default="")
+    parser.add_argument("--from-job", default="", help="Resume the ladder at this job key")
+    parser.add_argument("--scope", default="short_story", choices=["short_story", "trailer", "film", "comic"])
+    parser.add_argument("--frame-budget", type=int, default=2)
+    parser.add_argument("--poll", type=float, default=20.0)
+    parser.add_argument("--per-phase-timeout", type=int, default=2400)
+    parser.add_argument("--out", type=Path, default=Path("/tmp/live_storyatom_full_run.json"))
+    args = parser.parse_args()
+
+    session = LiveSession(args.session)
+    session.refresh_if_needed(min_ttl=0)
+    health_status, health = session._request("GET", f"{session.gateway_url}/ready", timeout=20)
+    report: dict[str, Any] = {
+        "started_at": _now(),
+        "gateway": session.gateway_url,
+        "health_http": health_status,
+        "health": health if isinstance(health, dict) else {"raw": str(health)[:300]},
+        "scope": args.scope,
+        "frame_budget": args.frame_budget,
+        "stages": [],
+        "poll_log": [],
+    }
+    if health_status >= 400:
+        raise SystemExit(f"live site not ready: {health_status} {health}")
+
+    if args.existing_project_id:
+        project_id = args.existing_project_id
+        report["project_created"] = False
+    else:
+        name = f"Readiness Live {datetime.now(timezone.utc).strftime('%m%d %H%M')}"
+        created = create_project(session, name, scope=args.scope, frame_budget=args.frame_budget)
+        project_id = created["project_id"]
+        report["project_created"] = True
+        report["create"] = {
+            "name": name,
+            "project_id": project_id,
+            "generate_http": created["generate_http"],
+        }
+    report["project_id"] = project_id
+    report["studio_url"] = f"{session.gateway_url}/?project={project_id}"
+    print(f"driving {project_id} on {session.gateway_url}", flush=True)
+
+    failed = False
+    started = not args.from_job
+    for job_key, gate, readiness_fact in SEQUENCE:
+        if not started:
+            if job_key != args.from_job:
+                continue
+            started = True
+        waited = wait_for_job(
+            session,
+            project_id,
+            job_key,
+            timeout=args.per_phase_timeout,
+            poll=args.poll,
+            log=report["poll_log"],
+        )
+        graph = download_graph(session, project_id)
+        scored = score_graph(graph, args.scope)
+        facts = scored.get("facts") or {}
+        stage_row = {
+            "job_key": job_key,
+            "job_status": waited.get("job_status"),
+            "workspace_status": waited.get("workspace_status"),
+            "readiness_fact": readiness_fact,
+            "readiness_true": bool(facts.get(readiness_fact)) if readiness_fact else None,
+            "readiness": {
+                "available": scored.get("available"),
+                "counts": scored.get("counts"),
+                "outline": scored.get("outline"),
+                "script": scored.get("script"),
+                "pictures": scored.get("pictures"),
+                "facts": facts,
+            },
+            "graph_present": bool(graph),
+        }
+        if gate and str(waited.get("job_status") or "").lower() in {"complete", "completed", "success", "succeeded"}:
+            stage_row["approve"] = maybe_approve_from_workspace(session, project_id, gate)
+        report["stages"].append(stage_row)
+        print(json.dumps({"stage": stage_row["job_key"], "job": stage_row["job_status"], "fact": readiness_fact, "true": stage_row["readiness_true"], "counts": scored.get("counts")}, indent=2), flush=True)
+        if str(waited.get("job_status") or "").lower() not in {"complete", "completed", "success", "succeeded"}:
+            failed = True
+            break
+        if readiness_fact and not stage_row["readiness_true"]:
+            failed = True
+            break
+
+    final_ws = workspace_status(session, project_id)
+    report["final_workspace"] = {
+        "status": final_ws.get("status"),
+        "progress": final_ws.get("progress"),
+        "http": final_ws.get("http"),
+    }
+    report["completed_at"] = _now()
+    report["ok"] = (not failed) and str(final_ws.get("status") or "") in {"complete", "video_review"}
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print(json.dumps({"ok": report["ok"], "project_id": project_id, "studio_url": report["studio_url"], "report": str(args.out), "final": report["final_workspace"]}, indent=2), flush=True)
+    return 0 if report["ok"] else 2
 
 
 if __name__ == "__main__":
@@ -544186,7 +545269,7 @@ def test_directing_payload_exposes_stop_and_resume_contract() -> None:
     assert contract is not None
     assert contract["gate"] == "script"
     assert contract["continue_operation"] == "frame_generation"
-    assert contract["resume_phase"] == 4
+    assert contract["resume_phase"] is None
     assert continue_contract_for_status("generating_script") is None
     assert continue_contract_for_status("entity_review") is not None
     assert continue_contract_for_status("entity_review")["continue_operation"] == (
@@ -544212,6 +545295,14 @@ def test_worker_resume_phases_are_derived_from_continue_contracts() -> None:
     # longer chained as a child of the video_generation job.
     expected.update(
         {gate.continue_operation: gate.resume_phase for gate in GATE_CONTRACTS}
+    )
+    expected.update(
+        {
+            "preproduction_build": None,
+            "frame_generation": None,
+            "media_restyle": None,
+            "media_style_change": None,
+        }
     )
     assert DIRECT_PHASE_BY_OPERATION == expected
     assert expected["export"] is None
@@ -545710,7 +546801,7 @@ def test_no_operation_ever_invokes_the_legacy_orchestrator(
 
 
 def test_picture_clip_and_page_renders_use_the_story_atom_media_cli() -> None:
-    frame = build_command_plan(_args("frame_generation"))[1][1]
+    frame = build_command_plan(_args("frame_generation"))[0][1]
     film = build_command_plan(_args("video_generation", target_phase=6))[1][1]
     comic = build_command_plan(
         _args("video_generation", target_phase=6, comic_pages=True)
@@ -545749,22 +546840,24 @@ def test_reference_operation_runs_native_reference_render() -> None:
     assert _flag_value(plan[0][1], "--render") == "references"
 
 
-def test_script_operation_runs_phase_three_per_scene_beats() -> None:
+def test_script_operation_authors_beats_then_picture_leaves() -> None:
     plan = build_command_plan(_args("script_generation"))
-    assert [label for label, _ in plan] == ["Story_Atom_authoring_stage_3"]
-    assert _flag_value(plan[0][1], "--stage") == "3"
-    assert "--package-wiki" in plan[0][1]
-
-
-def test_frame_operation_runs_mechanical_phase_four_then_native_render() -> None:
-    plan = build_command_plan(_args("frame_generation"))
     assert [label for label, _ in plan] == [
+        "Story_Atom_authoring_stage_3",
         "Story_Atom_authoring_stage_4",
-        "Native_media_render_frames",
     ]
-    assert _flag_value(plan[0][1], "--stage") == "4"
-    assert "--package-wiki" not in plan[0][1]
-    assert _flag_value(plan[1][1], "--render") == "frames"
+    assert _flag_value(plan[0][1], "--stage") == "3"
+    assert _flag_value(plan[1][1], "--stage") == "4"
+    assert "--package-wiki" in plan[0][1]
+    assert "--package-wiki" not in plan[1][1]
+
+
+def test_frame_operation_is_consume_only_media() -> None:
+    plan = build_command_plan(_args("frame_generation"))
+    assert [label for label, _ in plan] == ["Native_media_render_frames"]
+    assert plan[0][1][1:3] == ["-m", "pipeline.media.cli"]
+    assert _flag_value(plan[0][1], "--render") == "frames"
+    assert all("pipeline.storyatom" not in command for _label, command in plan)
 
 
 def test_media_retry_scope_reaches_the_native_media_child_only() -> None:
@@ -545852,7 +546945,7 @@ def test_targeted_mixed_phase_six_retry_splits_clip_and_page_children(
     ] == ["clip-a", "page-b"]
 
 
-def test_comic_frame_operation_authors_panels_without_rendering_frames(
+def test_comic_frame_operation_has_no_paid_frame_lane(
     tmp_path: Path,
 ) -> None:
     config = tmp_path / "source_files" / "onboarding_config.json"
@@ -545864,8 +546957,7 @@ def test_comic_frame_operation_authors_panels_without_rendering_frames(
 
     plan = build_command_plan(_args("frame_generation", project_dir=tmp_path))
 
-    assert [label for label, _ in plan] == ["Story_Atom_authoring_stage_4"]
-    assert _flag_value(plan[0][1], "--stage") == "4"
+    assert plan == []
 
 
 def test_video_operation_runs_phase_five_then_native_clips() -> None:
@@ -545951,49 +547043,17 @@ def test_export_is_its_own_operation_not_a_phase_six_child() -> None:
     assert plan[0][1][1:3] == ["-m", "pipeline.media.cli"]
 
 
-def test_normal_authoring_always_splits_before_provider_when_revision_is_unchanged(
+def test_video_authoring_adopts_packaged_revision_and_continues_media(
     tmp_path: Path,
     monkeypatch,
     capsys,
 ) -> None:
-    """A -> A still needs the transactional unbound-voucher/hold binding."""
-    from pipeline.storyatom import adapter
+    from pipeline.storyatom import consumption
 
-    monkeypatch.setattr(adapter, "current_authoring_revision", lambda *_args: "rev-a")
-    children: list[list[str]] = []
-
-    async def run_child(command, _active):
-        children.append(command)
-        return 0
-
-    monkeypatch.setattr(worker_bridge, "_run_child", run_child)
-    result = asyncio.run(
-        worker_bridge._main_async(
-            _args(
-                "frame_generation",
-                project_dir=tmp_path,
-                expected_revision="rev-a",
-            )
-        )
-    )
-
-    assert result == 75
-    assert [command[1:3] for command in children] == [["-m", "pipeline.storyatom"]]
-    assert "AUTHORING_REVISION_TRANSITION old=rev-a new=rev-a" in capsys.readouterr().out
-
-
-def test_normal_authoring_revision_change_stops_before_provider(
-    tmp_path: Path,
-    monkeypatch,
-    capsys,
-) -> None:
-    from pipeline.storyatom import adapter
-
-    revisions = iter(("rev-a", "rev-b"))
     monkeypatch.setattr(
-        adapter,
-        "current_authoring_revision",
-        lambda *_args: next(revisions),
+        consumption,
+        "resolve_presentation_revision",
+        lambda *_args, **_kwargs: ("rev-b", "package", True),
     )
     children: list[list[str]] = []
 
@@ -546013,9 +547073,30 @@ def test_normal_authoring_revision_change_stops_before_provider(
         )
     )
 
-    assert result == 75
-    assert [command[1:3] for command in children] == [["-m", "pipeline.storyatom"]]
-    assert "AUTHORING_REVISION_TRANSITION old=rev-a new=rev-b" in capsys.readouterr().out
+    assert result == 0
+    assert [command[1:3] for command in children] == [
+        ["-m", "pipeline.storyatom"],
+        ["-m", "pipeline.media.cli"],
+    ]
+    assert _flag_value(children[1], "--expected-authoring-revision") == "rev-b"
+    assert "AUTHORING_REVISION_ADOPTED old=rev-a new=rev-b" in capsys.readouterr().out
+
+
+def test_comic_frame_job_exits_clean_when_there_is_no_frame_lane(
+    tmp_path: Path,
+) -> None:
+    config = tmp_path / "source_files" / "onboarding_config.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(
+        '{"projectScope":"comic","projectScopes":["comic"]}',
+        encoding="utf-8",
+    )
+    result = asyncio.run(
+        worker_bridge._main_async(
+            _args("frame_generation", project_dir=tmp_path)
+        )
+    )
+    assert result == 0
 
 
 def test_media_only_claim_is_exact_revision_bound_and_skips_authoring(
@@ -637130,6 +638211,256 @@ def test_incomplete_is_not_failed() -> None:
     assert frames.status == STATUS_INCOMPLETE
     assert frames.blocking is False
     assert snapshot.next_operation == "frame_generation"
+```
+
+## `tests/test_storyatom_readiness.py`
+
+```python
+"""Story Atom graph-shape monitor: one authored contract per Morpheus stage."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from pipeline.storyatom.adapter import (
+    StoryAtomStageError,
+    SubprocessStoryAtomEngine,
+    run_stage1,
+    stage1_complete,
+)
+from pipeline.storyatom.readiness import (
+    OUTLINE_ISSUE_CHRONOLOGY,
+    OUTLINE_ISSUE_NODES,
+    inspect_graph,
+    inspect_project,
+    inspect_sandbox,
+    outline_issues,
+    outline_shape,
+    pictures_shape,
+    script_shape,
+)
+from pipeline.storyatom.testing import FixtureStoryAtomEngine
+from web.workspace_progress_storyatom import derive_storyatom_status
+
+
+def test_outline_requires_chronology_cast_and_locations() -> None:
+    empty = outline_shape([])
+    assert empty.complete is False
+    assert OUTLINE_ISSUE_NODES in empty.issues
+
+    partial = outline_shape(["cast_ada", "loc_shop"])
+    assert partial.complete is False
+    assert OUTLINE_ISSUE_CHRONOLOGY in partial.issues
+
+    complete = outline_shape(["chr_0001", "cast_ada", "loc_shop"])
+    assert complete.complete is True
+    assert complete.issues == ()
+
+
+def test_script_does_not_treat_outline_chronology_as_a_cut() -> None:
+    outline_cids = ["chr_0001", "cast_mei", "loc_pavilion", "scene_0001"]
+    assert script_shape(outline_cids, "short_story").complete is False
+    assert script_shape(outline_cids, "film").complete is False
+    assert script_shape([*outline_cids, "beat_0001"], "short_story").complete is True
+    assert script_shape(["page_0001"], "comic").complete is False
+    assert script_shape(["page_0001", "panel_0001"], "comic").complete is True
+    assert script_shape(["cut_0001"], "trailer").complete is True
+
+
+def test_pictures_require_an_image_leaf_for_every_picture() -> None:
+    assert pictures_shape(["frame_0001"], "film").complete is False
+    assert pictures_shape(["frame_0001", "image_frame_0001"], "film").complete is True
+    assert pictures_shape(["evt_0001", "image_evt_0001"], "short_story").complete is True
+    assert pictures_shape(["panel_0001", "image_panel_0001"], "comic").complete is True
+
+
+def test_field_routes_inventory_image_and_video_without_inventing() -> None:
+    report = inspect_graph(
+        {
+            "nodes": [
+                {"cid": "frame_0001", "fields": {"shot_description": "A still."}},
+                {"cid": "image_frame_0001", "fields": {"prompt": "Draw the still."}},
+                {"cid": "video_frame_0001", "fields": {"video_prompt": "Hold, then turn."}},
+            ]
+        },
+        scope="film",
+    )
+    image = next(route for route in report.routes if route.use == "image")
+    video = next(
+        route
+        for route in report.routes
+        if route.use == "video" and route.field == "video_prompt"
+    )
+    assert image.present is True
+    assert image.source == "image_leaf"
+    assert video.present is True
+    assert video.source == "video_leaf"
+    assert report.as_facts()["outline_authored"] is False
+    assert report.pictures.complete is True
+
+
+def test_inspect_project_and_worker_issues_agree(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    graph = project / "story_atom" / "sw_test" / "graph"
+    graph.mkdir(parents=True)
+    (project / "source_files").mkdir()
+    (project / "source_files" / "onboarding_config.json").write_text(
+        json.dumps({"projectScope": "film"}),
+        encoding="utf-8",
+    )
+    (graph / "project_graph.json").write_text(
+        json.dumps({"nodes": [{"cid": "cast_ada"}, {"cid": "loc_shop"}]}),
+        encoding="utf-8",
+    )
+    issues = outline_issues(project)
+    assert OUTLINE_ISSUE_CHRONOLOGY in issues
+    assert inspect_project(project).outline.complete is False
+
+    payload = json.loads((graph / "project_graph.json").read_text(encoding="utf-8"))
+    payload["nodes"].append({"cid": "chr_0001"})
+    (graph / "project_graph.json").write_text(json.dumps(payload), encoding="utf-8")
+    assert outline_issues(project) == []
+    report = inspect_project(project)
+    assert report.outline.complete is True
+    assert report.script.complete is False
+
+
+def test_stage1_complete_rejects_a_graph_file_without_outline_shape(tmp_path: Path) -> None:
+    sandbox = tmp_path / "story_atom" / "proj"
+    graph = sandbox / "graph"
+    graph.mkdir(parents=True)
+    (sandbox / "store.db").write_bytes(b"checkpoint")
+    (graph / "project_graph.json").write_text(
+        json.dumps({"nodes": [{"cid": "scene_0001"}]}),
+        encoding="utf-8",
+    )
+    assert stage1_complete(sandbox) is False
+    (graph / "project_graph.json").write_text(
+        json.dumps(
+            {
+                "nodes": [
+                    {"cid": "chr_0001"},
+                    {"cid": "cast_ada"},
+                    {"cid": "loc_shop"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert stage1_complete(sandbox) is True
+
+
+def _project(tmp_path: Path, *, scope: str = "film") -> Path:
+    project = tmp_path / "proj"
+    source = project / "source_files"
+    source.mkdir(parents=True)
+    (source / "pitch.md").write_text("A pitch.", encoding="utf-8")
+    (source / "onboarding_config.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Blue Door",
+                "projectId": "blue_door_001",
+                "creativeFreedom": "balanced",
+                "projectScope": scope,
+                "mediaStyle": "live_clear",
+                "sourceFiles": ["source_files/pitch.md"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return project
+
+
+def test_run_stage1_fails_when_a_present_graph_is_not_an_outline(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from core.vendor_pins import STORY_SUBMODULE
+    from pipeline.storyatom import adapter as sa_adapter
+
+    vendor = tmp_path / "vendors" / STORY_SUBMODULE / "storyatom"
+    vendor.mkdir(parents=True)
+    (vendor / "__init__.py").write_text("", encoding="utf-8")
+    monkeypatch.setenv("MORPHEUSWIRE_VENDORS_ROOT", str(tmp_path / "vendors"))
+    project = _project(tmp_path)
+
+    def _spawn(command, **kwargs):
+        sandbox = project / "story_atom" / "blue_door_001"
+        (sandbox / "source").mkdir(parents=True, exist_ok=True)
+        (sandbox / "source" / "grid.json").write_text("{}", encoding="utf-8")
+        (sandbox / "store.db").write_bytes(b"checkpoint")
+        graph = sandbox / "graph"
+        graph.mkdir(parents=True, exist_ok=True)
+        (graph / "project_graph.json").write_text(
+            json.dumps({"nodes": [{"cid": "cast_only"}]}),
+            encoding="utf-8",
+        )
+        return 0, "ok\n", ""
+
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", _spawn)
+    try:
+        run_stage1(project, SubprocessStoryAtomEngine())
+    except StoryAtomStageError as exc:
+        assert "missing" in str(exc)
+    else:
+        raise AssertionError("incomplete outline must not complete stage 1")
+
+
+def test_fixture_stage1_lands_a_complete_outline(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    result = run_stage1(project, FixtureStoryAtomEngine())
+    assert result.ok is True
+    assert stage1_complete(result.sandbox_dir) is True
+    report = inspect_sandbox(result.sandbox_dir, "film")
+    assert report.outline.complete is True
+    assert report.script.complete is False
+
+
+def test_short_film_outline_does_not_open_script_review(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    graph = project / "story_atom" / "sa_project" / "graph"
+    graph.mkdir(parents=True)
+    (graph / "project_graph.json").write_text(
+        json.dumps(
+            {
+                "nodes": [
+                    {"cid": "scene_0001", "fields": {"title": "Cut later"}},
+                    {"cid": "chr_0001", "fields": {"text": "A moment."}},
+                    {"cid": "cast_mei", "fields": {"name": "Mei"}},
+                    {"cid": "loc_shop", "fields": {"name": "Shop"}},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    config = project / "source_files" / "onboarding_config.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(
+        json.dumps(
+            {
+                "projectScope": "short_story",
+                "projectScopes": ["short_story"],
+                "mediaStyle": "live_clear",
+            }
+        ),
+        encoding="utf-8",
+    )
+    facts = inspect_project(project).as_facts()
+    assert facts["outline_authored"] is True
+    assert facts["script_authored"] is False
+    assert derive_storyatom_status(
+        project,
+        {
+            "skeletonApprovedAt": "one",
+            "preAssetsApprovedAt": "two",
+            "referencesApprovedAt": "three",
+        },
+    ) == ("generating_script", 62)
+
+
+def test_missing_project_uses_the_same_no_graph_issue(tmp_path: Path) -> None:
+    assert outline_issues(tmp_path) == [OUTLINE_ISSUE_NODES]
+    assert inspect_project(tmp_path).available is False
 ```
 
 ## `tests/test_storyatom_recovery.py`

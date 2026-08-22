@@ -1,27 +1,27 @@
 # Architecture Summary
 
-- Generated at: `2026-08-22T11:54:05.411325+00:00`
+- Generated at: `2026-08-22T13:08:27.841014+00:00`
 - Repo root: `REPO_ROOT`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 10_repo_snapshot_part_002.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
-- Files scanned: `2055`
-- Python modules indexed: `1207`
-- Internal dependency edges: `3794`
+- Files scanned: `2058`
+- Python modules indexed: `1210`
+- Internal dependency edges: `3808`
 - Repo snapshot parts: `2`
 - Repo snapshot max part size: `26214400` bytes
 
 ## Top-Level Directory Coverage
 
-- `tests`: `574` files, `7510895` bytes
-- `pipeline`: `551` files, `10415584` bytes
+- `tests`: `575` files, `7519620` bytes
+- `pipeline`: `552` files, `10434960` bytes
 - `apps`: `339` files, `6936552` bytes
-- `web`: `155` files, `2635498` bytes
+- `web`: `155` files, `2635670` bytes
 - `supabase`: `126` files, `572451` bytes
 - `agent_prompts`: `105` files, `536643` bytes
-- `scripts`: `51` files, `789669` bytes
+- `scripts`: `52` files, `808487` bytes
 - `core`: `39` files, `442805` bytes
 - `persistence`: `22` files, `391098` bytes
-- `docs`: `20` files, `261758` bytes
+- `docs`: `20` files, `262349` bytes
 - `.`: `17` files, `46028` bytes
 - `observability`: `12` files, `176555` bytes
 - `legal`: `9` files, `50120` bytes
@@ -35,13 +35,13 @@
 - `.github`: `1` files, `6681` bytes
 - `.vscode`: `1` files, `1247` bytes
 - `vendors`: `1` files, `41` bytes
-- `workers`: `1` files, `478674` bytes
+- `workers`: `1` files, `480580` bytes
 
 ## Largest Files
 
 - `tests/fixtures/storyatom_sandbox/orchid_florist_v15/graph/project_graph.json`: `1987676` bytes
 - `apps/morpheus-studio/src/App.css`: `522305` bytes
-- `workers/supabase_pipeline_worker.py`: `478674` bytes
+- `workers/supabase_pipeline_worker.py`: `480580` bytes
 - `pipeline/graph/phase2_node_rep.py`: `418165` bytes
 - `open/media_samples/frame_scene_0001_0002_still.jpg`: `352097` bytes
 - `pipeline/llm/project_tools.py`: `319686` bytes
@@ -49,7 +49,7 @@
 - `pipeline/graph/parser/core.py`: `295408` bytes
 - `apps/morpheus-studio/package-lock.json`: `289195` bytes
 - `apps/morpheus-studio/public/media-styles/live_retro_grain.jpg`: `272179` bytes
-- `web/sidecar_app.py`: `265821` bytes
+- `web/sidecar_app.py`: `265993` bytes
 - `tests/fixtures/storyatom_sandbox/orchid_florist_v15/source/grid.json`: `259600` bytes
 - `tests/fixtures/storyatom_sandbox/orchid_florist_v15/graph/video_prompts.json`: `243361` bytes
 - `apps/morpheus-studio/public/media-styles/live_soft_light.jpg`: `228708` bytes
@@ -62,12 +62,12 @@
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260822T115401Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260822T115401Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260822T115401Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260822T115401Z/10_repo_snapshot_part_002.md`
-- `docs/Architecture/0_archived/20260822T115401Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260822T115401Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260822T130823Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260822T130823Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260822T130823Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260822T130823Z/10_repo_snapshot_part_002.md`
+- `docs/Architecture/0_archived/20260822T130823Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260822T130823Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 

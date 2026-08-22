@@ -4477,6 +4477,7 @@ async def _requeue_transient_supabase_job(
     payload: dict[str, Any] | None = None,
     reason: str,
     error_summary: str,
+    project_dir: Path | None = None,
 ) -> bool:
     current = None
     try:
@@ -4498,6 +4499,20 @@ async def _requeue_transient_supabase_job(
     ):
         return True
     requeue_payload = _clear_dispatch_revision_metadata(dict(payload or {}))
+    if project_dir is not None:
+        try:
+            from pipeline.storyatom.consumption import resolve_presentation_revision
+
+            packaged, _source, _available = resolve_presentation_revision(project_dir)
+        except Exception:
+            packaged = ""
+        packaged = str(packaged or "").strip()
+        if packaged:
+            requeue_payload["expected_authoring_revision"] = packaged
+            requeue_payload["expectedAuthoringRevision"] = packaged
+            requeue_payload["current_authoring_revision"] = packaged
+            requeue_payload["currentAuthoringRevision"] = packaged
+            requeue_payload["revisionState"] = "current"
     requeue_payload.update(
         {
             "interrupted_at": _utc_iso(),
@@ -7737,7 +7752,34 @@ async def _run_claimed_job_body(
         story_atom_active = bool(open_story_atom_graph(project_dir).ready)
     except Exception:  # noqa: BLE001 - legacy projects remain unfenced
         story_atom_active = False
+    will_author_story_atom = False
     if story_atom_active:
+        from pipeline.ensemble.worker_bridge import (
+            DIRECT_PHASE_BY_OPERATION,
+            normalize_pipeline_operation,
+        )
+
+        operation_name = normalize_pipeline_operation(job_key)
+        media_only_claim = bool(
+            payload.get("mediaOnly")
+            or payload.get("media_only")
+            or payload.get("skipAuthoringOnce")
+            or payload.get("skip_authoring_once")
+        )
+        retry_targets = payload.get("retryTargets")
+        if not isinstance(retry_targets, list):
+            retry_targets = payload.get("retry_targets")
+        targeted_retry = bool(
+            isinstance(retry_targets, list)
+            and any(str(item or "").strip() for item in retry_targets)
+        )
+        will_author_story_atom = (
+            bool(operation_name)
+            and DIRECT_PHASE_BY_OPERATION.get(operation_name) is not None
+            and not media_only_claim
+            and not targeted_retry
+        )
+    if story_atom_active and not will_author_story_atom:
         current_authoring_revision_value = ""
         revision_error = ""
         try:
@@ -9789,6 +9831,7 @@ async def _run_claimed_job_body(
                     payload=progress_state.snapshot_payload(target_phase=target_phase),
                     reason="phase_6_subprocess_transient_supabase_5xx",
                     error_summary=transient_summary,
+                    project_dir=project_dir,
                 )
                 if requeued:
                     if usage_handle is not None and tracker is not None:
@@ -9833,6 +9876,7 @@ async def _run_claimed_job_body(
                             "A Story Atom authoring response was structurally unreadable; "
                             "the preserved checkpoint will be retried."
                         ),
+                        project_dir=project_dir,
                     )
                     if requeued:
                         if usage_handle is not None and tracker is not None:
@@ -9930,6 +9974,7 @@ async def _run_claimed_job_body(
                             "Authoring changed the Story Atom revision; requeued "
                             "to replan against the authored revision."
                         ),
+                        project_dir=project_dir,
                     )
                     if requeued:
                         if usage_handle is not None and tracker is not None:

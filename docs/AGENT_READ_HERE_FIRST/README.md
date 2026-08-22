@@ -84,7 +84,9 @@ infer relationships, calculate missing story facts, select creative defaults,
 or synthesize content. Determinism belongs only to packaging: stable validation,
 serialization, ordering, gap reporting, and the package fingerprint carried on
 the wire as `authoring_revision`. That fingerprint identifies packaged
-agent-authored truth; it does not author the truth.
+agent-authored truth; it does not author the truth. Morpheus paid media reads
+that stamp and does not rewrite Story Atom nodes. Picture authoring happens in
+`script_generation`; `frame_generation` is consume-only.
 
 Wave 9 writes frame-local primary and continuation video prompts with local
 timestamps and a ten-second maximum. Morpheus consumes those fields directly;

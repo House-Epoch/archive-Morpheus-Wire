@@ -3867,8 +3867,9 @@ async def _spawn_pipeline_phase_job(
         # A normal enqueue may reuse a prior terminal row that was the
         # media-only half of an A -> B handoff. Reset the one-claim execution
         # mode explicitly so payload preservation cannot skip future authoring.
-        "mediaOnly": False,
-        "media_only": False,
+        # frame_generation is consume-only: pictures were authored in script.
+        "mediaOnly": job_name == "frame_generation" and not retry_targets,
+        "media_only": job_name == "frame_generation" and not retry_targets,
         "skipAuthoringOnce": False,
         "skip_authoring_once": False,
     }

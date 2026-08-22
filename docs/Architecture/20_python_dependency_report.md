@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-08-22T11:54:05.403601+00:00`
+- Generated at: `2026-08-22T13:08:27.833561+00:00`
 - Repo root: `REPO_ROOT`
-- Python modules indexed: `1207`
-- Internal dependency edges: `3794`
+- Python modules indexed: `1210`
+- Internal dependency edges: `3808`
 - Standard-library modules referenced: `69`
 - Third-party packages referenced: `32`
 
@@ -16,23 +16,23 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.sidecar_app` -> `100` internal imports
 - `pipeline.orchestrator` -> `58` internal imports
 - `web.gateway_app` -> `56` internal imports
+- `workers.supabase_pipeline_worker` -> `44` internal imports
 - `pipeline.ensemble.media_runtime` -> `44` internal imports
-- `workers.supabase_pipeline_worker` -> `42` internal imports
 - `pipeline.llm.project_tools` -> `32` internal imports
-- `pipeline.ensemble.runner` -> `31` internal imports
 - `web.admin_console_api` -> `31` internal imports
 - `web.routes.media_tools` -> `31` internal imports
+- `pipeline.ensemble.runner` -> `31` internal imports
 - `pipeline.phases.phase_6_video` -> `28` internal imports
 - `pipeline.spatial.worldform.worldform` -> `26` internal imports
-- `web.workspace_api` -> `22` internal imports
-- `web.workspace_snapshot` -> `22` internal imports
 - `pipeline.phases.phase_3_graph` -> `22` internal imports
+- `web.workspace_snapshot` -> `22` internal imports
+- `web.workspace_api` -> `22` internal imports
 - `pipeline.phases.phase_5_frames` -> `20` internal imports
-- `tests.test_storyatom_packages` -> `19` internal imports
 - `tests.test_media_tools_review_regressions` -> `19` internal imports
 - `pipeline.llm.media_tools_agent` -> `19` internal imports
-- `pipeline.storyatom.packages.execute` -> `18` internal imports
+- `tests.test_storyatom_packages` -> `19` internal imports
 - `pipeline.handlers.location_grid` -> `18` internal imports
+- `pipeline.storyatom.packages.execute` -> `18` internal imports
 
 ## Highest Fan-In Modules
 
@@ -43,15 +43,15 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `persistence` <- `52` internal dependents
 - `pipeline.graph.store` <- `50` internal dependents
 - `pipeline.ensemble.spec` <- `46` internal dependents
-- `pipeline.storyatom.production_state` <- `44` internal dependents
 - `pipeline` <- `44` internal dependents
-- `pipeline.storyatom.adapter` <- `43` internal dependents
-- `pipeline.project_runtime_config` <- `41` internal dependents
+- `pipeline.storyatom.production_state` <- `44` internal dependents
+- `pipeline.storyatom.adapter` <- `44` internal dependents
+- `pipeline.project_runtime_config` <- `42` internal dependents
+- `pipeline.storyatom.v15_graph` <- `41` internal dependents
 - `core.usage_tracking` <- `40` internal dependents
-- `pipeline.storyatom.v15_graph` <- `40` internal dependents
 - `web.workspace_graph_v5` <- `40` internal dependents
-- `pipeline.ensemble.media_runtime` <- `37` internal dependents
 - `pipeline.graph.schema_support` <- `37` internal dependents
+- `pipeline.ensemble.media_runtime` <- `37` internal dependents
 - `web` <- `36` internal dependents
 - `pipeline.handlers.models` <- `35` internal dependents
 - `web.workspace_api` <- `33` internal dependents
@@ -59,27 +59,27 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Standard Library Modules
 
-- `__future__` referenced `1118` time(s)
-- `pathlib` referenced `714` time(s)
-- `typing` referenced `633` time(s)
-- `json` referenced `429` time(s)
+- `__future__` referenced `1121` time(s)
+- `pathlib` referenced `717` time(s)
+- `typing` referenced `635` time(s)
+- `json` referenced `432` time(s)
 - `os` referenced `245` time(s)
 - `asyncio` referenced `237` time(s)
-- `dataclasses` referenced `224` time(s)
-- `logging` referenced `184` time(s)
-- `datetime` referenced `167` time(s)
+- `dataclasses` referenced `225` time(s)
+- `logging` referenced `185` time(s)
+- `datetime` referenced `168` time(s)
 - `re` referenced `138` time(s)
 - `collections` referenced `117` time(s)
 - `hashlib` referenced `109` time(s)
-- `sys` referenced `105` time(s)
-- `time` referenced `95` time(s)
+- `sys` referenced `106` time(s)
+- `time` referenced `96` time(s)
 - `types` referenced `93` time(s)
 - `subprocess` referenced `61` time(s)
-- `argparse` referenced `56` time(s)
+- `argparse` referenced `57` time(s)
 - `math` referenced `48` time(s)
 - `shutil` referenced `47` time(s)
 - `tempfile` referenced `38` time(s)
-- `urllib` referenced `31` time(s)
+- `urllib` referenced `34` time(s)
 - `contextlib` referenced `30` time(s)
 - `uuid` referenced `27` time(s)
 - `io` referenced `22` time(s)
@@ -566,6 +566,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.storyatom.packages.video_capabilities` -> `pipeline/storyatom/packages/video_capabilities.py`
 - `pipeline.storyatom.production_state` -> `pipeline/storyatom/production_state.py`
 - `pipeline.storyatom.progression` -> `pipeline/storyatom/progression.py`
+- `pipeline.storyatom.readiness` -> `pipeline/storyatom/readiness.py`
 - `pipeline.storyatom.recovery` -> `pipeline/storyatom/recovery.py`
 - `pipeline.storyatom.reuse` -> `pipeline/storyatom/reuse.py`
 - `pipeline.storyatom.sa_video_prompt` -> `pipeline/storyatom/sa_video_prompt.py`
@@ -615,6 +616,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `scripts.inventory_story_sources` -> `scripts/inventory_story_sources.py`
 - `scripts.live_media_canary` -> `scripts/live_media_canary.py`
 - `scripts.live_pipeline_probe` -> `scripts/live_pipeline_probe.py`
+- `scripts.live_storyatom_full_run` -> `scripts/live_storyatom_full_run.py`
 - `scripts.mechanical_directional_report` -> `scripts/mechanical_directional_report.py`
 - `scripts.morpheus_agent_local` -> `scripts/morpheus_agent_local.py`
 - `scripts.morpheus_lint` -> `scripts/morpheus_lint.py`
@@ -1092,6 +1094,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_storyatom_packages` -> `tests/test_storyatom_packages.py`
 - `tests.test_storyatom_panel_dialogue` -> `tests/test_storyatom_panel_dialogue.py`
 - `tests.test_storyatom_progression_contract` -> `tests/test_storyatom_progression_contract.py`
+- `tests.test_storyatom_readiness` -> `tests/test_storyatom_readiness.py`
 - `tests.test_storyatom_recovery` -> `tests/test_storyatom_recovery.py`
 - `tests.test_storyatom_rehydration_merge` -> `tests/test_storyatom_rehydration_merge.py`
 - `tests.test_storyatom_runner_switch` -> `tests/test_storyatom_runner_switch.py`
@@ -1700,6 +1703,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.ensemble.worker_bridge` -> `pipeline.phase_schedule`
 - `pipeline.ensemble.worker_bridge` -> `pipeline.runtime.processes`
 - `pipeline.ensemble.worker_bridge` -> `pipeline.storyatom.adapter`
+- `pipeline.ensemble.worker_bridge` -> `pipeline.storyatom.consumption`
 - `pipeline.ensemble.worker_bridge` -> `web.workspace_progress_v5`
 - `pipeline.export_archives` -> `core.pdf_report`
 - `pipeline.export_archives` -> `pipeline.ensemble.media_plan`
@@ -2643,12 +2647,13 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.spatial.worldform.worldform` -> `pipeline.spatial.worldform.form.unicode_sigils`
 - `pipeline.spatial.worldform.worldform` -> `pipeline.spatial.worldform.worldform_catalog`
 - `pipeline.storyatom` -> `pipeline.storyatom.adapter`
+- `pipeline.storyatom` -> `pipeline.storyatom.readiness`
 - `pipeline.storyatom.__main__` -> `pipeline.storyatom.cli`
 - `pipeline.storyatom.adapter` -> `core.vendor_pins`
 - `pipeline.storyatom.adapter` -> `pipeline.project_runtime_config`
-- `pipeline.storyatom.adapter` -> `pipeline.storyatom`
 - `pipeline.storyatom.adapter` -> `pipeline.storyatom.consumption`
 - `pipeline.storyatom.adapter` -> `pipeline.storyatom.packages`
+- `pipeline.storyatom.adapter` -> `pipeline.storyatom.readiness`
 - `pipeline.storyatom.adapter` -> `pipeline.storyatom.v15_graph`
 - `pipeline.storyatom.adapter` -> `pipeline.storyatom.video_context`
 - `pipeline.storyatom.agent_edit` -> `pipeline.storyatom.graph_edit`
@@ -2673,11 +2678,11 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.storyatom.graph_handle` -> `pipeline.frame_prompt_preset`
 - `pipeline.storyatom.graph_handle` -> `pipeline.media_style`
 - `pipeline.storyatom.graph_handle` -> `pipeline.project_runtime_config`
-- `pipeline.storyatom.graph_handle` -> `pipeline.storyatom`
 - `pipeline.storyatom.graph_handle` -> `pipeline.storyatom.adapter`
 - `pipeline.storyatom.graph_handle` -> `pipeline.storyatom.consumption`
 - `pipeline.storyatom.graph_handle` -> `pipeline.storyatom.legacy_v5`
 - `pipeline.storyatom.graph_handle` -> `pipeline.storyatom.production_state`
+- `pipeline.storyatom.graph_handle` -> `pipeline.storyatom.readiness`
 - `pipeline.storyatom.graph_handle` -> `pipeline.storyatom.recovery`
 - `pipeline.storyatom.graph_handle` -> `pipeline.storyatom.v15_graph`
 - `pipeline.storyatom.graph_operations` -> `pipeline.handlers.models`
@@ -2769,6 +2774,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.storyatom.progression` -> `pipeline.storyatom.diagnostics`
 - `pipeline.storyatom.progression` -> `pipeline.storyatom.graph_handle`
 - `pipeline.storyatom.progression` -> `pipeline.storyatom.recovery`
+- `pipeline.storyatom.readiness` -> `pipeline.project_runtime_config`
+- `pipeline.storyatom.readiness` -> `pipeline.storyatom.adapter`
+- `pipeline.storyatom.readiness` -> `pipeline.storyatom.v15_graph`
 - `pipeline.storyatom.recovery` -> `media.paths`
 - `pipeline.storyatom.recovery` -> `pipeline.project_runtime_config`
 - `pipeline.storyatom.recovery` -> `pipeline.storyatom.graph_handle`
@@ -2861,6 +2869,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `scripts.live_media_canary` -> `pipeline.ensemble.runner`
 - `scripts.live_media_canary` -> `pipeline.ensemble.spend`
 - `scripts.live_pipeline_probe` -> `scripts.generate_test_report`
+- `scripts.live_storyatom_full_run` -> `pipeline.storyatom.readiness`
 - `scripts.mechanical_directional_report` -> `media.paths`
 - `scripts.mechanical_directional_report` -> `pipeline.directional`
 - `scripts.mechanical_directional_report` -> `pipeline.graph.store`
@@ -3193,7 +3202,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_ensemble_worker_bridge` -> `pipeline.media`
 - `tests.test_ensemble_worker_bridge` -> `pipeline.media.items`
 - `tests.test_ensemble_worker_bridge` -> `pipeline.storyatom`
-- `tests.test_ensemble_worker_bridge` -> `pipeline.storyatom.adapter`
+- `tests.test_ensemble_worker_bridge` -> `pipeline.storyatom.consumption`
 - `tests.test_entity_hydrate_states` -> `pipeline.graph.v5.models`
 - `tests.test_entity_hydrate_states` -> `pipeline.storyatom.entity_hydrate`
 - `tests.test_entity_media_canonicalization` -> `pipeline.graph.prompt_assembler`
@@ -4193,6 +4202,12 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_storyatom_progression_contract` -> `pipeline.storyatom.packages.resolver`
 - `tests.test_storyatom_progression_contract` -> `pipeline.storyatom.production_state`
 - `tests.test_storyatom_progression_contract` -> `pipeline.storyatom.progression`
+- `tests.test_storyatom_readiness` -> `core.vendor_pins`
+- `tests.test_storyatom_readiness` -> `pipeline.storyatom`
+- `tests.test_storyatom_readiness` -> `pipeline.storyatom.adapter`
+- `tests.test_storyatom_readiness` -> `pipeline.storyatom.readiness`
+- `tests.test_storyatom_readiness` -> `pipeline.storyatom.testing`
+- `tests.test_storyatom_readiness` -> `web.workspace_progress_storyatom`
 - `tests.test_storyatom_recovery` -> `persistence`
 - `tests.test_storyatom_recovery` -> `pipeline.storyatom.graph_handle`
 - `tests.test_storyatom_recovery` -> `pipeline.storyatom.packages`
@@ -5118,18 +5133,20 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `workers.supabase_pipeline_worker` -> `pipeline.ensemble.media_plan`
 - `workers.supabase_pipeline_worker` -> `pipeline.ensemble.spec`
 - `workers.supabase_pipeline_worker` -> `pipeline.ensemble.spend`
+- `workers.supabase_pipeline_worker` -> `pipeline.ensemble.worker_bridge`
 - `workers.supabase_pipeline_worker` -> `pipeline.graph.api`
 - `workers.supabase_pipeline_worker` -> `pipeline.media.items`
 - `workers.supabase_pipeline_worker` -> `pipeline.project_runtime_config`
 - `workers.supabase_pipeline_worker` -> `pipeline.rep_health_coordinator`
 - `workers.supabase_pipeline_worker` -> `pipeline.runtime.processes`
-- `workers.supabase_pipeline_worker` -> `pipeline.storyatom`
 - `workers.supabase_pipeline_worker` -> `pipeline.storyatom.adapter`
+- `workers.supabase_pipeline_worker` -> `pipeline.storyatom.consumption`
 - `workers.supabase_pipeline_worker` -> `pipeline.storyatom.graph_handle`
 - `workers.supabase_pipeline_worker` -> `pipeline.storyatom.observability`
 - `workers.supabase_pipeline_worker` -> `pipeline.storyatom.packages`
 - `workers.supabase_pipeline_worker` -> `pipeline.storyatom.packages.planner`
 - `workers.supabase_pipeline_worker` -> `pipeline.storyatom.production_state`
+- `workers.supabase_pipeline_worker` -> `pipeline.storyatom.readiness`
 - `workers.supabase_pipeline_worker` -> `pipeline.storyatom.recovery`
 - `workers.supabase_pipeline_worker` -> `pipeline.storyatom.v15_graph`
 - `workers.supabase_pipeline_worker` -> `web.media_style_service`

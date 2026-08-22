@@ -409,8 +409,9 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
             if frame_id in used_frame_ids:
                 frame_id = f"{frame_id}_{index:04d}"
             used_frame_ids.add(frame_id)
-            nodes.append({"cid": frame_id, "type": "frame"})
             prompt = str(frame.get("shot_description") or "").strip()
+            nodes.append({"cid": frame_id, "type": "frame"})
+            nodes.append({"cid": f"image_{frame_id}", "type": "image", "prompt": prompt or "fixture"})
             packages.append(
                 {
                     "package_kind": "frame",

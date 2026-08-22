@@ -240,7 +240,7 @@ GATE_CONTRACTS: tuple[GateContinueContract, ...] = (
         stop_status="script_review",
         evidence=("beats", "compiled_acts", "continuity_evidence"),
         continue_operation="frame_generation",
-        resume_phase=4,
+        resume_phase=None,
         requires_approved=("outline", "entity", "references"),
     ),
     GateContinueContract(

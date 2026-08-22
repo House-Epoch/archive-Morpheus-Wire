@@ -72,7 +72,7 @@ def test_no_operation_ever_invokes_the_legacy_orchestrator(
 
 
 def test_picture_clip_and_page_renders_use_the_story_atom_media_cli() -> None:
-    frame = build_command_plan(_args("frame_generation"))[1][1]
+    frame = build_command_plan(_args("frame_generation"))[0][1]
     film = build_command_plan(_args("video_generation", target_phase=6))[1][1]
     comic = build_command_plan(
         _args("video_generation", target_phase=6, comic_pages=True)
@@ -111,22 +111,24 @@ def test_reference_operation_runs_native_reference_render() -> None:
     assert _flag_value(plan[0][1], "--render") == "references"
 
 
-def test_script_operation_runs_phase_three_per_scene_beats() -> None:
+def test_script_operation_authors_beats_then_picture_leaves() -> None:
     plan = build_command_plan(_args("script_generation"))
-    assert [label for label, _ in plan] == ["Story_Atom_authoring_stage_3"]
-    assert _flag_value(plan[0][1], "--stage") == "3"
-    assert "--package-wiki" in plan[0][1]
-
-
-def test_frame_operation_runs_mechanical_phase_four_then_native_render() -> None:
-    plan = build_command_plan(_args("frame_generation"))
     assert [label for label, _ in plan] == [
+        "Story_Atom_authoring_stage_3",
         "Story_Atom_authoring_stage_4",
-        "Native_media_render_frames",
     ]
-    assert _flag_value(plan[0][1], "--stage") == "4"
-    assert "--package-wiki" not in plan[0][1]
-    assert _flag_value(plan[1][1], "--render") == "frames"
+    assert _flag_value(plan[0][1], "--stage") == "3"
+    assert _flag_value(plan[1][1], "--stage") == "4"
+    assert "--package-wiki" in plan[0][1]
+    assert "--package-wiki" not in plan[1][1]
+
+
+def test_frame_operation_is_consume_only_media() -> None:
+    plan = build_command_plan(_args("frame_generation"))
+    assert [label for label, _ in plan] == ["Native_media_render_frames"]
+    assert plan[0][1][1:3] == ["-m", "pipeline.media.cli"]
+    assert _flag_value(plan[0][1], "--render") == "frames"
+    assert all("pipeline.storyatom" not in command for _label, command in plan)
 
 
 def test_media_retry_scope_reaches_the_native_media_child_only() -> None:
@@ -214,7 +216,7 @@ def test_targeted_mixed_phase_six_retry_splits_clip_and_page_children(
     ] == ["clip-a", "page-b"]
 
 
-def test_comic_frame_operation_authors_panels_without_rendering_frames(
+def test_comic_frame_operation_has_no_paid_frame_lane(
     tmp_path: Path,
 ) -> None:
     config = tmp_path / "source_files" / "onboarding_config.json"
@@ -226,8 +228,7 @@ def test_comic_frame_operation_authors_panels_without_rendering_frames(
 
     plan = build_command_plan(_args("frame_generation", project_dir=tmp_path))
 
-    assert [label for label, _ in plan] == ["Story_Atom_authoring_stage_4"]
-    assert _flag_value(plan[0][1], "--stage") == "4"
+    assert plan == []
 
 
 def test_video_operation_runs_phase_five_then_native_clips() -> None:
@@ -313,49 +314,17 @@ def test_export_is_its_own_operation_not_a_phase_six_child() -> None:
     assert plan[0][1][1:3] == ["-m", "pipeline.media.cli"]
 
 
-def test_normal_authoring_always_splits_before_provider_when_revision_is_unchanged(
+def test_video_authoring_adopts_packaged_revision_and_continues_media(
     tmp_path: Path,
     monkeypatch,
     capsys,
 ) -> None:
-    """A -> A still needs the transactional unbound-voucher/hold binding."""
-    from pipeline.storyatom import adapter
+    from pipeline.storyatom import consumption
 
-    monkeypatch.setattr(adapter, "current_authoring_revision", lambda *_args: "rev-a")
-    children: list[list[str]] = []
-
-    async def run_child(command, _active):
-        children.append(command)
-        return 0
-
-    monkeypatch.setattr(worker_bridge, "_run_child", run_child)
-    result = asyncio.run(
-        worker_bridge._main_async(
-            _args(
-                "frame_generation",
-                project_dir=tmp_path,
-                expected_revision="rev-a",
-            )
-        )
-    )
-
-    assert result == 75
-    assert [command[1:3] for command in children] == [["-m", "pipeline.storyatom"]]
-    assert "AUTHORING_REVISION_TRANSITION old=rev-a new=rev-a" in capsys.readouterr().out
-
-
-def test_normal_authoring_revision_change_stops_before_provider(
-    tmp_path: Path,
-    monkeypatch,
-    capsys,
-) -> None:
-    from pipeline.storyatom import adapter
-
-    revisions = iter(("rev-a", "rev-b"))
     monkeypatch.setattr(
-        adapter,
-        "current_authoring_revision",
-        lambda *_args: next(revisions),
+        consumption,
+        "resolve_presentation_revision",
+        lambda *_args, **_kwargs: ("rev-b", "package", True),
     )
     children: list[list[str]] = []
 
@@ -375,9 +344,30 @@ def test_normal_authoring_revision_change_stops_before_provider(
         )
     )
 
-    assert result == 75
-    assert [command[1:3] for command in children] == [["-m", "pipeline.storyatom"]]
-    assert "AUTHORING_REVISION_TRANSITION old=rev-a new=rev-b" in capsys.readouterr().out
+    assert result == 0
+    assert [command[1:3] for command in children] == [
+        ["-m", "pipeline.storyatom"],
+        ["-m", "pipeline.media.cli"],
+    ]
+    assert _flag_value(children[1], "--expected-authoring-revision") == "rev-b"
+    assert "AUTHORING_REVISION_ADOPTED old=rev-a new=rev-b" in capsys.readouterr().out
+
+
+def test_comic_frame_job_exits_clean_when_there_is_no_frame_lane(
+    tmp_path: Path,
+) -> None:
+    config = tmp_path / "source_files" / "onboarding_config.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(
+        '{"projectScope":"comic","projectScopes":["comic"]}',
+        encoding="utf-8",
+    )
+    result = asyncio.run(
+        worker_bridge._main_async(
+            _args("frame_generation", project_dir=tmp_path)
+        )
+    )
+    assert result == 0
 
 
 def test_media_only_claim_is_exact_revision_bound_and_skips_authoring(
