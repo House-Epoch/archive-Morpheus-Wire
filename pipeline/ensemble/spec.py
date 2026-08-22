@@ -239,6 +239,7 @@ GATE_CONTRACTS: tuple[GateContinueContract, ...] = (
         stop_after="scene_beats",
         stop_status="script_review",
         evidence=("beats", "compiled_acts", "continuity_evidence"),
+        # Studio reviews the wave-7 scripts packet, then this starts stills.
         continue_operation="frame_generation",
         resume_phase=None,
         requires_approved=("outline", "entity", "references"),

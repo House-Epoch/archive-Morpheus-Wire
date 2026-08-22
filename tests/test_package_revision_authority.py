@@ -238,6 +238,38 @@ def test_frame_execution_allows_only_future_clip_plan_gaps(
     assert "storyatom_package_incomplete" in str(blocked.failed)
 
 
+def test_reference_execution_allows_future_clip_plan_gaps(tmp_path: Path) -> None:
+    from pipeline.media.reference_workflow import REFERENCE_CONSUME_ALLOWED_GAP_KINDS
+
+    project, graph = _project(tmp_path)
+    payload = _manifest(_frame(), revision=REV_A)
+    payload["gaps"] = [
+        {"kind": "clip_plan_missing", "where": "scene_0001"},
+        {"kind": "clip_plan_missing", "where": "scene_0002"},
+    ]
+    _write(graph, payload)
+
+    authority = resolve_package_authority(
+        project,
+        allowed_gap_kinds=REFERENCE_CONSUME_ALLOWED_GAP_KINDS,
+    )
+    assert authority.registry is not None
+    assert "clip_plan_missing" in REFERENCE_CONSUME_ALLOWED_GAP_KINDS
+
+    with pytest.raises(PackageIncompleteError) as caught:
+        resolve_package_authority(project)
+    assert "clip_plan_missing@scene_0001" in str(caught.value)
+
+    payload["gaps"] = [{"kind": "state_cast_missing", "where": "state_florist"}]
+    _write(graph, payload)
+    with pytest.raises(PackageIncompleteError) as blocked:
+        resolve_package_authority(
+            project,
+            allowed_gap_kinds=REFERENCE_CONSUME_ALLOWED_GAP_KINDS,
+        )
+    assert "state_cast_missing@state_florist" in str(blocked.value)
+
+
 def test_unversioned_handoff_consume_uses_derived_fingerprint(tmp_path: Path) -> None:
     from pipeline.storyatom.consumption import (
         REVISION_SOURCE_PACKAGE_FINGERPRINT,

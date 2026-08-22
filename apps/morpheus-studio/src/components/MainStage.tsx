@@ -13,7 +13,7 @@ import {
   Maximize
 } from 'lucide-react';
 import { OutlineReview } from './OutlineReview';
-import { ShotListView } from './ShotListView';
+import { ScriptReviewSurface } from './ScriptReviewSurface';
 import { dialogueCaptionEntriesForFrame } from '../lib/dialogueDisplay';
 
 function referenceAssetLabel(entity: Entity): string {
@@ -27,11 +27,9 @@ export function MainStage() {
   const {
     currentProject,
     skeletonPlan,
-    storyboardFrames,
     timelineFrames,
     selectedFrameId,
 	    dialogueBlocks,
-	    scriptText,
 	    reports,
 	    entities,
 	    setActiveTab,
@@ -164,35 +162,31 @@ export function MainStage() {
 	        <p style={{ color: 'var(--text-secondary)' }}>
 	          {isReferenceUploadCheckpoint
 	            ? 'Check the authored cast, locations, and props, then add any references before the missing identity grids are rendered.'
-	            : 'Check each scene, beat, and speaker-blocked dialogue before Story Atom frame prompts are generated.'}
+	            : 'Check the authored frame prompts — picture, dialogue, motion, and staging — then approve to start image generation.'}
 	        </p>
 	      </div>
 
 	      {renderReferenceUploadPrompt()}
 
-      {!isReferenceUploadCheckpoint && (scriptText || skeletonPlan) ? (
-        <ShotListView
-          skeletonPlan={skeletonPlan}
-          scriptText={scriptText}
-          dialogueBlocks={dialogueBlocks}
-          storyboardFrames={storyboardFrames}
-          timelineFrames={timelineFrames}
+      {!isReferenceUploadCheckpoint ? (
+        <ScriptReviewSurface
+          empty={(
+            <div style={{ textAlign: 'center', padding: '40px' }}>
+              <div className="loading-dots" style={{ justifyContent: 'center', marginBottom: '16px' }}>
+                <span /><span /><span />
+              </div>
+              <p style={{ color: 'var(--text-secondary)' }}>
+                Preparing script review...
+              </p>
+            </div>
+          )}
         />
-      ) : !isReferenceUploadCheckpoint ? (
-        <div style={{ textAlign: 'center', padding: '40px' }}>
-          <div className="loading-dots" style={{ justifyContent: 'center', marginBottom: '16px' }}>
-            <span /><span /><span />
-          </div>
-          <p style={{ color: 'var(--text-secondary)' }}>
-            Preparing script review...
-          </p>
-        </div>
       ) : null}
 
       <div style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: '13px', marginTop: '24px' }}>
         {isReferenceUploadCheckpoint
           ? 'Approve the entities when their authored details and optional uploads are ready.'
-          : 'Approve the script when its beats, dialogue, and spatial action are ready.'}
+          : 'Approve the script to start image generation.'}
       </div>
     </div>
   );

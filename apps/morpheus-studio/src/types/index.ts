@@ -1381,6 +1381,87 @@ export interface SocketSurface {
   ready: boolean;
 }
 
+/** One Story Atom packet row: cid plus authored strings. Never reconstructed. */
+export interface StoryAtomPacketRecord {
+  cid?: string;
+  kind?: string;
+  missing?: boolean;
+  replaces?: string;
+  strings?: Record<string, unknown>;
+  progression?: Array<{ from_chr?: string; to_chr?: string; text?: string }>;
+  [key: string]: unknown;
+}
+
+export interface StoryAtomPacketGap {
+  cid?: string;
+  what?: string;
+}
+
+export interface OutlinePackageEvent {
+  cid?: string;
+  chr?: StoryAtomPacketRecord;
+  dialogue?: StoryAtomPacketRecord[];
+  motion?: StoryAtomPacketRecord[];
+  bodies?: StoryAtomPacketRecord[];
+  props?: StoryAtomPacketRecord[];
+  places?: StoryAtomPacketRecord[];
+  gaps?: StoryAtomPacketGap[];
+}
+
+/** Wave-3.5 `graph/outline_package.json` as the snapshot already loaded it. */
+export interface OutlinePackageSnapshot {
+  available: boolean;
+  format?: string;
+  wave?: string | number;
+  path?: string;
+  text?: string;
+  synopsis?: StoryAtomPacketRecord[];
+  arcs?: StoryAtomPacketRecord[];
+  events?: OutlinePackageEvent[];
+  gaps?: StoryAtomPacketGap[];
+}
+
+export interface ScriptsPackageFrame {
+  cid?: string;
+  kind?: string;
+  picture?: StoryAtomPacketRecord;
+  dialogue?: StoryAtomPacketRecord[];
+  motion?: StoryAtomPacketRecord[];
+  staging?: string;
+  marks?: StoryAtomPacketRecord[];
+  bearing?: Record<string, unknown>;
+  bodies?: StoryAtomPacketRecord[];
+  extras?: StoryAtomPacketRecord[];
+  props?: StoryAtomPacketRecord[];
+  places?: StoryAtomPacketRecord[];
+  light?: Record<string, unknown>;
+  weather?: Record<string, unknown>;
+  sound?: Record<string, unknown>;
+  gaps?: StoryAtomPacketGap[];
+}
+
+export interface ScriptsPackageContainer {
+  cid?: string;
+  kind?: string;
+  strings?: Record<string, unknown>;
+  frames?: ScriptsPackageFrame[];
+  gaps?: StoryAtomPacketGap[];
+}
+
+/** Wave-7 `graph/scripts_package.json` as the snapshot already loaded it. */
+export interface ScriptsPackageSnapshot {
+  available: boolean;
+  format?: string;
+  wave?: string | number;
+  path?: string;
+  text?: string;
+  synopsis?: StoryAtomPacketRecord[];
+  arcs?: StoryAtomPacketRecord[];
+  containers?: ScriptsPackageContainer[];
+  orphans?: ScriptsPackageFrame[];
+  gaps?: StoryAtomPacketGap[];
+}
+
 export interface WorkspaceSnapshot {
   project: Project;
   creativeConcept: CreativeConcept;
@@ -1396,6 +1477,10 @@ export interface WorkspaceSnapshot {
   scriptSockets?: SocketSurface | null;
   /** Media leaves (frame_/panel_/image_/video_) from Story Atom wave 8+. */
   mediaSockets?: SocketSurface | null;
+  /** Wave-3.5 outline packet. Outline tab shows these fields, not a rewrite. */
+  outlinePackage?: OutlinePackageSnapshot | null;
+  /** Wave-7 scripts/frames packet. Script gate shows these fields, then stills. */
+  scriptsPackage?: ScriptsPackageSnapshot | null;
   scriptText: string;
   entities: Entity[];
   storyboardFrames: StoryboardFrame[];

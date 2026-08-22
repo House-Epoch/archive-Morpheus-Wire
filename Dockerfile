@@ -61,7 +61,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 COPY --from=frontend-build /app/apps/morpheus-studio/dist /app/apps/morpheus-studio/dist
 
-# Story Atom is a git submodule (vendors/story_atom, branch morpheus). Railway
+# Story Atom is a git submodule (vendors/story_atom, branch main). Railway
 # GitHub checkouts do not populate submodule trees, so restore the pin when the
 # package is missing. Set service variable GITHUB_TOKEN (repo scope) so the
 # private houseepoch/story-atom clone succeeds at build time.

@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-22T13:08:27.674166+00:00`
+- Generated at: `2026-08-22T19:18:06.565966+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
-- Included files: `2058`
-- Text files embedded: `2015`
+- Included files: `2072`
+- Text files embedded: `2029`
 - Binary files summarized: `43`
-- Total bytes scanned: `31908717`
+- Total bytes scanned: `31975697`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -1096,7 +1096,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 COPY --from=frontend-build /app/apps/morpheus-studio/dist /app/apps/morpheus-studio/dist
 
-# Story Atom is a git submodule (vendors/story_atom, branch morpheus). Railway
+# Story Atom is a git submodule (vendors/story_atom, branch main). Railway
 # GitHub checkouts do not populate submodule trees, so restore the pin when the
 # package is missing. Set service variable GITHUB_TOKEN (repo scope) so the
 # private houseepoch/story-atom clone succeeds at build time.
@@ -27082,7 +27082,9 @@ if __name__ == "__main__":
   min-width: 0;
 }
 
-.featured-demo-tour-timeline .timeline-video-segment-preview {
+.featured-demo-tour-timeline .timeline-video-segment-preview,
+.featured-demo-tour-timeline .timeline-video-segment-preview-image,
+.featured-demo-tour-timeline .timeline-video-segment-preview img {
   object-fit: contain;
 }
 
@@ -27207,6 +27209,7 @@ if __name__ == "__main__":
 .featured-demo-video-strip .timeline-video-segment-stills {
   max-width: calc(100% - 64px);
   flex-wrap: nowrap;
+  overflow: hidden;
 }
 
 .access-manifesto {
@@ -40070,8 +40073,11 @@ button.outline-section-item {
 }
 
 .timeline-video-segment-card {
+  position: relative;
   width: 100%;
   height: 100%;
+  min-width: 0;
+  min-height: 0;
   padding: 0;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
@@ -40082,6 +40088,7 @@ button.outline-section-item {
   color: var(--text-primary);
   cursor: pointer;
   box-shadow: 0 18px 34px rgba(0, 0, 0, 0.26);
+  contain: layout paint;
 }
 
 .timeline-video-segment.compact .timeline-video-segment-card {
@@ -40114,18 +40121,32 @@ button.outline-section-item {
 
 .timeline-video-segment-media {
   position: relative;
+  min-width: 0;
   min-height: 0;
+  overflow: hidden;
   background: linear-gradient(180deg, rgba(10, 18, 34, 0.92), rgba(5, 9, 15, 0.98));
 }
 
 .timeline-video-segment-preview {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
+  min-width: 0;
   min-height: 0;
-  object-fit: contain;
-  display: block;
+  overflow: hidden;
   pointer-events: none;
   background: rgba(6, 11, 18, 0.92);
+}
+
+.timeline-video-segment-preview-image,
+.timeline-video-segment-preview img,
+.timeline-video-segment-preview .media-image {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center;
+  display: block;
 }
 
 .timeline-video-segment-play {
@@ -40188,10 +40209,13 @@ button.outline-section-item {
   display: flex;
   gap: 4px;
   max-width: calc(100% - 56px);
+  overflow: hidden;
   pointer-events: none;
 }
 
-.timeline-video-segment-still {
+.timeline-video-segment-still,
+.timeline-video-segment-still.media-image-wrapper {
+  position: relative;
   width: 34px;
   height: 24px;
   flex: 0 0 auto;
@@ -40201,7 +40225,8 @@ button.outline-section-item {
   background: rgba(6, 11, 18, 0.74);
 }
 
-.timeline-video-segment-still img {
+.timeline-video-segment-still img,
+.timeline-video-segment-still .media-image {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -40668,18 +40693,36 @@ button.outline-section-item {
 }
 
 .timeline-clip-modal-stage {
+  position: relative;
   min-height: 0;
-  border-radius: 24px;
   overflow: hidden;
+  border-radius: 24px;
   background: #04070c;
   border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.timeline-clip-player-stack {
+  position: relative;
+  overflow: hidden;
+  background: #04070c;
 }
 
 .timeline-clip-player {
   width: 100%;
   max-height: calc(100vh - 260px);
   display: block;
+  object-fit: contain;
   background: #04070c;
+}
+
+.timeline-clip-player.is-preloaded {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 /* Workers */
@@ -40876,6 +40919,18 @@ button.outline-section-item {
   width: 100%;
   height: 100%;
   overflow: hidden;
+}
+
+.timeline-video-segment-media > .media-image-wrapper.timeline-video-segment-preview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.timeline-video-segment-media > .media-image-wrapper.timeline-video-segment-preview .media-image {
+  object-fit: contain;
 }
 
 .media-image {
@@ -48560,6 +48615,139 @@ button.outline-section-item {
     padding: 0;
   }
 }
+
+/* Story Atom outline / scripts packets. Reuses the outline tokens so the
+   package reads as the same review surface, just with the authored fields. */
+.packet-package,
+.packet-event,
+.packet-container,
+.packet-frame {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.packet-package-head,
+.packet-event-head,
+.packet-container-head,
+.packet-frame-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.packet-package-title,
+.packet-event-title,
+.packet-container-title,
+.packet-frame-title {
+  margin: 0;
+  color: rgba(238, 242, 249, 0.92);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.packet-frame-title {
+  font-size: 18px;
+}
+
+.packet-package-copy,
+.packet-cid {
+  margin: 0;
+  color: rgba(238, 242, 249, 0.62);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.packet-cid {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 12px;
+}
+
+.packet-event,
+.packet-container,
+.packet-frame,
+.packet-record {
+  padding: 18px 20px;
+  border-radius: 20px;
+  background: rgba(18, 25, 36, 0.92);
+  border: 1px solid rgba(178, 193, 214, 0.26);
+}
+
+.packet-frame,
+.packet-record {
+  background: rgba(13, 19, 29, 0.72);
+}
+
+.packet-record--missing {
+  border-style: dashed;
+}
+
+.packet-record-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.packet-record-title {
+  margin: 0;
+  color: rgba(238, 242, 249, 0.9);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.packet-kind,
+.packet-missing {
+  color: rgba(101, 211, 255, 0.85);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.packet-missing {
+  color: rgba(255, 176, 132, 0.95);
+}
+
+.packet-replaces {
+  margin: 0;
+  color: rgba(238, 242, 249, 0.55);
+  font-size: 12px;
+}
+
+.packet-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.packet-group-title {
+  margin: 0;
+  color: rgba(238, 242, 249, 0.78);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.packet-group-list,
+.packet-fields {
+  display: grid;
+  gap: 10px;
+}
+
+.packet-gap-list {
+  margin: 0;
+  padding-left: 18px;
+  color: rgba(238, 242, 249, 0.7);
+  font-size: 13px;
+}
+
+.packet-gap-list strong {
+  margin-right: 8px;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+}
 ```
 
 ## `apps/morpheus-studio/src/App.tsx`
@@ -55764,7 +55952,7 @@ import { MediaLightbox, type LightboxItem } from './MediaLightbox';
 import { OutlineReview } from './OutlineReview';
 import { LoadingScreen, type HeadlineItem } from './LoadingScreen';
 import { OutputTab } from './OutputTab';
-import { ShotListView } from './ShotListView';
+import { ScriptReviewSurface } from './ScriptReviewSurface';
 // StagingBlockMap import removed with the deleted detail-editor-bar block.
 import {
   Users,
@@ -55798,6 +55986,15 @@ import {
 } from './applyReferenceToStates';
 import { prepareImageUpload } from '../lib/prepareImageUpload';
 import { dialogueEntriesForComicPage } from '../lib/dialogueDisplay';
+import {
+  buildVideoClipSegments,
+  clipPosterUrl,
+  isolateClipAnchors,
+  queueIndexForFrame,
+  segmentForFrame,
+  videoClipSegmentLabel,
+} from '../lib/videoClipSegments';
+import { DualClipPlayer, type DualClipPlayerHandle } from './DualClipPlayer';
 import { buildCastAgePages, CAST_BASE_AGE_PAGE_ID } from './castAgePages';
 import type {
   CastMember,
@@ -55815,7 +56012,6 @@ import {
   isReferenceGenerationComplete,
   tabUnlockHint,
   isReferenceUploadCheckpoint,
-  scopeFillsContainersWithScript,
   REFERENCE_UPLOAD_TAB_IDS,
 } from '../lib/projectTabs';
 
@@ -55823,7 +56019,7 @@ const TAB_WAIT_TIPS: HeadlineItem[] = [
   { kind: 'snippet', kicker: 'Shift focus', text: 'Click a story card, then ask Morpheus for that exact change.' },
   { kind: 'tip', kicker: 'Reference', text: 'Drop your own face, prop, place, or mood image to steer the next pass.' },
   { kind: 'tip', kicker: 'Tools', text: 'Icons are commands. Hover them when the button looks too mysterious.' },
-  { kind: 'snippet', kicker: 'Script', text: 'Frames appear after the full structure lands.' },
+  { kind: 'snippet', kicker: 'Script', text: 'Approve the script to start image generation.' },
   { kind: 'tip', kicker: 'Dialogue', text: 'Lines are tracked per frame, not dumped in one dramatic soup bowl.' },
 ];
 
@@ -56007,19 +56203,9 @@ function OverflowMediaImage({
   );
 }
 
-interface VideoPlayerSlot {
-  src: string | null;
-  poster: string | null;
-}
-
 // Distinguishes two uploads aimed at the same card. Module-scoped so it keeps
 // counting across a panel remount, which an in-flight upload can outlive.
 let referenceUploadSeq = 0;
-
-const EMPTY_VIDEO_PLAYER_SLOT: VideoPlayerSlot = {
-  src: null,
-  poster: null,
-};
 
 export function DetailPanel() {
   const {
@@ -56036,6 +56222,8 @@ export function DetailPanel() {
     setIsExportWizardOpen,
     skeletonPlan,
     scriptText,
+    outlinePackage,
+    scriptsPackage,
     dialogueBlocks,
     currentProject,
     toggleItemSelection,
@@ -56054,7 +56242,7 @@ export function DetailPanel() {
 
   const [dragState, setDragState] = useState<DragState>({ isDragging: false, entityId: null });
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const videoPreviewRefs = useRef<Array<HTMLVideoElement | null>>([null, null]);
+  const videoPreviewPlayerRef = useRef<DualClipPlayerHandle | null>(null);
   const [uploadTargetEntity, setUploadTargetEntity] = useState<string | null>(null);
   /** In-flight reference drop awaiting the operator's apply-to-states answer. */
   const [pendingStateApply, setPendingStateApply] = useState<{
@@ -56081,12 +56269,6 @@ export function DetailPanel() {
   const [videoPlaybackMode, setVideoPlaybackMode] = useState<'isolate' | 'playthrough'>('isolate');
   /** Which Frames-tab export is in flight, if any (one at a time). */
   const [storyboardExportKind, setStoryboardExportKind] = useState<'zip' | 'pdf' | null>(null);
-  const [shouldAutoplayQueuedVideo, setShouldAutoplayQueuedVideo] = useState(false);
-  const [activeVideoSlot, setActiveVideoSlot] = useState<0 | 1>(0);
-  const [videoPlayerSlots, setVideoPlayerSlots] = useState<[VideoPlayerSlot, VideoPlayerSlot]>([
-    { ...EMPTY_VIDEO_PLAYER_SLOT },
-    { ...EMPTY_VIDEO_PLAYER_SLOT },
-  ]);
   /** Locations tab: photo generations vs spatial-previs-only (when spatial is enabled). */
   const [locationViewMode, setLocationViewMode] = useState<'photo' | 'spatial'>('photo');
   // The large cast portrait is the in-tab main viewer for state references.
@@ -56137,6 +56319,8 @@ export function DetailPanel() {
       scopes: currentProject?.projectScopes,
       skeletonPlan,
       scriptText,
+      outlinePackage,
+      scriptsPackage,
       cast: entities.filter((e) => e.type === 'cast' || e.type === 'cast_variant'),
       locations: entities.filter((e) => e.type === 'location'),
       props: entities.filter((e) => e.type === 'prop'),
@@ -56158,7 +56342,9 @@ export function DetailPanel() {
     currentProject?.status,
     entities,
     reports?.finalExport,
+    outlinePackage,
     scriptText,
+    scriptsPackage,
     setActiveTab,
     skeletonPlan,
     storyboardFrames,
@@ -56167,11 +56353,30 @@ export function DetailPanel() {
   const selectedTimelineFrame = selectedFrameId
     ? timelineFrames.find((frame) => frame.id === selectedFrameId) ?? null
     : null;
-  const previewVideoFrame =
-    (selectedTimelineFrame?.videoUrl ? selectedTimelineFrame : null) ??
-    timelineFrames.find((frame) => frame.videoUrl) ??
-    null;
-  const playableTimelineFrames = timelineFrames.filter((frame) => Boolean(frame.videoUrl));
+  const playableClipSegments = useMemo(
+    () => buildVideoClipSegments(timelineFrames),
+    [timelineFrames],
+  );
+  const playableClipAnchors = useMemo(
+    () => playableClipSegments.map((segment) => segment.anchor),
+    [playableClipSegments],
+  );
+  const isolatedClipAnchors = useMemo(() => {
+    const selectedIds = new Set(
+      selectedItems
+        .filter((item) => item.type === 'frame' || item.type === 'storyboard')
+        .map((item) => item.id),
+    );
+    return isolateClipAnchors(playableClipSegments, selectedIds);
+  }, [playableClipSegments, selectedItems]);
+  const previewClipSegment =
+    segmentForFrame(playableClipSegments, selectedTimelineFrame?.id)
+    ?? playableClipSegments[0]
+    ?? null;
+  const previewVideoFrame = previewClipSegment?.anchor
+    ?? (selectedTimelineFrame?.videoUrl ? selectedTimelineFrame : null)
+    ?? timelineFrames.find((frame) => frame.videoUrl)
+    ?? null;
   const useFinalExportForPreview = (
     videoPlaybackMode !== 'playthrough' &&
     !previewVideoFrame?.videoUrl &&
@@ -56180,7 +56385,7 @@ export function DetailPanel() {
   const previewVideoUrl = useFinalExportForPreview
     ? reports.finalExport || null
     : previewVideoFrame?.videoUrl || reports.finalExport || null;
-  const previewPosterUrl = previewVideoFrame?.thumbnailUrl || previewVideoFrame?.imageUrl;
+  const previewPosterUrl = previewClipSegment?.posterUrl || clipPosterUrl(previewVideoFrame);
   const previewVideoLabel = useFinalExportForPreview
     ? 'Final Export'
     : previewVideoFrame
@@ -56190,37 +56395,31 @@ export function DetailPanel() {
         : 'Video Preview';
   const previewVideoTitle = useFinalExportForPreview
     ? currentProject?.name || 'Final export'
-    : previewVideoFrame
-      ? `Frame ${previewVideoFrame.sequence}`
-      : reports.finalExport
-        ? currentProject?.name || 'Final export'
-        : 'Render output pending';
-  // framePositionBlockTokens retired alongside the deleted detail-editor-bar.
-  const selectedFrameIds = new Set(
-    selectedItems
-      .filter((item) => item.type === 'frame' || item.type === 'storyboard')
-      .map((item) => item.id),
-  );
-  const isolatedPlayableFrames = playableTimelineFrames.filter((frame) => selectedFrameIds.has(frame.id));
+    : previewClipSegment
+      ? videoClipSegmentLabel(previewClipSegment)
+      : previewVideoFrame
+        ? `Frame ${previewVideoFrame.sequence}`
+        : reports.finalExport
+          ? currentProject?.name || 'Final export'
+          : 'Render output pending';
   const playbackQueue = videoPlaybackMode === 'playthrough'
-    ? playableTimelineFrames
-    : isolatedPlayableFrames.length > 0
-      ? isolatedPlayableFrames
+    ? playableClipAnchors
+    : isolatedClipAnchors.length > 0
+      ? isolatedClipAnchors
       : previewVideoFrame?.videoUrl
         ? [previewVideoFrame]
         : [];
-  const currentPlaybackQueueIndex = previewVideoFrame
-    ? playbackQueue.findIndex((frame) => frame.id === previewVideoFrame.id)
-    : -1;
-  const inactiveVideoSlot = activeVideoSlot === 0 ? 1 : 0;
+  const currentPlaybackQueueIndex = queueIndexForFrame(
+    playbackQueue,
+    playableClipSegments,
+    previewVideoFrame?.id ?? selectedTimelineFrame?.id,
+  );
   const queuedPlaybackFrame =
     !useFinalExportForPreview &&
     currentPlaybackQueueIndex >= 0 &&
     currentPlaybackQueueIndex < playbackQueue.length - 1
       ? playbackQueue[currentPlaybackQueueIndex + 1]
       : null;
-
-  const getVideoPlayer = (slot: 0 | 1) => videoPreviewRefs.current[slot];
 
   useEffect(() => {
     // First-paint warm-up: cover the visible tile in each tab so the user can
@@ -56294,102 +56493,22 @@ export function DetailPanel() {
   }, [activeTab, cast, locations, props, storyboardFrames, timelineFrames]);
 
   useEffect(() => {
-    setIsVideoPreviewPlaying(false);
-  }, [previewVideoUrl]);
-
-  useEffect(() => {
-    const currentSlot: VideoPlayerSlot = previewVideoUrl
-      ? {
-          src: previewVideoUrl,
-          poster: previewPosterUrl || null,
-        }
-      : { ...EMPTY_VIDEO_PLAYER_SLOT };
-    const queuedSlot: VideoPlayerSlot = queuedPlaybackFrame?.videoUrl
-      ? {
-          src: queuedPlaybackFrame.videoUrl,
-          poster: queuedPlaybackFrame.thumbnailUrl || queuedPlaybackFrame.imageUrl || null,
-        }
-      : { ...EMPTY_VIDEO_PLAYER_SLOT };
-
-    setVideoPlayerSlots((previous) => {
-      const nextSlots: [VideoPlayerSlot, VideoPlayerSlot] = [...previous] as [VideoPlayerSlot, VideoPlayerSlot];
-      const activeChanged =
-        previous[activeVideoSlot].src !== currentSlot.src ||
-        previous[activeVideoSlot].poster !== currentSlot.poster;
-      const inactiveChanged =
-        previous[inactiveVideoSlot].src !== queuedSlot.src ||
-        previous[inactiveVideoSlot].poster !== queuedSlot.poster;
-
-      if (!activeChanged && !inactiveChanged) {
-        return previous;
-      }
-
-      nextSlots[activeVideoSlot] = currentSlot;
-      nextSlots[inactiveVideoSlot] = queuedSlot;
-      return nextSlots;
-    });
-  }, [
-    activeVideoSlot,
-    inactiveVideoSlot,
-    previewPosterUrl,
-    previewVideoUrl,
-    queuedPlaybackFrame?.id,
-    queuedPlaybackFrame?.imageUrl,
-    queuedPlaybackFrame?.thumbnailUrl,
-    queuedPlaybackFrame?.videoUrl,
-  ]);
-
-  useEffect(() => {
-    const queuedPlayer = getVideoPlayer(inactiveVideoSlot);
-    const queuedSource = videoPlayerSlots[inactiveVideoSlot];
-    if (!queuedPlayer || !queuedSource.src) {
+    if (videoPlaybackMode !== 'isolate' || isolatedClipAnchors.length === 0) {
       return;
     }
-    queuedPlayer.pause();
-    queuedPlayer.currentTime = 0;
-    queuedPlayer.load();
-  }, [inactiveVideoSlot, videoPlayerSlots]);
+    if (!previewClipSegment || !isolatedClipAnchors.some((frame) => frame.id === previewClipSegment.anchor.id)) {
+      setSelectedFrameId(isolatedClipAnchors[0].id);
+    }
+  }, [isolatedClipAnchors, previewClipSegment, setSelectedFrameId, videoPlaybackMode]);
 
   useEffect(() => {
-    if (videoPlaybackMode !== 'isolate' || isolatedPlayableFrames.length === 0) {
+    if (videoPlaybackMode !== 'playthrough' || playableClipAnchors.length === 0) {
       return;
     }
-    if (!previewVideoFrame || !isolatedPlayableFrames.some((frame) => frame.id === previewVideoFrame.id)) {
-      setSelectedFrameId(isolatedPlayableFrames[0].id);
+    if (!previewClipSegment) {
+      setSelectedFrameId(playableClipAnchors[0].id);
     }
-  }, [isolatedPlayableFrames, previewVideoFrame, setSelectedFrameId, videoPlaybackMode]);
-
-  useEffect(() => {
-    if (videoPlaybackMode !== 'playthrough' || playableTimelineFrames.length === 0) {
-      return;
-    }
-    if (!previewVideoFrame || !playableTimelineFrames.some((frame) => frame.id === previewVideoFrame.id)) {
-      setSelectedFrameId(playableTimelineFrames[0].id);
-    }
-  }, [playableTimelineFrames, previewVideoFrame, setSelectedFrameId, videoPlaybackMode]);
-
-  useEffect(() => {
-    if (!shouldAutoplayQueuedVideo || !videoPlayerSlots[activeVideoSlot].src) {
-      return;
-    }
-    const timeoutId = window.setTimeout(() => {
-      const player = getVideoPlayer(activeVideoSlot);
-      if (!player) {
-        return;
-      }
-      if (player.readyState === 0) {
-        player.load();
-      }
-      if (Number.isFinite(player.duration) && player.duration > 0 && player.currentTime >= player.duration - 0.05) {
-        player.currentTime = 0;
-      }
-      void player.play().catch((error) => {
-        console.error('Failed to autoplay queued video preview:', error);
-      });
-      setShouldAutoplayQueuedVideo(false);
-    }, 80);
-    return () => window.clearTimeout(timeoutId);
-  }, [activeVideoSlot, shouldAutoplayQueuedVideo, videoPlayerSlots]);
+  }, [playableClipAnchors, previewClipSegment, setSelectedFrameId, videoPlaybackMode]);
 
   useEffect(() => {
     if (activeTab === 'cast') {
@@ -56901,42 +57020,24 @@ export function DetailPanel() {
   };
 
   const handlePlayVideoPreview = () => {
-    const player = getVideoPlayer(activeVideoSlot);
-    if (!player) {
-      return;
-    }
-    if (player.readyState === 0) {
-      player.load();
-    }
-    if (Number.isFinite(player.duration) && player.duration > 0 && player.currentTime >= player.duration - 0.05) {
-      player.currentTime = 0;
-    }
-    void player.play().catch((error) => {
-      console.error('Failed to start video preview:', error);
-    });
+    videoPreviewPlayerRef.current?.play();
   };
 
   const handleVideoPlaybackModeToggle = () => {
     const nextMode = videoPlaybackMode === 'playthrough' ? 'isolate' : 'playthrough';
     setVideoPlaybackMode(nextMode);
-    setShouldAutoplayQueuedVideo(false);
     setIsVideoPreviewPlaying(false);
-    if (nextMode === 'playthrough' && playableTimelineFrames[0]) {
-      setSelectedFrameId(playableTimelineFrames[0].id);
-      setActiveVideoSlot(0);
+    if (nextMode === 'playthrough' && playableClipAnchors[0]) {
+      setSelectedFrameId(playableClipAnchors[0].id);
     }
   };
 
   const handleVideoPreviewEnded = () => {
-    setIsVideoPreviewPlaying(false);
     if (useFinalExportForPreview || currentPlaybackQueueIndex < 0 || currentPlaybackQueueIndex >= playbackQueue.length - 1) {
+      setIsVideoPreviewPlaying(false);
       return;
     }
-    const nextFrame = playbackQueue[currentPlaybackQueueIndex + 1];
-    const nextSlot = activeVideoSlot === 0 ? 1 : 0;
-    setSelectedFrameId(nextFrame.id);
-    setActiveVideoSlot(nextSlot);
-    setShouldAutoplayQueuedVideo(true);
+    setSelectedFrameId(playbackQueue[currentPlaybackQueueIndex + 1].id);
   };
 
   const entityMetadataText = (entity: Entity, ...keys: string[]) => {
@@ -57838,39 +57939,16 @@ export function DetailPanel() {
       // beat phase does — a movement becomes a scene, a montage run becomes a
       // beat — so both tabs review the same shot list.
       case 'script':
-      case 'cut': {
-        const hasShotListFrames = Boolean(skeletonPlan?.outlineSections?.some((section) =>
-          section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
-        ));
-        // A trailer has no beat layer -- its cut containers *are* its script --
-        // so gating on beats alone left it waiting forever on a pass it never
-        // runs. ShotListView already draws scene cards when beats are absent;
-        // this only stops the gate from being stricter than the view.
-        //
-        // The same predicate decides whether this tab reads as populated
-        // (isTabPopulated), so the two cannot disagree and offer a clickable
-        // tab that then says "Preparing the script...".
-        const hasContainersAsScript =
-          !scopeFillsContainersWithScript(currentProject?.projectScopes) &&
-          Boolean(skeletonPlan?.scenes?.length);
+      case 'cut':
+        // The same predicate as isTabPopulated / scriptReviewHasContent, so a
+        // clickable tab cannot then say "Preparing the script...".
         return (
-          scriptText || hasShotListFrames || hasContainersAsScript ? (
-            <>
-              <DialogueCoverageNotice report={reports?.dialogueCoverage} />
-              <ShotListView
-                skeletonPlan={skeletonPlan}
-                scriptText={scriptText}
-                dialogueBlocks={dialogueBlocks}
-                storyboardFrames={storyboardFrames}
-                timelineFrames={timelineFrames}
-                entityNames={entityNames}
-              />
-            </>
-          ) : (
-            <TabWaitSurface message="Preparing the script..." />
-          )
+          <ScriptReviewSurface
+            coverage={<DialogueCoverageNotice report={reports?.dialogueCoverage} />}
+            entityNames={entityNames}
+            empty={<TabWaitSurface message="Preparing the script..." />}
+          />
         );
-      }
 
       case 'cast': {
         // One card per cast member. The big portrait is the current age
@@ -58676,42 +58754,22 @@ export function DetailPanel() {
           <div className="video-panel-shell">
             <div className={`video-panel-stage ${previewVideoUrl ? 'has-video' : 'is-empty'}`.trim()}>
               {previewVideoUrl ? (
-                <div className="video-panel-player-stack">
-                  {videoPlayerSlots.map((slot, slotIndex) => {
-                    const isActiveSlot = slotIndex === activeVideoSlot;
-                    return (
-                      <video
-                        key={`video-slot-${slotIndex}`}
-                        ref={(node) => {
-                          videoPreviewRefs.current[slotIndex] = node;
-                        }}
-                        className={`video-panel-player ${isActiveSlot ? 'is-active' : 'is-preloaded'}`.trim()}
-                        src={slot.src || undefined}
-                        poster={slot.poster || undefined}
-                        preload="auto"
-                        controls={isActiveSlot}
-                        playsInline
-                        aria-hidden={!isActiveSlot}
-                        tabIndex={isActiveSlot ? 0 : -1}
-                        onPlay={() => {
-                          if (isActiveSlot) {
-                            setIsVideoPreviewPlaying(true);
-                          }
-                        }}
-                        onPause={() => {
-                          if (isActiveSlot) {
-                            setIsVideoPreviewPlaying(false);
-                          }
-                        }}
-                        onEnded={() => {
-                          if (isActiveSlot) {
-                            handleVideoPreviewEnded();
-                          }
-                        }}
-                      />
-                    );
-                  })}
-                </div>
+                <DualClipPlayer
+                  ref={videoPreviewPlayerRef}
+                  current={{
+                    src: previewVideoUrl,
+                    poster: previewPosterUrl,
+                  }}
+                  next={queuedPlaybackFrame?.videoUrl ? {
+                    src: queuedPlaybackFrame.videoUrl,
+                    poster: clipPosterUrl(queuedPlaybackFrame),
+                  } : null}
+                  className="video-panel-player-stack"
+                  playerClassName="video-panel-player"
+                  onPlay={() => setIsVideoPreviewPlaying(true)}
+                  onPause={() => setIsVideoPreviewPlaying(false)}
+                  onEnded={handleVideoPreviewEnded}
+                />
               ) : (
                 <div className="video-panel-empty-state">
                   <div className="video-panel-empty-icon">
@@ -58833,6 +58891,8 @@ export function DetailPanel() {
             scopes: currentProject?.projectScopes,
             skeletonPlan,
             scriptText,
+            outlinePackage,
+            scriptsPackage,
             cast: entities.filter(
               (e) => e.type === 'cast' || e.type === 'cast_variant',
             ),
@@ -58978,6 +59038,205 @@ export function DetailPanel() {
     </div>
   );
 }
+```
+
+## `apps/morpheus-studio/src/components/DualClipPlayer.tsx`
+
+```tsx
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+
+export interface DualClipSource {
+  src: string;
+  poster?: string | null;
+}
+
+export interface DualClipPlayerHandle {
+  play: () => void;
+  getActiveElement: () => HTMLVideoElement | null;
+}
+
+interface DualClipPlayerProps {
+  current: DualClipSource | null;
+  next?: DualClipSource | null;
+  autoPlay?: boolean;
+  controls?: boolean;
+  className?: string;
+  playerClassName?: string;
+  onEnded?: () => void;
+  onPlay?: () => void;
+  onPause?: () => void;
+}
+
+interface PlayerSlot {
+  src: string;
+  poster: string | null;
+}
+
+const EMPTY_SLOT: PlayerSlot = { src: '', poster: null };
+
+function sameSlot(left: PlayerSlot, right: PlayerSlot): boolean {
+  return left.src === right.src && left.poster === right.poster;
+}
+
+export const DualClipPlayer = forwardRef<DualClipPlayerHandle, DualClipPlayerProps>(function DualClipPlayer(
+  {
+    current,
+    next,
+    autoPlay = false,
+    controls = true,
+    className,
+    playerClassName,
+    onEnded,
+    onPlay,
+    onPause,
+  },
+  ref,
+) {
+  const [activeSlot, setActiveSlot] = useState<0 | 1>(0);
+  const [slots, setSlots] = useState<[PlayerSlot, PlayerSlot]>([{ ...EMPTY_SLOT }, { ...EMPTY_SLOT }]);
+  const playerRefs = useRef<[HTMLVideoElement | null, HTMLVideoElement | null]>([null, null]);
+  const slotsRef = useRef(slots);
+  const activeSlotRef = useRef<0 | 1>(0);
+  const prevCurrentSrcRef = useRef<string | null>(null);
+  const pendingPreloadSwapRef = useRef(false);
+  const continuePlaybackRef = useRef(false);
+  const inactiveSlot = activeSlot === 0 ? 1 : 0;
+
+  slotsRef.current = slots;
+  activeSlotRef.current = activeSlot;
+
+  const playActive = useCallback(() => {
+    const slot = activeSlotRef.current;
+    const player = playerRefs.current[slot];
+    if (!player || !slotsRef.current[slot].src) {
+      return;
+    }
+    if (player.readyState === 0) {
+      player.load();
+    }
+    if (Number.isFinite(player.duration) && player.duration > 0 && player.currentTime >= player.duration - 0.05) {
+      player.currentTime = 0;
+    }
+    void player.play().catch((error) => {
+      console.error('Failed to start clip playback:', error);
+    });
+  }, []);
+
+  useImperativeHandle(ref, () => ({
+    play: playActive,
+    getActiveElement: () => playerRefs.current[activeSlotRef.current],
+  }), [playActive]);
+
+  useLayoutEffect(() => {
+    const currentSrc = current?.src ?? '';
+    const previousSrc = prevCurrentSrcRef.current;
+    prevCurrentSrcRef.current = currentSrc || null;
+
+    const previousActive = activeSlotRef.current;
+    const previousInactive = previousActive === 0 ? 1 : 0;
+    const shouldSwap =
+      Boolean(currentSrc) &&
+      Boolean(previousSrc) &&
+      currentSrc !== previousSrc &&
+      slotsRef.current[previousInactive].src === currentSrc &&
+      slotsRef.current[previousActive].src !== currentSrc;
+    const nextActive = (shouldSwap ? previousInactive : previousActive) as 0 | 1;
+    const nextInactive = nextActive === 0 ? 1 : 0;
+    const currentSlot: PlayerSlot = currentSrc
+      ? { src: currentSrc, poster: current?.poster ?? null }
+      : { ...EMPTY_SLOT };
+    const queuedSlot: PlayerSlot = next?.src
+      ? { src: next.src, poster: next.poster ?? null }
+      : { ...EMPTY_SLOT };
+
+    if (shouldSwap) {
+      pendingPreloadSwapRef.current = true;
+      playerRefs.current[previousActive]?.pause();
+      setActiveSlot(nextActive);
+    }
+
+    setSlots((previous) => {
+      if (sameSlot(previous[nextActive], currentSlot) && sameSlot(previous[nextInactive], queuedSlot)) {
+        return previous;
+      }
+      const nextSlots: [PlayerSlot, PlayerSlot] = [...previous];
+      nextSlots[nextActive] = currentSlot;
+      nextSlots[nextInactive] = queuedSlot;
+      return nextSlots;
+    });
+  }, [current?.poster, current?.src, next?.poster, next?.src]);
+
+  useEffect(() => {
+    const queuedPlayer = playerRefs.current[inactiveSlot];
+    const queuedSource = slots[inactiveSlot];
+    if (!queuedPlayer || !queuedSource.src) {
+      return;
+    }
+    queuedPlayer.pause();
+    queuedPlayer.currentTime = 0;
+    queuedPlayer.load();
+  }, [inactiveSlot, slots]);
+
+  useEffect(() => {
+    if (pendingPreloadSwapRef.current) {
+      pendingPreloadSwapRef.current = false;
+      if (autoPlay || continuePlaybackRef.current) {
+        playActive();
+      }
+      return;
+    }
+    if (!autoPlay || !current?.src) {
+      return;
+    }
+    const timeoutId = window.setTimeout(playActive, 40);
+    return () => window.clearTimeout(timeoutId);
+  }, [activeSlot, autoPlay, current?.src, playActive]);
+
+  return (
+    <div className={className}>
+      {slots.map((slot, slotIndex) => {
+        const isActiveSlot = slotIndex === activeSlot;
+        return (
+          <video
+            key={`dual-clip-slot-${slotIndex}`}
+            ref={(node) => {
+              playerRefs.current[slotIndex] = node;
+            }}
+            className={`${playerClassName ?? ''} ${isActiveSlot ? 'is-active' : 'is-preloaded'}`.trim()}
+            src={slot.src || undefined}
+            poster={slot.poster || undefined}
+            preload="auto"
+            controls={isActiveSlot && controls}
+            playsInline
+            aria-hidden={!isActiveSlot}
+            tabIndex={isActiveSlot ? 0 : -1}
+            onPlay={() => {
+              if (isActiveSlot) {
+                continuePlaybackRef.current = true;
+                onPlay?.();
+              }
+            }}
+            onPause={() => {
+              if (isActiveSlot) {
+                const player = playerRefs.current[slotIndex];
+                if (!player?.ended) {
+                  continuePlaybackRef.current = false;
+                }
+                onPause?.();
+              }
+            }}
+            onEnded={() => {
+              if (isActiveSlot) {
+                continuePlaybackRef.current = true;
+                onEnded?.();
+              }
+            }}
+          />
+        );
+      })}
+    </div>
+  );
+});
 ```
 
 ## `apps/morpheus-studio/src/components/EditMediaModal.tsx`
@@ -65516,6 +65775,8 @@ export function LeftPanel() {
     timelineFrames,
     comicPages,
     scriptText,
+    outlinePackage,
+    scriptsPackage,
     currentProject,
     skeletonPlan,
     reports,
@@ -65973,6 +66234,8 @@ export function LeftPanel() {
             scopes: currentProject?.projectScopes,
             skeletonPlan,
             scriptText,
+            outlinePackage,
+            scriptsPackage,
             cast,
             locations,
             props,
@@ -66593,7 +66856,7 @@ import {
   Maximize
 } from 'lucide-react';
 import { OutlineReview } from './OutlineReview';
-import { ShotListView } from './ShotListView';
+import { ScriptReviewSurface } from './ScriptReviewSurface';
 import { dialogueCaptionEntriesForFrame } from '../lib/dialogueDisplay';
 
 function referenceAssetLabel(entity: Entity): string {
@@ -66607,11 +66870,9 @@ export function MainStage() {
   const {
     currentProject,
     skeletonPlan,
-    storyboardFrames,
     timelineFrames,
     selectedFrameId,
 	    dialogueBlocks,
-	    scriptText,
 	    reports,
 	    entities,
 	    setActiveTab,
@@ -66744,35 +67005,31 @@ export function MainStage() {
 	        <p style={{ color: 'var(--text-secondary)' }}>
 	          {isReferenceUploadCheckpoint
 	            ? 'Check the authored cast, locations, and props, then add any references before the missing identity grids are rendered.'
-	            : 'Check each scene, beat, and speaker-blocked dialogue before Story Atom frame prompts are generated.'}
+	            : 'Check the authored frame prompts — picture, dialogue, motion, and staging — then approve to start image generation.'}
 	        </p>
 	      </div>
 
 	      {renderReferenceUploadPrompt()}
 
-      {!isReferenceUploadCheckpoint && (scriptText || skeletonPlan) ? (
-        <ShotListView
-          skeletonPlan={skeletonPlan}
-          scriptText={scriptText}
-          dialogueBlocks={dialogueBlocks}
-          storyboardFrames={storyboardFrames}
-          timelineFrames={timelineFrames}
+      {!isReferenceUploadCheckpoint ? (
+        <ScriptReviewSurface
+          empty={(
+            <div style={{ textAlign: 'center', padding: '40px' }}>
+              <div className="loading-dots" style={{ justifyContent: 'center', marginBottom: '16px' }}>
+                <span /><span /><span />
+              </div>
+              <p style={{ color: 'var(--text-secondary)' }}>
+                Preparing script review...
+              </p>
+            </div>
+          )}
         />
-      ) : !isReferenceUploadCheckpoint ? (
-        <div style={{ textAlign: 'center', padding: '40px' }}>
-          <div className="loading-dots" style={{ justifyContent: 'center', marginBottom: '16px' }}>
-            <span /><span /><span />
-          </div>
-          <p style={{ color: 'var(--text-secondary)' }}>
-            Preparing script review...
-          </p>
-        </div>
       ) : null}
 
       <div style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: '13px', marginTop: '24px' }}>
         {isReferenceUploadCheckpoint
           ? 'Approve the entities when their authored details and optional uploads are ready.'
-          : 'Approve the script when its beats, dialogue, and spatial action are ready.'}
+          : 'Approve the script to start image generation.'}
       </div>
     </div>
   );
@@ -68283,68 +68540,16 @@ import type { TabType, Entity, StoryboardFrame } from '../types';
 import { MediaImage } from './MediaImage';
 import { OutlineReview } from './OutlineReview';
 import { OutputTab } from './OutputTab';
-import { ShotListView } from './ShotListView';
+import { ScriptReviewSurface } from './ScriptReviewSurface';
 import {
   isReferenceUploadCheckpoint,
   isTabInteractive,
+  isTabPopulated,
   projectTabsForScopes,
   REFERENCE_UPLOAD_TAB_IDS,
 } from '../lib/projectTabs';
 import { projectDisplayName } from '../lib/projectDisplay';
 import { dialogueEntriesForComicPage } from '../lib/dialogueDisplay';
-
-type TabPopCtx = {
-  skeletonPlan: {
-    scenes?: Array<unknown>;
-    markdown?: string | null;
-    outlineSections?: Array<{ kind?: string; items?: Array<Record<string, unknown>> }>;
-  } | null | undefined;
-  scriptText: string | null | undefined;
-  cast: Array<unknown>;
-  locations: Array<unknown>;
-  props: Array<unknown>;
-  storyboardFrames: Array<{ imageUrl?: string | null; thumbnailUrl?: string | null }>;
-  timelineFrames: Array<{ imageUrl?: string | null; videoUrl?: string | null }>;
-  comicPages: Array<{ imageUrl?: string | null }>;
-  finalExport: string | null | undefined;
-};
-
-function isMobileTabPopulated(tabId: TabType, ctx: TabPopCtx): boolean {
-  switch (tabId) {
-    case 'outline': {
-      return true;
-    }
-    case 'script':
-    case 'cut':
-      return Boolean((ctx.scriptText ?? '').trim()) ||
-        Boolean(ctx.skeletonPlan?.outlineSections?.some((section) =>
-          section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
-        ));
-    case 'cast':
-      return ctx.cast.length > 0;
-    case 'locations':
-      return ctx.locations.length > 0;
-    case 'props':
-      return ctx.props.length > 0;
-    case 'storyboard':
-      // Story Atom frames are reviewable as prompt-only cards before image
-      // rendering completes, matching the desktop Frames tab.
-      return ctx.storyboardFrames.length > 0;
-    case 'video':
-      return Boolean(ctx.finalExport) || ctx.timelineFrames.some((f) => f.videoUrl);
-    case 'pages':
-      // Same rule as the desktop strip: a page counts once it has been drawn.
-      return ctx.comicPages.some((page) => Boolean(page.imageUrl));
-    case 'output':
-      return (
-        Boolean(ctx.finalExport) ||
-        ctx.timelineFrames.some((f) => f.videoUrl) ||
-        ctx.storyboardFrames.some((f) => f.imageUrl || f.thumbnailUrl)
-      );
-    default:
-      return true;
-  }
-}
 
 interface FocusTarget {
   type: string;
@@ -68556,6 +68761,8 @@ export function MobileDetailView() {
     storyboardFrames,
     skeletonPlan,
     scriptText,
+    outlinePackage,
+    scriptsPackage,
     dialogueBlocks,
     timelineFrames,
     comicPages,
@@ -68575,9 +68782,13 @@ export function MobileDetailView() {
   // default, so it could not have followed the scope even in principle: a
   // comic got Frames and Video on mobile and no way to reach its pages.
   const tabs = projectTabsForScopes(currentProject?.projectScopes);
-  const activeTabPopulated = isMobileTabPopulated(activeTabState, {
+  const activeTabPopulated = isTabPopulated(activeTabState, {
+    projectStatus: currentProject?.status,
+    scopes: currentProject?.projectScopes,
     skeletonPlan,
     scriptText,
+    outlinePackage,
+    scriptsPackage,
     cast: entities.filter((e) => e.type === 'cast' || e.type === 'cast_variant'),
     locations: entities.filter((e) => e.type === 'location'),
     props: entities.filter((e) => e.type === 'prop'),
@@ -68674,35 +68885,25 @@ export function MobileDetailView() {
         );
 
       case 'script':
-      case 'cut': {
-        const hasShotListFrames = Boolean(skeletonPlan?.outlineSections?.some((section) =>
-          section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
-        ));
+      case 'cut':
         return (
-          <div
-            style={{
-              padding: scriptText || hasShotListFrames ? 0 : '14px',
-              background: scriptText || hasShotListFrames ? 'transparent' : 'var(--bg-secondary)',
-              borderRadius: '10px',
-              border: scriptText || hasShotListFrames ? 0 : '1px solid var(--border-subtle)',
-            }}
-          >
-            {scriptText || hasShotListFrames ? (
-              <ShotListView
-                skeletonPlan={skeletonPlan}
-                scriptText={scriptText}
-                dialogueBlocks={dialogueBlocks}
-                storyboardFrames={storyboardFrames}
-                timelineFrames={timelineFrames}
-              />
-            ) : (
-              <p style={{ fontSize: '13px', color: 'var(--text-secondary)', textAlign: 'center' }}>
-                Upload or paste script material to see the source text here.
-              </p>
+          <ScriptReviewSurface
+            empty={(
+              <div
+                style={{
+                  padding: '14px',
+                  background: 'var(--bg-secondary)',
+                  borderRadius: '10px',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                <p style={{ fontSize: '13px', color: 'var(--text-secondary)', textAlign: 'center' }}>
+                  Frame prompts appear here after the script waves land.
+                </p>
+              </div>
             )}
-          </div>
+          />
         );
-      }
 
       case 'props':
         return (
@@ -68890,9 +69091,13 @@ export function MobileDetailView() {
           // Mute tabs whose phase hasn't produced anything yet — same
           // logic as the desktop LeftPanel, naturally guiding the user
           // forward instead of into empty surfaces.
-          const populated = isMobileTabPopulated(tab.id, {
+          const populated = isTabPopulated(tab.id, {
+            projectStatus: currentProject?.status,
+            scopes: currentProject?.projectScopes,
             skeletonPlan,
             scriptText,
+            outlinePackage,
+            scriptsPackage,
             cast,
             locations,
             props,
@@ -73601,6 +73806,106 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
 }
 ```
 
+## `apps/morpheus-studio/src/components/OutlinePackageView.test.tsx`
+
+```tsx
+/**
+ * @vitest-environment jsdom
+ */
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { OutlinePackageView } from './OutlinePackageView';
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('OutlinePackageView', () => {
+  it('shows the authored outline packet fields', () => {
+    render(
+      <OutlinePackageView
+        packet={{
+          available: true,
+          format: 'storyatom.outline_package.v1',
+          wave: '3.5',
+          synopsis: [{ cid: 'syn_main', strings: { premise: 'Mei keeps the ledger.' } }],
+          arcs: [{ cid: 'arc_mei', strings: { from: 'clerk', to: 'keeper' } }],
+          events: [
+            {
+              cid: 'chr_0001',
+              chr: { strings: { lane: 'Mei', line: 'Keeps the ledger.' } },
+              dialogue: [{ cid: 'dlgx_0001', kind: 'dlgx', strings: { speaker: 'Mei', text: 'Hold.' } }],
+              motion: [{ cid: 'mov_0001', kind: 'motion', strings: { description: 'Turns the page.' } }],
+              bodies: [{ cid: 'cast_mei', kind: 'cast', strings: { name: 'Mei' } }],
+              props: [{ cid: 'prop_ledger', kind: 'prop', strings: { name: 'Ledger' } }],
+              places: [{ cid: 'loc_office', kind: 'place', strings: { name: 'Office' } }],
+              gaps: [{ cid: 'xtr_clerk', what: 'extra edged here is not in the store' }],
+            },
+          ],
+        }}
+      />,
+    );
+
+    expect(screen.getByTestId('outline-package')).toBeTruthy();
+    expect(screen.getByTestId('packet-group-synopsis')).toBeTruthy();
+    expect(screen.getByTestId('packet-group-dialogue')).toBeTruthy();
+    expect(screen.getByTestId('packet-gaps')).toBeTruthy();
+    expect(screen.getByTestId('outline-package-event').getAttribute('data-cid')).toBe('chr_0001');
+    expect(screen.getByText('Mei: Keeps the ledger.')).toBeTruthy();
+    expect(screen.getAllByText('Mei keeps the ledger.').length).toBeGreaterThan(0);
+    expect(screen.getByText('extra edged here is not in the store')).toBeTruthy();
+  });
+});
+```
+
+## `apps/morpheus-studio/src/components/OutlinePackageView.tsx`
+
+```tsx
+import { outlineEventTitle } from '../lib/storyAtomPackets';
+import type { OutlinePackageEvent, OutlinePackageSnapshot } from '../types';
+import { PacketFields, PacketGaps, PacketRecordList } from './PacketFields';
+
+function EventCard({ event }: { event: OutlinePackageEvent }) {
+  return (
+    <article className="packet-event" data-testid="outline-package-event" data-cid={event.cid || ''}>
+      <header className="packet-event-head">
+        <span className="outline-artifact-kicker">Event</span>
+        <h3 className="packet-event-title">{outlineEventTitle(event)}</h3>
+        {event.cid ? <p className="packet-cid">{event.cid}</p> : null}
+      </header>
+      {event.chr ? <PacketFields strings={event.chr.strings} /> : null}
+      <PacketRecordList title="Dialogue" rows={event.dialogue} />
+      <PacketRecordList title="Motion" rows={event.motion} />
+      <PacketRecordList title="Bodies" rows={event.bodies} />
+      <PacketRecordList title="Props" rows={event.props} />
+      <PacketRecordList title="Places" rows={event.places} />
+      <PacketGaps gaps={event.gaps} />
+    </article>
+  );
+}
+
+export function OutlinePackageView({ packet }: { packet: OutlinePackageSnapshot }) {
+  return (
+    <div className="packet-package" data-testid="outline-package">
+      <header className="packet-package-head">
+        <span className="outline-artifact-kicker">Outline package</span>
+        <h2 className="packet-package-title">Authored outline</h2>
+        <p className="packet-package-copy">
+          Story Atom wrote this packet after the outline wave. These are its fields.
+        </p>
+      </header>
+      <PacketRecordList title="Synopsis" rows={packet.synopsis} />
+      <PacketRecordList title="Arcs" rows={packet.arcs} />
+      {(packet.events || []).map((event, index) => (
+        <EventCard key={event.cid || `event-${index}`} event={event} />
+      ))}
+      <PacketGaps gaps={packet.gaps} />
+    </div>
+  );
+}
+```
+
 ## `apps/morpheus-studio/src/components/OutlineReview.tsx`
 
 ```tsx
@@ -73611,7 +73916,9 @@ import {
   outlineWaitLabel,
   phasePanelState,
 } from '../lib/pipelineDisplay';
+import { isOutlinePackageAvailable } from '../lib/storyAtomPackets';
 import { OnboardingSummary } from './OnboardingSummary';
+import { OutlinePackageView } from './OutlinePackageView';
 import { OutlineStoryBrief } from './OutlineStoryBrief';
 import { SceneOutlineCard } from './SceneOutlineCard';
 
@@ -73692,7 +73999,7 @@ function narrativeCardDescription(narrative: {
 
 /** Graph-backed Outline surface matching the Northstar review composition. */
 export function OutlineReview() {
-  const { skeletonPlan, entities, currentProject, workers, outlineSockets } = useMorpheusStore();
+  const { skeletonPlan, entities, currentProject, workers, outlineSockets, outlinePackage } = useMorpheusStore();
   const status = currentProject?.status;
   const committedScenes = skeletonPlan?.scenes ?? [];
 
@@ -73720,7 +74027,8 @@ export function OutlineReview() {
   // Story Atom first. The legacy counts stay as a fallback for projects that
   // predate the sockets, but they can no longer report "no outline" for a
   // project whose story the author has plainly written.
-  const hasOutlineContent = storyLanded || worldLanded;
+  const packageReady = isOutlinePackageAvailable(outlinePackage);
+  const hasOutlineContent = storyLanded || worldLanded || packageReady;
   // The atom-outline job row -- not project.status -- decides what this panel
   // says. A failed outline leaves the project at `generating_assets`, so
   // deriving from status alone rendered "generating, ~5min" forever while the
@@ -73762,6 +74070,7 @@ export function OutlineReview() {
         data-outline-pending={outlinePending ? 'true' : 'false'}
         data-outline-failed={failed ? 'true' : 'false'}
       >
+        {currentProject?.id ? <OnboardingSummary projectId={currentProject.id} /> : null}
         <div className="outline-empty-wait" data-testid="outline-empty-wait">
           <span className="outline-empty-wait-kicker">Outline</span>
           <h3 className="outline-empty-wait-title">{title}</h3>
@@ -73795,59 +74104,65 @@ export function OutlineReview() {
           is what they came here to check against everything generated below. */}
       {currentProject?.id ? <OnboardingSummary projectId={currentProject.id} /> : null}
 
-      <OutlineStoryBrief />
+      {packageReady && outlinePackage ? (
+        <OutlinePackageView packet={outlinePackage} />
+      ) : (
+        <>
+          <OutlineStoryBrief />
 
-      <section className="outline-artifact-summary">
-        {!socketPremise ? (
-          <div className="outline-summary-line">
-            <span className="outline-summary-label">Story Synopsis:</span>
-            <span className="outline-summary-value">{summary?.storyPremise || 'Story synopsis pending.'}</span>
+          <section className="outline-artifact-summary">
+            {!socketPremise ? (
+              <div className="outline-summary-line">
+                <span className="outline-summary-label">Story Synopsis:</span>
+                <span className="outline-summary-value">{summary?.storyPremise || 'Story synopsis pending.'}</span>
+              </div>
+            ) : null}
+            <span className="outline-summary-span">{span}</span>
+            <div className="outline-artifact-counts">
+              {/* The outline has no scene count to report until the cut runs, and
+                  "0 scenes" next to a real cast and location list reads as a
+                  failure. Say when they arrive instead. */}
+              {scenes.length > 0 ? (
+                <span><strong>{scenes.length}</strong> scenes</span>
+              ) : (
+                <span>scenes cut after references</span>
+              )}
+              <span><strong>{castCount}</strong> cast</span>
+              <span><strong>{locationCount}</strong> locations</span>
+              <span><strong>{propCount}</strong> props</span>
+            </div>
+          </section>
+
+          {narratives.length > 0 ? (
+            <div className="outline-narrative-list" data-testid="outline-narratives">
+              {narratives.map((narrative) => {
+                const title = narrativeCardTitle(narrative);
+                const description = narrativeCardDescription(narrative);
+                return (
+                  <article
+                    key={narrative.id || title}
+                    className="outline-narrative-card"
+                    data-testid="outline-narrative-card"
+                  >
+                    <div className="outline-narrative-copy">
+                      <h2 className="outline-narrative-title">{title}</h2>
+                      {description ? (
+                        <p className="outline-narrative-description">{description}</p>
+                      ) : null}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : null}
+
+          <div className="outline-scene-pack-list">
+            {scenes.map((scene) => (
+              <SceneOutlineCard key={scene.id} scene={scene} entities={entities} />
+            ))}
           </div>
-        ) : null}
-        <span className="outline-summary-span">{span}</span>
-        <div className="outline-artifact-counts">
-          {/* The outline has no scene count to report until the cut runs, and
-              "0 scenes" next to a real cast and location list reads as a
-              failure. Say when they arrive instead. */}
-          {scenes.length > 0 ? (
-            <span><strong>{scenes.length}</strong> scenes</span>
-          ) : (
-            <span>scenes cut after references</span>
-          )}
-          <span><strong>{castCount}</strong> cast</span>
-          <span><strong>{locationCount}</strong> locations</span>
-          <span><strong>{propCount}</strong> props</span>
-        </div>
-      </section>
-
-      {narratives.length > 0 ? (
-        <div className="outline-narrative-list" data-testid="outline-narratives">
-          {narratives.map((narrative) => {
-            const title = narrativeCardTitle(narrative);
-            const description = narrativeCardDescription(narrative);
-            return (
-              <article
-                key={narrative.id || title}
-                className="outline-narrative-card"
-                data-testid="outline-narrative-card"
-              >
-                <div className="outline-narrative-copy">
-                  <h2 className="outline-narrative-title">{title}</h2>
-                  {description ? (
-                    <p className="outline-narrative-description">{description}</p>
-                  ) : null}
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      ) : null}
-
-      <div className="outline-scene-pack-list">
-        {scenes.map((scene) => (
-          <SceneOutlineCard key={scene.id} scene={scene} entities={entities} />
-        ))}
-      </div>
+        </>
+      )}
     </div>
   );
 }
@@ -74831,6 +75146,124 @@ const styles: Record<string, CSSProperties> = {
   pillGood: { color: '#78e8b2', background: '#153b31' },
   footer: { maxWidth: 1280, margin: '16px auto 0', display: 'grid', gap: 4, color: '#70879b', fontFamily: 'ui-monospace, monospace', fontSize: 10, overflowWrap: 'anywhere' },
 };
+```
+
+## `apps/morpheus-studio/src/components/PacketFields.tsx`
+
+```tsx
+import {
+  formatPacketValue,
+  humanizePacketKey,
+  packetRecordEntries,
+  packetRecordTitle,
+} from '../lib/storyAtomPackets';
+import type { StoryAtomPacketGap, StoryAtomPacketRecord } from '../types';
+
+export function PacketFields({ strings }: { strings?: Record<string, unknown> }) {
+  const entries = Object.entries(strings || {})
+    .map(([key, value]) => [key, formatPacketValue(value)] as [string, string])
+    .filter(([, value]) => Boolean(value));
+  if (!entries.length) return null;
+  return (
+    <div className="packet-fields">
+      {entries.map(([key, value]) => (
+        <div key={key} className="story-brief-field">
+          <span className="story-brief-field-label">{humanizePacketKey(key)}</span>
+          <p className="story-brief-field-text">{value}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function PacketPlain({ value }: { value?: Record<string, unknown> | string | null }) {
+  if (!value) return null;
+  if (typeof value === 'string') {
+    const text = value.trim();
+    return text ? <p className="story-brief-field-text">{text}</p> : null;
+  }
+  return <PacketFields strings={value} />;
+}
+
+export function PacketRecordCard({
+  row,
+  fallback = 'Record',
+}: {
+  row: StoryAtomPacketRecord;
+  fallback?: string;
+}) {
+  const title = packetRecordTitle(row, fallback);
+  const fields = packetRecordEntries(row);
+  return (
+    <article
+      className={`packet-record${row.missing ? ' packet-record--missing' : ''}`}
+      data-testid="packet-record"
+      data-cid={row.cid || ''}
+    >
+      <header className="packet-record-head">
+        {row.kind ? <span className="packet-kind">{row.kind}</span> : null}
+        <h4 className="packet-record-title">{title}</h4>
+        {row.missing ? <span className="packet-missing">missing</span> : null}
+      </header>
+      {row.replaces ? (
+        <p className="packet-replaces">Rewords {String(row.replaces)}</p>
+      ) : null}
+      {fields.length ? <PacketFields strings={row.strings} /> : null}
+      {(row.progression || []).map((phase, index) => {
+        const text = String(phase.text || '').trim();
+        if (!text) return null;
+        return (
+          <p key={`${phase.from_chr || ''}-${index}`} className="story-brief-field-text">
+            {phase.from_chr && phase.to_chr
+              ? `${phase.from_chr} → ${phase.to_chr}: ${text}`
+              : text}
+          </p>
+        );
+      })}
+    </article>
+  );
+}
+
+export function PacketRecordList({
+  title,
+  rows,
+}: {
+  title: string;
+  rows?: StoryAtomPacketRecord[] | null;
+}) {
+  if (!rows?.length) return null;
+  return (
+    <section className="packet-group" data-testid={`packet-group-${title.toLowerCase()}`}>
+      <h3 className="packet-group-title">{title}</h3>
+      <div className="packet-group-list">
+        {rows.map((row, index) => (
+          <PacketRecordCard
+            key={row.cid || `${title}-${index}`}
+            row={row}
+            fallback={title}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export function PacketGaps({ gaps }: { gaps?: StoryAtomPacketGap[] | null }) {
+  if (!gaps?.length) return null;
+  return (
+    <section className="packet-group packet-group--gaps" data-testid="packet-gaps">
+      <h3 className="packet-group-title">Gaps</h3>
+      <ul className="packet-gap-list">
+        {gaps.map((gap, index) => (
+          <li key={`${gap.cid || 'gap'}-${index}`}>
+            <strong>{gap.cid || 'gap'}</strong>
+            {gap.what ? <span>{gap.what}</span> : null}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 ```
 
 ## `apps/morpheus-studio/src/components/PageLoader.tsx`
@@ -77616,6 +78049,239 @@ export function SceneOutlineCard({ scene, entities = [] }: SceneOutlineCardProps
 }
 ```
 
+## `apps/morpheus-studio/src/components/ScriptReviewSurface.tsx`
+
+```tsx
+import type { ReactNode } from 'react';
+import { scriptReviewHasContent } from '../lib/projectTabs';
+import { isScriptsPackageAvailable } from '../lib/storyAtomPackets';
+import { useMorpheusStore } from '../store';
+import { ScriptsPackageView } from './ScriptsPackageView';
+import { ShotListView } from './ShotListView';
+
+export function ScriptReviewSurface({
+  coverage,
+  entityNames,
+  empty,
+}: {
+  coverage?: ReactNode;
+  entityNames?: Record<string, string>;
+  empty?: ReactNode;
+}) {
+  const {
+    currentProject,
+    scriptsPackage,
+    skeletonPlan,
+    scriptText,
+    dialogueBlocks,
+    storyboardFrames,
+    timelineFrames,
+  } = useMorpheusStore();
+
+  const ready = scriptReviewHasContent({
+    scopes: currentProject?.projectScopes,
+    skeletonPlan,
+    scriptText,
+    scriptsPackage,
+  });
+  if (!ready) {
+    return <>{empty ?? null}</>;
+  }
+  if (isScriptsPackageAvailable(scriptsPackage)) {
+    return (
+      <>
+        {coverage}
+        <ScriptsPackageView packet={scriptsPackage} />
+      </>
+    );
+  }
+  return (
+    <>
+      {coverage}
+      <ShotListView
+        skeletonPlan={skeletonPlan}
+        scriptText={scriptText}
+        dialogueBlocks={dialogueBlocks}
+        storyboardFrames={storyboardFrames}
+        timelineFrames={timelineFrames}
+        entityNames={entityNames}
+      />
+    </>
+  );
+}
+```
+
+## `apps/morpheus-studio/src/components/ScriptsPackageView.test.tsx`
+
+```tsx
+/**
+ * @vitest-environment jsdom
+ */
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { ScriptsPackageView } from './ScriptsPackageView';
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('ScriptsPackageView', () => {
+  it('shows the authored scripts packet fields and the image-generation gate', () => {
+    render(
+      <ScriptsPackageView
+        packet={{
+          available: true,
+          format: 'storyatom.scripts_package.v1',
+          wave: '7',
+          containers: [
+            {
+              cid: 'scene_0001',
+              kind: 'scene',
+              strings: { number: 1, title: 'The bell' },
+              frames: [
+                {
+                  cid: 'frame_scene_0001_0001',
+                  kind: 'frame',
+                  picture: { strings: { delivery_order: 1, shot: 'close', composition: 'Mei at the desk' } },
+                  dialogue: [{ cid: 'dlgx_0001', kind: 'dlgx', strings: { speaker: 'Mei', text: 'Hold.' } }],
+                  motion: [{ cid: 'mov_0001', strings: { description: 'Turns the page.' } }],
+                  staging: 'Mei is left of the bell.',
+                  bodies: [{ cid: 'cast_mei', kind: 'cast', strings: { name: 'Mei' } }],
+                  extras: [{ cid: 'xtr_clerk', kind: 'extra', strings: { label: 'Clerk' } }],
+                  props: [{ cid: 'prop_ledger', kind: 'prop', strings: { name: 'Ledger' } }],
+                  places: [{ cid: 'loc_office', kind: 'place', strings: { name: 'Office' } }],
+                  light: { quality: 'late sun' },
+                },
+              ],
+            },
+          ],
+        }}
+      />,
+    );
+
+    expect(screen.getByTestId('scripts-package')).toBeTruthy();
+    expect(screen.getByText(/Approving this gate starts image generation/)).toBeTruthy();
+    expect(screen.getByTestId('scripts-package-container').getAttribute('data-cid')).toBe('scene_0001');
+    expect(screen.getByTestId('scripts-package-frame').getAttribute('data-cid')).toBe('frame_scene_0001_0001');
+    expect(screen.getByText('scene 1 · The bell')).toBeTruthy();
+    expect(screen.getByText('Mei at the desk')).toBeTruthy();
+    expect(screen.getAllByText('Hold.').length).toBeGreaterThan(0);
+    expect(screen.getByText('Mei is left of the bell.')).toBeTruthy();
+    expect(screen.getAllByText('Clerk').length).toBeGreaterThan(0);
+    expect(screen.getByText('late sun')).toBeTruthy();
+  });
+});
+```
+
+## `apps/morpheus-studio/src/components/ScriptsPackageView.tsx`
+
+```tsx
+import { scriptsContainerTitle, scriptsFrameTitle } from '../lib/storyAtomPackets';
+import type { ScriptsPackageContainer, ScriptsPackageFrame, ScriptsPackageSnapshot } from '../types';
+import { PacketFields, PacketGaps, PacketPlain, PacketRecordList } from './PacketFields';
+
+function FrameCard({ frame }: { frame: ScriptsPackageFrame }) {
+  return (
+    <article className="packet-frame" data-testid="scripts-package-frame" data-cid={frame.cid || ''}>
+      <header className="packet-frame-head">
+        <span className="outline-artifact-kicker">{frame.kind || 'frame'}</span>
+        <h4 className="packet-frame-title">{scriptsFrameTitle(frame)}</h4>
+        {frame.cid ? <p className="packet-cid">{frame.cid}</p> : null}
+      </header>
+      <PacketFields strings={frame.picture?.strings} />
+      <PacketRecordList title="Dialogue" rows={frame.dialogue} />
+      <PacketRecordList title="Motion" rows={frame.motion} />
+      {frame.staging ? (
+        <section className="packet-group" data-testid="packet-group-staging">
+          <h3 className="packet-group-title">Staging</h3>
+          <p className="story-brief-field-text">{frame.staging}</p>
+        </section>
+      ) : null}
+      <PacketRecordList title="Marks" rows={frame.marks} />
+      {frame.bearing && Object.keys(frame.bearing).length ? (
+        <section className="packet-group" data-testid="packet-group-bearing">
+          <h3 className="packet-group-title">Bearing</h3>
+          <PacketPlain value={frame.bearing} />
+        </section>
+      ) : null}
+      <PacketRecordList title="Bodies" rows={frame.bodies} />
+      <PacketRecordList title="Extras" rows={frame.extras} />
+      <PacketRecordList title="Props" rows={frame.props} />
+      <PacketRecordList title="Places" rows={frame.places} />
+      {frame.light && Object.keys(frame.light).length ? (
+        <section className="packet-group" data-testid="packet-group-light">
+          <h3 className="packet-group-title">Light</h3>
+          <PacketPlain value={frame.light} />
+        </section>
+      ) : null}
+      {frame.weather && Object.keys(frame.weather).length ? (
+        <section className="packet-group" data-testid="packet-group-weather">
+          <h3 className="packet-group-title">Weather</h3>
+          <PacketPlain value={frame.weather} />
+        </section>
+      ) : null}
+      {frame.sound && Object.keys(frame.sound).length ? (
+        <section className="packet-group" data-testid="packet-group-sound">
+          <h3 className="packet-group-title">Sound</h3>
+          <PacketPlain value={frame.sound} />
+        </section>
+      ) : null}
+      <PacketGaps gaps={frame.gaps} />
+    </article>
+  );
+}
+
+function ContainerCard({ container }: { container: ScriptsPackageContainer }) {
+  return (
+    <article
+      className="packet-container"
+      data-testid="scripts-package-container"
+      data-cid={container.cid || ''}
+    >
+      <header className="packet-container-head">
+        <span className="outline-artifact-kicker">{container.kind || 'scene'}</span>
+        <h3 className="packet-container-title">{scriptsContainerTitle(container)}</h3>
+        {container.cid ? <p className="packet-cid">{container.cid}</p> : null}
+      </header>
+      <PacketFields strings={container.strings} />
+      {(container.frames || []).map((frame, index) => (
+        <FrameCard key={frame.cid || `${container.cid || 'container'}-${index}`} frame={frame} />
+      ))}
+      <PacketGaps gaps={container.gaps} />
+    </article>
+  );
+}
+
+export function ScriptsPackageView({ packet }: { packet: ScriptsPackageSnapshot }) {
+  return (
+    <div className="packet-package" data-testid="scripts-package">
+      <header className="packet-package-head">
+        <span className="outline-artifact-kicker">Scripts package</span>
+        <h2 className="packet-package-title">Frame prompts</h2>
+        <p className="packet-package-copy">
+          Story Atom wrote these picture fields after the script waves. Approving this gate starts image generation.
+        </p>
+      </header>
+      <PacketRecordList title="Synopsis" rows={packet.synopsis} />
+      <PacketRecordList title="Arcs" rows={packet.arcs} />
+      {(packet.containers || []).map((container, index) => (
+        <ContainerCard key={container.cid || `container-${index}`} container={container} />
+      ))}
+      {(packet.orphans || []).length ? (
+        <section className="packet-group" data-testid="scripts-package-orphans">
+          <h3 className="packet-group-title">Unassigned pictures</h3>
+          {(packet.orphans || []).map((frame, index) => (
+            <FrameCard key={frame.cid || `orphan-${index}`} frame={frame} />
+          ))}
+        </section>
+      ) : null}
+      <PacketGaps gaps={packet.gaps} />
+    </div>
+  );
+}
+```
+
 ## `apps/morpheus-studio/src/components/ShotListView.tsx`
 
 ```tsx
@@ -78652,6 +79318,11 @@ import {
   uploadFrameImage,
 } from '../services/mediaTools';
 import { dialogueCaptionForFrame, dialoguesForFrame } from '../lib/dialogueDisplay';
+import {
+  buildVideoClipSegments,
+  type VideoClipSegment,
+} from '../lib/videoClipSegments';
+import { DualClipPlayer } from './DualClipPlayer';
 
 // React Compiler note: this timeline surface is large and highly stateful, so
 // the compiler bails on optimizing it wholesale. That means its otherwise
@@ -78691,22 +79362,6 @@ interface FrameTimingDraft {
   duration: number;
   trimStart: number;
   trimEnd: number;
-}
-
-interface VideoClipSegment {
-  id: string;
-  frames: TimelineFrame[];
-  anchor: TimelineFrame;
-  frameIds: string[];
-  startIndex: number;
-  endIndex: number;
-  startSequence: number;
-  endSequence: number;
-  span: number;
-  duration: number;
-  videoUrl: string;
-  posterUrl?: string;
-  shape: 'single' | 'bundle';
 }
 
 interface ResizeState {
@@ -78782,70 +79437,6 @@ function getBaseTiming(frame: TimelineFrame): FrameTimingDraft {
     trimStart: clampTrim(frame.trimStart ?? 0),
     trimEnd: clampTrim(frame.trimEnd ?? 0),
   };
-}
-
-function videoClipKeyForFrame(frame: TimelineFrame): string | null {
-  if (!frame.videoUrl) {
-    return null;
-  }
-  return frame.videoPushId || frame.videoPath || frame.videoUrl || frame.id;
-}
-
-function buildVideoClipSegments(
-  frames: TimelineFrame[],
-  getTiming: (frame: TimelineFrame) => FrameTimingDraft,
-): VideoClipSegment[] {
-  const segments: VideoClipSegment[] = [];
-  let cursor = 0;
-
-  while (cursor < frames.length) {
-    const key = videoClipKeyForFrame(frames[cursor]);
-    if (!key) {
-      cursor += 1;
-      continue;
-    }
-
-    let end = cursor + 1;
-    while (end < frames.length && videoClipKeyForFrame(frames[end]) === key) {
-      end += 1;
-    }
-
-    const segmentFrames = frames.slice(cursor, end);
-    const anchor = segmentFrames[0];
-    const segmentFrameIds = Array.from(new Set([
-      ...(anchor.videoPushFrameIds ?? []),
-      ...segmentFrames.map((frame) => frame.id),
-    ]));
-    const duration = roundTiming(
-      segmentFrames.reduce((total, frame) => total + getTiming(frame).duration, 0)
-        || anchor.videoPushDuration
-        || anchor.duration
-        || 0,
-    );
-    const startSequence = anchor.videoPushStartSequence ?? anchor.sequence;
-    const endSequence = anchor.videoPushEndSequence ?? segmentFrames[segmentFrames.length - 1].sequence;
-    const span = Math.max(anchor.videoPushSpan ?? segmentFrames.length, segmentFrameIds.length, 1);
-
-    segments.push({
-      id: anchor.videoPushId || `${anchor.id}-${cursor}`,
-      frames: segmentFrames,
-      anchor,
-      frameIds: segmentFrameIds,
-      startIndex: cursor,
-      endIndex: end - 1,
-      startSequence,
-      endSequence,
-      span,
-      duration,
-      videoUrl: anchor.videoUrl || '',
-      posterUrl: anchor.thumbnailUrl || anchor.imageUrl,
-      shape: span > 1 || anchor.videoShape === 'bundle' ? 'bundle' : 'single',
-    });
-
-    cursor = end;
-  }
-
-  return segments;
 }
 
 function applyResizeDelta(current: FrameTimingDraft, side: ResizeSide, deltaPx: number): FrameTimingDraft {
@@ -79113,6 +79704,9 @@ export function TimelineBar() {
   const activePlayableIndex = activeClipSegment
     ? videoClipSegments.findIndex((segment) => segment.id === activeClipSegment.id)
     : -1;
+  const nextClipSegment = activePlayableIndex >= 0
+    ? videoClipSegments[activePlayableIndex + 1] ?? null
+    : null;
   const isVerticalScrollLocked = edgeScrollState.direction !== null;
 
   const getDialoguesForFrame = (frame: TimelineFrame): DialogueBlock[] => {
@@ -80674,20 +81268,18 @@ export function TimelineBar() {
             aria-label={`Play ${segmentKind.toLowerCase()} ${segmentLabel}`}
           >
             <div className="timeline-video-segment-media">
-              {shouldMountMedia ? (
-                <video
-                  key={`${segment.id}-${segment.videoUrl}`}
-                  className="timeline-video-segment-preview"
-                  src={segment.videoUrl}
-                  poster={segment.posterUrl}
-                  preload="none"
-                  muted
-                  playsInline
+              {shouldMountMedia && segment.posterUrl ? (
+                <MediaImage
+                  src={segment.posterUrl}
+                  alt=""
+                  loading="lazy"
+                  wrapperClassName="timeline-video-segment-preview"
+                  className="timeline-video-segment-preview-image"
                 />
               ) : (
-                <div className="timeline-media-window-placeholder">
+                <div className="timeline-video-segment-preview timeline-media-window-placeholder">
                   <Play size={16} />
-                  <span>Ready on scroll</span>
+                  <span>{shouldMountMedia ? 'Clip ready' : 'Ready on scroll'}</span>
                 </div>
               )}
               {totalTrimStart > 0 ? (
@@ -80706,6 +81298,19 @@ export function TimelineBar() {
               <span className="timeline-video-segment-play">
                 <Play size={14} fill="currentColor" />
               </span>
+              {stillFrames.length > 1 ? (
+                <div className="timeline-video-segment-stills" aria-hidden="true">
+                  {stillFrames.map((frame) => (
+                    <MediaImage
+                      key={`${segment.id}-${frame.id}`}
+                      src={frame.thumbnailUrl || frame.imageUrl}
+                      alt=""
+                      loading="lazy"
+                      wrapperClassName="timeline-video-segment-still"
+                    />
+                  ))}
+                </div>
+              ) : null}
             </div>
             <div className="timeline-video-segment-meta">
               <span className="timeline-video-segment-kicker">{segmentKind}</span>
@@ -80714,19 +81319,6 @@ export function TimelineBar() {
                 {frameCountLabel} · {segment.duration.toFixed(1)}s
               </span>
             </div>
-            {stillFrames.length > 1 ? (
-              <div className="timeline-video-segment-stills" aria-hidden="true">
-                {stillFrames.map((frame) => (
-                  <MediaImage
-                    key={`${segment.id}-${frame.id}`}
-                    src={frame.thumbnailUrl || frame.imageUrl}
-                    alt=""
-                    loading="lazy"
-                    wrapperClassName="timeline-video-segment-still"
-                  />
-                ))}
-              </div>
-            ) : null}
           </button>
           <button
             type="button"
@@ -80830,15 +81422,18 @@ export function TimelineBar() {
                 </div>
               </div>
               <div className="timeline-clip-modal-stage">
-                <video
-                  key={activeClipSegment?.id ?? activeClipFrame.id}
-                  className="timeline-clip-player"
-                  src={activeClipFrame.videoUrl}
-                  poster={activeClipSegment?.posterUrl || activeClipFrame.imageUrl}
-                  controls
+                <DualClipPlayer
+                  current={{
+                    src: activeClipFrame.videoUrl,
+                    poster: activeClipSegment?.posterUrl || activeClipFrame.imageUrl,
+                  }}
+                  next={nextClipSegment?.videoUrl ? {
+                    src: nextClipSegment.videoUrl,
+                    poster: nextClipSegment.posterUrl,
+                  } : null}
                   autoPlay
-                  playsInline
-                  preload="auto"
+                  className="timeline-clip-player-stack"
+                  playerClassName="timeline-clip-player"
                   onEnded={continuePlayableClip}
                 />
               </div>
@@ -116660,6 +117255,7 @@ import {
   isTabPopulated,
   projectTabsForScopes,
   scopeFillsContainersWithScript,
+  scriptReviewHasContent,
 } from './projectTabs';
 import type { ProjectScope } from '../types';
 
@@ -116953,6 +117549,38 @@ describe('isTabPopulated: outline', () => {
       ),
     ).toBe(false);
   });
+
+  it('populates the outline from the wave-3.5 packet even without a world yet', () => {
+    expect(
+      isTabPopulated(
+        'outline',
+        ctx({
+          scopes: ['film'],
+          projectStatus: 'generating_assets',
+          outlinePackage: { available: true, events: [{ cid: 'chr_0001' }] },
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it('populates script and cut from the wave-7 packet before beats land', () => {
+    const packet = {
+      available: true,
+      containers: [{ cid: 'scene_0001', frames: [{ cid: 'frame_scene_0001_0001' }] }],
+    };
+    expect(
+      isTabPopulated('script', ctx({ scopes: ['film'], scriptText: '', scriptsPackage: packet })),
+    ).toBe(true);
+    expect(
+      isTabPopulated('cut', ctx({ scopes: ['trailer'], scriptText: '', scriptsPackage: packet })),
+    ).toBe(true);
+    expect(scriptReviewHasContent({
+      scopes: ['film'],
+      skeletonPlan: { scenes: [], outlineSections: [{ kind: 'beats', items: [] }] },
+      scriptText: '',
+      scriptsPackage: packet,
+    })).toBe(true);
+  });
 });
 ```
 
@@ -116990,7 +117618,14 @@ import {
   Download,
   Scissors,
 } from 'lucide-react';
-import type { ProjectScope, ProjectStatus, TabType } from '../types';
+import type {
+  OutlinePackageSnapshot,
+  ProjectScope,
+  ProjectStatus,
+  ScriptsPackageSnapshot,
+  TabType,
+} from '../types';
+import { isOutlinePackageAvailable, isScriptsPackageAvailable } from './storyAtomPackets';
 
 export interface ProjectTabDef {
   id: TabType;
@@ -117138,6 +117773,8 @@ export interface TabPopulationContext {
     outlineSections?: Array<{ kind?: string; items?: Array<Record<string, unknown>> }>;
   } | null | undefined;
   scriptText: string | null | undefined;
+  outlinePackage?: OutlinePackageSnapshot | null;
+  scriptsPackage?: ScriptsPackageSnapshot | null;
   cast: Array<unknown>;
   locations: Array<unknown>;
   props: Array<unknown>;
@@ -117291,9 +117928,36 @@ export const REFERENCE_UPLOAD_TAB_IDS: ReadonlySet<TabType> = new Set<TabType>([
   'props',
 ]);
 
+export function scriptReviewHasContent(
+  ctx: Pick<TabPopulationContext, 'scopes' | 'skeletonPlan' | 'scriptText' | 'scriptsPackage'>,
+): boolean {
+  // The wave-7 packet is the script/cut surface after frame prompts land.
+  if (isScriptsPackageAvailable(ctx.scriptsPackage)) {
+    return true;
+  }
+  // Legacy fallback: beats (film/short-story) or page-ordered panels stuffed
+  // into the same beats section (comic). Authored script text always counts.
+  const hasScriptLayer =
+    Boolean((ctx.scriptText ?? '').trim()) ||
+    Boolean(
+      ctx.skeletonPlan?.outlineSections?.some((section) =>
+        section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
+      ),
+    );
+  if (scopeFillsContainersWithScript(ctx.scopes)) {
+    return hasScriptLayer;
+  }
+  // A trailer has no fill pass, so its cut containers are the script.
+  return hasScriptLayer || Boolean(ctx.skeletonPlan?.scenes?.length);
+}
+
 export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boolean {
   switch (tabId) {
     case 'outline': {
+      // The wave-3.5 packet is the outline surface once Story Atom wrote it.
+      if (isOutlinePackageAvailable(ctx.outlinePackage)) {
+        return true;
+      }
       // Empty while atom outline is running; populated only once the stage-1
       // containers land (typically at skeleton_review).
       const status = String(ctx.projectStatus || '').trim().toLowerCase();
@@ -117311,22 +117975,8 @@ export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boole
       return ctx.cast.length > 0 && ctx.locations.length > 0;
     }
     case 'script':
-    case 'cut': {
-      // Beats (film/short-story) or page-ordered panels stuffed into the same
-      // beats section (comic). Authored script text always counts.
-      const hasScriptLayer =
-        Boolean((ctx.scriptText ?? '').trim()) ||
-        Boolean(
-          ctx.skeletonPlan?.outlineSections?.some((section) =>
-            section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
-          ),
-        );
-      if (scopeFillsContainersWithScript(ctx.scopes)) {
-        return hasScriptLayer;
-      }
-      // A trailer has no fill pass, so its cut containers are the script.
-      return hasScriptLayer || Boolean(ctx.skeletonPlan?.scenes?.length);
-    }
+    case 'cut':
+      return scriptReviewHasContent(ctx);
     case 'cast':
       return ctx.cast.length > 0;
     case 'locations':
@@ -118118,6 +118768,168 @@ function injectFrameReferences(prose: string, frames: StoryboardFrame[]): string
 }
 ```
 
+## `apps/morpheus-studio/src/lib/storyAtomPackets.test.ts`
+
+```typescript
+import { describe, expect, it } from 'vitest';
+
+import {
+  formatPacketValue,
+  humanizePacketKey,
+  isOutlinePackageAvailable,
+  isScriptsPackageAvailable,
+  outlineEventTitle,
+  packetRecordEntries,
+  packetRecordTitle,
+  scriptsContainerTitle,
+  scriptsFrameTitle,
+} from './storyAtomPackets';
+
+describe('storyAtomPackets', () => {
+  it('treats only available packets as present', () => {
+    expect(isOutlinePackageAvailable(null)).toBe(false);
+    expect(isOutlinePackageAvailable({ available: false })).toBe(false);
+    expect(isOutlinePackageAvailable({ available: true })).toBe(true);
+    expect(isScriptsPackageAvailable({ available: true, containers: [] })).toBe(true);
+  });
+
+  it('formats packet keys and values without rewriting them', () => {
+    expect(humanizePacketKey('turns_on')).toBe('Turns On');
+    expect(humanizePacketKey('wardrobe.coat')).toBe('Wardrobe Coat');
+    expect(formatPacketValue('Mei keeps the ledger.')).toBe('Mei keeps the ledger.');
+    expect(formatPacketValue(['red', 'gold'])).toBe('red · gold');
+    expect(formatPacketValue({ nested: true })).toBe('');
+  });
+
+  it('reads authored title fields from packet rows', () => {
+    expect(packetRecordTitle({ cid: 'cast_mei', strings: { name: 'Mei' } })).toBe('Mei');
+    expect(packetRecordEntries({ strings: { speaker: 'Mei', text: 'Hold.' } })).toEqual([
+      ['speaker', 'Mei'],
+      ['text', 'Hold.'],
+    ]);
+    expect(outlineEventTitle({
+      cid: 'chr_0001',
+      chr: { strings: { lane: 'Mei', line: 'Keeps the ledger.' } },
+    })).toBe('Mei: Keeps the ledger.');
+    expect(scriptsContainerTitle({
+      cid: 'scene_0001',
+      kind: 'scene',
+      strings: { number: 1, title: 'The bell' },
+    })).toBe('scene 1 · The bell');
+    expect(scriptsFrameTitle({
+      cid: 'frame_scene_0001_0001',
+      kind: 'frame',
+      picture: { strings: { delivery_order: 1, shot: 'close' } },
+    })).toBe('frame 1 · close');
+  });
+});
+```
+
+## `apps/morpheus-studio/src/lib/storyAtomPackets.ts`
+
+```typescript
+import type {
+  OutlinePackageSnapshot,
+  ScriptsPackageSnapshot,
+  StoryAtomPacketRecord,
+} from '../types';
+
+export function isOutlinePackageAvailable(
+  packet: OutlinePackageSnapshot | null | undefined,
+): packet is OutlinePackageSnapshot {
+  return Boolean(packet?.available);
+}
+
+export function isScriptsPackageAvailable(
+  packet: ScriptsPackageSnapshot | null | undefined,
+): packet is ScriptsPackageSnapshot {
+  return Boolean(packet?.available);
+}
+
+export function humanizePacketKey(key: string): string {
+  return String(key || '')
+    .replace(/[._]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+export function formatPacketValue(value: unknown): string {
+  if (value == null) return '';
+  if (typeof value === 'string') return value.trim();
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => (typeof item === 'string' || typeof item === 'number' ? String(item) : ''))
+      .filter(Boolean)
+      .join(' · ');
+  }
+  return '';
+}
+
+export function packetRecordTitle(row: StoryAtomPacketRecord | null | undefined, fallback = ''): string {
+  const strings = row?.strings || {};
+  const named = formatPacketValue(strings.name)
+    || formatPacketValue(strings.title)
+    || formatPacketValue(strings.label)
+    || formatPacketValue(strings.line)
+    || formatPacketValue(strings.text)
+    || formatPacketValue(strings.premise);
+  if (named) return named;
+  const cid = String(row?.cid || '').trim();
+  return cid || fallback;
+}
+
+export function packetRecordEntries(row: StoryAtomPacketRecord | null | undefined): Array<[string, string]> {
+  const strings = row?.strings || {};
+  return Object.entries(strings)
+    .map(([key, value]) => [key, formatPacketValue(value)] as [string, string])
+    .filter(([, value]) => Boolean(value));
+}
+
+export function outlineEventTitle(event: { cid?: string; chr?: StoryAtomPacketRecord }): string {
+  const chr = event.chr;
+  const lane = formatPacketValue(chr?.strings?.lane);
+  const line = formatPacketValue(chr?.strings?.line);
+  if (lane && line) return `${lane}: ${line}`;
+  if (line) return line;
+  if (lane) return lane;
+  return String(event.cid || chr?.cid || 'Event').trim();
+}
+
+export function scriptsContainerTitle(container: {
+  cid?: string;
+  kind?: string;
+  strings?: Record<string, unknown>;
+}): string {
+  const title = formatPacketValue(container.strings?.title)
+    || formatPacketValue(container.strings?.movement)
+    || formatPacketValue(container.strings?.sells);
+  const number = formatPacketValue(container.strings?.number)
+    || formatPacketValue(container.strings?.order);
+  const kind = String(container.kind || 'scene').trim();
+  if (title && number) return `${kind} ${number} · ${title}`;
+  if (title) return title;
+  if (number) return `${kind} ${number}`;
+  return String(container.cid || kind).trim();
+}
+
+export function scriptsFrameTitle(frame: {
+  cid?: string;
+  kind?: string;
+  picture?: StoryAtomPacketRecord;
+}): string {
+  const order = formatPacketValue(frame.picture?.strings?.delivery_order);
+  const shot = formatPacketValue(frame.picture?.strings?.shot)
+    || formatPacketValue(frame.picture?.strings?.description);
+  const kind = String(frame.kind || frame.picture?.kind || 'frame').trim();
+  if (order && shot) return `${kind} ${order} · ${shot}`;
+  if (shot) return shot;
+  if (order) return `${kind} ${order}`;
+  return String(frame.cid || kind).trim();
+}
+```
+
 ## `apps/morpheus-studio/src/lib/tabSync.ts`
 
 ```typescript
@@ -118220,6 +119032,335 @@ import { twMerge } from "tailwind-merge"
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
+}
+```
+
+## `apps/morpheus-studio/src/lib/videoClipSegments.test.ts`
+
+```typescript
+import { describe, expect, it } from 'vitest';
+
+import type { TimelineFrame } from '../types';
+import {
+  buildVideoClipSegments,
+  isolateClipAnchors,
+  queueIndexForFrame,
+  videoClipKeyForFrame,
+  videoClipSegmentLabel,
+} from './videoClipSegments';
+
+function frame(partial: Partial<TimelineFrame> & Pick<TimelineFrame, 'id' | 'sequence'>): TimelineFrame {
+  return {
+    storyboardId: 'sb',
+    prompt: '',
+    status: 'complete',
+    duration: 5,
+    ...partial,
+  };
+}
+
+const live1753Frames: TimelineFrame[] = [
+  frame({
+    id: 'frame_scene_0001_0001',
+    sequence: 1,
+    videoUrl: 'https://cdn.example/clip_scene_0001_0001.mp4',
+    videoPath: 'video/clips/clip_scene_0001_0001.mp4',
+    videoPushId: 'vpush_1_clip_scene_0001_0001',
+    videoPushFrameIds: ['frame_scene_0001_0001', 'frame_scene_0001_0002', 'frame_scene_0001_0003'],
+    videoPushStartSequence: 1,
+    videoPushEndSequence: 3,
+    videoPushSpan: 3,
+    videoShape: 'bundle',
+    imageUrl: 'https://cdn.example/still_0001.webp',
+    thumbnailUrl: 'https://cdn.example/thumb_0001.webp',
+  }),
+  frame({
+    id: 'frame_scene_0001_0002',
+    sequence: 2,
+    videoUrl: 'https://cdn.example/clip_scene_0001_0001.mp4',
+    videoPath: 'video/clips/clip_scene_0001_0001.mp4',
+    videoPushId: 'vpush_1_clip_scene_0001_0001',
+    videoPushFrameIds: ['frame_scene_0001_0001', 'frame_scene_0001_0002', 'frame_scene_0001_0003'],
+    videoPushStartSequence: 1,
+    videoPushEndSequence: 3,
+    videoPushSpan: 3,
+    videoShape: 'bundle',
+    imageUrl: 'https://cdn.example/still_0002.webp',
+  }),
+  frame({
+    id: 'frame_scene_0001_0003',
+    sequence: 3,
+    videoUrl: 'https://cdn.example/clip_scene_0001_0001.mp4',
+    videoPath: 'video/clips/clip_scene_0001_0001.mp4',
+    videoPushId: 'vpush_1_clip_scene_0001_0001',
+    videoPushFrameIds: ['frame_scene_0001_0001', 'frame_scene_0001_0002', 'frame_scene_0001_0003'],
+    videoPushStartSequence: 1,
+    videoPushEndSequence: 3,
+    videoPushSpan: 3,
+    videoShape: 'bundle',
+    imageUrl: 'https://cdn.example/still_0003.webp',
+  }),
+  frame({
+    id: 'frame_scene_0002_0001',
+    sequence: 4,
+    videoUrl: 'https://cdn.example/clip_scene_0002_0001.mp4',
+    videoPath: 'video/clips/clip_scene_0002_0001.mp4',
+    videoPushId: 'vpush_4_clip_scene_0002_0001',
+    videoPushFrameIds: ['frame_scene_0002_0001', 'frame_scene_0002_0002'],
+    videoPushStartSequence: 4,
+    videoPushEndSequence: 5,
+    videoPushSpan: 2,
+    videoShape: 'bundle',
+    imageUrl: 'https://cdn.example/still_0004.webp',
+  }),
+  frame({
+    id: 'frame_scene_0002_0002',
+    sequence: 5,
+    videoUrl: 'https://cdn.example/clip_scene_0002_0001.mp4',
+    videoPath: 'video/clips/clip_scene_0002_0001.mp4',
+    videoPushId: 'vpush_4_clip_scene_0002_0001',
+    videoPushFrameIds: ['frame_scene_0002_0001', 'frame_scene_0002_0002'],
+    videoPushStartSequence: 4,
+    videoPushEndSequence: 5,
+    videoPushSpan: 2,
+    videoShape: 'bundle',
+    imageUrl: 'https://cdn.example/still_0005.webp',
+  }),
+];
+
+describe('videoClipSegments', () => {
+  it('groups consecutive stills that share one generated clip', () => {
+    const segments = buildVideoClipSegments(live1753Frames);
+
+    expect(segments).toHaveLength(2);
+    expect(segments[0].id).toBe('vpush_1_clip_scene_0001_0001');
+    expect(segments[0].anchor.id).toBe('frame_scene_0001_0001');
+    expect(segments[0].frames.map((item) => item.id)).toEqual([
+      'frame_scene_0001_0001',
+      'frame_scene_0001_0002',
+      'frame_scene_0001_0003',
+    ]);
+    expect(segments[0].span).toBe(3);
+    expect(segments[0].duration).toBe(15);
+    expect(segments[0].posterUrl).toBe('https://cdn.example/thumb_0001.webp');
+    expect(videoClipSegmentLabel(segments[0])).toBe('Frames 1-3');
+
+    expect(segments[1].id).toBe('vpush_4_clip_scene_0002_0001');
+    expect(segments[1].anchor.id).toBe('frame_scene_0002_0001');
+    expect(segments[1].frames).toHaveLength(2);
+    expect(videoClipSegmentLabel(segments[1])).toBe('Frames 4-5');
+  });
+
+  it('keeps playthrough and isolate queues at one entry per clip', () => {
+    const segments = buildVideoClipSegments(live1753Frames);
+    const playthrough = segments.map((segment) => segment.anchor);
+    const isolated = isolateClipAnchors(
+      segments,
+      new Set(['frame_scene_0001_0002', 'frame_scene_0001_0003', 'frame_scene_0002_0002']),
+    );
+
+    expect(playthrough.map((item) => item.id)).toEqual([
+      'frame_scene_0001_0001',
+      'frame_scene_0002_0001',
+    ]);
+    expect(isolated.map((item) => item.id)).toEqual([
+      'frame_scene_0001_0001',
+      'frame_scene_0002_0001',
+    ]);
+    expect(queueIndexForFrame(playthrough, segments, 'frame_scene_0001_0003')).toBe(0);
+    expect(queueIndexForFrame(playthrough, segments, 'frame_scene_0002_0002')).toBe(1);
+  });
+
+  it('skips stills without video and treats a missing clip key as no clip', () => {
+    const frames = [
+      frame({ id: 'still_only', sequence: 1, imageUrl: 'https://cdn.example/still.webp' }),
+      frame({
+        id: 'clip_a',
+        sequence: 2,
+        videoUrl: 'https://cdn.example/a.mp4',
+        videoPath: 'video/clips/a.mp4',
+      }),
+      frame({
+        id: 'clip_b',
+        sequence: 3,
+        videoUrl: 'https://cdn.example/b.mp4',
+        videoPath: 'video/clips/b.mp4',
+      }),
+    ];
+
+    expect(videoClipKeyForFrame(frames[0])).toBeNull();
+    const segments = buildVideoClipSegments(frames);
+    expect(segments).toHaveLength(2);
+    expect(segments.map((segment) => segment.anchor.id)).toEqual(['clip_a', 'clip_b']);
+    expect(segments[0].shape).toBe('single');
+  });
+});
+```
+
+## `apps/morpheus-studio/src/lib/videoClipSegments.ts`
+
+```typescript
+import type { TimelineFrame } from '../types';
+
+const MIN_DURATION = 2;
+const MAX_DURATION = 15;
+
+export interface ClipFrameTiming {
+  duration: number;
+  trimStart: number;
+  trimEnd: number;
+}
+
+export interface VideoClipSegment {
+  id: string;
+  frames: TimelineFrame[];
+  anchor: TimelineFrame;
+  frameIds: string[];
+  startIndex: number;
+  endIndex: number;
+  startSequence: number;
+  endSequence: number;
+  span: number;
+  duration: number;
+  videoUrl: string;
+  posterUrl?: string;
+  shape: 'single' | 'bundle';
+}
+
+export function roundClipTiming(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+export function clampClipDuration(value: number): number {
+  return roundClipTiming(Math.max(MIN_DURATION, Math.min(MAX_DURATION, value)));
+}
+
+export function defaultClipFrameTiming(frame: TimelineFrame): ClipFrameTiming {
+  return {
+    duration: clampClipDuration(frame.duration ?? 5),
+    trimStart: roundClipTiming(Math.max(0, frame.trimStart ?? 0)),
+    trimEnd: roundClipTiming(Math.max(0, frame.trimEnd ?? 0)),
+  };
+}
+
+export function videoClipKeyForFrame(frame: TimelineFrame): string | null {
+  if (!frame.videoUrl) {
+    return null;
+  }
+  return frame.videoPushId || frame.videoPath || frame.videoUrl || frame.id;
+}
+
+export function clipPosterUrl(frame: TimelineFrame | null | undefined): string | undefined {
+  if (!frame) {
+    return undefined;
+  }
+  return frame.thumbnailUrl || frame.imageUrl || undefined;
+}
+
+export function videoClipSegmentLabel(segment: Pick<VideoClipSegment, 'span' | 'startSequence' | 'endSequence'>): string {
+  return segment.span > 1
+    ? `Frames ${segment.startSequence}-${segment.endSequence}`
+    : `Frame ${segment.startSequence}`;
+}
+
+export function buildVideoClipSegments(
+  frames: TimelineFrame[],
+  getTiming: (frame: TimelineFrame) => ClipFrameTiming = defaultClipFrameTiming,
+): VideoClipSegment[] {
+  const segments: VideoClipSegment[] = [];
+  let cursor = 0;
+
+  while (cursor < frames.length) {
+    const key = videoClipKeyForFrame(frames[cursor]);
+    if (!key) {
+      cursor += 1;
+      continue;
+    }
+
+    let end = cursor + 1;
+    while (end < frames.length && videoClipKeyForFrame(frames[end]) === key) {
+      end += 1;
+    }
+
+    const segmentFrames = frames.slice(cursor, end);
+    const anchor = segmentFrames[0];
+    const segmentFrameIds = Array.from(new Set([
+      ...(anchor.videoPushFrameIds ?? []),
+      ...segmentFrames.map((frame) => frame.id),
+    ]));
+    const duration = roundClipTiming(
+      segmentFrames.reduce((total, frame) => total + getTiming(frame).duration, 0)
+        || anchor.videoPushDuration
+        || anchor.duration
+        || 0,
+    );
+    const startSequence = anchor.videoPushStartSequence ?? anchor.sequence;
+    const endSequence = anchor.videoPushEndSequence ?? segmentFrames[segmentFrames.length - 1].sequence;
+    const span = Math.max(anchor.videoPushSpan ?? segmentFrames.length, segmentFrameIds.length, 1);
+
+    segments.push({
+      id: anchor.videoPushId || `${anchor.id}-${cursor}`,
+      frames: segmentFrames,
+      anchor,
+      frameIds: segmentFrameIds,
+      startIndex: cursor,
+      endIndex: end - 1,
+      startSequence,
+      endSequence,
+      span,
+      duration,
+      videoUrl: anchor.videoUrl || '',
+      posterUrl: clipPosterUrl(anchor) || clipPosterUrl(segmentFrames.find((frame) => clipPosterUrl(frame))),
+      shape: span > 1 || anchor.videoShape === 'bundle' ? 'bundle' : 'single',
+    });
+
+    cursor = end;
+  }
+
+  return segments;
+}
+
+export function segmentForFrame(
+  segments: VideoClipSegment[],
+  frameId: string | null | undefined,
+): VideoClipSegment | null {
+  if (!frameId) {
+    return null;
+  }
+  return segments.find((segment) => (
+    segment.anchor.id === frameId
+    || segment.frameIds.includes(frameId)
+    || segment.frames.some((frame) => frame.id === frameId)
+  )) ?? null;
+}
+
+export function isolateClipAnchors(
+  segments: VideoClipSegment[],
+  selectedFrameIds: Set<string>,
+): TimelineFrame[] {
+  if (selectedFrameIds.size === 0) {
+    return [];
+  }
+  return segments
+    .filter((segment) => (
+      selectedFrameIds.has(segment.anchor.id)
+      || segment.frameIds.some((frameId) => selectedFrameIds.has(frameId))
+      || segment.frames.some((frame) => selectedFrameIds.has(frame.id))
+    ))
+    .map((segment) => segment.anchor);
+}
+
+export function queueIndexForFrame(
+  queue: TimelineFrame[],
+  segments: VideoClipSegment[],
+  frameId: string | null | undefined,
+): number {
+  const segment = segmentForFrame(segments, frameId);
+  const targetId = segment?.anchor.id ?? frameId;
+  if (!targetId) {
+    return -1;
+  }
+  return queue.findIndex((frame) => frame.id === targetId);
 }
 ```
 
@@ -123074,6 +124215,8 @@ import type {
   CreativeConcept,
   SkeletonPlan,
   OutlineSockets,
+  OutlinePackageSnapshot,
+  ScriptsPackageSnapshot,
   SocketSurface,
   Entity,
   ComicPage,
@@ -123248,6 +124391,8 @@ interface MorpheusState {
   // Script + media sockets from Story Atom (no narrative-v5 in the middle).
   scriptSockets: SocketSurface | null;
   mediaSockets: SocketSurface | null;
+  outlinePackage: OutlinePackageSnapshot | null;
+  scriptsPackage: ScriptsPackageSnapshot | null;
 
   // Skeleton Plan
   skeletonPlan: SkeletonPlan | null;
@@ -123357,6 +124502,8 @@ interface MorpheusState {
     entitySockets?: SocketSurface | null;
     scriptSockets?: SocketSurface | null;
     mediaSockets?: SocketSurface | null;
+    outlinePackage?: OutlinePackageSnapshot | null;
+    scriptsPackage?: ScriptsPackageSnapshot | null;
     scriptText: string;
     entities: Entity[];
     storyboardFrames: StoryboardFrame[];
@@ -123538,6 +124685,12 @@ export const useMorpheusStore = create<MorpheusState>()(
               ? {
                   creativeConcept: null,
                   skeletonPlan: null,
+                  outlineSockets: null,
+                  entitySockets: null,
+                  scriptSockets: null,
+                  mediaSockets: null,
+                  outlinePackage: null,
+                  scriptsPackage: null,
                   scriptText: '',
                   entities: [],
                   storyboardFrames: [],
@@ -123637,6 +124790,8 @@ export const useMorpheusStore = create<MorpheusState>()(
       entitySockets: null,
       scriptSockets: null,
       mediaSockets: null,
+      outlinePackage: null,
+      scriptsPackage: null,
 
       // Skeleton Plan
       skeletonPlan: null,
@@ -123970,6 +125125,8 @@ export const useMorpheusStore = create<MorpheusState>()(
             entitySockets: snapshot.entitySockets ?? null,
             scriptSockets: snapshot.scriptSockets ?? null,
             mediaSockets: snapshot.mediaSockets ?? null,
+            outlinePackage: snapshot.outlinePackage ?? null,
+            scriptsPackage: snapshot.scriptsPackage ?? null,
             scriptText: snapshot.scriptText,
             entities: snapshot.entities,
             storyboardFrames: snapshot.storyboardFrames,
@@ -126073,6 +127230,87 @@ export interface SocketSurface {
   ready: boolean;
 }
 
+/** One Story Atom packet row: cid plus authored strings. Never reconstructed. */
+export interface StoryAtomPacketRecord {
+  cid?: string;
+  kind?: string;
+  missing?: boolean;
+  replaces?: string;
+  strings?: Record<string, unknown>;
+  progression?: Array<{ from_chr?: string; to_chr?: string; text?: string }>;
+  [key: string]: unknown;
+}
+
+export interface StoryAtomPacketGap {
+  cid?: string;
+  what?: string;
+}
+
+export interface OutlinePackageEvent {
+  cid?: string;
+  chr?: StoryAtomPacketRecord;
+  dialogue?: StoryAtomPacketRecord[];
+  motion?: StoryAtomPacketRecord[];
+  bodies?: StoryAtomPacketRecord[];
+  props?: StoryAtomPacketRecord[];
+  places?: StoryAtomPacketRecord[];
+  gaps?: StoryAtomPacketGap[];
+}
+
+/** Wave-3.5 `graph/outline_package.json` as the snapshot already loaded it. */
+export interface OutlinePackageSnapshot {
+  available: boolean;
+  format?: string;
+  wave?: string | number;
+  path?: string;
+  text?: string;
+  synopsis?: StoryAtomPacketRecord[];
+  arcs?: StoryAtomPacketRecord[];
+  events?: OutlinePackageEvent[];
+  gaps?: StoryAtomPacketGap[];
+}
+
+export interface ScriptsPackageFrame {
+  cid?: string;
+  kind?: string;
+  picture?: StoryAtomPacketRecord;
+  dialogue?: StoryAtomPacketRecord[];
+  motion?: StoryAtomPacketRecord[];
+  staging?: string;
+  marks?: StoryAtomPacketRecord[];
+  bearing?: Record<string, unknown>;
+  bodies?: StoryAtomPacketRecord[];
+  extras?: StoryAtomPacketRecord[];
+  props?: StoryAtomPacketRecord[];
+  places?: StoryAtomPacketRecord[];
+  light?: Record<string, unknown>;
+  weather?: Record<string, unknown>;
+  sound?: Record<string, unknown>;
+  gaps?: StoryAtomPacketGap[];
+}
+
+export interface ScriptsPackageContainer {
+  cid?: string;
+  kind?: string;
+  strings?: Record<string, unknown>;
+  frames?: ScriptsPackageFrame[];
+  gaps?: StoryAtomPacketGap[];
+}
+
+/** Wave-7 `graph/scripts_package.json` as the snapshot already loaded it. */
+export interface ScriptsPackageSnapshot {
+  available: boolean;
+  format?: string;
+  wave?: string | number;
+  path?: string;
+  text?: string;
+  synopsis?: StoryAtomPacketRecord[];
+  arcs?: StoryAtomPacketRecord[];
+  containers?: ScriptsPackageContainer[];
+  orphans?: ScriptsPackageFrame[];
+  gaps?: StoryAtomPacketGap[];
+}
+
 export interface WorkspaceSnapshot {
   project: Project;
   creativeConcept: CreativeConcept;
@@ -126088,6 +127326,10 @@ export interface WorkspaceSnapshot {
   scriptSockets?: SocketSurface | null;
   /** Media leaves (frame_/panel_/image_/video_) from Story Atom wave 8+. */
   mediaSockets?: SocketSurface | null;
+  /** Wave-3.5 outline packet. Outline tab shows these fields, not a rewrite. */
+  outlinePackage?: OutlinePackageSnapshot | null;
+  /** Wave-7 scripts/frames packet. Script gate shows these fields, then stills. */
+  scriptsPackage?: ScriptsPackageSnapshot | null;
   scriptText: string;
   entities: Entity[];
   storyboardFrames: StoryboardFrame[];
@@ -141416,7 +142658,7 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Branch pin: **`fix/morpheus-authoring-revision`** @ `2bb43147f2593ba53826a07c468670b6853e5c19` (**#60 agent-authoritative package contract** — scoped generation handoffs carry a package fingerprint over exact agent-emitted truth; includes #58 layered video directing v2).
+- Branch pin: **`cursor/py311-packet-fstrings-ba45`** @ `88412b781a08b7e027287926be9accc0cfee5e8f` (Python 3.11-safe outline/scripts packet text flattening; outline packet after wave 3.5, scripts/frames packet after wave 7, extras get age and dress).
   Graph projection follows explicit fields and edges mechanically; it does not
   infer owners, prompts, required references, semantic order, or creative
   defaults. Missing or malformed authored facts become package gaps. Bump only
@@ -197436,6 +198678,7 @@ GATE_CONTRACTS: tuple[GateContinueContract, ...] = (
         stop_after="scene_beats",
         stop_status="script_review",
         evidence=("beats", "compiled_acts", "continuity_evidence"),
+        # Studio reviews the wave-7 scripts packet, then this starts stills.
         continue_operation="frame_generation",
         resume_phase=None,
         requires_approved=("outline", "entity", "references"),
@@ -279899,6 +281142,12 @@ _UPLOAD_IDENTITY_LOCK = (
     "for who or what this is. Do not rewrite face, build, genotype, physiology, "
     "or species from prose."
 )
+# Progressive short-film handoffs declare clip plans only at video. Script
+# approval may still route through this consume-only reference lane first.
+REFERENCE_CONSUME_ALLOWED_GAP_KINDS = (
+    "location_reference_description_missing",
+    "clip_plan_missing",
+)
 _PACKAGE_REFERENCE_KINDS = frozenset({
     "cast_base", "cast_variant", "prop_base", "prop_variant",
     "location_base", "location_variant",
@@ -280922,10 +282171,14 @@ def _package_cast_plan(
     # A named sublocation is rendered as an edit of its authored parent still.
     # Its missing standalone prose is therefore recoverable in this lane: the
     # parent image supplies place identity and the sublocation name supplies
-    # the requested room. Keep every other authored-package gap fail-closed.
+    # the requested room. Clip plans are authored at video, so a progressive
+    # short-film handoff after script will declare clip_plan_missing. Live
+    # 2026-08-22 on readiness_live_0822_1753: script approve remapped stills
+    # through phase 4 and this consume died on those future clip gaps.
+    # Keep every other authored-package gap fail-closed.
     authority = consume_package_authority(
         sa.project_dir,
-        allowed_gap_kinds=("location_reference_description_missing",),
+        allowed_gap_kinds=REFERENCE_CONSUME_ALLOWED_GAP_KINDS,
     )
     if authority.lane == LANE_LEGACY_GRAPH:
         return None, [], []
@@ -404148,6 +405401,37 @@ def _durable_artifact_exists(project_dir: Path, rel: str, row: dict[str, Any]) -
     return durable_artifact_exists(project_dir, row, rel=rel)
 
 
+def _place_artifact_pointer(
+    project_dir: Path,
+    state: dict[str, Any],
+    keys: dict[str, str],
+) -> dict[str, str]:
+    """Resolve a place binding to a durable location still.
+
+    Frame packages name camera views as ``view_id`` (``rad_000``). That is a
+    Story Atom facing key, not a production-state cid. Live 2026-08-22 on
+    readiness_live_0822_1753: consume-only stills blocked on
+    ``place:{cid: loc_*, view_id: rad_000}`` while the primary location
+    still was already on disk. Prefer an exact view cell when one exists,
+    otherwise consume the location cid.
+    """
+    view_id = str(keys.get("view_id") or "").strip()
+    cid = str(keys.get("cid") or "").strip()
+    candidates = []
+    if view_id:
+        candidates.append(view_id)
+    if cid and view_id:
+        candidates.extend((f"{cid}:{view_id}", f"{cid}_{view_id}"))
+    if cid:
+        candidates.append(cid)
+    empty = {"cid": view_id or cid, "path": "", "digest": "", "exists": False, "status": ""}
+    for target in candidates:
+        found = _artifact_pointer(project_dir, state, target)
+        if found.get("exists") and found.get("path"):
+            return found
+    return empty
+
+
 def _artifact_pointer(project_dir: Path, state: dict[str, Any], cid: str, *, field: str = "image_artifact_id") -> dict[str, str]:
     row = get_artifact(state, cid)
     rel = str(row.get(field) or row.get("image_artifact_id") or row.get("video_artifact_id") or "").strip()
@@ -404530,8 +405814,8 @@ def resolve_bindings(project_dir: Path | str, package: dict[str, Any], *, state:
         elif req.role == "prop":
             cid = str(req.keys.get("cid") or req.keys.get("mode_id") or req.keys.get("prop_id") or ""); found = _artifact_pointer(root, production, cid); pointer = {"role": "prop", **req.keys, **found}
         elif req.role == "place":
-            target = req.keys.get("view_id") or req.keys.get("cid") or ""
-            found = _artifact_pointer(root, production, target); pointer = {"role": "place", **req.keys, **found}
+            found = _place_artifact_pointer(root, production, req.keys)
+            pointer = {"role": "place", **req.keys, **found}
         elif req.role == "presence":
             found = _artifact_pointer(root, production, req.keys["cid"]); pointer = {"role": "presence", **req.keys, **found}
         elif req.role == "frame":
@@ -404737,6 +406021,226 @@ __all__ = [
     "VideoProviderCapabilities",
     "XAI_GROK_IMAGINE_VIDEO_15",
     "default_video_capabilities",
+]
+```
+
+## `pipeline/storyatom/presentation.py`
+
+```python
+"""Read Story Atom outline and scripts packets without rewriting them.
+
+Story Atom writes ``graph/outline_package.json`` after wave 3.5 and
+``graph/scripts_package.json`` after wave 7. Those packets are the UI contract
+for the outline tab/source and the script/frames gate. Morpheus only loads
+what is already there.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from pipeline.storyatom.v15_graph import find_sandbox_dir
+
+LOGGER = logging.getLogger(__name__)
+
+OUTLINE_FORMAT = "storyatom.outline_package.v1"
+SCRIPTS_FORMAT = "storyatom.scripts_package.v1"
+OUTLINE_RELPATH = "graph/outline_package.json"
+SCRIPTS_RELPATH = "graph/scripts_package.json"
+
+
+def _text(value: Any) -> str:
+    return str(value or "").strip()
+
+
+@dataclass(frozen=True)
+class PresentationPacket:
+    """One authored presentation packet Story Atom already wrote."""
+
+    kind: str
+    format: str
+    wave: str
+    path: str
+    text: str
+    payload: dict[str, Any]
+
+    @property
+    def available(self) -> bool:
+        return bool(self.format and self.payload)
+
+
+def _sandbox_graph_file(project_dir: Path | str, relpath: str) -> Path | None:
+    sandbox = find_sandbox_dir(project_dir)
+    if sandbox is None:
+        return None
+    path = sandbox / relpath
+    try:
+        if path.is_file():
+            return path
+    except OSError:
+        return None
+    return None
+
+
+def _load_packet(
+    project_dir: Path | str,
+    *,
+    kind: str,
+    relpath: str,
+    expected_format: str,
+) -> PresentationPacket | None:
+    path = _sandbox_graph_file(project_dir, relpath)
+    if path is None:
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+        LOGGER.warning("storyatom_%s_unreadable path=%s error=%s", kind, path, exc)
+        return None
+    if not isinstance(payload, dict):
+        LOGGER.warning("storyatom_%s_invalid path=%s", kind, path)
+        return None
+    fmt = _text(payload.get("format"))
+    if fmt and fmt != expected_format:
+        LOGGER.warning(
+            "storyatom_%s_format_unexpected path=%s format=%s expected=%s",
+            kind,
+            path,
+            fmt,
+            expected_format,
+        )
+    return PresentationPacket(
+        kind=kind,
+        format=fmt or expected_format,
+        wave=_text(payload.get("wave")),
+        path=path.as_posix(),
+        text=str(payload.get("text") or ""),
+        payload=payload,
+    )
+
+
+def load_outline_package(project_dir: Path | str) -> PresentationPacket | None:
+    """Wave-3.5 outline packet, or None when Story Atom has not written it."""
+    return _load_packet(
+        project_dir,
+        kind="outline",
+        relpath=OUTLINE_RELPATH,
+        expected_format=OUTLINE_FORMAT,
+    )
+
+
+def load_scripts_package(project_dir: Path | str) -> PresentationPacket | None:
+    """Wave-7 scripts/frames packet, or None when Story Atom has not written it."""
+    return _load_packet(
+        project_dir,
+        kind="scripts",
+        relpath=SCRIPTS_RELPATH,
+        expected_format=SCRIPTS_FORMAT,
+    )
+
+
+def overlay_outline_sockets(
+    surface: dict[str, Any],
+    packet: PresentationPacket | None,
+) -> dict[str, Any]:
+    """Fill outline synopsis sockets from the packet when Story Atom wrote them."""
+    if packet is None or not packet.payload:
+        return surface
+    synopsis = next(
+        (row for row in (packet.payload.get("synopsis") or []) if isinstance(row, dict)),
+        None,
+    )
+    strings = synopsis.get("strings") if isinstance(synopsis, dict) else {}
+    if not isinstance(strings, dict):
+        strings = {}
+    mapping = {
+        "premise": "outline.synopsis.premise",
+        "follows": "outline.synopsis.follows",
+        "turns_on": "outline.synopsis.turnsOn",
+        "changes": "outline.synopsis.changes",
+        "costs": "outline.synopsis.costs",
+        "ends_on": "outline.synopsis.endsOn",
+        "not_this": "outline.synopsis.notThis",
+    }
+    values = dict(surface.get("values") or {})
+    labels = dict(surface.get("labels") or {})
+    unresolved = [
+        item
+        for item in (surface.get("unresolved") or [])
+        if item not in mapping.values()
+    ]
+    filled = False
+    for src, dest in mapping.items():
+        text = _text(strings.get(src))
+        if not text:
+            continue
+        values[dest] = text
+        labels.setdefault(dest, dest.rsplit(".", 1)[-1])
+        filled = True
+    if not filled:
+        return surface
+    return {
+        **surface,
+        "values": values,
+        "labels": labels,
+        "unresolved": unresolved,
+        "ready": True,
+        "source": "outline_package",
+    }
+
+
+def packet_snapshot(packet: PresentationPacket | None) -> dict[str, Any] | None:
+    """Studio-facing view of one packet. No reconstruction."""
+    if packet is None:
+        return None
+    payload = packet.payload
+    return {
+        "format": packet.format,
+        "wave": packet.wave,
+        "path": packet.path,
+        "text": packet.text,
+        "available": True,
+        "synopsis": payload.get("synopsis") if isinstance(payload.get("synopsis"), list) else [],
+        "arcs": payload.get("arcs") if isinstance(payload.get("arcs"), list) else [],
+        "events": payload.get("events") if isinstance(payload.get("events"), list) else [],
+        "containers": payload.get("containers") if isinstance(payload.get("containers"), list) else [],
+        "orphans": payload.get("orphans") if isinstance(payload.get("orphans"), list) else [],
+        "gaps": _collect_gaps(payload),
+    }
+
+
+def _collect_gaps(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    gaps: list[dict[str, Any]] = []
+    for event in payload.get("events") or []:
+        if isinstance(event, dict):
+            gaps.extend(row for row in (event.get("gaps") or []) if isinstance(row, dict))
+    for container in payload.get("containers") or []:
+        if not isinstance(container, dict):
+            continue
+        gaps.extend(row for row in (container.get("gaps") or []) if isinstance(row, dict))
+        for frame in container.get("frames") or []:
+            if isinstance(frame, dict):
+                gaps.extend(row for row in (frame.get("gaps") or []) if isinstance(row, dict))
+    for frame in payload.get("orphans") or []:
+        if isinstance(frame, dict):
+            gaps.extend(row for row in (frame.get("gaps") or []) if isinstance(row, dict))
+    return gaps
+
+
+__all__ = [
+    "OUTLINE_FORMAT",
+    "OUTLINE_RELPATH",
+    "PresentationPacket",
+    "SCRIPTS_FORMAT",
+    "SCRIPTS_RELPATH",
+    "load_outline_package",
+    "load_scripts_package",
+    "overlay_outline_sockets",
+    "packet_snapshot",
 ]
 ```
 
@@ -413129,7 +414633,12 @@ def find_sandbox_dir(project_dir: Path | str) -> Path | None:
     def _stamp(child: Path) -> float:
         graph = child / "graph"
         newest = 0.0
-        for name in ("project_graph.json", "generation_packages.json"):
+        for name in (
+            "project_graph.json",
+            "generation_packages.json",
+            "outline_package.json",
+            "scripts_package.json",
+        ):
             path = graph / name
             try:
                 if path.is_file():
@@ -433843,6 +435352,26 @@ def _parse(raw: bytes, content_type: str) -> Any:
         return text[:1000]
 
 
+def _packet_summary(packet: Any) -> dict[str, Any] | None:
+    if not isinstance(packet, dict):
+        return None
+    containers = [row for row in (packet.get("containers") or []) if isinstance(row, dict)]
+    events = [row for row in (packet.get("events") or []) if isinstance(row, dict)]
+    frames = 0
+    for container in containers:
+        frames += len([row for row in (container.get("frames") or []) if isinstance(row, dict)])
+    return {
+        "available": bool(packet.get("available")),
+        "format": packet.get("format"),
+        "wave": packet.get("wave"),
+        "events": len(events),
+        "containers": len(containers),
+        "frames": frames,
+        "text_len": len(str(packet.get("text") or "")),
+        "gaps": len(packet.get("gaps") or []) if isinstance(packet.get("gaps"), list) else 0,
+    }
+
+
 def workspace_status(session: LiveSession, project_id: str) -> dict[str, Any]:
     status, payload = session.api("GET", f"/bridge/projects/{project_id}/workspace", timeout=120)
     if not isinstance(payload, dict):
@@ -433867,10 +435396,25 @@ def workspace_status(session: LiveSession, project_id: str) -> dict[str, Any]:
         "progression": progression,
         "entities": payload.get("entities") if isinstance(payload.get("entities"), dict) else {},
         "keys": sorted(str(k) for k in payload.keys()),
+        "outline_package": _packet_summary(payload.get("outlinePackage")),
+        "scripts_package": _packet_summary(payload.get("scriptsPackage")),
+        "next_operation": (progression or {}).get("nextOperation"),
+        "machine_state": (progression or {}).get("machineState"),
     }
 
 
 def job_rows(session: LiveSession, project_id: str) -> list[dict[str, Any]]:
+    rows = session.rest(
+        "morpheuswire_pipeline_jobs",
+        {
+            "select": "job_key,status,message,progress,worker_name,updated_at,created_at,payload",
+            "project_id": f"eq.{project_id}",
+            "order": "created_at.desc",
+            "limit": "40",
+        },
+    )
+    if rows:
+        return rows
     return session.rest(
         "morpheuswire_pipeline_jobs",
         {
@@ -433880,6 +435424,38 @@ def job_rows(session: LiveSession, project_id: str) -> list[dict[str, Any]]:
             "limit": "40",
         },
     )
+
+
+def job_media_only(job: dict[str, Any] | None) -> bool | None:
+    if not isinstance(job, dict):
+        return None
+    payload = job.get("payload")
+    if not isinstance(payload, dict):
+        return None
+    if "mediaOnly" in payload:
+        return bool(payload.get("mediaOnly"))
+    if "media_only" in payload:
+        return bool(payload.get("media_only"))
+    return None
+
+
+def fetch_packet_file(session: LiveSession, project_id: str, filename: str) -> dict[str, Any]:
+    candidates = [
+        f"story_atom/sw_lg_{project_id}/graph/{filename}",
+        f"story_atom/{project_id}/graph/{filename}",
+        f"graph/{filename}",
+    ]
+    for rel in candidates:
+        status, payload = session.api(
+            "GET",
+            f"/api/projects/{project_id}/file/{urllib.parse.quote(rel, safe='/')}",
+            timeout=60,
+        )
+        if status == 200 and isinstance(payload, dict) and payload.get("format"):
+            return {"http": status, "path": rel, "summary": _packet_summary({**payload, "available": True})}
+        if status in {301, 302, 303, 307, 308}:
+            continue
+    return {"http": 404, "path": None, "summary": None}
 
 
 def latest_job(rows: list[dict[str, Any]], job_key: str) -> dict[str, Any] | None:
@@ -434129,6 +435705,9 @@ def main() -> int:
         graph = download_graph(session, project_id)
         scored = score_graph(graph, args.scope)
         facts = scored.get("facts") or {}
+        ws = workspace_status(session, project_id)
+        jobs = job_rows(session, project_id)
+        current_job = latest_job(jobs, job_key)
         stage_row = {
             "job_key": job_key,
             "job_status": waited.get("job_status"),
@@ -434144,9 +435723,42 @@ def main() -> int:
                 "facts": facts,
             },
             "graph_present": bool(graph),
+            "outline_package": ws.get("outline_package"),
+            "scripts_package": ws.get("scripts_package"),
+            "next_operation": ws.get("next_operation"),
+            "machine_state": ws.get("machine_state"),
+            "media_only": job_media_only(current_job),
         }
+        if job_key == "atom_outline":
+            stage_row["outline_package_file"] = fetch_packet_file(session, project_id, "outline_package.json")
+        if job_key == "script_generation":
+            stage_row["scripts_package_file"] = fetch_packet_file(session, project_id, "scripts_package.json")
         if gate and str(waited.get("job_status") or "").lower() in {"complete", "completed", "success", "succeeded"}:
             stage_row["approve"] = maybe_approve_from_workspace(session, project_id, gate)
+            after = workspace_status(session, project_id)
+            after_jobs = job_rows(session, project_id)
+            stage_row["after_approve"] = {
+                "workspace_status": after.get("status"),
+                "next_operation": after.get("next_operation"),
+                "machine_state": after.get("machine_state"),
+                "outline_package": after.get("outline_package"),
+                "scripts_package": after.get("scripts_package"),
+                "started_jobs": [
+                    {
+                        "job_key": row.get("job_key"),
+                        "status": row.get("status"),
+                        "media_only": job_media_only(row),
+                    }
+                    for row in after_jobs
+                    if str(row.get("job_key") or "") in {
+                        "frame_generation",
+                        "video_generation",
+                        "export",
+                        "script_generation",
+                        "reference_build",
+                    }
+                ],
+            }
         report["stages"].append(stage_row)
         print(json.dumps({"stage": stage_row["job_key"], "job": stage_row["job_status"], "fact": readiness_fact, "true": stage_row["readiness_true"], "counts": scored.get("counts")}, indent=2), flush=True)
         if str(waited.get("job_status") or "").lower() not in {"complete", "completed", "success", "succeeded"}:
@@ -434161,9 +435773,41 @@ def main() -> int:
         "status": final_ws.get("status"),
         "progress": final_ws.get("progress"),
         "http": final_ws.get("http"),
+        "outline_package": final_ws.get("outline_package"),
+        "scripts_package": final_ws.get("scripts_package"),
+    }
+    script_stage = next((row for row in report["stages"] if row.get("job_key") == "script_generation"), None)
+    frame_stage = next((row for row in report["stages"] if row.get("job_key") == "frame_generation"), None)
+    outline_stage = next((row for row in report["stages"] if row.get("job_key") == "atom_outline"), None)
+    after_script = (script_stage or {}).get("after_approve") or {}
+    started_after_script = {
+        str(row.get("job_key")): row
+        for row in (after_script.get("started_jobs") or [])
+        if isinstance(row, dict)
+    }
+    outline_pkg = (outline_stage or {}).get("outline_package") or {}
+    outline_file = ((outline_stage or {}).get("outline_package_file") or {}).get("summary") or {}
+    scripts_pkg = (script_stage or {}).get("scripts_package") or {}
+    scripts_file = ((script_stage or {}).get("scripts_package_file") or {}).get("summary") or {}
+    report["proof"] = {
+        "outline_package_available": bool(outline_pkg.get("available") or outline_file.get("available")),
+        "scripts_package_available": bool(scripts_pkg.get("available") or scripts_file.get("available")),
+        "script_gate_starts_frame_generation": "frame_generation" in started_after_script
+        or str(after_script.get("next_operation") or "") == "frame_generation"
+        or str(after_script.get("workspace_status") or "") in {"generating_frames", "timeline_review"},
+        "frame_generation_media_only": (frame_stage or {}).get("media_only")
+        if (frame_stage or {}).get("media_only") is not None
+        else (started_after_script.get("frame_generation") or {}).get("media_only"),
     }
     report["completed_at"] = _now()
-    report["ok"] = (not failed) and str(final_ws.get("status") or "") in {"complete", "video_review"}
+    packets_ok = bool(report["proof"]["outline_package_available"] and report["proof"]["scripts_package_available"])
+    gate_ok = bool(report["proof"]["script_gate_starts_frame_generation"])
+    report["ok"] = (
+        (not failed)
+        and str(final_ws.get("status") or "") in {"complete", "video_review"}
+        and packets_ok
+        and gate_ok
+    )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps({"ok": report["ok"], "project_id": project_id, "studio_url": report["studio_url"], "report": str(args.out), "final": report["final_workspace"]}, indent=2), flush=True)
@@ -436202,7 +437846,7 @@ fi
 if [ -f "${story_atom_dir}/storyatom/__init__.py" ]; then
   echo "story_atom present at '${installed_ref:-unknown}' but pin is ${story_atom_ref}; re-cloning"
 else
-  echo "story_atom submodule missing; cloning morpheus @ ${story_atom_ref}"
+  echo "story_atom submodule missing; cloning main @ ${story_atom_ref}"
 fi
 rm -rf "${story_atom_dir}"
 
@@ -436216,12 +437860,14 @@ if [ -z "${token}" ]; then
   exit 1
 fi
 
-git clone --depth 1 -b morpheus \
+# Story Atom's integration line for this repo is main. The historical
+# `morpheus` branch is weeks behind and must not be the clone default.
+git clone --depth 1 -b main \
   "https://x-access-token:${token}@github.com/houseepoch/story-atom.git" \
   "${story_atom_dir}"
 unset token
 
-# The pin may already be the morpheus tip, in which case the explicit fetch is
+# The pin may already be the main tip, in which case the explicit fetch is
 # redundant and may fail harmlessly. What matters is where HEAD ends up.
 git -C "${story_atom_dir}" fetch --depth 1 origin "${story_atom_ref}" 2>/dev/null \
   && git -C "${story_atom_dir}" checkout -q "${story_atom_ref}" 2>/dev/null \
@@ -582693,6 +584339,38 @@ def test_frame_execution_allows_only_future_clip_plan_gaps(
     assert "storyatom_package_incomplete" in str(blocked.failed)
 
 
+def test_reference_execution_allows_future_clip_plan_gaps(tmp_path: Path) -> None:
+    from pipeline.media.reference_workflow import REFERENCE_CONSUME_ALLOWED_GAP_KINDS
+
+    project, graph = _project(tmp_path)
+    payload = _manifest(_frame(), revision=REV_A)
+    payload["gaps"] = [
+        {"kind": "clip_plan_missing", "where": "scene_0001"},
+        {"kind": "clip_plan_missing", "where": "scene_0002"},
+    ]
+    _write(graph, payload)
+
+    authority = resolve_package_authority(
+        project,
+        allowed_gap_kinds=REFERENCE_CONSUME_ALLOWED_GAP_KINDS,
+    )
+    assert authority.registry is not None
+    assert "clip_plan_missing" in REFERENCE_CONSUME_ALLOWED_GAP_KINDS
+
+    with pytest.raises(PackageIncompleteError) as caught:
+        resolve_package_authority(project)
+    assert "clip_plan_missing@scene_0001" in str(caught.value)
+
+    payload["gaps"] = [{"kind": "state_cast_missing", "where": "state_florist"}]
+    _write(graph, payload)
+    with pytest.raises(PackageIncompleteError) as blocked:
+        resolve_package_authority(
+            project,
+            allowed_gap_kinds=REFERENCE_CONSUME_ALLOWED_GAP_KINDS,
+        )
+    assert "state_cast_missing@state_florist" in str(blocked.value)
+
+
 def test_unversioned_handoff_consume_uses_derived_fingerprint(tmp_path: Path) -> None:
     from pipeline.storyatom.consumption import (
         REVISION_SOURCE_PACKAGE_FINGERPRINT,
@@ -618276,6 +619954,7 @@ from web.sidecar_pipeline_gates import (
     phase_blocked,
     phase_ready_for_downstream,
     phases_complete_through,
+    should_route_frames_through_references,
     video_approval_readiness_error,
 )
 
@@ -618478,6 +620157,33 @@ def test_next_pipeline_target_delegates_to_the_graph_ladder(tmp_path: Path, monk
         {"referencesApprovedAt": "now"},
         phase_complete=_phase_complete(set()),
     ) == ("frame_generation", 5)
+
+
+def test_script_approved_stills_do_not_remap_to_references() -> None:
+    assert should_route_frames_through_references(
+        requested_job_name="frame_generation",
+        references_downstream_ready=False,
+        script_approved=True,
+    ) is False
+    assert should_route_frames_through_references(
+        requested_job_name="frame_generation",
+        references_downstream_ready=False,
+        references_approved=True,
+    ) is False
+    assert should_route_frames_through_references(
+        requested_job_name="frame_generation",
+        references_downstream_ready=False,
+    ) is True
+    assert should_route_frames_through_references(
+        requested_job_name="frame_generation",
+        references_downstream_ready=True,
+    ) is False
+    assert should_route_frames_through_references(
+        requested_job_name="frame_generation",
+        references_downstream_ready=False,
+        retry_targets=("pkg_cast_florist",),
+        script_approved=True,
+    ) is False
 ```
 
 ## `tests/test_sidecar_pipeline_jobs.py`
@@ -631603,6 +633309,132 @@ def test_comic_page_number_and_sfx_come_from_the_authored_nodes() -> None:
     assert panel["prop_state"][0]["state_id"] == "mode_ledger_shut"
 ```
 
+## `tests/test_storyatom_consume_only_run.py`
+
+```python
+"""Fresh-project proof: Morpheus media consumes Story Atom's packaged stamp."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+from pipeline.ensemble import worker_bridge
+from pipeline.storyatom.adapter import run_stage1, run_stage3, run_stage4
+from pipeline.storyatom.consumption import resolve_presentation_revision
+from pipeline.storyatom.readiness import inspect_sandbox
+from pipeline.storyatom.testing import FixtureStoryAtomEngine
+from tests.test_ensemble_worker_bridge import _args, _flag_value
+from tests.test_storyatom_adapter import _make_project
+
+
+def _revision(project: Path) -> str:
+    packaged, _source, _available = resolve_presentation_revision(project)
+    return str(packaged or "")
+
+
+def test_fresh_fixture_project_authors_pictures_then_frames_are_consume_only(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    project = _make_project(tmp_path, scope="short_story")
+    engine = FixtureStoryAtomEngine()
+
+    from pipeline.project_runtime_config import read_onboarding_config
+    from pipeline.storyatom.adapter import sandbox_root, storyatom_project_id
+
+    sandbox = sandbox_root(project) / storyatom_project_id(
+        project, read_onboarding_config(project)
+    )
+
+    assert run_stage1(project, engine).ok
+    assert run_stage3(project, engine).ok
+    after_beats = inspect_sandbox(sandbox, "short_story")
+    assert after_beats.script.complete is True
+    revision_after_beats = _revision(project)
+
+    assert run_stage4(project, engine).ok
+    after_pictures = inspect_sandbox(sandbox, "short_story")
+    assert after_pictures.pictures.complete is True
+    revision_after_pictures = _revision(project)
+    assert revision_after_pictures
+    assert revision_after_pictures != revision_after_beats
+
+    frame_plan = worker_bridge.build_command_plan(
+        _args("frame_generation", project_dir=project)
+    )
+    assert [label for label, _ in frame_plan] == ["Native_media_render_frames"]
+    assert all("pipeline.storyatom" not in command for _label, command in frame_plan)
+
+    children: list[list[str]] = []
+
+    async def run_child(command, _active):
+        children.append(command)
+        return 0
+
+    monkeypatch.setattr(worker_bridge, "_run_child", run_child)
+    result = asyncio.run(
+        worker_bridge._main_async(
+            _args(
+                "frame_generation",
+                project_dir=project,
+                expected_revision=revision_after_pictures,
+            )
+        )
+    )
+    assert result == 0
+    assert children and children[0][1:3] == ["-m", "pipeline.media.cli"]
+    assert _revision(project) == revision_after_pictures
+
+
+def test_fresh_fixture_video_adopts_packaged_stamp_without_failing(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    project = _make_project(tmp_path, scope="short_story")
+    engine = FixtureStoryAtomEngine()
+    assert run_stage1(project, engine).ok
+    assert run_stage3(project, engine).ok
+    assert run_stage4(project, engine).ok
+    pictures_revision = _revision(project)
+    assert pictures_revision
+
+    from pipeline.storyatom.adapter import run_stage_video
+
+    assert run_stage_video(project, engine).ok
+    video_revision = _revision(project)
+    assert video_revision
+    assert video_revision != pictures_revision
+
+    monkeypatch.setattr(
+        "pipeline.storyatom.consumption.resolve_presentation_revision",
+        lambda *_args, **_kwargs: (video_revision, "package", True),
+    )
+    children: list[list[str]] = []
+
+    async def run_child(command, _active):
+        children.append(command)
+        return 0
+
+    monkeypatch.setattr(worker_bridge, "_run_child", run_child)
+    result = asyncio.run(
+        worker_bridge._main_async(
+            _args(
+                "video_generation",
+                target_phase=6,
+                project_dir=project,
+                expected_revision=pictures_revision,
+            )
+        )
+    )
+    assert result == 0
+    assert [command[1:3] for command in children] == [
+        ["-m", "pipeline.storyatom"],
+        ["-m", "pipeline.media.cli"],
+    ]
+    assert _flag_value(children[1], "--expected-authoring-revision") == video_revision
+```
+
 ## `tests/test_storyatom_dialogue_fidelity.py`
 
 ```python
@@ -635326,6 +637158,39 @@ def test_missing_reference_blocks_and_does_not_guess(tmp_path: Path) -> None:
     assert any(row["role"] == "cast" for row in resolved.missing)
 
 
+def test_place_view_binding_consumes_location_primary(tmp_path: Path) -> None:
+    project = _project_with_handoff(tmp_path, _manifest(FRAME))
+    still = project / "locations" / "primary" / "loc_bus_stop_shelter.png"
+    still.parent.mkdir(parents=True)
+    still.write_bytes(b"location-primary")
+    state = empty_state()
+    stamp_package_execution(
+        state,
+        "loc_bus_stop_shelter",
+        package_id="pkg_loc_bus_stop_shelter",
+        package_kind="location_base",
+        input_package_hash="abc",
+        artifact=still.relative_to(project).as_posix(),
+        status="complete",
+    )
+    frame = {
+        **FRAME,
+        "reference_bindings": {
+            **FRAME["reference_bindings"],
+            "places": [],
+            "place_views": [
+                {"location_id": "loc_bus_stop_shelter", "view_id": "rad_000"},
+            ],
+        },
+    }
+
+    resolved = resolve_bindings(project, frame, state=state)
+    place = next(row for row in resolved.items if row["role"] == "place")
+    assert place["exists"] is True
+    assert place["path"].endswith("loc_bus_stop_shelter.png")
+    assert not any(row["role"] == "place" for row in resolved.missing)
+
+
 def test_resolver_hash_moves_only_when_artifacts_change(tmp_path: Path) -> None:
     project = _project_with_handoff(tmp_path, _manifest(FRAME))
     still = project / "cast" / "variants" / "cast_ren_age_ren_adult_state_ren_oilskin.png"
@@ -637688,6 +639553,119 @@ def test_separate_page_numbers_stay_separate_pages(tmp_path: Path) -> None:
         [graph.beats[0].beat_id],
         [graph.beats[1].beat_id],
     ]
+```
+
+## `tests/test_storyatom_presentation.py`
+
+```python
+"""Outline and scripts packets are consumed, not reconstructed."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from pipeline.storyatom.presentation import (
+    OUTLINE_FORMAT,
+    SCRIPTS_FORMAT,
+    load_outline_package,
+    load_scripts_package,
+    overlay_outline_sockets,
+    packet_snapshot,
+)
+
+
+def _sandbox(tmp_path: Path) -> Path:
+    sandbox = tmp_path / "story_atom" / "proj"
+    graph = sandbox / "graph"
+    graph.mkdir(parents=True)
+    (graph / "project_graph.json").write_text("{}", encoding="utf-8")
+    return sandbox
+
+
+def test_outline_package_feeds_outline_sockets(tmp_path: Path) -> None:
+    sandbox = _sandbox(tmp_path)
+    (sandbox / "graph" / "outline_package.json").write_text(
+        json.dumps(
+            {
+                "format": OUTLINE_FORMAT,
+                "wave": "3.5",
+                "synopsis": [
+                    {
+                        "cid": "syn_main",
+                        "strings": {
+                            "premise": "Mei keeps the ledger.",
+                            "follows": "Mei",
+                            "turns_on": "The bell.",
+                        },
+                    }
+                ],
+                "arcs": [],
+                "events": [],
+                "text": "#synopsis\tsyn_main\npremise\tMei keeps the ledger.\n",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    packet = load_outline_package(tmp_path)
+    assert packet is not None
+    assert packet.format == OUTLINE_FORMAT
+    assert packet.wave == "3.5"
+    overlay = overlay_outline_sockets(
+        {"surface": "outline", "values": {}, "labels": {}, "unresolved": ["outline.synopsis.premise"], "ready": False},
+        packet,
+    )
+    assert overlay["source"] == "outline_package"
+    assert overlay["values"]["outline.synopsis.premise"] == "Mei keeps the ledger."
+    assert overlay["values"]["outline.synopsis.follows"] == "Mei"
+    assert "outline.synopsis.premise" not in overlay["unresolved"]
+    snap = packet_snapshot(packet)
+    assert snap is not None
+    assert "Mei keeps the ledger." in snap["text"]
+
+
+def test_scripts_package_is_the_frames_gate_text(tmp_path: Path) -> None:
+    sandbox = _sandbox(tmp_path)
+    (sandbox / "graph" / "scripts_package.json").write_text(
+        json.dumps(
+            {
+                "format": SCRIPTS_FORMAT,
+                "wave": "7",
+                "containers": [
+                    {
+                        "cid": "scene_0001",
+                        "kind": "scene",
+                        "frames": [
+                            {
+                                "cid": "frame_scene_0001_0001",
+                                "gaps": [{"cid": "xtr_xiao_hong", "what": "extra edged here is not in the store"}],
+                            }
+                        ],
+                        "gaps": [],
+                    }
+                ],
+                "orphans": [],
+                "text": "#scene\tscene_0001\n#frame\tframe_scene_0001_0001\n",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    packet = load_scripts_package(tmp_path)
+    assert packet is not None
+    assert packet.wave == "7"
+    snap = packet_snapshot(packet)
+    assert snap is not None
+    assert snap["text"].startswith("#scene")
+    assert snap["gaps"][0]["cid"] == "xtr_xiao_hong"
+
+
+def test_missing_packets_are_none(tmp_path: Path) -> None:
+    _sandbox(tmp_path)
+    assert load_outline_package(tmp_path) is None
+    assert load_scripts_package(tmp_path) is None
+    assert packet_snapshot(None) is None
 ```
 
 ## `tests/test_storyatom_progression_contract.py`
@@ -659471,7 +661449,7 @@ async def test_a_completed_response_with_no_clip_is_a_failure_not_a_success(
 ## `vendors/STORY_ATOM_REF`
 
 ```
-ea82c1d643e1ac20627e43d79406a73116c7d777
+88412b781a08b7e027287926be9accc0cfee5e8f
 ```
 
 ## `web/__init__.py`
@@ -680382,1844 +682360,4 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
         return {"imageUrl": deps.project_file_url(target.relative_to(project_dir))}
 
     return router
-```
-
-## `web/routes/gateway_auth.py`
-
-```python
-from __future__ import annotations
-
-import hashlib
-import json
-import logging
-import sys
-from dataclasses import dataclass
-from datetime import datetime
-from typing import Any, Awaitable, Callable
-
-from fastapi import FastAPI, HTTPException, Request
-from pydantic import BaseModel, Field, field_validator
-
-from web.auth_middleware import SupabaseAuthTransientError
-
-
-_EMAIL_MAX_LEN = 320
-_TEXT_MAX_LEN = 2000
-_SHORT_TEXT_MAX_LEN = 500
-
-
-class AuthTelemetryEvent(BaseModel):
-    event: str = Field(max_length=_SHORT_TEXT_MAX_LEN)
-    email: str | None = Field(default=None, max_length=_EMAIL_MAX_LEN)
-    errorMessage: str | None = Field(default=None, max_length=_TEXT_MAX_LEN)
-    errorCode: str | None = Field(default=None, max_length=100)
-    status: int | None = Field(default=None, ge=100, le=599)
-    path: str | None = Field(default=None, max_length=_SHORT_TEXT_MAX_LEN)
-    context: dict[str, Any] | None = None
-
-
-class TrialInviteRedeemRequest(BaseModel):
-    email: str = Field(max_length=_EMAIL_MAX_LEN)
-    token: str = Field(max_length=200)
-
-    @field_validator("email")
-    @classmethod
-    def _validate_email(cls, value: str) -> str:
-        normalized = value.strip().lower()
-        if "@" not in normalized or "." not in normalized.split("@")[-1]:
-            raise ValueError("Invalid email address")
-        return normalized
-
-
-@dataclass(frozen=True)
-class GatewayAuthDependencies:
-    auth_enabled: Callable[[], bool]
-    supabase_url: str
-    supabase_anon_key: str
-    support_email: str
-    super_admin_emails: set[str]
-    normalize_email: Callable[[str | None], str]
-    supabase_rest_select: Callable[..., Awaitable[list[dict[str, Any]]]]
-    supabase_rest_write: Callable[..., Awaitable[list[dict[str, Any]]]]
-    supabase_admin_has_user: Callable[[str], Awaitable[bool]]
-    fetch_access_grants: Callable[[str], Awaitable[list[dict[str, Any]]]]
-    is_grant_active: Callable[[dict[str, Any]], bool]
-    parse_datetime: Callable[[Any], datetime | None]
-    now_utc: Callable[[], datetime]
-    build_locked_viewer: Callable[..., dict[str, Any]]
-    bearer_token_from_request: Callable[[Request], str | None]
-    fetch_supabase_user: Callable[[str | None], Awaitable[dict[str, Any] | None]]
-    resolve_viewer_from_email: Callable[[str], Awaitable[dict[str, Any]]]
-    fetch_consent_status: Callable[[str, str], Awaitable[dict[str, Any]]]
-    gateway_log: Callable[..., None]
-    local_dev_user: Callable[[Request], dict[str, Any] | None]
-    build_self_serve_viewer: Callable[[str], dict[str, Any]]
-    # Optional: when wired, /auth/bootstrap inlines the caller's user_profiles
-    # row so the SPA can render the profile page without a follow-up fetch.
-    fetch_profile: Callable[[str], Awaitable[dict[str, Any]]] | None = None
-    fetch_improvement_preference: Callable[[str, str], Awaitable[dict[str, Any]]] | None = None
-
-
-auth_client_logger = logging.getLogger("auth.client")
-if not auth_client_logger.handlers:
-    auth_client_logger.setLevel(logging.INFO)
-    _handler = logging.StreamHandler(sys.stdout)
-    _handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
-    auth_client_logger.addHandler(_handler)
-    auth_client_logger.propagate = False
-
-
-async def auth_telemetry(
-    payload: AuthTelemetryEvent,
-    request: Request,
-    *,
-    deps: GatewayAuthDependencies,
-) -> dict[str, Any]:
-    masked_email: str | None = None
-    if payload.email:
-        normalized = payload.email.strip().lower()
-        if "@" in normalized:
-            local, _, domain = normalized.partition("@")
-            masked_email = f"{local[:2]}***@{domain}"
-        else:
-            masked_email = "***"
-
-    log_record = {
-        "event": payload.event,
-        "email": masked_email,
-        "errorCode": payload.errorCode,
-        "errorMessage": (payload.errorMessage or "")[:500],
-        "status": payload.status,
-        "path": payload.path,
-        "context": payload.context,
-        "ip": request.client.host if request.client else None,
-        "ua": request.headers.get("user-agent", "")[:200],
-    }
-    auth_client_logger.info("auth_client_event %s", json.dumps(log_record, default=str))
-    return {"ok": True}
-
-
-async def auth_config(
-    request: Request | None = None,
-    *,
-    deps: GatewayAuthDependencies,
-) -> dict[str, Any]:
-    return {
-        "authEnabled": deps.auth_enabled(),
-        "localDevAuth": bool(request is not None and deps.local_dev_user(request)),
-        "supabaseUrl": deps.supabase_url,
-        "supabaseAnonKey": deps.supabase_anon_key,
-        "supportEmail": deps.support_email,
-    }
-
-
-async def redeem_trial_invite(
-    payload: TrialInviteRedeemRequest,
-    *,
-    deps: GatewayAuthDependencies,
-) -> dict[str, Any]:
-    normalized = deps.normalize_email(payload.email)
-    token = str(payload.token or "").strip()
-    if not normalized or not token:
-        raise HTTPException(status_code=400, detail="Email and invite token are required.")
-
-    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
-    invites = await deps.supabase_rest_select(
-        "trial_invite_tokens",
-        {
-            "select": "id,access_grant_id,email,expires_at,redeemed_at,created_at",
-            "token_hash": f"eq.{token_hash}",
-            "limit": "1",
-        },
-    )
-    if not invites:
-        deps.gateway_log(logging.WARNING, "trial_invite_redeem_missing", email=normalized)
-        raise HTTPException(status_code=404, detail="Trial invite link is invalid.")
-
-    invite = invites[0]
-    if deps.normalize_email(str(invite.get("email") or "")) != normalized:
-        deps.gateway_log(logging.WARNING, "trial_invite_redeem_email_mismatch", email=normalized)
-        raise HTTPException(status_code=404, detail="Trial invite link is invalid.")
-
-    if invite.get("redeemed_at"):
-        raise HTTPException(status_code=409, detail="Trial invite link has already been used.")
-
-    invite_expires_at = deps.parse_datetime(invite.get("expires_at"))
-    if invite_expires_at and invite_expires_at <= deps.now_utc():
-        raise HTTPException(status_code=410, detail="Trial invite link has expired.")
-
-    grant_id = str(invite.get("access_grant_id") or "")
-    grants = await deps.supabase_rest_select(
-        "access_grants",
-        {
-            "select": "id,email,role,permissions,expires_at,granted_by_email,note,revoked_at,created_at",
-            "id": f"eq.{grant_id}",
-            "email": f"eq.{normalized}",
-            "role": "eq.trial",
-            "revoked_at": "is.null",
-            "limit": "1",
-        },
-    )
-    if not grants or not deps.is_grant_active(grants[0]):
-        raise HTTPException(status_code=410, detail="Trial access is no longer active.")
-
-    grant = grants[0]
-    redeemed_at = deps.now_utc().isoformat()
-    redeemed_rows = await deps.supabase_rest_write(
-        "PATCH",
-        "trial_invite_tokens",
-        body={
-            "redeemed_at": redeemed_at,
-            "redeemed_by_email": normalized,
-        },
-        params={"id": f"eq.{invite.get('id')}", "redeemed_at": "is.null"},
-    )
-    if not redeemed_rows:
-        raise HTTPException(status_code=409, detail="Trial invite link has already been used.")
-
-    has_account = await deps.supabase_admin_has_user(normalized)
-
-    deps.gateway_log(
-        logging.INFO,
-        "trial_invite_redeemed",
-        email=normalized,
-        grant_id=grant.get("id"),
-        invite_id=invite.get("id"),
-    )
-    return {
-        "ok": True,
-        "email": normalized,
-        "role": "trial",
-        "grantExpiresAt": grant.get("expires_at"),
-        "hasAccount": has_account,
-    }
-
-
-async def auth_lookup(email: str, *, deps: GatewayAuthDependencies) -> dict[str, Any]:
-    """Answer the one question the sign-in form asks: new here, or returning?
-
-    Signup is open, so this no longer decides whether the email is allowed
-    in — only whether to show "sign in" or "create account". Access grants
-    are still reported because they carry trial windows and staff roles,
-    but an email without one is a perfectly ordinary new customer.
-    """
-    normalized = deps.normalize_email(email)
-    if not normalized:
-        raise HTTPException(status_code=400, detail="Enter an email address.")
-
-    grants = await deps.fetch_access_grants(normalized)
-    strongest_grant = grants[0] if grants else None
-    is_super_admin = normalized in deps.super_admin_emails
-    has_account = await deps.supabase_admin_has_user(normalized)
-    role = strongest_grant.get("role") if strongest_grant else ("super_admin" if is_super_admin else None)
-    return {
-        "email": normalized,
-        "hasGrant": bool(strongest_grant or is_super_admin),
-        "hasAccount": has_account,
-        "role": role,
-        "grantExpiresAt": strongest_grant.get("expires_at") if strongest_grant else None,
-        "recommendedFlow": "sign_in" if has_account else "sign_up",
-    }
-
-
-async def auth_bootstrap(request: Request, *, deps: GatewayAuthDependencies) -> dict[str, Any]:
-    dev_user = deps.local_dev_user(request)
-    if dev_user is not None:
-        email = deps.normalize_email(str(dev_user.get("email") or "local-dev@localhost"))
-        return {
-            "authenticated": True,
-            "viewer": deps.build_self_serve_viewer(email),
-            "consent": {
-                "version": "local-dev",
-                "required": [],
-                "accepted": {},
-                "outstanding": [],
-                "satisfied": True,
-                "enforced": False,
-            },
-            "supportEmail": deps.support_email,
-        }
-    if not deps.auth_enabled():
-        return {
-            "authenticated": False,
-            "viewer": deps.build_locked_viewer(locked_reason="auth_misconfigured"),
-            "supportEmail": deps.support_email,
-        }
-
-    token = deps.bearer_token_from_request(request)
-    try:
-        user = await deps.fetch_supabase_user(token)
-    except SupabaseAuthTransientError as exc:
-        deps.gateway_log(logging.WARNING, "auth_bootstrap_transient", error=str(exc))
-        raise HTTPException(
-            status_code=503,
-            detail="Authentication backend temporarily unavailable. Please retry.",
-            headers={"Retry-After": "2"},
-        ) from exc
-    if not user or not user.get("email"):
-        return {
-            "authenticated": False,
-            "viewer": deps.build_locked_viewer(),
-            "supportEmail": deps.support_email,
-        }
-
-    viewer = await deps.resolve_viewer_from_email(str(user["email"]))
-
-    # Economy: every account gets its wallet and starting credits here, for
-    # every role. This used to run only for role == "trial", which is why a
-    # member/premium/admin account had no wallet row at all -- nothing else
-    # creates one -- and so could not be seen or credited from the admin
-    # console. Trial and general welcome grants are mutually exclusive so a
-    # trial account cannot receive two free allocations.
-    if user.get("id"):
-        try:
-            from core.economy import grant_signup_bonus, grant_trial_credits
-            if viewer.get("role") == "trial":
-                await grant_trial_credits(str(user["id"]))
-            else:
-                await grant_signup_bonus(str(user["id"]))
-        except Exception as _econ_exc:
-            deps.gateway_log(logging.WARNING, "credit_grant_failed", user_id=str(user.get("id")), error=str(_econ_exc))
-
-    consent = await deps.fetch_consent_status(
-        str(user.get("id") or ""), deps.normalize_email(str(user.get("email") or ""))
-    )
-    response: dict[str, Any] = {
-        "authenticated": True,
-        "viewer": viewer,
-        "consent": consent,
-        "supportEmail": deps.support_email,
-    }
-    fetch_improvement_preference = getattr(deps, "fetch_improvement_preference", None)
-    if fetch_improvement_preference is not None:
-        try:
-            response["privacyPreferences"] = await fetch_improvement_preference(
-                str(user.get("id") or ""),
-                deps.normalize_email(str(user.get("email") or "")),
-            )
-        except Exception as exc:  # noqa: BLE001 - optional preference fails closed
-            deps.gateway_log(
-                logging.WARNING,
-                "auth_bootstrap_privacy_preference_fetch_failed",
-                error=str(exc)[:300],
-            )
-    fetch_profile = getattr(deps, "fetch_profile", None)
-    user_id = user.get("id")
-    if fetch_profile is not None and user_id:
-        try:
-            response["profile"] = await fetch_profile(str(user_id))
-        except Exception as exc:  # noqa: bare-except-ok
-            # Profile fetch is best-effort — never block the bootstrap on it.
-            deps.gateway_log(logging.WARNING, "auth_bootstrap_profile_fetch_failed", error=str(exc))
-    return response
-
-
-def register_gateway_auth_routes(
-    app: FastAPI,
-    deps_factory: Callable[[], GatewayAuthDependencies],
-) -> None:
-    @app.post("/auth/telemetry")
-    async def auth_telemetry_route(payload: AuthTelemetryEvent, request: Request) -> dict[str, Any]:
-        return await auth_telemetry(payload, request, deps=deps_factory())
-
-    @app.get("/auth/config")
-    async def auth_config_route(request: Request) -> dict[str, Any]:
-        return await auth_config(request, deps=deps_factory())
-
-    @app.post("/auth/trial-invite/redeem")
-    async def redeem_trial_invite_route(payload: TrialInviteRedeemRequest) -> dict[str, Any]:
-        return await redeem_trial_invite(payload, deps=deps_factory())
-
-    @app.get("/auth/lookup")
-    async def auth_lookup_route(email: str) -> dict[str, Any]:
-        return await auth_lookup(email, deps=deps_factory())
-
-    @app.get("/api/auth/email-status")
-    async def api_auth_email_status_alias_route(email: str) -> dict[str, Any]:
-        return await auth_lookup(email, deps=deps_factory())
-
-    @app.get("/api/auth/lookup")
-    async def api_auth_lookup_alias_route(email: str) -> dict[str, Any]:
-        return await auth_lookup(email, deps=deps_factory())
-
-    @app.get("/auth/bootstrap")
-    async def auth_bootstrap_route(request: Request) -> dict[str, Any]:
-        return await auth_bootstrap(request, deps=deps_factory())
-```
-
-## `web/routes/gateway_bridge_covers.py`
-
-```python
-from __future__ import annotations
-
-import asyncio
-import json
-import logging
-import os
-import re
-from dataclasses import dataclass
-from datetime import datetime
-from pathlib import Path
-from typing import Any, Awaitable, Callable
-
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, RedirectResponse, Response
-from PIL import Image, ImageDraw, ImageFont
-
-from web.sidecar_upload_helpers import record_cover_upload_meta, save_cover_upload_as_png
-
-
-@dataclass(frozen=True)
-class GatewayBridgeCoverDependencies:
-    require_authenticated_user: Callable[[Request], Awaitable[dict[str, Any]]]
-    resolve_authorized_project_dir: Callable[[str, str], Awaitable[Path]]
-    regenerate_project_cover: Callable[[str, Path], Awaitable[dict[str, Any]]]
-    read_json_if_exists: Callable[[Path, Any], Any]
-    phase_completion_state: Callable[[Path, dict[str, Any]], dict[int, bool]]
-    get_assets_persistence: Callable[[Any], Any]
-    touch_user_project_row: Callable[..., Awaitable[None]]
-    now_utc: Callable[[], datetime]
-    gateway_log: Callable[..., None]
-    # Tests set True so regenerate finishes before the HTTP handler returns.
-    # Production returns 202 the moment the job is queued.
-    run_directory_jobs_inline: bool = False
-    schedule_background: Callable[[Awaitable[Any]], Any] | None = None
-
-
-_COVER_JOBS: set[asyncio.Task[Any]] = set()
-
-
-def _schedule_cover_job(coro: Awaitable[Any]) -> asyncio.Task[Any]:
-    task = asyncio.create_task(coro)
-    _COVER_JOBS.add(task)
-    task.add_done_callback(_COVER_JOBS.discard)
-    return task
-
-
-COVER_REDIRECT_CACHE_CONTROL = "private, max-age=3300"
-COVER_PLACEHOLDER_CACHE_CONTROL = "private, max-age=300"
-COVER_MIN_VALID_SIZE = 10240
-COVER_PLACEHOLDERS = (
-    "/storyboard-01.jpg",
-    "/storyboard-02.jpg",
-    "/storyboard-03.jpg",
-    "/storyboard-04.jpg",
-    "/storyboard-05.jpg",
-    "/storyboard-06.jpg",
-    "/timeline-01.jpg",
-    "/timeline-02.jpg",
-    "/timeline-03.jpg",
-)
-
-
-def placeholder_project_cover_url(project_id: str) -> str:
-    seed = sum(ord(ch) for ch in str(project_id or "project"))
-    return COVER_PLACEHOLDERS[seed % len(COVER_PLACEHOLDERS)]
-
-
-def bridge_cover_is_valid(project_dir: Path) -> bool:
-    cover_path = project_dir / "reports" / "project_cover.png"
-    try:
-        if not cover_path.exists() or not cover_path.is_file():
-            return False
-        if cover_path.stat().st_size >= COVER_MIN_VALID_SIZE:
-            return True
-        with Image.open(cover_path) as image:
-            image.verify()
-        return True
-    except (OSError, ValueError):
-        return False
-
-
-def bridge_cover_heal_allowed(project_dir: Path, *, deps: GatewayBridgeCoverDependencies) -> bool:
-    manifest = deps.read_json_if_exists(project_dir / "project_manifest.json", {})
-    if not isinstance(manifest, dict):
-        manifest = {}
-    phase4 = (manifest.get("phases") or {}).get("phase_4") or {}
-    if isinstance(phase4, dict) and str(phase4.get("status") or "").strip().lower() == "complete":
-        return True
-    try:
-        completion = deps.phase_completion_state(project_dir, manifest)
-        if completion.get(4):
-            return True
-    except Exception:  # noqa: bare-except-ok
-        pass
-    # Story Atom package projects often never stamp phase_4 on the hydrate
-    # scaffold. A cover sidecar or packaged cast refs still means the poster
-    # is allowed to launch / heal instead of 204 / 409 forever.
-    meta = project_dir / "reports" / "project_cover_meta.json"
-    if meta.is_file():
-        return True
-    try:
-        from pipeline.storyatom.packages import PackageRegistry, packages_available
-
-        if packages_available(project_dir) and PackageRegistry.load(project_dir).of_kind(
-            "cast_base", "cast_variant"
-        ):
-            return True
-    except Exception:  # noqa: bare-except-ok
-        pass
-    return False
-
-
-def bridge_cover_excerpt(project_dir: Path, *, deps: GatewayBridgeCoverDependencies) -> str:
-    candidates = (
-        project_dir / "reports" / "project_cover_meta.json",
-        project_dir / "source_files" / "onboarding_config.json",
-        project_dir / "creative_output" / "creative_output.md",
-        project_dir / "creative_output" / "outline_skeleton.md",
-    )
-    meta = deps.read_json_if_exists(candidates[0], {})
-    if isinstance(meta, dict) and isinstance(meta.get("summary"), str) and meta["summary"].strip():
-        return meta["summary"].strip()
-    onboarding = deps.read_json_if_exists(candidates[1], {})
-    if isinstance(onboarding, dict):
-        for key in ("extraDetails", "initialDescription", "logline", "synopsis"):
-            value = str(onboarding.get(key) or "").strip()
-            if value:
-                return value
-    for path in candidates[2:]:
-        if not path.exists():
-            continue
-        try:
-            text = path.read_text(encoding="utf-8", errors="ignore")
-        except OSError:
-            continue
-        cleaned: list[str] = []
-        for line in text.splitlines():
-            stripped = re.sub(r"^\s*(?:#+|\*\*|///+|//:|/:|\||[-*])\s*", "", line).strip(" *`")
-            if len(stripped) >= 24:
-                cleaned.append(stripped)
-            if len(" ".join(cleaned)) > 320:
-                break
-        if cleaned:
-            return " ".join(cleaned)[:620]
-    return "A cinematic Morpheus Wire project is ready for review."
-
-
-def _graph_nodes(value: Any, id_key: str) -> list[tuple[str, dict[str, Any]]]:
-    """Read either the legacy registry or Story Atom's canonical node list."""
-    if isinstance(value, dict):
-        return [
-            (str(node_id), node)
-            for node_id, node in value.items()
-            if isinstance(node, dict)
-        ]
-    if isinstance(value, list):
-        return [
-            (str(node.get(id_key) or node.get("id") or ""), node)
-            for node in value
-            if isinstance(node, dict) and (node.get(id_key) or node.get("id"))
-        ]
-    return []
-
-
-def bridge_cover_entities(project_dir: Path, *, deps: GatewayBridgeCoverDependencies) -> list[dict[str, Any]]:
-    graph = deps.read_json_if_exists(project_dir / "graph" / "narrative_graph.json", {})
-    if not isinstance(graph, dict):
-        return []
-    counts: dict[str, int] = {}
-    for state in (graph.get("cast_frame_states") or {}).values():
-        if isinstance(state, dict) and state.get("cast_id"):
-            counts[str(state["cast_id"])] = counts.get(str(state["cast_id"]), 0) + 1
-    entities: list[dict[str, Any]] = []
-    for cast_id, node in _graph_nodes(graph.get("cast"), "cast_id"):
-        identity = node.get("identity") if isinstance(node.get("identity"), dict) else {}
-        entities.append(
-            {
-                "name": str(node.get("display_name") or node.get("name") or cast_id),
-                "entityType": "cast",
-                "frameCount": counts.get(str(cast_id), 0),
-                "description": str(
-                    node.get("description")
-                    or identity.get("physical_description")
-                    or identity.get("wardrobe_description")
-                    or ""
-                ).strip(),
-            }
-        )
-    for location_id, node in _graph_nodes(graph.get("locations"), "location_id"):
-        entities.append(
-            {
-                "name": str(node.get("name") or location_id),
-                "entityType": "location",
-                "frameCount": 0,
-                "description": str(node.get("description") or node.get("atmosphere") or "").strip(),
-            }
-        )
-    entities.sort(key=lambda item: (-int(item.get("frameCount") or 0), str(item.get("name") or "")))
-    return entities[:3]
-
-
-def bridge_cover_font(size: int, *, bold: bool = False) -> ImageFont.ImageFont:
-    names = ("DejaVuSans-Bold.ttf", "DejaVuSans.ttf") if bold else ("DejaVuSans.ttf", "DejaVuSans-Bold.ttf")
-    for name in names:
-        try:
-            return ImageFont.truetype(name, size=size)
-        except Exception:  # noqa: bare-except-ok
-            continue
-    return ImageFont.load_default()
-
-
-def bridge_cover_lines(
-    draw: ImageDraw.ImageDraw,
-    text: str,
-    font: ImageFont.ImageFont,
-    *,
-    max_width: int,
-    max_lines: int,
-) -> list[str]:
-    words = str(text or "").replace("\n", " ").split()
-    lines: list[str] = []
-    current = ""
-    for word in words:
-        candidate = f"{current} {word}".strip()
-        if not current or draw.textlength(candidate, font=font) <= max_width:
-            current = candidate
-            continue
-        lines.append(current)
-        current = word
-        if len(lines) >= max_lines:
-            break
-    if current and len(lines) < max_lines:
-        lines.append(current)
-    if len(lines) == max_lines and len(words) > len(" ".join(lines).split()):
-        lines[-1] = lines[-1].rstrip(".") + "..."
-    return lines
-
-
-def write_bridge_cover_fallback(project_dir: Path, payload: dict[str, Any]) -> Path:
-    width, height = 1536, 2048
-    image = Image.new("RGB", (width, height), (8, 11, 18))
-    draw = ImageDraw.Draw(image)
-    for y in range(height):
-        t = y / max(height - 1, 1)
-        draw.line((0, y, width, y), fill=(int(9 + 30 * t), int(14 + 20 * t), int(24 + 36 * t)))
-
-    accent = (94, 216, 255)
-    warm = (255, 210, 138)
-    draw.rectangle((78, 88, width - 78, height - 88), outline=(229, 237, 247), width=5)
-    draw.rectangle((116, 126, width - 116, height - 126), outline=accent, width=2)
-    draw.line((166, 346, width - 166, 346), fill=warm, width=4)
-    draw.line((166, height - 374, width - 166, height - 374), fill=accent, width=4)
-
-    title_font = bridge_cover_font(106, bold=True)
-    body_font = bridge_cover_font(40)
-    small_font = bridge_cover_font(30, bold=True)
-
-    y = 430
-    title = str(payload.get("projectName") or project_dir.name).strip().upper()
-    for line in bridge_cover_lines(draw, title, title_font, max_width=width - 300, max_lines=4):
-        bbox = draw.textbbox((0, 0), line, font=title_font)
-        draw.text(((width - (bbox[2] - bbox[0])) / 2, y), line, font=title_font, fill=(246, 250, 255))
-        y += (bbox[3] - bbox[1]) + 18
-
-    summary = str(payload.get("summary") or "").strip()
-    y = max(y + 110, 1110)
-    for line in bridge_cover_lines(draw, summary, body_font, max_width=width - 360, max_lines=8):
-        draw.text((180, y), line, font=body_font, fill=(218, 228, 239))
-        bbox = draw.textbbox((180, y), line, font=body_font)
-        y += (bbox[3] - bbox[1]) + 12
-
-    entity_names = " / ".join(
-        str(item.get("name") or "").strip()
-        for item in (payload.get("topEntities") or [])[:3]
-        if item.get("name")
-    )
-    if entity_names:
-        footer_y = height - 306
-        for line in bridge_cover_lines(draw, entity_names.upper(), small_font, max_width=width - 320, max_lines=2):
-            draw.text((180, footer_y), line, font=small_font, fill=(170, 226, 255))
-            bbox = draw.textbbox((180, footer_y), line, font=small_font)
-            footer_y += (bbox[3] - bbox[1]) + 10
-
-    draw.text((180, height - 188), "MORPHEUS WIRE PROJECT COVER", font=small_font, fill=(116, 132, 150))
-    cover_path = project_dir / "reports" / "project_cover.png"
-    cover_path.parent.mkdir(parents=True, exist_ok=True)
-    image.save(cover_path, format="PNG", optimize=True)
-    return cover_path
-
-
-def write_bridge_cover_meta(
-    project_dir: Path,
-    payload: dict[str, Any],
-    *,
-    status: str,
-    deps: GatewayBridgeCoverDependencies,
-) -> None:
-    reports_dir = project_dir / "reports"
-    reports_dir.mkdir(parents=True, exist_ok=True)
-    now = deps.now_utc().isoformat()
-    summary_path = reports_dir / "project_cover_summary.md"
-    meta_path = reports_dir / "project_cover_meta.json"
-    summary_path.write_text(
-        "\n".join(
-            [
-                "# Project Cover Summary",
-                "",
-                f"- Project: `{payload.get('projectName') or project_dir.name}`",
-                "",
-                str(payload.get("summary") or "").strip(),
-                "",
-            ]
-        ),
-        encoding="utf-8",
-    )
-    meta = dict(payload)
-    meta.update(
-        {
-            "imagePath": "reports/project_cover.png",
-            "summaryPath": "reports/project_cover_summary.md",
-            "model": "local/bridge-fallback-poster",
-            "generationStatus": status,
-            "generatedAt": now,
-        }
-    )
-    meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
-
-    manifest_path = project_dir / "project_manifest.json"
-    manifest = deps.read_json_if_exists(manifest_path, {})
-    if isinstance(manifest, dict):
-        project = manifest.setdefault("project", {})
-        if not isinstance(project, dict):
-            project = {}
-            manifest["project"] = project
-        cover = {
-            "imagePath": "reports/project_cover.png",
-            "summaryPath": "reports/project_cover_summary.md",
-            "metaPath": "reports/project_cover_meta.json",
-            "summary": str(payload.get("summary") or "").strip(),
-            "generationStatus": status,
-            "generatedAt": now,
-        }
-        project["cover"] = cover
-        project["coverImagePath"] = cover["imagePath"]
-        project["coverSummaryPath"] = cover["summaryPath"]
-        project["coverMetaPath"] = cover["metaPath"]
-        tmp_path = manifest_path.with_suffix(".json.tmp")
-        tmp_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-        os.replace(tmp_path, manifest_path)
-
-
-def build_bridge_cover_payload(project_dir: Path, *, deps: GatewayBridgeCoverDependencies) -> dict[str, Any]:
-    manifest = deps.read_json_if_exists(project_dir / "project_manifest.json", {})
-    onboarding = deps.read_json_if_exists(project_dir / "source_files" / "onboarding_config.json", {})
-    if not isinstance(manifest, dict):
-        manifest = {}
-    if not isinstance(onboarding, dict):
-        onboarding = {}
-    return {
-        "projectName": manifest.get("projectName") or onboarding.get("projectName") or project_dir.name,
-        "mediaStyle": onboarding.get("mediaStyle") or "live_clear",
-        "summary": bridge_cover_excerpt(project_dir, deps=deps),
-        "tagline": "",
-        "topEntities": bridge_cover_entities(project_dir, deps=deps),
-    }
-
-
-async def ensure_bridge_project_cover(
-    project_id: str,
-    owner_user_id: str,
-    project_dir: Path,
-    *,
-    deps: GatewayBridgeCoverDependencies,
-) -> bool:
-    cover_path = project_dir / "reports" / "project_cover.png"
-    sync_status = "existing"
-    if not bridge_cover_is_valid(project_dir):
-        if not bridge_cover_heal_allowed(project_dir, deps=deps):
-            return False
-        payload = build_bridge_cover_payload(project_dir, deps=deps)
-        write_bridge_cover_fallback(project_dir, payload)
-        write_bridge_cover_meta(project_dir, payload, status="healed_fallback", deps=deps)
-        sync_status = "healed_fallback"
-        deps.gateway_log(
-            logging.INFO,
-            "bridge_cover_auto_healed",
-            project_id=project_id,
-            cover_path=str(cover_path),
-        )
-    else:
-        cover_meta = deps.read_json_if_exists(project_dir / "reports" / "project_cover_meta.json", {})
-        if isinstance(cover_meta, dict):
-            sync_status = str(cover_meta.get("generationStatus") or sync_status).strip() or sync_status
-
-    persistence = deps.get_assets_persistence(None)
-    if persistence is not None:
-        # ensure_asset_synced() defaults to re-verifying the project row on
-        # every call (see persistence/assets/core.py). Looping it over 4
-        # files without _skip_ensure_project meant every /cover request
-        # re-ran ensure_project() -- 2 Supabase round trips -- four times in
-        # a row, observed live adding up to a ~20s hang on every cover load
-        # (all cards falling back to the placeholder). Verify the project
-        # row once up front instead, same pattern as the fix in
-        # persistence/projects.py:ensure_project's own export-sync call.
-        try:
-            await persistence.ensure_project(project_dir)
-        except Exception as exc:
-            deps.gateway_log(
-                logging.WARNING,
-                "bridge_cover_heal_ensure_project_failed",
-                project_id=project_id,
-                error=str(exc)[:300],
-            )
-        for rel in (
-            "reports/project_cover.png",
-            "reports/project_cover_summary.md",
-            "reports/project_cover_meta.json",
-            "project_manifest.json",
-        ):
-            path = project_dir / rel
-            if not path.exists() or not path.is_file():
-                continue
-            try:
-                await persistence.ensure_asset_synced(
-                    project_dir,
-                    rel,
-                    local_path=path,
-                    metadata={"source": "bridge_cover_heal", "status": sync_status},
-                    _skip_ensure_project=True,
-                )
-            except Exception as exc:
-                deps.gateway_log(
-                    logging.WARNING,
-                    "bridge_cover_heal_sync_failed",
-                    project_id=project_id,
-                    rel_path=rel,
-                    error=str(exc)[:300],
-                )
-    try:
-        await deps.touch_user_project_row(
-            owner_user_id,
-            project_id,
-            cover_image_url=f"/bridge/projects/{project_id}/cover?v={cover_path.stat().st_mtime_ns}",
-        )
-    except Exception as exc:
-        deps.gateway_log(
-            logging.WARNING,
-            "bridge_cover_heal_project_row_patch_failed",
-            project_id=project_id,
-            error=str(exc)[:300],
-        )
-    return bridge_cover_is_valid(project_dir)
-
-
-async def sync_bridge_project_cover_outputs(
-    project_id: str,
-    project_dir: Path,
-    *,
-    status: str,
-    deps: GatewayBridgeCoverDependencies,
-) -> None:
-    persistence = deps.get_assets_persistence(None)
-    if persistence is None:
-        return
-    for rel in (
-        "reports/project_cover.png",
-        "reports/project_cover_summary.md",
-        "reports/project_cover_meta.json",
-        "project_manifest.json",
-    ):
-        path = project_dir / rel
-        if not path.exists() or not path.is_file():
-            continue
-        try:
-            await persistence.ensure_asset_synced(
-                project_dir,
-                rel,
-                local_path=path,
-                metadata={"source": "bridge_project_cover", "status": status},
-            )
-        except Exception as exc:
-            deps.gateway_log(
-                logging.WARNING,
-                "bridge_cover_sync_failed",
-                project_id=project_id,
-                rel_path=rel,
-                status=status,
-                error=str(exc)[:300],
-            )
-
-
-async def touch_bridge_project_cover_row(
-    owner_user_id: str,
-    project_id: str,
-    image_url: str,
-    *,
-    cover_summary: str | None = None,
-    cover_generation_status: str | None = None,
-    deps: GatewayBridgeCoverDependencies,
-    event_name: str,
-) -> None:
-    try:
-        kwargs: dict[str, Any] = {"cover_image_url": image_url}
-        summary: dict[str, Any] = {}
-        if cover_summary is not None:
-            summary["coverSummary"] = cover_summary
-        if cover_generation_status:
-            summary["coverGenerationStatus"] = cover_generation_status
-        if summary:
-            kwargs["manifest_summary"] = summary
-        await deps.touch_user_project_row(
-            owner_user_id,
-            project_id,
-            **kwargs,
-        )
-    except Exception as exc:
-        deps.gateway_log(
-            logging.WARNING,
-            event_name,
-            project_id=project_id,
-            error=str(exc)[:300],
-        )
-
-
-def bridge_project_cover_response(
-    project_id: str,
-    project_dir: Path,
-    *,
-    deps: GatewayBridgeCoverDependencies,
-) -> dict[str, Any]:
-    cover_path = project_dir / "reports" / "project_cover.png"
-    meta = deps.read_json_if_exists(project_dir / "reports" / "project_cover_meta.json", {})
-    meta = meta if isinstance(meta, dict) else {}
-    image_url = f"/bridge/projects/{project_id}/cover?v={cover_path.stat().st_mtime_ns}"
-    cover_summary = str(meta.get("summary") or "").strip() or None
-    return {
-        "applied": True,
-        "projectId": project_id,
-        "path": "reports/project_cover.png",
-        "imageUrl": image_url,
-        "coverImageUrl": image_url,
-        "coverSummary": cover_summary,
-        "generationStatus": meta.get("generationStatus"),
-        "bytes": cover_path.stat().st_size,
-    }
-
-
-# Projects whose row has already been told a cover exists, so a hot dashboard
-# cannot re-patch on every cover GET.
-_cover_row_stamped: set[str] = set()
-_COVER_ROW_STAMPED_MAX = 500
-
-
-def reset_cover_row_stamp_memo() -> None:
-    """Drop the per-process stamp memo (tests)."""
-    _cover_row_stamped.clear()
-
-
-def _remember_project_cover_url(
-    project_id: str,
-    owner_user_id: str,
-    *,
-    deps: GatewayBridgeCoverDependencies,
-) -> None:
-    """Record that this project has a cover, at most once per pod.
-
-    Deliberately NOT awaited by the request: serving the image must not block
-    on a database write. Deliberately versionless too -- a request-time token
-    would differ on every GET, so each fetch would patch the row again AND
-    hand the browser a new cache key for an image that never changed. The heal
-    and upload paths stamp a real mtime when they run locally; this write only
-    needs to answer "does a cover exist at all?" for row-only summaries.
-    """
-    if project_id in _cover_row_stamped:
-        return
-    _cover_row_stamped.add(project_id)
-    if len(_cover_row_stamped) > _COVER_ROW_STAMPED_MAX:
-        _cover_row_stamped.clear()
-        _cover_row_stamped.add(project_id)
-
-    async def _patch() -> None:
-        try:
-            await deps.touch_user_project_row(
-                owner_user_id,
-                project_id,
-                cover_image_url=f"/bridge/projects/{project_id}/cover",
-            )
-        except Exception as exc:  # noqa: BLE001
-            _cover_row_stamped.discard(project_id)
-            deps.gateway_log(
-                logging.WARNING,
-                "bridge_cover_project_row_patch_failed",
-                project_id=project_id,
-                error=str(exc)[:300],
-            )
-
-    task = asyncio.create_task(_patch())
-    _cover_row_patch_tasks.add(task)
-    task.add_done_callback(_cover_row_patch_tasks.discard)
-
-
-_cover_row_patch_tasks: set[asyncio.Task[None]] = set()
-
-
-async def bridge_project_cover(
-    project_id: str,
-    request: Request,
-    *,
-    deps: GatewayBridgeCoverDependencies,
-):
-    user = await deps.require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
-
-    persistence = deps.get_assets_persistence(None)
-    if persistence is not None:
-        try:
-            signed_url = await persistence.get_signed_url_for_rel_path(
-                project_dir,
-                "reports/project_cover.png",
-            )
-            # The cover exists in Storage. Record that on the row so row-only
-            # summaries (cold pod, project dir absent) and the dashboard's
-            # listing fallback stop reporting "no cover" for a project that
-            # demonstrably has one. Best-effort: serving the image must never
-            # fail because the bookkeeping write did.
-            _remember_project_cover_url(project_id, owner_user_id, deps=deps)
-            return RedirectResponse(
-                signed_url,
-                status_code=307,
-                headers={"Cache-Control": COVER_REDIRECT_CACHE_CONTROL},
-            )
-        except FileNotFoundError:
-            pass
-        except Exception as exc:
-            deps.gateway_log(
-                logging.WARNING,
-                "bridge_cover_signed_url_failed",
-                project_id=project_id,
-                error=str(exc),
-            )
-        if await ensure_bridge_project_cover(project_id, owner_user_id, project_dir, deps=deps):
-            try:
-                signed_url = await persistence.get_signed_url_for_rel_path(
-                    project_dir,
-                    "reports/project_cover.png",
-                )
-                return RedirectResponse(
-                    signed_url,
-                    status_code=307,
-                    headers={"Cache-Control": COVER_REDIRECT_CACHE_CONTROL},
-                )
-            except Exception as exc:
-                deps.gateway_log(
-                    logging.WARNING,
-                    "bridge_cover_healed_signed_url_failed",
-                    project_id=project_id,
-                    error=str(exc),
-                )
-
-    if await ensure_bridge_project_cover(project_id, owner_user_id, project_dir, deps=deps):
-        return FileResponse(
-            project_dir / "reports" / "project_cover.png",
-            headers={"Cache-Control": COVER_REDIRECT_CACHE_CONTROL},
-        )
-
-    deps.gateway_log(
-        logging.INFO,
-        "bridge_cover_missing",
-        project_id=project_id,
-    )
-    return Response(status_code=204, headers={"Cache-Control": COVER_PLACEHOLDER_CACHE_CONTROL})
-
-
-async def bridge_upload_project_cover(
-    project_id: str,
-    request: Request,
-    file: UploadFile,
-    *,
-    deps: GatewayBridgeCoverDependencies,
-) -> dict[str, Any]:
-    user = await deps.require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
-
-    if file.content_type and not file.content_type.startswith("image/"):
-        raise HTTPException(
-            status_code=400,
-            detail=f"Cover must be an image, got {file.content_type}",
-        )
-
-    data = await file.read()
-    save_cover_upload_as_png(project_dir, data)
-    record_cover_upload_meta(project_dir)
-    if not bridge_cover_is_valid(project_dir):
-        raise HTTPException(status_code=415, detail="Uploaded cover did not produce a valid image.")
-
-    await sync_bridge_project_cover_outputs(project_id, project_dir, status="uploaded", deps=deps)
-    response = bridge_project_cover_response(project_id, project_dir, deps=deps)
-    await touch_bridge_project_cover_row(
-        owner_user_id,
-        project_id,
-        str(response["coverImageUrl"]),
-        cover_summary=response.get("coverSummary"),
-        deps=deps,
-        event_name="bridge_cover_upload_project_row_patch_failed",
-    )
-    deps.gateway_log(
-        logging.INFO,
-        "bridge_cover_uploaded",
-        project_id=project_id,
-        bytes=response["bytes"],
-    )
-    return response
-
-
-async def _finish_project_cover_regenerate(
-    owner_user_id: str,
-    project_id: str,
-    project_dir: Path,
-    *,
-    deps: GatewayBridgeCoverDependencies,
-) -> dict[str, Any]:
-    """Hydrate project data, pick a random SA narrative, render the poster."""
-    result: dict[str, Any] = {}
-    fallback_reason = ""
-    try:
-        result = await deps.regenerate_project_cover(project_id, project_dir) or {}
-    except Exception as exc:
-        fallback_reason = str(exc)[:500]
-        deps.gateway_log(
-            logging.WARNING,
-            "bridge_cover_regenerate_failed_writing_fallback",
-            project_id=project_id,
-            error=fallback_reason,
-        )
-
-    if not bridge_cover_is_valid(project_dir):
-        payload = build_bridge_cover_payload(project_dir, deps=deps)
-        write_bridge_cover_fallback(project_dir, payload)
-        write_bridge_cover_meta(project_dir, payload, status="regenerate_fallback", deps=deps)
-        result = {
-            **result,
-            "generationStatus": "regenerate_fallback",
-            "generationError": fallback_reason or "regenerate_missing_valid_output",
-        }
-
-    status = str(result.get("generationStatus") or "").strip() or "generated"
-    await sync_bridge_project_cover_outputs(project_id, project_dir, status=status, deps=deps)
-    response = bridge_project_cover_response(project_id, project_dir, deps=deps)
-    if result.get("generationStatus") and not response.get("generationStatus"):
-        response["generationStatus"] = result.get("generationStatus")
-    await touch_bridge_project_cover_row(
-        owner_user_id,
-        project_id,
-        str(response["coverImageUrl"]),
-        cover_summary=response.get("coverSummary"),
-        cover_generation_status=str(response.get("generationStatus") or status),
-        deps=deps,
-        event_name="bridge_cover_regenerate_project_row_patch_failed",
-    )
-
-    deps.gateway_log(
-        logging.INFO,
-        "bridge_cover_regenerated",
-        project_id=project_id,
-        status=str(response.get("generationStatus") or result.get("generationStatus") or ""),
-        narrative_id=str(result.get("narrativeId") or ""),
-    )
-    return response
-
-
-async def bridge_regenerate_project_cover(
-    project_id: str,
-    request: Request,
-    *,
-    deps: GatewayBridgeCoverDependencies,
-) -> dict[str, Any]:
-    user = await deps.require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
-
-    # Cover art is built FROM the project's reference media -- the poster prompt
-    # feeds on approved cast states, location plates and props (see
-    # pipeline/project_cover.project_cover_reference_image_paths). Before
-    # references render there is nothing to compose from, so a "regenerate"
-    # could only ever produce the generic fallback poster and would bill the
-    # user for it. Refuse with a reason the studio can show verbatim instead of
-    # silently handing back the same placeholder.
-    if not bridge_cover_heal_allowed(project_dir, deps=deps):
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                "Cover art needs your project's reference images. "
-                "Progress the project further to unlock cover generation — "
-                "once entity references finish rendering you can generate a cover."
-            ),
-        )
-
-    existing_meta = deps.read_json_if_exists(project_dir / "reports" / "project_cover_meta.json", {})
-    existing_summary = None
-    if isinstance(existing_meta, dict):
-        existing_summary = str(existing_meta.get("summary") or "").strip() or None
-    existing_url = f"/bridge/projects/{project_id}/cover"
-    cover_file = project_dir / "reports" / "project_cover.png"
-    if cover_file.exists():
-        existing_url = f"{existing_url}?v={cover_file.stat().st_mtime_ns}"
-
-    await touch_bridge_project_cover_row(
-        owner_user_id,
-        project_id,
-        existing_url,
-        cover_summary=existing_summary,
-        cover_generation_status="queued",
-        deps=deps,
-        event_name="bridge_cover_regenerate_queued_row_patch_failed",
-    )
-
-    queued = {
-        "accepted": True,
-        "applied": False,
-        "projectId": project_id,
-        "path": "reports/project_cover.png",
-        "imageUrl": existing_url,
-        "coverImageUrl": existing_url,
-        "coverSummary": existing_summary,
-        "generationStatus": "queued",
-    }
-
-    if deps.run_directory_jobs_inline:
-        finished = await _finish_project_cover_regenerate(
-            owner_user_id,
-            project_id,
-            project_dir,
-            deps=deps,
-        )
-        return {**finished, "accepted": True}
-
-    scheduler = deps.schedule_background or _schedule_cover_job
-    scheduler(
-        _finish_project_cover_regenerate(
-            owner_user_id,
-            project_id,
-            project_dir,
-            deps=deps,
-        )
-    )
-    deps.gateway_log(
-        logging.INFO,
-        "bridge_cover_regenerate_queued",
-        project_id=project_id,
-    )
-    return queued
-
-
-def register_gateway_bridge_cover_routes(
-    app: FastAPI,
-    deps_factory: Callable[[], GatewayBridgeCoverDependencies],
-) -> None:
-    @app.get("/bridge/projects/{project_id}/cover")
-    async def bridge_project_cover_route(project_id: str, request: Request):
-        return await bridge_project_cover(project_id, request, deps=deps_factory())
-
-    @app.post("/bridge/projects/{project_id}/cover")
-    async def bridge_upload_project_cover_route(
-        project_id: str,
-        request: Request,
-        file: UploadFile = File(...),
-    ) -> dict[str, Any]:
-        return await bridge_upload_project_cover(project_id, request, file, deps=deps_factory())
-
-    @app.post("/bridge/projects/{project_id}/cover/regenerate")
-    async def bridge_regenerate_project_cover_route(project_id: str, request: Request):
-        from fastapi.responses import JSONResponse
-
-        result = await bridge_regenerate_project_cover(project_id, request, deps=deps_factory())
-        status_code = 202 if result.get("generationStatus") == "queued" else 200
-        return JSONResponse(status_code=status_code, content=result)
-```
-
-## `web/routes/gateway_bridge_jobs.py`
-
-```python
-from __future__ import annotations
-
-from dataclasses import dataclass
-from typing import Any, Awaitable, Callable
-
-from fastapi import FastAPI, Request
-
-
-@dataclass(frozen=True)
-class GatewayBridgeJobDependencies:
-    require_authenticated_user: Callable[[Request], Awaitable[dict[str, Any]]]
-    resolve_authorized_project_dir: Callable[[str, str], Awaitable[Any]]
-    supabase_rest_write: Callable[..., Awaitable[list[dict[str, Any]]]]
-
-
-async def bridge_cancel_project_jobs(
-    project_id: str,
-    request: Request,
-    *,
-    deps: GatewayBridgeJobDependencies,
-) -> dict[str, Any]:
-    user = await deps.require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    await deps.resolve_authorized_project_dir(owner_user_id, project_id)
-
-    # Split the PATCH by claim state. A `running` row must go through the
-    # `cancel_requested` request status so its owning worker observes the flag
-    # and stops the subprocess it spawned. A `queued` row has no owner, and
-    # nothing would ever transition it out of `cancel_requested` (the claim RPC
-    # filters `cancel_requested = false`), so park it in the terminal cancelled
-    # shape — status='error' + cancel_requested=True — which /retry and
-    # /clear-failure accept.
-    #
-    # `queued` goes first: a row claimed between the two PATCHes moves
-    # queued -> running, so cancelling `running` last still catches it. The
-    # reverse order leaves that window uncancelled by either statement.
-    queued_rows = await deps.supabase_rest_write(
-        "PATCH",
-        "morpheuswire_pipeline_jobs",
-        params={
-            "project_id": f"eq.{project_id}",
-            "status": "eq.queued",
-        },
-        body={
-            "status": "error",
-            "cancel_requested": True,
-            "message": "Cancelled from bridge fallback before a worker claimed the job",
-        },
-    )
-    running_rows = await deps.supabase_rest_write(
-        "PATCH",
-        "morpheuswire_pipeline_jobs",
-        params={
-            "project_id": f"eq.{project_id}",
-            "status": "eq.running",
-        },
-        body={
-            "status": "cancel_requested",
-            "cancel_requested": True,
-            "message": "Cancellation requested from bridge fallback",
-        },
-    )
-    cancelled_ids = [
-        str(row.get("job_key") or row.get("id") or "")
-        for row in [*queued_rows, *running_rows]
-    ]
-    return {"cancelled": cancelled_ids, "count": len(cancelled_ids)}
-
-
-def register_gateway_bridge_job_routes(
-    app: FastAPI,
-    deps_factory: Callable[[], GatewayBridgeJobDependencies],
-) -> None:
-    @app.post("/bridge/projects/{project_id}/cancel-jobs")
-    async def bridge_cancel_project_jobs_route(project_id: str, request: Request) -> dict[str, Any]:
-        return await bridge_cancel_project_jobs(project_id, request, deps=deps_factory())
-```
-
-## `web/routes/gateway_bridge_leases.py`
-
-```python
-from __future__ import annotations
-
-import logging
-from dataclasses import dataclass
-from typing import Any, Awaitable, Callable
-
-from fastapi import FastAPI, Request
-
-
-@dataclass(frozen=True)
-class GatewayBridgeLeaseDependencies:
-    require_authenticated_user: Callable[[Request], Awaitable[dict[str, Any]]]
-    resolve_authorized_project_dir: Callable[[str, str], Awaitable[Any]]
-    session_id_from_request: Callable[[Request], str]
-    implicit_session_id: Callable[[str], str]
-    upsert_write_lease: Callable[..., Any]
-    write_lease_payload: Callable[[str, str, str], dict[str, Any] | None]
-    gateway_log: Callable[..., None]
-
-
-async def bridge_claim_write_lease(
-    project_id: str,
-    request: Request,
-    *,
-    deps: GatewayBridgeLeaseDependencies,
-) -> dict[str, Any]:
-    user = await deps.require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    owner_email = str(user.get("email") or "")
-    await deps.resolve_authorized_project_dir(owner_user_id, project_id)
-    session_id = deps.session_id_from_request(request) or deps.implicit_session_id(owner_user_id)
-    lease = deps.upsert_write_lease(
-        project_id,
-        owner_user_id,
-        owner_email,
-        session_id,
-        force=True,
-        claim_if_missing=True,
-        renew=True,
-    )
-    deps.gateway_log(
-        logging.INFO,
-        "writer_lease_claimed",
-        project_id=project_id,
-        owner_user_id=owner_user_id,
-        owner_email=owner_email,
-        session_id=session_id,
-    )
-    return {
-        "lease": deps.write_lease_payload(project_id, owner_user_id, session_id),
-        "ok": lease is not None,
-    }
-
-
-def register_gateway_bridge_lease_routes(
-    app: FastAPI,
-    deps_factory: Callable[[], GatewayBridgeLeaseDependencies],
-) -> None:
-    @app.post("/bridge/projects/{project_id}/lease/claim")
-    async def bridge_claim_write_lease_route(project_id: str, request: Request) -> dict[str, Any]:
-        return await bridge_claim_write_lease(project_id, request, deps=deps_factory())
-```
-
-## `web/routes/gateway_bridge_media.py`
-
-```python
-from __future__ import annotations
-
-import asyncio
-import logging
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Any, Awaitable, Callable
-
-import httpx
-from fastapi import FastAPI, HTTPException, Request
-from pydantic import BaseModel, Field
-
-from media.paths import indexed_asset_kind_for_media_kind, relative_media_path_candidates
-
-
-@dataclass(frozen=True)
-class GatewayBridgeMediaDependencies:
-    require_authenticated_user: Callable[[Request], Awaitable[dict[str, Any]]]
-    resolve_authorized_project_dir: Callable[[str, str], Awaitable[Path]]
-    get_assets_persistence: Callable[[Any], Any]
-    media_mirror: Any
-    current_correlation_id: Callable[[], str | None]
-    gateway_log: Callable[..., None]
-    # Optional observer credential resolver (share-token → ShareAccess). Media
-    # signing is a pure read, so a valid view-only link may use it without a
-    # bearer. None disables observer access.
-    resolve_share_access: Callable[[Request, str], Awaitable[Any | None]] | None = None
-
-
-# Per-project asset index cache.
-#
-# Signing is per media FILE, and the studio asks for every visible asset as
-# soon as a workspace opens. Each call previously did its own
-# get_asset_by_rel_path round trip, so opening a project with ~1000 assets
-# fired hundreds of concurrent single-row queries against
-# morpheuswire_project_assets. Measured live on railway-dev 2026-07-24:
-# 326 lookups for one project open, which drained the 100-connection Supabase
-# pool and turned into 500s on unrelated endpoints (/api/economy/*).
-#
-# One paged read per project per TTL, shared by every signing request, with
-# single-flight so a cold cache cannot stampede either.
-_ASSET_INDEX_TTL_SECONDS = 20.0
-_asset_index_cache: dict[str, tuple[float, dict[str, dict[str, Any]]]] = {}
-_asset_index_locks: dict[str, asyncio.Lock] = {}
-
-
-def _normalized_rel_path(value: str) -> str:
-    return Path(value).as_posix().lstrip("./")
-
-
-def reset_asset_index_cache() -> None:
-    """Drop the cached per-project asset index (tests)."""
-    _asset_index_cache.clear()
-    _asset_index_locks.clear()
-
-
-async def _project_asset_index(persistence: Any, project_id: str) -> dict[str, dict[str, Any]]:
-    """logical_path -> asset row for `project_id`, cached briefly."""
-    cached = _asset_index_cache.get(project_id)
-    now = asyncio.get_running_loop().time()
-    if cached is not None and now < cached[0]:
-        return cached[1]
-
-    lock = _asset_index_locks.setdefault(project_id, asyncio.Lock())
-    async with lock:
-        cached = _asset_index_cache.get(project_id)
-        now = asyncio.get_running_loop().time()
-        if cached is not None and now < cached[0]:
-            return cached[1]
-        rows = await persistence.list_project_assets(project_id)
-        index = {
-            _normalized_rel_path(str(row.get("logical_path") or "")): row
-            for row in rows
-            if row.get("logical_path")
-        }
-        _asset_index_cache[project_id] = (now + _ASSET_INDEX_TTL_SECONDS, index)
-        if len(_asset_index_cache) > 50:
-            # Bounded: drop the coldest entries rather than grow unbounded.
-            for key in sorted(_asset_index_cache, key=lambda k: _asset_index_cache[k][0])[:10]:
-                _asset_index_cache.pop(key, None)
-                _asset_index_locks.pop(key, None)
-        return index
-
-
-class BridgeMediaSignedUrlBatchItem(BaseModel):
-    kind: str
-    filename: str
-    ttl: int = 3600
-    width: int | None = None
-    height: int | None = None
-    resize: str | None = None
-    quality: int | None = None
-    format: str | None = None
-
-
-class BridgeMediaSignedUrlBatchRequest(BaseModel):
-    items: list[BridgeMediaSignedUrlBatchItem] = Field(default_factory=list, max_length=80)
-
-
-async def bridge_media_signed_url(
-    project_id: str,
-    request: Request,
-    *,
-    kind: str,
-    filename: str,
-    ttl: int = 3600,
-    width: int | None = None,
-    height: int | None = None,
-    resize: str | None = None,
-    quality: int | None = None,
-    format: str | None = None,
-    deps: GatewayBridgeMediaDependencies,
-) -> dict[str, Any]:
-    """Issue a Supabase Storage signed URL for one media object in this project."""
-    share_access = (
-        await deps.resolve_share_access(request, project_id)
-        if deps.resolve_share_access is not None
-        else None
-    )
-    if share_access is not None:
-        owner_user_id = str(share_access.owner_user_id)
-    else:
-        user = await deps.require_authenticated_user(request)
-        owner_user_id = str(user.get("id") or "")
-    project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
-
-    kind_norm = (kind or "").strip().lower()
-    if kind_norm not in {"covers", "cast", "locations", "props", "frames", "clips", "exports", "misc"}:
-        raise HTTPException(status_code=400, detail=f"Unsupported media kind: {kind}")
-    safe_filename = Path(filename).name
-    if not safe_filename:
-        raise HTTPException(status_code=400, detail="Filename is required.")
-
-    ttl_seconds = max(60, min(int(ttl or 3600), 24 * 3600))
-    transform_kwargs: dict[str, Any] = {
-        "width": width,
-        "height": height,
-        "resize": resize,
-        "quality": quality,
-        "output_format": format,
-    }
-
-    # DB-first branch: cast / locations / props / frames / covers / clips / exports
-    # are stored in morpheuswire_project_assets + project-assets bucket, not user-media.
-    # 'misc' has no indexed project-asset kind and falls through to user-media.
-    indexed_asset_kind = indexed_asset_kind_for_media_kind(kind_norm)
-    indexed_candidates = relative_media_path_candidates(kind_norm, safe_filename)
-    if indexed_asset_kind and indexed_candidates:
-        persistence = deps.get_assets_persistence(None)
-        if persistence is not None:
-            row = None
-            try:
-                index = await _project_asset_index(persistence, project_id)
-            except Exception as exc:
-                deps.gateway_log(
-                    logging.WARNING,
-                    "media_signed_url_db_lookup_failed",
-                    project_id=project_id,
-                    kind=kind_norm,
-                    candidate=",".join(indexed_candidates[:3]),
-                    error=str(exc)[:300],
-                )
-                index = None
-            if index is not None:
-                for candidate in indexed_candidates:
-                    row = index.get(_normalized_rel_path(candidate))
-                    if row:
-                        break
-            if row and row.get("storage_bucket") and row.get("storage_object_path"):
-                try:
-                    signed = await persistence.create_signed_url(
-                        row["storage_bucket"],
-                        row["storage_object_path"],
-                        expires_in=ttl_seconds,
-                        response_content_type=str(row.get("content_type") or "") or None,
-                    )
-                    return {
-                        "url": signed,
-                        "signedUrl": signed,
-                        "object_key": row["storage_object_path"],
-                        "objectKey": row["storage_object_path"],
-                        "bucket": row["storage_bucket"],
-                        "ttlSeconds": ttl_seconds,
-                    }
-                except Exception as exc:
-                    cid = deps.current_correlation_id()
-                    deps.gateway_log(
-                        logging.ERROR,
-                        "media_signed_url_db_sign_failed",
-                        project_id=project_id,
-                        kind=kind_norm,
-                        filename=safe_filename,
-                        logical_path=row.get("logical_path"),
-                        error=str(exc)[:500],
-                        correlation_id=cid,
-                    )
-                    raise HTTPException(
-                        status_code=502,
-                        detail="Media sign failed.",
-                        headers={"x-correlation-id": cid},
-                    )
-            # A DB miss for generated project media is usually an indexing race:
-            # the UI can ask for a cover/frame as soon as phase progress moves,
-            # while the worker is still uploading or upserting the asset row.
-            # Return a pending payload so the client can keep its local fallback
-            # without recording a false warning/error in pipeline_events.
-            deps.gateway_log(
-                logging.INFO,
-                "media_signed_url_db_pending",
-                project_id=project_id,
-                kind=kind_norm,
-                filename=safe_filename,
-                candidates=indexed_candidates,
-            )
-            return {
-                "url": None,
-                "signedUrl": None,
-                "object_key": None,
-                "objectKey": None,
-                "bucket": None,
-                "ttlSeconds": ttl_seconds,
-                "pending": True,
-            }
-
-    object_key = deps.media_mirror.object_path(owner_user_id, project_id, kind_norm, safe_filename)
-    local_path = deps.media_mirror.local_media_path(project_dir, kind_norm, safe_filename)
-    try:
-        result = await deps.media_mirror.create_signed_url(
-            object_key,
-            ttl_seconds=ttl_seconds,
-            **transform_kwargs,
-        )
-    except deps.media_mirror.MediaMirrorUnavailable:
-        raise HTTPException(status_code=503, detail="Media storage is not configured.")
-    except httpx.HTTPStatusError as exc:
-        status_code = exc.response.status_code if exc.response is not None else None
-        if not (
-            status_code in {400, 404}
-            and local_path is not None
-            and local_path.exists()
-            and local_path.is_file()
-        ):
-            if local_path is not None and not local_path.exists():
-                deps.gateway_log(
-                    logging.WARNING,
-                    "media_signed_url_missing",
-                    owner_user_id=owner_user_id,
-                    project_id=project_id,
-                    kind=kind_norm,
-                    filename=safe_filename,
-                    storage_status=status_code,
-                )
-                raise HTTPException(status_code=404, detail="Media asset not found.")
-            cid = deps.current_correlation_id()
-            deps.gateway_log(
-                logging.ERROR,
-                "media_signed_url_failed",
-                owner_user_id=owner_user_id,
-                project_id=project_id,
-                kind=kind_norm,
-                filename=safe_filename,
-                storage_status=status_code,
-                error=str(exc)[:500],
-                correlation_id=cid,
-            )
-            raise HTTPException(
-                status_code=502,
-                detail="Storage sign failed.",
-                headers={"x-correlation-id": cid},
-            )
-        try:
-            await deps.media_mirror.upload_media_file(
-                owner_user_id,
-                project_id,
-                kind_norm,
-                local_path,
-                filename=safe_filename,
-            )
-            result = await deps.media_mirror.create_signed_url(
-                object_key,
-                ttl_seconds=ttl_seconds,
-                **transform_kwargs,
-            )
-            deps.gateway_log(
-                logging.INFO,
-                "media_signed_url_backfilled",
-                owner_user_id=owner_user_id,
-                project_id=project_id,
-                kind=kind_norm,
-                filename=safe_filename,
-            )
-        except deps.media_mirror.MediaMirrorUnavailable:
-            raise HTTPException(status_code=503, detail="Media storage is not configured.")
-        except httpx.HTTPStatusError as retry_exc:
-            cid = deps.current_correlation_id()
-            deps.gateway_log(
-                logging.ERROR,
-                "media_signed_url_backfill_failed",
-                owner_user_id=owner_user_id,
-                project_id=project_id,
-                kind=kind_norm,
-                filename=safe_filename,
-                storage_status=retry_exc.response.status_code if retry_exc.response is not None else None,
-                error=str(retry_exc)[:500],
-                correlation_id=cid,
-            )
-            raise HTTPException(
-                status_code=502,
-                detail="Storage sign failed.",
-                headers={"x-correlation-id": cid},
-            )
-        except Exception as backfill_exc:
-            cid = deps.current_correlation_id()
-            deps.gateway_log(
-                logging.ERROR,
-                "media_signed_url_backfill_failed",
-                owner_user_id=owner_user_id,
-                project_id=project_id,
-                kind=kind_norm,
-                filename=safe_filename,
-                error_type=type(backfill_exc).__name__,
-                error=str(backfill_exc)[:500],
-                correlation_id=cid,
-            )
-            raise HTTPException(
-                status_code=502,
-                detail="Storage backfill failed.",
-                headers={"x-correlation-id": cid},
-            )
-    return result
-
-
-async def bridge_media_signed_url_batch(
-    project_id: str,
-    request: Request,
-    payload: BridgeMediaSignedUrlBatchRequest,
-    *,
-    deps: GatewayBridgeMediaDependencies,
-) -> dict[str, Any]:
-    """Issue signed URLs for multiple media objects in one browser request."""
-    items = payload.items[:80]
-    if not items:
-        return {"items": []}
-
-    share_access = (
-        await deps.resolve_share_access(request, project_id)
-        if deps.resolve_share_access is not None
-        else None
-    )
-    if share_access is not None:
-        user = {"id": str(share_access.owner_user_id)}
-    else:
-        user = await deps.require_authenticated_user(request)
-    resolved_project_dir = await deps.resolve_authorized_project_dir(str(user.get("id") or ""), project_id)
-
-    async def _one(index: int, item: BridgeMediaSignedUrlBatchItem) -> dict[str, Any]:
-        item_deps = GatewayBridgeMediaDependencies(
-            require_authenticated_user=lambda _request: _return_user(user),
-            resolve_authorized_project_dir=lambda _owner_user_id, _project_id: _return_path(resolved_project_dir),
-            get_assets_persistence=deps.get_assets_persistence,
-            media_mirror=deps.media_mirror,
-            current_correlation_id=deps.current_correlation_id,
-            gateway_log=deps.gateway_log,
-        )
-        try:
-            result = await bridge_media_signed_url(
-                project_id,
-                request,
-                kind=item.kind,
-                filename=item.filename,
-                ttl=item.ttl,
-                width=item.width,
-                height=item.height,
-                resize=item.resize,
-                quality=item.quality,
-                format=item.format,
-                deps=item_deps,
-            )
-            return {"index": index, "ok": True, **result}
-        except HTTPException as exc:
-            return {
-                "index": index,
-                "ok": False,
-                "status": exc.status_code,
-                "detail": exc.detail,
-            }
-
-    results = await asyncio.gather(*(_one(index, item) for index, item in enumerate(items)))
-    return {"items": results}
-
-
-async def _return_user(user: dict[str, Any]) -> dict[str, Any]:
-    return user
-
-
-async def _return_path(path: Path) -> Path:
-    return path
-
-
-def register_gateway_bridge_media_routes(
-    app: FastAPI,
-    deps_factory: Callable[[], GatewayBridgeMediaDependencies],
-) -> None:
-    @app.get("/bridge/projects/{project_id}/media/signed-url")
-    async def bridge_media_signed_url_route(
-        project_id: str,
-        request: Request,
-        kind: str,
-        filename: str,
-        ttl: int = 3600,
-        width: int | None = None,
-        height: int | None = None,
-        resize: str | None = None,
-        quality: int | None = None,
-        format: str | None = None,
-    ) -> dict[str, Any]:
-        return await bridge_media_signed_url(
-            project_id,
-            request,
-            kind=kind,
-            filename=filename,
-            ttl=ttl,
-            width=width,
-            height=height,
-            resize=resize,
-            quality=quality,
-            format=format,
-            deps=deps_factory(),
-        )
-
-    @app.post("/bridge/projects/{project_id}/media/signed-urls")
-    async def bridge_media_signed_url_batch_route(
-        project_id: str,
-        request: Request,
-        payload: BridgeMediaSignedUrlBatchRequest,
-    ) -> dict[str, Any]:
-        return await bridge_media_signed_url_batch(
-            project_id,
-            request,
-            payload,
-            deps=deps_factory(),
-        )
 ```

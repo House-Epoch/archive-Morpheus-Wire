@@ -113,6 +113,12 @@ _UPLOAD_IDENTITY_LOCK = (
     "for who or what this is. Do not rewrite face, build, genotype, physiology, "
     "or species from prose."
 )
+# Progressive short-film handoffs declare clip plans only at video. Script
+# approval may still route through this consume-only reference lane first.
+REFERENCE_CONSUME_ALLOWED_GAP_KINDS = (
+    "location_reference_description_missing",
+    "clip_plan_missing",
+)
 _PACKAGE_REFERENCE_KINDS = frozenset({
     "cast_base", "cast_variant", "prop_base", "prop_variant",
     "location_base", "location_variant",
@@ -1136,10 +1142,14 @@ def _package_cast_plan(
     # A named sublocation is rendered as an edit of its authored parent still.
     # Its missing standalone prose is therefore recoverable in this lane: the
     # parent image supplies place identity and the sublocation name supplies
-    # the requested room. Keep every other authored-package gap fail-closed.
+    # the requested room. Clip plans are authored at video, so a progressive
+    # short-film handoff after script will declare clip_plan_missing. Live
+    # 2026-08-22 on readiness_live_0822_1753: script approve remapped stills
+    # through phase 4 and this consume died on those future clip gaps.
+    # Keep every other authored-package gap fail-closed.
     authority = consume_package_authority(
         sa.project_dir,
-        allowed_gap_kinds=("location_reference_description_missing",),
+        allowed_gap_kinds=REFERENCE_CONSUME_ALLOWED_GAP_KINDS,
     )
     if authority.lane == LANE_LEGACY_GRAPH:
         return None, [], []

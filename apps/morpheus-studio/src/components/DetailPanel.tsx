@@ -8,7 +8,7 @@ import { MediaLightbox, type LightboxItem } from './MediaLightbox';
 import { OutlineReview } from './OutlineReview';
 import { LoadingScreen, type HeadlineItem } from './LoadingScreen';
 import { OutputTab } from './OutputTab';
-import { ShotListView } from './ShotListView';
+import { ScriptReviewSurface } from './ScriptReviewSurface';
 // StagingBlockMap import removed with the deleted detail-editor-bar block.
 import {
   Users,
@@ -42,6 +42,15 @@ import {
 } from './applyReferenceToStates';
 import { prepareImageUpload } from '../lib/prepareImageUpload';
 import { dialogueEntriesForComicPage } from '../lib/dialogueDisplay';
+import {
+  buildVideoClipSegments,
+  clipPosterUrl,
+  isolateClipAnchors,
+  queueIndexForFrame,
+  segmentForFrame,
+  videoClipSegmentLabel,
+} from '../lib/videoClipSegments';
+import { DualClipPlayer, type DualClipPlayerHandle } from './DualClipPlayer';
 import { buildCastAgePages, CAST_BASE_AGE_PAGE_ID } from './castAgePages';
 import type {
   CastMember,
@@ -59,7 +68,6 @@ import {
   isReferenceGenerationComplete,
   tabUnlockHint,
   isReferenceUploadCheckpoint,
-  scopeFillsContainersWithScript,
   REFERENCE_UPLOAD_TAB_IDS,
 } from '../lib/projectTabs';
 
@@ -67,7 +75,7 @@ const TAB_WAIT_TIPS: HeadlineItem[] = [
   { kind: 'snippet', kicker: 'Shift focus', text: 'Click a story card, then ask Morpheus for that exact change.' },
   { kind: 'tip', kicker: 'Reference', text: 'Drop your own face, prop, place, or mood image to steer the next pass.' },
   { kind: 'tip', kicker: 'Tools', text: 'Icons are commands. Hover them when the button looks too mysterious.' },
-  { kind: 'snippet', kicker: 'Script', text: 'Frames appear after the full structure lands.' },
+  { kind: 'snippet', kicker: 'Script', text: 'Approve the script to start image generation.' },
   { kind: 'tip', kicker: 'Dialogue', text: 'Lines are tracked per frame, not dumped in one dramatic soup bowl.' },
 ];
 
@@ -251,19 +259,9 @@ function OverflowMediaImage({
   );
 }
 
-interface VideoPlayerSlot {
-  src: string | null;
-  poster: string | null;
-}
-
 // Distinguishes two uploads aimed at the same card. Module-scoped so it keeps
 // counting across a panel remount, which an in-flight upload can outlive.
 let referenceUploadSeq = 0;
-
-const EMPTY_VIDEO_PLAYER_SLOT: VideoPlayerSlot = {
-  src: null,
-  poster: null,
-};
 
 export function DetailPanel() {
   const { 
@@ -280,6 +278,8 @@ export function DetailPanel() {
     setIsExportWizardOpen,
     skeletonPlan,
     scriptText,
+    outlinePackage,
+    scriptsPackage,
     dialogueBlocks,
     currentProject,
     toggleItemSelection,
@@ -298,7 +298,7 @@ export function DetailPanel() {
 
   const [dragState, setDragState] = useState<DragState>({ isDragging: false, entityId: null });
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const videoPreviewRefs = useRef<Array<HTMLVideoElement | null>>([null, null]);
+  const videoPreviewPlayerRef = useRef<DualClipPlayerHandle | null>(null);
   const [uploadTargetEntity, setUploadTargetEntity] = useState<string | null>(null);
   /** In-flight reference drop awaiting the operator's apply-to-states answer. */
   const [pendingStateApply, setPendingStateApply] = useState<{
@@ -325,12 +325,6 @@ export function DetailPanel() {
   const [videoPlaybackMode, setVideoPlaybackMode] = useState<'isolate' | 'playthrough'>('isolate');
   /** Which Frames-tab export is in flight, if any (one at a time). */
   const [storyboardExportKind, setStoryboardExportKind] = useState<'zip' | 'pdf' | null>(null);
-  const [shouldAutoplayQueuedVideo, setShouldAutoplayQueuedVideo] = useState(false);
-  const [activeVideoSlot, setActiveVideoSlot] = useState<0 | 1>(0);
-  const [videoPlayerSlots, setVideoPlayerSlots] = useState<[VideoPlayerSlot, VideoPlayerSlot]>([
-    { ...EMPTY_VIDEO_PLAYER_SLOT },
-    { ...EMPTY_VIDEO_PLAYER_SLOT },
-  ]);
   /** Locations tab: photo generations vs spatial-previs-only (when spatial is enabled). */
   const [locationViewMode, setLocationViewMode] = useState<'photo' | 'spatial'>('photo');
   // The large cast portrait is the in-tab main viewer for state references.
@@ -381,6 +375,8 @@ export function DetailPanel() {
       scopes: currentProject?.projectScopes,
       skeletonPlan,
       scriptText,
+      outlinePackage,
+      scriptsPackage,
       cast: entities.filter((e) => e.type === 'cast' || e.type === 'cast_variant'),
       locations: entities.filter((e) => e.type === 'location'),
       props: entities.filter((e) => e.type === 'prop'),
@@ -402,7 +398,9 @@ export function DetailPanel() {
     currentProject?.status,
     entities,
     reports?.finalExport,
+    outlinePackage,
     scriptText,
+    scriptsPackage,
     setActiveTab,
     skeletonPlan,
     storyboardFrames,
@@ -411,11 +409,30 @@ export function DetailPanel() {
   const selectedTimelineFrame = selectedFrameId
     ? timelineFrames.find((frame) => frame.id === selectedFrameId) ?? null
     : null;
-  const previewVideoFrame =
-    (selectedTimelineFrame?.videoUrl ? selectedTimelineFrame : null) ??
-    timelineFrames.find((frame) => frame.videoUrl) ??
-    null;
-  const playableTimelineFrames = timelineFrames.filter((frame) => Boolean(frame.videoUrl));
+  const playableClipSegments = useMemo(
+    () => buildVideoClipSegments(timelineFrames),
+    [timelineFrames],
+  );
+  const playableClipAnchors = useMemo(
+    () => playableClipSegments.map((segment) => segment.anchor),
+    [playableClipSegments],
+  );
+  const isolatedClipAnchors = useMemo(() => {
+    const selectedIds = new Set(
+      selectedItems
+        .filter((item) => item.type === 'frame' || item.type === 'storyboard')
+        .map((item) => item.id),
+    );
+    return isolateClipAnchors(playableClipSegments, selectedIds);
+  }, [playableClipSegments, selectedItems]);
+  const previewClipSegment =
+    segmentForFrame(playableClipSegments, selectedTimelineFrame?.id)
+    ?? playableClipSegments[0]
+    ?? null;
+  const previewVideoFrame = previewClipSegment?.anchor
+    ?? (selectedTimelineFrame?.videoUrl ? selectedTimelineFrame : null)
+    ?? timelineFrames.find((frame) => frame.videoUrl)
+    ?? null;
   const useFinalExportForPreview = (
     videoPlaybackMode !== 'playthrough' &&
     !previewVideoFrame?.videoUrl &&
@@ -424,7 +441,7 @@ export function DetailPanel() {
   const previewVideoUrl = useFinalExportForPreview
     ? reports.finalExport || null
     : previewVideoFrame?.videoUrl || reports.finalExport || null;
-  const previewPosterUrl = previewVideoFrame?.thumbnailUrl || previewVideoFrame?.imageUrl;
+  const previewPosterUrl = previewClipSegment?.posterUrl || clipPosterUrl(previewVideoFrame);
   const previewVideoLabel = useFinalExportForPreview
     ? 'Final Export'
     : previewVideoFrame
@@ -434,37 +451,31 @@ export function DetailPanel() {
         : 'Video Preview';
   const previewVideoTitle = useFinalExportForPreview
     ? currentProject?.name || 'Final export'
-    : previewVideoFrame
-      ? `Frame ${previewVideoFrame.sequence}`
-      : reports.finalExport
-        ? currentProject?.name || 'Final export'
-        : 'Render output pending';
-  // framePositionBlockTokens retired alongside the deleted detail-editor-bar.
-  const selectedFrameIds = new Set(
-    selectedItems
-      .filter((item) => item.type === 'frame' || item.type === 'storyboard')
-      .map((item) => item.id),
-  );
-  const isolatedPlayableFrames = playableTimelineFrames.filter((frame) => selectedFrameIds.has(frame.id));
+    : previewClipSegment
+      ? videoClipSegmentLabel(previewClipSegment)
+      : previewVideoFrame
+        ? `Frame ${previewVideoFrame.sequence}`
+        : reports.finalExport
+          ? currentProject?.name || 'Final export'
+          : 'Render output pending';
   const playbackQueue = videoPlaybackMode === 'playthrough'
-    ? playableTimelineFrames
-    : isolatedPlayableFrames.length > 0
-      ? isolatedPlayableFrames
+    ? playableClipAnchors
+    : isolatedClipAnchors.length > 0
+      ? isolatedClipAnchors
       : previewVideoFrame?.videoUrl
         ? [previewVideoFrame]
         : [];
-  const currentPlaybackQueueIndex = previewVideoFrame
-    ? playbackQueue.findIndex((frame) => frame.id === previewVideoFrame.id)
-    : -1;
-  const inactiveVideoSlot = activeVideoSlot === 0 ? 1 : 0;
+  const currentPlaybackQueueIndex = queueIndexForFrame(
+    playbackQueue,
+    playableClipSegments,
+    previewVideoFrame?.id ?? selectedTimelineFrame?.id,
+  );
   const queuedPlaybackFrame =
     !useFinalExportForPreview &&
     currentPlaybackQueueIndex >= 0 &&
     currentPlaybackQueueIndex < playbackQueue.length - 1
       ? playbackQueue[currentPlaybackQueueIndex + 1]
       : null;
-
-  const getVideoPlayer = (slot: 0 | 1) => videoPreviewRefs.current[slot];
 
   useEffect(() => {
     // First-paint warm-up: cover the visible tile in each tab so the user can
@@ -538,102 +549,22 @@ export function DetailPanel() {
   }, [activeTab, cast, locations, props, storyboardFrames, timelineFrames]);
 
   useEffect(() => {
-    setIsVideoPreviewPlaying(false);
-  }, [previewVideoUrl]);
-
-  useEffect(() => {
-    const currentSlot: VideoPlayerSlot = previewVideoUrl
-      ? {
-          src: previewVideoUrl,
-          poster: previewPosterUrl || null,
-        }
-      : { ...EMPTY_VIDEO_PLAYER_SLOT };
-    const queuedSlot: VideoPlayerSlot = queuedPlaybackFrame?.videoUrl
-      ? {
-          src: queuedPlaybackFrame.videoUrl,
-          poster: queuedPlaybackFrame.thumbnailUrl || queuedPlaybackFrame.imageUrl || null,
-        }
-      : { ...EMPTY_VIDEO_PLAYER_SLOT };
-
-    setVideoPlayerSlots((previous) => {
-      const nextSlots: [VideoPlayerSlot, VideoPlayerSlot] = [...previous] as [VideoPlayerSlot, VideoPlayerSlot];
-      const activeChanged =
-        previous[activeVideoSlot].src !== currentSlot.src ||
-        previous[activeVideoSlot].poster !== currentSlot.poster;
-      const inactiveChanged =
-        previous[inactiveVideoSlot].src !== queuedSlot.src ||
-        previous[inactiveVideoSlot].poster !== queuedSlot.poster;
-
-      if (!activeChanged && !inactiveChanged) {
-        return previous;
-      }
-
-      nextSlots[activeVideoSlot] = currentSlot;
-      nextSlots[inactiveVideoSlot] = queuedSlot;
-      return nextSlots;
-    });
-  }, [
-    activeVideoSlot,
-    inactiveVideoSlot,
-    previewPosterUrl,
-    previewVideoUrl,
-    queuedPlaybackFrame?.id,
-    queuedPlaybackFrame?.imageUrl,
-    queuedPlaybackFrame?.thumbnailUrl,
-    queuedPlaybackFrame?.videoUrl,
-  ]);
-
-  useEffect(() => {
-    const queuedPlayer = getVideoPlayer(inactiveVideoSlot);
-    const queuedSource = videoPlayerSlots[inactiveVideoSlot];
-    if (!queuedPlayer || !queuedSource.src) {
+    if (videoPlaybackMode !== 'isolate' || isolatedClipAnchors.length === 0) {
       return;
     }
-    queuedPlayer.pause();
-    queuedPlayer.currentTime = 0;
-    queuedPlayer.load();
-  }, [inactiveVideoSlot, videoPlayerSlots]);
+    if (!previewClipSegment || !isolatedClipAnchors.some((frame) => frame.id === previewClipSegment.anchor.id)) {
+      setSelectedFrameId(isolatedClipAnchors[0].id);
+    }
+  }, [isolatedClipAnchors, previewClipSegment, setSelectedFrameId, videoPlaybackMode]);
 
   useEffect(() => {
-    if (videoPlaybackMode !== 'isolate' || isolatedPlayableFrames.length === 0) {
+    if (videoPlaybackMode !== 'playthrough' || playableClipAnchors.length === 0) {
       return;
     }
-    if (!previewVideoFrame || !isolatedPlayableFrames.some((frame) => frame.id === previewVideoFrame.id)) {
-      setSelectedFrameId(isolatedPlayableFrames[0].id);
+    if (!previewClipSegment) {
+      setSelectedFrameId(playableClipAnchors[0].id);
     }
-  }, [isolatedPlayableFrames, previewVideoFrame, setSelectedFrameId, videoPlaybackMode]);
-
-  useEffect(() => {
-    if (videoPlaybackMode !== 'playthrough' || playableTimelineFrames.length === 0) {
-      return;
-    }
-    if (!previewVideoFrame || !playableTimelineFrames.some((frame) => frame.id === previewVideoFrame.id)) {
-      setSelectedFrameId(playableTimelineFrames[0].id);
-    }
-  }, [playableTimelineFrames, previewVideoFrame, setSelectedFrameId, videoPlaybackMode]);
-
-  useEffect(() => {
-    if (!shouldAutoplayQueuedVideo || !videoPlayerSlots[activeVideoSlot].src) {
-      return;
-    }
-    const timeoutId = window.setTimeout(() => {
-      const player = getVideoPlayer(activeVideoSlot);
-      if (!player) {
-        return;
-      }
-      if (player.readyState === 0) {
-        player.load();
-      }
-      if (Number.isFinite(player.duration) && player.duration > 0 && player.currentTime >= player.duration - 0.05) {
-        player.currentTime = 0;
-      }
-      void player.play().catch((error) => {
-        console.error('Failed to autoplay queued video preview:', error);
-      });
-      setShouldAutoplayQueuedVideo(false);
-    }, 80);
-    return () => window.clearTimeout(timeoutId);
-  }, [activeVideoSlot, shouldAutoplayQueuedVideo, videoPlayerSlots]);
+  }, [playableClipAnchors, previewClipSegment, setSelectedFrameId, videoPlaybackMode]);
 
   useEffect(() => {
     if (activeTab === 'cast') {
@@ -1145,42 +1076,24 @@ export function DetailPanel() {
   };
 
   const handlePlayVideoPreview = () => {
-    const player = getVideoPlayer(activeVideoSlot);
-    if (!player) {
-      return;
-    }
-    if (player.readyState === 0) {
-      player.load();
-    }
-    if (Number.isFinite(player.duration) && player.duration > 0 && player.currentTime >= player.duration - 0.05) {
-      player.currentTime = 0;
-    }
-    void player.play().catch((error) => {
-      console.error('Failed to start video preview:', error);
-    });
+    videoPreviewPlayerRef.current?.play();
   };
 
   const handleVideoPlaybackModeToggle = () => {
     const nextMode = videoPlaybackMode === 'playthrough' ? 'isolate' : 'playthrough';
     setVideoPlaybackMode(nextMode);
-    setShouldAutoplayQueuedVideo(false);
     setIsVideoPreviewPlaying(false);
-    if (nextMode === 'playthrough' && playableTimelineFrames[0]) {
-      setSelectedFrameId(playableTimelineFrames[0].id);
-      setActiveVideoSlot(0);
+    if (nextMode === 'playthrough' && playableClipAnchors[0]) {
+      setSelectedFrameId(playableClipAnchors[0].id);
     }
   };
 
   const handleVideoPreviewEnded = () => {
-    setIsVideoPreviewPlaying(false);
     if (useFinalExportForPreview || currentPlaybackQueueIndex < 0 || currentPlaybackQueueIndex >= playbackQueue.length - 1) {
+      setIsVideoPreviewPlaying(false);
       return;
     }
-    const nextFrame = playbackQueue[currentPlaybackQueueIndex + 1];
-    const nextSlot = activeVideoSlot === 0 ? 1 : 0;
-    setSelectedFrameId(nextFrame.id);
-    setActiveVideoSlot(nextSlot);
-    setShouldAutoplayQueuedVideo(true);
+    setSelectedFrameId(playbackQueue[currentPlaybackQueueIndex + 1].id);
   };
 
   const entityMetadataText = (entity: Entity, ...keys: string[]) => {
@@ -2082,39 +1995,16 @@ export function DetailPanel() {
       // beat phase does — a movement becomes a scene, a montage run becomes a
       // beat — so both tabs review the same shot list.
       case 'script':
-      case 'cut': {
-        const hasShotListFrames = Boolean(skeletonPlan?.outlineSections?.some((section) =>
-          section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
-        ));
-        // A trailer has no beat layer -- its cut containers *are* its script --
-        // so gating on beats alone left it waiting forever on a pass it never
-        // runs. ShotListView already draws scene cards when beats are absent;
-        // this only stops the gate from being stricter than the view.
-        //
-        // The same predicate decides whether this tab reads as populated
-        // (isTabPopulated), so the two cannot disagree and offer a clickable
-        // tab that then says "Preparing the script...".
-        const hasContainersAsScript =
-          !scopeFillsContainersWithScript(currentProject?.projectScopes) &&
-          Boolean(skeletonPlan?.scenes?.length);
+      case 'cut':
+        // The same predicate as isTabPopulated / scriptReviewHasContent, so a
+        // clickable tab cannot then say "Preparing the script...".
         return (
-          scriptText || hasShotListFrames || hasContainersAsScript ? (
-            <>
-              <DialogueCoverageNotice report={reports?.dialogueCoverage} />
-              <ShotListView
-                skeletonPlan={skeletonPlan}
-                scriptText={scriptText}
-                dialogueBlocks={dialogueBlocks}
-                storyboardFrames={storyboardFrames}
-                timelineFrames={timelineFrames}
-                entityNames={entityNames}
-              />
-            </>
-          ) : (
-            <TabWaitSurface message="Preparing the script..." />
-          )
+          <ScriptReviewSurface
+            coverage={<DialogueCoverageNotice report={reports?.dialogueCoverage} />}
+            entityNames={entityNames}
+            empty={<TabWaitSurface message="Preparing the script..." />}
+          />
         );
-      }
 
       case 'cast': {
         // One card per cast member. The big portrait is the current age
@@ -2920,42 +2810,22 @@ export function DetailPanel() {
           <div className="video-panel-shell">
             <div className={`video-panel-stage ${previewVideoUrl ? 'has-video' : 'is-empty'}`.trim()}>
               {previewVideoUrl ? (
-                <div className="video-panel-player-stack">
-                  {videoPlayerSlots.map((slot, slotIndex) => {
-                    const isActiveSlot = slotIndex === activeVideoSlot;
-                    return (
-                      <video
-                        key={`video-slot-${slotIndex}`}
-                        ref={(node) => {
-                          videoPreviewRefs.current[slotIndex] = node;
-                        }}
-                        className={`video-panel-player ${isActiveSlot ? 'is-active' : 'is-preloaded'}`.trim()}
-                        src={slot.src || undefined}
-                        poster={slot.poster || undefined}
-                        preload="auto"
-                        controls={isActiveSlot}
-                        playsInline
-                        aria-hidden={!isActiveSlot}
-                        tabIndex={isActiveSlot ? 0 : -1}
-                        onPlay={() => {
-                          if (isActiveSlot) {
-                            setIsVideoPreviewPlaying(true);
-                          }
-                        }}
-                        onPause={() => {
-                          if (isActiveSlot) {
-                            setIsVideoPreviewPlaying(false);
-                          }
-                        }}
-                        onEnded={() => {
-                          if (isActiveSlot) {
-                            handleVideoPreviewEnded();
-                          }
-                        }}
-                      />
-                    );
-                  })}
-                </div>
+                <DualClipPlayer
+                  ref={videoPreviewPlayerRef}
+                  current={{
+                    src: previewVideoUrl,
+                    poster: previewPosterUrl,
+                  }}
+                  next={queuedPlaybackFrame?.videoUrl ? {
+                    src: queuedPlaybackFrame.videoUrl,
+                    poster: clipPosterUrl(queuedPlaybackFrame),
+                  } : null}
+                  className="video-panel-player-stack"
+                  playerClassName="video-panel-player"
+                  onPlay={() => setIsVideoPreviewPlaying(true)}
+                  onPause={() => setIsVideoPreviewPlaying(false)}
+                  onEnded={handleVideoPreviewEnded}
+                />
               ) : (
                 <div className="video-panel-empty-state">
                   <div className="video-panel-empty-icon">
@@ -3077,6 +2947,8 @@ export function DetailPanel() {
             scopes: currentProject?.projectScopes,
             skeletonPlan,
             scriptText,
+            outlinePackage,
+            scriptsPackage,
             cast: entities.filter(
               (e) => e.type === 'cast' || e.type === 'cast_variant',
             ),

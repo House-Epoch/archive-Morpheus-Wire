@@ -3976,7 +3976,19 @@ async def _spawn_pipeline_phase_job(
                 references_downstream_ready = ensemble_references_rendered(
                     _load_graph_v5(project_dir)
                 )
-    if target_phase == 5 and not references_downstream_ready and not retry_targets:
+    approvals = {}
+    try:
+        state = _workspace_state()
+        approvals = state.get("approvals") if isinstance(state.get("approvals"), dict) else {}
+    except Exception:
+        approvals = {}
+    if target_phase == 5 and _sidecar_pipeline_gates.should_route_frames_through_references(
+        requested_job_name=requested_job_name,
+        references_downstream_ready=references_downstream_ready,
+        retry_targets=retry_targets,
+        references_approved=bool(approvals.get("referencesApprovedAt")),
+        script_approved=bool(approvals.get("scriptApprovedAt")),
+    ):
         log(
             "Pipeline",
             "Routing phase 5 request through phase 4 because references are not downstream-ready",

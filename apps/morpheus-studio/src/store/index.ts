@@ -10,6 +10,8 @@ import type {
   CreativeConcept,
   SkeletonPlan,
   OutlineSockets,
+  OutlinePackageSnapshot,
+  ScriptsPackageSnapshot,
   SocketSurface,
   Entity,
   ComicPage,
@@ -184,6 +186,8 @@ interface MorpheusState {
   // Script + media sockets from Story Atom (no narrative-v5 in the middle).
   scriptSockets: SocketSurface | null;
   mediaSockets: SocketSurface | null;
+  outlinePackage: OutlinePackageSnapshot | null;
+  scriptsPackage: ScriptsPackageSnapshot | null;
 
   // Skeleton Plan
   skeletonPlan: SkeletonPlan | null;
@@ -293,6 +297,8 @@ interface MorpheusState {
     entitySockets?: SocketSurface | null;
     scriptSockets?: SocketSurface | null;
     mediaSockets?: SocketSurface | null;
+    outlinePackage?: OutlinePackageSnapshot | null;
+    scriptsPackage?: ScriptsPackageSnapshot | null;
     scriptText: string;
     entities: Entity[];
     storyboardFrames: StoryboardFrame[];
@@ -474,6 +480,12 @@ export const useMorpheusStore = create<MorpheusState>()(
               ? {
                   creativeConcept: null,
                   skeletonPlan: null,
+                  outlineSockets: null,
+                  entitySockets: null,
+                  scriptSockets: null,
+                  mediaSockets: null,
+                  outlinePackage: null,
+                  scriptsPackage: null,
                   scriptText: '',
                   entities: [],
                   storyboardFrames: [],
@@ -573,6 +585,8 @@ export const useMorpheusStore = create<MorpheusState>()(
       entitySockets: null,
       scriptSockets: null,
       mediaSockets: null,
+      outlinePackage: null,
+      scriptsPackage: null,
 
       // Skeleton Plan
       skeletonPlan: null,
@@ -906,6 +920,8 @@ export const useMorpheusStore = create<MorpheusState>()(
             entitySockets: snapshot.entitySockets ?? null,
             scriptSockets: snapshot.scriptSockets ?? null,
             mediaSockets: snapshot.mediaSockets ?? null,
+            outlinePackage: snapshot.outlinePackage ?? null,
+            scriptsPackage: snapshot.scriptsPackage ?? null,
             scriptText: snapshot.scriptText,
             entities: snapshot.entities,
             storyboardFrames: snapshot.storyboardFrames,

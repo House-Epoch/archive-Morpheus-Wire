@@ -68,7 +68,12 @@ def find_sandbox_dir(project_dir: Path | str) -> Path | None:
     def _stamp(child: Path) -> float:
         graph = child / "graph"
         newest = 0.0
-        for name in ("project_graph.json", "generation_packages.json"):
+        for name in (
+            "project_graph.json",
+            "generation_packages.json",
+            "outline_package.json",
+            "scripts_package.json",
+        ):
             path = graph / name
             try:
                 if path.is_file():
