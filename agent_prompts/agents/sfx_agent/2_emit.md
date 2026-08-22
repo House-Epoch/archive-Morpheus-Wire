@@ -6,7 +6,7 @@ Agent: `sfx_agent`.
 Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
 
 ## You patch
-Mint nothing. Patch only `frame_` nodes. Owned field: `sound` only. Never patch `scene_` / `page_` / `cut_`. Chunk bed keys ride under `value.chunk` on the first frame.
+Mint nothing. Patch only `frame_` or `panel_` picture nodes. Owned field: `sound` only. Never patch `scene_` / `page_` / `cut_`. Chunk bed keys ride under `value.chunk` on the first picture.
 
 ## Field contract
 
@@ -21,7 +21,7 @@ Patch envelope row: `{cid, field: "sound", value}`.
 | `voice_treatment` | yes | how frame `dlg_`/`dlgx_` is heard -- elaborates delivery, never overrules |
 | `perspective` | yes | whose ears; note if decided vs source-established |
 | `silence` | yes | deliberate absence, or explicit none |
-| `chunk` | first frame | `{sound_bed, progression, signature}` |
+| `chunk` | first picture | `{sound_bed, progression, signature}` |
 
 ### Each `effects[]` row
 
@@ -34,7 +34,7 @@ Patch envelope row: `{cid, field: "sound", value}`.
 Do not use `ambience` / `effects` / `silence` / `sound_bed` as the patch `field` name. No music/score.
 
 ## Fail conditions
-- Patching any field but `sound`, or any target but `frame_`
+- Patching any field but `sound`, or any target but `frame_` / `panel_`
 - Effect without `source`; inventing `mov_` / dialogue to license sound
 - Foley list of every possible room noise; sound-as-score emphasis
 - Collapsing bed into effects; contradicting line `delivery`

@@ -1761,7 +1761,7 @@ class TestDiagnosticsSurvive(RunnerTestCase):
         ]
         # Five lenses at wave 1, each told the same thing about the same fault.
         self.assertEqual(len(recorded), 5)
-        self.assertTrue(all("no usable `cid`" in problem for problem in recorded))
+        self.assertTrue(all("no usable cid" in problem for problem in recorded))
         self.assertEqual(
             sorted(agent["agent"] for agent in wave_one["agents"]),
             ["aesthetic_agent", "cultures_agent", "species_agent",

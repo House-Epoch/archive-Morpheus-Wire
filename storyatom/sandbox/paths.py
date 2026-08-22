@@ -54,6 +54,11 @@ SOURCE_ASSETS = "source/assets"
 MAP_DIR = "map"
 GRAPH_DIR = "graph"
 PROJECT_GRAPH = "graph/project_graph.json"
+#: Deterministic per-`chr_` packet after wave 3.5. `dlgx_` overwrites `dlg_`
+#: where `rewords` names the extract. Not the wave-8 handoff.
+OUTLINE_PACKAGE = "graph/outline_package.json"
+#: Scene-then-frame packet after wave 7. Beats are not a script unit.
+SCRIPTS_PACKAGE = "graph/scripts_package.json"
 WIKI_DIR = "wiki"
 PROJECT_WIKI_PDF = "wiki/project_wiki.pdf"
 # Not in §11 and written anyway: the model is the deterministic input the PDF is
@@ -84,6 +89,11 @@ REPORT = "REPORT.md"
 # waves 1..6's diagnostics on disk instead of on a crashed terminal.
 RUN_REPORT = "run_report.json"
 
+#: Per-wave protocol-accuracy scorecards. Rewritten as the run walks; history
+#: lives in `diagnose/`. A skipped wave is recorded as skipped, not as 1.0.
+EVAL_DIR = "eval"
+EVAL_LATEST = "eval/latest.json"
+
 #: The per-call twin of the above, beside the output it came from:
 #: `<agent dir>/<target>.p<n>.problems.json`. Written for every call, including a
 #: clean one, because a missing file otherwise reads the same as a call whose
@@ -109,6 +119,7 @@ SANDBOX_DIRS: tuple[str, ...] = (
     GRAPH_DIR,
     WIKI_DIR,
     ASKS_DIR,
+    EVAL_DIR,
 )
 
 
@@ -175,6 +186,11 @@ def agent_output(wave: str, agent: str, scope: str | None = None) -> str:
 
 def agent_usage(wave: str, agent: str, scope: str | None = None) -> str:
     return f"{agent_dir(wave, agent, scope)}/usage.json"
+
+
+def wave_eval(wave: str) -> str:
+    """`eval/wave_<w>.json` — protocol accuracy for one wave of this run."""
+    return f"{EVAL_DIR}/wave_{wave}.json"
 
 
 def gate(wave: str) -> str:

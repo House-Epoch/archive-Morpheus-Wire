@@ -1,4 +1,4 @@
-"""The command line: intake, run, check, gate, ask, apply, map, package, status, usage, serve.
+"""The command line: intake, run, check, eval, outline, scripts, gate, ask, apply, map, package, status, usage, serve.
 
 The surface is organised around **waves**, because that is what a v1.5 run is. A
 phase was a stage of a cascade and you resumed it by naming where to start; a
@@ -27,6 +27,12 @@ colder" means numerically is the mechanical layer judging content.
 **`check` is a recording instrument and always exits zero.** It reads what the
 agents actually wrote and prints how it deviated from their own contracts. It
 gates nothing, and the reason it must never start is written at `cmd_check`.
+
+**`eval` scores each wave.** Protocol accuracy and grain slope, one row per
+wave, compared to the previous scorecard when `--compare` is set. It exits
+zero unless `--assert` is passed and a wave drifted. The runner already
+writes these scorecards after every wave; this command is how a person
+reads them, and how CI fails a live sandbox.
 
 **`package` makes no calls.** Wave 8 is four writers over the store.
 
@@ -86,6 +92,9 @@ def main(argv: list[str] | None = None) -> int:
         "intake": cmd_intake,
         "run": cmd_run,
         "check": cmd_check,
+        "eval": cmd_eval,
+        "outline": cmd_outline,
+        "scripts": cmd_scripts,
         "gate": cmd_gate,
         "ask": cmd_ask,
         "apply": cmd_apply,
@@ -215,6 +224,44 @@ def _parser() -> argparse.ArgumentParser:
         help="Every observation of this project, one line each. Records nothing new",
     )
     p_check.add_argument("--json", action="store_true", help="Print the record as JSON")
+
+    p_eval = sub.add_parser(
+        "eval",
+        help="Score each wave's protocol accuracy and grain slope. No LLM",
+    )
+    _project_arg(p_eval)
+    p_eval.add_argument(
+        "--wave",
+        default=None,
+        metavar="W",
+        help="Score one wave, e.g. 3",
+    )
+    p_eval.add_argument(
+        "--compare",
+        action="store_true",
+        help="Print this scorecard against the previous rollup — what drifted",
+    )
+    p_eval.add_argument(
+        "--assert",
+        dest="assert_drift",
+        action="store_true",
+        help="Exit 1 if any scored wave drifted from the previous rollup",
+    )
+    p_eval.add_argument("--json", action="store_true", help="Print the scorecards as JSON")
+
+    p_outline = sub.add_parser(
+        "outline",
+        help="Compile the wave-3.5 outline packet. No LLM",
+    )
+    _project_arg(p_outline)
+    p_outline.add_argument("--json", action="store_true", help="Print the packet as JSON")
+
+    p_scripts = sub.add_parser(
+        "scripts",
+        help="Compile the wave-7 scripts packet. No LLM",
+    )
+    _project_arg(p_scripts)
+    p_scripts.add_argument("--json", action="store_true", help="Print the packet as JSON")
 
     p_gate = sub.add_parser("gate", help="Show a gate payload and its report, or release it")
     _project_arg(p_gate)
@@ -911,6 +958,114 @@ def _check(cfg: Config, args: Any) -> int:
                 ),
                 end="",
             )
+    return 0
+
+
+def cmd_eval(cfg: Config, args: Any) -> int:
+    """Score every wave that left artifacts, and optionally fail on drift.
+
+    Without `--assert` this always returns zero: a scorecard nobody reads is
+    still worth writing, and a non-zero exit becomes a thing people route
+    around. `--assert` is the test surface for a live sandbox.
+    """
+    from storyatom.eval.wave import (
+        compare_scores,
+        load_scores,
+        render_drift,
+        render_scores,
+        save_scores,
+        score_sandbox,
+    )
+
+    try:
+        project = SandboxProject.open(cfg.sandbox_root, args.project_id)
+    except SandboxError as exc:
+        print(exc, file=sys.stderr)
+        return 1 if args.assert_drift else 0
+
+    previous = load_scores(project.root)
+    try:
+        current = score_sandbox(project.root)
+    except Exception as exc:  # noqa: BLE001 - recording unless --assert
+        print(f"eval could not complete: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1 if args.assert_drift else 0
+
+    if args.wave:
+        if args.wave not in current:
+            print(f"eval: {args.wave!r} is not a pipeline wave", file=sys.stderr)
+            return 1 if args.assert_drift else 0
+        current = {args.wave: current[args.wave]}
+
+    if not args.wave:
+        save_scores(current, project.root)
+
+    if args.json:
+        print(json.dumps(
+            {wave: score.to_dict() for wave, score in current.items()},
+            ensure_ascii=False,
+            indent=2,
+        ))
+    else:
+        print(render_scores(current), end="")
+
+    drifted = False
+    if args.compare or args.assert_drift:
+        print()
+        if not previous:
+            print(
+                "Nothing to compare against — this is the first scorecard of "
+                "this project. Run again after a prompt edit and --compare "
+                "will say what moved."
+            )
+        else:
+            rows = [
+                compare_scores(previous[wave], score)
+                for wave, score in current.items()
+                if wave in previous
+            ]
+            print(render_drift(rows), end="")
+            drifted = any(row.drifted for row in rows)
+
+    if args.assert_drift and drifted:
+        return 1
+    return 0
+
+
+def cmd_outline(cfg: Config, args: Any) -> int:
+    """Serialize the wave-3.5 packet. `dlgx_` is preferred over `dlg_`."""
+    from storyatom.package.outline import compile_outline, write_outline
+
+    project = SandboxProject.open(cfg.sandbox_root, args.project_id)
+    store = _store(project)
+    try:
+        payload = compile_outline(store)
+        path = write_outline(store, project.root, payload)
+    finally:
+        store.close()
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print(payload.get("text") or "", end="")
+    print(f"#wrote\t{path}", file=sys.stderr)
+    return 0
+
+
+def cmd_scripts(cfg: Config, args: Any) -> int:
+    """Serialize the wave-7 packet. Frames under scenes; `dlgx_` preferred."""
+    from storyatom.package.scripts import compile_scripts, write_scripts
+
+    project = SandboxProject.open(cfg.sandbox_root, args.project_id)
+    store = _store(project)
+    try:
+        payload = compile_scripts(store)
+        path = write_scripts(store, project.root, payload)
+    finally:
+        store.close()
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print(payload.get("text") or "", end="")
+    print(f"#wrote\t{path}", file=sys.stderr)
     return 0
 
 

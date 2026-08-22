@@ -6,6 +6,16 @@ observable boundary whose failures propagate.
 """
 from __future__ import annotations
 
+from storyatom.package.outline import (
+    FORMAT as OUTLINE_FORMAT,
+    compile_outline,
+    write_outline,
+)
+from storyatom.package.scripts import (
+    FORMAT as SCRIPTS_FORMAT,
+    compile_scripts,
+    write_scripts,
+)
 from storyatom.package.rehydrate import (
     DELIVERED_PREFIXES,
     DELIVERY,
@@ -60,6 +70,12 @@ __all__ = [
     "GRAPH_JSON",
     "LINE_FIELDS",
     "MAP_DIR",
+    "OUTLINE_FORMAT",
+    "SCRIPTS_FORMAT",
+    "compile_outline",
+    "compile_scripts",
+    "write_outline",
+    "write_scripts",
     "REFERENCE",
     "REPORT_MD",
     "WIKI_PDF",

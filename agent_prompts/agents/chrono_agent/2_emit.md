@@ -33,8 +33,16 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `grain_check` | pos | on position-statement bullets -- row reached and rows/event |
 | `sweep_close` | last | on final bullet only -- last row, event count, no-cap claim, opening vs closing density, unclaimed rows |
 | `warrant` / `authored_from` | graph | graph-authored events only |
+| `edges[]` | yes | on every `chr_`: `delivers` each `dialogue[]` id; `participates_in` each `cast_` / `xtr_` / `crd_` / `prop_` / `loc_` / `subloc_` in `participants[]`. `mode_` stays a field. No `arc_` edge. |
 
-Disperse each `dlg_` onto the event that delivers it. Index to the last source row. One grain end to end; no density cap.
+### Required edges (each `chr_`)
+
+| `type` | `to` | When |
+|------|------|------|
+| `delivers` | each `dialogue[]` id | always when `dialogue[]` is non-empty |
+| `participates_in` | each `cast_` / `xtr_` / `crd_` / `prop_` / `loc_` / `subloc_` in `participants[]` | always |
+
+Disperse each `dlg_` onto the event that delivers it, in the field and as a `delivers` edge. Index to the last source row. One grain end to end; no density cap.
 
 Scope deltas (append into `sweep_close` / first `grain_check` as applicable): comic -- count of bullets naming nobody visible; short-film -- unclaimed ranges + longest content; trailer -- project density vs shot count, longest uncovered stretch.
 
@@ -42,6 +50,7 @@ Scope deltas (append into `sweep_close` / first `grain_check` as applicable): co
 - Indexing place/pose with no happening; fusing two happenings in one `line`
 - Re-narrating rows; dumping all nearby `dlg_` onto one bullet
 - Writing conversation / inventing `dlg_`; leaving verbal acts without cue or tags
+- `dialogue[]` or `participants[]` without the matching `delivers` / `participates_in` edges
 - Stopping early; restarting counters; story-order sort; minting outside `chr_`/`lane_`
 - Interpreting theme/weight; segmenting scenes; authoring motion between events
 - Prose / markdown / second object instead of one JSON envelope
@@ -72,7 +81,17 @@ Scope deltas (append into `sweep_close` / first `grain_check` as applicable): co
       "extent": [389, 428],
       "participants": ["cast_ren", "xtr_dock_crew", "prop_crates", "subloc_harbour_countinghouse"],
       "dialogue": ["dlg_0038", "dlg_0039", "dlg_0040", "dlg_0041"],
-      "lane_seq": 18
+      "lane_seq": 18,
+      "edges": [
+        {"to": "dlg_0038", "type": "delivers"},
+        {"to": "dlg_0039", "type": "delivers"},
+        {"to": "dlg_0040", "type": "delivers"},
+        {"to": "dlg_0041", "type": "delivers"},
+        {"to": "cast_ren", "type": "participates_in"},
+        {"to": "xtr_dock_crew", "type": "participates_in"},
+        {"to": "prop_crates", "type": "participates_in"},
+        {"to": "subloc_harbour_countinghouse", "type": "participates_in"}
+      ]
     },
     {
       "cid": "chr_0032",
@@ -83,7 +102,14 @@ Scope deltas (append into `sweep_close` / first `grain_check` as applicable): co
       "extent": [429, 437],
       "participants": ["cast_ren", "cast_sett", "prop_ledger", "subloc_harbour_countinghouse"],
       "dialogue": ["dlg_0042"],
-      "lane_seq": 19
+      "lane_seq": 19,
+      "edges": [
+        {"to": "dlg_0042", "type": "delivers"},
+        {"to": "cast_ren", "type": "participates_in"},
+        {"to": "cast_sett", "type": "participates_in"},
+        {"to": "prop_ledger", "type": "participates_in"},
+        {"to": "subloc_harbour_countinghouse", "type": "participates_in"}
+      ]
     },
     {
       "cid": "chr_0033",
@@ -95,6 +121,14 @@ Scope deltas (append into `sweep_close` / first `grain_check` as applicable): co
       "participants": ["cast_ren", "cast_sett", "prop_ledger", "subloc_harbour_countinghouse"],
       "dialogue": ["dlg_0043", "dlg_0044"],
       "lane_seq": 20,
+      "edges": [
+        {"to": "dlg_0043", "type": "delivers"},
+        {"to": "dlg_0044", "type": "delivers"},
+        {"to": "cast_ren", "type": "participates_in"},
+        {"to": "cast_sett", "type": "participates_in"},
+        {"to": "prop_ledger", "type": "participates_in"},
+        {"to": "subloc_harbour_countinghouse", "type": "participates_in"}
+      ],
       "grain_check": "at r0451 -- 32 events over r0001-r0451, 451 / 32 = 14.1 rows/event"
     },
     {
@@ -107,6 +141,9 @@ Scope deltas (append into `sweep_close` / first `grain_check` as applicable): co
       "participants": ["loc_harbour"],
       "dialogue": [],
       "lane_seq": 4,
+      "edges": [
+        {"to": "loc_harbour", "type": "participates_in"}
+      ],
       "sweep_close": "last row examined r1219, last row of source · 87 events, no cap submitted · 180/13=13.8 over r0001-r0180 vs 119/8=14.9 over r1100-r1219 · 0 rows unclaimed"
     }
   ],

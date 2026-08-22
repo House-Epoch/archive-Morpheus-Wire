@@ -86,6 +86,7 @@ from storyatom.waves.spec import (
     AGENTS,
     FANOUT_NONE,
     PATCH_TARGETS,
+    PATCH_WAVE,
     PATCHES,
     ROSTER_PLAN,
     WAVE_ORDER,
@@ -2359,7 +2360,15 @@ def check_patches(run: Run) -> list[Finding]:
                     )
                     continue
 
-                if PATCH_TARGETS and not cid.startswith(PATCH_TARGETS):
+                # Frame/panel ownership is a wave-7 fact. Presence patches
+                # `xtr_`/`crd_`, the video layers patch `video_` leaves; applying
+                # this rule to them is a check that fires on every correct
+                # answer and then cannot catch a real drift.
+                if (
+                    spec.wave == PATCH_WAVE
+                    and PATCH_TARGETS
+                    and not cid.startswith(PATCH_TARGETS)
+                ):
                     tally.add(
                         agent=agent, check=PATCH_WRONG_NAMESPACE, wave=wave,
                         what=(

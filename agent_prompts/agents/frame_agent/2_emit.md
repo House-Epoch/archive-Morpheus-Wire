@@ -28,12 +28,26 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `dialogue[]` | yes | `dlg_` / `dlgx_` ids delivered in this frame |
 | `focus` | yes | what the eye lands on |
 | `palette_roles[]` | yes | which `vis_` roles appear, and where |
-| `edges[]` | yes | one `views` edge to the faced `loc_`/`subloc_` carrying `view` |
+| `edges[]` | yes | `views` the faced place; `belongs_to` the container; `depicts` `evt_id`; `delivers` each `dialogue[]` id; `cites` the `mov_` in `motion_phase` |
 
 Neutral base only -- no light/weather/mood/sound/blocking. Second film frame must name a different phase and state why it was earned.
 
+### Required edges (each `frame_`)
+
+| `type` | `to` | When |
+|------|------|------|
+| `views` | faced `loc_` / `subloc_`, carrying `view` | always |
+| `belongs_to` | this frame's `container_id` | always |
+| `depicts` | this frame's `evt_id` | always |
+| `delivers` | each `dialogue[]` id | when `dialogue[]` is non-empty |
+| `cites` | the `mov_` named in `motion_phase` | when `motion_phase` names a `mov_` |
+
+`cast_age_state[]`, `prop_state[]`, and `presence[]` stay fields. Do not invent edges from `mark[]`.
+
 ## Fail conditions
 - Missing `view` / `views` edge; one frame spanning two slices
+- Missing `belongs_to` to `container_id`; missing `depicts` to `evt_id`
+- `dialogue[]` without matching `delivers` edges; `motion_phase` `mov_` without `cites`
 - Undrawn event; unearned second frames everywhere or nowhere without tests
 - Dialogue text in prose; inventing geography/variants/identity
 - Baking wave-7 light/sound/position into the base
@@ -65,7 +79,13 @@ Neutral base only -- no light/weather/mood/sound/blocking. Second film frame mus
       "dialogue": ["dlgx_chr_0031_0001"],
       "focus": "the knuckles that have not moved",
       "palette_roles": ["vis_tarnished_brass on the clasp", "vis_harbour_grey on the boards"],
-      "edges": [{"to": "subloc_harbour_countinghouse", "type": "views", "view": "rad_180"}]
+      "edges": [
+        {"to": "subloc_harbour_countinghouse", "type": "views", "view": "rad_180"},
+        {"to": "scene_0012", "type": "belongs_to"},
+        {"to": "evt_beat_scene_0012_0003_0001", "type": "depicts"},
+        {"to": "dlgx_chr_0031_0001", "type": "delivers"},
+        {"to": "mov_chr_0031_0001", "type": "cites"}
+      ]
     },
     {
       "cid": "frame_scene_0012_0002",
@@ -87,7 +107,12 @@ Neutral base only -- no light/weather/mood/sound/blocking. Second film frame mus
       "dialogue": [],
       "focus": "Sett's face at the settle",
       "palette_roles": ["vis_harbour_grey on the door boards"],
-      "edges": [{"to": "subloc_harbour_countinghouse", "type": "views", "view": "rad_000"}]
+      "edges": [
+        {"to": "subloc_harbour_countinghouse", "type": "views", "view": "rad_000"},
+        {"to": "scene_0012", "type": "belongs_to"},
+        {"to": "evt_beat_scene_0012_0003_0001", "type": "depicts"},
+        {"to": "mov_chr_0031_0001", "type": "cites"}
+      ]
     }
   ],
   "edges": [],

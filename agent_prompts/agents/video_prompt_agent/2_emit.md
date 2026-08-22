@@ -47,7 +47,19 @@ Mint nothing. On each clip-opening `video_` leaf, patch exactly: `video_prompt`,
 | `manifested_presence[]` | yes | in-shot `xtr_` / `crd_` |
 | `extension` | yes | continuation object or `null` |
 
-Timeline dialogue entries carry `dialogue_id` / `speaker` / exact `text`. Extension uses `source: primary_tail`, `tail_visibility_window_s: 3`.
+### Each timeline entry
+
+| Field | Req | Contents |
+|------|-----|----------|
+| `kind` | yes | `action` / `dialogue` / `reaction` / `camera_motion` / `frame_hold` / `frame_transition` / `frame_reached` / `cut` |
+| `start` | yes | local seconds from `0.0` |
+| `end` | yes | local seconds, `>= start` |
+| `frame_ids[]` | cond | frames this entry holds, moves between, or reaches |
+| `dialogue_id` | cond | canonical `dlg_` / `dlgx_` when `kind` is dialogue |
+| `speaker` | cond | speaking `cast_` when `kind` is dialogue |
+| `text` | cond | exact authored line when `kind` is dialogue |
+
+Extension uses `source: primary_tail`, `tail_visibility_window_s: 3`.
 
 ## Fail conditions
 - Patching fields outside the three owned; prompt on covered frames

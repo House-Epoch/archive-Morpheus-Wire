@@ -6,13 +6,13 @@ Agent: `blocking_agent`.
 Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
 
 ## You patch
-Mint nothing. Patch only `frame_` nodes. Owned fields: `position` (every frame) and `bearing` (once, on the chunk's first frame). Never patch `scene_` / `page_` / `cut_`.
+Mint nothing. Patch only `frame_` or `panel_` picture nodes. Owned fields: `position` (every picture) and `bearing` (once, on the chunk's first picture). Never patch `scene_` / `page_` / `cut_`.
 
 ## Field contract
 
 Patch envelope row: `{cid, field, value}` where `field` is `position` or `bearing`.
 
-### `field: "bearing"` -- once on first frame
+### `field: "bearing"` -- once on first picture
 
 | Field | Req | Contents |
 |------|-----|----------|
@@ -48,7 +48,7 @@ Patch envelope row: `{cid, field, value}` where `field` is `position` or `bearin
 Stage only who this camera sees. No `as before`. No light/sound.
 
 ## Fail conditions
-- Patching any field but `position`/`bearing`, or any target but `frame_`
+- Patching any field but `position`/`bearing`, or any target but `frame_` / `panel_`
 - Missing `facing`/`looking` on person marks; inventing wrap bearings
 - Staging off-camera presence; `reuse` below 75% / future / other chunk
 - Rewriting `view`/`shot`; inventing architecture; emitting coordinates

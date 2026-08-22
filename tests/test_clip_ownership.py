@@ -21,6 +21,7 @@ from storyatom.package.video_prompt import (
     validate_agent_clip_plan,
 )
 from storyatom.agents.roles import default_prompts, example_document
+from tests.test_mandates import emit_names
 from storyatom.store.db import Store
 
 
@@ -327,26 +328,31 @@ class WorkedExampleTests(unittest.TestCase):
 class RolePromptShapeTests(unittest.TestCase):
     """The headings the mandate checks slice on, and the keys under them.
 
-    `emit_section` reads `## What you emit` heading-to-heading and drops fenced
-    blocks, so a rewrite that replaces the table with a worked JSON block leaves
-    every mandate check reading an empty string — the agent's own three patch
-    fields included. That is how the section went missing while the prompt got
-    longer.
+    `emit_section` reads `## What you emit` through `## A worked answer` and
+    drops fenced blocks, so a rewrite that replaces the table with a worked
+    JSON block leaves every mandate check reading an empty string — the agent's
+    own three patch fields included. That is how the section went missing while
+    the prompt got longer. Heading-to-heading is the wrong slice: emit files
+    put `## Only output` immediately after `## What you emit`.
     """
 
     def role(self) -> str:
         return default_prompts().role_text("video_prompt_agent") or ""
 
     def test_the_role_keeps_the_headings_the_mandates_slice_on(self) -> None:
-        for heading in ("## Your job", "## What you emit", "## You must not"):
+        for heading in ("## Your job", "## What you emit", "## Fail conditions"):
             with self.subTest(heading=heading):
                 self.assertIn(heading, self.role())
 
     def test_every_key_the_example_uses_is_named_in_the_emit_table(self) -> None:
         """Nested keys too. The mandate check reads only the patch value's top
         level, so `timeline`, `speaker` and the extension's fields can go
-        unnamed while the table still reads as the whole contract."""
-        text = self.role()
+        unnamed while the table still reads as the whole contract.
+
+        Tables write `clips[]` for the field `clips`; looking for the bare
+        `` `clips` `` token misses the row the contract already named.
+        """
+        names = emit_names("video_prompt_agent")
         plan = WorkedExampleTests.plan(self)
         keys = set(plan)
         for clip in plan["clips"]:
@@ -357,7 +363,7 @@ class RolePromptShapeTests(unittest.TestCase):
                 keys |= set(clip["extension"])
         for key in sorted(keys):
             with self.subTest(key=key):
-                self.assertIn(f"`{key}`", text)
+                self.assertIn(key, names)
 
 
 if __name__ == "__main__":

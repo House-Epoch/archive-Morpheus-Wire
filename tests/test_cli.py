@@ -204,6 +204,11 @@ class PathsTest(unittest.TestCase):
             "agents/wave_3.5/arc_agent/comic",
         )
         self.assertEqual(P.gate("3.5"), "gates/3.5.json")
+        self.assertEqual(P.wave_eval("3"), "eval/wave_3.json")
+        self.assertEqual(P.EVAL_DIR, "eval")
+        self.assertEqual(P.OUTLINE_PACKAGE, "graph/outline_package.json")
+        self.assertEqual(P.SCRIPTS_PACKAGE, "graph/scripts_package.json")
+        self.assertIn(P.EVAL_DIR, P.SANDBOX_DIRS)
 
     def test_a_scope_is_a_level_below_the_agent_and_only_when_there_is_one(self) -> None:
         """One project holds four cuts, so a call's medium is part of its address.
@@ -433,8 +438,8 @@ class RunTest(_SandboxCase):
     def test_an_unknown_wave_is_reported_not_guessed(self) -> None:
         self.project = self.intake()
         with self.assertRaises(ValueError) as caught:
-            self._run(["9"])
-        self.assertIn("not waves: 9", str(caught.exception))
+            self._run(["99"])
+        self.assertIn("not waves: 99", str(caught.exception))
 
     def test_a_missing_key_stops_the_run_before_the_first_call(self) -> None:
         import dataclasses
@@ -567,7 +572,7 @@ class RunDiagnosticsTest(_SandboxCase):
         wave_one = next(w for w in document["waves"] if w["wave"] == "1")
         recorded = [p for agent in wave_one["agents"] for p in agent["problems"]]
         self.assertEqual(len(recorded), 5)
-        self.assertTrue(all("no usable `cid`" in problem for problem in recorded))
+        self.assertTrue(all("no usable cid" in problem for problem in recorded))
 
         # The siblings of the call that raised kept theirs too. `_parallel` stops
         # the run on the first exception, and everything the other wave-2 agents
@@ -594,7 +599,7 @@ class RunDiagnosticsTest(_SandboxCase):
         self.assertEqual(stored["agent"], "aesthetic_agent")
         self.assertEqual(stored["output"], "main.output.json")
         self.assertEqual(len(stored["problems"]), 1)
-        self.assertIn("no usable `cid`", stored["problems"][0])
+        self.assertIn("no usable cid", stored["problems"][0])
         # And it is the same sentence the run report carries for that call.
         agent = next(
             a
@@ -632,7 +637,7 @@ class RunDiagnosticsTest(_SandboxCase):
             f"{count} problems were recorded before the run stopped", printed
         )
         self.assertIn(P.RUN_REPORT, printed)
-        self.assertIn("no usable `cid`", printed)
+        self.assertIn("no usable cid", printed)
         self.assertIn("aesthetic_agent", printed)
 
 
@@ -848,8 +853,9 @@ class ParserTest(unittest.TestCase):
         ]
         self.assertEqual(
             set(actions[0].choices),
-            {"start", "intake", "run", "check", "gate", "ask", "apply", "map",
-             "package", "revision", "status", "usage", "serve"},
+            {"start", "intake", "run", "check", "eval", "outline", "scripts",
+             "gate", "ask", "apply", "map", "package", "revision", "status",
+             "usage", "serve"},
         )
 
     def test_run_takes_waves_not_phases(self) -> None:

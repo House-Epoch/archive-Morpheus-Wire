@@ -27,7 +27,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `lane` | yes | `lane_` id of those applies |
 | `carried[]` | yes | `prop_` ids on person (may be empty) |
 | `first_shown` | cond | first source evidence coord; omit when cultural/factional with no page desc |
-| `edges[]` | no | `belongs_to` cast; `cites` culture/faction; `applies_over` each chr |
+| `edges[]` | yes | `belongs_to` cast; `cites` culture/faction when used; `applies_over` each `applies[]` chr |
 
 ### `wardrobe` object
 
@@ -54,6 +54,7 @@ Every featured `(chr_, cast_)` in the working set must resolve to exactly one wa
 - Naming for costume/place/number; lane bleed across flashbacks
 - Minting states for extras/crowds; inventing cast/age; bare `none` slots
 - Calling `dlgx_` dress `stated`; inventing `chr_` to justify cause
+- `applies[]` without a matching `applies_over` edge to each covered `chr_`
 - Prose / markdown / second object instead of one JSON envelope
 
 ## A worked answer — `states_agent`

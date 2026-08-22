@@ -27,14 +27,25 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `gutter_jump` | yes | what the reader supplies before this panel (`none` allowed) |
 | `source_events[]` | no | `chr_` ids this panel depicts |
 | `presence[]` | no | visible `xtr_` / `crd_` |
-| `edges[]` | yes | `belongs_to` page; optional `cites` / `delivers` |
+| `edges[]` | yes | `belongs_to` page; `delivers` each `dialogue[].id`; `cites` each `source_events[]` `chr_` and the `mov_` in `motion_phase` |
 
 `dialogue[].lettering`: `balloon` / `whisper` / `shout` / `caption` / `thought` (etc). Key is `id`, never `cid`.
 When a claimed `dlgx_` replaces a source through `rewords`, place only the
 `dlgx_`; the source is provenance, not a second lettering slot.
 
+### Required edges (each `panel_`)
+
+| `type` | `to` | When |
+|------|------|------|
+| `belongs_to` | this panel's `page_id` | always |
+| `delivers` | each `dialogue[].id` | when `dialogue[]` is non-empty |
+| `cites` | each `source_events[]` `chr_` | when `source_events[]` is present |
+| `cites` | the `mov_` named in `motion_phase` | when `motion_phase` names a `mov_` |
+
 ## Fail conditions
 - Wrong panel count vs `panel_budget`; bare `panel_` id
+- Missing `belongs_to` to `page_id`
+- `dialogue[]` without matching `delivers` edges; `source_events[]` or `motion_phase` `mov_` without `cites`
 - Spoken words in `description`; dialogue id not on page claim
 - Placing both a source `dlg_` and its replacing `dlgx_`
 - Invented motion / identity / panel geometry grid
@@ -66,7 +77,12 @@ When a claimed `dlgx_` replaces a source through `rewords`, place only the
       "motion_phase": "mov_chr_0031_0001 anticipation",
       "gutter_jump": "none",
       "presence": ["xtr_market_clerk"],
-      "edges": [{"to": "page_0021", "type": "belongs_to"}]
+      "edges": [
+        {"to": "page_0021", "type": "belongs_to"},
+        {"to": "dlgx_chr_0031_0001", "type": "delivers"},
+        {"to": "chr_0031", "type": "cites"},
+        {"to": "mov_chr_0031_0001", "type": "cites"}
+      ]
     },
     {
       "cid": "panel_page_0021_0003",
@@ -88,7 +104,9 @@ When a claimed `dlgx_` replaces a source through `rewords`, place only the
       "gutter_jump": "the refusal itself",
       "edges": [
         {"to": "page_0021", "type": "belongs_to"},
-        {"to": "dlg_0042", "type": "delivers"}
+        {"to": "dlg_0042", "type": "delivers"},
+        {"to": "chr_0033", "type": "cites"},
+        {"to": "mov_chr_0031_0001", "type": "cites"}
       ]
     }
   ],

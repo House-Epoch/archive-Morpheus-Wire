@@ -67,13 +67,20 @@ _TOKEN = re.compile(r"`([^`]+)`")
 
 
 def emit_section(agent: str) -> str:
-    """The role prompt's "What you emit" section, heading to next heading.
+    """The emit contract: mint/patch rules and field tables, not the example.
 
-    Sliced rather than searched whole because a field name mentioned in "How you
-    will go wrong" is discussion, and what is being checked is the table an agent
-    reads to decide what keys to write.
+    `2_emit.md` opens `## What you emit` and then immediately `## Only output`,
+    `## You mint` / `## You patch`, `## Field contract`. Heading-to-heading
+    stopped at Only output and left every check reading `Agent: name.` — so a
+    table that named `sound` looked like a table that named nothing.
+
+    The contract runs until `## A worked answer`. Fenced JSON is dropped so an
+    example cannot satisfy "this field is named in the table" by naming itself.
     """
-    text = PROMPTS.role_text(agent) or PROMPTS.emit_path(agent).read_text(encoding="utf-8")
+    path = PROMPTS.emit_path(agent)
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    if not text:
+        text = PROMPTS.role_text(agent) or ""
     out: list[str] = []
     inside = False
     fenced = False
@@ -88,10 +95,12 @@ def emit_section(agent: str) -> str:
         if fenced:
             continue
         if line.startswith("## "):
-            if inside:
+            title = line.strip().lower()
+            if title.startswith("## a worked answer"):
                 break
-            inside = line.strip().lower().startswith("## what you emit")
-            continue
+            if not inside:
+                inside = title.startswith("## what you emit")
+                continue
         if inside:
             out.append(line)
     return "\n".join(out)
@@ -105,6 +114,35 @@ def emit_names(agent: str) -> set[str]:
     return names
 
 
+def declared_open_tag_namespaces(agent: str) -> set[str]:
+    """`chr/<id>` in the emit table names the open tag namespace `chr`."""
+    named = {name.split("/", 1)[0] for name in emit_names(agent) if "/" in name}
+    return OPEN_TAG_NAMESPACES | named
+
+
+def node_field_tables(agent: str) -> str:
+    """Markdown tables that describe a node or patch record (they name `cid`).
+
+    Envelope tables name `has_more` beside `nodes[]` / `patches[]`. That is
+    the right place for the run flag. The defect is a `| `has_more` |` row
+    sitting next to `cid` in the record table.
+    """
+    tables: list[str] = []
+    current: list[str] = []
+    for line in emit_section(agent).splitlines():
+        if line.startswith("|"):
+            current.append(line)
+            continue
+        if current:
+            tables.append("\n".join(current))
+            current = []
+    if current:
+        tables.append("\n".join(current))
+    return "\n\n".join(
+        table for table in tables if f"| `{CID_KEY}` |" in table
+    )
+
+
 def load(agent: str) -> dict[str, Any]:
     raw = example_document(agent)
     if raw is None:
@@ -112,12 +150,29 @@ def load(agent: str) -> dict[str, Any]:
     return json.loads(raw)
 
 
+def llm_agents() -> list[str]:
+    """Roster agents that return model JSON. Wave 8 is mechanical."""
+    return sorted(name for name in AGENTS if name != "package_agent")
+
+
 def node_agents() -> list[str]:
-    return sorted(n for n, s in AGENTS.items() if s.emits != PATCHES)
+    return sorted(
+        name
+        for name, spec in AGENTS.items()
+        if spec.emits != PATCHES and name != "package_agent"
+    )
 
 
 def patch_agents() -> list[str]:
     return sorted(n for n, s in AGENTS.items() if s.emits == PATCHES)
+
+
+class EmitSliceReadsTheContract(unittest.TestCase):
+    """The slice used to stop at the next `##` and never reach the field table."""
+
+    def test_the_slice_reaches_the_field_table(self) -> None:
+        self.assertIn("sound", emit_names("sfx_agent"))
+        self.assertIn("video_acting_plan_v2", emit_names("video_acting_agent"))
 
 
 class RolePromptsNameCid(unittest.TestCase):
@@ -184,7 +239,7 @@ class RolePromptsNameCid(unittest.TestCase):
 
         self.assertIn("Mandatory identity closure before you emit", states)
         self.assertIn("copied byte-for-byte from the cast registry", states)
-        self.assertIn("every top-level `mode_` node appears exactly", props)
+        self.assertIn("every top-level `mode_` appears in exactly", props)
         self.assertIn("every event you were assigned is consumed", frames)
         self.assertIn("copies the exact chunk id into `container_id`", frames)
         self.assertIn("consecutive one-based `delivery_order`", frames)
@@ -194,7 +249,7 @@ class RolePromptsNameCid(unittest.TestCase):
 
 class ExamplesExist(unittest.TestCase):
     def test_every_roster_agent_has_an_example(self) -> None:
-        missing = [a for a in sorted(AGENTS) if PROMPTS.example_document(a) is None]
+        missing = [a for a in llm_agents() if PROMPTS.example_document(a) is None]
         self.assertEqual(
             missing,
             [],
@@ -204,7 +259,7 @@ class ExamplesExist(unittest.TestCase):
         )
 
     def test_every_example_parses(self) -> None:
-        for agent in sorted(AGENTS):
+        for agent in llm_agents():
             with self.subTest(agent=agent):
                 self.assertIsInstance(example_document(agent), str)
 
@@ -236,7 +291,7 @@ class ExampleEnvelopes(unittest.TestCase):
         are the cheap model, so an example that carries the flag is four hundred
         calls taught to report a fault they did not have.
         """
-        for agent in sorted(AGENTS):
+        for agent in llm_agents():
             with self.subTest(agent=agent):
                 doc = load(agent)
                 self.assertIs(
@@ -453,7 +508,7 @@ class OneBindingShapePerNodeFamily(unittest.TestCase):
         # `has_more` is the run's flag, not a field. Three role prompts carried
         # it as a row in their node table, which is one document telling the
         # agent to put a top-level key on every node it writes.
-        for agent in sorted(AGENTS):
+        for agent in llm_agents():
             doc = load(agent)
             with self.subTest(agent=agent):
                 self.assertIn(HAS_MORE_KEY, doc)
@@ -474,7 +529,7 @@ class OneBindingShapePerNodeFamily(unittest.TestCase):
         offenders = [
             agent
             for agent in sorted(AGENTS)
-            if f"| `{HAS_MORE_KEY}` |" in emit_section(agent)
+            if f"| `{HAS_MORE_KEY}` |" in node_field_tables(agent)
         ]
         self.assertEqual(
             offenders,
@@ -571,7 +626,7 @@ class ExampleTags(unittest.TestCase):
                     with self.subTest(agent=agent, namespace=namespace):
                         self.assertTrue(
                             namespace in canon.TAG_VOCABULARY
-                            or namespace in OPEN_TAG_NAMESPACES,
+                            or namespace in declared_open_tag_namespaces(agent),
                             f"{namespace!r} is not a tag namespace canon declares",
                         )
 
@@ -680,18 +735,29 @@ class RolePromptsDescribeTheFanOutTheyHave(unittest.TestCase):
 
 class MandateCarriesTheExample(unittest.TestCase):
     def test_the_mandate_embeds_the_example_verbatim(self) -> None:
-        for agent in sorted(AGENTS):
+        for agent in llm_agents():
             with self.subTest(agent=agent):
                 mandate = output_mandate(agent)
                 self.assertIn(example_document(agent), mandate)
                 self.assertIn("A worked answer", mandate)
 
     def test_the_mandate_names_cid_and_the_consequence_of_omitting_it(self) -> None:
-        for agent in sorted(AGENTS):
+        for agent in llm_agents():
             with self.subTest(agent=agent):
-                mandate = output_mandate(agent)
-                self.assertIn(f"`{CID_KEY}`", mandate)
-                self.assertIn("not written", mandate)
+                flat = " ".join(output_mandate(agent).split())
+                self.assertIn(f"`{CID_KEY}`", flat)
+                if AGENTS[agent].emits == PATCHES:
+                    # Node mandates say "not written". Patch mandates say the
+                    # write is refused, or that none of the layer's patch is
+                    # written — the same consequence, wrapped across lines.
+                    self.assertTrue(
+                        "not written" in flat
+                        or "none of this layer's patch is written" in flat
+                        or "refused and reported" in flat,
+                        f"{agent}'s patch mandate never says a bad patch is refused",
+                    )
+                else:
+                    self.assertIn("not written", flat)
 
     def test_the_node_mandate_refuses_this_agents_own_prefix_id(self) -> None:
         # The mandate names the exact wrong spelling rather than a class of

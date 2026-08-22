@@ -497,6 +497,9 @@ class WaveRunner:
             self._open_gate_if_due(report)
         finally:
             self._write_run_report()
+            self._write_wave_score(wave)
+            self._write_outline(wave)
+            self._write_scripts(wave)
         self._emit(
             "wave.done",
             wave=wave,
@@ -2242,6 +2245,92 @@ class WaveRunner:
             tmp.replace(path)
         except OSError as exc:
             self._emit("run_report.error", path=str(path), reason=str(exc))
+
+    def _write_wave_score(self, wave: str) -> None:
+        """Protocol-accuracy scorecard for the wave that just finished.
+
+        Recording only: a finding here does not stop the next wave. The
+        test suite and `storyatom eval --assert` are what fail. An error
+        inside the scorer is itself recorded and never raised — a
+        diagnostic that can end the run is the defect it was written to
+        find.
+        """
+        if self.sandbox is None:
+            return
+        try:
+            from storyatom.eval.wave import save_wave, score_artifacts
+
+            known: set[str] = set()
+            try:
+                known = set(self.store.known_handles())
+            except Exception:  # noqa: BLE001 - score without ids rather than raise
+                known = set()
+            rows = len(getattr(self.grid, "rows", ()) or ())
+            scores = score_artifacts(
+                self.sandbox, known=known, total_rows=rows
+            )
+            score = scores.get(wave)
+            if score is None:
+                return
+            path = save_wave(score, self.sandbox)
+        except Exception as exc:  # noqa: BLE001 - never a gate
+            self._emit(
+                "wave.score_failed",
+                wave=wave,
+                error=f"{type(exc).__name__}: {exc}",
+            )
+            return
+        self._emit(
+            "wave.scored",
+            wave=wave,
+            accuracy=score.accuracy,
+            findings=score.findings,
+            first_causes=score.first_causes,
+            path=str(path),
+        )
+
+    def _write_outline(self, wave: str) -> None:
+        """Per-`chr_` string packet once wave 3.5 has authored `dlgx_`.
+
+        Recording only. A compile error here does not stop the next wave.
+        `dlgx_` overwrites the `dlg_` it names in `rewords`; the store is
+        not mutated.
+        """
+        if wave != "3.5" or self.sandbox is None:
+            return
+        try:
+            from storyatom.package.outline import write_outline
+
+            path = write_outline(self.store, self.sandbox)
+        except Exception as exc:  # noqa: BLE001 - never a gate
+            self._emit(
+                "outline.failed",
+                wave=wave,
+                error=f"{type(exc).__name__}: {exc}",
+            )
+            return
+        self._emit("outline.written", wave=wave, path=str(path))
+
+    def _write_scripts(self, wave: str) -> None:
+        """Scene-then-frame packet once wave 7 has patched the pictures.
+
+        Recording only. A compile error here does not stop the next wave.
+        Beats and events are not script units. The store is not mutated.
+        """
+        if wave != "7" or self.sandbox is None:
+            return
+        try:
+            from storyatom.package.scripts import write_scripts
+
+            path = write_scripts(self.store, self.sandbox)
+        except Exception as exc:  # noqa: BLE001 - never a gate
+            self._emit(
+                "scripts.failed",
+                wave=wave,
+                error=f"{type(exc).__name__}: {exc}",
+            )
+            return
+        self._emit("scripts.written", wave=wave, path=str(path))
 
     # ------------------------------------------------------------------ #
     # Artifacts
