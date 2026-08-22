@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-08-22T17:36:29.424016+00:00`
+- Generated at: `2026-08-22T18:55:15.397105+00:00`
 - Repo root: `REPO_ROOT`
 - Python modules indexed: `1213`
-- Internal dependency edges: `3820`
+- Internal dependency edges: `3821`
 - Standard-library modules referenced: `69`
 - Third-party packages referenced: `32`
 
@@ -16,21 +16,21 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.sidecar_app` -> `100` internal imports
 - `pipeline.orchestrator` -> `58` internal imports
 - `web.gateway_app` -> `56` internal imports
-- `workers.supabase_pipeline_worker` -> `44` internal imports
 - `pipeline.ensemble.media_runtime` -> `44` internal imports
+- `workers.supabase_pipeline_worker` -> `44` internal imports
 - `pipeline.llm.project_tools` -> `32` internal imports
-- `pipeline.ensemble.runner` -> `31` internal imports
-- `web.routes.media_tools` -> `31` internal imports
 - `web.admin_console_api` -> `31` internal imports
+- `web.routes.media_tools` -> `31` internal imports
+- `pipeline.ensemble.runner` -> `31` internal imports
 - `pipeline.phases.phase_6_video` -> `28` internal imports
 - `pipeline.spatial.worldform.worldform` -> `26` internal imports
 - `web.workspace_snapshot` -> `23` internal imports
 - `pipeline.phases.phase_3_graph` -> `22` internal imports
 - `web.workspace_api` -> `22` internal imports
 - `pipeline.phases.phase_5_frames` -> `20` internal imports
+- `tests.test_storyatom_packages` -> `19` internal imports
 - `pipeline.llm.media_tools_agent` -> `19` internal imports
 - `tests.test_media_tools_review_regressions` -> `19` internal imports
-- `tests.test_storyatom_packages` -> `19` internal imports
 - `pipeline.storyatom.packages.execute` -> `18` internal imports
 - `pipeline.handlers.location_grid` -> `18` internal imports
 
@@ -50,8 +50,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.storyatom.v15_graph` <- `42` internal dependents
 - `core.usage_tracking` <- `40` internal dependents
 - `web.workspace_graph_v5` <- `40` internal dependents
-- `pipeline.ensemble.media_runtime` <- `37` internal dependents
 - `pipeline.graph.schema_support` <- `37` internal dependents
+- `pipeline.ensemble.media_runtime` <- `37` internal dependents
 - `web` <- `36` internal dependents
 - `pipeline.handlers.models` <- `35` internal dependents
 - `web.workspace_api` <- `33` internal dependents
@@ -3665,6 +3665,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_outline_sections` -> `web.workspace_outline`
 - `tests.test_package_revision_authority` -> `pipeline.ensemble.spend`
 - `tests.test_package_revision_authority` -> `pipeline.media`
+- `tests.test_package_revision_authority` -> `pipeline.media.reference_workflow`
 - `tests.test_package_revision_authority` -> `pipeline.media.workflow`
 - `tests.test_package_revision_authority` -> `pipeline.storyatom.adapter`
 - `tests.test_package_revision_authority` -> `pipeline.storyatom.consumption`

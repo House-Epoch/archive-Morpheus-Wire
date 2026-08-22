@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-22T17:36:29.263981+00:00`
+- Generated at: `2026-08-22T18:55:15.203986+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2069`
 - Text files embedded: `2026`
 - Binary files summarized: `43`
-- Total bytes scanned: `31951008`
+- Total bytes scanned: `31964051`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -66728,7 +66728,6 @@ export function MainStage() {
   const {
     currentProject,
     skeletonPlan,
-    storyboardFrames,
     timelineFrames,
     selectedFrameId,
 	    dialogueBlocks,
@@ -142259,7 +142258,7 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Branch pin: **`main`** @ `a6e09443571767ccf10f47a00f7333dab0354fb4` (outline packet after wave 3.5, scripts/frames packet after wave 7, extras get age and dress).
+- Branch pin: **`cursor/py311-packet-fstrings-ba45`** @ `88412b781a08b7e027287926be9accc0cfee5e8f` (Python 3.11-safe outline/scripts packet text flattening; outline packet after wave 3.5, scripts/frames packet after wave 7, extras get age and dress).
   Graph projection follows explicit fields and edges mechanically; it does not
   infer owners, prompts, required references, semantic order, or creative
   defaults. Missing or malformed authored facts become package gaps. Bump only
@@ -280743,6 +280742,12 @@ _UPLOAD_IDENTITY_LOCK = (
     "for who or what this is. Do not rewrite face, build, genotype, physiology, "
     "or species from prose."
 )
+# Progressive short-film handoffs declare clip plans only at video. Script
+# approval may still route through this consume-only reference lane first.
+REFERENCE_CONSUME_ALLOWED_GAP_KINDS = (
+    "location_reference_description_missing",
+    "clip_plan_missing",
+)
 _PACKAGE_REFERENCE_KINDS = frozenset({
     "cast_base", "cast_variant", "prop_base", "prop_variant",
     "location_base", "location_variant",
@@ -281766,10 +281771,14 @@ def _package_cast_plan(
     # A named sublocation is rendered as an edit of its authored parent still.
     # Its missing standalone prose is therefore recoverable in this lane: the
     # parent image supplies place identity and the sublocation name supplies
-    # the requested room. Keep every other authored-package gap fail-closed.
+    # the requested room. Clip plans are authored at video, so a progressive
+    # short-film handoff after script will declare clip_plan_missing. Live
+    # 2026-08-22 on readiness_live_0822_1753: script approve remapped stills
+    # through phase 4 and this consume died on those future clip gaps.
+    # Keep every other authored-package gap fail-closed.
     authority = consume_package_authority(
         sa.project_dir,
-        allowed_gap_kinds=("location_reference_description_missing",),
+        allowed_gap_kinds=REFERENCE_CONSUME_ALLOWED_GAP_KINDS,
     )
     if authority.lane == LANE_LEGACY_GRAPH:
         return None, [], []
@@ -404992,6 +405001,37 @@ def _durable_artifact_exists(project_dir: Path, rel: str, row: dict[str, Any]) -
     return durable_artifact_exists(project_dir, row, rel=rel)
 
 
+def _place_artifact_pointer(
+    project_dir: Path,
+    state: dict[str, Any],
+    keys: dict[str, str],
+) -> dict[str, str]:
+    """Resolve a place binding to a durable location still.
+
+    Frame packages name camera views as ``view_id`` (``rad_000``). That is a
+    Story Atom facing key, not a production-state cid. Live 2026-08-22 on
+    readiness_live_0822_1753: consume-only stills blocked on
+    ``place:{cid: loc_*, view_id: rad_000}`` while the primary location
+    still was already on disk. Prefer an exact view cell when one exists,
+    otherwise consume the location cid.
+    """
+    view_id = str(keys.get("view_id") or "").strip()
+    cid = str(keys.get("cid") or "").strip()
+    candidates = []
+    if view_id:
+        candidates.append(view_id)
+    if cid and view_id:
+        candidates.extend((f"{cid}:{view_id}", f"{cid}_{view_id}"))
+    if cid:
+        candidates.append(cid)
+    empty = {"cid": view_id or cid, "path": "", "digest": "", "exists": False, "status": ""}
+    for target in candidates:
+        found = _artifact_pointer(project_dir, state, target)
+        if found.get("exists") and found.get("path"):
+            return found
+    return empty
+
+
 def _artifact_pointer(project_dir: Path, state: dict[str, Any], cid: str, *, field: str = "image_artifact_id") -> dict[str, str]:
     row = get_artifact(state, cid)
     rel = str(row.get(field) or row.get("image_artifact_id") or row.get("video_artifact_id") or "").strip()
@@ -405374,8 +405414,8 @@ def resolve_bindings(project_dir: Path | str, package: dict[str, Any], *, state:
         elif req.role == "prop":
             cid = str(req.keys.get("cid") or req.keys.get("mode_id") or req.keys.get("prop_id") or ""); found = _artifact_pointer(root, production, cid); pointer = {"role": "prop", **req.keys, **found}
         elif req.role == "place":
-            target = req.keys.get("view_id") or req.keys.get("cid") or ""
-            found = _artifact_pointer(root, production, target); pointer = {"role": "place", **req.keys, **found}
+            found = _place_artifact_pointer(root, production, req.keys)
+            pointer = {"role": "place", **req.keys, **found}
         elif req.role == "presence":
             found = _artifact_pointer(root, production, req.keys["cid"]); pointer = {"role": "presence", **req.keys, **found}
         elif req.role == "frame":
@@ -434912,6 +434952,26 @@ def _parse(raw: bytes, content_type: str) -> Any:
         return text[:1000]
 
 
+def _packet_summary(packet: Any) -> dict[str, Any] | None:
+    if not isinstance(packet, dict):
+        return None
+    containers = [row for row in (packet.get("containers") or []) if isinstance(row, dict)]
+    events = [row for row in (packet.get("events") or []) if isinstance(row, dict)]
+    frames = 0
+    for container in containers:
+        frames += len([row for row in (container.get("frames") or []) if isinstance(row, dict)])
+    return {
+        "available": bool(packet.get("available")),
+        "format": packet.get("format"),
+        "wave": packet.get("wave"),
+        "events": len(events),
+        "containers": len(containers),
+        "frames": frames,
+        "text_len": len(str(packet.get("text") or "")),
+        "gaps": len(packet.get("gaps") or []) if isinstance(packet.get("gaps"), list) else 0,
+    }
+
+
 def workspace_status(session: LiveSession, project_id: str) -> dict[str, Any]:
     status, payload = session.api("GET", f"/bridge/projects/{project_id}/workspace", timeout=120)
     if not isinstance(payload, dict):
@@ -434936,10 +434996,25 @@ def workspace_status(session: LiveSession, project_id: str) -> dict[str, Any]:
         "progression": progression,
         "entities": payload.get("entities") if isinstance(payload.get("entities"), dict) else {},
         "keys": sorted(str(k) for k in payload.keys()),
+        "outline_package": _packet_summary(payload.get("outlinePackage")),
+        "scripts_package": _packet_summary(payload.get("scriptsPackage")),
+        "next_operation": (progression or {}).get("nextOperation"),
+        "machine_state": (progression or {}).get("machineState"),
     }
 
 
 def job_rows(session: LiveSession, project_id: str) -> list[dict[str, Any]]:
+    rows = session.rest(
+        "morpheuswire_pipeline_jobs",
+        {
+            "select": "job_key,status,message,progress,worker_name,updated_at,created_at,payload",
+            "project_id": f"eq.{project_id}",
+            "order": "created_at.desc",
+            "limit": "40",
+        },
+    )
+    if rows:
+        return rows
     return session.rest(
         "morpheuswire_pipeline_jobs",
         {
@@ -434949,6 +435024,38 @@ def job_rows(session: LiveSession, project_id: str) -> list[dict[str, Any]]:
             "limit": "40",
         },
     )
+
+
+def job_media_only(job: dict[str, Any] | None) -> bool | None:
+    if not isinstance(job, dict):
+        return None
+    payload = job.get("payload")
+    if not isinstance(payload, dict):
+        return None
+    if "mediaOnly" in payload:
+        return bool(payload.get("mediaOnly"))
+    if "media_only" in payload:
+        return bool(payload.get("media_only"))
+    return None
+
+
+def fetch_packet_file(session: LiveSession, project_id: str, filename: str) -> dict[str, Any]:
+    candidates = [
+        f"story_atom/sw_lg_{project_id}/graph/{filename}",
+        f"story_atom/{project_id}/graph/{filename}",
+        f"graph/{filename}",
+    ]
+    for rel in candidates:
+        status, payload = session.api(
+            "GET",
+            f"/api/projects/{project_id}/file/{urllib.parse.quote(rel, safe='/')}",
+            timeout=60,
+        )
+        if status == 200 and isinstance(payload, dict) and payload.get("format"):
+            return {"http": status, "path": rel, "summary": _packet_summary({**payload, "available": True})}
+        if status in {301, 302, 303, 307, 308}:
+            continue
+    return {"http": 404, "path": None, "summary": None}
 
 
 def latest_job(rows: list[dict[str, Any]], job_key: str) -> dict[str, Any] | None:
@@ -435198,6 +435305,9 @@ def main() -> int:
         graph = download_graph(session, project_id)
         scored = score_graph(graph, args.scope)
         facts = scored.get("facts") or {}
+        ws = workspace_status(session, project_id)
+        jobs = job_rows(session, project_id)
+        current_job = latest_job(jobs, job_key)
         stage_row = {
             "job_key": job_key,
             "job_status": waited.get("job_status"),
@@ -435213,9 +435323,42 @@ def main() -> int:
                 "facts": facts,
             },
             "graph_present": bool(graph),
+            "outline_package": ws.get("outline_package"),
+            "scripts_package": ws.get("scripts_package"),
+            "next_operation": ws.get("next_operation"),
+            "machine_state": ws.get("machine_state"),
+            "media_only": job_media_only(current_job),
         }
+        if job_key == "atom_outline":
+            stage_row["outline_package_file"] = fetch_packet_file(session, project_id, "outline_package.json")
+        if job_key == "script_generation":
+            stage_row["scripts_package_file"] = fetch_packet_file(session, project_id, "scripts_package.json")
         if gate and str(waited.get("job_status") or "").lower() in {"complete", "completed", "success", "succeeded"}:
             stage_row["approve"] = maybe_approve_from_workspace(session, project_id, gate)
+            after = workspace_status(session, project_id)
+            after_jobs = job_rows(session, project_id)
+            stage_row["after_approve"] = {
+                "workspace_status": after.get("status"),
+                "next_operation": after.get("next_operation"),
+                "machine_state": after.get("machine_state"),
+                "outline_package": after.get("outline_package"),
+                "scripts_package": after.get("scripts_package"),
+                "started_jobs": [
+                    {
+                        "job_key": row.get("job_key"),
+                        "status": row.get("status"),
+                        "media_only": job_media_only(row),
+                    }
+                    for row in after_jobs
+                    if str(row.get("job_key") or "") in {
+                        "frame_generation",
+                        "video_generation",
+                        "export",
+                        "script_generation",
+                        "reference_build",
+                    }
+                ],
+            }
         report["stages"].append(stage_row)
         print(json.dumps({"stage": stage_row["job_key"], "job": stage_row["job_status"], "fact": readiness_fact, "true": stage_row["readiness_true"], "counts": scored.get("counts")}, indent=2), flush=True)
         if str(waited.get("job_status") or "").lower() not in {"complete", "completed", "success", "succeeded"}:
@@ -435230,9 +435373,41 @@ def main() -> int:
         "status": final_ws.get("status"),
         "progress": final_ws.get("progress"),
         "http": final_ws.get("http"),
+        "outline_package": final_ws.get("outline_package"),
+        "scripts_package": final_ws.get("scripts_package"),
+    }
+    script_stage = next((row for row in report["stages"] if row.get("job_key") == "script_generation"), None)
+    frame_stage = next((row for row in report["stages"] if row.get("job_key") == "frame_generation"), None)
+    outline_stage = next((row for row in report["stages"] if row.get("job_key") == "atom_outline"), None)
+    after_script = (script_stage or {}).get("after_approve") or {}
+    started_after_script = {
+        str(row.get("job_key")): row
+        for row in (after_script.get("started_jobs") or [])
+        if isinstance(row, dict)
+    }
+    outline_pkg = (outline_stage or {}).get("outline_package") or {}
+    outline_file = ((outline_stage or {}).get("outline_package_file") or {}).get("summary") or {}
+    scripts_pkg = (script_stage or {}).get("scripts_package") or {}
+    scripts_file = ((script_stage or {}).get("scripts_package_file") or {}).get("summary") or {}
+    report["proof"] = {
+        "outline_package_available": bool(outline_pkg.get("available") or outline_file.get("available")),
+        "scripts_package_available": bool(scripts_pkg.get("available") or scripts_file.get("available")),
+        "script_gate_starts_frame_generation": "frame_generation" in started_after_script
+        or str(after_script.get("next_operation") or "") == "frame_generation"
+        or str(after_script.get("workspace_status") or "") in {"generating_frames", "timeline_review"},
+        "frame_generation_media_only": (frame_stage or {}).get("media_only")
+        if (frame_stage or {}).get("media_only") is not None
+        else (started_after_script.get("frame_generation") or {}).get("media_only"),
     }
     report["completed_at"] = _now()
-    report["ok"] = (not failed) and str(final_ws.get("status") or "") in {"complete", "video_review"}
+    packets_ok = bool(report["proof"]["outline_package_available"] and report["proof"]["scripts_package_available"])
+    gate_ok = bool(report["proof"]["script_gate_starts_frame_generation"])
+    report["ok"] = (
+        (not failed)
+        and str(final_ws.get("status") or "") in {"complete", "video_review"}
+        and packets_ok
+        and gate_ok
+    )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps({"ok": report["ok"], "project_id": project_id, "studio_url": report["studio_url"], "report": str(args.out), "final": report["final_workspace"]}, indent=2), flush=True)
@@ -583764,6 +583939,38 @@ def test_frame_execution_allows_only_future_clip_plan_gaps(
     assert "storyatom_package_incomplete" in str(blocked.failed)
 
 
+def test_reference_execution_allows_future_clip_plan_gaps(tmp_path: Path) -> None:
+    from pipeline.media.reference_workflow import REFERENCE_CONSUME_ALLOWED_GAP_KINDS
+
+    project, graph = _project(tmp_path)
+    payload = _manifest(_frame(), revision=REV_A)
+    payload["gaps"] = [
+        {"kind": "clip_plan_missing", "where": "scene_0001"},
+        {"kind": "clip_plan_missing", "where": "scene_0002"},
+    ]
+    _write(graph, payload)
+
+    authority = resolve_package_authority(
+        project,
+        allowed_gap_kinds=REFERENCE_CONSUME_ALLOWED_GAP_KINDS,
+    )
+    assert authority.registry is not None
+    assert "clip_plan_missing" in REFERENCE_CONSUME_ALLOWED_GAP_KINDS
+
+    with pytest.raises(PackageIncompleteError) as caught:
+        resolve_package_authority(project)
+    assert "clip_plan_missing@scene_0001" in str(caught.value)
+
+    payload["gaps"] = [{"kind": "state_cast_missing", "where": "state_florist"}]
+    _write(graph, payload)
+    with pytest.raises(PackageIncompleteError) as blocked:
+        resolve_package_authority(
+            project,
+            allowed_gap_kinds=REFERENCE_CONSUME_ALLOWED_GAP_KINDS,
+        )
+    assert "state_cast_missing@state_florist" in str(blocked.value)
+
+
 def test_unversioned_handoff_consume_uses_derived_fingerprint(tmp_path: Path) -> None:
     from pipeline.storyatom.consumption import (
         REVISION_SOURCE_PACKAGE_FINGERPRINT,
@@ -619347,6 +619554,7 @@ from web.sidecar_pipeline_gates import (
     phase_blocked,
     phase_ready_for_downstream,
     phases_complete_through,
+    should_route_frames_through_references,
     video_approval_readiness_error,
 )
 
@@ -619549,6 +619757,33 @@ def test_next_pipeline_target_delegates_to_the_graph_ladder(tmp_path: Path, monk
         {"referencesApprovedAt": "now"},
         phase_complete=_phase_complete(set()),
     ) == ("frame_generation", 5)
+
+
+def test_script_approved_stills_do_not_remap_to_references() -> None:
+    assert should_route_frames_through_references(
+        requested_job_name="frame_generation",
+        references_downstream_ready=False,
+        script_approved=True,
+    ) is False
+    assert should_route_frames_through_references(
+        requested_job_name="frame_generation",
+        references_downstream_ready=False,
+        references_approved=True,
+    ) is False
+    assert should_route_frames_through_references(
+        requested_job_name="frame_generation",
+        references_downstream_ready=False,
+    ) is True
+    assert should_route_frames_through_references(
+        requested_job_name="frame_generation",
+        references_downstream_ready=True,
+    ) is False
+    assert should_route_frames_through_references(
+        requested_job_name="frame_generation",
+        references_downstream_ready=False,
+        retry_targets=("pkg_cast_florist",),
+        script_approved=True,
+    ) is False
 ```
 
 ## `tests/test_sidecar_pipeline_jobs.py`
@@ -636521,6 +636756,39 @@ def test_missing_reference_blocks_and_does_not_guess(tmp_path: Path) -> None:
     resolved = resolve_bindings(project, FRAME)
     assert not resolved.complete
     assert any(row["role"] == "cast" for row in resolved.missing)
+
+
+def test_place_view_binding_consumes_location_primary(tmp_path: Path) -> None:
+    project = _project_with_handoff(tmp_path, _manifest(FRAME))
+    still = project / "locations" / "primary" / "loc_bus_stop_shelter.png"
+    still.parent.mkdir(parents=True)
+    still.write_bytes(b"location-primary")
+    state = empty_state()
+    stamp_package_execution(
+        state,
+        "loc_bus_stop_shelter",
+        package_id="pkg_loc_bus_stop_shelter",
+        package_kind="location_base",
+        input_package_hash="abc",
+        artifact=still.relative_to(project).as_posix(),
+        status="complete",
+    )
+    frame = {
+        **FRAME,
+        "reference_bindings": {
+            **FRAME["reference_bindings"],
+            "places": [],
+            "place_views": [
+                {"location_id": "loc_bus_stop_shelter", "view_id": "rad_000"},
+            ],
+        },
+    }
+
+    resolved = resolve_bindings(project, frame, state=state)
+    place = next(row for row in resolved.items if row["role"] == "place")
+    assert place["exists"] is True
+    assert place["path"].endswith("loc_bus_stop_shelter.png")
+    assert not any(row["role"] == "place" for row in resolved.missing)
 
 
 def test_resolver_hash_moves_only_when_artifacts_change(tmp_path: Path) -> None:
@@ -660781,7 +661049,7 @@ async def test_a_completed_response_with_no_clip_is_a_failure_not_a_success(
 ## `vendors/STORY_ATOM_REF`
 
 ```
-a6e09443571767ccf10f47a00f7333dab0354fb4
+88412b781a08b7e027287926be9accc0cfee5e8f
 ```
 
 ## `web/__init__.py`
