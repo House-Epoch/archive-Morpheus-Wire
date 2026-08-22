@@ -52,6 +52,9 @@ RETRYABLE_JOB_MARKERS = (
     "authoring_revision_mismatch",
     "replan and retry against the current revision",
     "Transient Supabase 5xx",
+    "No master graph",
+    "could not find a required project file",
+    "FileNotFoundError",
 )
 
 
@@ -345,9 +348,15 @@ def wait_for_job(
         if status in {"complete", "completed", "success", "succeeded"}:
             return last
         if status in {"error", "failed", "dead_letter"}:
-            if retries < 3 and _retryable_failure(last["job_message"]):
+            if retries < 4 and _retryable_failure(last["job_message"]):
                 retries += 1
-                print(f"retrying {job_key} ({retries}/3): {last['job_message']}", flush=True)
+                print(f"retrying {job_key} ({retries}/4): {last['job_message']}", flush=True)
+                clear_status, _ = session.api(
+                    "POST",
+                    f"/api/projects/{project_id}/workers/{job_key}/clear-failure",
+                    timeout=120,
+                )
+                last["clear_failure_http"] = clear_status
                 last["retry"] = retry_job(session, project_id, job_key)
                 time.sleep(min(poll, 5.0))
                 continue
