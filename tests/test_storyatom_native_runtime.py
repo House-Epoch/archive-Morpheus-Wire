@@ -109,6 +109,7 @@ def test_outline_movements_do_not_impersonate_comic_layout_authoring(
     project = _project(
         tmp_path,
         [
+            {"cid": "chr_0001", "fields": {"text": "Ada turns toward the window."}},
             {"cid": "cast_ada", "fields": {"name": "Ada"}},
             {"cid": "loc_shop", "fields": {"name": "Shop"}},
             {
@@ -142,13 +143,16 @@ def test_short_story_outline_stays_at_skeleton_until_prior_gates(
             {"cid": "scene_0001", "fields": {"title": "The pavilion"}},
             {"cid": "chr_0001", "fields": {"text": "Mei watches Lin tend orchids."}},
             {"cid": "cast_mei", "fields": {"name": "Mei"}},
+            {"cid": "loc_pavilion", "fields": {"name": "The pavilion"}},
         ],
         scope="short_story",
     )
 
     facts = open_story_atom_graph(project).gate_facts()
     assert facts["has_story"] is True
-    assert facts["stage3_authored"] is True
+    assert facts["outline_authored"] is True
+    assert facts["stage3_authored"] is False
+    assert facts["script_authored"] is False
     assert derive_storyatom_status(project) == ("skeleton_review", 20)
     assert derive_storyatom_status(
         project, {"skeletonApprovedAt": "one"}
@@ -167,7 +171,7 @@ def test_short_story_outline_stays_at_skeleton_until_prior_gates(
             "preAssetsApprovedAt": "two",
             "referencesApprovedAt": "three",
         },
-    ) == ("script_review", 66)
+    ) == ("generating_script", 62)
 
 
 def test_trailer_stage3_requires_authored_cuts_not_outline_scenes(

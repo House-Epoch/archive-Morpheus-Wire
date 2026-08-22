@@ -573,6 +573,8 @@ def _stage_completion(
     primary_authors_pages: bool = False,
 ) -> tuple[bool, str]:
     if stage == "outline":
+        if "outline_authored" in facts:
+            return bool(facts.get("outline_authored")), "outline_authored"
         return bool(facts.get("has_story")), "has_story"
     if stage == "entity":
         return bool(facts.get("has_cast") or facts.get("has_locations")), "entities_authored"
@@ -613,6 +615,7 @@ def _workspace_status(
     renders_video: bool,
     has_story: bool,
     primary_authors_pages: bool = False,
+    outline_authored: bool | None = None,
 ) -> str:
     if stages.get("export") and stages["export"].completion_true:
         return "complete"
@@ -643,7 +646,8 @@ def _workspace_status(
         return "generating_references"
     if _approved(approvals, "outline"):
         return "entity_review"
-    if has_story:
+    outline_ready = has_story if outline_authored is None else bool(outline_authored)
+    if outline_ready:
         return "skeleton_review"
     return "onboarding"
 
@@ -800,6 +804,11 @@ def evaluate(
         renders_video=renders_video,
         has_story=bool(known.get("has_story")),
         primary_authors_pages=primary_authors_pages,
+        outline_authored=(
+            bool(known.get("outline_authored"))
+            if "outline_authored" in known
+            else None
+        ),
     )
     next_status_to_op = {
         "generating_references": "reference_build",
@@ -813,6 +822,11 @@ def evaluate(
     extra: dict[str, Any] = {}
     if consumed is not None:
         extra["consumed"] = consumed.as_dict()
+    extra["graphReadiness"] = {
+        "outlineAuthored": bool(known.get("outline_authored", known.get("has_story"))),
+        "scriptAuthored": bool(known.get("script_authored", known.get("beats_compiled"))),
+        "picturesPackaged": bool(known.get("pictures_packaged", known.get("stage4_packaged"))),
+    }
     return ProgressionSnapshot(
         authoring_revision=revision,
         revision_source=revision_source,
