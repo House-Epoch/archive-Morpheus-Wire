@@ -2154,6 +2154,21 @@ def _artifact_progress(project_dir: Path, target_phase: int) -> dict[str, Any]:
     except Exception:  # noqa: BLE001 - legacy artifact probing remains available
         pass
 
+    try:
+        from pipeline.storyatom.legacy_v5 import story_atom_owns_project
+
+        if story_atom_owns_project(project_dir):
+            return {
+                "phase": int(target_phase),
+                "done": 0,
+                "expected": 0,
+                "fileCount": 0,
+                "bytes": 0,
+                "latestMtimeNs": 0,
+            }
+    except Exception:  # noqa: BLE001 - ownership probe must not brick progress
+        pass
+
     graph = _read_json_file(project_dir / "graph" / "narrative_graph.v5.json")
     expected_paths: list[str] = []
     recorded_paths: set[str] = set()

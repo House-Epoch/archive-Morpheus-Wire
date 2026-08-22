@@ -1069,6 +1069,17 @@ def classify_stage_spend(
         verdict = _story_atom_verdict(project_dir, stage, only=only)
         if verdict is not None:
             return verdict
+        from pipeline.storyatom.legacy_v5 import story_atom_owns_project
+
+        if story_atom_owns_project(project_dir):
+            return StageSpendVerdict(
+                UNPRICEABLE,
+                source="storyatom.graph",
+                reason=(
+                    f"{stage} cannot be priced: Story Atom owns this project "
+                    "and the authored graph is not readable"
+                ),
+            )
 
     if graph is None:
         return StageSpendVerdict(

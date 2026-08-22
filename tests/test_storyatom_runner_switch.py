@@ -18,7 +18,6 @@ import pytest
 
 from pipeline.ensemble.runner import EnsemblePipeline
 from pipeline.ensemble.spec import PIPELINE_ENGINE
-from pipeline.graph.v5.models import NarrativeGraphV5
 from pipeline.project_runtime_config import (
     STORY_ENGINE_ENSEMBLE,
     STORY_ENGINE_STORYATOM,
@@ -84,10 +83,8 @@ def _project(tmp_path: Path, *, story_engine: str | None = STORY_ENGINE_STORYATO
     return project
 
 
-def _reload(project: Path) -> NarrativeGraphV5:
-    return NarrativeGraphV5.model_validate_json(
-        (project / "graph" / "narrative_graph.v5.json").read_text(encoding="utf-8")
-    )
+def _v5_path(project: Path) -> Path:
+    return project / "graph" / "narrative_graph.v5.json"
 
 
 def _authored_cids(project: Path, prefix: str) -> list[str]:
@@ -136,7 +133,13 @@ class _Stage3FailingEngine(FixtureStoryAtomEngine):
 
 class _WikiFailingEngine(FixtureStoryAtomEngine):
     def package(self, *, sandbox_root, project_id):
-        raise StoryAtomError("package exploded")
+        calls = getattr(self, "_package_calls", 0) + 1
+        object.__setattr__(self, "_package_calls", calls)
+        # Stage 1 now harvests packages so the outline can complete. Fail the
+        # later canonical package/wiki step that phase 3 still requires.
+        if calls > 1:
+            raise StoryAtomError("package exploded")
+        return super().package(sandbox_root=sandbox_root, project_id=project_id)
 
 
 # ---------------------------------------------------------------------------
@@ -194,6 +197,7 @@ def test_pipeline_defaults_to_the_storyatom_engine(tmp_path: Path) -> None:
     pipeline = EnsemblePipeline(project, storyatom_engine=FixtureStoryAtomEngine())
     pipeline.phase0_freeze_sources()
     assert pipeline._story_engine() == STORY_ENGINE_STORYATOM
+    assert not _v5_path(project).exists()
 
 
 def test_pipeline_explicit_ensemble_engine_skips_storyatom(tmp_path: Path) -> None:
@@ -213,6 +217,7 @@ def test_phase1_and_phase3_delegate_to_storyatom_end_to_end(tmp_path: Path) -> N
     pipeline = EnsemblePipeline(project, storyatom_engine=FixtureStoryAtomEngine())
     pipeline.phase0_freeze_sources()
     assert pipeline.graph is not None
+    assert not _v5_path(project).exists()
     registry_hash = pipeline.graph.project.spatial_registry_hash
     prompt_stack_hash = pipeline.graph.project.prompt_stack_hash
     assert registry_hash and prompt_stack_hash
@@ -283,8 +288,8 @@ def test_stage1_engine_failure_raises_without_partial_checkpoint(tmp_path: Path)
     with pytest.raises(StoryAtomError, match=r"stage 1 .*failed"):
         pipeline.phase1_outline()
 
-    # No silent ensemble fallback and no partial phase-1 save.
-    assert _reload(project).scenes == []
+    # No silent ensemble fallback, no v5 scaffold, and no partial phase-1 save.
+    assert not _v5_path(project).exists()
     assert pipeline.completed_phases == [0]
 
 
@@ -299,9 +304,7 @@ def test_stage3_engine_failure_is_not_degraded_into_spatial_fallback(
     with pytest.raises(StoryAtomError, match="stage 3 failed"):
         pipeline.phase3_beats_and_acts()
 
-    reloaded = _reload(project)
-    assert reloaded.beats == []
-    assert reloaded.spatial_world.status == "pending"
+    assert not _v5_path(project).exists()
     assert not (project / "reports" / "spatial_degraded.json").is_file()
     assert pipeline.completed_phases == [0, 1]
 
@@ -368,3 +371,18 @@ def test_recorded_pipeline_wraps_delegated_storyatom_phases(tmp_path: Path) -> N
     with pytest.raises(StoryAtomError):
         broken.phase1_outline()
     assert failing.events[-1] == ("fail", 1)
+
+
+def test_storyatom_resume_does_not_require_a_v5_checkpoint(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    pipeline = EnsemblePipeline(project, storyatom_engine=FixtureStoryAtomEngine())
+    pipeline.phase0_freeze_sources()
+    pipeline.phase1_outline()
+    assert not _v5_path(project).exists()
+
+    resumed = EnsemblePipeline(project, storyatom_engine=FixtureStoryAtomEngine())
+    graph = resumed.load_existing()
+    assert graph.project.project_id == "blue_door_switch"
+    assert 0 in resumed.completed_phases
+    assert 1 in resumed.completed_phases
+    assert not _v5_path(project).exists()

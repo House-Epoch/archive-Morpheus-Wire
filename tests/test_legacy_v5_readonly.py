@@ -8,12 +8,14 @@ from pathlib import Path
 import pytest
 
 from pipeline.storyatom.legacy_v5 import (
+    SOURCE_EMPTY,
     SOURCE_LEGACY_V5,
     SOURCE_STORY_ATOM,
     LegacyV5ReadOnlyError,
     classify_story_source,
     ensure_legacy_v5_frozen,
     is_legacy_takeover_job,
+    story_atom_owns_project,
 )
 from persistence.graph_snapshots import write_local_graph_files
 
@@ -90,6 +92,65 @@ def test_takeover_jobs_are_unbilled_only_on_legacy_v5(tmp_path: Path) -> None:
     assert is_legacy_takeover_job(tmp_path, "atom_outline") is False
 
 
+def test_configured_storyatom_owns_the_project_before_sandbox_exists(tmp_path: Path) -> None:
+    source = tmp_path / "source_files"
+    source.mkdir()
+    (source / "onboarding_config.json").write_text(
+        json.dumps({"storyEngine": "storyatom", "projectScope": "film"}),
+        encoding="utf-8",
+    )
+    assert classify_story_source(tmp_path) == SOURCE_EMPTY
+    assert story_atom_owns_project(tmp_path) is True
+    with pytest.raises(LegacyV5ReadOnlyError, match="Story Atom owns"):
+        write_local_graph_files(tmp_path, _v5(1))
+    assert not (tmp_path / "graph" / "narrative_graph.v5.json").exists()
+
+
+def test_legacy_v5_without_sandbox_is_not_owned_by_story_atom(tmp_path: Path) -> None:
+    _write_v5(tmp_path, _v5(3))
+    assert classify_story_source(tmp_path) == SOURCE_LEGACY_V5
+    assert story_atom_owns_project(tmp_path) is False
+
+
+def test_hollow_story_atom_sandbox_owns_the_project(tmp_path: Path) -> None:
+    sandbox = tmp_path / "story_atom" / "proj" / "graph"
+    sandbox.mkdir(parents=True)
+    (sandbox / "project_graph.json").write_text(json.dumps({"nodes": []}), encoding="utf-8")
+    _write_v5(tmp_path, _v5(1))
+    assert story_atom_owns_project(tmp_path) is True
+    with pytest.raises(LegacyV5ReadOnlyError, match="Story Atom owns"):
+        write_local_graph_files(tmp_path, _v5(2))
+
+
+def test_ensemble_engine_is_not_sealed_as_legacy_v5(tmp_path: Path) -> None:
+    source = tmp_path / "source_files"
+    source.mkdir()
+    (source / "onboarding_config.json").write_text(
+        json.dumps({"storyEngine": "ensemble", "projectScope": "film"}),
+        encoding="utf-8",
+    )
+    _write_v5(tmp_path, _v5(2))
+    assert ensure_legacy_v5_frozen(tmp_path) is None
+    written = write_local_graph_files(tmp_path, _v5(3))
+    assert written.is_file()
+
+
+def test_write_graph_v5_refuses_story_atom_owned_projects(tmp_path: Path) -> None:
+    from pipeline.graph.v5.models import NarrativeGraphV5, ProjectNode
+    from web.workspace_graph_v5 import _write_graph_v5
+
+    source = tmp_path / "source_files"
+    source.mkdir()
+    (source / "onboarding_config.json").write_text(
+        json.dumps({"storyEngine": "storyatom", "projectScope": "film"}),
+        encoding="utf-8",
+    )
+    graph = NarrativeGraphV5(project=ProjectNode(project_id="p", title="t", scope="film"))
+    with pytest.raises(LegacyV5ReadOnlyError, match="Story Atom owns"):
+        _write_graph_v5(tmp_path, graph)
+    assert not (tmp_path / "graph" / "narrative_graph.v5.json").exists()
+
+
 def test_ensemble_save_graph_skips_when_story_atom_owns_the_project(tmp_path: Path) -> None:
     sandbox = tmp_path / "story_atom" / "proj" / "graph"
     sandbox.mkdir(parents=True)
@@ -105,6 +166,12 @@ def test_ensemble_save_graph_skips_when_story_atom_owns_the_project(tmp_path: Pa
 
         def _graph(self):
             raise AssertionError("SA-ready projects must not persist v5")
+
+        def _mark_phase_complete(self, phase=None):
+            return None
+
+        def _story_engine(self):
+            return "storyatom"
 
     EnsemblePipeline._save_graph(_Stub())
     assert (tmp_path / "graph" / "narrative_graph.v5.json").is_file()

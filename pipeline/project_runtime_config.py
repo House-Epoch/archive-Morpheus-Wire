@@ -133,9 +133,10 @@ def story_engine_from_config(config: dict[str, Any]) -> str:
     The ``MORPHEUSWIRE_STORY_ENGINE`` environment key overrides the
     onboarding ``storyEngine`` value.  When neither is set, the default is
     Story Atom (``storyatom``) — Morpheuswire.io stages 1 and 3 call the
-    vendor story-atom phases via subprocess, then translate into graph-v5.
-    Set ``storyEngine`` / the env key to ``ensemble`` only for the retained
-    in-process authoring lane (unit FakeClient tests and explicit opt-out).
+    vendor story-atom phases via subprocess and harvest packages. They do
+    not persist a second NarrativeGraphV5. Set ``storyEngine`` / the env
+    key to ``ensemble`` only for the retained in-process authoring lane
+    (unit FakeClient tests and explicit opt-out).
 
     This deliberately does NOT read ``pipelineEngine`` — the Studio read models
     branch on that key (``pipeline.ensemble.spec.PIPELINE_ENGINE_ALIASES``)

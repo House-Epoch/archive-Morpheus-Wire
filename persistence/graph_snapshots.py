@@ -107,7 +107,7 @@ def write_local_graph_files(project_dir: Path, graph_payload: dict[str, Any]) ->
     graph_dir = Path(project_dir) / "graph"
     graph_dir.mkdir(parents=True, exist_ok=True)
     raw = json.dumps(graph_payload, indent=2, ensure_ascii=False) + "\n"
-    # Always keep v5 as canonical for ensemble/story-atom projects.
+    # Dual-write the compatibility v5 path for ensemble/legacy projects only.
     v5 = graph_dir / "narrative_graph.v5.json"
     tmp = v5.with_suffix(v5.suffix + ".tmp")
     tmp.write_text(raw, encoding="utf-8")

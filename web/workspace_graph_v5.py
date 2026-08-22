@@ -1095,6 +1095,12 @@ def direct_script_status(graph: dict[str, Any], approvals: dict[str, Any]) -> st
 
 
 def _write_graph_v5(project_dir: Path, graph: NarrativeGraphV5) -> NarrativeGraphV5:
+    from pipeline.storyatom.legacy_v5 import LegacyV5ReadOnlyError, story_atom_owns_project
+
+    if story_atom_owns_project(project_dir):
+        raise LegacyV5ReadOnlyError(
+            "Story Atom owns this project; narrative_graph.v5.json is read-only debris"
+        )
     stamped = stamp_content_hash(graph)
     path = project_dir / "graph" / "narrative_graph.v5.json"
     path.parent.mkdir(parents=True, exist_ok=True)
