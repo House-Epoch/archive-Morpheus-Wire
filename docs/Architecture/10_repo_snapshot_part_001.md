@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-22T19:08:52.845314+00:00`
+- Generated at: `2026-08-22T19:18:06.565966+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
-- Included files: `2069`
-- Text files embedded: `2026`
+- Included files: `2072`
+- Text files embedded: `2029`
 - Binary files summarized: `43`
-- Total bytes scanned: `31959453`
+- Total bytes scanned: `31975697`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -59038,6 +59038,205 @@ export function DetailPanel() {
     </div>
   );
 }
+```
+
+## `apps/morpheus-studio/src/components/DualClipPlayer.tsx`
+
+```tsx
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+
+export interface DualClipSource {
+  src: string;
+  poster?: string | null;
+}
+
+export interface DualClipPlayerHandle {
+  play: () => void;
+  getActiveElement: () => HTMLVideoElement | null;
+}
+
+interface DualClipPlayerProps {
+  current: DualClipSource | null;
+  next?: DualClipSource | null;
+  autoPlay?: boolean;
+  controls?: boolean;
+  className?: string;
+  playerClassName?: string;
+  onEnded?: () => void;
+  onPlay?: () => void;
+  onPause?: () => void;
+}
+
+interface PlayerSlot {
+  src: string;
+  poster: string | null;
+}
+
+const EMPTY_SLOT: PlayerSlot = { src: '', poster: null };
+
+function sameSlot(left: PlayerSlot, right: PlayerSlot): boolean {
+  return left.src === right.src && left.poster === right.poster;
+}
+
+export const DualClipPlayer = forwardRef<DualClipPlayerHandle, DualClipPlayerProps>(function DualClipPlayer(
+  {
+    current,
+    next,
+    autoPlay = false,
+    controls = true,
+    className,
+    playerClassName,
+    onEnded,
+    onPlay,
+    onPause,
+  },
+  ref,
+) {
+  const [activeSlot, setActiveSlot] = useState<0 | 1>(0);
+  const [slots, setSlots] = useState<[PlayerSlot, PlayerSlot]>([{ ...EMPTY_SLOT }, { ...EMPTY_SLOT }]);
+  const playerRefs = useRef<[HTMLVideoElement | null, HTMLVideoElement | null]>([null, null]);
+  const slotsRef = useRef(slots);
+  const activeSlotRef = useRef<0 | 1>(0);
+  const prevCurrentSrcRef = useRef<string | null>(null);
+  const pendingPreloadSwapRef = useRef(false);
+  const continuePlaybackRef = useRef(false);
+  const inactiveSlot = activeSlot === 0 ? 1 : 0;
+
+  slotsRef.current = slots;
+  activeSlotRef.current = activeSlot;
+
+  const playActive = useCallback(() => {
+    const slot = activeSlotRef.current;
+    const player = playerRefs.current[slot];
+    if (!player || !slotsRef.current[slot].src) {
+      return;
+    }
+    if (player.readyState === 0) {
+      player.load();
+    }
+    if (Number.isFinite(player.duration) && player.duration > 0 && player.currentTime >= player.duration - 0.05) {
+      player.currentTime = 0;
+    }
+    void player.play().catch((error) => {
+      console.error('Failed to start clip playback:', error);
+    });
+  }, []);
+
+  useImperativeHandle(ref, () => ({
+    play: playActive,
+    getActiveElement: () => playerRefs.current[activeSlotRef.current],
+  }), [playActive]);
+
+  useLayoutEffect(() => {
+    const currentSrc = current?.src ?? '';
+    const previousSrc = prevCurrentSrcRef.current;
+    prevCurrentSrcRef.current = currentSrc || null;
+
+    const previousActive = activeSlotRef.current;
+    const previousInactive = previousActive === 0 ? 1 : 0;
+    const shouldSwap =
+      Boolean(currentSrc) &&
+      Boolean(previousSrc) &&
+      currentSrc !== previousSrc &&
+      slotsRef.current[previousInactive].src === currentSrc &&
+      slotsRef.current[previousActive].src !== currentSrc;
+    const nextActive = (shouldSwap ? previousInactive : previousActive) as 0 | 1;
+    const nextInactive = nextActive === 0 ? 1 : 0;
+    const currentSlot: PlayerSlot = currentSrc
+      ? { src: currentSrc, poster: current?.poster ?? null }
+      : { ...EMPTY_SLOT };
+    const queuedSlot: PlayerSlot = next?.src
+      ? { src: next.src, poster: next.poster ?? null }
+      : { ...EMPTY_SLOT };
+
+    if (shouldSwap) {
+      pendingPreloadSwapRef.current = true;
+      playerRefs.current[previousActive]?.pause();
+      setActiveSlot(nextActive);
+    }
+
+    setSlots((previous) => {
+      if (sameSlot(previous[nextActive], currentSlot) && sameSlot(previous[nextInactive], queuedSlot)) {
+        return previous;
+      }
+      const nextSlots: [PlayerSlot, PlayerSlot] = [...previous];
+      nextSlots[nextActive] = currentSlot;
+      nextSlots[nextInactive] = queuedSlot;
+      return nextSlots;
+    });
+  }, [current?.poster, current?.src, next?.poster, next?.src]);
+
+  useEffect(() => {
+    const queuedPlayer = playerRefs.current[inactiveSlot];
+    const queuedSource = slots[inactiveSlot];
+    if (!queuedPlayer || !queuedSource.src) {
+      return;
+    }
+    queuedPlayer.pause();
+    queuedPlayer.currentTime = 0;
+    queuedPlayer.load();
+  }, [inactiveSlot, slots]);
+
+  useEffect(() => {
+    if (pendingPreloadSwapRef.current) {
+      pendingPreloadSwapRef.current = false;
+      if (autoPlay || continuePlaybackRef.current) {
+        playActive();
+      }
+      return;
+    }
+    if (!autoPlay || !current?.src) {
+      return;
+    }
+    const timeoutId = window.setTimeout(playActive, 40);
+    return () => window.clearTimeout(timeoutId);
+  }, [activeSlot, autoPlay, current?.src, playActive]);
+
+  return (
+    <div className={className}>
+      {slots.map((slot, slotIndex) => {
+        const isActiveSlot = slotIndex === activeSlot;
+        return (
+          <video
+            key={`dual-clip-slot-${slotIndex}`}
+            ref={(node) => {
+              playerRefs.current[slotIndex] = node;
+            }}
+            className={`${playerClassName ?? ''} ${isActiveSlot ? 'is-active' : 'is-preloaded'}`.trim()}
+            src={slot.src || undefined}
+            poster={slot.poster || undefined}
+            preload="auto"
+            controls={isActiveSlot && controls}
+            playsInline
+            aria-hidden={!isActiveSlot}
+            tabIndex={isActiveSlot ? 0 : -1}
+            onPlay={() => {
+              if (isActiveSlot) {
+                continuePlaybackRef.current = true;
+                onPlay?.();
+              }
+            }}
+            onPause={() => {
+              if (isActiveSlot) {
+                const player = playerRefs.current[slotIndex];
+                if (!player?.ended) {
+                  continuePlaybackRef.current = false;
+                }
+                onPause?.();
+              }
+            }}
+            onEnded={() => {
+              if (isActiveSlot) {
+                continuePlaybackRef.current = true;
+                onEnded?.();
+              }
+            }}
+          />
+        );
+      })}
+    </div>
+  );
+});
 ```
 
 ## `apps/morpheus-studio/src/components/EditMediaModal.tsx`
@@ -118833,6 +119032,335 @@ import { twMerge } from "tailwind-merge"
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
+}
+```
+
+## `apps/morpheus-studio/src/lib/videoClipSegments.test.ts`
+
+```typescript
+import { describe, expect, it } from 'vitest';
+
+import type { TimelineFrame } from '../types';
+import {
+  buildVideoClipSegments,
+  isolateClipAnchors,
+  queueIndexForFrame,
+  videoClipKeyForFrame,
+  videoClipSegmentLabel,
+} from './videoClipSegments';
+
+function frame(partial: Partial<TimelineFrame> & Pick<TimelineFrame, 'id' | 'sequence'>): TimelineFrame {
+  return {
+    storyboardId: 'sb',
+    prompt: '',
+    status: 'complete',
+    duration: 5,
+    ...partial,
+  };
+}
+
+const live1753Frames: TimelineFrame[] = [
+  frame({
+    id: 'frame_scene_0001_0001',
+    sequence: 1,
+    videoUrl: 'https://cdn.example/clip_scene_0001_0001.mp4',
+    videoPath: 'video/clips/clip_scene_0001_0001.mp4',
+    videoPushId: 'vpush_1_clip_scene_0001_0001',
+    videoPushFrameIds: ['frame_scene_0001_0001', 'frame_scene_0001_0002', 'frame_scene_0001_0003'],
+    videoPushStartSequence: 1,
+    videoPushEndSequence: 3,
+    videoPushSpan: 3,
+    videoShape: 'bundle',
+    imageUrl: 'https://cdn.example/still_0001.webp',
+    thumbnailUrl: 'https://cdn.example/thumb_0001.webp',
+  }),
+  frame({
+    id: 'frame_scene_0001_0002',
+    sequence: 2,
+    videoUrl: 'https://cdn.example/clip_scene_0001_0001.mp4',
+    videoPath: 'video/clips/clip_scene_0001_0001.mp4',
+    videoPushId: 'vpush_1_clip_scene_0001_0001',
+    videoPushFrameIds: ['frame_scene_0001_0001', 'frame_scene_0001_0002', 'frame_scene_0001_0003'],
+    videoPushStartSequence: 1,
+    videoPushEndSequence: 3,
+    videoPushSpan: 3,
+    videoShape: 'bundle',
+    imageUrl: 'https://cdn.example/still_0002.webp',
+  }),
+  frame({
+    id: 'frame_scene_0001_0003',
+    sequence: 3,
+    videoUrl: 'https://cdn.example/clip_scene_0001_0001.mp4',
+    videoPath: 'video/clips/clip_scene_0001_0001.mp4',
+    videoPushId: 'vpush_1_clip_scene_0001_0001',
+    videoPushFrameIds: ['frame_scene_0001_0001', 'frame_scene_0001_0002', 'frame_scene_0001_0003'],
+    videoPushStartSequence: 1,
+    videoPushEndSequence: 3,
+    videoPushSpan: 3,
+    videoShape: 'bundle',
+    imageUrl: 'https://cdn.example/still_0003.webp',
+  }),
+  frame({
+    id: 'frame_scene_0002_0001',
+    sequence: 4,
+    videoUrl: 'https://cdn.example/clip_scene_0002_0001.mp4',
+    videoPath: 'video/clips/clip_scene_0002_0001.mp4',
+    videoPushId: 'vpush_4_clip_scene_0002_0001',
+    videoPushFrameIds: ['frame_scene_0002_0001', 'frame_scene_0002_0002'],
+    videoPushStartSequence: 4,
+    videoPushEndSequence: 5,
+    videoPushSpan: 2,
+    videoShape: 'bundle',
+    imageUrl: 'https://cdn.example/still_0004.webp',
+  }),
+  frame({
+    id: 'frame_scene_0002_0002',
+    sequence: 5,
+    videoUrl: 'https://cdn.example/clip_scene_0002_0001.mp4',
+    videoPath: 'video/clips/clip_scene_0002_0001.mp4',
+    videoPushId: 'vpush_4_clip_scene_0002_0001',
+    videoPushFrameIds: ['frame_scene_0002_0001', 'frame_scene_0002_0002'],
+    videoPushStartSequence: 4,
+    videoPushEndSequence: 5,
+    videoPushSpan: 2,
+    videoShape: 'bundle',
+    imageUrl: 'https://cdn.example/still_0005.webp',
+  }),
+];
+
+describe('videoClipSegments', () => {
+  it('groups consecutive stills that share one generated clip', () => {
+    const segments = buildVideoClipSegments(live1753Frames);
+
+    expect(segments).toHaveLength(2);
+    expect(segments[0].id).toBe('vpush_1_clip_scene_0001_0001');
+    expect(segments[0].anchor.id).toBe('frame_scene_0001_0001');
+    expect(segments[0].frames.map((item) => item.id)).toEqual([
+      'frame_scene_0001_0001',
+      'frame_scene_0001_0002',
+      'frame_scene_0001_0003',
+    ]);
+    expect(segments[0].span).toBe(3);
+    expect(segments[0].duration).toBe(15);
+    expect(segments[0].posterUrl).toBe('https://cdn.example/thumb_0001.webp');
+    expect(videoClipSegmentLabel(segments[0])).toBe('Frames 1-3');
+
+    expect(segments[1].id).toBe('vpush_4_clip_scene_0002_0001');
+    expect(segments[1].anchor.id).toBe('frame_scene_0002_0001');
+    expect(segments[1].frames).toHaveLength(2);
+    expect(videoClipSegmentLabel(segments[1])).toBe('Frames 4-5');
+  });
+
+  it('keeps playthrough and isolate queues at one entry per clip', () => {
+    const segments = buildVideoClipSegments(live1753Frames);
+    const playthrough = segments.map((segment) => segment.anchor);
+    const isolated = isolateClipAnchors(
+      segments,
+      new Set(['frame_scene_0001_0002', 'frame_scene_0001_0003', 'frame_scene_0002_0002']),
+    );
+
+    expect(playthrough.map((item) => item.id)).toEqual([
+      'frame_scene_0001_0001',
+      'frame_scene_0002_0001',
+    ]);
+    expect(isolated.map((item) => item.id)).toEqual([
+      'frame_scene_0001_0001',
+      'frame_scene_0002_0001',
+    ]);
+    expect(queueIndexForFrame(playthrough, segments, 'frame_scene_0001_0003')).toBe(0);
+    expect(queueIndexForFrame(playthrough, segments, 'frame_scene_0002_0002')).toBe(1);
+  });
+
+  it('skips stills without video and treats a missing clip key as no clip', () => {
+    const frames = [
+      frame({ id: 'still_only', sequence: 1, imageUrl: 'https://cdn.example/still.webp' }),
+      frame({
+        id: 'clip_a',
+        sequence: 2,
+        videoUrl: 'https://cdn.example/a.mp4',
+        videoPath: 'video/clips/a.mp4',
+      }),
+      frame({
+        id: 'clip_b',
+        sequence: 3,
+        videoUrl: 'https://cdn.example/b.mp4',
+        videoPath: 'video/clips/b.mp4',
+      }),
+    ];
+
+    expect(videoClipKeyForFrame(frames[0])).toBeNull();
+    const segments = buildVideoClipSegments(frames);
+    expect(segments).toHaveLength(2);
+    expect(segments.map((segment) => segment.anchor.id)).toEqual(['clip_a', 'clip_b']);
+    expect(segments[0].shape).toBe('single');
+  });
+});
+```
+
+## `apps/morpheus-studio/src/lib/videoClipSegments.ts`
+
+```typescript
+import type { TimelineFrame } from '../types';
+
+const MIN_DURATION = 2;
+const MAX_DURATION = 15;
+
+export interface ClipFrameTiming {
+  duration: number;
+  trimStart: number;
+  trimEnd: number;
+}
+
+export interface VideoClipSegment {
+  id: string;
+  frames: TimelineFrame[];
+  anchor: TimelineFrame;
+  frameIds: string[];
+  startIndex: number;
+  endIndex: number;
+  startSequence: number;
+  endSequence: number;
+  span: number;
+  duration: number;
+  videoUrl: string;
+  posterUrl?: string;
+  shape: 'single' | 'bundle';
+}
+
+export function roundClipTiming(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+export function clampClipDuration(value: number): number {
+  return roundClipTiming(Math.max(MIN_DURATION, Math.min(MAX_DURATION, value)));
+}
+
+export function defaultClipFrameTiming(frame: TimelineFrame): ClipFrameTiming {
+  return {
+    duration: clampClipDuration(frame.duration ?? 5),
+    trimStart: roundClipTiming(Math.max(0, frame.trimStart ?? 0)),
+    trimEnd: roundClipTiming(Math.max(0, frame.trimEnd ?? 0)),
+  };
+}
+
+export function videoClipKeyForFrame(frame: TimelineFrame): string | null {
+  if (!frame.videoUrl) {
+    return null;
+  }
+  return frame.videoPushId || frame.videoPath || frame.videoUrl || frame.id;
+}
+
+export function clipPosterUrl(frame: TimelineFrame | null | undefined): string | undefined {
+  if (!frame) {
+    return undefined;
+  }
+  return frame.thumbnailUrl || frame.imageUrl || undefined;
+}
+
+export function videoClipSegmentLabel(segment: Pick<VideoClipSegment, 'span' | 'startSequence' | 'endSequence'>): string {
+  return segment.span > 1
+    ? `Frames ${segment.startSequence}-${segment.endSequence}`
+    : `Frame ${segment.startSequence}`;
+}
+
+export function buildVideoClipSegments(
+  frames: TimelineFrame[],
+  getTiming: (frame: TimelineFrame) => ClipFrameTiming = defaultClipFrameTiming,
+): VideoClipSegment[] {
+  const segments: VideoClipSegment[] = [];
+  let cursor = 0;
+
+  while (cursor < frames.length) {
+    const key = videoClipKeyForFrame(frames[cursor]);
+    if (!key) {
+      cursor += 1;
+      continue;
+    }
+
+    let end = cursor + 1;
+    while (end < frames.length && videoClipKeyForFrame(frames[end]) === key) {
+      end += 1;
+    }
+
+    const segmentFrames = frames.slice(cursor, end);
+    const anchor = segmentFrames[0];
+    const segmentFrameIds = Array.from(new Set([
+      ...(anchor.videoPushFrameIds ?? []),
+      ...segmentFrames.map((frame) => frame.id),
+    ]));
+    const duration = roundClipTiming(
+      segmentFrames.reduce((total, frame) => total + getTiming(frame).duration, 0)
+        || anchor.videoPushDuration
+        || anchor.duration
+        || 0,
+    );
+    const startSequence = anchor.videoPushStartSequence ?? anchor.sequence;
+    const endSequence = anchor.videoPushEndSequence ?? segmentFrames[segmentFrames.length - 1].sequence;
+    const span = Math.max(anchor.videoPushSpan ?? segmentFrames.length, segmentFrameIds.length, 1);
+
+    segments.push({
+      id: anchor.videoPushId || `${anchor.id}-${cursor}`,
+      frames: segmentFrames,
+      anchor,
+      frameIds: segmentFrameIds,
+      startIndex: cursor,
+      endIndex: end - 1,
+      startSequence,
+      endSequence,
+      span,
+      duration,
+      videoUrl: anchor.videoUrl || '',
+      posterUrl: clipPosterUrl(anchor) || clipPosterUrl(segmentFrames.find((frame) => clipPosterUrl(frame))),
+      shape: span > 1 || anchor.videoShape === 'bundle' ? 'bundle' : 'single',
+    });
+
+    cursor = end;
+  }
+
+  return segments;
+}
+
+export function segmentForFrame(
+  segments: VideoClipSegment[],
+  frameId: string | null | undefined,
+): VideoClipSegment | null {
+  if (!frameId) {
+    return null;
+  }
+  return segments.find((segment) => (
+    segment.anchor.id === frameId
+    || segment.frameIds.includes(frameId)
+    || segment.frames.some((frame) => frame.id === frameId)
+  )) ?? null;
+}
+
+export function isolateClipAnchors(
+  segments: VideoClipSegment[],
+  selectedFrameIds: Set<string>,
+): TimelineFrame[] {
+  if (selectedFrameIds.size === 0) {
+    return [];
+  }
+  return segments
+    .filter((segment) => (
+      selectedFrameIds.has(segment.anchor.id)
+      || segment.frameIds.some((frameId) => selectedFrameIds.has(frameId))
+      || segment.frames.some((frame) => selectedFrameIds.has(frame.id))
+    ))
+    .map((segment) => segment.anchor);
+}
+
+export function queueIndexForFrame(
+  queue: TimelineFrame[],
+  segments: VideoClipSegment[],
+  frameId: string | null | undefined,
+): number {
+  const segment = segmentForFrame(segments, frameId);
+  const targetId = segment?.anchor.id ?? frameId;
+  if (!targetId) {
+    return -1;
+  }
+  return queue.findIndex((frame) => frame.id === targetId);
 }
 ```
 
@@ -681832,367 +682360,4 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
         return {"imageUrl": deps.project_file_url(target.relative_to(project_dir))}
 
     return router
-```
-
-## `web/routes/gateway_auth.py`
-
-```python
-from __future__ import annotations
-
-import hashlib
-import json
-import logging
-import sys
-from dataclasses import dataclass
-from datetime import datetime
-from typing import Any, Awaitable, Callable
-
-from fastapi import FastAPI, HTTPException, Request
-from pydantic import BaseModel, Field, field_validator
-
-from web.auth_middleware import SupabaseAuthTransientError
-
-
-_EMAIL_MAX_LEN = 320
-_TEXT_MAX_LEN = 2000
-_SHORT_TEXT_MAX_LEN = 500
-
-
-class AuthTelemetryEvent(BaseModel):
-    event: str = Field(max_length=_SHORT_TEXT_MAX_LEN)
-    email: str | None = Field(default=None, max_length=_EMAIL_MAX_LEN)
-    errorMessage: str | None = Field(default=None, max_length=_TEXT_MAX_LEN)
-    errorCode: str | None = Field(default=None, max_length=100)
-    status: int | None = Field(default=None, ge=100, le=599)
-    path: str | None = Field(default=None, max_length=_SHORT_TEXT_MAX_LEN)
-    context: dict[str, Any] | None = None
-
-
-class TrialInviteRedeemRequest(BaseModel):
-    email: str = Field(max_length=_EMAIL_MAX_LEN)
-    token: str = Field(max_length=200)
-
-    @field_validator("email")
-    @classmethod
-    def _validate_email(cls, value: str) -> str:
-        normalized = value.strip().lower()
-        if "@" not in normalized or "." not in normalized.split("@")[-1]:
-            raise ValueError("Invalid email address")
-        return normalized
-
-
-@dataclass(frozen=True)
-class GatewayAuthDependencies:
-    auth_enabled: Callable[[], bool]
-    supabase_url: str
-    supabase_anon_key: str
-    support_email: str
-    super_admin_emails: set[str]
-    normalize_email: Callable[[str | None], str]
-    supabase_rest_select: Callable[..., Awaitable[list[dict[str, Any]]]]
-    supabase_rest_write: Callable[..., Awaitable[list[dict[str, Any]]]]
-    supabase_admin_has_user: Callable[[str], Awaitable[bool]]
-    fetch_access_grants: Callable[[str], Awaitable[list[dict[str, Any]]]]
-    is_grant_active: Callable[[dict[str, Any]], bool]
-    parse_datetime: Callable[[Any], datetime | None]
-    now_utc: Callable[[], datetime]
-    build_locked_viewer: Callable[..., dict[str, Any]]
-    bearer_token_from_request: Callable[[Request], str | None]
-    fetch_supabase_user: Callable[[str | None], Awaitable[dict[str, Any] | None]]
-    resolve_viewer_from_email: Callable[[str], Awaitable[dict[str, Any]]]
-    fetch_consent_status: Callable[[str, str], Awaitable[dict[str, Any]]]
-    gateway_log: Callable[..., None]
-    local_dev_user: Callable[[Request], dict[str, Any] | None]
-    build_self_serve_viewer: Callable[[str], dict[str, Any]]
-    # Optional: when wired, /auth/bootstrap inlines the caller's user_profiles
-    # row so the SPA can render the profile page without a follow-up fetch.
-    fetch_profile: Callable[[str], Awaitable[dict[str, Any]]] | None = None
-    fetch_improvement_preference: Callable[[str, str], Awaitable[dict[str, Any]]] | None = None
-
-
-auth_client_logger = logging.getLogger("auth.client")
-if not auth_client_logger.handlers:
-    auth_client_logger.setLevel(logging.INFO)
-    _handler = logging.StreamHandler(sys.stdout)
-    _handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
-    auth_client_logger.addHandler(_handler)
-    auth_client_logger.propagate = False
-
-
-async def auth_telemetry(
-    payload: AuthTelemetryEvent,
-    request: Request,
-    *,
-    deps: GatewayAuthDependencies,
-) -> dict[str, Any]:
-    masked_email: str | None = None
-    if payload.email:
-        normalized = payload.email.strip().lower()
-        if "@" in normalized:
-            local, _, domain = normalized.partition("@")
-            masked_email = f"{local[:2]}***@{domain}"
-        else:
-            masked_email = "***"
-
-    log_record = {
-        "event": payload.event,
-        "email": masked_email,
-        "errorCode": payload.errorCode,
-        "errorMessage": (payload.errorMessage or "")[:500],
-        "status": payload.status,
-        "path": payload.path,
-        "context": payload.context,
-        "ip": request.client.host if request.client else None,
-        "ua": request.headers.get("user-agent", "")[:200],
-    }
-    auth_client_logger.info("auth_client_event %s", json.dumps(log_record, default=str))
-    return {"ok": True}
-
-
-async def auth_config(
-    request: Request | None = None,
-    *,
-    deps: GatewayAuthDependencies,
-) -> dict[str, Any]:
-    return {
-        "authEnabled": deps.auth_enabled(),
-        "localDevAuth": bool(request is not None and deps.local_dev_user(request)),
-        "supabaseUrl": deps.supabase_url,
-        "supabaseAnonKey": deps.supabase_anon_key,
-        "supportEmail": deps.support_email,
-    }
-
-
-async def redeem_trial_invite(
-    payload: TrialInviteRedeemRequest,
-    *,
-    deps: GatewayAuthDependencies,
-) -> dict[str, Any]:
-    normalized = deps.normalize_email(payload.email)
-    token = str(payload.token or "").strip()
-    if not normalized or not token:
-        raise HTTPException(status_code=400, detail="Email and invite token are required.")
-
-    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
-    invites = await deps.supabase_rest_select(
-        "trial_invite_tokens",
-        {
-            "select": "id,access_grant_id,email,expires_at,redeemed_at,created_at",
-            "token_hash": f"eq.{token_hash}",
-            "limit": "1",
-        },
-    )
-    if not invites:
-        deps.gateway_log(logging.WARNING, "trial_invite_redeem_missing", email=normalized)
-        raise HTTPException(status_code=404, detail="Trial invite link is invalid.")
-
-    invite = invites[0]
-    if deps.normalize_email(str(invite.get("email") or "")) != normalized:
-        deps.gateway_log(logging.WARNING, "trial_invite_redeem_email_mismatch", email=normalized)
-        raise HTTPException(status_code=404, detail="Trial invite link is invalid.")
-
-    if invite.get("redeemed_at"):
-        raise HTTPException(status_code=409, detail="Trial invite link has already been used.")
-
-    invite_expires_at = deps.parse_datetime(invite.get("expires_at"))
-    if invite_expires_at and invite_expires_at <= deps.now_utc():
-        raise HTTPException(status_code=410, detail="Trial invite link has expired.")
-
-    grant_id = str(invite.get("access_grant_id") or "")
-    grants = await deps.supabase_rest_select(
-        "access_grants",
-        {
-            "select": "id,email,role,permissions,expires_at,granted_by_email,note,revoked_at,created_at",
-            "id": f"eq.{grant_id}",
-            "email": f"eq.{normalized}",
-            "role": "eq.trial",
-            "revoked_at": "is.null",
-            "limit": "1",
-        },
-    )
-    if not grants or not deps.is_grant_active(grants[0]):
-        raise HTTPException(status_code=410, detail="Trial access is no longer active.")
-
-    grant = grants[0]
-    redeemed_at = deps.now_utc().isoformat()
-    redeemed_rows = await deps.supabase_rest_write(
-        "PATCH",
-        "trial_invite_tokens",
-        body={
-            "redeemed_at": redeemed_at,
-            "redeemed_by_email": normalized,
-        },
-        params={"id": f"eq.{invite.get('id')}", "redeemed_at": "is.null"},
-    )
-    if not redeemed_rows:
-        raise HTTPException(status_code=409, detail="Trial invite link has already been used.")
-
-    has_account = await deps.supabase_admin_has_user(normalized)
-
-    deps.gateway_log(
-        logging.INFO,
-        "trial_invite_redeemed",
-        email=normalized,
-        grant_id=grant.get("id"),
-        invite_id=invite.get("id"),
-    )
-    return {
-        "ok": True,
-        "email": normalized,
-        "role": "trial",
-        "grantExpiresAt": grant.get("expires_at"),
-        "hasAccount": has_account,
-    }
-
-
-async def auth_lookup(email: str, *, deps: GatewayAuthDependencies) -> dict[str, Any]:
-    """Answer the one question the sign-in form asks: new here, or returning?
-
-    Signup is open, so this no longer decides whether the email is allowed
-    in — only whether to show "sign in" or "create account". Access grants
-    are still reported because they carry trial windows and staff roles,
-    but an email without one is a perfectly ordinary new customer.
-    """
-    normalized = deps.normalize_email(email)
-    if not normalized:
-        raise HTTPException(status_code=400, detail="Enter an email address.")
-
-    grants = await deps.fetch_access_grants(normalized)
-    strongest_grant = grants[0] if grants else None
-    is_super_admin = normalized in deps.super_admin_emails
-    has_account = await deps.supabase_admin_has_user(normalized)
-    role = strongest_grant.get("role") if strongest_grant else ("super_admin" if is_super_admin else None)
-    return {
-        "email": normalized,
-        "hasGrant": bool(strongest_grant or is_super_admin),
-        "hasAccount": has_account,
-        "role": role,
-        "grantExpiresAt": strongest_grant.get("expires_at") if strongest_grant else None,
-        "recommendedFlow": "sign_in" if has_account else "sign_up",
-    }
-
-
-async def auth_bootstrap(request: Request, *, deps: GatewayAuthDependencies) -> dict[str, Any]:
-    dev_user = deps.local_dev_user(request)
-    if dev_user is not None:
-        email = deps.normalize_email(str(dev_user.get("email") or "local-dev@localhost"))
-        return {
-            "authenticated": True,
-            "viewer": deps.build_self_serve_viewer(email),
-            "consent": {
-                "version": "local-dev",
-                "required": [],
-                "accepted": {},
-                "outstanding": [],
-                "satisfied": True,
-                "enforced": False,
-            },
-            "supportEmail": deps.support_email,
-        }
-    if not deps.auth_enabled():
-        return {
-            "authenticated": False,
-            "viewer": deps.build_locked_viewer(locked_reason="auth_misconfigured"),
-            "supportEmail": deps.support_email,
-        }
-
-    token = deps.bearer_token_from_request(request)
-    try:
-        user = await deps.fetch_supabase_user(token)
-    except SupabaseAuthTransientError as exc:
-        deps.gateway_log(logging.WARNING, "auth_bootstrap_transient", error=str(exc))
-        raise HTTPException(
-            status_code=503,
-            detail="Authentication backend temporarily unavailable. Please retry.",
-            headers={"Retry-After": "2"},
-        ) from exc
-    if not user or not user.get("email"):
-        return {
-            "authenticated": False,
-            "viewer": deps.build_locked_viewer(),
-            "supportEmail": deps.support_email,
-        }
-
-    viewer = await deps.resolve_viewer_from_email(str(user["email"]))
-
-    # Economy: every account gets its wallet and starting credits here, for
-    # every role. This used to run only for role == "trial", which is why a
-    # member/premium/admin account had no wallet row at all -- nothing else
-    # creates one -- and so could not be seen or credited from the admin
-    # console. Trial and general welcome grants are mutually exclusive so a
-    # trial account cannot receive two free allocations.
-    if user.get("id"):
-        try:
-            from core.economy import grant_signup_bonus, grant_trial_credits
-            if viewer.get("role") == "trial":
-                await grant_trial_credits(str(user["id"]))
-            else:
-                await grant_signup_bonus(str(user["id"]))
-        except Exception as _econ_exc:
-            deps.gateway_log(logging.WARNING, "credit_grant_failed", user_id=str(user.get("id")), error=str(_econ_exc))
-
-    consent = await deps.fetch_consent_status(
-        str(user.get("id") or ""), deps.normalize_email(str(user.get("email") or ""))
-    )
-    response: dict[str, Any] = {
-        "authenticated": True,
-        "viewer": viewer,
-        "consent": consent,
-        "supportEmail": deps.support_email,
-    }
-    fetch_improvement_preference = getattr(deps, "fetch_improvement_preference", None)
-    if fetch_improvement_preference is not None:
-        try:
-            response["privacyPreferences"] = await fetch_improvement_preference(
-                str(user.get("id") or ""),
-                deps.normalize_email(str(user.get("email") or "")),
-            )
-        except Exception as exc:  # noqa: BLE001 - optional preference fails closed
-            deps.gateway_log(
-                logging.WARNING,
-                "auth_bootstrap_privacy_preference_fetch_failed",
-                error=str(exc)[:300],
-            )
-    fetch_profile = getattr(deps, "fetch_profile", None)
-    user_id = user.get("id")
-    if fetch_profile is not None and user_id:
-        try:
-            response["profile"] = await fetch_profile(str(user_id))
-        except Exception as exc:  # noqa: bare-except-ok
-            # Profile fetch is best-effort — never block the bootstrap on it.
-            deps.gateway_log(logging.WARNING, "auth_bootstrap_profile_fetch_failed", error=str(exc))
-    return response
-
-
-def register_gateway_auth_routes(
-    app: FastAPI,
-    deps_factory: Callable[[], GatewayAuthDependencies],
-) -> None:
-    @app.post("/auth/telemetry")
-    async def auth_telemetry_route(payload: AuthTelemetryEvent, request: Request) -> dict[str, Any]:
-        return await auth_telemetry(payload, request, deps=deps_factory())
-
-    @app.get("/auth/config")
-    async def auth_config_route(request: Request) -> dict[str, Any]:
-        return await auth_config(request, deps=deps_factory())
-
-    @app.post("/auth/trial-invite/redeem")
-    async def redeem_trial_invite_route(payload: TrialInviteRedeemRequest) -> dict[str, Any]:
-        return await redeem_trial_invite(payload, deps=deps_factory())
-
-    @app.get("/auth/lookup")
-    async def auth_lookup_route(email: str) -> dict[str, Any]:
-        return await auth_lookup(email, deps=deps_factory())
-
-    @app.get("/api/auth/email-status")
-    async def api_auth_email_status_alias_route(email: str) -> dict[str, Any]:
-        return await auth_lookup(email, deps=deps_factory())
-
-    @app.get("/api/auth/lookup")
-    async def api_auth_lookup_alias_route(email: str) -> dict[str, Any]:
-        return await auth_lookup(email, deps=deps_factory())
-
-    @app.get("/auth/bootstrap")
-    async def auth_bootstrap_route(request: Request) -> dict[str, Any]:
-        return await auth_bootstrap(request, deps=deps_factory())
 ```

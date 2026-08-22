@@ -52,7 +52,7 @@ export function clipPosterUrl(frame: TimelineFrame | null | undefined): string |
   if (!frame) {
     return undefined;
   }
-  return frame.imageUrl || frame.thumbnailUrl || undefined;
+  return frame.thumbnailUrl || frame.imageUrl || undefined;
 }
 
 export function videoClipSegmentLabel(segment: Pick<VideoClipSegment, 'span' | 'startSequence' | 'endSequence'>): string {

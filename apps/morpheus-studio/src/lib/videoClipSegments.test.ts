@@ -32,6 +32,7 @@ const live1753Frames: TimelineFrame[] = [
     videoPushSpan: 3,
     videoShape: 'bundle',
     imageUrl: 'https://cdn.example/still_0001.webp',
+    thumbnailUrl: 'https://cdn.example/thumb_0001.webp',
   }),
   frame({
     id: 'frame_scene_0001_0002',
@@ -101,7 +102,7 @@ describe('videoClipSegments', () => {
     ]);
     expect(segments[0].span).toBe(3);
     expect(segments[0].duration).toBe(15);
-    expect(segments[0].posterUrl).toBe('https://cdn.example/still_0001.webp');
+    expect(segments[0].posterUrl).toBe('https://cdn.example/thumb_0001.webp');
     expect(videoClipSegmentLabel(segments[0])).toBe('Frames 1-3');
 
     expect(segments[1].id).toBe('vpush_4_clip_scene_0002_0001');
