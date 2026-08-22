@@ -35,9 +35,25 @@ First pass — **choose**: under a numeric guide, mark the story-bearing moments
 that carry progression (turns, decisions, reversals, essential setup, climax,
 residue). Skip connective stretches the audience can infer.
 
-Second pass — **wrap**: bag only the chosen ids into natural `events[]` sequences
-using cues and happenings (place, time, answered question, hard cut). Under auto,
-every `chr_` gets a bag. Under numeric, unselected ids are simply not wrapped.
+Second pass — **wrap**: bag only the chosen ids into natural `events[]` sequences.
+The default keep-together test is **temporal closeness + shared location**.
+Under auto, every `chr_` gets a bag. Under numeric, unselected ids are simply
+not wrapped.
+
+**Keep in one scene** when consecutive kept `chr_` share a place (same `loc_` /
+`subloc_`, or one continuous walk between adjoining places) **and** the clock
+does not jump (same hour / same stretch, no "next morning" / "years later" /
+ellipse the source performs). New speaker or new motion inside that encounter
+is not a seam.
+
+**New scene** when either bond breaks: major location reset, significant time
+jump, act turn, the previous sequence's dramatic question answered, or a hard
+cut the source performs. Do not open a scene only because someone spoke.
+
+If one bag holds noon and night, or the counting-house and a different town,
+with no attested journey between, the seam was missed — split it. Atmosphere
+will treat the scene as one lighting chunk; a mixed bag forces it to invent
+or drop hour.
 
 Then copy each scene's `events[]` into `showcase_chr_ids[]`.
 

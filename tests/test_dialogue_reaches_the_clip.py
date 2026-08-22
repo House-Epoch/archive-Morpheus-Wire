@@ -18,6 +18,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from storyatom.agents.roles import default_prompts
 from storyatom.package.video_contract import effective_spoken_dialogue
 from storyatom.policy import resolve_policy
 from storyatom.store.db import Store
@@ -145,6 +146,61 @@ class BalancedAuthorsTheSpokenLayerTests(unittest.TestCase):
         self.assertIn("no new plot turn", block)
         self.assertIn("no undeclared story truth", block)
         self.assertIn("nobody speaks", block)
+
+
+class QuotedSiblingDoesNotCoverAReportTests(unittest.TestCase):
+    """The Blue Door balanced run: one quoted line sat beside an indirect
+    report, the roster wrote `pass: none`, and wave 3.2 emitted nothing.
+
+    Policy already required the words. The dlgx documents had taught
+    'has dlg_ ids → sufficient'. These phrases are what close that hole.
+    """
+
+    def _role(self) -> str:
+        return default_prompts().role_prompt(
+            "dlgx_agent", resolve_policy("balanced", "short-film")
+        )
+
+    def _emit(self) -> str:
+        return (default_prompts().prompts_dir / "agents" / "dlgx_agent" / "2_emit.md").read_text(
+            encoding="utf-8"
+        )
+
+    def _thinking(self) -> str:
+        return (
+            default_prompts().prompts_dir / "agents" / "dlgx_agent" / "3_thinking.md"
+        ).read_text(encoding="utf-8")
+
+    def test_role_judges_mode_not_presence(self) -> None:
+        text = self._role()
+        self.assertIn("quoted sibling", text)
+        self.assertIn("reported saying", text)
+        self.assertIn("Judge each `dlg_` by **mode**", text)
+
+    def test_thinking_table_splits_mixed_exchanges(self) -> None:
+        text = self._thinking()
+        self.assertIn("the quote does not cover the report", text)
+        self.assertIn("speakerless `narration`", text)
+
+    def test_emit_fails_none_on_a_reported_speaker(self) -> None:
+        text = self._emit()
+        self.assertIn("quoted sibling does not cover", text)
+        self.assertIn("`pass: none` on an exchange that still holds a reported", text)
+
+    def test_roster_example_fills_the_mixed_stretch(self) -> None:
+        # The worked roster used to show only quotes→none and empty→fill.
+        # The live miss was quotes + indirect on one chr_. example_document
+        # embeds only the first fence (the line call); the roster fence lives
+        # in emit and is what the roster call actually copies.
+        text = self._emit()
+        self.assertIn('"source_state": "quotes"', text)
+        self.assertIn('"pass": "fill"', text)
+        self.assertIn("does not make the report playable", text)
+
+    def test_balanced_overlay_does_not_read_any_dlg_as_supplied_lines(self) -> None:
+        text = self._role()
+        self.assertIn("A reported `dlg_`", text)
+        self.assertIn("is not a supplied line", text)
 
 
 if __name__ == "__main__":  # pragma: no cover

@@ -17,7 +17,7 @@ continuous.
 | read scope + frame budget before wrapping | treat the chrono index as a mandatory wrap-all list |
 | wrap only the budget-selected `chr_` into `events[]` | invent, rename, or fabricate `chr_` ids |
 | leave unselected `chr_` unwrapped (still true in chrono; not in any scene) | open one scene per `chr_` by default |
-| form natural sequences from cues and happenings | retell the story in prose |
+| form natural sequences from temporal closeness, shared location, then cues | retell the story in prose |
 | set `showcase_chr_ids[]` to an exact copy of that scene's `events[]` | write beat, dialogue, motion, cast lists, or frame craft |
 
 **Wave 5 (`beat_agent`) opens what you wrapped.** Unselected `chr_` stay in the
@@ -75,9 +75,13 @@ A scene is a **natural sequence** wrapped around cues and happenings — not one
 
 **Default: multiple `chr_` ids per scene.** One-event scenes are the exception.
 
-Form scene boundaries from **cues** (location reset, time jump, act turn, answered
-dramatic question, hard cut the source performs) and from **happenings** in the
-`chr_` lines (what actually changes). Wrap only the moments the budget keeps.
+Form scene boundaries from **temporal closeness and shared location** first —
+consecutive kept `chr_` that stay in one place (or one continuous walk) at one
+stretch of the clock belong together — then from **cues** (location reset, time
+jump, act turn, answered dramatic question, hard cut the source performs) and
+from **happenings** in the `chr_` lines (what actually changes). Wrap only the
+moments the budget keeps. A bag that mixes unrelated hours or places is one
+lighting chunk with no honest hour.
 
 ### How to cut and wrap
 

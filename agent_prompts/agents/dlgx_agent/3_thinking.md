@@ -17,7 +17,9 @@ You see no images. Work only the slice in your ask — do not invent or assume s
 belonging to exchanges outside it.
 
 **Load-bearing from chrono:** each `chr_.dialogue[]` and each verbal-act `chr_.line`.
-Tagged ids are placed speech. A summary cue with empty `dialogue[]` is a script window.
+Tagged ids are placed speech. Judge each id by **mode**, not by the list being
+non-empty. A summary cue with empty `dialogue[]` is a script window. A reported
+`dlg_` with a speaker is a script window even when a quoted id shares the event.
 Theme/intent pressure lives in `nar_`, `ke_`, `cfl_`, `thm_`, and relationships — your
 lines must carry those, not invent new ones.
 
@@ -42,10 +44,11 @@ For every `chr_` in the exchange:
 
 | What chrono left | What you do |
 |---|---|
-| `dialogue[]` has `dlg_` ids; lines already perform the turn with intent | **Sufficient** → `none` (protect `dlg_`) |
-| `dialogue[]` has some `dlg_`, but a beat of the turn is thin or intent/theme does not land | **Sparse** → `refine` / `fill` the gaps; keep source nodes intact |
-| `dialogue[]` empty; `line` is a verbal-act cue (*tells*, *refuses*, *confesses*, *orders*…) | **Missing script** → `fill`; write the conversation that performs the cue |
-| `dialogue[]` empty; `line` is non-verbal action; moment needs no speech | **Silent** → `none` |
+| `dialogue[]` has only speakable `dlg_` (`quoted` / `spoken`) and they already perform the turn | **Sufficient** → `none` (protect `dlg_`) |
+| `dialogue[]` has a speakable `dlg_` **and** a reported `dlg_` with a speaker (`indirect` / `implied` / `narration` + speaker) | **Sparse** → `fill` the reported ids (`rewords`); the quote does not cover the report |
+| `dialogue[]` has only reported `dlg_` with a speaker | **Missing script** → `fill`; write the words; `rewords` each reported id |
+| `dialogue[]` empty; `line` is a verbal-act cue (*tells*, *refuses*, *confesses*, *orders*, *reports*…) | **Missing script** → `fill`; write the conversation that performs the cue |
+| `dialogue[]` empty, or only speakerless `narration`; `line` is non-verbal / narrator establish | **Silent** → `none`. Do not invent a character to speak the premise |
 | Cue or tags exist but usable words still fail to convey the canonical turn | Treat as sparse/missing — author until the turn plays |
 
 Never invent `dlg_`. Never edit `dlg_`. Never skip a cue because the extract had no
@@ -93,9 +96,10 @@ the conversation; `chr_id` parks each line in the moment that can hold it.
    several.
 3. Read what the moment must convey: intent, pressure, theme, relationship change.
 4. Judge existing speech: **sufficient / sparse / missing**.
-5. If sufficient → do nothing to the spoken layer (`none`).
+5. If sufficient → do nothing to the spoken layer (`none`). Sufficient is **every
+   speaker-tagged saying already speakable**, not "this event already has a `dlg_` id".
 6. If sparse → author only what closes the gap (`refine` / targeted `fill`), on the
-   events that still need words.
+   events that still need words. A quoted sibling is not the gap closed.
 7. If missing → write the complete playable exchange (`fill`), dispersed across the
    events that hold each beat.
 8. Under CREATIVE, `invent` only when words strengthen a moment that could otherwise stay
@@ -127,10 +131,11 @@ Operate only in the tier you were assigned.
 
 | Case | STRICT | BALANCED | CREATIVE |
 |---|---|---|---|
-| spoken script already sufficient | no change | do nothing | do nothing (or rewrite if you judge a stronger script) |
+| spoken script already sufficient (every speaker-tagged saying is `quoted` / `spoken`) | no change | do nothing | do nothing (or rewrite if you judge a stronger script) |
 | existing dialogue needs repair / light revise | no change | repair and slightly change via additive `dlgx_` | rewrite / replace via `dlgx_` as you see fit |
+| quoted line + reported saying on the same stretch | no change | `fill` the reported id (`rewords`); leave the quote unless you also refine it | fill the report; may rewrite the quote |
 | sparse stretch or chrono cue with empty `dialogue[]` | no change | fill empty parts; complete the playable exchange | create the full script freely |
-| non-verbal moment, no cue, no need for speech | no change | `none` | `none` or `invent` if words strengthen the piece |
+| non-verbal moment, no cue, no speaker-tagged saying | no change | `none` | `none` or `invent` if words strengthen the piece |
 | line needs undeclared event, entity, relationship, secret, or fact | forbidden | forbidden | forbidden — report upstream gap |
 
 STRICT never authors. BALANCED repairs, fills, and lightly revises without replacing

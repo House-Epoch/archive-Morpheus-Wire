@@ -42,8 +42,15 @@ Two call shapes: **roster** (first) then **authored lines**. Keep them distinct.
 | `freedom` | yes | `balanced` · `creative` |
 | `evidence[]` | yes | supporting source coords; may be empty |
 | `warrant` | yes | one sentence naming canonical authority for the line |
+| `edges[]` | yes | exactly one `belongs_to` → the `chr_id` this line is delivered in |
 
-Emit **evidence, never extent**. Empty evidence + honest graph warrant is valid. Sufficient tagged speech => `pass: none`, and "sufficient" means **speakable** — a `dlg_` whose mode is `quoted` or `spoken`. Chrono verbal-act cue with empty `dialogue[]` => fill window, not silence. A `chr_` whose `dialogue[]` cites only reported `dlg_` (`indirect` / `implied` / `narration`) is **equally a fill window**: those nodes record that someone spoke and never the words, so the exchange has no line yet and `pass: none` there ships a silent scene.
+### Required edges (each authored line)
+
+| `type` | `to` | When |
+|------|------|------|
+| `belongs_to` | this line's `chr_id` | always |
+
+Emit **evidence, never extent**. Empty evidence + honest graph warrant is valid. Sufficient tagged speech => `pass: none`, and "sufficient" means **every speaker-tagged saying is speakable** — `quoted` / `spoken`. `source_state: quotes` means a speakable extract is present, not that the stretch is finished. A `chr_` whose `dialogue[]` cites a reported `dlg_` with a speaker (`indirect` / `implied` / `narration` + `speaker`) is a **fill window for that id**, even when a quoted id shares the event: the report records that someone spoke and never the words. `pass: none` there ships a silent half of the exchange. A speakerless `narration` extract is the narrator, not a saying — do not invent a performer; `pass: none`. Chrono verbal-act cue with empty `dialogue[]` => fill window, not silence.
 
 ## Replacement identity
 
@@ -74,17 +81,114 @@ Emit **evidence, never extent**. Empty evidence + honest graph warrant is valid.
 - Under STRICT: authoring/altering spoken script
 - Recording `source_state: quotes` on a stretch whose tagged `dlg_` are all
   reported, or `pass: none` on a verbal act that still has no speakable line
+- `pass: none` on an exchange that still holds a reported `dlg_` with a speaker
+  — a quoted sibling does not cover that saying
 - Editing/reordering/removing `dlg_`; inventing undeclared story truth
 - Emitting a refined or source-derived line without its exact `rewords: dlg_...`
 - Using `evidence[]` as a substitute for `rewords`
 - Ignoring chrono cues; piling multi-beat talk on one short `chr_`
 - Consequential dialogue on `xtr_`/`crd_`; ambient lines that change story
 - Ratio quotas; extent fields; minting outside `dlgx_`
+- Authored line with no `belongs_to` edge to its `chr_id`
 - Prose / markdown / second object instead of one JSON envelope
 
 ## A worked answer — `dlgx_agent`
 
-Roster shape:
+Line shape — this is the fence the mandate embeds, and it is the answer to one exchange call:
+
+```json
+{
+  "nodes": [
+    {
+      "cid": "dlgx_chr_0031_0001",
+      "tags": {"wave": "3.2", "kind": "compose", "scope": "full-feature", "authored_by": "dlgx_agent", "freedom": "balanced"},
+      "speaker": "cast_ren",
+      "addressee": ["cast_sett"],
+      "text": "Eleven years.",
+      "chr_id": "chr_0031",
+      "exchange": 7,
+      "seq": 2,
+      "mode": "spoken",
+      "delivery": "quieter and slower than baseline, between the two quoted lines",
+      "freedom": "balanced",
+      "evidence": ["r0425-r0428"],
+      "warrant": "Prose says he named the years before Sett answered; extract has the number, not the line.",
+      "edges": [{"to": "chr_0031", "type": "belongs_to"}]
+    },
+    {
+      "cid": "dlgx_chr_0032_0003",
+      "tags": {"wave": "3.2", "kind": "compose", "scope": "full-feature", "authored_by": "dlgx_agent", "freedom": "balanced"},
+      "speaker": "cast_sett",
+      "addressee": ["cast_ren"],
+      "text": "Then put it back on the shelf.",
+      "chr_id": "chr_0032",
+      "exchange": 7,
+      "seq": 5,
+      "mode": "spoken",
+      "delivery": "flat, one beat late, to the book rather than Ren",
+      "rewords": "dlg_0044",
+      "freedom": "balanced",
+      "evidence": ["r0431-r0432"],
+      "warrant": "dlg_0044 is quoted prose; meaning held, sentence cut to Sett's clipped delivery. Source node untouched.",
+      "edges": [{"to": "chr_0032", "type": "belongs_to"}]
+    },
+    {
+      "cid": "dlgx_chr_0051_0001",
+      "tags": {"wave": "3.2", "kind": "compose", "scope": "full-feature", "authored_by": "dlgx_agent", "freedom": "balanced"},
+      "speaker": "cast_lyra",
+      "addressee": ["cast_sett"],
+      "text": "Walk out to the mast and read the dial with your own eyes.",
+      "chr_id": "chr_0051",
+      "exchange": 3,
+      "seq": 1,
+      "mode": "spoken",
+      "delivery": "level, not a request, the instruction she has already decided on",
+      "rewords": "dlg_0058",
+      "freedom": "balanced",
+      "evidence": ["r0611-r0613"],
+      "warrant": "dlg_0058 is indirect mode -- the narrator's sentence that she asked him to go look. It records the ask and not the words, so the words are authored here and the reported node is superseded.",
+      "edges": [{"to": "chr_0051", "type": "belongs_to"}]
+    },
+    {
+      "cid": "dlgx_chr_0040_0001",
+      "tags": {"wave": "3.2", "kind": "compose", "scope": "full-feature", "authored_by": "dlgx_agent", "freedom": "balanced"},
+      "speaker": "cast_doctor",
+      "addressee": ["cast_padme"],
+      "text": "He's gone. There was nothing left to bring back.",
+      "chr_id": "chr_0040",
+      "exchange": 2,
+      "seq": 1,
+      "mode": "spoken",
+      "delivery": "quieter than baseline, finished before interrupt",
+      "freedom": "balanced",
+      "evidence": [],
+      "warrant": "Chrono cue on chr_0040: doctor tells padme anakin has died; dialogue[] empty.",
+      "edges": [{"to": "chr_0040", "type": "belongs_to"}]
+    },
+    {
+      "cid": "dlgx_chr_0033_0001",
+      "tags": {"wave": "3.2", "kind": "compose", "scope": "full-feature", "authored_by": "dlgx_agent", "freedom": "balanced"},
+      "speaker": "xtr_quay_caller_1",
+      "addressee": [],
+      "text": "Last of it! Last of it!",
+      "chr_id": "chr_0033",
+      "exchange": 8,
+      "seq": 1,
+      "mode": "spoken",
+      "ambient": true,
+      "delivery": "pitched over the crowd, twice",
+      "freedom": "balanced",
+      "evidence": ["r0433-r0436"],
+      "warrant": "Declared quay caller; stalls closing. Delete the line and the story is unchanged.",
+      "edges": [{"to": "chr_0033", "type": "belongs_to"}]
+    }
+  ],
+  "edges": [],
+  "has_more": false
+}
+```
+
+Roster shape — the roster call uses `roster` with `nodes` empty:
 
 ```json
 {
@@ -115,98 +219,18 @@ Roster shape:
       "pass": "fill",
       "rule": "BALANCED -- chr_0051 cites dlg_0058 in indirect mode, so the ask is reported and never said; write the line and reword the source node",
       "evidence": ["(r0611-r0613)"]
+    },
+    {
+      "exchange": 4,
+      "chr_ids": ["chr_0002"],
+      "cast_ids": ["cast_marco", "cast_lila"],
+      "source_state": "quotes",
+      "pass": "fill",
+      "rule": "BALANCED -- dlg_0002 is quoted and stays; dlg_0001 is indirect (Marco reported the vanishings) so that saying has no words yet; write it and reword dlg_0001. A quote on the same event does not make the report playable",
+      "evidence": ["(r0009-r0012)"]
     }
   ],
   "nodes": [],
-  "has_more": false
-}
-```
-
-Line shape:
-
-```json
-{
-  "nodes": [
-    {
-      "cid": "dlgx_chr_0031_0001",
-      "tags": {"wave": "3.2", "kind": "compose", "scope": "full-feature", "authored_by": "dlgx_agent", "freedom": "balanced"},
-      "speaker": "cast_ren",
-      "addressee": ["cast_sett"],
-      "text": "Eleven years.",
-      "chr_id": "chr_0031",
-      "exchange": 7,
-      "seq": 2,
-      "mode": "spoken",
-      "delivery": "quieter and slower than baseline, between the two quoted lines",
-      "freedom": "balanced",
-      "evidence": ["r0425-r0428"],
-      "warrant": "Prose says he named the years before Sett answered; extract has the number, not the line."
-    },
-    {
-      "cid": "dlgx_chr_0032_0003",
-      "tags": {"wave": "3.2", "kind": "compose", "scope": "full-feature", "authored_by": "dlgx_agent", "freedom": "balanced"},
-      "speaker": "cast_sett",
-      "addressee": ["cast_ren"],
-      "text": "Then put it back on the shelf.",
-      "chr_id": "chr_0032",
-      "exchange": 7,
-      "seq": 5,
-      "mode": "spoken",
-      "delivery": "flat, one beat late, to the book rather than Ren",
-      "rewords": "dlg_0044",
-      "freedom": "balanced",
-      "evidence": ["r0431-r0432"],
-      "warrant": "dlg_0044 is quoted prose; meaning held, sentence cut to Sett's clipped delivery. Source node untouched."
-    },
-    {
-      "cid": "dlgx_chr_0051_0001",
-      "tags": {"wave": "3.2", "kind": "compose", "scope": "full-feature", "authored_by": "dlgx_agent", "freedom": "balanced"},
-      "speaker": "cast_lyra",
-      "addressee": ["cast_sett"],
-      "text": "Walk out to the mast and read the dial with your own eyes.",
-      "chr_id": "chr_0051",
-      "exchange": 3,
-      "seq": 1,
-      "mode": "spoken",
-      "delivery": "level, not a request, the instruction she has already decided on",
-      "rewords": "dlg_0058",
-      "freedom": "balanced",
-      "evidence": ["r0611-r0613"],
-      "warrant": "dlg_0058 is indirect mode -- the narrator's sentence that she asked him to go look. It records the ask and not the words, so the words are authored here and the reported node is superseded."
-    },
-    {
-      "cid": "dlgx_chr_0040_0001",
-      "tags": {"wave": "3.2", "kind": "compose", "scope": "full-feature", "authored_by": "dlgx_agent", "freedom": "balanced"},
-      "speaker": "cast_doctor",
-      "addressee": ["cast_padme"],
-      "text": "He's gone. There was nothing left to bring back.",
-      "chr_id": "chr_0040",
-      "exchange": 2,
-      "seq": 1,
-      "mode": "spoken",
-      "delivery": "quieter than baseline, finished before interrupt",
-      "freedom": "balanced",
-      "evidence": [],
-      "warrant": "Chrono cue on chr_0040: doctor tells padme anakin has died; dialogue[] empty."
-    },
-    {
-      "cid": "dlgx_chr_0033_0001",
-      "tags": {"wave": "3.2", "kind": "compose", "scope": "full-feature", "authored_by": "dlgx_agent", "freedom": "balanced"},
-      "speaker": "xtr_quay_caller_1",
-      "addressee": [],
-      "text": "Last of it! Last of it!",
-      "chr_id": "chr_0033",
-      "exchange": 8,
-      "seq": 1,
-      "mode": "spoken",
-      "ambient": true,
-      "delivery": "pitched over the crowd, twice",
-      "freedom": "balanced",
-      "evidence": ["r0433-r0436"],
-      "warrant": "Declared quay caller; stalls closing. Delete the line and the story is unchanged."
-    }
-  ],
-  "edges": [],
   "has_more": false
 }
 ```

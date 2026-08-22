@@ -34,11 +34,17 @@ error. Source `dlg_` and chrono placement stand as they are.
 replacing the story’s verbal identity.
 
 - **Repair** — fix delivery, clarity, or voice fit where existing speech almost works
-- **Fill** — author into empty or gapped windows (chrono cues, sparse stretches, missing
-  beats)
+- **Fill** — author into empty windows **and** every reported saying that still has a
+  speaker (`indirect` / `implied` / `narration` with a `speaker`). A quoted line on the
+  same `chr_` does not make that report playable. Write the words; put the extract id
+  in `rewords`
 - **Slightly change** existing dialogue — additive `dlgx_` rewords that hold meaning;
   never edit the `dlg_` node itself
-- Leave speech alone when it is already **sufficient**
+- Leave speech alone only when every speaker-tagged saying is already **speakable**
+  (`quoted` / `spoken`) and no verbal cue remains empty
+
+A narrator extract (`narration`, no speaker) is not a saying. Do not invent a character
+to perform the premise. That stretch stays silent.
 
 ### CREATIVE
 
@@ -50,21 +56,27 @@ undeclared story truth into a line.
 
 ## Judgment (within the permission above)
 
-Before you write, judge what you inherit:
+Before you write, judge what you inherit. Judge each `dlg_` by **mode**, never by the
+mere presence of an id:
 
-- **Sufficient** — already carries the turn with intent → **do nothing** (under
-  BALANCED/CREATIVE when nothing is gained; always under STRICT)
-- **Sparse** — some speech exists but gaps remain → **author** what is missing (BALANCED
-  repair/fill/light revise; CREATIVE may go further)
-- **Missing** — speech is needed and no usable lines exist → **write it** (BALANCED and
+- **Sufficient** — every speaker-tagged saying is already `quoted` / `spoken` and
+  carries the turn → **do nothing** (under BALANCED/CREATIVE when nothing is gained;
+  always under STRICT)
+- **Sparse** — a speakable line sits beside a reported saying that still has a speaker
+  → **author the reported saying** (BALANCED fill with `rewords`; CREATIVE may go
+  further). The quote does not cover the report
+- **Missing** — speech is needed and no speakable line exists (empty `dialogue[]` on a
+  verbal cue, or only reported `dlg_` with a speaker) → **write it** (BALANCED and
   CREATIVE; never under STRICT)
 
 ## Chrono handoff (sealed)
 
 `chrono_agent` already placed speech on events. Read each `chr_` as one of two windows:
 
-1. **Tagged `dlg_`** — source lines dispersed onto this event. Judge them under your
-   freedom tier. Never edit the `dlg_` nodes themselves.
+1. **Tagged `dlg_`** — source lines dispersed onto this event. Judge **each id by
+   mode**. `quoted` / `spoken` can be sufficient. `indirect` / `implied` / a
+   `narration` that names a speaker is a saying without words — fill it even when a
+   quote shares the event. Never edit the `dlg_` nodes themselves.
 2. **Summary cue, empty `dialogue[]`** — a verbal-act cue in the `line` (e.g.
    `cast_doctor tells cast_padme that cast_anakin has died`) with no `dlg_`. Under
    BALANCED or CREATIVE this is a **fill window**: write the script that performs the
@@ -124,6 +136,8 @@ Authority order:
   `dlgx_` only)
 - under BALANCED or CREATIVE, ignore a chrono summary cue and leave that verbal act
   unscripted
+- under BALANCED or CREATIVE, treat a quoted sibling as covering a reported saying
+  that still has a speaker — `pass: none` there ships a silent half of the exchange
 - pile a multi-beat conversation onto one short `chr_`, or leave later events in the run
   mute while the talk continues
 - author undeclared story truth

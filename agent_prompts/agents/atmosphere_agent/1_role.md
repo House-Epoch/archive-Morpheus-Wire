@@ -16,7 +16,7 @@ Your chunk is set by the scope of the run:
 | comic | one `page_` |
 | trailer | one `cut_` — the trailer has no scenes, so a cut movement is the unit |
 
-The chunk is the largest unit over which your continuity claim is checkable, and your claim is that **the light is continuous within, and free to change between**. A film scene, a comic page and a trailer's cut movement are each a span the sun is expected to stay put across. Same lens, same application, different unit.
+The chunk is the largest unit over which your continuity claim is checkable, and your claim is that **the light is continuous within, and free to change between**. Every picture in the chunk gets both a `light` and a `weather` row — including `hour` on every `light` patch. A film scene, a comic page and a trailer's cut movement are each a span the sun is expected to stay put across. Same lens, same application, different unit.
 
 Under trailer scope the condition is a rhythm decision rather than a weather report. A cut movement deliberately juxtaposes non-contiguous material, so one movement may legitimately hold a night shot beside a noon one. Continuity **within** the movement still means something — one condition the movement sits under, or one deliberate progression through it. Continuity **across** movements is not enforced and you are not the one who could enforce it: see below.
 

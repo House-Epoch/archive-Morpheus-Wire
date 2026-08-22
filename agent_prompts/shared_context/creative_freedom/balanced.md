@@ -98,7 +98,11 @@ on. Do not spin unrelated dynasties or sociology.
 
 Dialogue expansion obeys the **per-stretch DialoguePolicy in the resolved run policy**. This file never widens that permission.
 
-Repair, lightly revise, and fill empty/gapped speech windows so the script is playable without replacing the story's verbal identity. Where the source already supplies lines, **source-supplied quoted dialogue remains protected by DialoguePolicy** -- preserve every extracted `dlg_`; reword or add only within that policy. There is **no expected ratio between `dlgx_` and `dlg_`**: volume is driven by the **canonical graph** and what a **complete playable exchange** needs at scope, not by how much speech the source quoted.
+Repair, lightly revise, and fill empty/gapped speech windows so the script is playable without replacing the story's verbal identity. Where the source already supplies lines, **source-supplied quoted dialogue remains protected by DialoguePolicy** -- preserve every extracted `dlg_`; reword or add only within that policy.
+
+A reported `dlg_` (`indirect` / `implied` / `narration` that names a speaker) is not a supplied line. It records that someone spoke and never the words. Write those words as `dlgx_` with `rewords`. A quoted sibling on the same event does not make the report playable, and `pass: none` there is a defect. A speakerless narrator extract is not a saying -- leave it silent.
+
+There is **no expected ratio between `dlgx_` and `dlg_`**: volume is driven by the **canonical graph** and what a **complete playable exchange** needs at scope, not by how much speech the source quoted.
 
 ### `arc_agent`
 
