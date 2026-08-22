@@ -70,20 +70,12 @@ request; they must not be converted into local-only fallbacks.
 3. Keep changes scoped to one behavior or contract. Update tests with code.
 4. Do not introduce generated snapshots, PDFs, media, local projects, or
    runtime logs into commits.
-5. After a substantial code, architecture, configuration, or workflow change,
-   refresh the required snapshot:
-
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts\Update-ArchitecturalReport.ps1
-   ```
-
-6. Report validation results, migrations, rollout risks, and any intentional
+5. Report validation results, migrations, rollout risks, and any intentional
    compatibility-boundary changes in the pull request.
 
 ## Generated data policy
 
 Local `projects/`, `logs/`, `.local/`, `.test-artifacts/`, `dist/`, test PDFs,
-architecture snapshot parts, and frontend dependencies are disposable or
-machine-local. They are ignored and should be regenerated rather than copied
-between worktrees. Preserve user-created project data separately before
-cleaning a workstation.
+and frontend dependencies are disposable or machine-local. They are ignored
+and should be regenerated rather than copied between worktrees. Preserve
+user-created project data separately before cleaning a workstation.

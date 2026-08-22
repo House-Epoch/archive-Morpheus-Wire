@@ -16,27 +16,6 @@ code remains in the source tree only where existing-project migration or the
 pre-release Studio media bridge requires it; new graph-v5 features belong in
 `pipeline/ensemble/` and its explicit contracts.
 
-`docs/Architectural_Report.md` is the stable architecture snapshot entrypoint
-for agents and reviewers. After major code changes or architectural decisions,
-refresh it with:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\Update-ArchitecturalReport.ps1
-```
-
-```bash
-bash docs/Architecture/run_architecture_reports.sh
-```
-
-The PowerShell entrypoint delegates to `run_architecture_reports.bat` and
-propagates its exit code.
-
-The generated snapshot must include representative codebase context and
-instruction material such as `docs/AGENT_READ_HERE_FIRST/`, while excluding `.env`,
-`.env.*`, secrets, generated runtime artifacts such as `.test-artifacts/`,
-`.local/`, and media outputs. The generator snapshots tracked repo files only so
-untracked local work is not published through architecture artifacts.
-
 Local parity rule: local usage is deprecated as a product runtime.
 `bin/local-dev.sh` exists only to mirror the Railway web/worker split. Local
 workers do not claim configured Supabase queue jobs unless explicitly enabled. Set
@@ -148,12 +127,11 @@ phrase is complete, capped by `MORPHEUSWIRE_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENT
 If a generated continuation produces no new matched authored words, the loop
 stops instead of issuing the same remaining-dialogue prompt again.
 
-Rebuild architecture snapshot rule: `docs/AGENT_READ_HERE_FIRST/` is now the
-small first-read instruction surface aligned to the Morpheus redesign document
-and REP definition. Architecture reports should describe Phase 3 prompt
-assembly as direct `FrameNode` / prompt-node flow after the native spatial
-handoff. Deleted packet/storyboard concepts must not be documented as active
-runtime architecture.
+Rebuild instruction rule: `docs/AGENT_READ_HERE_FIRST/` is the small first-read
+surface aligned to the Morpheus redesign document and REP definition. Phase 3
+prompt assembly is a direct `FrameNode` / prompt-node flow after the native
+spatial handoff. Deleted packet/storyboard concepts must not be documented as
+active runtime architecture.
 
 Admin Console reporting rule: LLM/API/media generation spend is
 project-attributed from `morpheuswire_token_usage.canonical_cost_usd`, not inferred from handler
