@@ -177,7 +177,7 @@ def derive_storyatom_status(
         status = "generating_references"
     elif _approved(approvals, "outline"):
         status = "entity_review"
-    elif facts["has_story"]:
+    elif facts.get("outline_authored"):
         status = "skeleton_review"
     else:
         status = "onboarding"

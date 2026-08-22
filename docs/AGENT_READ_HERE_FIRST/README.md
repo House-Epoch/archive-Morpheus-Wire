@@ -7,7 +7,7 @@ It replaces the prior accumulated notes with the current rebuild contract.
 
 1. `../morpheus_wire_v0.2.1.md` — controlling product/pipeline truth
 2. `../Architecture/GRAPH_V5_ENSEMBLE_PIPELINE.md` — implemented runtime map
-3. `../storyatom_consumption_and_progression.md` — Story Atom adapter and progression authority
+3. `../storyatom_consumption_and_progression.md` — Story Atom adapter, graph-shape monitor, and progression authority
 4. `../Architecture/NATIVE_3D_ENGINE.md` — native renderer guidance
 5. `../Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`
 6. `../Architecture/PRODUCTION_OPERATIONS.md`

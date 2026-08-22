@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-21T23:29:53.471839+00:00`
+- Generated at: `2026-08-22T11:54:05.170402+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2055`
 - Text files embedded: `2012`
 - Binary files summarized: `43`
-- Total bytes scanned: `32582594`
+- Total bytes scanned: `31859129`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -140072,7 +140072,7 @@ It replaces the prior accumulated notes with the current rebuild contract.
 
 1. `../morpheus_wire_v0.2.1.md` — controlling product/pipeline truth
 2. `../Architecture/GRAPH_V5_ENSEMBLE_PIPELINE.md` — implemented runtime map
-3. `../storyatom_consumption_and_progression.md` — Story Atom adapter and progression authority
+3. `../storyatom_consumption_and_progression.md` — Story Atom adapter, graph-shape monitor, and progression authority
 4. `../Architecture/NATIVE_3D_ENGINE.md` — native renderer guidance
 5. `../Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`
 6. `../Architecture/PRODUCTION_OPERATIONS.md`
@@ -144479,7 +144479,8 @@ Mechanical graph / package compilation
         ↓
 authoring_revision  (immutable contract)
         ↓
-pipeline.storyatom.consumption   ← one adapter
+pipeline.storyatom.readiness     ← one graph-shape monitor
+pipeline.storyatom.consumption   ← one package adapter
         ↓
 Morpheus control (schedule / gate / spend)
         ↓
@@ -144542,6 +144543,27 @@ reference contracts never fall back to graph-field reconstruction.
 The packaged fingerprint *is* the authored revision. Workers that hydrate
 the Store may pass an explicit Store hash to fence execution. Web pods use
 the handoff.
+
+## Graphing-done is one monitor
+
+`pipeline.storyatom.readiness` is the only read of Story Atom CID prefixes
+for "has this stage been authored?". It does not change Story Atom data.
+It inventories the prefixes and fields image/video generation consume.
+
+| Fact | Graphing-done contract | Not this |
+| --- | --- | --- |
+| `outline_authored` | `chr_` + `cast_` + `loc_` + at least one node | a `store.db` or `project_graph.json` file existing |
+| `script_authored` | film/short-film `beat_`; comic `page_` + `panel_`; trailer `cut_` | outline `chr_` or `mov_` nodes |
+| `pictures_packaged` | every `frame_`/`evt_`/`panel_` has an `image_` leaf | a rendered PNG existing |
+| video packages | current provider-ready Video v2 packages | a `video_prompts.json` file existing |
+
+Approvals stay in progression. Durable renders stay in production state.
+`has_story` still means "the graph has nodes"; it is not outline-complete.
+
+`adapter.stage1_complete`, `stage3_complete`, `stage4_complete`,
+`StoryAtomGraph.gate_facts()`, the worker outline contract, and
+progression all read this monitor. Stage-specific reinterpretation of
+Story Atom output is not allowed.
 
 ## Operations vs attempts
 
@@ -390386,6 +390408,11 @@ remain in their migration module but are not loaded by this runtime package.
 
 from __future__ import annotations
 
+from pipeline.storyatom.readiness import (
+    inspect_project,
+    inspect_sandbox,
+    outline_issues,
+)
 from pipeline.storyatom.adapter import (
     ATOM_OUTLINE_PHASES,
     DEFAULT_TIMEOUT_SECONDS,
@@ -390439,6 +390466,9 @@ __all__ = [
     "run_stage4",
     "sandbox_root",
     "select_intake_files",
+    "inspect_project",
+    "inspect_sandbox",
+    "outline_issues",
     "stage_phases",
     "storyatom_project_id",
 ]
@@ -390732,9 +390762,20 @@ def intake_complete(sandbox_dir: Path | str) -> bool:
     return (root / "source" / "grid.json").is_file() or (root / "source" / "source_grid.json").is_file()
 
 
-def stage1_complete(sandbox_dir: Path | str) -> bool:
+def _outline_artifacts_present(sandbox_dir: Path | str) -> bool:
     root = Path(sandbox_dir)
-    return (root / "store.db").is_file() or (root / "graph" / "project_graph.json").is_file() or (root / "graph" / "scenes.json").is_file()
+    return (root / "store.db").is_file() or (root / "graph" / "project_graph.json").is_file()
+
+
+def stage1_complete(sandbox_dir: Path | str) -> bool:
+    """True when the outline CID contract is present, not merely a graph file.
+
+    File existence is not graphing-done. The outline owes chronology, cast,
+    and locations. See ``pipeline.storyatom.readiness.outline_shape``.
+    """
+    from pipeline.storyatom.readiness import inspect_sandbox
+
+    return inspect_sandbox(sandbox_dir).outline.complete
 
 
 def store_checkpoint_complete(sandbox_dir: Path | str) -> bool:
@@ -390745,74 +390786,22 @@ def store_checkpoint_complete(sandbox_dir: Path | str) -> bool:
         return False
 
 
-def _packaged_node_cids(sandbox_dir: Path | str) -> set[str]:
-    from pipeline.storyatom.v15_graph import _load_packaged_graph_files, _node_cids, store_node_cids
-    packaged = _load_packaged_graph_files(sandbox_dir)
-    return _node_cids(packaged) | store_node_cids(sandbox_dir)
-
-
-def _json_has_nonempty_rows(path: Path, *keys: str) -> bool:
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        return False
-    if isinstance(payload, list):
-        return bool(payload)
-    if not isinstance(payload, dict):
-        return False
-    if any(isinstance(payload.get(key), list) and bool(payload[key]) for key in keys):
-        return True
-    by_scene = payload.get("by_scene")
-    return isinstance(by_scene, dict) and any(
-        isinstance(group, dict) and any(isinstance(group.get(key), list) and bool(group[key]) for key in keys)
-        for group in by_scene.values()
-    )
-
-
 def _stage3_package_complete(sandbox_dir: Path | str, scope: str) -> bool:
-    authored = _packaged_node_cids(sandbox_dir)
-    normalized = WIRE_SCOPE_TO_STORYATOM.get(str(scope or "").strip().lower(), scope)
-    if normalized == "comic":
-        return any(cid.startswith("page_") for cid in authored) and any(cid.startswith("panel_") for cid in authored)
-    if normalized == "trailer":
-        return any(cid.startswith("cut_") for cid in authored)
-    return any(cid.startswith("beat_") for cid in authored)
+    from pipeline.storyatom.readiness import inspect_sandbox
+
+    return inspect_sandbox(sandbox_dir, scope).script.complete
 
 
 def stage3_complete(sandbox_dir: Path | str, storyatom_scope: str = "") -> bool:
-    root = Path(sandbox_dir)
-    scope = str(storyatom_scope or "").strip().lower()
-    if scope in WIRE_SCOPE_TO_STORYATOM:
-        scope = WIRE_SCOPE_TO_STORYATOM[scope]
-    graph_path = root / "graph" / "project_graph.json"
-    if scope == "comic":
-        if graph_path.is_file():
-            cids = _packaged_node_cids(root)
-            return any(cid.startswith("page_") for cid in cids) and any(cid.startswith("panel_") for cid in cids)
-        return _json_has_nonempty_rows(root / "graph" / "pages.json", "pages", "nodes") and _json_has_nonempty_rows(root / "graph" / "panels.json", "panels", "nodes")
-    if scope == "trailer":
-        if graph_path.is_file():
-            return any(cid.startswith("cut_") for cid in _packaged_node_cids(root))
-        return _json_has_nonempty_rows(root / "graph" / "scenes.json", "cuts", "scenes", "nodes") or _json_has_nonempty_rows(root / "agents" / "phase_04_cut" / "output.json", "cuts", "scenes", "nodes")
-    if graph_path.is_file():
-        return any(cid.startswith("beat_") for cid in _packaged_node_cids(root))
-    return _json_has_nonempty_rows(root / "graph" / "beats.json", "beats", "nodes") or _json_has_nonempty_rows(root / "agents" / "phase_05_beats" / "output.json", "beats", "nodes")
+    from pipeline.storyatom.readiness import inspect_sandbox
+
+    return inspect_sandbox(sandbox_dir, storyatom_scope).script.complete
 
 
 def stage4_complete(sandbox_dir: Path | str, storyatom_scope: str = "") -> bool:
-    cids = _packaged_node_cids(sandbox_dir)
-    if not cids:
-        return False
-    scope = WIRE_SCOPE_TO_STORYATOM.get(str(storyatom_scope or "").strip().lower(), str(storyatom_scope or "").strip().lower())
-    if scope == "comic":
-        pictures = {cid for cid in cids if cid.startswith("panel_")}
-    else:
-        pictures = {cid for cid in cids if cid.startswith("frame_")}
-        if not pictures:
-            pictures = {cid for cid in cids if cid.startswith("evt_")}
-    if not pictures:
-        return False
-    return all(f"image_{cid}" in cids for cid in pictures)
+    from pipeline.storyatom.readiness import inspect_sandbox
+
+    return inspect_sandbox(sandbox_dir, storyatom_scope).pictures.complete
 
 
 def stage_video_complete(
@@ -391180,6 +391169,21 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
         else:
             if not export.ok:
                 logger.warning("storyatom graph export after stage 1 failed (translate may be empty): %s", export.stderr_tail or export.stdout_tail)
+        if _outline_artifacts_present(sandbox_dir) and not stage1_complete(sandbox_dir):
+            try:
+                from pipeline.storyatom.v15_graph import refresh_project_graph_if_store_ahead
+
+                refresh_project_graph_if_store_ahead(sandbox_dir)
+            except Exception:
+                logger.warning("stage1_store_projection_refresh_failed sandbox=%s", sandbox_dir, exc_info=True)
+        if _outline_artifacts_present(sandbox_dir) and not stage1_complete(sandbox_dir):
+            from pipeline.storyatom.readiness import inspect_sandbox
+
+            missing = ", ".join(inspect_sandbox(sandbox_dir).outline.missing) or "outline nodes"
+            raise StoryAtomStageError(
+                "story-atom stage 1 returned success without a complete outline "
+                f"at {sandbox_dir} (need chr_, cast_, loc_; missing {missing})"
+            )
     return result
 
 
@@ -393841,20 +393845,10 @@ class StoryAtomGraph:
         )
         return rows
 
-    def stage3_authored(self) -> bool:
-        """Whether the scope-specific post-outline authoring pass landed.
+    def _readiness(self, *, require_scope: bool = True):
+        """Read-only Story Atom shape. Never mutates the vendored graph."""
+        from pipeline.storyatom.readiness import inspect_graph, _unavailable
 
-        Wave 3.5 authors ``mov_`` nodes for every scope, so movement presence
-        cannot prove that Morpheus' later Script/Layout step ran.  Treating it
-        as that proof made a fresh comic jump from Outline Review directly to
-        Script Review, where accepting the apparent gate backfilled every
-        intervening approval.
-
-        Story Atom's Stage 3 output is scope-specific: film-family projects
-        author beats, comics author pages *and* panels, and trailers author cut
-        containers.  Read those authored nodes directly instead of inferring a
-        later stage from an earlier wave's movement plan.
-        """
         try:
             from pipeline.storyatom.adapter import project_scope
 
@@ -393865,24 +393859,28 @@ class StoryAtomGraph:
                 self.project_dir,
                 exc,
             )
-            return False
-        if scope == "comic":
-            return bool(self.pages()) and bool(self.panels())
-        if scope == "trailer":
-            return bool(self.nodes("cut_"))
-        if scope == "short-film":
-            # Live 2026-08-12: short_story_test packaged 6 scenes + 15 chr +
-            # 40 mov + 54 dlg and zero beat_ nodes. Requiring beat_ made
-            # script_generation fail its gate after Story Atom succeeded.
-            # ``project_scope`` returns Story Atom vocabulary (short-film).
-            return bool(self.scenes()) and (
-                bool(self.beats()) or bool(self.nodes("chr_"))
-            )
-        if self.beats():
-            return True
-        # Packaged JSON can lag ``store.db`` after wave 5. The checkpoint is
-        # the authored record; do not fail the script gate on a stale export.
-        return self._store_has_prefix("beat_")
+            if require_scope:
+                return _unavailable("")
+            scope = ""
+        store: set[str] = set()
+        if self.sandbox_dir is not None:
+            try:
+                from pipeline.storyatom.v15_graph import store_node_cids
+
+                store = store_node_cids(self.sandbox_dir)
+            except Exception:  # noqa: BLE001 - store is evidence, never a crash
+                store = set()
+        return inspect_graph(self.graph, scope=scope, store_cids=store)
+
+    def stage3_authored(self) -> bool:
+        """Whether the scope-specific post-outline authoring pass landed.
+
+        Wave 3.5 authors ``mov_`` nodes for every scope, so movement presence
+        cannot prove that Morpheus' later Script/Layout step ran. Outline
+        ``chr_`` nodes are also not a script. Film-family projects require
+        ``beat_``; comics require pages and panels; trailers require cuts.
+        """
+        return self._readiness().script.complete
 
     def stage4_packaged(self) -> bool:
         """Whether every primary-scope picture has its Wave-8 image leaf.
@@ -393891,23 +393889,9 @@ class StoryAtomGraph:
         therefore means "ready for Script/Layout Review", not "page assembly
         may start".  Wave 8 packages the image leaves consumed by Morpheus'
         page renderer, which is the real boundary that opens Timeline/Page
-        Layout Review for a comic. Retained multi-scope projects still run one
-        primary Story Atom wave plan, so stale secondary-lane pictures cannot
-        manufacture or block this fact.
+        Layout Review for a comic.
         """
-        try:
-            from pipeline.storyatom.adapter import project_scope
-
-            scope = project_scope(self.project_dir)
-        except Exception as exc:  # noqa: BLE001 - damaged config must fail closed
-            LOGGER.warning(
-                "Could not resolve Story Atom package scope for %s: %s",
-                self.project_dir,
-                exc,
-            )
-            return False
-        pictures = self.panels() if scope == "comic" else self.frames()
-        return bool(pictures) and all(bool(picture.image_cid) for picture in pictures)
+        return self._readiness().pictures.complete
 
     # ── picture units (frame_ / panel_) ─────────────────────────────────
 
@@ -395108,8 +395092,12 @@ class StoryAtomGraph:
             for scope in required_exports
         )
 
+        readiness = self._readiness()
+        authored = readiness.as_facts()
         return {
+            **authored,
             "has_story": bool(counts.get("nodes")),
+            "has_moments": bool(counts.get("moments")),
             "has_cast": bool(counts.get("cast")),
             "has_locations": bool(counts.get("locations")),
             "has_scenes": bool(counts.get("scenes") or counts.get("moments")),
@@ -395117,8 +395105,10 @@ class StoryAtomGraph:
             "has_frames": bool(frames),
             "has_panels": bool(panels),
             "has_pages": bool(pages),
-            "stage3_authored": self.stage3_authored(),
-            "stage4_packaged": self.stage4_packaged(),
+            "stage3_authored": readiness.script.complete,
+            "stage4_packaged": readiness.pictures.complete,
+            "field_routes": [route.as_dict() for route in readiness.routes],
+            "graph_readiness": readiness.as_dict(),
             "frames_rendered": frames_rendered if frames else False,
             "pages_rendered": pages_rendered if (pages or panels) else False,
             # ``clips_done`` remains the public boolean consumed by existing
@@ -402519,6 +402509,7 @@ from typing import Any, Iterable
 from pipeline.storyatom.packages.hashes import package_hash
 from pipeline.storyatom.packages.instruction import (
     cast_base_age_lineage,
+    cast_age_should_alter,
     reference_provider_preset_hash,
 )
 from pipeline.storyatom.packages.registry import PackageRecord, PackageRegistry
@@ -402970,7 +402961,11 @@ def _readiness(
     if not record.provider_ready:
         return WAITING_FOR_STORY_ATOM, "package is not provider_ready"
     if revisioned:
-        contract_error = _current_renderer_contract_error(record)
+        contract_error = _current_renderer_contract_error(
+            record,
+            primary_age_id=primary_age_id,
+            age_variant_ids=age_variant_ids,
+        )
         if contract_error:
             return WAITING_FOR_STORY_ATOM, contract_error
     if record.parent_package_id and not any(
@@ -403061,7 +403056,12 @@ def _readiness(
     return READY_FOR_GENERATION, "package valid, bindings resolved, no current artifact"
 
 
-def _current_renderer_contract_error(record: PackageRecord) -> str:
+def _current_renderer_contract_error(
+    record: PackageRecord,
+    *,
+    primary_age_id: str = "",
+    age_variant_ids: Iterable[str] | None = None,
+) -> str:
     """Mechanical validation for a current agent/package execution payload.
 
     This validates only that Story Atom emitted the exact fields the renderer
@@ -403127,6 +403127,18 @@ def _current_renderer_contract_error(record: PackageRecord) -> str:
             from pipeline.storyatom.packages.clip_runtime import clip_runtime_spec
 
             clip_runtime_spec(package, allow_legacy_aliases=False)
+            return ""
+        if (
+            record.kind == "cast_variant"
+            and str(package.get("variant_kind") or "").strip() == "age"
+            and not cast_age_should_alter(
+                package,
+                primary_age_id=primary_age_id,
+                age_variant_ids=age_variant_ids,
+            )
+        ):
+            # A sole/primary age plate copies cast_base exactly, so an empty
+            # provider instruction is the authored execution contract.
             return ""
         from pipeline.storyatom.packages.instruction import package_instruction
 
@@ -406527,6 +406539,8 @@ def _stage_completion(
     primary_authors_pages: bool = False,
 ) -> tuple[bool, str]:
     if stage == "outline":
+        if "outline_authored" in facts:
+            return bool(facts.get("outline_authored")), "outline_authored"
         return bool(facts.get("has_story")), "has_story"
     if stage == "entity":
         return bool(facts.get("has_cast") or facts.get("has_locations")), "entities_authored"
@@ -406567,6 +406581,7 @@ def _workspace_status(
     renders_video: bool,
     has_story: bool,
     primary_authors_pages: bool = False,
+    outline_authored: bool | None = None,
 ) -> str:
     if stages.get("export") and stages["export"].completion_true:
         return "complete"
@@ -406597,7 +406612,8 @@ def _workspace_status(
         return "generating_references"
     if _approved(approvals, "outline"):
         return "entity_review"
-    if has_story:
+    outline_ready = has_story if outline_authored is None else bool(outline_authored)
+    if outline_ready:
         return "skeleton_review"
     return "onboarding"
 
@@ -406752,6 +406768,11 @@ def evaluate(
         renders_video=renders_video,
         has_story=bool(known.get("has_story")),
         primary_authors_pages=primary_authors_pages,
+        outline_authored=(
+            bool(known.get("outline_authored"))
+            if "outline_authored" in known
+            else None
+        ),
     )
     next_status_to_op = {
         "generating_references": "reference_build",
@@ -406765,6 +406786,11 @@ def evaluate(
     extra: dict[str, Any] = {}
     if consumed is not None:
         extra["consumed"] = consumed.as_dict()
+    extra["graphReadiness"] = {
+        "outlineAuthored": bool(known.get("outline_authored", known.get("has_story"))),
+        "scriptAuthored": bool(known.get("script_authored", known.get("beats_compiled"))),
+        "picturesPackaged": bool(known.get("pictures_packaged", known.get("stage4_packaged"))),
+    }
     return ProgressionSnapshot(
         authoring_revision=revision,
         revision_source=revision_source,
@@ -409177,6 +409203,18 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
                     {"cid": "panel_0001", "type": "panel"},
                 ]
             )
+        try:
+            story = json.loads((graph_dir / "story.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            story = {}
+        narratives = story.get("narratives") if isinstance(story, dict) else []
+        for index, narrative in enumerate(narratives or [], start=1):
+            if not isinstance(narrative, dict):
+                continue
+            moment_id = str(narrative.get("id") or f"chr_{index:04d}").strip()
+            if not moment_id.startswith("chr_"):
+                moment_id = f"chr_{moment_id}"
+            nodes.append({"cid": moment_id, "type": "chrono"})
         try:
             entities = json.loads((graph_dir / "entities.json").read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
@@ -631799,6 +631837,7 @@ def test_outline_movements_do_not_impersonate_comic_layout_authoring(
     project = _project(
         tmp_path,
         [
+            {"cid": "chr_0001", "fields": {"text": "Ada turns toward the window."}},
             {"cid": "cast_ada", "fields": {"name": "Ada"}},
             {"cid": "loc_shop", "fields": {"name": "Shop"}},
             {
@@ -631832,13 +631871,16 @@ def test_short_story_outline_stays_at_skeleton_until_prior_gates(
             {"cid": "scene_0001", "fields": {"title": "The pavilion"}},
             {"cid": "chr_0001", "fields": {"text": "Mei watches Lin tend orchids."}},
             {"cid": "cast_mei", "fields": {"name": "Mei"}},
+            {"cid": "loc_pavilion", "fields": {"name": "The pavilion"}},
         ],
         scope="short_story",
     )
 
     facts = open_story_atom_graph(project).gate_facts()
     assert facts["has_story"] is True
-    assert facts["stage3_authored"] is True
+    assert facts["outline_authored"] is True
+    assert facts["stage3_authored"] is False
+    assert facts["script_authored"] is False
     assert derive_storyatom_status(project) == ("skeleton_review", 20)
     assert derive_storyatom_status(
         project, {"skeletonApprovedAt": "one"}
@@ -631857,7 +631899,7 @@ def test_short_story_outline_stays_at_skeleton_until_prior_gates(
             "preAssetsApprovedAt": "two",
             "referencesApprovedAt": "three",
         },
-    ) == ("script_review", 66)
+    ) == ("generating_script", 62)
 
 
 def test_trailer_stage3_requires_authored_cuts_not_outline_scenes(
@@ -634367,6 +634409,23 @@ async def test_package_native_references_keep_provider_operation_prefixes(
     }
     project = _project_with_handoff(tmp_path, payload)
     prompts: list[str] = []
+    initial_plan = plan_packages(
+        project,
+        PackageRegistry.load(
+            project,
+            scope="short-film",
+            current_authoring_revision=revision,
+            expected_authoring_revision=revision,
+        ),
+        kinds={"cast_base", "cast_variant"},
+    )
+    primary_age = next(
+        item
+        for item in initial_plan
+        if item.identity == "pkg_cast_ren_age_ren_adult"
+    )
+    assert primary_age.readiness == "waiting_for_parent"
+    assert primary_age.reason == "age_reference_parent_missing"
 
     async def generate(name: str, provider_payload: object) -> object:
         prompts.append(str(getattr(provider_payload, "prompt", "")))
@@ -636775,6 +636834,19 @@ def test_clean_run_walks_the_gate_ladder() -> None:
         assert snapshot.workspace_status == workspace
         assert snapshot.machine_state == machine
         assert snapshot.next_operation == nxt
+
+
+def test_outline_authored_is_the_graphing_done_fact() -> None:
+    snapshot = _snapshot(facts=_facts(outline_authored=False, has_story=True))
+    outline = next(item for item in snapshot.stages if item.stage == "outline")
+    assert outline.completion_true is False
+    assert outline.completion_fact == "outline_authored"
+    assert snapshot.workspace_status == "onboarding"
+
+    snapshot = _snapshot(facts=_facts(outline_authored=True, has_story=True))
+    outline = next(item for item in snapshot.stages if item.stage == "outline")
+    assert outline.completion_true is True
+    assert snapshot.workspace_status == "skeleton_review"
 
 
 @pytest.mark.parametrize("stage_job", ["reference_build", "script_generation", "frame_generation", "video_generation"])

@@ -18,7 +18,8 @@ Mechanical graph / package compilation
         ↓
 authoring_revision  (immutable contract)
         ↓
-pipeline.storyatom.consumption   ← one adapter
+pipeline.storyatom.readiness     ← one graph-shape monitor
+pipeline.storyatom.consumption   ← one package adapter
         ↓
 Morpheus control (schedule / gate / spend)
         ↓
@@ -81,6 +82,27 @@ reference contracts never fall back to graph-field reconstruction.
 The packaged fingerprint *is* the authored revision. Workers that hydrate
 the Store may pass an explicit Store hash to fence execution. Web pods use
 the handoff.
+
+## Graphing-done is one monitor
+
+`pipeline.storyatom.readiness` is the only read of Story Atom CID prefixes
+for "has this stage been authored?". It does not change Story Atom data.
+It inventories the prefixes and fields image/video generation consume.
+
+| Fact | Graphing-done contract | Not this |
+| --- | --- | --- |
+| `outline_authored` | `chr_` + `cast_` + `loc_` + at least one node | a `store.db` or `project_graph.json` file existing |
+| `script_authored` | film/short-film `beat_`; comic `page_` + `panel_`; trailer `cut_` | outline `chr_` or `mov_` nodes |
+| `pictures_packaged` | every `frame_`/`evt_`/`panel_` has an `image_` leaf | a rendered PNG existing |
+| video packages | current provider-ready Video v2 packages | a `video_prompts.json` file existing |
+
+Approvals stay in progression. Durable renders stay in production state.
+`has_story` still means "the graph has nodes"; it is not outline-complete.
+
+`adapter.stage1_complete`, `stage3_complete`, `stage4_complete`,
+`StoryAtomGraph.gate_facts()`, the worker outline contract, and
+progression all read this monitor. Stage-specific reinterpretation of
+Story Atom output is not allowed.
 
 ## Operations vs attempts
 

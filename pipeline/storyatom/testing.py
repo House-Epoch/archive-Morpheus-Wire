@@ -372,6 +372,18 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
                 ]
             )
         try:
+            story = json.loads((graph_dir / "story.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            story = {}
+        narratives = story.get("narratives") if isinstance(story, dict) else []
+        for index, narrative in enumerate(narratives or [], start=1):
+            if not isinstance(narrative, dict):
+                continue
+            moment_id = str(narrative.get("id") or f"chr_{index:04d}").strip()
+            if not moment_id.startswith("chr_"):
+                moment_id = f"chr_{moment_id}"
+            nodes.append({"cid": moment_id, "type": "chrono"})
+        try:
             entities = json.loads((graph_dir / "entities.json").read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             entities = {}

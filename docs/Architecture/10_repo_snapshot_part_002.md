@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-21T23:29:53.635193+00:00`
+- Generated at: `2026-08-22T11:54:05.372698+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `2` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2055`
 - Text files embedded: `2012`
 - Binary files summarized: `43`
-- Total bytes scanned: `32582594`
+- Total bytes scanned: `31859129`
 
 ## `web/routes/gateway_bridge_projects.py`
 
@@ -38656,7 +38656,7 @@ def derive_storyatom_status(
         status = "generating_references"
     elif _approved(approvals, "outline"):
         status = "entity_review"
-    elif facts["has_story"]:
+    elif facts.get("outline_authored"):
         status = "skeleton_review"
     else:
         status = "onboarding"
@@ -46460,42 +46460,18 @@ def _phase1_skeleton_success_contract_issues(project_dir: Path) -> list[str]:
     # Demanding them here failed every trailer job when the per-scope plans
     # landed (live: "Interknotted ep1", 2026-08-04), and would now fail every
     # job for the same reason.
-    # Measured against Story Atom, which is the author. This used to count
-    # scenes on narrative_graph.v5.json — a derived artifact — so a translate
-    # that produced nothing reported the story itself as missing, and a project
-    # with a full synopsis, cast, locations and chronicle failed its own success
-    # contract with "0 scenes". Ask the writer whether it wrote, not the copy.
+    # Measured against Story Atom through the shared readiness monitor.
+    # File existence is not graphing-done. The outline owes chronology,
+    # cast, and locations. Ask the writer whether it wrote, not a derived copy.
     try:
-        from pipeline.storyatom.v15_graph import story_counts
+        from pipeline.storyatom.readiness import outline_issues
 
-        counts = story_counts(project_dir)
+        return outline_issues(project_dir)
     except Exception:  # noqa: BLE001 - a contract must never crash the job
         LOGGER.warning(
             "phase1_contract_story_counts_failed project_dir=%s", project_dir, exc_info=True
         )
         return []
-
-    if not counts.get("nodes"):
-        return [
-            "Story Atom produced no graph after atom_outline "
-            "(no story_atom/<id>/graph/project_graph.json, or it is unreadable)"
-        ]
-
-    # The chronology is what the outline exists to produce: `chrono_agent` at
-    # wave 3 indexing the source into `chr_`. It is also what the whole rest of
-    # the ladder reads — scenes, beats, dialogue and states all cite it — so an
-    # outline that declared a cast and a world but indexed no story is not an
-    # outline anyone can approve, however populated it looks on the tab.
-    if not counts.get("moments"):
-        return [
-            "Story Atom finished with no chronology after atom_outline "
-            "(no chr_ nodes: the source was never indexed)"
-        ]
-    if not counts.get("cast"):
-        return ["atom_outline missing cast after Story Atom enrich"]
-    if not counts.get("locations"):
-        return ["atom_outline missing locations after Story Atom world/enrich"]
-    return []
 
 
 def _media_job_empty_progress_contract_issues(
