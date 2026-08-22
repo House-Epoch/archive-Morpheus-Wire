@@ -419,9 +419,16 @@ export function TimelineBar() {
   const activePlayableIndex = activeClipSegment
     ? videoClipSegments.findIndex((segment) => segment.id === activeClipSegment.id)
     : -1;
-  const nextClipSegment = activePlayableIndex >= 0
-    ? videoClipSegments[activePlayableIndex + 1] ?? null
-    : null;
+  const playableClipSources = useMemo(
+    () => videoClipSegments
+      .filter((segment) => Boolean(segment.videoUrl))
+      .map((segment) => ({
+        id: segment.anchor.id,
+        src: segment.videoUrl,
+        poster: segment.posterUrl,
+      })),
+    [videoClipSegments],
+  );
   const isVerticalScrollLocked = edgeScrollState.direction !== null;
 
   const getDialoguesForFrame = (frame: TimelineFrame): DialogueBlock[] => {
@@ -826,18 +833,6 @@ export function TimelineBar() {
     setTimelineSelection(nextSegment.anchor.id);
     setActiveClipFrameId(nextSegment.anchor.id);
   }, [activePlayableIndex, setTimelineSelection, videoClipSegments]);
-
-  const continuePlayableClip = useCallback(() => {
-    if (activePlayableIndex < 0 || activePlayableIndex >= playableFrames.length - 1) {
-      return;
-    }
-    const nextSegment = videoClipSegments[activePlayableIndex + 1];
-    if (!nextSegment) {
-      return;
-    }
-    setTimelineSelection(nextSegment.anchor.id);
-    setActiveClipFrameId(nextSegment.anchor.id);
-  }, [activePlayableIndex, playableFrames.length, setTimelineSelection, videoClipSegments]);
 
   const getVideoClipActionContext = useCallback((frameId: string): VideoClipActionContext | null => {
     const segmentIndex = videoClipSegments.findIndex((item) => item.frameIds.includes(frameId));
@@ -2138,18 +2133,20 @@ export function TimelineBar() {
               </div>
               <div className="timeline-clip-modal-stage">
                 <DualClipPlayer
-                  current={{
-                    src: activeClipFrame.videoUrl,
-                    poster: activeClipSegment?.posterUrl || activeClipFrame.imageUrl,
-                  }}
-                  next={nextClipSegment?.videoUrl ? {
-                    src: nextClipSegment.videoUrl,
-                    poster: nextClipSegment.posterUrl,
-                  } : null}
+                  sources={playableClipSources}
+                  activeIndex={Math.max(0, activePlayableIndex)}
                   autoPlay
+                  autoAdvance
                   className="timeline-clip-player-stack"
                   playerClassName="timeline-clip-player"
-                  onEnded={continuePlayableClip}
+                  onActiveIndexChange={(index) => {
+                    const segment = videoClipSegments[index];
+                    if (!segment) {
+                      return;
+                    }
+                    setTimelineSelection(segment.anchor.id);
+                    setActiveClipFrameId(segment.anchor.id);
+                  }}
                 />
               </div>
             </div>

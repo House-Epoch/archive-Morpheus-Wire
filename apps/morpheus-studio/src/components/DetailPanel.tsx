@@ -470,12 +470,25 @@ export function DetailPanel() {
     playableClipSegments,
     previewVideoFrame?.id ?? selectedTimelineFrame?.id,
   );
-  const queuedPlaybackFrame =
-    !useFinalExportForPreview &&
-    currentPlaybackQueueIndex >= 0 &&
-    currentPlaybackQueueIndex < playbackQueue.length - 1
-      ? playbackQueue[currentPlaybackQueueIndex + 1]
-      : null;
+  const playbackSources = useMemo(() => {
+    if (useFinalExportForPreview && reports.finalExport) {
+      return [{
+        id: 'final-export',
+        src: reports.finalExport,
+        poster: previewPosterUrl,
+      }];
+    }
+    return playbackQueue
+      .filter((frame) => Boolean(frame.videoUrl))
+      .map((frame) => ({
+        id: frame.id,
+        src: frame.videoUrl as string,
+        poster: clipPosterUrl(frame) ?? previewPosterUrl,
+      }));
+  }, [playbackQueue, previewPosterUrl, reports.finalExport, useFinalExportForPreview]);
+  const playbackSourceIndex = useFinalExportForPreview
+    ? 0
+    : Math.max(0, currentPlaybackQueueIndex);
 
   useEffect(() => {
     // First-paint warm-up: cover the visible tile in each tab so the user can
@@ -1088,12 +1101,8 @@ export function DetailPanel() {
     }
   };
 
-  const handleVideoPreviewEnded = () => {
-    if (useFinalExportForPreview || currentPlaybackQueueIndex < 0 || currentPlaybackQueueIndex >= playbackQueue.length - 1) {
-      setIsVideoPreviewPlaying(false);
-      return;
-    }
-    setSelectedFrameId(playbackQueue[currentPlaybackQueueIndex + 1].id);
+  const handleVideoQueueEnded = () => {
+    setIsVideoPreviewPlaying(false);
   };
 
   const entityMetadataText = (entity: Entity, ...keys: string[]) => {
@@ -2812,19 +2821,20 @@ export function DetailPanel() {
               {previewVideoUrl ? (
                 <DualClipPlayer
                   ref={videoPreviewPlayerRef}
-                  current={{
-                    src: previewVideoUrl,
-                    poster: previewPosterUrl,
-                  }}
-                  next={queuedPlaybackFrame?.videoUrl ? {
-                    src: queuedPlaybackFrame.videoUrl,
-                    poster: clipPosterUrl(queuedPlaybackFrame),
-                  } : null}
+                  sources={playbackSources}
+                  activeIndex={playbackSourceIndex}
+                  autoAdvance={videoPlaybackMode === 'playthrough' || playbackSources.length > 1}
                   className="video-panel-player-stack"
                   playerClassName="video-panel-player"
+                  onActiveIndexChange={(index) => {
+                    const frame = playbackQueue[index];
+                    if (frame) {
+                      setSelectedFrameId(frame.id);
+                    }
+                  }}
                   onPlay={() => setIsVideoPreviewPlaying(true)}
                   onPause={() => setIsVideoPreviewPlaying(false)}
-                  onEnded={handleVideoPreviewEnded}
+                  onQueueEnded={handleVideoQueueEnded}
                 />
               ) : (
                 <div className="video-panel-empty-state">
