@@ -1,7 +1,7 @@
 """Pipeline gate decision helpers for sidecar catch-up and approval flow."""
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +14,32 @@ def manifest_phase_complete(manifest: dict[str, Any], phase_number: int) -> bool
     phases = manifest.get("phases") if isinstance(manifest.get("phases"), dict) else {}
     phase = phases.get(f"phase_{phase_number}") if isinstance(phases, dict) else {}
     return str((phase or {}).get("status") or "").strip().lower() == "complete"
+
+
+def should_route_frames_through_references(
+    *,
+    requested_job_name: str,
+    references_downstream_ready: bool,
+    retry_targets: Sequence[str] | None = None,
+    references_approved: bool = False,
+    script_approved: bool = False,
+) -> bool:
+    """Whether a phase-5 spawn should become a reference_build first.
+
+    Script approval authorizes *frames*. After script, a progressive
+    handoff often looks reference-incomplete (new packaged families plus
+    future ``clip_plan_missing`` gaps). Remapping then spends a frames
+    grant as ``stage=references`` and dies. Live 2026-08-22 on
+    readiness_live_0822_1753. Once references or script is already
+    approved, keep the requested stills job.
+    """
+    if references_downstream_ready or retry_targets:
+        return False
+    if requested_job_name == "frame_generation" and (
+        script_approved or references_approved
+    ):
+        return False
+    return True
 
 
 def phase_ready_for_downstream(

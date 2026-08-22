@@ -24,6 +24,7 @@ from web.sidecar_pipeline_gates import (
     phase_blocked,
     phase_ready_for_downstream,
     phases_complete_through,
+    should_route_frames_through_references,
     video_approval_readiness_error,
 )
 
@@ -226,3 +227,30 @@ def test_next_pipeline_target_delegates_to_the_graph_ladder(tmp_path: Path, monk
         {"referencesApprovedAt": "now"},
         phase_complete=_phase_complete(set()),
     ) == ("frame_generation", 5)
+
+
+def test_script_approved_stills_do_not_remap_to_references() -> None:
+    assert should_route_frames_through_references(
+        requested_job_name="frame_generation",
+        references_downstream_ready=False,
+        script_approved=True,
+    ) is False
+    assert should_route_frames_through_references(
+        requested_job_name="frame_generation",
+        references_downstream_ready=False,
+        references_approved=True,
+    ) is False
+    assert should_route_frames_through_references(
+        requested_job_name="frame_generation",
+        references_downstream_ready=False,
+    ) is True
+    assert should_route_frames_through_references(
+        requested_job_name="frame_generation",
+        references_downstream_ready=True,
+    ) is False
+    assert should_route_frames_through_references(
+        requested_job_name="frame_generation",
+        references_downstream_ready=False,
+        retry_targets=("pkg_cast_florist",),
+        script_approved=True,
+    ) is False
