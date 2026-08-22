@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Project } from '../types';
 import {
+  isHistoricalPipelineFailure,
   isPipelineFailureActionable,
   projectPipelineAttention,
 } from './projectPipelineState';
@@ -117,5 +118,27 @@ describe('isPipelineFailureActionable', () => {
         hasAuthoritativeStageArtifacts: true,
       }),
     ).toBe(true);
+  });
+});
+
+describe('isHistoricalPipelineFailure', () => {
+  it('recognizes a completed-after-failure queue row', () => {
+    expect(
+      isHistoricalPipelineFailure({
+        statusClass: 'failed_nonblocking',
+        reasonCode: 'historical_failed_attempt',
+        blocking: false,
+      }),
+    ).toBe(true);
+  });
+
+  it('leaves a blocking current failure actionable', () => {
+    expect(
+      isHistoricalPipelineFailure({
+        statusClass: 'failed',
+        reasonCode: 'execution_failed',
+        blocking: true,
+      }),
+    ).toBe(false);
   });
 });

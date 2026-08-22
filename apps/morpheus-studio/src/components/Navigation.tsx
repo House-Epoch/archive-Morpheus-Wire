@@ -41,7 +41,10 @@ import {
   type WorkflowGate,
 } from '../lib/pipelineDisplay';
 import { pendingUploadsForProject, referenceUploadLockTitle } from '../lib/referenceUploads';
-import { isPipelineFailureActionable } from '../lib/projectPipelineState';
+import {
+  isHistoricalPipelineFailure,
+  isPipelineFailureActionable,
+} from '../lib/projectPipelineState';
 
 function getContinueGate(
   status?: string | null,
@@ -186,6 +189,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const workerExecution = visibleWorkers
     .map((worker) => worker.execution)
     .filter((value): value is ExecutionState => Boolean(value))
+    .filter((value) => !isHistoricalPipelineFailure(value))
     .sort((left, right) => {
       const priority: Record<string, number> = {
         replanning: 90,
@@ -209,6 +213,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const failedWorker =
     visibleWorkers.find(
       (w) =>
+        !isHistoricalPipelineFailure(w.execution) &&
         (w.execution
           ? w.execution.state === 'failed'
           : isPipelineFailureActionable(currentProject?.status || 'draft', w?.status)) &&
@@ -234,7 +239,46 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     (!hasInflightWorker &&
       (Boolean(failedWorker) ||
         Boolean(pipelineBlocked) ||
-        shellExecution?.state === 'failed'));
+        (shellExecution?.state === 'failed' &&
+          !isHistoricalPipelineFailure(shellExecution))));
+  // #region agent log
+  if (
+    visibleWorkers.some(
+      (worker) =>
+        worker.execution?.statusClass === 'failed_nonblocking' ||
+        worker.execution?.reasonCode === 'historical_failed_attempt',
+    )
+  ) {
+    fetch('http://127.0.0.1:7744/ingest/9f93a238-10bf-42b9-90b2-a6f49317680b', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Debug-Session-Id': '8af2c3',
+      },
+      body: JSON.stringify({
+        sessionId: '8af2c3',
+        runId: 'post-fix',
+        hypothesisId: 'H7',
+        location: 'Navigation.tsx:hasFailed',
+        message: 'historical failure classification',
+        data: {
+          hasFailed,
+          failedWorkerId: failedWorker?.id || null,
+          projectStatus: currentProject?.status || null,
+          workers: visibleWorkers.map((worker) => ({
+            id: worker.id,
+            status: worker.status,
+            state: worker.execution?.state || null,
+            statusClass: worker.execution?.statusClass || null,
+            reasonCode: worker.execution?.reasonCode || null,
+            blocking: worker.execution?.blocking,
+          })),
+        },
+        timestamp: Date.now(),
+      }),
+    }).catch(() => {});
+  }
+  // #endregion
   // The queue stores the worker's raw failure text, and this went straight
   // into the retry button's tooltip and its screen-reader label. Seen live on
   // a finished comic: `Worker error: Supabase request failed: PUT

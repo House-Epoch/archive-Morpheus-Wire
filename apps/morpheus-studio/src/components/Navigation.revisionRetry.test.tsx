@@ -218,4 +218,57 @@ describe('Navigation revision recovery precedence', () => {
     });
     expect(API.workers.cancelAll).not.toHaveBeenCalled();
   });
+
+  it('does not warn that an item failed after a historical reference_build row', () => {
+    const historicalReferenceWorker: WorkerStatus = {
+      id: 'reference_build',
+      name: 'Reference build',
+      status: 'error',
+      progress: 100,
+      message: 'An earlier attempt failed. The durable result later completed.',
+      execution: {
+        state: 'failed',
+        readiness: 'ready',
+        reasonCode: 'historical_failed_attempt',
+        displayMessage: 'An earlier attempt failed. The durable result later completed.',
+        action: 'none',
+        retryable: false,
+        jobKey: 'reference_build',
+        statusClass: 'failed_nonblocking',
+        blocking: false,
+      },
+    };
+    const gateExecution = {
+      state: 'awaiting_user_gate' as const,
+      readiness: 'awaiting_user_gate',
+      reasonCode: 'gate_authorization_required',
+      displayMessage: 'Review and approve this step to continue.',
+      action: 'review_gate' as const,
+      retryable: false,
+      gate: 'references',
+    };
+    const reviewProject = {
+      ...project,
+      status: 'reference_review' as const,
+      progress: 58,
+    };
+    useMorpheusStore.setState({
+      currentProject: reviewProject,
+      workers: [historicalReferenceWorker],
+      executionState: gateExecution,
+    });
+    vi.mocked(API.workers.getStatus).mockResolvedValue([historicalReferenceWorker]);
+    vi.mocked(API.workspace.get).mockResolvedValue({
+      ...refreshedWorkspace(),
+      project: reviewProject,
+      workers: [historicalReferenceWorker],
+    });
+
+    render(<Navigation />);
+
+    const button = screen.getByTestId('workflow-continue-button') as HTMLButtonElement;
+    expect(button.getAttribute('aria-label')).toMatch(/Approve casting and continue/i);
+    expect(button.getAttribute('aria-label')).not.toMatch(/one item did not finish/i);
+    expect(button.getAttribute('title')).not.toMatch(/one item did not finish/i);
+  });
 });

@@ -30,6 +30,28 @@ export function isPipelineFailureActionable(
 }
 
 /**
+ * True when a queue row failed but the durable result later completed.
+ *
+ * Live Probe D049 (2026-08-22): reference_build stayed ``error`` after a
+ * false gate contract, then the planner marked all 16 plates complete. The
+ * review gate opened, but ``execution.state === 'failed'`` still painted
+ * ``Approve casting (one item did not finish)``.
+ */
+export function isHistoricalPipelineFailure(
+  execution?: {
+    statusClass?: string | null;
+    reasonCode?: string | null;
+    blocking?: boolean;
+  } | null,
+): boolean {
+  if (!execution) return false;
+  return (
+    execution.statusClass === 'failed_nonblocking' ||
+    execution.reasonCode === 'historical_failed_attempt'
+  );
+}
+
+/**
  * Compact dashboard health derived from the latest durable queue row.
  * Creative status alone cannot distinguish active generation from a failed
  * or cancelled worker, which previously left stale cards looking healthy.
