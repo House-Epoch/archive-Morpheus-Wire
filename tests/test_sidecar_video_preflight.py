@@ -79,6 +79,21 @@ def test_video_generation_preflight_skips_story_atom_without_v5(tmp_path: Path) 
     assert error is None
 
 
+def test_video_generation_preflight_skips_hollow_story_atom_sandbox(tmp_path: Path) -> None:
+    graph = tmp_path / "story_atom" / "sa_hollow" / "graph" / "project_graph.json"
+    graph.parent.mkdir(parents=True)
+    graph.write_text('{"nodes":[]}', encoding="utf-8")
+
+    error = video_generation_preflight_error(
+        tmp_path,
+        graph_store_factory=lambda _project_dir: FakeGraphStore(
+            None, load_error=AssertionError("legacy GraphStore must not open")
+        ),
+    )
+
+    assert error is None
+
+
 def test_repair_video_preflight_blockers_noops_for_direct_v5_projects(tmp_path: Path) -> None:
     _write_direct_v5_graph(tmp_path)
     calls: list[str] = []

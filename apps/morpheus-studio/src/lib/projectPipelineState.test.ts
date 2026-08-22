@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Project } from '../types';
 import {
+  isHistoricalPipelineFailure,
   isPipelineFailureActionable,
   projectPipelineAttention,
 } from './projectPipelineState';
@@ -97,6 +98,20 @@ describe('projectPipelineAttention', () => {
       label: 'Refresh & retry',
       detail: 'Story changes were detected. Refresh the plan and try this step again.',
     });
+  });
+});
+
+describe('isHistoricalPipelineFailure', () => {
+  it('treats completed-after-failure queue rows as historical', () => {
+    expect(isHistoricalPipelineFailure({
+      statusClass: 'failed_nonblocking',
+      reasonCode: 'historical_failed_attempt',
+    })).toBe(true);
+    expect(isHistoricalPipelineFailure({
+      statusClass: 'blocking',
+      reasonCode: 'provider_error',
+    })).toBe(false);
+    expect(isHistoricalPipelineFailure(null)).toBe(false);
   });
 });
 

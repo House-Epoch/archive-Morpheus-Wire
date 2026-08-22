@@ -767,9 +767,9 @@ def _merge_cover_registries(
 
 def _story_atom_owns_cover(project_dir: Path) -> bool:
     try:
-        from pipeline.storyatom.legacy_v5 import SOURCE_STORY_ATOM, classify_story_source
+        from pipeline.storyatom.legacy_v5 import story_atom_owns_project
 
-        return classify_story_source(project_dir) == SOURCE_STORY_ATOM
+        return story_atom_owns_project(project_dir)
     except Exception:
         return False
 

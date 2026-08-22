@@ -229,6 +229,39 @@ def test_next_pipeline_target_delegates_to_the_graph_ladder(tmp_path: Path, monk
     ) == ("frame_generation", 5)
 
 
+def test_next_pipeline_target_fail_closed_for_story_atom_owned_project(
+    tmp_path: Path, monkeypatch
+) -> None:
+    source = tmp_path / "source_files"
+    source.mkdir()
+    (source / "onboarding_config.json").write_text(
+        '{"storyEngine":"storyatom","projectScopes":["film"]}',
+        encoding="utf-8",
+    )
+    sandbox = tmp_path / "story_atom" / "sa_probe" / "graph"
+    sandbox.mkdir(parents=True)
+    (sandbox / "project_graph.json").write_text(
+        '{"schema":"storyatom.graph/v1.5","nodes":[{"cid":"cast_nova"}]}',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "pipeline.storyatom.progression.next_pipeline_job",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("progression exploded")),
+    )
+    monkeypatch.setattr(
+        "web.sidecar_pipeline_gates.load_graph_v5",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("v5 fallthrough forbidden")
+        ),
+    )
+    assert next_pipeline_target(
+        tmp_path,
+        {"phases": {}},
+        {},
+        phase_complete=_phase_complete(set()),
+    ) is None
+
+
 def test_script_approved_stills_do_not_remap_to_references() -> None:
     assert should_route_frames_through_references(
         requested_job_name="frame_generation",

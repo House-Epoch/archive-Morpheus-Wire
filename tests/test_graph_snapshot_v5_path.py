@@ -71,6 +71,19 @@ def test_snapshot_sync_writes_v5_when_absent(tmp_path: Path) -> None:
     assert (tmp_path / "graph" / "narrative_graph.v5.json").is_file()
 
 
+def test_snapshot_sync_skips_story_atom_owned_projects(tmp_path: Path) -> None:
+    from persistence.runtime import _sync_snapshot_to_local_v5
+
+    sandbox = tmp_path / "story_atom" / "proj" / "graph"
+    sandbox.mkdir(parents=True)
+    (sandbox / "project_graph.json").write_text(
+        json.dumps({"nodes": [{"cid": "cast_a", "type": "cast_"}]}),
+        encoding="utf-8",
+    )
+    assert _sync_snapshot_to_local_v5(tmp_path, _v5(8)) is False
+    assert not (tmp_path / "graph" / "narrative_graph.v5.json").exists()
+
+
 def test_snapshot_sync_never_downgrades_a_richer_local_graph(tmp_path: Path) -> None:
     """A stale/poorer snapshot must not roll back local stamps."""
     from persistence.runtime import _sync_snapshot_to_local_v5

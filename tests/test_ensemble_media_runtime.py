@@ -1544,3 +1544,34 @@ def test_run_render_operation_is_idempotent(monkeypatch, tmp_path: Path) -> None
     third = run_render_operation(pipeline, "references")
     assert not third.rendered
     assert not third.failures
+
+
+def test_storyatom_owned_project_refuses_retired_v5_planner(tmp_path: Path) -> None:
+    source = tmp_path / "source_files"
+    source.mkdir()
+    (source / "onboarding_config.json").write_text(
+        json.dumps({"storyEngine": "storyatom", "projectScope": "film"}),
+        encoding="utf-8",
+    )
+    sandbox = tmp_path / "story_atom" / "proj" / "graph"
+    sandbox.mkdir(parents=True)
+    (sandbox / "project_graph.json").write_text(
+        json.dumps({"nodes": [{"cid": "cast_a", "type": "cast_"}]}),
+        encoding="utf-8",
+    )
+
+    class _StubPipeline:
+        project_dir = tmp_path
+
+        def _graph(self):
+            raise AssertionError("Story Atom projects must not plan from NarrativeGraphV5")
+
+    runtime = EnsembleMediaRuntime(_StubPipeline())
+
+    async def _no_packages(*_args, **_kwargs):
+        return None
+
+    runtime._render_packages = _no_packages  # type: ignore[method-assign]
+    report = asyncio.run(runtime.render_references())
+    assert report.failures == ["packages"]
+    assert "refused_v5_planner" in report.notes

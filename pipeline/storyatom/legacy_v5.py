@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -91,6 +92,50 @@ def classify_story_source(project_dir: Path | str) -> str:
     return SOURCE_EMPTY
 
 
+def story_atom_owns_project(project_dir: Path | str) -> bool:
+    """True when NarrativeGraphV5 must not be written or used as live authority.
+
+    Story Atom is ready as soon as the sandbox has nodes. A hollow sandbox is
+    still an authored-graph project — the worker already fail-closes that case
+    — so leftover ``narrative_graph.v5.json`` must not become a second source
+    of truth. New onboarding also defaults to ``storyEngine=storyatom``; those
+    projects must not grow a phase-0 v5 scaffold before the vendor runs.
+
+    A stored v5-only leftover with no Story Atom sandbox stays a compatibility
+    graph, even if onboarding omitted an explicit ``storyEngine`` key.
+    """
+    if is_story_atom_ready(project_dir):
+        return True
+    try:
+        from pipeline.project_runtime_config import (
+            STORY_ENGINE_ENSEMBLE,
+            read_onboarding_config,
+            story_engine_from_config,
+        )
+
+        config = read_onboarding_config(Path(project_dir))
+        engine = story_engine_from_config(config)
+    except Exception:  # noqa: BLE001 - missing onboarding is not an ensemble opt-out
+        config = {}
+        engine = ""
+    if engine == STORY_ENGINE_ENSEMBLE:
+        return False
+    try:
+        from pipeline.storyatom.v15_graph import find_sandbox_dir
+
+        if find_sandbox_dir(Path(project_dir)) is not None:
+            return True
+    except Exception:  # noqa: BLE001 - unreadable SA still may be configured
+        pass
+    if not config:
+        return False
+    stored = str(config.get("storyEngine") or config.get("story_engine") or "").strip().lower()
+    env_raw = str(os.getenv("MORPHEUSWIRE_STORY_ENGINE") or "").strip().lower()
+    if stored == "storyatom" or env_raw == "storyatom":
+        return True
+    return classify_story_source(project_dir) != SOURCE_LEGACY_V5
+
+
 def load_story_source_record(project_dir: Path | str) -> dict[str, Any]:
     path = story_source_path(project_dir)
     if not path.is_file():
@@ -123,7 +168,7 @@ def ensure_legacy_v5_frozen(project_dir: Path | str) -> dict[str, Any] | None:
     no v5 file to freeze.
     """
     root = Path(project_dir)
-    if is_story_atom_ready(root):
+    if is_story_atom_ready(root) or story_atom_owns_project(root):
         record = {
             "source": SOURCE_STORY_ATOM,
             "writable": False,
@@ -131,6 +176,18 @@ def ensure_legacy_v5_frozen(project_dir: Path | str) -> dict[str, Any] | None:
         }
         _write_json(story_source_path(root), record)
         return record
+    try:
+        from pipeline.project_runtime_config import (
+            STORY_ENGINE_ENSEMBLE,
+            read_onboarding_config,
+            story_engine_from_config,
+        )
+
+        config = read_onboarding_config(root)
+        if story_engine_from_config(config) == STORY_ENGINE_ENSEMBLE:
+            return None
+    except Exception:  # noqa: BLE001 - missing onboarding keeps the freeze path
+        pass
     if not has_v5_file(root):
         return None
 
@@ -172,8 +229,7 @@ def is_legacy_takeover_job(project_dir: Path | str, job_name: str) -> bool:
 
 def assert_v5_writable(project_dir: Path | str, payload: dict[str, Any] | None = None) -> None:
     """Raise if the caller would mutate a sealed or superseded v5 graph."""
-    source = classify_story_source(project_dir)
-    if source == SOURCE_STORY_ATOM:
+    if story_atom_owns_project(project_dir):
         raise LegacyV5ReadOnlyError(
             "Story Atom owns this project; narrative_graph.v5.json is read-only debris"
         )
@@ -218,6 +274,7 @@ __all__ = [
     "is_story_atom_ready",
     "load_legacy_v5",
     "load_story_source_record",
+    "story_atom_owns_project",
     "story_source_path",
     "v5_path",
 ]

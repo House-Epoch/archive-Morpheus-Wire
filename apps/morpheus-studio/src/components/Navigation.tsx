@@ -41,7 +41,10 @@ import {
   type WorkflowGate,
 } from '../lib/pipelineDisplay';
 import { pendingUploadsForProject, referenceUploadLockTitle } from '../lib/referenceUploads';
-import { isPipelineFailureActionable } from '../lib/projectPipelineState';
+import {
+  isHistoricalPipelineFailure,
+  isPipelineFailureActionable,
+} from '../lib/projectPipelineState';
 
 function getContinueGate(
   status?: string | null,
@@ -186,6 +189,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const workerExecution = visibleWorkers
     .map((worker) => worker.execution)
     .filter((value): value is ExecutionState => Boolean(value))
+    .filter((value) => !isHistoricalPipelineFailure(value))
     .sort((left, right) => {
       const priority: Record<string, number> = {
         replanning: 90,
@@ -209,6 +213,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const failedWorker =
     visibleWorkers.find(
       (w) =>
+        !isHistoricalPipelineFailure(w.execution) &&
         (w.execution
           ? w.execution.state === 'failed'
           : isPipelineFailureActionable(currentProject?.status || 'draft', w?.status)) &&
@@ -234,7 +239,8 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     (!hasInflightWorker &&
       (Boolean(failedWorker) ||
         Boolean(pipelineBlocked) ||
-        shellExecution?.state === 'failed'));
+        (shellExecution?.state === 'failed' &&
+          !isHistoricalPipelineFailure(shellExecution))));
   // The queue stores the worker's raw failure text, and this went straight
   // into the retry button's tooltip and its screen-reader label. Seen live on
   // a finished comic: `Worker error: Supabase request failed: PUT

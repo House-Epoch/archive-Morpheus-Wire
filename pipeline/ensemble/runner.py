@@ -487,8 +487,6 @@ class EnsemblePipeline:
         config_path = self.project_dir / "source_files" / "onboarding_config.json"
         if not config_path.is_file() or not self.source_freeze_path.is_file():
             raise FileNotFoundError("resume requires onboarding_config.json and source_freeze.v1.json")
-        if not self.graph_path.is_file():
-            raise FileNotFoundError(f"resume requires graph checkpoint: {self.graph_path}")
         self.config = _read_json(config_path)
         freeze = _read_json(self.source_freeze_path)
         freeze_by_path = {
@@ -519,6 +517,17 @@ class EnsemblePipeline:
         if set(freeze_by_path) != {Path(str(item)).as_posix() for item in self.config.get("sourceFiles") or []}:
             raise RuntimeError("frozen source set differs from onboarding declaration")
         self._source_context = source_context
+        from pipeline.storyatom.legacy_v5 import story_atom_owns_project
+
+        if story_atom_owns_project(self.project_dir) or self._story_engine() == STORY_ENGINE_STORYATOM:
+            # Leftover narrative_graph.v5.json is debris even when it still
+            # validates. Resume from Story Atom reports / the in-memory holder.
+            self.graph = self._memory_scaffold_from_config()
+            self._load_existing_call_ledger()
+            self.completed_phases = self._storyatom_resume_phases()
+            return self.graph
+        if not self.graph_path.is_file():
+            raise FileNotFoundError(f"resume requires graph checkpoint: {self.graph_path}")
         checkpoint = _migrate_checkpoint_payload(_read_json(self.graph_path))
         self.graph = NarrativeGraphV5.model_validate(checkpoint)
         self._load_existing_call_ledger()
@@ -4311,10 +4320,14 @@ class EnsemblePipeline:
             LegacyV5ReadOnlyError,
             assert_v5_writable,
             classify_story_source,
+            story_atom_owns_project,
         )
 
-        source = classify_story_source(self.project_dir)
-        if source == SOURCE_STORY_ATOM:
+        if (
+            story_atom_owns_project(self.project_dir)
+            or self._story_engine() == STORY_ENGINE_STORYATOM
+            or classify_story_source(self.project_dir) == SOURCE_STORY_ATOM
+        ):
             self._mark_phase_complete(phase)
             return
         try:
@@ -4373,6 +4386,54 @@ class EnsemblePipeline:
     def _mark_phase_complete(self, phase: int | None) -> None:
         if phase is not None and phase not in self.completed_phases:
             self.completed_phases.append(phase)
+
+    def _memory_scaffold_from_config(self) -> NarrativeGraphV5:
+        """In-memory project holder for Story Atom resume without a v5 file."""
+        scopes = project_scopes_from_config(self.config)
+        scope = scopes[0] if scopes else "film"
+        creativity = str(self.config.get("creativeFreedom") or "balanced")
+        if creativity not in {"strict", "balanced", "creative"}:
+            creativity = "balanced"
+        registry = load_registry()
+        stacks = [self._stack(role) for role in ROLE_CONTRACTS]
+        prompt_hash = _sha([stack.stack_hash for stack in stacks])
+        project = ProjectNode(
+            project_id=str(self.config.get("projectId") or self.project_dir.name),
+            title=str(self.config.get("projectName") or self.project_dir.name),
+            pipeline_engine=PIPELINE_ENGINE,
+            pipeline_spec_version=PIPELINE_SPEC_VERSION,
+            scope=scope,
+            creativity=creativity,
+            media_style=str(self.config.get("mediaStyle") or "live_clear"),
+            media_style_prefix=resolve_media_style_prefix(
+                str(self.config.get("mediaStylePrefix") or ""),
+                str(self.config.get("mediaStyle") or "live_clear"),
+            ),
+            frame_budget=self.config.get("frameBudget", "auto"),
+            aspect_ratio=str(self.config.get("aspectRatio") or "16:9"),
+            output_size=str(self.config.get("outputSize") or "landscape_16_9"),
+            derived_from=str(self.config.get("derivedFrom") or ""),
+            trailer_mode=str(self.config.get("trailerMode") or ""),
+            trailer_narrator_voice=str(self.config.get("trailerNarratorVoice") or ""),
+            audio_track=str(self.config.get("audioTrack") or ""),
+            spatial_registry_hash=registry.sha256,
+            prompt_stack_hash=prompt_hash,
+        )
+        return NarrativeGraphV5(project=project)
+
+    def _storyatom_resume_phases(self) -> list[int]:
+        """Completed rungs for a Story Atom project, without reading v5 debris."""
+        phases = [0]
+        reports = self.project_dir / "reports"
+        if (reports / "storyatom_usage_stage1.json").is_file() or self._storyatom_authored_ready():
+            phases.append(1)
+        if (reports / "storyatom_usage_stage3.json").is_file():
+            phases.append(3)
+        if (reports / "storyatom_usage_stage4.json").is_file():
+            phases.append(4)
+        if (reports / "phase5_plan.json").is_file():
+            phases.append(5)
+        return phases
 
     def _storyatom_authored_ready(self) -> bool:
         from pipeline.storyatom.v15_graph import find_sandbox_dir, load_project_graph

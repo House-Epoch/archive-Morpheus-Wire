@@ -3021,6 +3021,13 @@ async def _authorize_paid_stage_spend(
 
         plan = spend_plan if spend_plan is not None else _storyatom_plan(stage)
         if plan is None:
+            from pipeline.storyatom.legacy_v5 import story_atom_owns_project
+
+            if story_atom_owns_project(project_dir):
+                raise SpendAuthorizationError(
+                    f"{stage} cannot be priced: Story Atom owns this project "
+                    "and the authored graph is not readable"
+                )
             if not graph_path.is_file():
                 raise SpendAuthorizationError(
                     f"{stage} cannot be priced: no Story Atom graph and no v5 graph"
@@ -3304,11 +3311,13 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         from pipeline.project_runtime_config import active_project_scopes, read_onboarding_config
         from pipeline.storyatom.graph_handle import open_story_atom_graph
 
+        scopes = set(active_project_scopes(read_onboarding_config(project_dir), "film"))
         if open_story_atom_graph(project_dir).ready:
-            return bool(
-                set(active_project_scopes(read_onboarding_config(project_dir), "film"))
-                & {"film", "short_story", "trailer"}
-            )
+            return bool(scopes & {"film", "short_story", "trailer"})
+        from pipeline.storyatom.legacy_v5 import story_atom_owns_project
+
+        if story_atom_owns_project(project_dir):
+            return bool(scopes & {"film", "short_story", "trailer"})
         graph_path = project_dir / "graph" / "narrative_graph.v5.json"
         if not graph_path.is_file():
             return True
@@ -3326,11 +3335,13 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         from pipeline.project_runtime_config import active_project_scopes, read_onboarding_config
         from pipeline.storyatom.graph_handle import open_story_atom_graph
 
+        scopes = set(active_project_scopes(read_onboarding_config(project_dir), "film"))
         if open_story_atom_graph(project_dir).ready:
-            return bool(
-                set(active_project_scopes(read_onboarding_config(project_dir), "film"))
-                & {"film", "short_story", "trailer", "music_video"}
-            )
+            return bool(scopes & {"film", "short_story", "trailer", "music_video"})
+        from pipeline.storyatom.legacy_v5 import story_atom_owns_project
+
+        if story_atom_owns_project(project_dir):
+            return bool(scopes & {"film", "short_story", "trailer", "music_video"})
         graph_path = project_dir / "graph" / "narrative_graph.v5.json"
         if not graph_path.is_file():
             return True
@@ -3348,10 +3359,13 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         from pipeline.project_runtime_config import active_project_scopes, read_onboarding_config
         from pipeline.storyatom.graph_handle import open_story_atom_graph
 
+        scopes = active_project_scopes(read_onboarding_config(project_dir), "film")
         if open_story_atom_graph(project_dir).ready:
-            return "comic" in active_project_scopes(
-                read_onboarding_config(project_dir), "film"
-            )
+            return "comic" in scopes
+        from pipeline.storyatom.legacy_v5 import story_atom_owns_project
+
+        if story_atom_owns_project(project_dir):
+            return "comic" in scopes
         graph_path = project_dir / "graph" / "narrative_graph.v5.json"
         if not graph_path.is_file():
             return False
@@ -4348,6 +4362,26 @@ async def _spawn_pipeline_phase_job(
                                 status_code=409,
                                 detail=payload,
                             ) from exc
+                from pipeline.storyatom.legacy_v5 import story_atom_owns_project
+
+                if (
+                    not _priced_from_storyatom
+                    and story_atom_owns_project(project_dir)
+                    and job_name
+                    in {
+                        "reference_build",
+                        "frame_generation",
+                        "video_generation",
+                    }
+                ):
+                    raise HTTPException(
+                        status_code=409,
+                        detail=(
+                            f"Cannot price the complete {job_name} plan: "
+                            "Story Atom owns this project and the authored graph "
+                            "is not readable"
+                        ),
+                    )
                 if not _priced_from_storyatom and not _storyatom_active and _graph_path.is_file() and job_name in {
                     "reference_build",
                     "frame_generation",

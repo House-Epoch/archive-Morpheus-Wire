@@ -379,6 +379,20 @@ class EnsembleMediaRuntime:
             xai_key=self.xai_key,
         )
 
+    def _refuse_retired_v5_planner(self, operation: str) -> MediaRenderReport | None:
+        """Fail closed instead of planning paid media from leftover v5 debris."""
+        from pipeline.storyatom.legacy_v5 import story_atom_owns_project
+
+        if not story_atom_owns_project(self.project_dir):
+            return None
+        report = MediaRenderReport(operation=operation)
+        report.fail(
+            "packages",
+            "story_atom_owns_project: refusing retired NarrativeGraphV5 planner",
+        )
+        report.notes.append("refused_v5_planner")
+        return report
+
     async def _render_packages(
         self,
         operation: str,
@@ -1665,6 +1679,9 @@ class EnsembleMediaRuntime:
         if packaged is not None:
             self._launch_project_cover_after_references()
             return packaged
+        refused = self._refuse_retired_v5_planner("reference_build")
+        if refused is not None:
+            return refused
         report = MediaRenderReport(operation="reference_build")
         graph = self._graph()
         dirty_entities, degrade = self._resolve_dirty_scope(
@@ -4944,6 +4961,9 @@ class EnsembleMediaRuntime:
         if packaged is not None:
             self._launch_project_cover_after_references()
             return packaged
+        refused = self._refuse_retired_v5_planner("frame_generation")
+        if refused is not None:
+            return refused
         report = MediaRenderReport(operation="frame_generation")
         scopes = self._active_scopes()
         if not (FRAME_RENDER_SCOPES & set(scopes)):
@@ -5548,6 +5568,9 @@ class EnsembleMediaRuntime:
         if packaged is not None:
             self._launch_project_cover_after_references()
             return packaged
+        refused = self._refuse_retired_v5_planner("page_generation")
+        if refused is not None:
+            return refused
         report = MediaRenderReport(operation="page_generation")
         graph = self._graph()
         missing_refs = self._missing_reference_ids(graph)
@@ -6157,6 +6180,9 @@ class EnsembleMediaRuntime:
             report.notes.append(blocked)
             LOGGER.error("clip_packages_absent project_dir=%s detail=%s", self.project_dir, blocked)
             return report
+        refused = self._refuse_retired_v5_planner("video_generation")
+        if refused is not None:
+            return refused
 
         report = MediaRenderReport(operation="video_generation")
         # Wave 9 only fires on produce / video clips — not frame_generation.

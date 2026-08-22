@@ -468,6 +468,10 @@ def _sync_snapshot_to_local_v5(project_dir: Path, graph_payload: dict) -> bool:
 
     v5_path = project_dir / "graph" / "narrative_graph.v5.json"
     try:
+        from pipeline.storyatom.legacy_v5 import story_atom_owns_project
+
+        if story_atom_owns_project(project_dir):
+            return False
         if int(graph_payload.get("schema_version") or 0) != 5:
             # Legacy-shaped snapshot: the v5 file is not ours to write.
             return False

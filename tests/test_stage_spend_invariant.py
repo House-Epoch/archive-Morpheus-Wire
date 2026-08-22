@@ -383,3 +383,39 @@ def test_unpackaged_locations_survive_a_fully_rendered_cast(tmp_path: Path) -> N
     joined = " ".join(verdict.items)
     assert "loc" in joined and "prop" in joined
     assert "cast_base:" not in joined, "a finished cast plate must not be re-priced"
+
+
+def test_storyatom_owned_project_does_not_price_from_v5_debris(tmp_path: Path) -> None:
+    from pipeline.ensemble.spend import UNPRICEABLE
+
+    source = tmp_path / "source_files"
+    source.mkdir()
+    (source / "onboarding_config.json").write_text(
+        json.dumps({"storyEngine": "storyatom", "projectScope": "film"}),
+        encoding="utf-8",
+    )
+    graph_dir = tmp_path / "graph"
+    graph_dir.mkdir()
+    (graph_dir / "narrative_graph.v5.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 5,
+                "project": {
+                    "project_id": "ghost",
+                    "pipeline_engine": "ensemble_v0_2_1",
+                    "scope": "film",
+                },
+                "cast": [{"cast_id": "ghost", "name": "Ghost"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    from pipeline.graph.v5.models import NarrativeGraphV5
+
+    debris = NarrativeGraphV5.model_validate_json(
+        (graph_dir / "narrative_graph.v5.json").read_text(encoding="utf-8")
+    )
+    verdict = classify_stage_spend(debris, "references", project_dir=tmp_path)
+    assert verdict.verdict == UNPRICEABLE
+    assert verdict.source == "storyatom.graph"
+    assert "authored graph is not readable" in verdict.reason

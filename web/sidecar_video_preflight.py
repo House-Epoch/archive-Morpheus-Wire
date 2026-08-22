@@ -26,9 +26,12 @@ class VideoPreflightRepairJobDependencies:
 def _is_direct_v5_project(project_dir: Path) -> bool:
     """True when native/compat media planning owns video preflight."""
     try:
-        from pipeline.storyatom.agent_edit import is_story_atom_project
+        from pipeline.storyatom.legacy_v5 import story_atom_owns_project
 
-        if is_story_atom_project(project_dir):
+        # Sandbox / storyatom onboarding is enough. Requiring a fully ready
+        # authored graph left live Story Atom projects on the legacy GraphStore
+        # path ("graph is missing") during video prep repair.
+        if story_atom_owns_project(project_dir):
             return True
     except Exception:  # noqa: BLE001 - preserve the legacy compatibility check
         pass
