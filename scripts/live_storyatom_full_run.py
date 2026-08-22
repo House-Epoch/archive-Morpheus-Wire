@@ -258,14 +258,32 @@ def create_project(session: LiveSession, name: str, *, scope: str, frame_budget:
     if not project_id:
         raise RuntimeError(f"create returned no project id: {payload}")
     session.api("POST", f"/bridge/projects/{project_id}/select", timeout=120)
+    concept_status, concept_payload = session.api(
+        "POST",
+        f"/api/projects/{project_id}/concept",
+        body={
+            "sourceText": SEED,
+            "mediaStyle": "live_clear",
+            "projectScope": scope,
+            "projectScopes": [scope],
+            "frameBudget": frame_budget,
+            "creativityLevel": "strict",
+        },
+        timeout=180,
+    )
+    if concept_status >= 400:
+        raise RuntimeError(f"concept submit failed: {concept_status} {concept_payload}")
     gen_status, gen_payload = session.api(
         "POST",
         f"/api/projects/{project_id}/skeleton/generate",
         timeout=180,
     )
+    if gen_status >= 400:
+        raise RuntimeError(f"outline generate failed: {gen_status} {gen_payload}")
     return {
         "project_id": project_id,
         "create": payload,
+        "concept_http": concept_status,
         "generate_http": gen_status,
         "generate": gen_payload,
     }
