@@ -88,6 +88,37 @@ def _durable_artifact_exists(project_dir: Path, rel: str, row: dict[str, Any]) -
     return durable_artifact_exists(project_dir, row, rel=rel)
 
 
+def _place_artifact_pointer(
+    project_dir: Path,
+    state: dict[str, Any],
+    keys: dict[str, str],
+) -> dict[str, str]:
+    """Resolve a place binding to a durable location still.
+
+    Frame packages name camera views as ``view_id`` (``rad_000``). That is a
+    Story Atom facing key, not a production-state cid. Live 2026-08-22 on
+    readiness_live_0822_1753: consume-only stills blocked on
+    ``place:{cid: loc_*, view_id: rad_000}`` while the primary location
+    still was already on disk. Prefer an exact view cell when one exists,
+    otherwise consume the location cid.
+    """
+    view_id = str(keys.get("view_id") or "").strip()
+    cid = str(keys.get("cid") or "").strip()
+    candidates = []
+    if view_id:
+        candidates.append(view_id)
+    if cid and view_id:
+        candidates.extend((f"{cid}:{view_id}", f"{cid}_{view_id}"))
+    if cid:
+        candidates.append(cid)
+    empty = {"cid": view_id or cid, "path": "", "digest": "", "exists": False, "status": ""}
+    for target in candidates:
+        found = _artifact_pointer(project_dir, state, target)
+        if found.get("exists") and found.get("path"):
+            return found
+    return empty
+
+
 def _artifact_pointer(project_dir: Path, state: dict[str, Any], cid: str, *, field: str = "image_artifact_id") -> dict[str, str]:
     row = get_artifact(state, cid)
     rel = str(row.get(field) or row.get("image_artifact_id") or row.get("video_artifact_id") or "").strip()
@@ -470,8 +501,8 @@ def resolve_bindings(project_dir: Path | str, package: dict[str, Any], *, state:
         elif req.role == "prop":
             cid = str(req.keys.get("cid") or req.keys.get("mode_id") or req.keys.get("prop_id") or ""); found = _artifact_pointer(root, production, cid); pointer = {"role": "prop", **req.keys, **found}
         elif req.role == "place":
-            target = req.keys.get("view_id") or req.keys.get("cid") or ""
-            found = _artifact_pointer(root, production, target); pointer = {"role": "place", **req.keys, **found}
+            found = _place_artifact_pointer(root, production, req.keys)
+            pointer = {"role": "place", **req.keys, **found}
         elif req.role == "presence":
             found = _artifact_pointer(root, production, req.keys["cid"]); pointer = {"role": "presence", **req.keys, **found}
         elif req.role == "frame":

@@ -245,6 +245,39 @@ def test_missing_reference_blocks_and_does_not_guess(tmp_path: Path) -> None:
     assert any(row["role"] == "cast" for row in resolved.missing)
 
 
+def test_place_view_binding_consumes_location_primary(tmp_path: Path) -> None:
+    project = _project_with_handoff(tmp_path, _manifest(FRAME))
+    still = project / "locations" / "primary" / "loc_bus_stop_shelter.png"
+    still.parent.mkdir(parents=True)
+    still.write_bytes(b"location-primary")
+    state = empty_state()
+    stamp_package_execution(
+        state,
+        "loc_bus_stop_shelter",
+        package_id="pkg_loc_bus_stop_shelter",
+        package_kind="location_base",
+        input_package_hash="abc",
+        artifact=still.relative_to(project).as_posix(),
+        status="complete",
+    )
+    frame = {
+        **FRAME,
+        "reference_bindings": {
+            **FRAME["reference_bindings"],
+            "places": [],
+            "place_views": [
+                {"location_id": "loc_bus_stop_shelter", "view_id": "rad_000"},
+            ],
+        },
+    }
+
+    resolved = resolve_bindings(project, frame, state=state)
+    place = next(row for row in resolved.items if row["role"] == "place")
+    assert place["exists"] is True
+    assert place["path"].endswith("loc_bus_stop_shelter.png")
+    assert not any(row["role"] == "place" for row in resolved.missing)
+
+
 def test_resolver_hash_moves_only_when_artifacts_change(tmp_path: Path) -> None:
     project = _project_with_handoff(tmp_path, _manifest(FRAME))
     still = project / "cast" / "variants" / "cast_ren_age_ren_adult_state_ren_oilskin.png"
