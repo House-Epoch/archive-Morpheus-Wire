@@ -156,6 +156,26 @@ def _parse(raw: bytes, content_type: str) -> Any:
         return text[:1000]
 
 
+def _packet_summary(packet: Any) -> dict[str, Any] | None:
+    if not isinstance(packet, dict):
+        return None
+    containers = [row for row in (packet.get("containers") or []) if isinstance(row, dict)]
+    events = [row for row in (packet.get("events") or []) if isinstance(row, dict)]
+    frames = 0
+    for container in containers:
+        frames += len([row for row in (container.get("frames") or []) if isinstance(row, dict)])
+    return {
+        "available": bool(packet.get("available")),
+        "format": packet.get("format"),
+        "wave": packet.get("wave"),
+        "events": len(events),
+        "containers": len(containers),
+        "frames": frames,
+        "text_len": len(str(packet.get("text") or "")),
+        "gaps": len(packet.get("gaps") or []) if isinstance(packet.get("gaps"), list) else 0,
+    }
+
+
 def workspace_status(session: LiveSession, project_id: str) -> dict[str, Any]:
     status, payload = session.api("GET", f"/bridge/projects/{project_id}/workspace", timeout=120)
     if not isinstance(payload, dict):
@@ -180,10 +200,25 @@ def workspace_status(session: LiveSession, project_id: str) -> dict[str, Any]:
         "progression": progression,
         "entities": payload.get("entities") if isinstance(payload.get("entities"), dict) else {},
         "keys": sorted(str(k) for k in payload.keys()),
+        "outline_package": _packet_summary(payload.get("outlinePackage")),
+        "scripts_package": _packet_summary(payload.get("scriptsPackage")),
+        "next_operation": (progression or {}).get("nextOperation"),
+        "machine_state": (progression or {}).get("machineState"),
     }
 
 
 def job_rows(session: LiveSession, project_id: str) -> list[dict[str, Any]]:
+    rows = session.rest(
+        "morpheuswire_pipeline_jobs",
+        {
+            "select": "job_key,status,message,progress,worker_name,updated_at,created_at,payload",
+            "project_id": f"eq.{project_id}",
+            "order": "created_at.desc",
+            "limit": "40",
+        },
+    )
+    if rows:
+        return rows
     return session.rest(
         "morpheuswire_pipeline_jobs",
         {
@@ -193,6 +228,38 @@ def job_rows(session: LiveSession, project_id: str) -> list[dict[str, Any]]:
             "limit": "40",
         },
     )
+
+
+def job_media_only(job: dict[str, Any] | None) -> bool | None:
+    if not isinstance(job, dict):
+        return None
+    payload = job.get("payload")
+    if not isinstance(payload, dict):
+        return None
+    if "mediaOnly" in payload:
+        return bool(payload.get("mediaOnly"))
+    if "media_only" in payload:
+        return bool(payload.get("media_only"))
+    return None
+
+
+def fetch_packet_file(session: LiveSession, project_id: str, filename: str) -> dict[str, Any]:
+    candidates = [
+        f"story_atom/sw_lg_{project_id}/graph/{filename}",
+        f"story_atom/{project_id}/graph/{filename}",
+        f"graph/{filename}",
+    ]
+    for rel in candidates:
+        status, payload = session.api(
+            "GET",
+            f"/api/projects/{project_id}/file/{urllib.parse.quote(rel, safe='/')}",
+            timeout=60,
+        )
+        if status == 200 and isinstance(payload, dict) and payload.get("format"):
+            return {"http": status, "path": rel, "summary": _packet_summary({**payload, "available": True})}
+        if status in {301, 302, 303, 307, 308}:
+            continue
+    return {"http": 404, "path": None, "summary": None}
 
 
 def latest_job(rows: list[dict[str, Any]], job_key: str) -> dict[str, Any] | None:
@@ -442,6 +509,9 @@ def main() -> int:
         graph = download_graph(session, project_id)
         scored = score_graph(graph, args.scope)
         facts = scored.get("facts") or {}
+        ws = workspace_status(session, project_id)
+        jobs = job_rows(session, project_id)
+        current_job = latest_job(jobs, job_key)
         stage_row = {
             "job_key": job_key,
             "job_status": waited.get("job_status"),
@@ -457,9 +527,42 @@ def main() -> int:
                 "facts": facts,
             },
             "graph_present": bool(graph),
+            "outline_package": ws.get("outline_package"),
+            "scripts_package": ws.get("scripts_package"),
+            "next_operation": ws.get("next_operation"),
+            "machine_state": ws.get("machine_state"),
+            "media_only": job_media_only(current_job),
         }
+        if job_key == "atom_outline":
+            stage_row["outline_package_file"] = fetch_packet_file(session, project_id, "outline_package.json")
+        if job_key == "script_generation":
+            stage_row["scripts_package_file"] = fetch_packet_file(session, project_id, "scripts_package.json")
         if gate and str(waited.get("job_status") or "").lower() in {"complete", "completed", "success", "succeeded"}:
             stage_row["approve"] = maybe_approve_from_workspace(session, project_id, gate)
+            after = workspace_status(session, project_id)
+            after_jobs = job_rows(session, project_id)
+            stage_row["after_approve"] = {
+                "workspace_status": after.get("status"),
+                "next_operation": after.get("next_operation"),
+                "machine_state": after.get("machine_state"),
+                "outline_package": after.get("outline_package"),
+                "scripts_package": after.get("scripts_package"),
+                "started_jobs": [
+                    {
+                        "job_key": row.get("job_key"),
+                        "status": row.get("status"),
+                        "media_only": job_media_only(row),
+                    }
+                    for row in after_jobs
+                    if str(row.get("job_key") or "") in {
+                        "frame_generation",
+                        "video_generation",
+                        "export",
+                        "script_generation",
+                        "reference_build",
+                    }
+                ],
+            }
         report["stages"].append(stage_row)
         print(json.dumps({"stage": stage_row["job_key"], "job": stage_row["job_status"], "fact": readiness_fact, "true": stage_row["readiness_true"], "counts": scored.get("counts")}, indent=2), flush=True)
         if str(waited.get("job_status") or "").lower() not in {"complete", "completed", "success", "succeeded"}:
@@ -474,9 +577,41 @@ def main() -> int:
         "status": final_ws.get("status"),
         "progress": final_ws.get("progress"),
         "http": final_ws.get("http"),
+        "outline_package": final_ws.get("outline_package"),
+        "scripts_package": final_ws.get("scripts_package"),
+    }
+    script_stage = next((row for row in report["stages"] if row.get("job_key") == "script_generation"), None)
+    frame_stage = next((row for row in report["stages"] if row.get("job_key") == "frame_generation"), None)
+    outline_stage = next((row for row in report["stages"] if row.get("job_key") == "atom_outline"), None)
+    after_script = (script_stage or {}).get("after_approve") or {}
+    started_after_script = {
+        str(row.get("job_key")): row
+        for row in (after_script.get("started_jobs") or [])
+        if isinstance(row, dict)
+    }
+    outline_pkg = (outline_stage or {}).get("outline_package") or {}
+    outline_file = ((outline_stage or {}).get("outline_package_file") or {}).get("summary") or {}
+    scripts_pkg = (script_stage or {}).get("scripts_package") or {}
+    scripts_file = ((script_stage or {}).get("scripts_package_file") or {}).get("summary") or {}
+    report["proof"] = {
+        "outline_package_available": bool(outline_pkg.get("available") or outline_file.get("available")),
+        "scripts_package_available": bool(scripts_pkg.get("available") or scripts_file.get("available")),
+        "script_gate_starts_frame_generation": "frame_generation" in started_after_script
+        or str(after_script.get("next_operation") or "") == "frame_generation"
+        or str(after_script.get("workspace_status") or "") in {"generating_frames", "timeline_review"},
+        "frame_generation_media_only": (frame_stage or {}).get("media_only")
+        if (frame_stage or {}).get("media_only") is not None
+        else (started_after_script.get("frame_generation") or {}).get("media_only"),
     }
     report["completed_at"] = _now()
-    report["ok"] = (not failed) and str(final_ws.get("status") or "") in {"complete", "video_review"}
+    packets_ok = bool(report["proof"]["outline_package_available"] and report["proof"]["scripts_package_available"])
+    gate_ok = bool(report["proof"]["script_gate_starts_frame_generation"])
+    report["ok"] = (
+        (not failed)
+        and str(final_ws.get("status") or "") in {"complete", "video_review"}
+        and packets_ok
+        and gate_ok
+    )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps({"ok": report["ok"], "project_id": project_id, "studio_url": report["studio_url"], "report": str(args.out), "final": report["final_workspace"]}, indent=2), flush=True)
