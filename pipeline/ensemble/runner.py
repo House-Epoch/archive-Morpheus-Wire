@@ -2500,7 +2500,7 @@ class EnsemblePipeline:
         pipeline_run_id = str(
             self.config.get("runId")
             or os.getenv("MORPHEUSWIRE_CURRENT_RUN_ID")
-            or f"ensemble-cover-{self._graph().project.project_id}"
+            or f"ensemble-cover-{self.project_dir.name}"
         )
 
         def stream_subprocess(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess:
