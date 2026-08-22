@@ -119,6 +119,45 @@ def is_story_atom_project(project_dir: Path | str) -> bool:
     return resolve_project_graph_path(project_dir) is not None
 
 
+def uses_story_atom_authority(project_dir: Path | str) -> bool:
+    """True when Morpheus must not fall back to graph-v5 / legacy GraphStore.
+
+    Active projects are a simple gated runner of the Story Atom vendor: package
+    fields map to media APIs and charging. Evidence of Story Atom authority:
+
+    * a readable authored Story Atom graph, or
+    * a Story Atom sandbox on disk (even before nodes are ready), or
+    * onboarding that selects ``storyatom`` (the product default).
+
+    Graph-v5 remains only for explicit ``ensemble`` projects with no Story Atom
+    sandbox. A directory with no onboarding and no sandbox is not assumed to be
+    Story Atom — that keeps legacy GraphStore fixtures and pre-intake paths
+    from being rewritten into a vendor runner they never opted into.
+    """
+    root = Path(project_dir)
+    if is_story_atom_project(root):
+        return True
+    try:
+        from pipeline.storyatom.v15_graph import find_sandbox_dir
+
+        if find_sandbox_dir(root) is not None:
+            return True
+    except Exception:  # noqa: BLE001 - authority probe must stay fail-closed
+        pass
+    config_path = root / "source_files" / "onboarding_config.json"
+    if not config_path.is_file():
+        return False
+    try:
+        from pipeline.project_runtime_config import (
+            STORY_ENGINE_ENSEMBLE,
+            read_story_engine,
+        )
+
+        return read_story_engine(root) != STORY_ENGINE_ENSEMBLE
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _node_name(node: dict[str, Any]) -> str:
     for key in ("name", "title", "label"):
         value = node.get(key)
@@ -363,4 +402,5 @@ __all__ = [
     "edit_node",
     "find_nodes",
     "is_story_atom_project",
+    "uses_story_atom_authority",
 ]

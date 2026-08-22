@@ -1,11 +1,14 @@
 """Pipeline gate decision helpers for sidecar catch-up and approval flow."""
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from web.workspace_graph_v5 import load_graph_v5
+
+LOGGER = logging.getLogger(__name__)
 
 PhaseComplete = Callable[[dict[str, Any], int], bool]
 
@@ -116,17 +119,27 @@ def next_pipeline_target(
         if phase_blocked(manifest, blocked_phase):
             return None
 
+    from pipeline.storyatom.agent_edit import uses_story_atom_authority
     from pipeline.storyatom.progression import next_pipeline_job
     from web.workspace_progress_storyatom import derive_storyatom_status
 
-    native = derive_storyatom_status(project_dir, approvals)
-    if native is not None:
+    # Active Story Atom projects are a gated vendor runner. Never fall through
+    # to the graph-v5 ladder — that path opens GraphStore / narrative_graph.json
+    # and is the live "graph is missing" / dual-authority wedge.
+    if uses_story_atom_authority(project_dir):
         try:
             job = next_pipeline_job(project_dir, approvals)
             if job is not None:
                 return job
         except Exception:
-            pass
+            LOGGER.exception(
+                "storyatom_next_pipeline_job_failed project_dir=%s",
+                project_dir,
+            )
+            return None
+        native = derive_storyatom_status(project_dir, approvals)
+        if native is None:
+            return None
         return {
             "generating_references": ("reference_build", 4),
             "generating_script": ("script_generation", 5),
@@ -135,7 +148,7 @@ def next_pipeline_target(
             "generating_export": ("export", 7),
         }.get(native[0])
 
-    # Pre-migration progression retains the graph-v5 gate ladder.
+    # Pre-migration / explicit ensemble progression retains the graph-v5 ladder.
     from pipeline.project_runtime_config import read_onboarding_config
     from web.workspace_progress_v5 import (
         ensemble_next_operation,

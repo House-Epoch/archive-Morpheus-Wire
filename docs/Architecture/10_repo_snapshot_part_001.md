@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-21T23:29:53.471839+00:00`
+- Generated at: `2026-08-22T04:35:33.999564+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2055`
 - Text files embedded: `2012`
 - Binary files summarized: `43`
-- Total bytes scanned: `32582594`
+- Total bytes scanned: `31858143`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -192491,7 +192491,6 @@ from pipeline.project_runtime_config import (
     project_scopes_from_config,
     story_engine_from_config,
 )
-from pipeline.storyatom.entity_hydrate import hydrate_entities_from_storyatom
 from pipeline.storyatom.adapter import (
     StoryAtomEngine,
     StoryAtomError,
@@ -192507,10 +192506,6 @@ from pipeline.storyatom.adapter import (
 from pipeline.storyatom.translate import (
     dialogue_coverage_losses,
     load_dialogue_coverage,
-    translate_stage1,
-    translate_stage3,
-    translate_stage4,
-    write_spatial_degraded_report,
 )
 from pipeline.source_normalization import (
     NormalizedSource,
@@ -193518,48 +193513,12 @@ class EnsemblePipeline:
             self._harvest_storyatom_observability(stage="stage1")
             self._mark_phase_complete(1)
             return self._graph()
-        translated = translate_stage1(
-            result.sandbox_dir,
-            project_name=graph.project.title,
-            project_id=graph.project.project_id,
-            existing_graph=graph,
+        raise StoryAtomError(
+            "story-atom stage 1 (atom_outline) finished but the authored "
+            "Story Atom package/graph is not ready; refusing graph-v5 "
+            "translate fallback. Fix the vendor package export, then retry. "
+            f"sandbox={result.sandbox_dir}"
         )
-        if self._storyatom_stage1_is_hollow(translated):
-            raise StoryAtomError(
-                "story-atom stage 1 returned an empty graph-v5 harvest "
-                "(no cast, scenes, or synopsis) after a successful vendor run; "
-                "refusing to persist a hollow narrative_graph.v5.json that would "
-                "blank Outline/Script. "
-                f"sandbox={result.sandbox_dir}"
-            )
-        self.graph = self._carry_forward(translated, graph, phase=1)
-        # Store the checkpoint COMPLETE. Story Atom's cast, ages, states, props
-        # and locations are written into the authored graph here, once, before
-        # it is saved — so every later reader gets a whole graph off disk
-        # instead of each one reconstructing the same entities on every read.
-        #
-        # It belongs on the authored graph, not on the render-side copy: that
-        # one has injects resolved, and persisting from there would bake an
-        # agent's override into the authored base and stop it being reversible.
-        try:
-            hydrated = hydrate_entities_from_storyatom(self.graph, self.project_dir)
-            if any(hydrated.values()):
-                logger.info(
-                    "stage1_graph_hydrated_from_storyatom cast=%d ages=%d locations=%d props=%d",
-                    hydrated["cast"],
-                    hydrated["ages"],
-                    hydrated["locations"],
-                    hydrated["props"],
-                )
-        except Exception:  # noqa: BLE001 - never fail a good authoring run on this
-            logger.warning("stage1_graph_hydrate_failed", exc_info=True)
-        self._save_graph(phase=1)
-        # Post-save guard: never leave the on-disk file thinner than memory.
-        self._assert_stage1_graph_persisted(translated)
-        # Studio outline/review UI: always project Story Atom 1–4 graph facts.
-        materialize_atom_outline_artifacts(self.project_dir, self._graph())
-        self._harvest_storyatom_observability(stage="stage1")
-        return self._graph()
 
     def _phase3_storyatom(self) -> NarrativeGraphV5:
         """Delegate stage 3 (beats) to story-atom.
@@ -193570,8 +193529,6 @@ class EnsemblePipeline:
         takes the documented degraded-spatial handoff (REBUILD_PLAN decision
         2) and ``reports/spatial_degraded.json`` is written for evidence.
         """
-        graph = self._graph()
-        prior_spatial = graph.spatial_world
         result = run_stage3(self.project_dir, self._storyatom_engine())
         if not result.ok:
             raise StoryAtomError(
@@ -193587,36 +193544,14 @@ class EnsemblePipeline:
             self._package_storyatom_wiki()
             self._mark_phase_complete(3)
             return self._graph()
-        translated = translate_stage3(result.sandbox_dir, graph)
-        preserve_native = (
-            prior_spatial.status == "built" and bool(prior_spatial.construct_ref_map)
+        raise StoryAtomError(
+            "story-atom stage 3 finished but the authored Story Atom "
+            "package/graph is not ready; refusing graph-v5 translate fallback. "
+            f"sandbox={result.sandbox_dir}"
         )
-        if not preserve_native:
-            write_spatial_degraded_report(self.project_dir, translated)
-        self._build_documents = {}
-        spatial_world = translated.spatial_world
-        if preserve_native:
-            spatial_world = prior_spatial
-        elif not spatial_world.registry_hash:
-            spatial_world = spatial_world.model_copy(
-                update={"registry_hash": load_registry().sha256}
-            )
-        # Same carry-over as the inline phase 3: scene/beat/act/frame records
-        # clear with the rerun; entity records survive to drive a scoped
-        # reference re-render.
-        self.graph = self._carry_forward(
-            translated, graph, phase=3, spatial_world=spatial_world
-        )
-        self._save_graph(phase=3)
-        self._harvest_storyatom_observability(stage="stage3")
-        self._report_storyatom_dialogue_coverage(result.sandbox_dir, stage="stage3")
-        self._package_storyatom_wiki()
-        return self._graph()
 
     def _phase4_storyatom(self) -> NarrativeGraphV5:
         """Delegate stage 4 (frames) to Story Atom after script approval."""
-        graph = self._graph()
-        prior_spatial = graph.spatial_world
         result = run_stage4(self.project_dir, self._storyatom_engine())
         if not result.ok:
             raise StoryAtomError(
@@ -193631,38 +193566,11 @@ class EnsemblePipeline:
             self._report_storyatom_dialogue_coverage(result.sandbox_dir, stage="stage4")
             self._mark_phase_complete(4)
             return self._graph()
-        translated = translate_stage4(result.sandbox_dir, graph)
-        # Film/trailer need frame records. Comic pictures are panels (projected
-        # as frames) or page geometry — empty frames with authored pages is OK.
-        from pipeline.storyatom.adapter import (
-            project_scope as _sa_project_scope,
-            scope_authors_film_frames,
-            scope_authors_pages,
+        raise StoryAtomError(
+            "story-atom stage 4 finished but the authored Story Atom "
+            "package/graph is not ready; refusing graph-v5 translate fallback. "
+            f"sandbox={result.sandbox_dir}"
         )
-
-        sa_scope = _sa_project_scope(self.project_dir, self.config)
-        if translated.beats and not translated.frames:
-            if scope_authors_pages(sa_scope) and translated.pages:
-                pass  # comic: pages carry panel lettering without film frames
-            elif scope_authors_film_frames(sa_scope) or not translated.pages:
-                raise StoryAtomError(
-                    "story-atom stage 4 completed without authored frame records; "
-                    "refusing to continue with synthetic camera slots"
-                )
-        spatial_world = translated.spatial_world
-        if prior_spatial.status == "built" and prior_spatial.construct_ref_map:
-            spatial_world = prior_spatial
-        elif not spatial_world.registry_hash:
-            spatial_world = spatial_world.model_copy(
-                update={"registry_hash": load_registry().sha256}
-            )
-        self.graph = self._carry_forward(
-            translated, graph, phase=4, spatial_world=spatial_world
-        )
-        self._save_graph(phase=4)
-        self._harvest_storyatom_observability(stage="stage4")
-        self._report_storyatom_dialogue_coverage(result.sandbox_dir, stage="stage4")
-        return self._graph()
 
     def _harvest_storyatom_observability(self, *, stage: str) -> None:
         """Pull Story Atom usage.json into ensemble agent_calls + agent_outputs."""
@@ -302301,16 +302209,17 @@ def story_engine_from_config(config: dict[str, Any]) -> str:
 
     The ``MORPHEUSWIRE_STORY_ENGINE`` environment key overrides the
     onboarding ``storyEngine`` value.  When neither is set, the default is
-    Story Atom (``storyatom``) — Morpheuswire.io stages 1 and 3 call the
-    vendor story-atom phases via subprocess, then translate into graph-v5.
-    Set ``storyEngine`` / the env key to ``ensemble`` only for the retained
-    in-process authoring lane (unit FakeClient tests and explicit opt-out).
+    Story Atom (``storyatom``) — Morpheuswire.io runs a gated vendor runner:
+    Story Atom authors packages, Morpheus maps those fields to media APIs and
+    charging. There is no live translate into graph-v5 for active Story Atom
+    projects. Set ``storyEngine`` / the env key to ``ensemble`` only for the
+    retained in-process authoring lane (unit FakeClient tests and explicit
+    opt-out).
 
     This deliberately does NOT read ``pipelineEngine`` — the Studio read models
-    branch on that key (``pipeline.ensemble.spec.PIPELINE_ENGINE_ALIASES``)
-    and story-atom-translated graphs still stamp the ensemble engine id so
-    the workspace keeps working.  Unrecognized non-empty values raise instead
-    of silently running the wrong engine.
+    branch on that key (``pipeline.ensemble.spec.PIPELINE_ENGINE_ALIASES``).
+    Unrecognized non-empty values raise instead of silently running the wrong
+    engine.
     """
     raw = str(os.getenv("MORPHEUSWIRE_STORY_ENGINE") or "").strip().lower()
     source = "environment key MORPHEUSWIRE_STORY_ENGINE"
@@ -391445,6 +391354,45 @@ def is_story_atom_project(project_dir: Path | str) -> bool:
     return resolve_project_graph_path(project_dir) is not None
 
 
+def uses_story_atom_authority(project_dir: Path | str) -> bool:
+    """True when Morpheus must not fall back to graph-v5 / legacy GraphStore.
+
+    Active projects are a simple gated runner of the Story Atom vendor: package
+    fields map to media APIs and charging. Evidence of Story Atom authority:
+
+    * a readable authored Story Atom graph, or
+    * a Story Atom sandbox on disk (even before nodes are ready), or
+    * onboarding that selects ``storyatom`` (the product default).
+
+    Graph-v5 remains only for explicit ``ensemble`` projects with no Story Atom
+    sandbox. A directory with no onboarding and no sandbox is not assumed to be
+    Story Atom — that keeps legacy GraphStore fixtures and pre-intake paths
+    from being rewritten into a vendor runner they never opted into.
+    """
+    root = Path(project_dir)
+    if is_story_atom_project(root):
+        return True
+    try:
+        from pipeline.storyatom.v15_graph import find_sandbox_dir
+
+        if find_sandbox_dir(root) is not None:
+            return True
+    except Exception:  # noqa: BLE001 - authority probe must stay fail-closed
+        pass
+    config_path = root / "source_files" / "onboarding_config.json"
+    if not config_path.is_file():
+        return False
+    try:
+        from pipeline.project_runtime_config import (
+            STORY_ENGINE_ENSEMBLE,
+            read_story_engine,
+        )
+
+        return read_story_engine(root) != STORY_ENGINE_ENSEMBLE
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _node_name(node: dict[str, Any]) -> str:
     for key in ("name", "title", "label"):
         value = node.get(key)
@@ -391689,6 +391637,7 @@ __all__ = [
     "edit_node",
     "find_nodes",
     "is_story_atom_project",
+    "uses_story_atom_authority",
 ]
 ```
 
@@ -402519,6 +402468,7 @@ from typing import Any, Iterable
 from pipeline.storyatom.packages.hashes import package_hash
 from pipeline.storyatom.packages.instruction import (
     cast_base_age_lineage,
+    cast_age_should_alter,
     reference_provider_preset_hash,
 )
 from pipeline.storyatom.packages.registry import PackageRecord, PackageRegistry
@@ -402970,7 +402920,11 @@ def _readiness(
     if not record.provider_ready:
         return WAITING_FOR_STORY_ATOM, "package is not provider_ready"
     if revisioned:
-        contract_error = _current_renderer_contract_error(record)
+        contract_error = _current_renderer_contract_error(
+            record,
+            primary_age_id=primary_age_id,
+            age_variant_ids=age_variant_ids,
+        )
         if contract_error:
             return WAITING_FOR_STORY_ATOM, contract_error
     if record.parent_package_id and not any(
@@ -403061,7 +403015,12 @@ def _readiness(
     return READY_FOR_GENERATION, "package valid, bindings resolved, no current artifact"
 
 
-def _current_renderer_contract_error(record: PackageRecord) -> str:
+def _current_renderer_contract_error(
+    record: PackageRecord,
+    *,
+    primary_age_id: str = "",
+    age_variant_ids: Iterable[str] | None = None,
+) -> str:
     """Mechanical validation for a current agent/package execution payload.
 
     This validates only that Story Atom emitted the exact fields the renderer
@@ -403127,6 +403086,18 @@ def _current_renderer_contract_error(record: PackageRecord) -> str:
             from pipeline.storyatom.packages.clip_runtime import clip_runtime_spec
 
             clip_runtime_spec(package, allow_legacy_aliases=False)
+            return ""
+        if (
+            record.kind == "cast_variant"
+            and str(package.get("variant_kind") or "").strip() == "age"
+            and not cast_age_should_alter(
+                package,
+                primary_age_id=primary_age_id,
+                age_variant_ids=age_variant_ids,
+            )
+        ):
+            # A sole/primary age plate copies cast_base exactly, so an empty
+            # provider instruction is the authored execution contract.
             return ""
         from pipeline.storyatom.packages.instruction import package_instruction
 
@@ -634367,6 +634338,23 @@ async def test_package_native_references_keep_provider_operation_prefixes(
     }
     project = _project_with_handoff(tmp_path, payload)
     prompts: list[str] = []
+    initial_plan = plan_packages(
+        project,
+        PackageRegistry.load(
+            project,
+            scope="short-film",
+            current_authoring_revision=revision,
+            expected_authoring_revision=revision,
+        ),
+        kinds={"cast_base", "cast_variant"},
+    )
+    primary_age = next(
+        item
+        for item in initial_plan
+        if item.identity == "pkg_cast_ren_age_ren_adult"
+    )
+    assert primary_age.readiness == "waiting_for_parent"
+    assert primary_age.reason == "age_reference_parent_missing"
 
     async def generate(name: str, provider_payload: object) -> object:
         prompts.append(str(getattr(provider_payload, "prompt", "")))
@@ -648559,7 +648547,13 @@ def _project(tmp_path: Path, *, act_status: str = "compiled") -> Path:
     source_dir = project_dir / "source_files"
     source_dir.mkdir(parents=True, exist_ok=True)
     (source_dir / "onboarding_config.json").write_text(
-        json.dumps({"pipelineEngine": PIPELINE_ENGINE}),
+        json.dumps(
+            {
+                "pipelineEngine": PIPELINE_ENGINE,
+                # These fixtures exercise the graph-v5 contract path only.
+                "storyEngine": "ensemble",
+            }
+        ),
         encoding="utf-8",
     )
     graph = stamp_content_hash(

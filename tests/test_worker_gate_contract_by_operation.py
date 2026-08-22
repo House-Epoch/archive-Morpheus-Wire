@@ -31,7 +31,13 @@ def _project(tmp_path: Path, *, act_status: str = "compiled") -> Path:
     source_dir = project_dir / "source_files"
     source_dir.mkdir(parents=True, exist_ok=True)
     (source_dir / "onboarding_config.json").write_text(
-        json.dumps({"pipelineEngine": PIPELINE_ENGINE}),
+        json.dumps(
+            {
+                "pipelineEngine": PIPELINE_ENGINE,
+                # These fixtures exercise the graph-v5 contract path only.
+                "storyEngine": "ensemble",
+            }
+        ),
         encoding="utf-8",
     )
     graph = stamp_content_hash(

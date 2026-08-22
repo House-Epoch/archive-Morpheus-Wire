@@ -1529,7 +1529,6 @@ graph TD
     pipeline_ensemble_runner --> pipeline_spatial_spatiallang_constructs
     pipeline_ensemble_runner --> pipeline_spatial_spatiallang_registry
     pipeline_ensemble_runner --> pipeline_storyatom_adapter
-    pipeline_ensemble_runner --> pipeline_storyatom_entity_hydrate
     pipeline_ensemble_runner --> pipeline_storyatom_legacy_v5
     pipeline_ensemble_runner --> pipeline_storyatom_observability
     pipeline_ensemble_runner --> pipeline_storyatom_outline_artifacts
@@ -2509,8 +2508,10 @@ graph TD
     pipeline_storyatom_adapter --> pipeline_storyatom_packages
     pipeline_storyatom_adapter --> pipeline_storyatom_v15_graph
     pipeline_storyatom_adapter --> pipeline_storyatom_video_context
+    pipeline_storyatom_agent_edit --> pipeline_project_runtime_config
     pipeline_storyatom_agent_edit --> pipeline_storyatom_graph_edit
     pipeline_storyatom_agent_edit --> pipeline_storyatom_graph_handle
+    pipeline_storyatom_agent_edit --> pipeline_storyatom_v15_graph
     pipeline_storyatom_authored --> pipeline_storyatom_v15_graph
     pipeline_storyatom_cli --> pipeline_project_runtime_config
     pipeline_storyatom_cli --> pipeline_storyatom_adapter
@@ -4721,6 +4722,7 @@ graph TD
     web_sidecar_internal_generation --> pipeline_video_api_audit
     web_sidecar_internal_generation --> web_sidecar_generation_helpers
     web_sidecar_pipeline_gates --> pipeline_project_runtime_config
+    web_sidecar_pipeline_gates --> pipeline_storyatom_agent_edit
     web_sidecar_pipeline_gates --> pipeline_storyatom_progression
     web_sidecar_pipeline_gates --> web_workspace_graph_v5
     web_sidecar_pipeline_gates --> web_workspace_progress_storyatom
@@ -4981,6 +4983,7 @@ graph TD
     workers_supabase_pipeline_worker --> pipeline_rep_health_coordinator
     workers_supabase_pipeline_worker --> pipeline_runtime_processes
     workers_supabase_pipeline_worker --> pipeline_storyatom_adapter
+    workers_supabase_pipeline_worker --> pipeline_storyatom_agent_edit
     workers_supabase_pipeline_worker --> pipeline_storyatom_graph_handle
     workers_supabase_pipeline_worker --> pipeline_storyatom_observability
     workers_supabase_pipeline_worker --> pipeline_storyatom_packages

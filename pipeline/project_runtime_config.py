@@ -132,16 +132,17 @@ def story_engine_from_config(config: dict[str, Any]) -> str:
 
     The ``MORPHEUSWIRE_STORY_ENGINE`` environment key overrides the
     onboarding ``storyEngine`` value.  When neither is set, the default is
-    Story Atom (``storyatom``) — Morpheuswire.io stages 1 and 3 call the
-    vendor story-atom phases via subprocess, then translate into graph-v5.
-    Set ``storyEngine`` / the env key to ``ensemble`` only for the retained
-    in-process authoring lane (unit FakeClient tests and explicit opt-out).
+    Story Atom (``storyatom``) — Morpheuswire.io runs a gated vendor runner:
+    Story Atom authors packages, Morpheus maps those fields to media APIs and
+    charging. There is no live translate into graph-v5 for active Story Atom
+    projects. Set ``storyEngine`` / the env key to ``ensemble`` only for the
+    retained in-process authoring lane (unit FakeClient tests and explicit
+    opt-out).
 
     This deliberately does NOT read ``pipelineEngine`` — the Studio read models
-    branch on that key (``pipeline.ensemble.spec.PIPELINE_ENGINE_ALIASES``)
-    and story-atom-translated graphs still stamp the ensemble engine id so
-    the workspace keeps working.  Unrecognized non-empty values raise instead
-    of silently running the wrong engine.
+    branch on that key (``pipeline.ensemble.spec.PIPELINE_ENGINE_ALIASES``).
+    Unrecognized non-empty values raise instead of silently running the wrong
+    engine.
     """
     raw = str(os.getenv("MORPHEUSWIRE_STORY_ENGINE") or "").strip().lower()
     source = "environment key MORPHEUSWIRE_STORY_ENGINE"

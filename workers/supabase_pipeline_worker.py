@@ -2631,7 +2631,7 @@ def _gate_fact_success_contract_issues(
                 "the native gate fact could not be evaluated, so this job "
                 "cannot complete"
             ]
-    except Exception as exc:  # noqa: BLE001 - compatibility branch remains available
+    except Exception as exc:  # noqa: BLE001 - SA authority stays fail-closed
         log_exception(
             LOGGER,
             "worker_storyatom_gate_contract_failed",
@@ -2639,6 +2639,33 @@ def _gate_fact_success_contract_issues(
             level=logging.WARNING,
             target_phase=target_phase,
         )
+        try:
+            from pipeline.storyatom.agent_edit import uses_story_atom_authority
+
+            if uses_story_atom_authority(project_dir):
+                return [
+                    "Story Atom gate facts could not be evaluated after "
+                    f"{operation or f'phase {target_phase}'} "
+                    f"({type(exc).__name__}); refusing graph-v5 fallthrough"
+                ]
+        except Exception:  # noqa: BLE001 - still refuse silent success below
+            return [
+                "Story Atom authority could not be confirmed after "
+                f"{operation or f'phase {target_phase}'}; refusing graph-v5 "
+                "fallthrough"
+            ]
+
+    try:
+        from pipeline.storyatom.agent_edit import uses_story_atom_authority
+
+        if uses_story_atom_authority(project_dir):
+            return [
+                "Story Atom package is authoritative for this project but gate "
+                f"facts were unavailable after {operation or f'phase {target_phase}'}; "
+                "refusing graph-v5 fallthrough"
+            ]
+    except Exception:  # noqa: BLE001 - ensemble compatibility continues below
+        pass
 
     try:
         from web.workspace_graph_v5 import is_direct_graph, load_graph_v5
