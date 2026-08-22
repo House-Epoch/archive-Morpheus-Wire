@@ -7,9 +7,9 @@ Authority, highest first:
     EXECUTION    active worker/job state only
     PRESENTATION workspace overlay and Studio
 
-A stale queue row never overrides a durable completion fact. A web pod that
-cannot reconstruct a package never rewrites a worker result. Studio is a
-projection of this policy, not another authority.
+A stale queue row never overrides a durable completion fact. A completed
+producer job is not vetoed by a web pod that cannot yet reconstruct
+``gate_facts``. Studio is a projection of this policy, not another authority.
 """
 
 from __future__ import annotations
@@ -45,6 +45,63 @@ ACTIVE_JOB_STATUSES = frozenset({"queued", "running", "idle"})
 FAILED_JOB_STATUSES = frozenset({"error", "failed"})
 COMPLETE_JOB_STATUSES = frozenset({"complete", "completed", "success", "succeeded"})
 CANCELLED_JOB_STATUSES = frozenset({"cancelled", "canceled", "paused"})
+
+
+def producer_approval_blockers(
+    producer_keys: tuple[str, ...],
+    rows: Mapping[str, Mapping[str, Any] | None],
+    *,
+    facts: Mapping[str, Any] | None = None,
+    required_fact: str = "",
+) -> list[dict[str, str]]:
+    """Block approve only on unfinished producer jobs, not a stale web graph.
+
+    When every producer queue row exists and is complete, that is the authority.
+    Local ``gate_facts`` on a web pod lag Storage after the worker already
+    finished (live 2026-08-22: script_generation complete, blockers empty,
+    ``beats_compiled`` still false). Graph facts remain the fallback only when
+    a producer row is missing — retained trees without historical queue rows.
+    """
+    blockers: list[dict[str, str]] = []
+    seen = 0
+    for key in producer_keys:
+        row = rows.get(key)
+        if row is None:
+            continue
+        seen += 1
+        status = str(row.get("status") or "").strip().lower()
+        if status not in COMPLETE_JOB_STATUSES:
+            blockers.append({"job_key": key, "status": status or "unknown"})
+    if blockers:
+        return blockers
+    if seen == len(producer_keys) and producer_keys:
+        return []
+    if required_fact and not bool((facts or {}).get(required_fact)):
+        return [{"job_key": required_fact, "status": "fact_false"}]
+    return []
+
+
+def jobs_certify_stage(
+    stage: str,
+    jobs: Iterable[Mapping[str, Any]] | None,
+) -> bool:
+    """True when a queue row already proves this stage (or a later one) finished.
+
+    Local ``gate_facts`` on a web pod can lag Storage. A complete producer job
+    is the execution certificate for that stage; a complete downstream job
+    certifies every upstream stage so spawn cannot rewind (script complete
+    must not recreate reference_build).
+    """
+    operation, _phase = _STAGE_TO_JOB.get(stage, ("", 0))
+    keys = (operation,) + _STAGE_CERTIFIED_BY_LATER_JOBS.get(stage, ())
+    for key in keys:
+        if not key:
+            continue
+        for job in _jobs_for_operation(jobs, key):
+            status = _text(job.get("status")).lower()
+            if status in COMPLETE_JOB_STATUSES:
+                return True
+    return False
 
 CREDIT_STOP_CODES = frozenset(
     {
@@ -86,6 +143,38 @@ _STAGE_TO_JOB = {
     "frames": ("frame_generation", 5),
     "video": ("video_generation", 6),
     "export": ("export", 7),
+}
+
+# A later complete producer job means every earlier stage already happened.
+# Live 2026-08-22: reference_build was overwritten to error after a successful
+# run, while script_generation stayed complete. Local web facts still said
+# references_complete=false, so spawn rewound frame_generation to refs.
+_STAGE_CERTIFIED_BY_LATER_JOBS = {
+    "outline": (
+        "preproduction_build",
+        "reference_build",
+        "script_generation",
+        "frame_generation",
+        "video_generation",
+        "export",
+    ),
+    "entity": (
+        "reference_build",
+        "script_generation",
+        "frame_generation",
+        "video_generation",
+        "export",
+    ),
+    "references": (
+        "script_generation",
+        "frame_generation",
+        "video_generation",
+        "export",
+    ),
+    "script": ("frame_generation", "video_generation", "export"),
+    "frames": ("video_generation", "export"),
+    "video": ("export",),
+    "export": (),
 }
 
 _STATUS_TO_WORKSPACE = {
@@ -598,6 +687,8 @@ def evaluate(
             primary_authors_pages=primary_authors_pages,
         )
         matched = _jobs_for_operation(jobs, operation)
+        if not complete:
+            complete = jobs_certify_stage(stage, jobs)
         classifications = [
             classify_job(job, completion_true=complete) for job in matched
         ]
@@ -915,6 +1006,8 @@ __all__ = [
     "classify_job",
     "evaluate",
     "evaluate_progression",
+    "jobs_certify_stage",
     "next_pipeline_job",
+    "producer_approval_blockers",
     "uses_legacy_prelaunch",
 ]

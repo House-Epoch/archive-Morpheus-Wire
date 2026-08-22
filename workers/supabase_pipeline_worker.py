@@ -7249,12 +7249,10 @@ async def _storyatom_job_prerequisite_issues(
     current Story Atom checkpoint must carry the fact that producer owes.
 
     A terminal producer failure blocks its immediate consumer even if a
-    separately-derived graph fact looks ready.  The producer's own gate
-    contract is the authority for whether that phase completed; allowing a
-    downstream phase to reinterpret the output recreated the exact
-    reference-error -> script-start race this guard exists to prevent.
-    Projects retained without historical queue rows are accepted when their
-    graph fact is current.
+    separately-derived graph fact looks ready.  A completed producer row is
+    the authority when it exists; a lagging local ``gate_facts`` copy must
+    not block the next job.  Graph facts remain the fallback only when a
+    producer row is missing (retained trees without historical queue rows).
     """
     from pipeline.storyatom.graph_handle import open_story_atom_graph
 
@@ -7282,23 +7280,27 @@ async def _storyatom_job_prerequisite_issues(
     else:
         return []
 
+    from pipeline.storyatom.progression import producer_approval_blockers
+
     facts = story_atom.gate_facts()
-    fact_ready = bool(facts.get(required_fact))
-    issues: list[str] = []
+    rows: dict[str, dict[str, Any] | None] = {}
     get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
     if get_pipeline_job is not None:
         for producer_key in producer_keys:
-            row = await get_pipeline_job(project_id, producer_key)
-            if row is None:
-                continue
-            status = str(row.get("status") or "").strip().lower()
-            if status in _ACTIVE_UPSTREAM_JOB_STATUSES:
-                issues.append(f"{producer_key} status is {status or 'unknown'}")
-            elif status in _TERMINAL_FAILURE_JOB_STATUSES:
-                issues.append(f"{producer_key} status is {status or 'unknown'}")
-
-    if not fact_ready:
-        issues.append(f"current Story Atom fact {required_fact} is false")
+            rows[producer_key] = await get_pipeline_job(project_id, producer_key)
+    issues: list[str] = []
+    for blocker in producer_approval_blockers(
+        producer_keys,
+        rows,
+        facts=facts,
+        required_fact=required_fact,
+    ):
+        key = str(blocker.get("job_key") or "")
+        status = str(blocker.get("status") or "")
+        if status == "fact_false":
+            issues.append(f"current Story Atom fact {required_fact} is false")
+        else:
+            issues.append(f"{key} status is {status or 'unknown'}")
     return issues
 
 

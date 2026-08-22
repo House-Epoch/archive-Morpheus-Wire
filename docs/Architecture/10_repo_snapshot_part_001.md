@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-21T23:29:53.471839+00:00`
+- Generated at: `2026-08-22T10:27:23.180510+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2055`
 - Text files embedded: `2012`
 - Binary files summarized: `43`
-- Total bytes scanned: `32582594`
+- Total bytes scanned: `32623715`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -57732,7 +57732,7 @@ export function DetailPanel() {
     const tour = locationTourComposite(entity);
     const gridCompositeUrl = tour?.url || null;
     const availableCells = cells.filter((cell) => Boolean(cell.available && cell.imageUrl));
-    const showCellStrip = cells.length > 0;
+    const showCellStrip = availableCells.length > 0;
     const lightboxItems: LightboxItem[] = [
       ...(gridCompositeUrl
         ? [{
@@ -57751,14 +57751,11 @@ export function DetailPanel() {
     ];
     // The raw mode is a layout code (`spatial_tour_2x3`). What the reader
     // cares about is how many angles of the place they are looking at.
-    const modeLabel =
-      artifact?.mode === 'spatial_tour_2x3'
-        ? '6 views'
-        : artifact?.mode === 'cardinal_2x2'
-          ? '4 views'
-          : artifact?.mode
-            ? String(artifact.mode).replace(/_/g, ' ')
-            : 'Part of this place';
+    const modeLabel = availableCells.length
+      ? `${availableCells.length} view${availableCells.length === 1 ? '' : 's'}`
+      : artifact?.primary?.available
+        ? 'Primary view'
+        : 'No views yet';
     return (
       <section className="location-sublocation-card" key={entity.id} data-testid={`location-sublocation-card-${entity.id}`}>
         <div className="location-sublocation-header">
@@ -57817,14 +57814,14 @@ export function DetailPanel() {
               );
             })}
           </div>
-        ) : (
+        ) : !artifact?.primary?.available ? (
           // No cells authored yet. The hero used to carry this pending
           // state; keep an affordance so the card is not an empty shell.
           <div className="location-cardinal-cell-pending" data-testid={`location-sublocation-pending-${entity.id}`}>
             <MapPin size={18} />
             <span>Grid pending</span>
           </div>
-        )}
+        ) : null}
       </section>
     );
   };
@@ -70668,6 +70665,59 @@ describe('Navigation revision recovery precedence', () => {
     });
     expect(API.workers.cancelAll).not.toHaveBeenCalled();
   });
+
+  it('does not warn that an item failed after a historical reference_build row', () => {
+    const historicalReferenceWorker: WorkerStatus = {
+      id: 'reference_build',
+      name: 'Reference build',
+      status: 'error',
+      progress: 100,
+      message: 'An earlier attempt failed. The durable result later completed.',
+      execution: {
+        state: 'failed',
+        readiness: 'ready',
+        reasonCode: 'historical_failed_attempt',
+        displayMessage: 'An earlier attempt failed. The durable result later completed.',
+        action: 'none',
+        retryable: false,
+        jobKey: 'reference_build',
+        statusClass: 'failed_nonblocking',
+        blocking: false,
+      },
+    };
+    const gateExecution = {
+      state: 'awaiting_user_gate' as const,
+      readiness: 'awaiting_user_gate',
+      reasonCode: 'gate_authorization_required',
+      displayMessage: 'Review and approve this step to continue.',
+      action: 'review_gate' as const,
+      retryable: false,
+      gate: 'references',
+    };
+    const reviewProject = {
+      ...project,
+      status: 'reference_review' as const,
+      progress: 58,
+    };
+    useMorpheusStore.setState({
+      currentProject: reviewProject,
+      workers: [historicalReferenceWorker],
+      executionState: gateExecution,
+    });
+    vi.mocked(API.workers.getStatus).mockResolvedValue([historicalReferenceWorker]);
+    vi.mocked(API.workspace.get).mockResolvedValue({
+      ...refreshedWorkspace(),
+      project: reviewProject,
+      workers: [historicalReferenceWorker],
+    });
+
+    render(<Navigation />);
+
+    const button = screen.getByTestId('workflow-continue-button') as HTMLButtonElement;
+    expect(button.getAttribute('aria-label')).toMatch(/Approve casting and continue/i);
+    expect(button.getAttribute('aria-label')).not.toMatch(/one item did not finish/i);
+    expect(button.getAttribute('title')).not.toMatch(/one item did not finish/i);
+  });
 });
 ```
 
@@ -70717,7 +70767,10 @@ import {
   type WorkflowGate,
 } from '../lib/pipelineDisplay';
 import { pendingUploadsForProject, referenceUploadLockTitle } from '../lib/referenceUploads';
-import { isPipelineFailureActionable } from '../lib/projectPipelineState';
+import {
+  isHistoricalPipelineFailure,
+  isPipelineFailureActionable,
+} from '../lib/projectPipelineState';
 
 function getContinueGate(
   status?: string | null,
@@ -70862,6 +70915,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const workerExecution = visibleWorkers
     .map((worker) => worker.execution)
     .filter((value): value is ExecutionState => Boolean(value))
+    .filter((value) => !isHistoricalPipelineFailure(value))
     .sort((left, right) => {
       const priority: Record<string, number> = {
         replanning: 90,
@@ -70885,6 +70939,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const failedWorker =
     visibleWorkers.find(
       (w) =>
+        !isHistoricalPipelineFailure(w.execution) &&
         (w.execution
           ? w.execution.state === 'failed'
           : isPipelineFailureActionable(currentProject?.status || 'draft', w?.status)) &&
@@ -70910,7 +70965,46 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     (!hasInflightWorker &&
       (Boolean(failedWorker) ||
         Boolean(pipelineBlocked) ||
-        shellExecution?.state === 'failed'));
+        (shellExecution?.state === 'failed' &&
+          !isHistoricalPipelineFailure(shellExecution))));
+  // #region agent log
+  if (
+    visibleWorkers.some(
+      (worker) =>
+        worker.execution?.statusClass === 'failed_nonblocking' ||
+        worker.execution?.reasonCode === 'historical_failed_attempt',
+    )
+  ) {
+    fetch('http://127.0.0.1:7744/ingest/9f93a238-10bf-42b9-90b2-a6f49317680b', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Debug-Session-Id': '8af2c3',
+      },
+      body: JSON.stringify({
+        sessionId: '8af2c3',
+        runId: 'post-fix',
+        hypothesisId: 'H7',
+        location: 'Navigation.tsx:hasFailed',
+        message: 'historical failure classification',
+        data: {
+          hasFailed,
+          failedWorkerId: failedWorker?.id || null,
+          projectStatus: currentProject?.status || null,
+          workers: visibleWorkers.map((worker) => ({
+            id: worker.id,
+            status: worker.status,
+            state: worker.execution?.state || null,
+            statusClass: worker.execution?.statusClass || null,
+            reasonCode: worker.execution?.reasonCode || null,
+            blocking: worker.execution?.blocking,
+          })),
+        },
+        timestamp: Date.now(),
+      }),
+    }).catch(() => {});
+  }
+  // #endregion
   // The queue stores the worker's raw failure text, and this went straight
   // into the retry button's tooltip and its screen-reader label. Seen live on
   // a finished comic: `Worker error: Supabase request failed: PUT
@@ -77467,11 +77561,35 @@ import type { Entity, Scene } from '../types';
 
 function displayName(id: string, names: Record<string, string>): string {
   return names[id] || id
-    .replace(/^(cast|prop|loc)_/, '')
+    .replace(/^(cast|prop|loc|subloc)_/, '')
     .split('_')
     .filter(Boolean)
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join(' ');
+}
+
+export function outlineEntityKind(
+  entityId: string,
+  entities: Entity[],
+): 'cast' | 'prop' | 'location' | null {
+  const exact = entities.find((entity) => entity.id === entityId);
+  if (exact?.type === 'cast' || exact?.type === 'prop' || exact?.type === 'location') {
+    return exact.type;
+  }
+  if (entityId.startsWith('prop_')) return 'prop';
+  if (entityId.startsWith('loc_') || entityId.startsWith('subloc_')) return 'location';
+  if (entityId.startsWith('cast_') || entityId.startsWith('xtr_') || entityId.startsWith('crd_')) {
+    return 'cast';
+  }
+  const lowered = entityId.replace(/^the\s+/i, '').toLowerCase();
+  const named = entities.find((entity) => {
+    const name = (entity.name || '').replace(/^the\s+/i, '').toLowerCase();
+    return Boolean(name) && name === lowered;
+  });
+  if (named?.type === 'cast' || named?.type === 'prop' || named?.type === 'location') {
+    return named.type;
+  }
+  return null;
 }
 
 function textValue(value: unknown): string {
@@ -77565,13 +77683,14 @@ interface SceneOutlineCardProps {
 /** Outline-only scene card. Beat, frame, and staging detail belongs downstream. */
 export function SceneOutlineCard({ scene, entities = [] }: SceneOutlineCardProps) {
   const names = Object.fromEntries(entities.map((entity) => [entity.id, entity.name || entity.id]));
-  const entityTypes = Object.fromEntries(entities.map((entity) => [entity.id, entity.type]));
   const entityIds = Array.from(new Set([
     ...(scene.presentEntityIds ?? []),
     ...(scene.characters ?? []),
     ...(scene.propsPresent ?? []),
     ...(scene.locationId ? [scene.locationId] : []),
-  ].filter(Boolean)));
+  ].filter(Boolean)))
+    .map((entityId) => ({ entityId, kind: outlineEntityKind(entityId, entities) }))
+    .filter((item): item is { entityId: string; kind: 'cast' | 'prop' | 'location' } => item.kind !== null);
   const title = textValue(scene.title) || textValue(scene.heading) || `Scene ${scene.number}`;
   const synopsis = textValue(scene.summary) || textValue(scene.synopsis) || textValue(scene.description) || textValue(scene.start);
   const dialogue = dialogueLines(scene);
@@ -77586,10 +77705,10 @@ export function SceneOutlineCard({ scene, entities = [] }: SceneOutlineCardProps
         </div>
         {entityIds.length > 0 ? (
           <div className="scene-card-entity-rail" aria-label="Scene entities">
-            {entityIds.slice(0, 12).map((entityId) => (
+            {entityIds.slice(0, 12).map(({ entityId, kind }) => (
               <span key={entityId} className="outline-entity-pill">
                 <span>{displayName(entityId, names)}</span>
-                <small>{entityTypes[entityId] || (entityId.startsWith('prop_') ? 'prop' : entityId.startsWith('loc_') ? 'location' : 'cast')}</small>
+                <small>{kind}</small>
               </span>
             ))}
           </div>
@@ -116036,6 +116155,7 @@ export function projectDisplayName(project: Pick<Project, 'id' | 'name'>): strin
 import { describe, expect, it } from 'vitest';
 import type { Project } from '../types';
 import {
+  isHistoricalPipelineFailure,
   isPipelineFailureActionable,
   projectPipelineAttention,
 } from './projectPipelineState';
@@ -116154,6 +116274,28 @@ describe('isPipelineFailureActionable', () => {
     ).toBe(true);
   });
 });
+
+describe('isHistoricalPipelineFailure', () => {
+  it('recognizes a completed-after-failure queue row', () => {
+    expect(
+      isHistoricalPipelineFailure({
+        statusClass: 'failed_nonblocking',
+        reasonCode: 'historical_failed_attempt',
+        blocking: false,
+      }),
+    ).toBe(true);
+  });
+
+  it('leaves a blocking current failure actionable', () => {
+    expect(
+      isHistoricalPipelineFailure({
+        statusClass: 'failed',
+        reasonCode: 'execution_failed',
+        blocking: true,
+      }),
+    ).toBe(false);
+  });
+});
 ```
 
 ## `apps/morpheus-studio/src/lib/projectPipelineState.ts`
@@ -116187,6 +116329,28 @@ export function isPipelineFailureActionable(
   return (
     (failed === 'error' || failed === 'failed') &&
     GENERATING_PROJECT_STATUSES.includes(status)
+  );
+}
+
+/**
+ * True when a queue row failed but the durable result later completed.
+ *
+ * Live Probe D049 (2026-08-22): reference_build stayed ``error`` after a
+ * false gate contract, then the planner marked all 16 plates complete. The
+ * review gate opened, but ``execution.state === 'failed'`` still painted
+ * ``Approve casting (one item did not finish)``.
+ */
+export function isHistoricalPipelineFailure(
+  execution?: {
+    statusClass?: string | null;
+    reasonCode?: string | null;
+    blocking?: boolean;
+  } | null,
+): boolean {
+  if (!execution) return false;
+  return (
+    execution.statusClass === 'failed_nonblocking' ||
+    execution.reasonCode === 'historical_failed_attempt'
   );
 }
 
@@ -140269,11 +140433,15 @@ The staged authoring report uses the active graph-v5 phase names:
 | Phase | Testbed stage |
 |---|---|
 | 0 | Source freeze |
-| 1 | World / Story / Scene / Cast |
+| 1 | World / Story / Cast |
 | 2 | Prop / Spatial BUILD |
 | 3 | Beat / ACTS |
-| 4 | Mechanical six-camera frames |
+| 4 | Story Atom frame images |
 | 5 | Scope media plan |
+
+Phase 3 (waves 4-5) requires `DEEPSEEK_API` or the local alias `DEEPSEEK_API_KEY`.
+Phase 1 is the reading (world/cast/locations/props). The cut (scenes/events/beats)
+is phase 3 after references.
 
 Billable work remains a separate operation. `--render` may be repeated in live
 mode for `references`, `frames`, `clips`, and `export`. The existing immutable
@@ -144510,6 +144678,11 @@ Studio (view + user commands)
 4. **Presentation** — workspace overlay and Studio
 
 A stale queue row cannot override a durable completion fact.
+
+A complete producer job (or a complete *later* job) certifies every earlier
+stage when a web pod's local `gate_facts` still look empty. Spawn must not
+rewind `frame_generation` to `reference_build` after `script_generation`
+has already finished.
 
 A web pod must not recompute `storyatom revision` and rewrite a worker result.
 
@@ -186583,11 +186756,7 @@ class EnsembleMediaRuntime:
             # Live runs lazily construct pipeline.client mid-run, so gate on
             # how the client arrived, not on whether one exists — the presence
             # check forced every production cover to the fallback poster.
-            injected = getattr(
-                self.pipeline,
-                "_client_injected",
-                getattr(self.pipeline, "client", None) is not None,
-            )
+            injected = bool(getattr(self.pipeline, "_client_injected", False))
             if injected:
                 import subprocess
 
@@ -193480,12 +193649,12 @@ class EnsemblePipeline:
                 )
 
     def _phase1_storyatom(self) -> NarrativeGraphV5:
-        """Atom outline: Story Atom phases 1–4 (world/story/enrich/scenes).
+        """Atom outline: Story Atom waves 1–3.5 (world/story/cast/locations/props).
 
         Product operation name: ``atom_outline``. Runs the vendor Story Atom
-        plan through scenes, translates into graph-v5, then materializes Studio
-        outline artifacts (markdown + bible) from that graph only — no separate
-        legacy skeleton authoring path.
+        reading, translates into graph-v5, then materializes Studio outline
+        artifacts (markdown + bible) from that graph only — no separate
+        legacy skeleton authoring path. Scene and beat waves are stage 3.
 
         The translated checkpoint preserves the phase-0 project node (gates,
         registry/prompt-stack hashes, engine id) via ``existing_graph`` and is
@@ -391228,8 +391397,22 @@ def run_stage4(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
         return StoryAtomRunResult(ok=True, returncode=0, phases=(), sandbox_dir=sandbox_dir, project_id=project_id, stdout_tail=f"scope {scope!r} has an empty stage-4 wave plan; nothing to run")
     if stage4_complete(sandbox_dir, scope):
         logger.info("storyatom stage 4 already authored every picture and its image leaf for scope %r; skipping waves %s so the render can run", scope, ",".join(str(wave) for wave in waves))
+        # Pictures can exist while generation_packages.json is still a cast-only
+        # checkpoint. Skipping wave 8 then left frames unexecutable (live D049:
+        # two ready frame nodes, handoff with 16 reference packages only).
+        try:
+            export = engine.package(sandbox_root=sandbox, project_id=project_id)
+        except StoryAtomError as exc:
+            raise StoryAtomStageError(
+                f"story-atom canonical package after skipped stage 4 raised: {exc}"
+            ) from exc
+        if not export.ok:
+            raise StoryAtomStageError(
+                "story-atom canonical package after skipped stage 4 failed: "
+                + (export.stderr_tail or export.stdout_tail or "no vendor detail")
+            )
         return StoryAtomRunResult(ok=True, returncode=0, phases=(), sandbox_dir=sandbox_dir, project_id=project_id,
-            stdout_tail="stage 4 already complete: every picture carries an image_ leaf; skipped waves 6-8 so the frame render can run")
+            stdout_tail="stage 4 already complete: every picture carries an image_ leaf; skipped waves 6-8 and refreshed generation packages so the frame render can run")
     result = engine.run_waves(sandbox_root=sandbox, project_id=project_id, waves=waves, frame_budget=project_frame_budget_int(root, config))
     if result.ok and "8" not in {str(wave) for wave in waves}:
         try:
@@ -401837,6 +402020,9 @@ async def execute_packages(
         can_execute = item.readiness == READY_FOR_GENERATION or (
             not gate_required and item.readiness == STALE
         ) or (
+            item.readiness == STALE
+            and not _package_uses_provider(item, packages_by_id)
+        ) or (
             _forced(item) and not gate_required and item.readiness == COMPLETE
         )
         if not can_execute:
@@ -401914,6 +402100,10 @@ async def execute_packages(
             and (
                 item.readiness == READY_FOR_GENERATION
                 or (not gate_required and item.readiness == STALE)
+                or (
+                    item.readiness == STALE
+                    and not _package_uses_provider(item, packages_by_id)
+                )
                 or (_forced(item) and not gate_required and item.readiness == COMPLETE)
             )
         ]
@@ -402519,6 +402709,7 @@ from typing import Any, Iterable
 from pipeline.storyatom.packages.hashes import package_hash
 from pipeline.storyatom.packages.instruction import (
     cast_base_age_lineage,
+    cast_age_should_alter,
     reference_provider_preset_hash,
 )
 from pipeline.storyatom.packages.registry import PackageRecord, PackageRegistry
@@ -402917,6 +403108,33 @@ def package_missing_frame_ids(
     )
 
 
+def _supplied_source_bytes_unchanged(
+    existing: dict[str, Any],
+    bindings: ResolvedBindings,
+) -> bool:
+    """True when the operator source image is the same bytes already stamped.
+
+    Live Probe D049 (2026-08-22): a generated cast_base with a UI upload kept
+    ``status=complete`` and the original ``reference_binding_hash``, but the
+    next plan hashed the upload overlay (path + file digest + alias status)
+    and marked the package stale. Age/state/prop/location plates were current.
+    Execute had already skipped the base, so the worker gate failed closed
+    after a successful subprocess. If the durable content hash still matches
+    the resolved supplied-root digest, the envelope drifted, not the image.
+    """
+    durable_hash = str(existing.get("artifact_content_hash") or "").strip()
+    if not durable_hash:
+        return False
+    supplied = [
+        row
+        for row in bindings.items
+        if str(row.get("role") or "") == "supplied_root" and row.get("exists")
+    ]
+    if len(supplied) != 1:
+        return False
+    return str(supplied[0].get("digest") or "").strip() == durable_hash
+
+
 def _readiness(
     record: PackageRecord,
     bindings: ResolvedBindings,
@@ -402970,7 +403188,11 @@ def _readiness(
     if not record.provider_ready:
         return WAITING_FOR_STORY_ATOM, "package is not provider_ready"
     if revisioned:
-        contract_error = _current_renderer_contract_error(record)
+        contract_error = _current_renderer_contract_error(
+            record,
+            primary_age_id=primary_age_id,
+            age_variant_ids=age_variant_ids,
+        )
         if contract_error:
             return WAITING_FOR_STORY_ATOM, contract_error
     if record.parent_package_id and not any(
@@ -403033,6 +403255,16 @@ def _readiness(
         if prior_pkg != record.package_hash:
             return STALE, "package_hash_changed"
         if prior_ref != bindings.digest:
+            if durable and _supplied_source_bytes_unchanged(existing, bindings):
+                # #region agent log
+                try:
+                    import json as _dbg_json
+                    from pathlib import Path as _DbgPath
+                    _DbgPath(__file__).resolve().parents[3].joinpath("debug-8af2c3.log").open("a", encoding="utf-8").write(_dbg_json.dumps({"sessionId":"8af2c3","hypothesisId":"H6","location":"pipeline/storyatom/packages/planner.py:_readiness","message":"supplied source bytes unchanged; keep complete","data":{"package_id":record.identity,"prior_ref":prior_ref,"current_ref":bindings.digest,"artifact_content_hash":str(existing.get("artifact_content_hash") or "")},"timestamp":int(__import__("time").time()*1000),"runId":"post-fix"})+"\n")
+                except Exception:
+                    pass
+                # #endregion
+                return COMPLETE, "supplied_source_bytes_unchanged"
             return STALE, "reference_binding_hash_changed"
         if (
             expected_provider_preset
@@ -403061,7 +403293,12 @@ def _readiness(
     return READY_FOR_GENERATION, "package valid, bindings resolved, no current artifact"
 
 
-def _current_renderer_contract_error(record: PackageRecord) -> str:
+def _current_renderer_contract_error(
+    record: PackageRecord,
+    *,
+    primary_age_id: str = "",
+    age_variant_ids: Iterable[str] | None = None,
+) -> str:
     """Mechanical validation for a current agent/package execution payload.
 
     This validates only that Story Atom emitted the exact fields the renderer
@@ -403127,6 +403364,18 @@ def _current_renderer_contract_error(record: PackageRecord) -> str:
             from pipeline.storyatom.packages.clip_runtime import clip_runtime_spec
 
             clip_runtime_spec(package, allow_legacy_aliases=False)
+            return ""
+        if (
+            record.kind == "cast_variant"
+            and str(package.get("variant_kind") or "").strip() == "age"
+            and not cast_age_should_alter(
+                package,
+                primary_age_id=primary_age_id,
+                age_variant_ids=age_variant_ids,
+            )
+        ):
+            # A sole/primary age plate copies cast_base exactly, so an empty
+            # provider instruction is the authored execution contract.
             return ""
         from pipeline.storyatom.packages.instruction import package_instruction
 
@@ -406050,9 +406299,9 @@ Authority, highest first:
     EXECUTION    active worker/job state only
     PRESENTATION workspace overlay and Studio
 
-A stale queue row never overrides a durable completion fact. A web pod that
-cannot reconstruct a package never rewrites a worker result. Studio is a
-projection of this policy, not another authority.
+A stale queue row never overrides a durable completion fact. A completed
+producer job is not vetoed by a web pod that cannot yet reconstruct
+``gate_facts``. Studio is a projection of this policy, not another authority.
 """
 
 from __future__ import annotations
@@ -406088,6 +406337,63 @@ ACTIVE_JOB_STATUSES = frozenset({"queued", "running", "idle"})
 FAILED_JOB_STATUSES = frozenset({"error", "failed"})
 COMPLETE_JOB_STATUSES = frozenset({"complete", "completed", "success", "succeeded"})
 CANCELLED_JOB_STATUSES = frozenset({"cancelled", "canceled", "paused"})
+
+
+def producer_approval_blockers(
+    producer_keys: tuple[str, ...],
+    rows: Mapping[str, Mapping[str, Any] | None],
+    *,
+    facts: Mapping[str, Any] | None = None,
+    required_fact: str = "",
+) -> list[dict[str, str]]:
+    """Block approve only on unfinished producer jobs, not a stale web graph.
+
+    When every producer queue row exists and is complete, that is the authority.
+    Local ``gate_facts`` on a web pod lag Storage after the worker already
+    finished (live 2026-08-22: script_generation complete, blockers empty,
+    ``beats_compiled`` still false). Graph facts remain the fallback only when
+    a producer row is missing — retained trees without historical queue rows.
+    """
+    blockers: list[dict[str, str]] = []
+    seen = 0
+    for key in producer_keys:
+        row = rows.get(key)
+        if row is None:
+            continue
+        seen += 1
+        status = str(row.get("status") or "").strip().lower()
+        if status not in COMPLETE_JOB_STATUSES:
+            blockers.append({"job_key": key, "status": status or "unknown"})
+    if blockers:
+        return blockers
+    if seen == len(producer_keys) and producer_keys:
+        return []
+    if required_fact and not bool((facts or {}).get(required_fact)):
+        return [{"job_key": required_fact, "status": "fact_false"}]
+    return []
+
+
+def jobs_certify_stage(
+    stage: str,
+    jobs: Iterable[Mapping[str, Any]] | None,
+) -> bool:
+    """True when a queue row already proves this stage (or a later one) finished.
+
+    Local ``gate_facts`` on a web pod can lag Storage. A complete producer job
+    is the execution certificate for that stage; a complete downstream job
+    certifies every upstream stage so spawn cannot rewind (script complete
+    must not recreate reference_build).
+    """
+    operation, _phase = _STAGE_TO_JOB.get(stage, ("", 0))
+    keys = (operation,) + _STAGE_CERTIFIED_BY_LATER_JOBS.get(stage, ())
+    for key in keys:
+        if not key:
+            continue
+        for job in _jobs_for_operation(jobs, key):
+            status = _text(job.get("status")).lower()
+            if status in COMPLETE_JOB_STATUSES:
+                return True
+    return False
 
 CREDIT_STOP_CODES = frozenset(
     {
@@ -406129,6 +406435,38 @@ _STAGE_TO_JOB = {
     "frames": ("frame_generation", 5),
     "video": ("video_generation", 6),
     "export": ("export", 7),
+}
+
+# A later complete producer job means every earlier stage already happened.
+# Live 2026-08-22: reference_build was overwritten to error after a successful
+# run, while script_generation stayed complete. Local web facts still said
+# references_complete=false, so spawn rewound frame_generation to refs.
+_STAGE_CERTIFIED_BY_LATER_JOBS = {
+    "outline": (
+        "preproduction_build",
+        "reference_build",
+        "script_generation",
+        "frame_generation",
+        "video_generation",
+        "export",
+    ),
+    "entity": (
+        "reference_build",
+        "script_generation",
+        "frame_generation",
+        "video_generation",
+        "export",
+    ),
+    "references": (
+        "script_generation",
+        "frame_generation",
+        "video_generation",
+        "export",
+    ),
+    "script": ("frame_generation", "video_generation", "export"),
+    "frames": ("video_generation", "export"),
+    "video": ("export",),
+    "export": (),
 }
 
 _STATUS_TO_WORKSPACE = {
@@ -406641,6 +406979,8 @@ def evaluate(
             primary_authors_pages=primary_authors_pages,
         )
         matched = _jobs_for_operation(jobs, operation)
+        if not complete:
+            complete = jobs_certify_stage(stage, jobs)
         classifications = [
             classify_job(job, completion_true=complete) for job in matched
         ]
@@ -406958,7 +407298,9 @@ __all__ = [
     "classify_job",
     "evaluate",
     "evaluate_progression",
+    "jobs_certify_stage",
     "next_pipeline_job",
+    "producer_approval_blockers",
     "uses_legacy_prelaunch",
 ]
 ```
@@ -407030,7 +407372,7 @@ def _readiness_reason_code(readiness: str, reason: str = "") -> str:
     if (
         readiness == "waiting_for_story_atom"
         and "_authored_" in reason
-        and "invalid" in reason
+        and ("invalid" in reason or "missing" in reason)
     ):
         return "authored_package_contract_invalid"
     return _READINESS_REASON_CODES.get(readiness, "artifact_missing")
@@ -415228,11 +415570,28 @@ from dotenv import load_dotenv
 APP_DIR = Path(os.getenv("MORPHEUSWIRE_APP_ROOT", Path(__file__).resolve().parents[2])).resolve()
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
+
+
+def alias_provider_keys(environ: dict[str, str] | None = None) -> None:
+    """Forward local DeepSeek key names to the vendor env Story Atom reads.
+
+    Root `.env` stores `DEEPSEEK_API`. Operator `.env.local` commonly stores
+    `DEEPSEEK_API_KEY`. Waves 4-5 fail closed without the alias.
+    """
+
+    env = os.environ if environ is None else environ
+    if not str(env.get("DEEPSEEK_API") or "").strip():
+        alias = str(env.get("DEEPSEEK_API_KEY") or env.get("DEEPSEEK_API_TOKEN") or "").strip()
+        if alias:
+            env["DEEPSEEK_API"] = alias
+
+
 if not os.getenv("MORPHEUSWIRE_TESTBED_DOTENV_LOADED"):
     # The terminal envelope deliberately reads exactly one dotenv file.  It
     # does not inherit the direct runner's historical .env.local override.
     load_dotenv(APP_DIR / ".env", override=False)
     os.environ["MORPHEUSWIRE_TESTBED_DOTENV_LOADED"] = "1"
+alias_provider_keys()
 
 from core.vendor_pins import vendor_status
 from observability.api_call_logger import full_pipeline_observability_enabled
@@ -415493,8 +415852,14 @@ def run_testbed(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
     heartbeat = LeaseHeartbeat(envelope, lease)
     heartbeat.__enter__()
     try:
+        alias_provider_keys()
         if args.through_phase >= 1 and not os.getenv("XAI_API_KEY"):
             raise RuntimeError("live authoring requires the XAI_API_KEY environment key")
+        if args.through_phase >= 3 and not os.getenv("DEEPSEEK_API"):
+            raise RuntimeError(
+                "story-atom waves 4-5 require DEEPSEEK_API "
+                "(or DEEPSEEK_API_KEY / DEEPSEEK_API_TOKEN)"
+            )
         os.environ["MORPHEUSWIRE_GROK_MODEL"] = str(args.model)
         os.environ["MORPHEUSWIRE_HONOR_PER_CALL_MODEL"] = "1"
         if args.single_call_quality_check:
@@ -415715,6 +416080,15 @@ def doctor(args: argparse.Namespace) -> dict[str, Any]:
         "available" if shutil.which("node") else "not found (needed only for vendors/spatial_lang tooling)",
         warning=True,
     )
+    alias_provider_keys()
+    check(
+        "deepseek_for_cut_waves",
+        bool(os.getenv("DEEPSEEK_API")),
+        "DEEPSEEK_API set"
+        if os.getenv("DEEPSEEK_API")
+        else "missing (waves 4-5 / phase 3+ fail closed without DEEPSEEK_API or DEEPSEEK_API_KEY)",
+        warning=True,
+    )
     if args.project_dir is not None:
         project = args.project_dir.resolve()
         check("project_directory", project.is_dir(), str(project))
@@ -415738,6 +416112,7 @@ def doctor(args: argparse.Namespace) -> dict[str, Any]:
             "XAI_API_KEY": bool(os.getenv("XAI_API_KEY")),
             "REPLICATE_API_TOKEN": bool(os.getenv("REPLICATE_API_TOKEN")),
             "DEEPSEEK_API": bool(os.getenv("DEEPSEEK_API")),
+            "DEEPSEEK_API_KEY": bool(os.getenv("DEEPSEEK_API_KEY")),
         },
         "checks": checks,
     }
@@ -415767,6 +416142,7 @@ def main(argv: list[str] | None = None) -> int:
 
 __all__ = [
     "RecordedEnsemblePipeline",
+    "alias_provider_keys",
     "approve_gate",
     "doctor",
     "envelope_status",
@@ -416242,7 +416618,7 @@ PHASE_INPUT_PATTERNS: dict[int, tuple[str, ...]] = {
 
 PHASE_LABELS = {
     0: "Source freeze",
-    1: "World / Story / Scene / Cast",
+    1: "World / Story / Cast",
     2: "Prop / Spatial BUILD",
     3: "Beat / ACTS",
     4: "Story Atom frame images",
@@ -416450,9 +416826,7 @@ def validate_phase(project_dir: Path, phase: int) -> list[dict[str, Any]]:
         cast_ids, referenced_cast_ids, unresolved_cast_ids = _cast_reference_inventory(graph)
         checks.extend(
             (
-                _check("story events", bool(graph.events), f"count={len(graph.events)}"),
                 _check("world locations", bool(graph.locations), f"count={len(graph.locations)}"),
-                _check("scene coverage", bool(graph.scenes), f"count={len(graph.scenes)}"),
                 _check(
                     "cast reference coverage",
                     not unresolved_cast_ids,
@@ -416516,6 +416890,12 @@ def validate_phase(project_dir: Path, phase: int) -> list[dict[str, Any]]:
         )
         checks.extend(
             (
+                # Wave 4/5 (scene_agent, beat_agent) run in stage 3 after
+                # references, not in the stage-1 reading. Requiring a cut here
+                # at phase 1 was a handling false-fail: the outline graph is
+                # supposed to have locations/cast and zero scenes.
+                _check("story events", bool(graph.events), f"count={len(graph.events)}"),
+                _check("scene coverage", bool(graph.scenes), f"count={len(graph.scenes)}"),
                 _check("beat coverage", bool(graph.beats), f"count={len(graph.beats)}"),
                 _check(
                     "scene beat coverage",
@@ -416834,8 +417214,34 @@ class EvidenceRecorder:
         self.write_manifest(status="failed")
 
 
+def _directory_is_writable(path: Path) -> bool:
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe = path / ".morpheuswire_write_probe"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
 def default_central_docs_dir() -> Path:
-    return Path(os.getenv("CENTRAL_DOCS_DIR") or DEFAULT_CENTRAL_DOCS_DIR).resolve()
+    """Resolve the content-free process-log directory.
+
+    The historical default is a machine-specific Dropbox path. When that
+    directory is missing or not writable, fall back to a per-user local
+    folder so a testbed run cannot fail closed on another operator's
+    home path.
+    """
+    configured = str(os.getenv("CENTRAL_DOCS_DIR") or "").strip()
+    if configured:
+        return Path(configured).expanduser().resolve()
+    historical = DEFAULT_CENTRAL_DOCS_DIR
+    if _directory_is_writable(historical):
+        return historical.resolve()
+    fallback = Path(os.getenv("XDG_DATA_HOME") or (Path.home() / ".local" / "share")) / "morpheus-wire" / "central-docs"
+    fallback.mkdir(parents=True, exist_ok=True)
+    return fallback.resolve()
 
 
 __all__ = [
@@ -531833,7 +532239,7 @@ def _run_script_gate(tmp_path: Path, scope: str, monkeypatch) -> list[str]:
     project_dir = _project(tmp_path, scope)
     charged: list[str] = []
 
-    async def _record(_project_dir, stage, *, gate_name, only=None):
+    async def _record(_project_dir, stage, *, gate_name, only=None, **_kwargs):
         charged.append(stage)
 
     async def _noop_async(*_args, **_kwargs):
@@ -531953,6 +532359,7 @@ def test_empty_v5_comic_prices_story_atom_references_and_spawns_reference_build(
         *,
         gate_name: str,
         only=None,
+        **_kwargs,
     ) -> None:
         assert actual_dir == project_dir
         assert gate_name == "entity"
@@ -532122,6 +532529,62 @@ def test_script_approval_waits_for_the_script_generation_job(
     assert caught.value.detail["blockers"] == [
         {"job_key": "script_generation", "status": "running"}
     ]
+
+
+def test_script_approval_trusts_complete_job_over_stale_local_beats(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    project_dir, _empty_v5 = _story_atom_comic_with_empty_v5(tmp_path)
+    approvals = {
+        "skeletonApprovedAt": "one",
+        "preAssetsApprovedAt": "two",
+        "referencesApprovedAt": "three",
+    }
+    spawned: list[str] = []
+
+    class StoryAtom:
+        ready = True
+
+        @staticmethod
+        def gate_facts():
+            return {"beats_compiled": False}
+
+    class Jobs:
+        async def get_pipeline_job(self, _project_id, job_key):
+            return {"job_key": job_key, "status": "complete"}
+
+    async def refresh(_project_id, _state):
+        return {"approvals": approvals}
+
+    async def noop(*_args, **_kwargs):
+        return None
+
+    async def spawn(job_name, *_args, **_kwargs):
+        spawned.append(job_name)
+
+    async def snapshot(_project_id):
+        return {"id": project_dir.name}
+
+    monkeypatch.setattr(server, "PROJECT_DIR", project_dir)
+    monkeypatch.setattr(server, "_assert_project", lambda _pid: project_dir)
+    monkeypatch.setattr(server, "_workspace_state", lambda: {"approvals": approvals})
+    monkeypatch.setattr(server, "_queue_execution_enabled", lambda: True)
+    monkeypatch.setattr(server, "_refresh_checkpoint_state_from_supabase", refresh)
+    monkeypatch.setattr(server, "_sync_checkpoint_state_to_supabase", noop)
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", spawn)
+    monkeypatch.setattr(server, "_workspace_snapshot_async", snapshot)
+    monkeypatch.setattr(server, "_apply_gate_approval", lambda _state, _gate: approvals)
+    monkeypatch.setattr(server, "get_pipeline_jobs_persistence", lambda _client: Jobs())
+    monkeypatch.setattr(
+        "pipeline.storyatom.graph_handle.open_story_atom_graph",
+        lambda _project_dir: StoryAtom(),
+    )
+
+    result = asyncio.run(server._continue_workflow_gate(project_dir.name, "script"))
+
+    assert result == {"id": project_dir.name}
+    assert spawned == ["frame_generation"]
 
 
 def test_replayed_reference_approval_does_not_rerun_current_script_generation(
@@ -581329,6 +581792,64 @@ def test_socket_skeleton_plan_falls_back_to_moments_when_beats_empty(tmp_path: P
     assert beats["items"][0]["description"] == "Mei waters the orchid."
     assert beats["items"][1]["description"] == "A customer enters."
     assert beats["items"][0]["source"] == "storyatom_moment_fallback"
+
+
+def test_socket_skeleton_plan_classifies_moment_participants_against_catalog(tmp_path: Path) -> None:
+    from web.workspace_outline import _socket_skeleton_plan
+
+    outline = {"ready": True, "values": {}}
+    entities = {
+        "ready": True,
+        "values": {
+            "entities.cast.items": [{"id": "cast_violinist", "name": "the violinist"}],
+            "entities.locations.items": [{"id": "loc_neon_awning_street", "name": "the neon awning street"}],
+            "entities.props.items": [
+                {"id": "prop_violin", "name": "violin"},
+                {"id": "prop_case", "name": "violin case"},
+                {"id": "prop_coins", "name": "coins"},
+            ],
+        },
+    }
+    script = {
+        "ready": True,
+        "values": {
+            "script.scenes": [{"id": "scene_01", "number": 1, "title": "Street", "events": ["mom_1"]}],
+            "script.beats": [],
+            "script.moments": [
+                {
+                    "id": "mom_1",
+                    "line": "The violinist plays.",
+                    "participants": [
+                        "the violinist",
+                        "the neon awning street",
+                        "violin",
+                        "played",
+                        "violin case",
+                        "open",
+                        "coins",
+                        "in case",
+                    ],
+                }
+            ],
+            "script.events": [],
+            "script.dialogue": [],
+        },
+    }
+
+    plan = _socket_skeleton_plan(tmp_path, outline, entities, script)
+    scene = plan["scenes"][0]
+    assert scene["characters"] == ["cast_violinist"]
+    assert scene["propsPresent"] == ["prop_violin", "prop_case", "prop_coins"]
+    assert scene["locationId"] == "loc_neon_awning_street"
+    assert scene["presentEntityIds"] == [
+        "cast_violinist",
+        "prop_violin",
+        "prop_case",
+        "prop_coins",
+        "loc_neon_awning_street",
+    ]
+    assert "played" not in scene["presentEntityIds"]
+    assert "open" not in scene["presentEntityIds"]
 ```
 
 ## `tests/test_package_revision_authority.py`
@@ -598317,6 +598838,43 @@ def test_media_runtime_lazy_client_still_runs_real_cover_subprocess(tmp_path: Pa
     result = context.stream_subprocess(["sw_fresh_generation", "--prompt", "x"])
     assert real_calls, "live run must reach the real cover subprocess"
     assert result.returncode == 0
+    assert result.stderr != "injected client"
+
+
+def test_media_runtime_missing_injected_flag_does_not_treat_live_client_as_test(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A live pipeline that never set `_client_injected` still has `.client`.
+
+    Using `client is not None` as the getattr default forced every production
+    cover onto the fallback poster after references finished.
+    """
+    from pipeline.ensemble.media_runtime import EnsembleMediaRuntime
+    from pipeline.ensemble.runner import EnsemblePipeline
+
+    pipeline = EnsemblePipeline(tmp_path)
+    pipeline.config = {"runId": "run-live"}
+    pipeline.client = object()
+    delattr(pipeline, "_client_injected")
+    runtime = EnsembleMediaRuntime(pipeline, handler_factory=lambda name, **_kw: None)
+
+    captured: dict = {}
+    monkeypatch.setattr(
+        project_cover_module,
+        "generate_project_cover_art",
+        lambda project_dir, *, dry_run, context, **kwargs: captured.update(context=context),
+    )
+    real_calls: list = []
+
+    def fake_run(*args, **kwargs):
+        real_calls.append((args, kwargs))
+        return subprocess.CompletedProcess(list(args[0]) if args else [], 0, "", "")
+
+    monkeypatch.setattr(project_cover_module, "run_project_cover_subprocess", fake_run)
+
+    runtime._ensure_project_cover_after_references()
+    result = captured["context"].stream_subprocess(["sw_fresh_generation", "--prompt", "x"])
+    assert real_calls
     assert result.stderr != "injected client"
 
 
@@ -617757,6 +618315,31 @@ def test_pipeline_job_status_surfaces_safe_file_hydration_failure() -> None:
     assert "C:\\private" not in repr(execution)
 
 
+def test_pipeline_job_status_surfaces_live_age_plate_instruction_gap() -> None:
+    """Live Probe D049 2026-08-21 stored this exact unknown message."""
+    projected = pipeline_job_status_from_row(
+        {
+            "job_key": "reference_build",
+            "status": "error",
+            "message": (
+                "Pipeline job failed (exit 1, unknown): "
+                "pkg_cast_violinist_age_violinist_adult (reference): "
+                "pkg_cast_violinist_age_violinist_adult: waiting_for_story_atom "
+                "(cast_variant_authored_renderer_instruction_missing)"
+            ),
+            "payload": {"failure_cause": "unknown"},
+        }
+    )
+
+    assert projected is not None
+    execution = projected["execution"]
+    assert execution["state"] == "failed"
+    assert execution["reasonCode"] == "authored_package_contract_invalid"
+    assert execution["retryable"] is True
+    assert "renderer instruction" in execution["displayMessage"].lower()
+    assert "pkg_cast_violinist" not in repr(execution)
+
+
 def test_pipeline_job_status_explains_classified_windows_path_limit() -> None:
     projected = pipeline_job_status_from_row(
         {
@@ -628264,7 +628847,10 @@ def test_run_stage4_skips_waves_when_the_pictures_are_already_authored(
     assert result.ok is True
     assert result.phases == ()
     assert "already complete" in result.stdout_tail
-    assert recorder.calls == [], "a complete stage 4 must not spawn the vendor"
+    run_calls = [c for c in recorder.calls if c["command"][3] == "run"]
+    package_calls = [c for c in recorder.calls if c["command"][3] == "package"]
+    assert run_calls == [], "a complete stage 4 must not re-run picture waves"
+    assert package_calls, "a complete stage 4 must still refresh generation packages"
 
 
 def test_run_stage4_still_runs_when_a_picture_has_no_image_leaf(
@@ -634367,6 +634953,23 @@ async def test_package_native_references_keep_provider_operation_prefixes(
     }
     project = _project_with_handoff(tmp_path, payload)
     prompts: list[str] = []
+    initial_plan = plan_packages(
+        project,
+        PackageRegistry.load(
+            project,
+            scope="short-film",
+            current_authoring_revision=revision,
+            expected_authoring_revision=revision,
+        ),
+        kinds={"cast_base", "cast_variant"},
+    )
+    primary_age = next(
+        item
+        for item in initial_plan
+        if item.identity == "pkg_cast_ren_age_ren_adult"
+    )
+    assert primary_age.readiness == "waiting_for_parent"
+    assert primary_age.reason == "age_reference_parent_missing"
 
     async def generate(name: str, provider_payload: object) -> object:
         prompts.append(str(getattr(provider_payload, "prompt", "")))
@@ -635239,6 +635842,92 @@ async def test_frame_uses_package_prompt_and_bound_refs(tmp_path: Path) -> None:
     assert not report.failed
     assert "Ren over the ledger." in str(seen["prompt"])
     assert still in seen["refs"]
+
+
+def test_generated_cast_upload_overlay_stays_complete_when_source_bytes_match(
+    tmp_path: Path,
+) -> None:
+    revision = "sha256:" + "b" * 64
+    package = {
+        **CAST_BASE,
+        "source_mode": "generated",
+        "description": "Ren has a narrow face and a permanent white forelock.",
+        "reference_assets": [],
+        "reference_contract": {
+            "gen_reference": {
+                "identity_authority": "story_atom",
+                "generation": {"fields": {"name": "Ren"}},
+            }
+        },
+    }
+    payload = {**_manifest(package), "authoring_revision": revision}
+    project = _project_with_handoff(tmp_path, payload)
+    rel = "cast/composites/cast_ren_ref.png"
+    image = project / rel
+    image.parent.mkdir(parents=True)
+    image.write_bytes(b"operator-upload-bytes")
+    digest = __import__("hashlib").sha256(b"operator-upload-bytes").hexdigest()
+    state = empty_state()
+    stamp_package_execution(
+        state,
+        "pkg_cast_ren",
+        package_id="pkg_cast_ren",
+        package_kind="cast_base",
+        input_package_hash=package_hash(package),
+        input_authoring_revision=revision,
+        current_authoring_revision=revision,
+        reference_binding_hash="0" * 64,
+        status="complete",
+        artifact=rel,
+        artifact_content_hash=digest,
+        source_mode="supplied",
+        source_asset_id=rel,
+    )
+    stamp_package_execution(
+        state,
+        "cast_ren",
+        package_id="pkg_cast_ren",
+        package_kind="cast_base",
+        input_package_hash=package_hash(package),
+        input_authoring_revision=revision,
+        current_authoring_revision=revision,
+        reference_binding_hash="0" * 64,
+        artifact_alias_of="pkg_cast_ren",
+        status="user_uploaded",
+        artifact=rel,
+        artifact_content_hash=digest,
+        source_mode="supplied",
+        source_asset_id=rel,
+        modified_by="ui_upload",
+    )
+    save_production_state(project, state)
+    planned = plan_packages(
+        project,
+        PackageRegistry.load(
+            project,
+            scope="short-film",
+            current_authoring_revision=revision,
+            expected_authoring_revision=revision,
+        ),
+        kinds={"cast_base"},
+    )
+    assert planned[0].identity == "pkg_cast_ren"
+    assert planned[0].readiness == "complete"
+    assert planned[0].reason == "supplied_source_bytes_unchanged"
+
+    image.write_bytes(b"replaced-upload-bytes")
+    replaced = plan_packages(
+        project,
+        PackageRegistry.load(
+            project,
+            scope="short-film",
+            current_authoring_revision=revision,
+            expected_authoring_revision=revision,
+        ),
+        kinds={"cast_base"},
+    )
+    assert replaced[0].readiness == "stale"
+    assert replaced[0].reason == "reference_binding_hash_changed"
 
 
 def test_comic_preserves_panel_order_and_lettering() -> None:
@@ -636580,10 +637269,62 @@ from pipeline.storyatom.progression import (
     STATUS_INCOMPLETE,
     classify_job,
     evaluate,
+    jobs_certify_stage,
+    producer_approval_blockers,
     uses_legacy_prelaunch,
 )
 
 REV = "sha256:authored-revision-2648"
+
+
+def test_complete_producer_job_is_not_vetoed_by_stale_local_facts() -> None:
+    blockers = producer_approval_blockers(
+        ("script_generation",),
+        {"script_generation": {"status": "complete"}},
+        facts={"beats_compiled": False},
+        required_fact="beats_compiled",
+    )
+    assert blockers == []
+
+
+def test_running_producer_job_still_blocks_even_when_facts_look_ready() -> None:
+    blockers = producer_approval_blockers(
+        ("script_generation",),
+        {"script_generation": {"status": "running"}},
+        facts={"beats_compiled": True},
+        required_fact="beats_compiled",
+    )
+    assert blockers == [{"job_key": "script_generation", "status": "running"}]
+
+
+def test_missing_producer_rows_still_use_graph_facts() -> None:
+    blockers = producer_approval_blockers(
+        ("script_generation",),
+        {"script_generation": None},
+        facts={"beats_compiled": False},
+        required_fact="beats_compiled",
+    )
+    assert blockers == [{"job_key": "beats_compiled", "status": "fact_false"}]
+
+
+def test_complete_script_job_certifies_references_when_local_facts_lag() -> None:
+    jobs = [
+        _job("reference_build", "error", message="billing miss"),
+        _job("script_generation", "complete"),
+    ]
+    assert jobs_certify_stage("references", jobs) is True
+    assert jobs_certify_stage("script", jobs) is True
+    assert jobs_certify_stage("frames", jobs) is False
+    snapshot = _snapshot(
+        approvals=_approvals("outline", "entity", "references"),
+        facts=_facts(references_complete=False, beats_compiled=False),
+        jobs=jobs,
+    )
+    references = next(item for item in snapshot.operations if item.operation == "reference_build")
+    script = next(item for item in snapshot.operations if item.operation == "script_generation")
+    assert references.completion_true is True
+    assert script.completion_true is True
+    assert snapshot.next_operation != "reference_build"
 
 
 def _facts(**overrides: object) -> dict:
@@ -637797,6 +638538,14 @@ def test_authored_contract_violation_is_not_displayed_as_waiting() -> None:
     )
     assert row["state"] == "blocked"
     assert "re-author" in row["displayMessage"].lower()
+
+    missing_instruction = (
+        "cast_variant_authored_renderer_instruction_missing"
+    )
+    assert (
+        _readiness_reason_code("waiting_for_story_atom", missing_instruction)
+        == "authored_package_contract_invalid"
+    )
 
     # A genuinely unauthored package keeps the waiting message.
     plain = _readiness_reason_code(
@@ -641376,8 +642125,7 @@ async def test_script_worker_blocks_on_failed_references_when_fact_is_missing(
         tmp_path,
     )
 
-    assert "reference_build status is error" in issues
-    assert "current Story Atom fact references_complete is false" in issues
+    assert issues == ["reference_build status is error"]
 
 
 @pytest.mark.asyncio
@@ -641406,6 +642154,34 @@ async def test_script_worker_still_blocks_while_references_are_running(
     )
 
     assert issues == ["reference_build status is running"]
+
+
+@pytest.mark.asyncio
+async def test_frame_worker_trusts_complete_script_job_over_stale_local_facts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _write_storyatom_comic(tmp_path)
+
+    class _Stale:
+        ready = True
+
+        def gate_facts(self) -> dict[str, bool]:
+            return {"beats_compiled": False}
+
+    monkeypatch.setattr(
+        "pipeline.storyatom.graph_handle.open_story_atom_graph",
+        lambda _project_dir: _Stale(),
+    )
+
+    issues = await worker._storyatom_job_prerequisite_issues(
+        _ProducerRows({"script_generation": "complete"}),
+        "proj",
+        "frame_generation",
+        tmp_path,
+    )
+
+    assert issues == []
 
 
 @pytest.mark.asyncio
@@ -650209,6 +650985,20 @@ def test_item_credit_shortfall_is_classified_as_resumable_pause() -> None:
     ]
 
     assert worker._classify_failure_cause(stderr, 1, []) == "insufficient_credits"
+
+
+def test_live_age_plate_instruction_gap_is_not_unknown() -> None:
+    """Probe D049 2026-08-21 died in 8s with this exact stdout line."""
+    stdout = [
+        "Pipeline job failed (exit 1, unknown): "
+        "pkg_cast_violinist_age_violinist_adult (reference): "
+        "pkg_cast_violinist_age_violinist_adult: waiting_for_story_atom "
+        "(cast_variant_authored_renderer_instruction_missing)"
+    ]
+    assert (
+        worker._classify_failure_cause([], 1, stdout)
+        == "authored_package_contract_invalid"
+    )
 ```
 
 ## `tests/test_worker_v5_graph_read_failure.py`
@@ -651791,7 +652581,8 @@ def test_graph_empty_location_grid_hides_stale_root_grid_files(tmp_path):
     assert artifact["primary"]["relPath"] == base_rel
     assert artifact["grids"]["interior"]["available"] is False
     assert artifact["grids"]["exterior"]["available"] is False
-    assert not any(cell["available"] for cell in artifact["cells"])
+    assert artifact["cells"] == []
+    assert artifact["status"] == "ready"
 
 
 def test_empty_grid_artifact_ids_still_recover_single_tour_and_cells(tmp_path):
@@ -676511,6 +677302,14 @@ async def proxy_runtime_http(
             error=str(last_transient)[:300] if last_transient else "",
             correlation_id=correlation_id,
         )
+        # #region agent log
+        try:
+            import json as _dbg_json
+            from pathlib import Path as _DbgPath
+            _DbgPath(__file__).resolve().parents[1].joinpath("debug-8af2c3.log").open("a", encoding="utf-8").write(_dbg_json.dumps({"sessionId":"8af2c3","hypothesisId":"H4","location":"web/proxy.py:proxy_runtime_http","message":"runtime sidecar unavailable 503","data":{"project_id":project_id,"target_path":str(target_path)[:120],"error_type":type(last_transient).__name__ if last_transient else "","error":str(last_transient)[:200] if last_transient else ""},"timestamp":int(__import__("time").time()*1000),"runId":"pre-fix"})+"\n")
+        except Exception:
+            pass
+        # #endregion
         raise HTTPException(
             status_code=503,
             detail="Runtime is starting; retry shortly.",
@@ -680765,6 +681564,17 @@ async def bridge_media_signed_url_batch(
             }
 
     results = await asyncio.gather(*(_one(index, item) for index, item in enumerate(items)))
+    # #region agent log
+    try:
+        import json as _dbg_json
+        from pathlib import Path as _DbgPath
+        _pending = sum(1 for row in results if isinstance(row, dict) and row.get("pending"))
+        _ok = sum(1 for row in results if isinstance(row, dict) and row.get("ok") and row.get("url"))
+        _fail = sum(1 for row in results if isinstance(row, dict) and not row.get("ok"))
+        _DbgPath(__file__).resolve().parents[2].joinpath("debug-8af2c3.log").open("a", encoding="utf-8").write(_dbg_json.dumps({"sessionId":"8af2c3","hypothesisId":"H5","location":"web/routes/gateway_bridge_media.py:batch","message":"signed url batch result","data":{"project_id":project_id,"requested":len(items),"ok":_ok,"pending":_pending,"fail":_fail},"timestamp":int(__import__("time").time()*1000),"runId":"pre-fix"})+"\n")
+    except Exception:
+        pass
+    # #endregion
     return {"items": results}
 
 

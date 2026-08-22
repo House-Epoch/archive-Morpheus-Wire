@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-21T23:29:53.635193+00:00`
+- Generated at: `2026-08-22T10:27:23.403917+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `2` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2055`
 - Text files embedded: `2012`
 - Binary files summarized: `43`
-- Total bytes scanned: `32582594`
+- Total bytes scanned: `32623715`
 
 ## `web/routes/gateway_bridge_projects.py`
 
@@ -10096,6 +10096,14 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                     current_revision,
                 ),
             )
+            # #region agent log
+            try:
+                import json as _dbg_json
+                from pathlib import Path as _DbgPath
+                _DbgPath(__file__).resolve().parents[2].joinpath("debug-8af2c3.log").open("a", encoding="utf-8").write(_dbg_json.dumps({"sessionId":"8af2c3","hypothesisId":"H2","location":"web/routes/workers.py:retry_worker","message":"retry spawned queue job","data":{"project_id":project_id,"worker_id":worker_id,"target_phase":target_phase,"revision_matches":revision_matches,"retry_target_count":len(retry_targets or []),"spawned_status":str((spawned or {}).get("status") or ""),"spawned_job_key":str((spawned or {}).get("jobKey") or (spawned or {}).get("job_key") or "")},"timestamp":int(__import__("time").time()*1000),"runId":"pre-fix"})+"\n")
+            except Exception:
+                pass
+            # #endregion
             return {
                 **spawned,
                 **_retry_revision_response(
@@ -13744,20 +13752,16 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                         rows[producer_key] = await get_pipeline_job(
                             project_id, producer_key
                         )
-                blockers = [
-                    {
-                        "job_key": producer_key,
-                        "status": str((rows.get(producer_key) or {}).get("status") or "missing"),
-                    }
-                    for producer_key in producer_keys
-                    if rows.get(producer_key) is not None
-                    and str((rows.get(producer_key) or {}).get("status") or "")
-                    .strip()
-                    .lower()
-                    != "complete"
-                ]
+                from pipeline.storyatom.progression import producer_approval_blockers
+
                 facts = story_atom.gate_facts()
-                if blockers or not bool(facts.get(required_fact)):
+                blockers = producer_approval_blockers(
+                    producer_keys,
+                    rows,
+                    facts=facts,
+                    required_fact=required_fact,
+                )
+                if blockers:
                     raise HTTPException(
                         status_code=409,
                         detail={
@@ -14474,6 +14478,31 @@ async def _spawn_pipeline_phase_job(
 
                 references_downstream_ready = ensemble_references_rendered(
                     _load_graph_v5(project_dir)
+                )
+        if not references_downstream_ready and _queue_execution_enabled():
+            from pipeline.storyatom.progression import jobs_certify_stage
+
+            persistence = get_pipeline_jobs_persistence(supabase_http_client)
+            get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
+            certified_jobs: list[dict[str, Any]] = []
+            if get_pipeline_job is not None:
+                for producer_key in (
+                    "reference_build",
+                    "script_generation",
+                    "frame_generation",
+                    "video_generation",
+                    "export",
+                ):
+                    row = await get_pipeline_job(project_id, producer_key)
+                    if isinstance(row, dict):
+                        certified_jobs.append(row)
+            if jobs_certify_stage("references", certified_jobs):
+                references_downstream_ready = True
+                log(
+                    "Pipeline",
+                    "Phase 5 keeping frame_generation; later queue rows already certify references",
+                    project_id=project_id,
+                    requested_job_name=job_name,
                 )
     if target_phase == 5 and not references_downstream_ready and not retry_targets:
         log(
@@ -22528,6 +22557,12 @@ _REASON_COPY = {
     "already_queued": "Waiting in the generation queue.",
     "already_generating": "Generation is in progress.",
     "complete": "This generation pass completed.",
+    "authored_package_contract_invalid": (
+        "A character reference plate had no renderer instruction. "
+        "Try again to rebuild it."
+    ),
+    "package_not_provider_ready": "A story package was not ready for generation. Try again.",
+    "waiting_for_story_atom": "A story package was not ready for generation. Try again.",
 }
 
 
@@ -22572,6 +22607,19 @@ def _safe_failure_diagnostic(
         if mapped is not None:
             reason_code, display_message = mapped
             return reason_code, display_message, failure_class
+    message_l = message.lower()
+    if "authored_renderer_instruction_missing" in message_l:
+        return (
+            "authored_package_contract_invalid",
+            _REASON_COPY["authored_package_contract_invalid"],
+            "AuthoredRendererInstructionMissing",
+        )
+    if "waiting_for_story_atom" in message_l:
+        return (
+            "package_not_provider_ready",
+            _REASON_COPY["package_not_provider_ready"],
+            "WaitingForStoryAtom",
+        )
     return None
 
 
@@ -29838,8 +29886,20 @@ def _build_location_grid_artifact(
     )
     spatial_previs_enabled = _location_spatial_previs_enabled()
     any_grid_available = any(bool((photo_grids.get(k) or {}).get("available")) for k in ("exterior", "interior"))
+    declared = bool(
+        degree_keys
+        or persisted_cells
+        or [str(item).strip() for item in (declared_grid_artifacts or []) if str(item).strip()]
+    )
+    any_cell_available = any(bool(cell.get("available")) for cell in cells)
+    # Default tour mode synthesizes six compass slots. If the planner never
+    # declared a grid and no cell exists on disk, do not advertise pending views.
+    if cells and not any_cell_available and not declared:
+        cells = []
     ready_count = sum(1 for cell in cells if cell["available"])
-    if cells and ready_count == len(cells) and (primary_available or any_grid_available):
+    if (cells and ready_count == len(cells) and (primary_available or any_grid_available)) or (
+        not cells and primary_available
+    ):
         status = "ready"
     elif primary_available or ready_count or rough_available or any_grid_available:
         # Partial grid coverage is expected until every orbital view lands.
@@ -34978,6 +35038,63 @@ def _location_name_map_from_bible(bible: dict[str, Any]) -> dict[str, str]:
     return out
 
 
+def _catalog_lookup(rows: list[dict[str, Any]]) -> dict[str, str]:
+    """Map catalog id and lowercase display name to the canonical entity id."""
+
+    lookup: dict[str, str] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        entity_id = str(row.get("id") or row.get("cid") or "").strip()
+        if not entity_id:
+            continue
+        lookup[entity_id.lower()] = entity_id
+        name = str(row.get("name") or row.get("title") or "").strip().lower()
+        if name:
+            lookup[name] = entity_id
+            if name.startswith("the "):
+                lookup[name[4:]] = entity_id
+    return lookup
+
+
+def _classify_presence_tokens(
+    tokens: list[str],
+    bible: dict[str, Any],
+) -> tuple[list[str], list[str], list[str]]:
+    """Split presence tokens into catalog cast / props / locations.
+
+    Story Atom moments often bag names, state adjectives, and real ids in one
+    participants list. Adjectives such as "played" or "open" are not entities.
+    """
+
+    cast_lookup = _catalog_lookup(list(bible.get("cast") or []))
+    prop_lookup = _catalog_lookup(list(bible.get("props") or []))
+    location_lookup = _catalog_lookup(list(bible.get("locations") or []))
+    cast_ids: list[str] = []
+    prop_ids: list[str] = []
+    location_ids: list[str] = []
+
+    def _add(bucket: list[str], entity_id: str) -> None:
+        if entity_id and entity_id not in bucket:
+            bucket.append(entity_id)
+
+    for raw in tokens:
+        token = str(raw or "").strip()
+        if not token:
+            continue
+        key = token.lower()
+        if token.startswith(("cast_", "xtr_", "crd_")) or key in cast_lookup:
+            _add(cast_ids, cast_lookup.get(key, token))
+            continue
+        if token.startswith("prop_") or key in prop_lookup:
+            _add(prop_ids, prop_lookup.get(key, token))
+            continue
+        if token.startswith(("loc_", "subloc_")) or key in location_lookup:
+            _add(location_ids, location_lookup.get(key, token))
+            continue
+    return cast_ids, prop_ids, location_ids
+
+
 def _outline_scene_projection(
     frames: list[dict[str, Any]],
     *,
@@ -36399,7 +36516,12 @@ def _socket_skeleton_plan(
                     for item in (moment.get("participants") or moment.get("cast") or [])
                     if str(item or "").strip()
                 ]
-                cast_ids.extend(participants)
+                moment_cast, moment_props, moment_locations = _classify_presence_tokens(
+                    participants, bible
+                )
+                cast_ids.extend(moment_cast)
+                prop_ids.extend(moment_props)
+                location_ids.extend(moment_locations)
                 frames.append(
                     {
                         "localFrame": index,
@@ -36415,10 +36537,10 @@ def _socket_skeleton_plan(
                         "camera": "",
                         "shotTypeTag": "",
                         "shotDescription": "",
-                        "locationId": "",
-                        "cast": participants,
+                        "locationId": moment_locations[-1] if moment_locations else "",
+                        "cast": moment_cast,
                         "castVariants": {},
-                        "props": [],
+                        "props": moment_props,
                         "hasDialogue": False,
                         "dialogue": "",
                         "dialogueLines": [],
@@ -40550,6 +40672,14 @@ def build_workspace_snapshot(project_id: str, project_dir: Path) -> dict[str, An
         if cached is not None:
             cached_at, cached_signature, snapshot = cached
             if cached_signature == signature and (now - cached_at) < _WORKSPACE_SNAPSHOT_TTL_SECONDS:
+                # #region agent log
+                try:
+                    import json as _dbg_json
+                    from pathlib import Path as _DbgPath
+                    _DbgPath(__file__).resolve().parents[1].joinpath("debug-8af2c3.log").open("a", encoding="utf-8").write(_dbg_json.dumps({"sessionId":"8af2c3","hypothesisId":"H3","location":"web/workspace_snapshot.py:build_workspace_snapshot","message":"workspace snapshot cache hit","data":{"project_id":project_id,"cache":"ttl","age_ms":int((now-cached_at)*1000)},"timestamp":int(__import__("time").time()*1000),"runId":"pre-fix"})+"\n")
+                except Exception:
+                    pass
+                # #endregion
                 return snapshot
             if cached_signature == signature:
                 _WORKSPACE_SNAPSHOT_CACHE[cache_key] = (now, cached_signature, snapshot)
@@ -40572,6 +40702,16 @@ def build_workspace_snapshot(project_id: str, project_dir: Path) -> dict[str, An
 
     with story_atom_graph_read_scope():
         snapshot = _build_workspace_snapshot_uncached(project_id, project_dir)
+    # #region agent log
+    try:
+        import json as _dbg_json
+        from pathlib import Path as _DbgPath
+        _build_ms = int((time.monotonic() - now) * 1000)
+        _status = str(((snapshot or {}).get("project") or {}).get("status") or "")
+        _DbgPath(__file__).resolve().parents[1].joinpath("debug-8af2c3.log").open("a", encoding="utf-8").write(_dbg_json.dumps({"sessionId":"8af2c3","hypothesisId":"H3","location":"web/workspace_snapshot.py:build_workspace_snapshot","message":"workspace snapshot rebuilt","data":{"project_id":project_id,"build_ms":_build_ms,"status":_status},"timestamp":int(__import__("time").time()*1000),"runId":"pre-fix"})+"\n")
+    except Exception:
+        pass
+    # #endregion
 
     if cache_key is not None:
         try:
@@ -44009,6 +44149,23 @@ async def workspace_queue_workers(
                 project_id,
                 type(exc).__name__,
             )
+    # #region agent log
+    try:
+        import json as _dbg_json
+        from pathlib import Path as _DbgPath
+        _summary = [
+            {
+                "id": str(w.get("id") or ""),
+                "status": str(w.get("status") or ""),
+                "reason": str(((w.get("execution") or {}) if isinstance(w.get("execution"), dict) else {}).get("reasonCode") or ""),
+                "wait": str(w.get("waitReason") or ""),
+            }
+            for w in workers
+        ]
+        _DbgPath(__file__).resolve().parents[1].joinpath("debug-8af2c3.log").open("a", encoding="utf-8").write(_dbg_json.dumps({"sessionId":"8af2c3","hypothesisId":"H1","location":"web/workspace_workers.py:workspace_queue_workers","message":"workspace workers payload","data":{"project_id":project_id,"workers":_summary},"timestamp":int(__import__("time").time()*1000),"runId":"pre-fix"})+"\n")
+    except Exception:
+        pass
+    # #endregion
     return workers
 ```
 
@@ -50038,7 +50195,9 @@ def _classify_failure_cause(
     ``project_path_too_long`` | ``project_files_missing`` |
     ``media_path_validation`` | ``replicate_api`` | ``xai_api`` |
     ``oom`` | ``disk_full`` | ``supabase_timeout`` | ``graph_validation`` |
-    ``pipeline_fail`` | ``provider_output_invalid`` | ``unknown``.
+    ``pipeline_fail`` | ``provider_output_invalid`` |
+    ``authored_package_contract_invalid`` | ``waiting_for_story_atom`` |
+    ``unknown``.
 
     ``stderr_tail`` and ``stdout_tail`` are the last N lines from each
     stream captured by ``_stream_subprocess_output``; only the final 40
@@ -50136,6 +50295,13 @@ def _classify_failure_cause(
     # actionable cause and the breaker can fingerprint it.
     if any(marker in joined_all for marker in _FAILURE_PIPELINE_FAIL_MARKERS):
         return "pipeline_fail"
+    # Live Probe D049 2026-08-21: phase 4 exited 1 with
+    # waiting_for_story_atom (cast_variant_authored_renderer_instruction_missing)
+    # and classified as unknown, so Studio only showed "This step stopped."
+    if "authored_renderer_instruction_missing" in joined_all:
+        return "authored_package_contract_invalid"
+    if "waiting_for_story_atom" in joined_all:
+        return "waiting_for_story_atom"
     return "unknown"
 
 
@@ -51425,12 +51591,10 @@ async def _storyatom_job_prerequisite_issues(
     current Story Atom checkpoint must carry the fact that producer owes.
 
     A terminal producer failure blocks its immediate consumer even if a
-    separately-derived graph fact looks ready.  The producer's own gate
-    contract is the authority for whether that phase completed; allowing a
-    downstream phase to reinterpret the output recreated the exact
-    reference-error -> script-start race this guard exists to prevent.
-    Projects retained without historical queue rows are accepted when their
-    graph fact is current.
+    separately-derived graph fact looks ready.  A completed producer row is
+    the authority when it exists; a lagging local ``gate_facts`` copy must
+    not block the next job.  Graph facts remain the fallback only when a
+    producer row is missing (retained trees without historical queue rows).
     """
     from pipeline.storyatom.graph_handle import open_story_atom_graph
 
@@ -51458,23 +51622,27 @@ async def _storyatom_job_prerequisite_issues(
     else:
         return []
 
+    from pipeline.storyatom.progression import producer_approval_blockers
+
     facts = story_atom.gate_facts()
-    fact_ready = bool(facts.get(required_fact))
-    issues: list[str] = []
+    rows: dict[str, dict[str, Any] | None] = {}
     get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
     if get_pipeline_job is not None:
         for producer_key in producer_keys:
-            row = await get_pipeline_job(project_id, producer_key)
-            if row is None:
-                continue
-            status = str(row.get("status") or "").strip().lower()
-            if status in _ACTIVE_UPSTREAM_JOB_STATUSES:
-                issues.append(f"{producer_key} status is {status or 'unknown'}")
-            elif status in _TERMINAL_FAILURE_JOB_STATUSES:
-                issues.append(f"{producer_key} status is {status or 'unknown'}")
-
-    if not fact_ready:
-        issues.append(f"current Story Atom fact {required_fact} is false")
+            rows[producer_key] = await get_pipeline_job(project_id, producer_key)
+    issues: list[str] = []
+    for blocker in producer_approval_blockers(
+        producer_keys,
+        rows,
+        facts=facts,
+        required_fact=required_fact,
+    ):
+        key = str(blocker.get("job_key") or "")
+        status = str(blocker.get("status") or "")
+        if status == "fact_false":
+            issues.append(f"current Story Atom fact {required_fact} is false")
+        else:
+            issues.append(f"{key} status is {status or 'unknown'}")
     return issues
 
 
@@ -54262,6 +54430,15 @@ async def _run_claimed_job_body(
                     stderr_tail, effective_returncode, stdout_tail
                 )
             )
+            # #region agent log
+            try:
+                import json as _dbg_json
+                from pathlib import Path as _DbgPath
+                _excerpt = _failure_excerpt(stderr_tail, stdout_tail)[:240]
+                _DbgPath(__file__).resolve().parents[1].joinpath("debug-8af2c3.log").open("a", encoding="utf-8").write(_dbg_json.dumps({"sessionId":"8af2c3","hypothesisId":"H1","location":"workers/supabase_pipeline_worker.py:classify","message":"pipeline job classified failure","data":{"project_id":project_id,"job_key":job_key,"target_phase":target_phase,"returncode":effective_returncode,"failure_cause":failure_cause,"success_contract_failed":bool(success_contract_failed),"excerpt":_excerpt},"timestamp":int(__import__("time").time()*1000),"runId":"pre-fix"})+"\n")
+            except Exception:
+                pass
+            # #endregion
             failure_detail: dict[str, str | None] | None = None
             if failure_cause == "pydantic_validation":
                 failure_detail = _extract_pydantic_failure_detail(stderr_tail)

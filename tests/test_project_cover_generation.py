@@ -200,6 +200,43 @@ def test_media_runtime_lazy_client_still_runs_real_cover_subprocess(tmp_path: Pa
     assert result.stderr != "injected client"
 
 
+def test_media_runtime_missing_injected_flag_does_not_treat_live_client_as_test(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A live pipeline that never set `_client_injected` still has `.client`.
+
+    Using `client is not None` as the getattr default forced every production
+    cover onto the fallback poster after references finished.
+    """
+    from pipeline.ensemble.media_runtime import EnsembleMediaRuntime
+    from pipeline.ensemble.runner import EnsemblePipeline
+
+    pipeline = EnsemblePipeline(tmp_path)
+    pipeline.config = {"runId": "run-live"}
+    pipeline.client = object()
+    delattr(pipeline, "_client_injected")
+    runtime = EnsembleMediaRuntime(pipeline, handler_factory=lambda name, **_kw: None)
+
+    captured: dict = {}
+    monkeypatch.setattr(
+        project_cover_module,
+        "generate_project_cover_art",
+        lambda project_dir, *, dry_run, context, **kwargs: captured.update(context=context),
+    )
+    real_calls: list = []
+
+    def fake_run(*args, **kwargs):
+        real_calls.append((args, kwargs))
+        return subprocess.CompletedProcess(list(args[0]) if args else [], 0, "", "")
+
+    monkeypatch.setattr(project_cover_module, "run_project_cover_subprocess", fake_run)
+
+    runtime._ensure_project_cover_after_references()
+    result = captured["context"].stream_subprocess(["sw_fresh_generation", "--prompt", "x"])
+    assert real_calls
+    assert result.stderr != "injected client"
+
+
 def test_media_runtime_injected_client_keeps_deterministic_cover_subprocess(tmp_path: Path, monkeypatch) -> None:
     from pipeline.ensemble.media_runtime import EnsembleMediaRuntime
     from pipeline.ensemble.runner import EnsemblePipeline

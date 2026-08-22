@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-08-21T23:29:53.719538+00:00`
+- Generated at: `2026-08-22T10:27:23.485136+00:00`
 - Repo root: `REPO_ROOT`
 - Python modules indexed: `1207`
-- Internal dependency edges: `3791`
+- Internal dependency edges: `3792`
 - Standard-library modules referenced: `69`
 - Third-party packages referenced: `32`
 
@@ -17,11 +17,11 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.orchestrator` -> `58` internal imports
 - `web.gateway_app` -> `56` internal imports
 - `pipeline.ensemble.media_runtime` -> `44` internal imports
-- `workers.supabase_pipeline_worker` -> `41` internal imports
+- `workers.supabase_pipeline_worker` -> `42` internal imports
 - `pipeline.llm.project_tools` -> `32` internal imports
+- `pipeline.ensemble.runner` -> `31` internal imports
 - `web.routes.media_tools` -> `31` internal imports
 - `web.admin_console_api` -> `31` internal imports
-- `pipeline.ensemble.runner` -> `31` internal imports
 - `pipeline.phases.phase_6_video` -> `28` internal imports
 - `pipeline.spatial.worldform.worldform` -> `26` internal imports
 - `pipeline.phases.phase_3_graph` -> `22` internal imports
@@ -29,8 +29,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.workspace_snapshot` -> `22` internal imports
 - `pipeline.phases.phase_5_frames` -> `20` internal imports
 - `tests.test_storyatom_packages` -> `19` internal imports
-- `pipeline.llm.media_tools_agent` -> `19` internal imports
 - `tests.test_media_tools_review_regressions` -> `19` internal imports
+- `pipeline.llm.media_tools_agent` -> `19` internal imports
 - `pipeline.storyatom.packages.execute` -> `18` internal imports
 - `pipeline.handlers.location_grid` -> `18` internal imports
 
@@ -47,9 +47,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.storyatom.production_state` <- `44` internal dependents
 - `pipeline.storyatom.adapter` <- `43` internal dependents
 - `pipeline.project_runtime_config` <- `41` internal dependents
-- `pipeline.storyatom.v15_graph` <- `40` internal dependents
-- `web.workspace_graph_v5` <- `40` internal dependents
 - `core.usage_tracking` <- `40` internal dependents
+- `web.workspace_graph_v5` <- `40` internal dependents
+- `pipeline.storyatom.v15_graph` <- `40` internal dependents
 - `pipeline.graph.schema_support` <- `37` internal dependents
 - `pipeline.ensemble.media_runtime` <- `37` internal dependents
 - `web` <- `36` internal dependents
@@ -60,9 +60,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 ## Standard Library Modules
 
 - `__future__` referenced `1118` time(s)
-- `pathlib` referenced `714` time(s)
+- `pathlib` referenced `722` time(s)
 - `typing` referenced `633` time(s)
-- `json` referenced `429` time(s)
+- `json` referenced `437` time(s)
 - `os` referenced `245` time(s)
 - `asyncio` referenced `237` time(s)
 - `dataclasses` referenced `224` time(s)
@@ -5127,6 +5127,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `workers.supabase_pipeline_worker` -> `pipeline.storyatom.packages`
 - `workers.supabase_pipeline_worker` -> `pipeline.storyatom.packages.planner`
 - `workers.supabase_pipeline_worker` -> `pipeline.storyatom.production_state`
+- `workers.supabase_pipeline_worker` -> `pipeline.storyatom.progression`
 - `workers.supabase_pipeline_worker` -> `pipeline.storyatom.recovery`
 - `workers.supabase_pipeline_worker` -> `pipeline.storyatom.v15_graph`
 - `workers.supabase_pipeline_worker` -> `web.media_style_service`

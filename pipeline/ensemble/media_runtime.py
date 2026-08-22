@@ -1259,11 +1259,7 @@ class EnsembleMediaRuntime:
             # Live runs lazily construct pipeline.client mid-run, so gate on
             # how the client arrived, not on whether one exists — the presence
             # check forced every production cover to the fallback poster.
-            injected = getattr(
-                self.pipeline,
-                "_client_injected",
-                getattr(self.pipeline, "client", None) is not None,
-            )
+            injected = bool(getattr(self.pipeline, "_client_injected", False))
             if injected:
                 import subprocess
 

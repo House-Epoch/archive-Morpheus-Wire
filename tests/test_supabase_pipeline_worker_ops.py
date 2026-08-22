@@ -678,8 +678,7 @@ async def test_script_worker_blocks_on_failed_references_when_fact_is_missing(
         tmp_path,
     )
 
-    assert "reference_build status is error" in issues
-    assert "current Story Atom fact references_complete is false" in issues
+    assert issues == ["reference_build status is error"]
 
 
 @pytest.mark.asyncio
@@ -708,6 +707,34 @@ async def test_script_worker_still_blocks_while_references_are_running(
     )
 
     assert issues == ["reference_build status is running"]
+
+
+@pytest.mark.asyncio
+async def test_frame_worker_trusts_complete_script_job_over_stale_local_facts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _write_storyatom_comic(tmp_path)
+
+    class _Stale:
+        ready = True
+
+        def gate_facts(self) -> dict[str, bool]:
+            return {"beats_compiled": False}
+
+    monkeypatch.setattr(
+        "pipeline.storyatom.graph_handle.open_story_atom_graph",
+        lambda _project_dir: _Stale(),
+    )
+
+    issues = await worker._storyatom_job_prerequisite_issues(
+        _ProducerRows({"script_generation": "complete"}),
+        "proj",
+        "frame_generation",
+        tmp_path,
+    )
+
+    assert issues == []
 
 
 @pytest.mark.asyncio

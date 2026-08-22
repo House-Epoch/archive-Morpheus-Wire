@@ -50,6 +50,11 @@ Studio (view + user commands)
 
 A stale queue row cannot override a durable completion fact.
 
+A complete producer job (or a complete *later* job) certifies every earlier
+stage when a web pod's local `gate_facts` still look empty. Spawn must not
+rewind `frame_generation` to `reference_build` after `script_generation`
+has already finished.
+
 A web pod must not recompute `storyatom revision` and rewrite a worker result.
 
 Studio is a projection. It is not a truth source.

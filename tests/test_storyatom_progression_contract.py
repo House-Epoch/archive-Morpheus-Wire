@@ -25,10 +25,62 @@ from pipeline.storyatom.progression import (
     STATUS_INCOMPLETE,
     classify_job,
     evaluate,
+    jobs_certify_stage,
+    producer_approval_blockers,
     uses_legacy_prelaunch,
 )
 
 REV = "sha256:authored-revision-2648"
+
+
+def test_complete_producer_job_is_not_vetoed_by_stale_local_facts() -> None:
+    blockers = producer_approval_blockers(
+        ("script_generation",),
+        {"script_generation": {"status": "complete"}},
+        facts={"beats_compiled": False},
+        required_fact="beats_compiled",
+    )
+    assert blockers == []
+
+
+def test_running_producer_job_still_blocks_even_when_facts_look_ready() -> None:
+    blockers = producer_approval_blockers(
+        ("script_generation",),
+        {"script_generation": {"status": "running"}},
+        facts={"beats_compiled": True},
+        required_fact="beats_compiled",
+    )
+    assert blockers == [{"job_key": "script_generation", "status": "running"}]
+
+
+def test_missing_producer_rows_still_use_graph_facts() -> None:
+    blockers = producer_approval_blockers(
+        ("script_generation",),
+        {"script_generation": None},
+        facts={"beats_compiled": False},
+        required_fact="beats_compiled",
+    )
+    assert blockers == [{"job_key": "beats_compiled", "status": "fact_false"}]
+
+
+def test_complete_script_job_certifies_references_when_local_facts_lag() -> None:
+    jobs = [
+        _job("reference_build", "error", message="billing miss"),
+        _job("script_generation", "complete"),
+    ]
+    assert jobs_certify_stage("references", jobs) is True
+    assert jobs_certify_stage("script", jobs) is True
+    assert jobs_certify_stage("frames", jobs) is False
+    snapshot = _snapshot(
+        approvals=_approvals("outline", "entity", "references"),
+        facts=_facts(references_complete=False, beats_compiled=False),
+        jobs=jobs,
+    )
+    references = next(item for item in snapshot.operations if item.operation == "reference_build")
+    script = next(item for item in snapshot.operations if item.operation == "script_generation")
+    assert references.completion_true is True
+    assert script.completion_true is True
+    assert snapshot.next_operation != "reference_build"
 
 
 def _facts(**overrides: object) -> dict:

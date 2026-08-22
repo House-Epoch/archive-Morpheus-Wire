@@ -3244,20 +3244,16 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                         rows[producer_key] = await get_pipeline_job(
                             project_id, producer_key
                         )
-                blockers = [
-                    {
-                        "job_key": producer_key,
-                        "status": str((rows.get(producer_key) or {}).get("status") or "missing"),
-                    }
-                    for producer_key in producer_keys
-                    if rows.get(producer_key) is not None
-                    and str((rows.get(producer_key) or {}).get("status") or "")
-                    .strip()
-                    .lower()
-                    != "complete"
-                ]
+                from pipeline.storyatom.progression import producer_approval_blockers
+
                 facts = story_atom.gate_facts()
-                if blockers or not bool(facts.get(required_fact)):
+                blockers = producer_approval_blockers(
+                    producer_keys,
+                    rows,
+                    facts=facts,
+                    required_fact=required_fact,
+                )
+                if blockers:
                     raise HTTPException(
                         status_code=409,
                         detail={
@@ -3974,6 +3970,31 @@ async def _spawn_pipeline_phase_job(
 
                 references_downstream_ready = ensemble_references_rendered(
                     _load_graph_v5(project_dir)
+                )
+        if not references_downstream_ready and _queue_execution_enabled():
+            from pipeline.storyatom.progression import jobs_certify_stage
+
+            persistence = get_pipeline_jobs_persistence(supabase_http_client)
+            get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
+            certified_jobs: list[dict[str, Any]] = []
+            if get_pipeline_job is not None:
+                for producer_key in (
+                    "reference_build",
+                    "script_generation",
+                    "frame_generation",
+                    "video_generation",
+                    "export",
+                ):
+                    row = await get_pipeline_job(project_id, producer_key)
+                    if isinstance(row, dict):
+                        certified_jobs.append(row)
+            if jobs_certify_stage("references", certified_jobs):
+                references_downstream_ready = True
+                log(
+                    "Pipeline",
+                    "Phase 5 keeping frame_generation; later queue rows already certify references",
+                    project_id=project_id,
+                    requested_job_name=job_name,
                 )
     if target_phase == 5 and not references_downstream_ready and not retry_targets:
         log(
