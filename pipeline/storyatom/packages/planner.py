@@ -13,6 +13,7 @@ from typing import Any, Iterable
 from pipeline.storyatom.packages.hashes import package_hash
 from pipeline.storyatom.packages.instruction import (
     cast_base_age_lineage,
+    cast_age_should_alter,
     reference_provider_preset_hash,
 )
 from pipeline.storyatom.packages.registry import PackageRecord, PackageRegistry
@@ -464,7 +465,11 @@ def _readiness(
     if not record.provider_ready:
         return WAITING_FOR_STORY_ATOM, "package is not provider_ready"
     if revisioned:
-        contract_error = _current_renderer_contract_error(record)
+        contract_error = _current_renderer_contract_error(
+            record,
+            primary_age_id=primary_age_id,
+            age_variant_ids=age_variant_ids,
+        )
         if contract_error:
             return WAITING_FOR_STORY_ATOM, contract_error
     if record.parent_package_id and not any(
@@ -555,7 +560,12 @@ def _readiness(
     return READY_FOR_GENERATION, "package valid, bindings resolved, no current artifact"
 
 
-def _current_renderer_contract_error(record: PackageRecord) -> str:
+def _current_renderer_contract_error(
+    record: PackageRecord,
+    *,
+    primary_age_id: str = "",
+    age_variant_ids: Iterable[str] | None = None,
+) -> str:
     """Mechanical validation for a current agent/package execution payload.
 
     This validates only that Story Atom emitted the exact fields the renderer
@@ -621,6 +631,18 @@ def _current_renderer_contract_error(record: PackageRecord) -> str:
             from pipeline.storyatom.packages.clip_runtime import clip_runtime_spec
 
             clip_runtime_spec(package, allow_legacy_aliases=False)
+            return ""
+        if (
+            record.kind == "cast_variant"
+            and str(package.get("variant_kind") or "").strip() == "age"
+            and not cast_age_should_alter(
+                package,
+                primary_age_id=primary_age_id,
+                age_variant_ids=age_variant_ids,
+            )
+        ):
+            # A sole/primary age plate copies cast_base exactly, so an empty
+            # provider instruction is the authored execution contract.
             return ""
         from pipeline.storyatom.packages.instruction import package_instruction
 
