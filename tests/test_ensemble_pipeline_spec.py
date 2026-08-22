@@ -62,7 +62,7 @@ def test_directing_payload_exposes_stop_and_resume_contract() -> None:
     assert contract is not None
     assert contract["gate"] == "script"
     assert contract["continue_operation"] == "frame_generation"
-    assert contract["resume_phase"] == 4
+    assert contract["resume_phase"] is None
     assert continue_contract_for_status("generating_script") is None
     assert continue_contract_for_status("entity_review") is not None
     assert continue_contract_for_status("entity_review")["continue_operation"] == (
@@ -88,6 +88,14 @@ def test_worker_resume_phases_are_derived_from_continue_contracts() -> None:
     # longer chained as a child of the video_generation job.
     expected.update(
         {gate.continue_operation: gate.resume_phase for gate in GATE_CONTRACTS}
+    )
+    expected.update(
+        {
+            "preproduction_build": None,
+            "frame_generation": None,
+            "media_restyle": None,
+            "media_style_change": None,
+        }
     )
     assert DIRECT_PHASE_BY_OPERATION == expected
     assert expected["export"] is None

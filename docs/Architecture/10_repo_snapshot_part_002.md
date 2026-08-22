@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-21T23:29:53.635193+00:00`
+- Generated at: `2026-08-22T13:08:27.805521+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `2` of `2`
 - Max part size: `26214400` bytes
-- Included files: `2055`
-- Text files embedded: `2012`
+- Included files: `2058`
+- Text files embedded: `2015`
 - Binary files summarized: `43`
-- Total bytes scanned: `32582594`
+- Total bytes scanned: `31908717`
 
 ## `web/routes/gateway_bridge_projects.py`
 
@@ -14367,8 +14367,9 @@ async def _spawn_pipeline_phase_job(
         # A normal enqueue may reuse a prior terminal row that was the
         # media-only half of an A -> B handoff. Reset the one-claim execution
         # mode explicitly so payload preservation cannot skip future authoring.
-        "mediaOnly": False,
-        "media_only": False,
+        # frame_generation is consume-only: pictures were authored in script.
+        "mediaOnly": job_name == "frame_generation" and not retry_targets,
+        "media_only": job_name == "frame_generation" and not retry_targets,
         "skipAuthoringOnce": False,
         "skip_authoring_once": False,
     }
@@ -38656,7 +38657,7 @@ def derive_storyatom_status(
         status = "generating_references"
     elif _approved(approvals, "outline"):
         status = "entity_review"
-    elif facts["has_story"]:
+    elif facts.get("outline_authored"):
         status = "skeleton_review"
     else:
         status = "onboarding"
@@ -46460,42 +46461,18 @@ def _phase1_skeleton_success_contract_issues(project_dir: Path) -> list[str]:
     # Demanding them here failed every trailer job when the per-scope plans
     # landed (live: "Interknotted ep1", 2026-08-04), and would now fail every
     # job for the same reason.
-    # Measured against Story Atom, which is the author. This used to count
-    # scenes on narrative_graph.v5.json — a derived artifact — so a translate
-    # that produced nothing reported the story itself as missing, and a project
-    # with a full synopsis, cast, locations and chronicle failed its own success
-    # contract with "0 scenes". Ask the writer whether it wrote, not the copy.
+    # Measured against Story Atom through the shared readiness monitor.
+    # File existence is not graphing-done. The outline owes chronology,
+    # cast, and locations. Ask the writer whether it wrote, not a derived copy.
     try:
-        from pipeline.storyatom.v15_graph import story_counts
+        from pipeline.storyatom.readiness import outline_issues
 
-        counts = story_counts(project_dir)
+        return outline_issues(project_dir)
     except Exception:  # noqa: BLE001 - a contract must never crash the job
         LOGGER.warning(
             "phase1_contract_story_counts_failed project_dir=%s", project_dir, exc_info=True
         )
         return []
-
-    if not counts.get("nodes"):
-        return [
-            "Story Atom produced no graph after atom_outline "
-            "(no story_atom/<id>/graph/project_graph.json, or it is unreadable)"
-        ]
-
-    # The chronology is what the outline exists to produce: `chrono_agent` at
-    # wave 3 indexing the source into `chr_`. It is also what the whole rest of
-    # the ladder reads — scenes, beats, dialogue and states all cite it — so an
-    # outline that declared a cast and a world but indexed no story is not an
-    # outline anyone can approve, however populated it looks on the tab.
-    if not counts.get("moments"):
-        return [
-            "Story Atom finished with no chronology after atom_outline "
-            "(no chr_ nodes: the source was never indexed)"
-        ]
-    if not counts.get("cast"):
-        return ["atom_outline missing cast after Story Atom enrich"]
-    if not counts.get("locations"):
-        return ["atom_outline missing locations after Story Atom world/enrich"]
-    return []
 
 
 def _media_job_empty_progress_contract_issues(
@@ -48686,6 +48663,7 @@ async def _requeue_transient_supabase_job(
     payload: dict[str, Any] | None = None,
     reason: str,
     error_summary: str,
+    project_dir: Path | None = None,
 ) -> bool:
     current = None
     try:
@@ -48707,6 +48685,20 @@ async def _requeue_transient_supabase_job(
     ):
         return True
     requeue_payload = _clear_dispatch_revision_metadata(dict(payload or {}))
+    if project_dir is not None:
+        try:
+            from pipeline.storyatom.consumption import resolve_presentation_revision
+
+            packaged, _source, _available = resolve_presentation_revision(project_dir)
+        except Exception:
+            packaged = ""
+        packaged = str(packaged or "").strip()
+        if packaged:
+            requeue_payload["expected_authoring_revision"] = packaged
+            requeue_payload["expectedAuthoringRevision"] = packaged
+            requeue_payload["current_authoring_revision"] = packaged
+            requeue_payload["currentAuthoringRevision"] = packaged
+            requeue_payload["revisionState"] = "current"
     requeue_payload.update(
         {
             "interrupted_at": _utc_iso(),
@@ -51946,7 +51938,34 @@ async def _run_claimed_job_body(
         story_atom_active = bool(open_story_atom_graph(project_dir).ready)
     except Exception:  # noqa: BLE001 - legacy projects remain unfenced
         story_atom_active = False
+    will_author_story_atom = False
     if story_atom_active:
+        from pipeline.ensemble.worker_bridge import (
+            DIRECT_PHASE_BY_OPERATION,
+            normalize_pipeline_operation,
+        )
+
+        operation_name = normalize_pipeline_operation(job_key)
+        media_only_claim = bool(
+            payload.get("mediaOnly")
+            or payload.get("media_only")
+            or payload.get("skipAuthoringOnce")
+            or payload.get("skip_authoring_once")
+        )
+        retry_targets = payload.get("retryTargets")
+        if not isinstance(retry_targets, list):
+            retry_targets = payload.get("retry_targets")
+        targeted_retry = bool(
+            isinstance(retry_targets, list)
+            and any(str(item or "").strip() for item in retry_targets)
+        )
+        will_author_story_atom = (
+            bool(operation_name)
+            and DIRECT_PHASE_BY_OPERATION.get(operation_name) is not None
+            and not media_only_claim
+            and not targeted_retry
+        )
+    if story_atom_active and not will_author_story_atom:
         current_authoring_revision_value = ""
         revision_error = ""
         try:
@@ -53998,6 +54017,7 @@ async def _run_claimed_job_body(
                     payload=progress_state.snapshot_payload(target_phase=target_phase),
                     reason="phase_6_subprocess_transient_supabase_5xx",
                     error_summary=transient_summary,
+                    project_dir=project_dir,
                 )
                 if requeued:
                     if usage_handle is not None and tracker is not None:
@@ -54042,6 +54062,7 @@ async def _run_claimed_job_body(
                             "A Story Atom authoring response was structurally unreadable; "
                             "the preserved checkpoint will be retried."
                         ),
+                        project_dir=project_dir,
                     )
                     if requeued:
                         if usage_handle is not None and tracker is not None:
@@ -54139,6 +54160,7 @@ async def _run_claimed_job_body(
                             "Authoring changed the Story Atom revision; requeued "
                             "to replan against the authored revision."
                         ),
+                        project_dir=project_dir,
                     )
                     if requeued:
                         if usage_handle is not None and tracker is not None:

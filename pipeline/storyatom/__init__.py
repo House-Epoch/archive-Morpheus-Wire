@@ -9,6 +9,11 @@ remain in their migration module but are not loaded by this runtime package.
 
 from __future__ import annotations
 
+from pipeline.storyatom.readiness import (
+    inspect_project,
+    inspect_sandbox,
+    outline_issues,
+)
 from pipeline.storyatom.adapter import (
     ATOM_OUTLINE_PHASES,
     DEFAULT_TIMEOUT_SECONDS,
@@ -62,6 +67,9 @@ __all__ = [
     "run_stage4",
     "sandbox_root",
     "select_intake_files",
+    "inspect_project",
+    "inspect_sandbox",
+    "outline_issues",
     "stage_phases",
     "storyatom_project_id",
 ]

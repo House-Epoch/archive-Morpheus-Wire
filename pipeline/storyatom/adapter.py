@@ -270,9 +270,20 @@ def intake_complete(sandbox_dir: Path | str) -> bool:
     return (root / "source" / "grid.json").is_file() or (root / "source" / "source_grid.json").is_file()
 
 
-def stage1_complete(sandbox_dir: Path | str) -> bool:
+def _outline_artifacts_present(sandbox_dir: Path | str) -> bool:
     root = Path(sandbox_dir)
-    return (root / "store.db").is_file() or (root / "graph" / "project_graph.json").is_file() or (root / "graph" / "scenes.json").is_file()
+    return (root / "store.db").is_file() or (root / "graph" / "project_graph.json").is_file()
+
+
+def stage1_complete(sandbox_dir: Path | str) -> bool:
+    """True when the outline CID contract is present, not merely a graph file.
+
+    File existence is not graphing-done. The outline owes chronology, cast,
+    and locations. See ``pipeline.storyatom.readiness.outline_shape``.
+    """
+    from pipeline.storyatom.readiness import inspect_sandbox
+
+    return inspect_sandbox(sandbox_dir).outline.complete
 
 
 def store_checkpoint_complete(sandbox_dir: Path | str) -> bool:
@@ -283,74 +294,22 @@ def store_checkpoint_complete(sandbox_dir: Path | str) -> bool:
         return False
 
 
-def _packaged_node_cids(sandbox_dir: Path | str) -> set[str]:
-    from pipeline.storyatom.v15_graph import _load_packaged_graph_files, _node_cids, store_node_cids
-    packaged = _load_packaged_graph_files(sandbox_dir)
-    return _node_cids(packaged) | store_node_cids(sandbox_dir)
-
-
-def _json_has_nonempty_rows(path: Path, *keys: str) -> bool:
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        return False
-    if isinstance(payload, list):
-        return bool(payload)
-    if not isinstance(payload, dict):
-        return False
-    if any(isinstance(payload.get(key), list) and bool(payload[key]) for key in keys):
-        return True
-    by_scene = payload.get("by_scene")
-    return isinstance(by_scene, dict) and any(
-        isinstance(group, dict) and any(isinstance(group.get(key), list) and bool(group[key]) for key in keys)
-        for group in by_scene.values()
-    )
-
-
 def _stage3_package_complete(sandbox_dir: Path | str, scope: str) -> bool:
-    authored = _packaged_node_cids(sandbox_dir)
-    normalized = WIRE_SCOPE_TO_STORYATOM.get(str(scope or "").strip().lower(), scope)
-    if normalized == "comic":
-        return any(cid.startswith("page_") for cid in authored) and any(cid.startswith("panel_") for cid in authored)
-    if normalized == "trailer":
-        return any(cid.startswith("cut_") for cid in authored)
-    return any(cid.startswith("beat_") for cid in authored)
+    from pipeline.storyatom.readiness import inspect_sandbox
+
+    return inspect_sandbox(sandbox_dir, scope).script.complete
 
 
 def stage3_complete(sandbox_dir: Path | str, storyatom_scope: str = "") -> bool:
-    root = Path(sandbox_dir)
-    scope = str(storyatom_scope or "").strip().lower()
-    if scope in WIRE_SCOPE_TO_STORYATOM:
-        scope = WIRE_SCOPE_TO_STORYATOM[scope]
-    graph_path = root / "graph" / "project_graph.json"
-    if scope == "comic":
-        if graph_path.is_file():
-            cids = _packaged_node_cids(root)
-            return any(cid.startswith("page_") for cid in cids) and any(cid.startswith("panel_") for cid in cids)
-        return _json_has_nonempty_rows(root / "graph" / "pages.json", "pages", "nodes") and _json_has_nonempty_rows(root / "graph" / "panels.json", "panels", "nodes")
-    if scope == "trailer":
-        if graph_path.is_file():
-            return any(cid.startswith("cut_") for cid in _packaged_node_cids(root))
-        return _json_has_nonempty_rows(root / "graph" / "scenes.json", "cuts", "scenes", "nodes") or _json_has_nonempty_rows(root / "agents" / "phase_04_cut" / "output.json", "cuts", "scenes", "nodes")
-    if graph_path.is_file():
-        return any(cid.startswith("beat_") for cid in _packaged_node_cids(root))
-    return _json_has_nonempty_rows(root / "graph" / "beats.json", "beats", "nodes") or _json_has_nonempty_rows(root / "agents" / "phase_05_beats" / "output.json", "beats", "nodes")
+    from pipeline.storyatom.readiness import inspect_sandbox
+
+    return inspect_sandbox(sandbox_dir, storyatom_scope).script.complete
 
 
 def stage4_complete(sandbox_dir: Path | str, storyatom_scope: str = "") -> bool:
-    cids = _packaged_node_cids(sandbox_dir)
-    if not cids:
-        return False
-    scope = WIRE_SCOPE_TO_STORYATOM.get(str(storyatom_scope or "").strip().lower(), str(storyatom_scope or "").strip().lower())
-    if scope == "comic":
-        pictures = {cid for cid in cids if cid.startswith("panel_")}
-    else:
-        pictures = {cid for cid in cids if cid.startswith("frame_")}
-        if not pictures:
-            pictures = {cid for cid in cids if cid.startswith("evt_")}
-    if not pictures:
-        return False
-    return all(f"image_{cid}" in cids for cid in pictures)
+    from pipeline.storyatom.readiness import inspect_sandbox
+
+    return inspect_sandbox(sandbox_dir, storyatom_scope).pictures.complete
 
 
 def stage_video_complete(
@@ -718,6 +677,21 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
         else:
             if not export.ok:
                 logger.warning("storyatom graph export after stage 1 failed (translate may be empty): %s", export.stderr_tail or export.stdout_tail)
+        if _outline_artifacts_present(sandbox_dir) and not stage1_complete(sandbox_dir):
+            try:
+                from pipeline.storyatom.v15_graph import refresh_project_graph_if_store_ahead
+
+                refresh_project_graph_if_store_ahead(sandbox_dir)
+            except Exception:
+                logger.warning("stage1_store_projection_refresh_failed sandbox=%s", sandbox_dir, exc_info=True)
+        if _outline_artifacts_present(sandbox_dir) and not stage1_complete(sandbox_dir):
+            from pipeline.storyatom.readiness import inspect_sandbox
+
+            missing = ", ".join(inspect_sandbox(sandbox_dir).outline.missing) or "outline nodes"
+            raise StoryAtomStageError(
+                "story-atom stage 1 returned success without a complete outline "
+                f"at {sandbox_dir} (need chr_, cast_, loc_; missing {missing})"
+            )
     return result
 
 
