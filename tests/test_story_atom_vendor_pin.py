@@ -244,3 +244,50 @@ def test_storyatom_packet_modules_stay_valid_on_python_311() -> None:
             f"{name} still flattens newlines inside an f-string expression"
         )
         assert "def _one_line(" in text, f"{name} must flatten outside f-strings"
+
+
+def test_storyatom_keeps_extras_in_presence_not_featured_cast() -> None:
+    """The Bauxum Test stills job died on xtr_publisher inside cast_age_state[].
+
+    Extras have no age/wardrobe graph. The consume-only frame worker refuses
+    authored gaps, so a supporting body packaged as featured cast blanks the
+    prompt and blocks every still. Prefix classification is mechanical.
+    """
+    vendor_root = REPO_ROOT / "vendors" / vendor_pins.STORY_SUBMODULE
+    if not (vendor_root / "storyatom" / "package" / "contracts.py").is_file():
+        pytest.skip("story-atom submodule is not checked out in this tree")
+    import sys
+
+    path = str(vendor_root.resolve())
+    if path not in sys.path:
+        sys.path.insert(0, path)
+    from storyatom.package.contracts import frame_package, picture_reference_bindings
+
+    frame = {
+        "cid": "frame_scene_0001_0002",
+        "shot": "medium",
+        "angle": "level",
+        "composition": "Bowen's fist drives toward the publisher.",
+        "cast_age_state": [
+            {
+                "cast_id": "cast_bowen",
+                "age_id": "age_bowen_adult",
+                "state_id": "state_bowen_industry_gathering",
+                "condition_state_ids": [],
+            },
+            {
+                "cast_id": "xtr_publisher",
+                "age_id": "",
+                "state_id": "",
+                "condition_state_ids": [],
+            },
+        ],
+        "presence": [{"xtr_id": "xtr_publisher", "band": "adult", "state": ""}],
+    }
+    bindings = picture_reference_bindings(frame)
+    assert [row["cast_id"] for row in bindings["cast"]] == ["cast_bowen"]
+    assert bindings["presence"] == ["xtr_publisher"]
+    found = frame_package([frame])
+    assert found.packages[0]["provider_ready"] is True
+    assert found.packages[0]["prompt"]
+    assert found.gaps == []
