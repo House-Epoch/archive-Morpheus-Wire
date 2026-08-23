@@ -280,7 +280,12 @@ function WorkflowDiagnosticsModal({
   loading: boolean;
   scanning: boolean;
   error: string | null;
-  failedWorker: { id: string; message: string | null } | null;
+  failedWorker: {
+    id: string;
+    message: string | null;
+    failureCause?: string | null;
+    failureExcerpt?: string | null;
+  } | null;
   onClose(): void;
   onRefresh(): void;
   onScan(): void;
@@ -460,9 +465,15 @@ export function WorkflowDiagnosticsButton({ projectId }: WorkflowDiagnosticsButt
     ) {
       return null;
     }
+    // primaryWorker may be synthesized from execution or pipeline-blocked
+    // state, and those carry no excerpt. Only the durable queue row does, so
+    // prefer the matching entry in `workers` and fall back to the derived one.
+    const durable = workers.find((worker) => worker.id === primaryWorker.id) ?? null;
     return {
       id: primaryWorker.id,
       message: primaryWorker.subProgress?.lastFailureMessage ?? primaryWorker.message ?? null,
+      failureCause: durable?.failureCause ?? primaryWorker.failureCause ?? null,
+      failureExcerpt: durable?.failureExcerpt ?? primaryWorker.failureExcerpt ?? null,
       generationKey: retryFailureGenerationKey(primaryWorker),
     };
   }, [
