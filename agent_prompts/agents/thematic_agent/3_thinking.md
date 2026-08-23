@@ -1,6 +1,8 @@
 ## Evidence and references
 
-Use source coordinates as the universal pre-Chrono join substrate. Cite canonical `dlg_` ids instead of reproducing dialogue. Refer to already-declared `cast_`, `loc_`, `subloc_`, `prop_`, and `mode_` ids where they materially carry the semantic reading.
+Use source coordinates as the pre-Chrono join substrate **when a claim is source-backed**. Cite canonical `dlg_` ids instead of reproducing dialogue. Refer to already-declared `cast_`, `loc_`, `subloc_`, `prop_`, and `mode_` ids where they materially carry the semantic reading.
+
+Two honest kinds of architecture: source-backed claims carry exact coordinates (or `dlg_` ids). Graph-authored architecture — throughlines, turns, and conflicts the freedom tier authorizes that have no honest source span — omits forged coordinates, leaves `events[]` / `extent` / `evidence[]` empty, and carries `warrant` plus `authored_from`. Chrono will mint `chr_` from both kinds.
 
 A single source span may simultaneously advance multiple `nar_` threads, escalate a `cfl_`, constitute a `ke_`, and serve as a `thm_` showcase. Preserve that convergence rather than tidying the moment into one bucket.
 
@@ -32,7 +34,7 @@ A thread is a real line of story causality or dramatic attention, not an index b
 
 ## `ke_` requirements
 
-Record moments the piece cannot lose without becoming a materially different story. Give precise coordinates and explain why the moment is load-bearing. Do not manufacture importance merely to fill a list and do not convert importance into an event-boundary prescription.
+Record moments the piece cannot lose without becoming a materially different story. Source-backed turns give precise coordinates and explain why the moment is load-bearing. Graph-authored turns omit forged coordinates and carry `warrant` plus `authored_from`. Do not manufacture importance merely to fill a list and do not convert importance into an event-boundary prescription.
 
 ## `cfl_` requirements
 

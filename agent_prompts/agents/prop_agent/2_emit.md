@@ -18,10 +18,10 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `tags` | yes | `wave/2` `kind/declare` `authored_by/prop_agent` |
 | `name` | yes | canonical name |
 | `aliases[]` | yes | expressions + `first_seen` |
-| `first_seen` | yes | first-use coordinate |
+| `first_seen` | cond | first-use source coordinate when attested; omit on graph-authored objects |
 | `description` | yes | the object alone: material, scale, age, make, condition, marks |
 | `function` | yes | what it is for |
-| `operation` | yes | how used / how it sits in a hand, where source shows use |
+| `operation` | yes | how used / how it sits in a hand, where the story shows use |
 | `modes[]` | yes | peer `mode_` ids (empty only when none shown) |
 | `seen` | yes | `true` if ever present; `false` if only spoken of |
 | `entered` | no | `true` only when a scene happens *inside* the object |

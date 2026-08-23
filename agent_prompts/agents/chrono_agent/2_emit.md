@@ -6,7 +6,7 @@ Agent: `chrono_agent`.
 Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
 
 ## You mint
-`lane_` and `chr_` only. Lanes first (named, not zero-padded), then bullets in **source** order (`chr_0001`, zero-padded four). Never mint any other prefix. Never reuse or restart counters.
+`lane_` and `chr_` only. Lanes first (named, not zero-padded), then bullets in mint order (`chr_0001`, zero-padded four). Source-backed bullets keep source order; graph-authored bullets take their place in the same list. Never mint any other prefix. Never reuse or restart counters.
 
 ## Field contract
 
@@ -15,14 +15,14 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | Field | Req | Contents |
 |------|-----|----------|
 | `cid` | yes | `lane_2` -- ordinal, not zero-padded |
-| `name` | yes | lane in the source's terms |
+| `name` | yes | lane in the story's terms |
 | `relation` | yes | `present` · `prior` · `later` · `parallel` · `unplaced` |
 
 ### `chr_` bullet
 
 | Field | Req | Contents |
 |------|-----|----------|
-| `cid` | yes | `chr_0031` -- sequential in source order |
+| `cid` | yes | `chr_0031` -- sequential in mint/index order; source-backed bullets follow source order |
 | `lane` | yes | owning `lane_` id |
 | `line` | yes | short what-is-going-on in ids; or brief verbal-act cue when speech is needed without `dlg_` (never conversation) |
 | `grain` | yes | scope unit string -- identical on every bullet |
@@ -32,7 +32,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `lane_seq` | yes | position within its lane |
 | `grain_check` | pos | on position-statement bullets -- row reached and rows/event |
 | `sweep_close` | last | on final bullet only -- last row, event count, no-cap claim, opening vs closing density, unclaimed rows |
-| `warrant` / `authored_from` | graph | graph-authored events only |
+| `warrant` / `authored_from` | graph | graph-authored events only -- omit `extent`, invent no `dlg_`, tag `attested/required` and the `freedom/` tier |
 | `edges[]` | yes | on every `chr_`: `delivers` each `dialogue[]` id; `participates_in` each `cast_` / `xtr_` / `crd_` / `prop_` / `loc_` / `subloc_` in `participants[]`. `mode_` stays a field. No `arc_` edge. |
 
 ### Required edges (each `chr_`)
@@ -42,7 +42,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `delivers` | each `dialogue[]` id | always when `dialogue[]` is non-empty |
 | `participates_in` | each `cast_` / `xtr_` / `crd_` / `prop_` / `loc_` / `subloc_` in `participants[]` | always |
 
-Disperse each `dlg_` onto the event that delivers it, in the field and as a `delivers` edge. Index to the last source row. One grain end to end; no density cap.
+Disperse each `dlg_` onto the event that delivers it, in the field and as a `delivers` edge. Every source row sits inside some source-backed `extent`. Graph-authored bullets omit `extent` and do not claim rows. One grain end to end; no density cap.
 
 Scope deltas (append into `sweep_close` / first `grain_check` as applicable): comic -- count of bullets naming nobody visible; short-film -- unclaimed ranges + longest content; trailer -- project density vs shot count, longest uncovered stretch.
 
@@ -130,6 +130,31 @@ Scope deltas (append into `sweep_close` / first `grain_check` as applicable): co
         {"to": "subloc_harbour_countinghouse", "type": "participates_in"}
       ],
       "grain_check": "at r0451 -- 32 events over r0001-r0451, 451 / 32 = 14.1 rows/event"
+    },
+    {
+      "cid": "chr_0035",
+      "tags": {
+        "wave": "3",
+        "kind": "index",
+        "scope": "feature-length",
+        "authored_by": "chrono_agent",
+        "attested": "required",
+        "freedom": "balanced"
+      },
+      "lane": "lane_1",
+      "line": "cast_ren chooses the costly course required by ke_ledger_refused",
+      "grain": "a change that advances a thread or discloses something",
+      "participants": ["cast_ren", "cast_sett", "prop_ledger", "subloc_harbour_countinghouse"],
+      "dialogue": [],
+      "lane_seq": 21,
+      "authored_from": ["nar_the_ledger", "ke_ledger_refused", "cfl_debt_called_in"],
+      "warrant": "ke_ledger_refused requires this choice to turn cfl_debt_called_in and advance nar_the_ledger",
+      "edges": [
+        {"to": "cast_ren", "type": "participates_in"},
+        {"to": "cast_sett", "type": "participates_in"},
+        {"to": "prop_ledger", "type": "participates_in"},
+        {"to": "subloc_harbour_countinghouse", "type": "participates_in"}
+      ]
     },
     {
       "cid": "chr_0034",

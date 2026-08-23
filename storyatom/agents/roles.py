@@ -391,7 +391,8 @@ def _clip(text: str, limit: int) -> str:
 
 
 def output_mandate(agent: str) -> str:
-    return _with_example(_mandate_body(agent), agent, example_document(agent))
+    """Segment 8 — same document the runner seats: envelope plus ``2_emit.md``."""
+    return default_prompts().output_mandate(agent)
 
 
 def _mandate_body(agent: str) -> str:

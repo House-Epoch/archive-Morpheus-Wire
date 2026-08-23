@@ -168,6 +168,22 @@ Line shape — this is the fence the mandate embeds, and it is the answer to one
       "edges": [{"to": "chr_0040", "type": "belongs_to"}]
     },
     {
+      "cid": "dlgx_chr_0042_0001",
+      "tags": {"wave": "3.2", "kind": "compose", "scope": "full-feature", "authored_by": "dlgx_agent", "freedom": "creative"},
+      "speaker": "cast_ren",
+      "addressee": ["cast_sett"],
+      "text": "If I walk out with it shut, I am the man who never called it.",
+      "chr_id": "chr_0042",
+      "exchange": 5,
+      "seq": 1,
+      "mode": "spoken",
+      "delivery": "said to the book first, then to Sett",
+      "freedom": "creative",
+      "evidence": [],
+      "warrant": "Graph-authored chr_0042; dialogue[] empty; write the complete exchange the event requires.",
+      "edges": [{"to": "chr_0042", "type": "belongs_to"}]
+    },
+    {
       "cid": "dlgx_chr_0033_0001",
       "tags": {"wave": "3.2", "kind": "compose", "scope": "full-feature", "authored_by": "dlgx_agent", "freedom": "balanced"},
       "speaker": "xtr_quay_caller_1",
@@ -230,6 +246,15 @@ Roster shape — the roster call uses `roster` with `nodes` empty:
       "pass": "fill",
       "rule": "BALANCED -- dlg_0002 is quoted and stays; dlg_0001 is indirect (Marco reported the vanishings) so that saying has no words yet; write it and reword dlg_0001. A quote on the same event does not make the report playable",
       "evidence": ["(r0009-r0012)"]
+    },
+    {
+      "exchange": 5,
+      "chr_ids": ["chr_0042"],
+      "cast_ids": ["cast_ren", "cast_sett"],
+      "source_state": "narrates",
+      "pass": "invent",
+      "rule": "CREATIVE -- chr_0042 is graph-authored with empty dialogue[]; write the complete original exchange",
+      "evidence": []
     }
   ],
   "nodes": [],

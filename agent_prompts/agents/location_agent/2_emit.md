@@ -18,7 +18,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `tags` | yes | `wave/2` `kind/declare` `authored_by/location_agent` |
 | `name` | yes | canonical name |
 | `aliases[]` | yes | expressions + `first_seen` |
-| `first_seen` | yes | first-use coordinate |
+| `first_seen` | cond | first-use source coordinate when attested; omit on graph-authored places |
 | `scale` | yes | `region` · `settlement` · `building` · `room` · `vehicle` · `open ground` |
 | `description` | yes | what the place *is* -- write first; slices elaborate, do not replace |
 | `has_exterior` / `has_interior` | yes | declared booleans (+ reason in prose fields as needed) |
@@ -39,7 +39,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 
 | Key | Req | Contents |
 |------|-----|----------|
-| `coverage` | roster call | one statement of the full-source sweep: settings, ground between them, spoken-only places, unplaced stretches |
+| `coverage` | roster call | one statement of the sweep: settings the story uses, ground between them, spoken-only places, unplaced stretches |
 
 ## Fail conditions
 - Wrong prefix; `subloc_` missing parent place slug; missing `belongs_to` on `subloc_`
