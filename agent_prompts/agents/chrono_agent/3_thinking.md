@@ -29,9 +29,11 @@ Nothing that matters to how the piece plays should be overlooked.
 
 Top to bottom, the `line` values should let someone rebuild what occurred and what was
 present to experience: who moved, what they did, what turned, what chatter landed, what
-environment was established around them. There is no target count. Grain may produce many
-bullets; that is correct when each bullet is a real happening and the picture of the
-stretch is complete.
+environment was established around them. Grain may produce many bullets; that is correct
+when each bullet is a real happening. When this payload names a **commissioned size**,
+that is the scale of the **authored story**, not a hint to ignore. Do not manufacture
+count by splitting one source beat. Under CREATIVE, events the seed never narrated omit
+`extent` and carry `warrant` + `authored_from`.
 
 **A party is not thin because it is loud.** A party has dancing, chatter, approaches,
 watching, drinks, wins, stalls, and the environment coming into being. If it pertains to

@@ -300,17 +300,17 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
     def test_tiers_are_extract_fill_generate(self) -> None:
         text = " ".join(_prompt("chrono_agent", "creative").split())
         self.assertIn("STRICT extracts. BALANCED fills. CREATIVE generates.", text)
-        self.assertIn("write the missing hours", text)
+        self.assertIn("author a complete story larger than the seed", text)
         self.assertIn("four-bullet transcript", text)
 
     def test_creative_prevention_grows_the_seed_instead_of_locking_the_arc(self) -> None:
         policy = _policy("creative")
-        self.assertIn("generate the missing hours", policy.freedom.prevention)
-        self.assertIn("not replace it with a different story", policy.freedom.prevention)
+        self.assertIn("author the missing plot", policy.freedom.prevention)
+        self.assertIn("larger than the seed", policy.freedom.prevention)
         self.assertNotIn("not extend it", policy.freedom.prevention)
         self.assertNotIn("reinforce that arc", policy.freedom.prevention)
         shared = policy.directive_block(source_rows=10)
-        self.assertIn("generate the missing hours", shared)
+        self.assertIn("author the missing plot", shared)
         self.assertIn("# RUN SETTINGS", shared)
         self.assertIn("They are not a contract", shared)
         self.assertNotIn("Your only size rule is complete coverage", shared)
@@ -350,7 +350,7 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
         )
         self.assertIn("## THE COMMISSIONED SIZE — 24 frames", text)
         self.assertIn("commissioned size", text)
-        self.assertIn("scale of the story you must", text)
+        self.assertIn("scale of the **full story** you", text)
 
     def test_creative_scene_grounds_selection_to_the_budget(self) -> None:
         text = _prompt("scene_agent", "creative")

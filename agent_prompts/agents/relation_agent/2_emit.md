@@ -3,7 +3,7 @@
 Agent: `relation_agent`.
 
 ## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys `nodes`, `edges`, `has_more`, `dangling`). `dangling[]` is envelope-level, never a node field. Omit `dangling` when every endpoint exists — do not emit `"dangling": null`.
 
 ## You mint
 `rel_` only -- ordinal, mint order, zero-padded four. Never mint endpoints. Missing upstream endpoints go in top-level `dangling[]`, not invented ids.

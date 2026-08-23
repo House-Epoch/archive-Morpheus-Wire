@@ -1869,16 +1869,16 @@ class WaveRunner:
             if spec.name == "chrono_agent":
                 ask_prefix = (
                     "CREATIVE STORY AUTHORSHIP IS YOUR PRIMARY TASK FOR THIS CALL. "
-                    "The source is the seed, not the finished event list. Design the "
-                    "complete story this scope can carry — people wanting things under "
-                    "pressure, choosing, paying for it — then write that story as the "
-                    "event list. Do not stop when the literal source rows are covered. "
-                    "Hours the seed skipped still need events. Source-backed events keep "
-                    "honest extents and exact dlg_ claims. Graph-authored events omit "
-                    "extent, mint no dlg_, and carry authored_from plus a warrant that "
-                    "says why they exist, using the exact upstream ids that require "
-                    "them. Never fake a source coordinate or a dialogue id. Scope says "
-                    "how complete the piece must feel. It is not an event quota.\n\n"
+                    "The source is the seed, not the finished event list. Design a "
+                    "complete larger story this scope can carry — people wanting "
+                    "things under pressure, choosing, paying for it — then write that "
+                    "story as the event list. Covering every source row is the floor, "
+                    "not the piece. Most of a short seed's index should be "
+                    "graph-authored hours the seed never narrated (omit extent; "
+                    "warrant + authored_from). Do not split one seed sentence into "
+                    "two extents to look bigger. Never fake a source coordinate or a "
+                    "dialogue id. If a commissioned size is in this payload, write "
+                    "toward that many distinct happenings.\n\n"
                 )
             elif spec.name == "dlgx_agent":
                 if target:

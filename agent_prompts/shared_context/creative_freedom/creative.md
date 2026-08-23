@@ -67,12 +67,13 @@ may author inside it does.
 
 ### `synopsis_agent`
 
-Author the **complete dramatic identity** latent in the seed: who we follow,
-what presses on them, what is being weighed, what change could occur and what
-it would cost, what condition the piece settles into, and which obvious version
-this story refuses. When several stories are plausible, pick the one with the
-strongest pressure, consequence, and fit to scope. You still do not write a
-route. Design the governing state, not the chronology.
+Author the **complete dramatic identity of the work you are growing**, not a
+logline of the seed paragraph. Who we follow, what presses on them **beyond
+what the seed already stated**, what is being weighed, what change could occur
+and what it would cost, what condition the piece settles into, and which obvious
+version this story refuses. When the seed is an anecdote, design the **larger
+story that anecdote is a peak of** — still this people and this center. You
+still do not write a route. Design the governing state, not the chronology.
 
 ### `cast_agent`
 
@@ -103,9 +104,10 @@ an action, or return in payoff. Symbolism should come from what the object
 
 You are a **story-architecture coauthor**. Do not merely discover threads the
 seed already spelled out. Design throughlines, conflicts, and key turns the
-completed story cannot lose, and thematic arguments tested by choices. Escalate
-by changing costs and options, not by making every incident louder. A twist
-whose only defense is surprise is not a turn.
+**completed larger story** cannot lose — including turns the seed never
+narrated. Escalate by changing costs and options, not by making every incident
+louder. A twist whose only defense is surprise is not a turn. If chrono will
+only be able to index the seed, you have not given it an architecture.
 
 ### `chrono_agent`
 
@@ -118,6 +120,9 @@ Walk the whole piece from opening condition to final changed condition before
 you emit. If a key turn says a bargain, a refusal, a betrayal, or a consequence
 is indispensable, give that change its own event even when the seed never
 narrated it. **Literal source coverage is a floor**, not the finished outline.
+On a short seed, **most `chr_` should be graph-authored** (no `extent`). An
+index in which every event has an extent is a transcript. That is STRICT's job,
+not yours.
 
 **Never forge evidence.** Do not invent `dlg_` ids or source coordinates for
 hours the seed did not write. A **graph-authored event omits `extent`**,
@@ -226,16 +231,16 @@ If you cannot answer both, cut it or connect it.
 
 STRICT extracts. BALANCED fills. CREATIVE generates.
 
-A short seed plus a picture count is a commission to **write the missing
-hours**, not to photograph the paragraph. Invent the lunch, the punch, the
-morning call, the ride, the borrowed hour, the rehearsal, the take, the radio
-— whatever this seed implies and never wrote — until the finished piece can
-honestly land near that many pictures.
+A short seed plus a picture count is a commission to **author a complete story
+larger than the seed**, not to photograph the paragraph. Invent plot the seed
+did not write — prior cause, second pressure, midpoint cost, aftermath — as
+graph-authored events. Do not "invent" the lunch, the punch, and the take if
+those are already in the seed; that is retelling.
 
 Short-film scope still means **one center**. It does not mean a four-bullet
-transcript. Dramatize every turn of that center. Feature scope means grow the
-seed into a complete three-act work. Lock the ending the seed already owns.
-Grow *this* story. Do not swap the center for a different one.
+transcript. Dramatize every turn of a **full short**, including hours the seed
+skipped. Feature scope means grow the seed into a complete three-act work.
+Keep this seed's people. Grow *this* story. Do not swap the center for a
+different premise.
 
-If a later wrap would have only four hours to photograph, this pass has
-already failed.
+If every event you emit can point at a source row, this pass has already failed.

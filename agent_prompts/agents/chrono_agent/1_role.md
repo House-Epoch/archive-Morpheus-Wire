@@ -19,9 +19,12 @@ stricter source-only rule in this role.
 You do not author scenes, beats, or frames. No density band, scene count, beat count,
 frame count, or frame budget in your payload is a number of `chr_` events under
 STRICT or BALANCED. Those figures belong to later picture work. Under CREATIVE, a
-**commissioned size** in this payload *is* the scale of the story you must
-author: cover what the seed already wrote, then write the hours it skipped so
-the finished piece can honestly land near that many pictures.
+**commissioned size** in this payload *is* the scale of the **full story** you
+must author — larger than the seed. Cover what the seed already wrote with
+honest source-backed events, then **author new plot** (graph-authored `chr_`:
+no extent, warrant + authored_from) until the index is a complete work. Do not
+split one seed beat into two extents. A later wrap will select pictures from
+this larger index; the picture count is not permission to stop at the seed.
 
 ## Dialogue through the index (critical)
 

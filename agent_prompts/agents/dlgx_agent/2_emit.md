@@ -92,6 +92,7 @@ Emit **evidence, never extent**. Empty evidence + honest graph warrant is valid.
 - Consequential dialogue on `xtr_`/`crd_`; ambient lines that change story
 - Ratio quotas; extent fields; minting outside `dlgx_`
 - Authored line with no `belongs_to` edge to its `chr_id`
+- An **exchange line call** that returns `"nodes": []` with no `roster` — that drops the exchange; mint the `dlgx_` rows this call owns. Empty `nodes` is legal **only** on the roster call (with `roster[]` filled)
 - Prose / markdown / second object instead of one JSON envelope
 
 ## A worked answer — `dlgx_agent`

@@ -76,18 +76,25 @@ class FrameBudgetSeatingTest(unittest.TestCase):
             with self.subTest(agent=agent):
                 text = self.prompts.role_prompt(agent, policy)
                 self.assertIn(SIZE_HEADING, text)
-                self.assertIn("12 distinct happenings", text)
+                self.assertIn("24 distinct happenings", text)
                 self.assertNotIn("## THE FRAME BUDGET —", text)
         scene = self.prompts.role_prompt("scene_agent", policy)
         self.assertIn(BUDGET_HEADING, scene)
         self.assertIn("Ground the selection to the budget", scene)
         self.assertNotIn("## THE COMMISSIONED SIZE —", scene)
 
-    def test_creative_48_commissions_twenty_four_happenings(self) -> None:
+    def test_creative_48_commissions_one_happening_per_picture(self) -> None:
         policy = self.policy(frame_budget=48, freedom="creative")
         chrono = self.prompts.role_prompt("chrono_agent", policy)
         self.assertIn("## THE COMMISSIONED SIZE — 48 frames", chrono)
-        self.assertIn("24 distinct happenings", chrono)
+        self.assertIn("48 distinct happenings", chrono)
+
+    def test_creative_8_still_commissions_a_full_story(self) -> None:
+        policy = self.policy(frame_budget=8, freedom="creative")
+        chrono = self.prompts.role_prompt("chrono_agent", policy)
+        self.assertIn("20 distinct happenings", chrono)
+        self.assertIn("Splitting one seed beat into two", chrono)
+        self.assertNotIn("invent the lunch, the punch", chrono)
 
     def test_strict_and_balanced_never_commission_a_generation_size(self) -> None:
         for freedom in ("strict", "balanced"):

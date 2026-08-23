@@ -618,8 +618,8 @@ class TestOneCallPerTarget(RunnerTestCase):
         ask = self.client.asks()[0]
         self.assertTrue(ask.startswith("CREATIVE STORY AUTHORSHIP IS YOUR PRIMARY TASK"))
         self.assertIn("source is the seed, not the finished event list", ask)
-        self.assertIn("Do not stop when the literal source rows are covered", ask)
-        self.assertIn("Graph-authored events omit extent", ask)
+        self.assertIn("Covering every source row is the floor", ask)
+        self.assertIn("graph-authored hours", ask)
         self.assertIn("authored_from", ask)
 
     def test_balanced_chrono_receives_fulfillment_not_creative_coauthorship(self) -> None:
@@ -2479,8 +2479,8 @@ class TestRosterShapes(RunnerTestCase):
         self.assertIn("complete canonical chr_ story", roster_ask)
         self.assertNotIn("exchange in the source", roster_ask)
         self.assertTrue(exchange_ask.startswith("CREATIVE SCRIPT AUTHORSHIP IS YOUR PRIMARY TASK"))
-        self.assertIn("complete playable dialogue action", exchange_ask)
-        self.assertIn("not a ceiling on authored dialogue", exchange_ask)
+        self.assertIn("complete playable dialogue this exchange needs", exchange_ask)
+        self.assertIn("not a ceiling", exchange_ask)
 
     def test_balanced_dlgx_final_asks_fulfill_without_creative_coauthorship(self) -> None:
         def responder(n, _user):

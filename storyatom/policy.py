@@ -241,11 +241,12 @@ _CONTAINER_FOR_AGENT: dict[str, str] = {
 # the quiet ones, coverage stays complete, and the piece is silently reweighted so
 # every downstream selection treats the quiet third as minor.
 _GRAIN_RULE = (
-    " Apply this one unit to the whole source, end to end. A quiet stretch indexed "
-    "coarsely and a loud one indexed finely is not compression, it is a distortion "
-    "of what the story spends its time on. There is no ceiling on how many events "
-    "result; the total is a consequence of the unit, never a target, and nothing "
-    "downstream compares it to anything."
+    " Apply this one unit to the whole story you are indexing — the seed plus "
+    "whatever freedom has already authorized — end to end. A quiet stretch "
+    "indexed coarsely and a loud one indexed finely is not compression, it is a "
+    "distortion of what the story spends its time on. There is no ceiling on how "
+    "many events result; the total is a consequence of the unit, never a target, "
+    "and nothing downstream compares it to anything."
 )
 
 
@@ -673,23 +674,37 @@ class RunPolicy:
         if budget is None or self.freedom.tier != "creative":
             return ""
         frames = budget.frame_budget
-        happenings = max(8, round(frames / 2))
+        # Picture count is what scene *selects*. The index must already be a
+        # complete story, and at least one happening per commissioned picture,
+        # never half the pictures (that made an 8-frame job commission 8
+        # retellings of a short seed).
+        happenings = max(20, frames)
         return "\n".join(
             [
                 f"## THE COMMISSIONED SIZE — {frames} frames",
                 "",
-                f"This job asked for about **{frames} pictures of genuine story**. "
-                f"That is the size of the piece you are writing — not {frames} "
-                "angles on four bullets a paragraph already contains.",
+                f"This job asked for about **{frames} pictures**. That is a later "
+                "wrap's selection budget, **not** the length of the story you "
+                "write here. You author a **complete piece** — larger than the "
+                "seed — so the wrap has a real story to choose from, not "
+                f"{frames} angles on the paragraph.",
                 "",
-                f"Write toward on the order of **{happenings} distinct happenings**, "
-                f"so a later wrap can honestly land near {frames} pictures. Cover "
-                "what the seed already wrote. Then invent the lunch, the punch, "
-                "the morning, the ride, the borrowed hour, the rehearsal, the "
-                "take, the radio — whatever this night implies and never wrote.",
+                f"Write toward on the order of **{happenings} distinct happenings**. "
+                "Cover every seed row with honest source-backed events (extent + "
+                "real dlg_ claims). Then **author the rest as graph-authored "
+                "events**: no extent, no invented dlg_, `warrant` + "
+                "`authored_from` naming the exact upstream ids (syn_ / nar_ / "
+                "cfl_ / ke_ / thm_) that require them. Tag `attested: required` "
+                "and `freedom: creative`.",
                 "",
-                "Lock the ending the seed already owns. Grow *this* story at the "
-                "commissioned size. Do not swap the center for a different one. "
+                "Graph-authored hours are **plot the seed never narrated**: a "
+                "prior cause, a second pressure, a midpoint choice and its cost, "
+                "an aftermath, a thread that returns. They are not a finer slice "
+                "of a sentence already covered. Splitting one seed beat into two "
+                "extents to hit the count is a failed pass.",
+                "",
+                "Keep this seed's people and dramatic center. Grow a **full "
+                "authored story** from it; do not swap in a different premise. "
                 "The number is a size to write toward, not a gate. Nothing trims "
                 "or pads your answer to make the count come out.",
                 "",
@@ -1445,13 +1460,14 @@ FREEDOMS: dict[str, FreedomPolicy] = {
             "climax, resolution, and the set-pieces that carry them"
         ),
         failure_mode=(
-            "the piece balloons into a different arc and a different ending; invented "
-            "subplots pull focus off the spine the seed actually carries"
+            "the index only retells the seed at finer grain, or the piece is "
+            "replaced by an unrelated premise with different people"
         ),
         prevention=(
-            "lock the ending you are growing toward, then generate the missing hours, "
-            "scenes, and talk that make a complete work of the commissioned size; "
-            "every addition must grow this seed, not replace it with a different story"
+            "keep this seed's center, then author the missing plot — prior cause, "
+            "second pressure, midpoint cost, aftermath — as graph-authored events "
+            "until the index is a complete work larger than the seed; scene will "
+            "select pictures from that larger story"
         ),
         dialogue=DialoguePolicy(
             add=True,
@@ -1478,10 +1494,10 @@ SCOPES: dict[str, ScopePolicy] = {
         # unit, and the unit is one movement.
         event_grain_directive=(
             "One event is one movement of the story — what someone does, from where "
-            "it starts to where it stops. This scope reads that unit at its finest "
-            "resolution: every distinct movement the source contains is indexed in "
-            "its own right, and nothing folds into a neighbour for being small or "
-            "quiet. Finer than a movement is not this wave's resolution. How many "
+            "it starts to where it stops. Index the work you are making: every "
+            "distinct movement of that work, whether it was in the seed or authored "
+            "upstream. Nothing folds into a neighbour for being small or quiet. "
+            "Finer than a movement is not this wave's resolution. How many "
             "turns are inside one, and how many pictures those turns take, are "
             "answered downstream by `beat_agent` and then `frame_agent`, off the "
             "bullet you write — so a movement is not two movements because it could "
@@ -1490,10 +1506,10 @@ SCOPES: dict[str, ScopePolicy] = {
         ),
         segmentation_directive=(
             "Group the chrono index into natural dramatic sequences — several chr_ "
-            "events per scene is the default. Every movement of the source is placed "
+            "events per scene is the default. Every movement of the film is placed "
             "somewhere; consecutive events of one continuous sequence share a scene. "
             "Never one scene per chr_ bullet. "
-            "Set has_more=true while source material remains unsegmented."
+            "Set has_more=true while the feature still has ungrouped story."
         ),
         dialogue_directive=(
             "Every spoken line is placed, by speaker, on the container that delivers it. "
@@ -1507,8 +1523,9 @@ SCOPES: dict[str, ScopePolicy] = {
             "carry the same pace is a failed sequence, not a steady one."
         ),
         coverage_rule=(
-            "The band compresses density, never chronology. Cover the source from its "
-            "beginning to its ending regardless of how tight the band is."
+            "The band compresses density, never chronology. The feature still has a "
+            "beginning, a turn, and an ending; tightness is how much is shown per "
+            "minute, not whether the story is allowed to exist."
         ),
         wave4_agent="scene_agent",
         wave5_agent="beat_agent",
@@ -1530,12 +1547,12 @@ SCOPES: dict[str, ScopePolicy] = {
         },
         floor_per_100_rows={"scene": 1.0},
         coverage_mode=(
-            "exhaustive coverage of the source in natural dramatic sequences — not "
+            "exhaustive coverage of the film in natural dramatic sequences — not "
             "one scene per chrono event"
         ),
         structure_directive=(
             "group the chrono index into natural scenes (continuous dramatic sequences); "
-            "every movement of the source appears inside some scene, but consecutive "
+            "every movement of the film appears inside some scene, but consecutive "
             "events of one sequence share a scene — never one scene per chr_ bullet"
         ),
         pacing_shape="wave — each act builds and releases, with the largest build before the climax",
@@ -1546,7 +1563,9 @@ SCOPES: dict[str, ScopePolicy] = {
         act_shape=("setup", "confrontation", "escalation", "climax", "resolution"),
         event_grain_directive=(
             "One event is a change that advances a thread or discloses something. "
-            "Incidental business folds into the event it accompanies." + _GRAIN_RULE
+            "Incidental business folds into the event it accompanies. Hours the "
+            "seed never narrated are still events when freedom has authorized them."
+            + _GRAIN_RULE
         ),
         segmentation_directive=(
             "A scene is a natural dramatic sequence — several chr_ events that hang "
@@ -1601,13 +1620,15 @@ SCOPES: dict[str, ScopePolicy] = {
         medium="short film, radical concentration",
         act_shape=("center established", "pressure", "turn", "residue"),
         event_grain_directive=(
-            "One event is a change that bears on the centre. Everything else folds up "
-            "into the event it serves." + _GRAIN_RULE
+            "One event is a change that bears on the short's dramatic center — "
+            "including authored hours when freedom allows. Fold only what does not "
+            "change a choice. Do not fold the story back down to the length of the "
+            "seed." + _GRAIN_RULE
         ),
         segmentation_directive=(
             "Prefer fewer containers with more inside them — a scene is a sequence, "
-            "several chr_ events thick, never one bullet per scene. Do not build "
-            "connective scenes; cut the bridge and trust the audience across the gap. "
+            "several chr_ events thick, never one bullet per scene. Skip tourism; "
+            "keep (and group) the hours that charge the center. "
             "Set has_more=true only while the center is not yet fully realised."
         ),
         dialogue_directive=(
@@ -1624,7 +1645,8 @@ SCOPES: dict[str, ScopePolicy] = {
         ),
         coverage_rule=(
             "The band compresses density, never the arc. The short still begins, turns "
-            "and ends — compression is achieved by cutting bridges, never by stopping early."
+            "and ends — compression is taste, never stopping the story early or "
+            "refusing authored hours that the center needs."
         ),
         wave4_agent="scene_agent",
         wave5_agent="beat_agent",
@@ -1644,7 +1666,9 @@ SCOPES: dict[str, ScopePolicy] = {
         coverage_mode="concentrated — one potent center, realised fully",
         structure_directive=(
             "take a single potent center — an idea, a relationship, an image — and "
-            "realise it through extreme economy; every beat serves that center or is cut"
+            "realise it as a complete short: beginning, pressure, turn, residue; "
+            "every beat serves that center or is cut, including authored hours the "
+            "center needs"
         ),
         pacing_shape=(
             "contrast — held stillness against sudden compression; the turn is where the "
@@ -1664,11 +1688,12 @@ SCOPES: dict[str, ScopePolicy] = {
         event_grain_directive=(
             "One event is one movement of the story, read at the resolution a page "
             "is cut from: what someone does, from where it starts to where it stops, "
-            "told so that there is something in it to see. Prefer the movement you "
-            "can point at over the one you can only summarise. Whether a moment "
-            "resolves to exactly one drawing is `panel_agent`'s question, asked "
-            "downstream with the whole page in view, and not a test your bullet has "
-            "to pass — index the motion and let the page be composed out of it."
+            "told so that there is something in it to see. Index the issue you are "
+            "making, including authored hours when freedom allows. Prefer the "
+            "movement you can point at over the one you can only summarise. Whether "
+            "a moment resolves to exactly one drawing is `panel_agent`'s question, "
+            "asked downstream with the whole page in view — index the motion and let "
+            "the page be composed out of it."
             + _GRAIN_RULE
         ),
         segmentation_directive=(

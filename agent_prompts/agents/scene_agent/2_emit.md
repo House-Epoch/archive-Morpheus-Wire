@@ -23,7 +23,7 @@ the scenes; unselected chrono ids stay unwrapped.
 | `narratives[]` | yes | primary `nar_` id(s) this sequence serves |
 | `title` | no | short human handle -- not a summary |
 | `act_position` | yes | one token/phrase from the scope act shape |
-| `location` | no | optional `loc_` / `subloc_` label for the sequence |
+| `location` | no | **one** `loc_` or `subloc_` id for the sequence — never two ids joined with `/`, never a prose label |
 | `edges[]` | no | `cites` to wrapped `chr_` and named `nar_` |
 
 Do not emit on the scene: long summary, `dialogue[]`, `movements[]`, cast/prop inventories, atmosphere, beat/event prose. Dialogue stays on `chr_.dialogue[]`.
@@ -38,6 +38,7 @@ Do not emit on the scene: long summary, `dialogue[]`, `movements[]`, cast/prop i
 - Dialogue, motion, or beat prose on the scene node
 - Story-order sort that erases flashbacks; delivery order is required
 - Prose / markdown / second object instead of one JSON envelope
+- `location` with two places (`loc_a / loc_b`) or a name instead of one registry id
 - Any coordinate field on the scene (extent is union of wrapped `chr_`)
 
 ## A worked answer — `scene_agent`

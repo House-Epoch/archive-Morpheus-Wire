@@ -3,7 +3,7 @@
 Agent: `faction_agent`.
 
 ## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys `nodes`, `edges`, `has_more`). If the source names no institution with a purpose, return `"nodes": []` and `"has_more": false` — still a complete envelope, not omitted keys and not a report object.
 
 ## You mint
 `fac_` only -- named slug from source name or descriptive handle. Never mint `cul_`, `cast_`, `xtr_`, `crd_`, `loc_`. Members point only; they are not nested nodes.

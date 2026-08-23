@@ -57,6 +57,7 @@ Plan enough clip time for that ledger before emitting:
    `clip_count == len(clips)`.
 
 ## Fail conditions
+- Empty body, markdown, or anything that is not one parseable JSON object
 - Patching any field but `video_clip_plan_v2`, or wrong/non-opener `video_` leaf
 - Frame owned twice / skipped / non-consecutive; missing opening anchor
 - Choosing too little primary + extension capacity for the final effective-dialogue ledger

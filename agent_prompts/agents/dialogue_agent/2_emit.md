@@ -3,7 +3,7 @@
 Agent: `dialogue_agent`.
 
 ## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys `nodes`, `edges`, `has_more`, `coverage`). Never emit JSON `null` — omit the key. Envelope keys only: do not put `coverage` inside a node.
 
 ## You mint
 `dlg_` only -- ordinal, source order, exclusive range printed in your slice. Never mint `cast_`, `xtr_`, `crd_`, `dlgx_`. One `dlg_` = one uninterrupted delivery. Do not reuse ids or close gaps.
@@ -13,7 +13,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | Field | Req | Contents |
 |------|-----|----------|
 | `cid` | yes | `dlg_` from this call's exclusive range, source order |
-| `speaker` | cond | `cast_` / `xtr_` / `crd_` when registry holds them; omit when absent |
+| `speaker` | cond | `cast_` / `xtr_` / `crd_` when registry holds them; **omit the key** on unnamed narration — never `"speaker": null` |
 | `speaker_gap` | cond | `{expression, first_seen}` -- source wording + first-use row; only when `speaker` omitted |
 | `addressee[]` | yes | `cast_` / `xtr_` / `crd_` ids when source establishes them (may be empty) |
 | `line` | yes | verbatim: speaker words on `quoted`/`thought`/`written`/`sung`; source sentence about the saying on `indirect`/`implied` |
@@ -39,6 +39,7 @@ Envelope also carries `coverage`: `{last_row_examined, source_last_row, silent[]
 - Rolling an implied or reported saying into a neighbouring `narration` node
 - Minting persons or `dlgx_`; renumbering / closing id gaps
 - Stopping before slice end; `has_more: true` without stating stop row in `coverage`
+- `"speaker": null` (or any JSON `null`); omit the key instead
 - Prose / markdown / second object instead of one JSON envelope
 
 ## A worked answer — `dialogue_agent`

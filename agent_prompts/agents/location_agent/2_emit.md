@@ -3,7 +3,7 @@
 Agent: `location_agent`.
 
 ## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys `nodes`, `edges`, `has_more`, `coverage`). Never emit JSON `null` — omit unused optional keys (`entrance`, `facing`, `orbital`, `radial`, `account_of`, `object_of`).
 
 ## You mint
 `loc_` (named) and owned `subloc_` (`subloc_<place_slug>_<room>`). Copy place slug from the parent `loc_` cid exactly -- place first, room second. Never mint `prop_`, `cast_`, or foreign ids inside `account_of` / `object_of`.
@@ -45,7 +45,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 - Wrong prefix; `subloc_` missing parent place slug; missing `belongs_to` on `subloc_`
 - Nested sublocs; wrong wrap for scale; compass bearings; weather in slices
 - `cast_` / `prop_` ids in `account_of` / `object_of`; dropping unentered or between-setting places
-- Overlapping variant spans; prose / markdown / second object instead of one JSON envelope
+- Overlapping variant spans; JSON `null` on unused wrap/account keys; prose / markdown / second object instead of one JSON envelope
 
 ## A worked answer — `location_agent`
 
@@ -71,7 +71,6 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
       "has_exterior": true,
       "has_interior": false,
       "facing": "the sea wall head at 000",
-      "entrance": null,
       "orbital": {
         "000": "Sea wall out from here; open sea beyond a flatter grey.",
         "060": "Shingle spit and the wrecked coal hulk at its end.",
@@ -80,10 +79,8 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
         "240": "Slip, tar-black and always wet.",
         "300": "West wall's inner face with rings and runoff channel."
       },
-      "radial": null,
       "sub_locations": ["subloc_harbour_countinghouse"],
       "entered": true,
-      "account_of": null,
       "variants": []
     },
     {
@@ -104,9 +101,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
       "description": "One room deeper than wide; counter two paces inside the door; one high small window; brass lamp over the counter; stone floor that holds the wet.",
       "has_exterior": false,
       "has_interior": true,
-      "facing": null,
       "entrance": "the street door at 000",
-      "orbital": null,
       "radial": {
         "000": "Street door, half-glazed green wavy glass.",
         "060": "High window and standing desk with the tide book.",
@@ -117,7 +112,6 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
       },
       "sub_locations": [],
       "entered": true,
-      "account_of": null,
       "variants": [],
       "edges": [{"to": "loc_harbour", "type": "belongs_to"}]
     }
