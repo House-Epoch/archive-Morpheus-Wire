@@ -72,13 +72,30 @@ def test_configured_worker_queue_capacity_uses_worker_max_fallback(monkeypatch) 
     assert configured_worker_queue_capacity() == 3
 
 
-def test_queue_job_matches_worker_origin_preserves_deploy_aliases() -> None:
-    assert queue_job_matches_worker_origin({"payload": {"worker_origin": "deploy"}}, "deploy-hermetic-v2")
-    assert queue_job_matches_worker_origin({"payload": {"worker_origin": "deploy-hermetic-v2"}}, "deploy")
-    assert queue_job_matches_worker_origin({"payload": {"worker_origin": "railway-prod"}}, "deploy-hermetic-v2")
-    assert queue_job_matches_worker_origin({"payload": {"worker_origin": "deploy-hermetic-v2"}}, "railway-prod")
-    assert not queue_job_matches_worker_origin({"payload": {"worker_origin": "local-dev"}}, "deploy")
-    assert not queue_job_matches_worker_origin({"payload": {"worker_origin": "local-dev"}}, "railway-prod")
+def test_the_retired_deploy_aliases_no_longer_reach_production() -> None:
+    """A container claims prod work only if it was configured for prod.
+
+    While `deploy` and `deploy-hermetic-v2` aliased into the lane, origin did
+    not identify a lane, and a stable-checkpoint worker five weeks stale claimed
+    live jobs under the old name (2026-08-23).
+    """
+    for retired in ("deploy", "deploy-hermetic-v2"):
+        assert not queue_job_matches_worker_origin(
+            {"payload": {"worker_origin": "railway-prod"}}, retired
+        )
+        assert not queue_job_matches_worker_origin(
+            {"payload": {"worker_origin": retired}}, "railway-prod"
+        )
+
+    assert queue_job_matches_worker_origin(
+        {"payload": {"worker_origin": "railway-prod"}}, "railway-prod"
+    )
+    # An untagged row is production: that is what web stamps with no explicit
+    # origin, so the default must not strand it.
+    assert queue_job_matches_worker_origin({"payload": {}}, "railway-prod")
+    assert not queue_job_matches_worker_origin(
+        {"payload": {"worker_origin": "local-dev"}}, "railway-prod"
+    )
 
 
 def test_style_maintenance_completion_does_not_hide_generation_failure() -> None:

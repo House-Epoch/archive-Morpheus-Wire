@@ -68,7 +68,10 @@ from persistence import (
     get_projects_persistence,
 )
 from persistence.pipeline_events import MORPHEUSWIRE_PIPELINE_EVENTS_TABLE
-from persistence.pipeline_jobs import MORPHEUSWIRE_PIPELINE_JOBS_TABLE
+from persistence.pipeline_jobs import (
+    MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
+    service_build_revision,
+)
 from core.logging import configure_logging, log_event
 from core.project_paths import (
     default_projects_root,
@@ -2776,17 +2779,20 @@ async def public_news_more_posts(limit: int = 20) -> dict[str, Any]:
 # CONCURRENCY_ROADMAP E3 — /version endpoint. Railway sets
 # RAILWAY_GIT_COMMIT_SHA on every build; we surface it (truncated) so
 # the frontend footer + ops queries can answer "which build is live?"
-# without grepping logs. `built_at` falls back to process start time
-# if the env didn't carry it.
-_VERSION_COMMIT = (
-    os.getenv("MORPHEUSWIRE_BUILD_REVISION")
-    or os.getenv("RAILWAY_GIT_COMMIT_SHA")
-    or os.getenv("GIT_COMMIT_SHA")
-    or os.getenv("SOURCE_COMMIT")
-    or os.getenv("RAILWAY_DEPLOYMENT_ID")
-    or ""
-)[:12] or "dev"
-_VERSION_BUILT_AT = os.getenv("RAILWAY_DEPLOYMENT_ID") or isoformat_from_timestamp(time.time())
+# without grepping logs.
+#
+# This resolves through the same helper the queue stamps jobs with, so
+# /version cannot disagree with what workers actually match on. It used to
+# resolve independently and fall back to RAILWAY_DEPLOYMENT_ID, which the claim
+# path deliberately rejects — so /version could report a deployment UUID as the
+# build while jobs carried "dev", and an operator confirming a rollout was
+# reading a number no worker ever compared against.
+_VERSION_COMMIT = service_build_revision()
+# A deployment id is an identity, not a time. Reporting it as builtAt made the
+# footer render a UUID where a timestamp belongs; it is surfaced under its own
+# key instead.
+_VERSION_BUILT_AT = isoformat_from_timestamp(time.time())
+_VERSION_DEPLOYMENT_ID = os.getenv("RAILWAY_DEPLOYMENT_ID") or ""
 
 
 API_VERSION = "1"
@@ -2801,6 +2807,7 @@ def _gateway_health_dependencies() -> _gateway_health.GatewayHealthDependencies:
     return _gateway_health.GatewayHealthDependencies(
         version_commit=_VERSION_COMMIT,
         version_built_at=_VERSION_BUILT_AT,
+        version_deployment_id=_VERSION_DEPLOYMENT_ID,
         api_version=API_VERSION,
         supabase_url=SUPABASE_URL,
         supabase_service_role_key=SUPABASE_SERVICE_ROLE_KEY,

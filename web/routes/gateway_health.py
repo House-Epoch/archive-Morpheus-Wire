@@ -23,6 +23,9 @@ class GatewayHealthDependencies:
     runtime_current_project_id: Callable[[], str | None]
     logger: logging.Logger
     client_error_writer: Callable[[dict[str, Any]], Awaitable[Any]] | None = None
+    # Reported beside the build so an operator can tell a redeploy of the same
+    # commit apart from a new one. Never used as the build identity itself.
+    version_deployment_id: str = ""
 
 
 def version_payload(deps: GatewayHealthDependencies) -> dict[str, Any]:
@@ -45,6 +48,7 @@ def version_payload(deps: GatewayHealthDependencies) -> dict[str, Any]:
     return {
         "commit": deps.version_commit,
         "builtAt": deps.version_built_at,
+        "deploymentId": deps.version_deployment_id,
         "service": "morpheuswire-gateway",
         "apiVersion": deps.api_version,
         "storyAtomRef": story_atom_ref,

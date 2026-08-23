@@ -23,7 +23,7 @@ def _client_for(deps: GatewayHealthDependencies) -> TestClient:
 def test_gateway_health_and_version_routes() -> None:
     deps = GatewayHealthDependencies(
         version_commit="abc123",
-        version_built_at="deploy-1",
+        version_built_at="2026-08-23T09:00:00+00:00",
         api_version="1",
         supabase_url="",
         supabase_service_role_key="",
@@ -32,6 +32,7 @@ def test_gateway_health_and_version_routes() -> None:
         runtime_running_count=lambda: 2,
         runtime_current_project_id=lambda: "project-a",
         logger=logging.getLogger("test"),
+        version_deployment_id="deploy-1",
     )
     client = _client_for(deps)
 
@@ -49,9 +50,13 @@ def test_gateway_health_and_version_routes() -> None:
     assert re.fullmatch(r"[0-9a-f]{40}", story_atom_pinned), story_atom_pinned
     # A drifted image must say so here rather than only when a job dies.
     assert version.pop("storyAtomPinMatches") is (story_atom_ref == story_atom_pinned)
+    # The deployment id rides beside the build, never as it: the claim path
+    # rejects deployment ids as revisions, so reporting one as `commit` would
+    # advertise a build no worker ever matches on.
     assert version == {
         "commit": "abc123",
-        "builtAt": "deploy-1",
+        "builtAt": "2026-08-23T09:00:00+00:00",
+        "deploymentId": "deploy-1",
         "service": "morpheuswire-gateway",
         "apiVersion": "1",
     }

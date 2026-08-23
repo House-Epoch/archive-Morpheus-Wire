@@ -47,7 +47,13 @@ def normalize_service_build_revision(raw: str | None) -> str:
     return "dev"
 
 
-def _current_service_build_revision() -> str:
+def service_build_revision() -> str:
+    """The build identity this process claims and stamps jobs with.
+
+    The single resolver for the whole service. Anything reporting a build to an
+    operator must come through here too, or /version can advertise a revision no
+    worker compares against (live 2026-08-23).
+    """
     # Prefer git SHAs shared by web + worker. Never stamp RAILWAY_DEPLOYMENT_ID
     # (even if something exported it into MORPHEUSWIRE_BUILD_REVISION).
     for key in (
@@ -66,6 +72,10 @@ def _current_service_build_revision() -> str:
             return "dev"
         # Non-empty but rejected (e.g. deployment UUID) — try next candidate.
     return "dev"
+
+
+# Back-compat name for existing call sites and tests.
+_current_service_build_revision = service_build_revision
 
 
 def _pipeline_payload_revision(payload: dict[str, Any]) -> str:

@@ -1,9 +1,16 @@
 """Shared production queue origin lane for web + workers.
 
 One logical prod lane scales multi-user: revision pins protect rolling deploys
-inside the lane; local-dev stays isolated. Historical names
-(``deploy``, ``deploy-hermetic-v2``) alias to the canonical ``railway-prod``
-stamp so mixed fleets cannot strand jobs between origins.
+inside the lane; local-dev stays isolated.
+
+The lane has exactly one name. ``deploy`` and ``deploy-hermetic-v2`` used to
+alias into it so a rename could not strand jobs, but an alias set means origin
+no longer identifies a lane: any container wearing any accepted name may claim
+production work. A stable-checkpoint worker on 2026-07-17 code stayed alive for
+five weeks behind failing redeploys and took live jobs as ``deploy-hermetic-v2``
+(2026-08-23). Migration 20260823085513 retired the aliases in data and in the
+claim RPC, so a container now claims production work only when it was
+deliberately configured for production.
 """
 
 from __future__ import annotations
@@ -11,13 +18,7 @@ from __future__ import annotations
 import os
 
 PROD_WORKER_ORIGIN = "railway-prod"
-PROD_WORKER_ORIGIN_ALIASES = frozenset(
-    {
-        "railway-prod",
-        "deploy",
-        "deploy-hermetic-v2",
-    }
-)
+PROD_WORKER_ORIGIN_ALIASES = frozenset({PROD_WORKER_ORIGIN})
 # Back-compat name used by older call sites / tests.
 DEPLOY_WORKER_ORIGIN_ALIASES = PROD_WORKER_ORIGIN_ALIASES
 

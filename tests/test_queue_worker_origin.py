@@ -20,7 +20,7 @@ def _with_stubbed_project(monkeypatch) -> None:
     )
 
 
-def test_untagged_queue_rows_match_deploy_hermetic_worker(monkeypatch) -> None:
+def test_untagged_queue_rows_match_the_prod_worker(monkeypatch) -> None:
     monkeypatch.delenv("MORPHEUSWIRE_WORKER_ORIGIN", raising=False)
     monkeypatch.delenv("MORPHEUSWIRE_LOCAL_DEV", raising=False)
     for name in (
@@ -37,10 +37,13 @@ def test_untagged_queue_rows_match_deploy_hermetic_worker(monkeypatch) -> None:
 
     assert server._resolve_worker_origin() == "railway-prod"
     assert server._queue_job_matches_current_worker_origin({"payload": {}})
-    assert server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "deploy"}})
-    assert server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "deploy-hermetic-v2"}})
     assert server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "railway-prod"}})
-    assert server._queue_job_matches_current_worker_origin({"payload": {"workerOrigin": "deploy-hermetic-v2"}})
+    assert server._queue_job_matches_current_worker_origin({"payload": {"workerOrigin": "railway-prod"}})
+    # Retired lane names are foreign now, so a stale fleet still answering to
+    # one of them cannot reach production work.
+    assert not server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "deploy"}})
+    assert not server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "deploy-hermetic-v2"}})
+    assert not server._queue_job_matches_current_worker_origin({"payload": {"workerOrigin": "deploy-hermetic-v2"}})
     assert not server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "local-dev"}})
     assert not server._queue_job_matches_current_worker_origin({"payload": {"workerOrigin": "local-dev"}})
 
@@ -72,7 +75,7 @@ def test_project_worker_payload_filters_foreign_origin_rows(monkeypatch) -> None
                     "target_phase": 5,
                     "active_phase": 5,
                     "progress": 50,
-                    "payload": {"worker_origin": "deploy-hermetic-v2"},
+                    "payload": {"worker_origin": "railway-prod"},
                 },
                 {
                     "id": "local-row",
@@ -92,7 +95,7 @@ def test_project_worker_payload_filters_foreign_origin_rows(monkeypatch) -> None
                 return []
             if filters.get("status") == "eq.running":
                 return [
-                    {"id": "deploy-row", "created_at": "2026-05-06T00:00:00+00:00", "payload": {"worker_origin": "deploy-hermetic-v2"}},
+                    {"id": "deploy-row", "created_at": "2026-05-06T00:00:00+00:00", "payload": {"worker_origin": "railway-prod"}},
                     {"id": "local-running-row", "created_at": "2026-05-06T00:00:01+00:00", "payload": {"worker_origin": "local-dev"}},
                 ]
             return [
@@ -110,13 +113,13 @@ def test_project_worker_payload_filters_foreign_origin_rows(monkeypatch) -> None
 
 def test_queue_positions_respect_parallel_worker_capacity() -> None:
     running_rows = [
-        {"id": "running-1", "payload": {"worker_origin": "deploy-hermetic-v2"}},
+        {"id": "running-1", "payload": {"worker_origin": "railway-prod"}},
     ]
     queued_rows = [
-        {"id": "queued-1", "payload": {"worker_origin": "deploy-hermetic-v2"}},
-        {"id": "queued-2", "payload": {"worker_origin": "deploy-hermetic-v2"}},
-        {"id": "queued-3", "payload": {"worker_origin": "deploy-hermetic-v2"}},
-        {"id": "queued-4", "payload": {"worker_origin": "deploy-hermetic-v2"}},
+        {"id": "queued-1", "payload": {"worker_origin": "railway-prod"}},
+        {"id": "queued-2", "payload": {"worker_origin": "railway-prod"}},
+        {"id": "queued-3", "payload": {"worker_origin": "railway-prod"}},
+        {"id": "queued-4", "payload": {"worker_origin": "railway-prod"}},
     ]
 
     positions = server._compute_queue_positions(
@@ -143,7 +146,7 @@ def test_queued_worker_payload_uses_slot_available_copy() -> None:
             "target_phase": 2,
             "active_phase": 1,
             "progress": 75,
-            "payload": {"worker_origin": "deploy-hermetic-v2", "subStage": {"label": "stale"}},
+            "payload": {"worker_origin": "railway-prod", "subStage": {"label": "stale"}},
         },
         queue_position=0,
     )
@@ -172,7 +175,7 @@ def test_project_worker_payload_marks_claimable_queued_rows(monkeypatch) -> None
                     "target_phase": 5,
                     "active_phase": 5,
                     "progress": 25,
-                    "payload": {"worker_origin": "deploy-hermetic-v2"},
+                    "payload": {"worker_origin": "railway-prod"},
                 },
             ]
 
@@ -182,10 +185,10 @@ def test_project_worker_payload_marks_claimable_queued_rows(monkeypatch) -> None
                 return []
             if filters.get("status") == "eq.running":
                 return [
-                    {"id": "running-row", "created_at": "2026-05-06T00:00:00+00:00", "payload": {"worker_origin": "deploy-hermetic-v2"}},
+                    {"id": "running-row", "created_at": "2026-05-06T00:00:00+00:00", "payload": {"worker_origin": "railway-prod"}},
                 ]
             return [
-                {"id": "target-queued-row", "created_at": "2026-05-06T00:00:01+00:00", "payload": {"worker_origin": "deploy-hermetic-v2"}},
+                {"id": "target-queued-row", "created_at": "2026-05-06T00:00:01+00:00", "payload": {"worker_origin": "railway-prod"}},
             ]
 
     monkeypatch.setattr(server, "get_pipeline_jobs_persistence", lambda _client: FakePersistence())

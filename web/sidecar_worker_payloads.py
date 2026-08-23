@@ -109,9 +109,9 @@ def service_build_revision() -> str:
 
     One resolver removes the whole class.
     """
-    from persistence.pipeline_jobs import _current_service_build_revision
+    from persistence.pipeline_jobs import service_build_revision as _resolve
 
-    return _current_service_build_revision()
+    return _resolve()
 
 
 def positive_int_env(*names: str, default: int) -> int:
