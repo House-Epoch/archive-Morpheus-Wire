@@ -45,6 +45,11 @@ if [[ "${MORPHEUSWIRE_PREFERRED_SPATIAL:-0}" == "1" ]]; then
   fi
 fi
 
+# Doctor expects a root .env file; secrets are supplied at runtime via dashboard.
+if [[ ! -f .env ]]; then
+  cp .env.example .env
+fi
+
 echo "[cloud-install] Verification"
 "${PY}" -m pipeline.testbed --doctor >/tmp/cloud-install-doctor.json
 "${PY}" - <<'PY'
