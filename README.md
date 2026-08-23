@@ -21,7 +21,112 @@ runs through a Python sidecar, gateway, and worker split.
 - Architecture workflow: `docs/Architecture/README.md`
 - Current work tracking: `docs/PROJECT_STATUS/ACTIVE_OBJECTS.md`
 - Agent output contracts: `docs/Architecture/AGENT_OUTPUT_CONTRACTS.md`
+- Vendored submodules: `docs/VENDORS.md`
 - Historical documents: `docs/archive/`
+
+## Vendored Story Atom
+
+Story Atom is the default story engine. It lives in a **separate private
+repository** vendored here as a git submodule at `vendors/story_atom`, and
+Morpheus talks to it **only by spawning a subprocess** — `python -m storyatom`
+with `cwd=vendors/story_atom`. Nothing in this repo imports it in-process, and
+`from vendors...` is never a valid import. Everything crossing the boundary is
+either an argv flag or a file in the project sandbox.
+
+Because it is a second repo on a second release cadence, most breakage here is
+a *coordination* failure rather than a code failure. The surfaces below are the
+complete set of places the two repos touch. Change one without the others and
+the vendor drifts silently — which has shipped a stale engine to production
+more than once.
+
+### Contact points
+
+| Surface | Where | What it does |
+| --- | --- | --- |
+| **Pin (source of truth)** | `vendors/STORY_ATOM_REF` | One 40-char sha. The image build and the runtime both read *this file*. |
+| **Pin (gitlink)** | `vendors/story_atom` submodule pointer | What this repo is written against. Tests require it to equal the pin file. |
+| Pin override | Railway `STORY_ATOM_REF` service var | Escape hatch that beats the pin file at build time. Currently unset — keep it that way. |
+| Image restore | `Dockerfile` (`ARG STORY_ATOM_REF=`) → `scripts/restore_story_atom.sh` | Railway does not populate submodules, so the build clones the pin. Needs `GITHUB_TOKEN`. |
+| Boot preflight | `bin/start-service.sh` | Refuses to start if the installed stamp ≠ the pin. |
+| Runtime spawn | `pipeline/storyatom/adapter.py` | `SubprocessStoryAtomEngine`; raises `StoryAtomUnavailableError` when absent. |
+| Runtime pin reader | `core/vendor_pins.py` | `STORY_ATOM_PINNED_REF`, `story_atom_installed_ref()`, `vendor_lineage_summary()`. |
+| Observability | `GET /version` | `storyAtomRef` (installed), `storyAtomPinnedRef` (expected), `storyAtomPinMatches`. |
+| Doctor | `pipeline/testbed` | `vendor_story_atom` check plus phase-0 `vendor lineage`. |
+| Guards | `tests/test_story_atom_vendor_pin.py` | Pin agreement, restore-script invariants, vendor compiles. |
+| Dev init | `scripts/cloud-install.sh`, `bin/local-dev.ps1` | `git submodule update --init vendors/story_atom`. |
+| Prose | `docs/VENDORS.md` | Why the current pin exists and what it changed. |
+
+### The Python version trap
+
+**This is the one that keeps recurring, and it is invisible locally.**
+
+Production runs **Python 3.11** (`Dockerfile` base, matched by CI). Story Atom
+is developed on **3.12**. Python 3.12 accepts f-string syntax that 3.11 rejects
+outright, so a vendor commit that is fully green in its own repo can still
+`SyntaxError` the instant Morpheus imports it — which is how a pin once took
+down *every* `atom_outline` job.
+
+You cannot catch this from a 3.12 machine. Measured, not assumed:
+
+| Check | Result on the offending source |
+| --- | --- |
+| `compile()` on 3.12 | passes |
+| `ast.parse(..., feature_version=(3, 11))` on 3.12 | **passes** — 3.12 changed the f-string *tokenizer*, and `feature_version` only gates grammar |
+| `compile()` on real 3.11 | `SyntaxError: f-string expression part cannot include a backslash` |
+
+So the guarantee lives in the build: `scripts/restore_story_atom.sh` runs
+`compileall` over the vendor with the image's own 3.11 on both exit paths. A
+bad pin now fails the deploy instead of failing every job that touches it.
+
+To check a candidate pin yourself before bumping:
+
+```sh
+docker run --rm -v "$PWD/vendors/story_atom:/v:ro" python:3.11-slim \
+  python -m compileall -q /v/storyatom
+```
+
+### Bumping the pin
+
+Land the change upstream on story-atom `main` first, then:
+
+```sh
+git -C vendors/story_atom fetch origin main
+git -C vendors/story_atom checkout <sha>
+python scripts/bump_story_atom.py          # writes the pin file AND stages the gitlink
+python scripts/bump_story_atom.py --check  # verify agreement at any time
+```
+
+Doing only one of the two edits is the single most repeated mistake against
+this vendor, because the working tree looks correct either way: the submodule
+sits at the new commit and the code runs locally. Only the committed gitlink
+disagrees, and only a test reads it.
+
+### Before you are done
+
+Bumping the pin or changing anything the vendor touches:
+
+- [ ] Vendor change is **merged upstream on `main`** — never pin a branch tip or an unpushed sha.
+- [ ] `python scripts/bump_story_atom.py --check` reports `agreed`.
+- [ ] Vendor compiles on **3.11** (build gate covers this; run the Docker command above to know before you push).
+- [ ] `pytest tests/test_story_atom_vendor_pin.py` passes.
+- [ ] `pytest tests/test_storyatom_packages.py` passes.
+- [ ] Compare the frozen smoke trace **before and after** your change:
+      `pytest tests/test_storyatom_package_smoke.py`. The absolute hash is
+      currently stale (see below), so what matters is whether *your* change
+      moves it. A hash that shifts is a real package-shape change — confirm it
+      was intended and say so in the commit.
+- [ ] `docs/VENDORS.md` says what the new pin changes and why.
+- [ ] Railway has **no** `STORY_ATOM_REF` service variable (it would silently beat your pin).
+- [ ] After deploy, `GET /version` shows `storyAtomPinMatches: true` and the expected sha.
+
+> **Known stale guard.** `tests/test_storyatom_package_smoke.py` asserts an
+> absolute trace hash that was last blessed 2026-08-19. Eight commits have
+> since changed `pipeline/storyatom/packages/`, at least one of them
+> legitimately moving the trace, and the expectation was never updated — so the
+> test has been failing and catching nothing. CI runs it, but CI has been
+> billing-blocked, so nothing raised it. Re-blessing the hash means reviewing
+> what those commits changed in the trace and confirming each shift was
+> intended; do not simply paste the new value in.
 
 ## Environment
 

@@ -24,6 +24,32 @@ case "${story_atom_ref}" in
 esac
 ref_stamp="${story_atom_dir}/.story_atom_ref"
 
+# Identity is not runnability. Every other check here answers "is this the
+# right commit?"; none answers "does this parse on the interpreter that will
+# run it?".
+#
+# Story Atom is developed on 3.12 (see its AGENTS.md) and this image is 3.11.
+# 3.12 accepts f-string syntax that 3.11 rejects outright (PEP 701), so a
+# vendor that is fully green in its own repo can still SyntaxError at import
+# here. It has, more than once: a pin reintroducing a backslash inside an
+# f-string expression took down every atom_outline job at
+# `import storyatom.package.outline`.
+#
+# This cannot be caught from a 3.12 machine. ast.parse(feature_version=(3,11))
+# does NOT reject it -- 3.12 changed the f-string tokenizer, not the grammar,
+# and feature_version only gates grammar. Compiling with the real interpreter
+# is the only honest check, so do it here, where the interpreter and the bytes
+# that ship are both the production ones. A bad pin then fails the build
+# instead of failing every job that touches the vendor.
+verify_story_atom_compiles() {
+  echo "checking story_atom parses on $(python -V 2>&1)"
+  if ! python -m compileall -q "${story_atom_dir}/storyatom"; then
+    echo "FATAL: story_atom ${story_atom_ref} does not compile on $(python -V 2>&1)." >&2
+    echo "The vendor is developed on 3.12; this image is 3.11. Fix it upstream and re-pin." >&2
+    exit 1
+  fi
+}
+
 # The installed ref, however this tree got here. `.git` is stripped after a
 # clone (below) to keep the runtime image small, so the stamp file is the only
 # durable record; a real submodule checkout still has `.git` to ask.
@@ -44,6 +70,9 @@ fi
 if [ -f "${story_atom_dir}/storyatom/__init__.py" ] \
   && [ "${installed_ref}" = "${story_atom_ref}" ]; then
   echo "story_atom present at pinned ref ${story_atom_ref}"
+  # Also gate the reuse path: a cached layer or a Railway checkout that did
+  # populate the submodule reaches production without ever being cloned here.
+  verify_story_atom_compiles
   exit 0
 fi
 
@@ -90,4 +119,5 @@ rm -rf "${story_atom_dir}/.git"
 
 test -f "${story_atom_dir}/storyatom/__init__.py" \
   || { echo "FATAL: vendors/story_atom still missing after fetch" >&2; exit 1; }
+verify_story_atom_compiles
 echo "story_atom installed at ${story_atom_ref}"

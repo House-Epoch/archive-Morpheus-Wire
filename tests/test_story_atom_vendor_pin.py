@@ -226,24 +226,53 @@ def test_the_dockerfile_and_restore_script_have_no_second_copy_of_the_pin() -> N
     assert re.search(r"no Story Atom pin.*\n\s*exit 1", script)
 
 
-def test_storyatom_packet_modules_stay_valid_on_python_311() -> None:
-    """Production workers parse Story Atom on 3.11.
+def test_storyatom_modules_compile_on_the_running_interpreter() -> None:
+    """Every vendor module must parse -- not just the two that broke before.
 
-    3.11 rejects a backslash inside an f-string expression. The Bauxum Test
-    ``atom_outline`` job died at import of ``storyatom.package.outline`` after
-    pin ``110a601`` reintroduced ``replace(chr(10), '\\\\n')`` in an f-string.
-    Flatten first; do not interpolate a backslash expression.
+    This replaces a guard that banned one literal (``replace(chr(10),``) in
+    two named files. That shape only ever catches the break that already
+    happened, and the 3.11 f-string SyntaxError came back anyway through a
+    different call in a different module.
+
+    Necessarily partial, and worth being honest about why: a 3.12 dev machine
+    cannot detect 3.11-only syntax at all. ``ast.parse(feature_version=(3,11))``
+    does not help either -- 3.12 changed the f-string *tokenizer*, not the
+    grammar, and ``feature_version`` only gates grammar (measured, it accepts
+    the offending source). The real guarantee is the build-time gate asserted
+    by the next test.
     """
-    package = REPO_ROOT / "vendors" / vendor_pins.STORY_SUBMODULE / "storyatom" / "package"
+    package = REPO_ROOT / "vendors" / vendor_pins.STORY_SUBMODULE / "storyatom"
     if not package.is_dir():
         pytest.skip("story-atom submodule is not checked out in this tree")
-    banned = "replace(chr(10),"
-    for name in ("outline.py", "scripts.py"):
-        text = (package / name).read_text(encoding="utf-8")
-        assert banned not in text, (
-            f"{name} still flattens newlines inside an f-string expression"
-        )
-        assert "def _one_line(" in text, f"{name} must flatten outside f-strings"
+    failures: list[str] = []
+    for path in sorted(package.rglob("*.py")):
+        try:
+            compile(path.read_text(encoding="utf-8"), str(path), "exec")
+        except SyntaxError as exc:
+            failures.append(f"{path.relative_to(package)}:{exc.lineno}: {exc.msg}")
+    assert not failures, "vendor modules do not compile:\n  " + "\n  ".join(failures)
+
+
+def test_restore_script_compiles_the_vendor_with_the_image_interpreter() -> None:
+    """The build is the only place the vendor meets 3.11 before production.
+
+    CI checks out no submodule and developers run 3.12, so nothing else ever
+    parses the vendor on the interpreter that will import it. Story Atom is
+    developed on 3.12 (its own AGENTS.md), which accepts f-string syntax 3.11
+    rejects, so a vendor fully green upstream can still SyntaxError at import
+    here -- it has, taking down every atom_outline job.
+
+    Both exits must be gated. The early return for "already at the pinned ref"
+    is reached by cached layers and by Railway checkouts that did populate the
+    submodule, so a vendor can reach production without ever being cloned.
+    """
+    script = RESTORE_SCRIPT.read_text(encoding="utf-8")
+    assert "verify_story_atom_compiles()" in script, "build-time compile gate is gone"
+    assert "compileall" in script, "the gate must actually compile, not just grep"
+    # definition + early-exit path + post-clone path
+    assert script.count("verify_story_atom_compiles") >= 3, (
+        "every exit that leaves a vendor in the image must be gated"
+    )
 
 
 def test_storyatom_keeps_extras_in_presence_not_featured_cast() -> None:

@@ -4,6 +4,12 @@ Morpheus Wire vendors its sibling engines as git submodules so each one pins
 and updates independently in git. SpatialLang tracks the upstream `morpheus`
 integration branch; story-atom tracks upstream `main`.
 
+> For story-atom specifically, the README carries the **contact-point map, the
+> Python 3.11/3.12 trap, and a before-you-are-done checklist** — start there
+> when bumping the pin, and use `scripts/bump_story_atom.py` so the gitlink and
+> `vendors/STORY_ATOM_REF` can never disagree. This file explains *why* the
+> current pin exists; the README explains *how* to change it safely.
+
 | Path | Upstream | Branch | Runtime role |
 | --- | --- | --- | --- |
 | `vendors/spatial_lang` | https://github.com/houseepoch/SpatialLang.git | `morpheus` | Provenance + update channel for the inline runtime boundary at `pipeline/spatial/spatiallang/` |
