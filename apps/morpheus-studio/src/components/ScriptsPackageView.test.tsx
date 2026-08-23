@@ -2,16 +2,36 @@
  * @vitest-environment jsdom
  */
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useMorpheusStore } from '../store';
 import { ScriptsPackageView } from './ScriptsPackageView';
+
+vi.mock('../store', async () => {
+  const actual = await vi.importActual<typeof import('../store')>('../store');
+  return {
+    ...actual,
+    useMorpheusStore: Object.assign(
+      (selector: (state: ReturnType<typeof actual.useMorpheusStore.getState>) => unknown) =>
+        selector(actual.useMorpheusStore.getState()),
+      {
+        getState: actual.useMorpheusStore.getState,
+        setState: actual.useMorpheusStore.setState,
+      },
+    ),
+  };
+});
 
 afterEach(() => {
   cleanup();
 });
 
+beforeEach(() => {
+  useMorpheusStore.setState({ entities: [] }, false);
+});
+
 describe('ScriptsPackageView', () => {
-  it('shows the authored scripts packet fields and the image-generation gate', () => {
+  it('shows frame prompts with entity pills, edged dialogue, and chr events', () => {
     render(
       <ScriptsPackageView
         packet={{
@@ -27,7 +47,14 @@ describe('ScriptsPackageView', () => {
                 {
                   cid: 'frame_scene_0001_0001',
                   kind: 'frame',
-                  picture: { strings: { delivery_order: 1, shot: 'close', composition: 'Mei at the desk' } },
+                  picture: {
+                    strings: {
+                      delivery_order: 1,
+                      shot: 'close',
+                      composition: 'Mei at the desk',
+                      evt_id: 'chr_0001',
+                    },
+                  },
                   dialogue: [{ cid: 'dlgx_0001', kind: 'dlgx', strings: { speaker: 'Mei', text: 'Hold.' } }],
                   motion: [{ cid: 'mov_0001', strings: { description: 'Turns the page.' } }],
                   staging: 'Mei is left of the bell.',
@@ -45,14 +72,20 @@ describe('ScriptsPackageView', () => {
     );
 
     expect(screen.getByTestId('scripts-package')).toBeTruthy();
-    expect(screen.getByText(/Approving this gate starts image generation/)).toBeTruthy();
+    expect(screen.getByText(/source chronicle event/)).toBeTruthy();
     expect(screen.getByTestId('scripts-package-container').getAttribute('data-cid')).toBe('scene_0001');
     expect(screen.getByTestId('scripts-package-frame').getAttribute('data-cid')).toBe('frame_scene_0001_0001');
+    expect(screen.getByTestId('packet-entity-pill-rail')).toBeTruthy();
+    expect(screen.getByTestId('packet-dialogue-block')).toBeTruthy();
+    expect(screen.getAllByTestId('packet-chr-event').map((node) => node.textContent)).toContain('chr_0001');
     expect(screen.getByText('scene 1 · The bell')).toBeTruthy();
     expect(screen.getByText('Mei at the desk')).toBeTruthy();
-    expect(screen.getAllByText('Hold.').length).toBeGreaterThan(0);
+    expect(screen.getByText('Hold.')).toBeTruthy();
     expect(screen.getByText('Mei is left of the bell.')).toBeTruthy();
-    expect(screen.getAllByText('Clerk').length).toBeGreaterThan(0);
+    expect(screen.getByText('Clerk')).toBeTruthy();
+    expect(screen.getByText('Ledger')).toBeTruthy();
+    expect(screen.getByText('Office')).toBeTruthy();
     expect(screen.getByText('late sun')).toBeTruthy();
+    expect(screen.queryByTestId('packet-group-bodies')).toBeNull();
   });
 });

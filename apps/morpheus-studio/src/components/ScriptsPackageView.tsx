@@ -1,17 +1,47 @@
-import { scriptsContainerTitle, scriptsFrameTitle } from '../lib/storyAtomPackets';
+import { formatPacketValue, scriptsContainerTitle, scriptsFrameTitle } from '../lib/storyAtomPackets';
+import { useMorpheusStore } from '../store';
 import type { ScriptsPackageContainer, ScriptsPackageFrame, ScriptsPackageSnapshot } from '../types';
+import { PacketDialogueList } from './PacketDialogueList';
+import { PacketEntityPillRail } from './PacketEntityPillRail';
 import { PacketFields, PacketGaps, PacketPlain, PacketRecordList } from './PacketFields';
 
-function FrameCard({ frame }: { frame: ScriptsPackageFrame }) {
+function FrameCard({
+  frame,
+  entityNames,
+}: {
+  frame: ScriptsPackageFrame;
+  entityNames: Record<string, string>;
+}) {
+  const chrEventId = formatPacketValue(frame.picture?.strings?.evt_id)
+    || formatPacketValue(frame.picture?.strings?.chr_id);
+
   return (
     <article className="packet-frame" data-testid="scripts-package-frame" data-cid={frame.cid || ''}>
       <header className="packet-frame-head">
-        <span className="outline-artifact-kicker">{frame.kind || 'frame'}</span>
+        <div className="packet-frame-headline">
+          <span className="outline-artifact-kicker">{frame.kind || 'frame'}</span>
+          {chrEventId ? (
+            <span className="packet-chr-event packet-chr-event--head" data-testid="packet-chr-event">
+              {chrEventId}
+            </span>
+          ) : null}
+        </div>
         <h4 className="packet-frame-title">{scriptsFrameTitle(frame)}</h4>
         {frame.cid ? <p className="packet-cid">{frame.cid}</p> : null}
       </header>
       <PacketFields strings={frame.picture?.strings} />
-      <PacketRecordList title="Dialogue" rows={frame.dialogue} />
+      <PacketEntityPillRail
+        bodies={frame.bodies}
+        extras={frame.extras}
+        props={frame.props}
+        places={frame.places}
+        names={entityNames}
+      />
+      <PacketDialogueList
+        rows={frame.dialogue}
+        names={entityNames}
+        chrEventId={chrEventId || undefined}
+      />
       <PacketRecordList title="Motion" rows={frame.motion} />
       {frame.staging ? (
         <section className="packet-group" data-testid="packet-group-staging">
@@ -26,10 +56,6 @@ function FrameCard({ frame }: { frame: ScriptsPackageFrame }) {
           <PacketPlain value={frame.bearing} />
         </section>
       ) : null}
-      <PacketRecordList title="Bodies" rows={frame.bodies} />
-      <PacketRecordList title="Extras" rows={frame.extras} />
-      <PacketRecordList title="Props" rows={frame.props} />
-      <PacketRecordList title="Places" rows={frame.places} />
       {frame.light && Object.keys(frame.light).length ? (
         <section className="packet-group" data-testid="packet-group-light">
           <h3 className="packet-group-title">Light</h3>
@@ -53,7 +79,13 @@ function FrameCard({ frame }: { frame: ScriptsPackageFrame }) {
   );
 }
 
-function ContainerCard({ container }: { container: ScriptsPackageContainer }) {
+function ContainerCard({
+  container,
+  entityNames,
+}: {
+  container: ScriptsPackageContainer;
+  entityNames: Record<string, string>;
+}) {
   return (
     <article
       className="packet-container"
@@ -67,7 +99,11 @@ function ContainerCard({ container }: { container: ScriptsPackageContainer }) {
       </header>
       <PacketFields strings={container.strings} />
       {(container.frames || []).map((frame, index) => (
-        <FrameCard key={frame.cid || `${container.cid || 'container'}-${index}`} frame={frame} />
+        <FrameCard
+          key={frame.cid || `${container.cid || 'container'}-${index}`}
+          frame={frame}
+          entityNames={entityNames}
+        />
       ))}
       <PacketGaps gaps={container.gaps} />
     </article>
@@ -75,25 +111,38 @@ function ContainerCard({ container }: { container: ScriptsPackageContainer }) {
 }
 
 export function ScriptsPackageView({ packet }: { packet: ScriptsPackageSnapshot }) {
+  const entities = useMorpheusStore((state) => state.entities);
+  const entityNames = Object.fromEntries(
+    entities.map((entity) => [entity.id, entity.name || entity.id]),
+  );
+
   return (
     <div className="packet-package" data-testid="scripts-package">
       <header className="packet-package-head">
         <span className="outline-artifact-kicker">Scripts package</span>
         <h2 className="packet-package-title">Frame prompts</h2>
         <p className="packet-package-copy">
-          Story Atom wrote these picture fields after the script waves. Approving this gate starts image generation.
+          Story Atom wrote these picture fields after the script waves. Each frame shows tagged entities, edged dialogue, and its source chronicle event.
         </p>
       </header>
       <PacketRecordList title="Synopsis" rows={packet.synopsis} />
       <PacketRecordList title="Arcs" rows={packet.arcs} />
       {(packet.containers || []).map((container, index) => (
-        <ContainerCard key={container.cid || `container-${index}`} container={container} />
+        <ContainerCard
+          key={container.cid || `container-${index}`}
+          container={container}
+          entityNames={entityNames}
+        />
       ))}
       {(packet.orphans || []).length ? (
         <section className="packet-group" data-testid="scripts-package-orphans">
           <h3 className="packet-group-title">Unassigned pictures</h3>
           {(packet.orphans || []).map((frame, index) => (
-            <FrameCard key={frame.cid || `orphan-${index}`} frame={frame} />
+            <FrameCard
+              key={frame.cid || `orphan-${index}`}
+              frame={frame}
+              entityNames={entityNames}
+            />
           ))}
         </section>
       ) : null}
