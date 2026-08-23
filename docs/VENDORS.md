@@ -107,15 +107,25 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Tracks **`main`** @ `42c4d021460fa57f95efbf20f8d68c7002aef5cb` (keeps the
+- Tracks **`main`** @ `64d430e9a8ad0166010e47eecb343cff2ca43735` (keeps the
   `64eba8f` acting contract; restores Python 3.11 import for the outline and
   scripts packet writers, which `SyntaxError`ed on the deploy runtime and took
-  every `atom_outline` job down; and restores the `7e42b1a` extras/presence
+  every `atom_outline` job down; restores the `7e42b1a` extras/presence
   classification, which `64eba8f` dropped despite claiming to keep it —
   `xtr_`/`crd_` named in `cast_age_state[]` stay in presence instead of
-  becoming featured cast with no age binding). Bump via
+  becoming featured cast with no age binding; and adds the two frame-package
+  fixes below). Bump via
   `git submodule update --remote vendors/story_atom`, then write the same sha to
   `vendors/STORY_ATOM_REF`.
+
+  `64d430e` carries two frame-package fixes that MW consumes directly:
+  `frame_prompt()` walks `position` into prose instead of `str()`-ing the dict
+  (live prompts were shipping a Python repr complete with the `mark`/`from`
+  authoring provenance), and `picture_reference_bindings()` now emits the
+  `reuse` binding Blocking already authored, so a shot declared a continuation
+  can render from the picture it continues. The binding is optional, so frames
+  without a continuation keep their existing reference hash — verified: the
+  package smoke trace hash is unchanged across this bump.
 
   **Pin source of truth (since 2026-08-19): `vendors/STORY_ATOM_REF`.** That
   one file is what the image build reads (`scripts/restore_story_atom.sh`,

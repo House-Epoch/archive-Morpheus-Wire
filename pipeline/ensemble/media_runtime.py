@@ -4654,6 +4654,11 @@ class EnsembleMediaRuntime:
         Returned apart from the plate references so the pack can ship it as
         image1. It stays in the plate list too; build_reference_pack filters
         the overlap, so no caller double-ships it.
+
+        This lane is reached only when ``authority.lane == LANE_LEGACY_GRAPH``.
+        A Story Atom project renders frames through
+        ``packages.execute``, which resolves the same continuation from the
+        package's ``reference_bindings.reuse`` binding — keep the two in step.
         """
         reuse_of = str(getattr(frame, "reuse_of_frame_id", "") or "").strip()
         reuse_same = int(getattr(frame, "reuse_same", 0) or 0)

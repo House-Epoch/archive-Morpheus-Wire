@@ -152,6 +152,29 @@ def _resolved_paths(project_dir: Path, item: PlannedItem, role: str | None = Non
     return paths
 
 
+def _sequential_audit(item: PlannedItem, packed: Sequence[Path]) -> dict[str, Any]:
+    """What the continuation binding asked for, and whether it shipped.
+
+    Recorded even when nothing shipped, because a continuation that quietly
+    evaporates is otherwise indistinguishable from a frame that never had one
+    -- which is how this went unnoticed through every live run.
+    """
+    rows = [row for row in item.bindings.items if row.get("role") == "sequential"]
+    if not rows:
+        return {}
+    return {
+        "requested": [str(row.get("frame_id") or "") for row in rows],
+        "same": [str(row.get("same") or "") for row in rows],
+        "difference": [str(row.get("difference") or "") for row in rows],
+        "shipped": [path.name for path in packed],
+        "unresolved": [
+            str(row.get("frame_id") or "")
+            for row in rows
+            if row.get("optional_missing") or not str(row.get("path") or "").strip()
+        ],
+    }
+
+
 def _binding_path(root: Path, row: dict[str, Any]) -> Path | None:
     rel = str(row.get("path") or "").strip()
     if not rel or row.get("optional_missing"):
@@ -1807,6 +1830,11 @@ async def execute_planned_item(
             raise RuntimeError("frame package has no authored renderer instruction")
         prompt = enveloped_instruction(package, style=style_prefix or style)
         refs = _resolved_paths(root, item)
+        # Blocking marked this shot as >=75% the same picture as an earlier
+        # frame and named the difference, so the named still is the base image
+        # this render continues from. It ships as image1, ahead of the plates.
+        # It stays in `refs` too; build_reference_pack drops the duplicate.
+        sequential_refs = _resolved_paths(root, item, "sequential")
         frame_id = (
             str(package.get("frame_id") or item.identity)
             if legacy_compat
@@ -1818,6 +1846,7 @@ async def execute_planned_item(
             reference_images=refs,
             output_dir=root,
             reference_mode="frame",
+            sequential_reference_images=sequential_refs,
         )
         output = await generate("frame", payload)
         rel = frame_image_path(frame_id)
@@ -1830,6 +1859,9 @@ async def execute_planned_item(
         )
         provider_evidence["artifact_content_hash"] = _artifact_content_hash(root, rel)
         provider_evidence["reference_packing"] = _reference_audit(item)
+        continuation = _sequential_audit(item, sequential_refs)
+        if continuation:
+            provider_evidence["sequential_continuation"] = continuation
         _stamp(
             state,
             item,

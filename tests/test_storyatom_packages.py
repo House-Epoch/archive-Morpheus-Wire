@@ -1333,6 +1333,107 @@ async def test_frame_uses_package_prompt_and_bound_refs(tmp_path: Path) -> None:
     assert still in seen["refs"]
 
 
+def _continuation_frame(**reuse: object) -> dict[str, object]:
+    linked = dict(FRAME)
+    linked["frame_id"] = "frame_scene_0001_0002"
+    linked["sequence"] = 2
+    linked["reference_bindings"] = {
+        **FRAME["reference_bindings"],
+        "reuse": {"of": "frame_scene_0001_0001", "same": 90,
+                  "difference": "Ren now looks up from the ledger.", **reuse},
+    }
+    return linked
+
+
+def _stage_frame_project(project: Path, prior_on_disk: bool) -> Path:
+    still = project / "cast" / "variants" / "oilskin.png"
+    still.parent.mkdir(parents=True)
+    still.write_bytes(b"ref")
+    loc = project / "locations" / "counting.png"
+    loc.parent.mkdir(parents=True)
+    loc.write_bytes(b"place")
+    prop = project / "props" / "ledger.png"
+    prop.parent.mkdir(parents=True)
+    prop.write_bytes(b"prop")
+    prior = project / "frames" / "composed" / "frame_scene_0001_0001_gen.png"
+    prior.parent.mkdir(parents=True)
+    rows = [
+        ("state_ren_oilskin", "s", "cast_variant", still),
+        ("subloc_counting_house", "l", "location", loc),
+        ("prop_ledger", "p", "prop", prop),
+    ]
+    if prior_on_disk:
+        prior.write_bytes(b"the picture this shot continues from")
+        rows.append(("frame_scene_0001_0001", "f", "frame", prior))
+    state = empty_state()
+    for cid, package_id, kind, artifact in rows:
+        stamp_package_execution(
+            state, cid, package_id=package_id, package_kind=kind,
+            input_package_hash="x", status="complete",
+            artifact=artifact.relative_to(project).as_posix(),
+        )
+    save_production_state(project, state)
+    return prior
+
+
+@pytest.mark.asyncio
+async def test_frame_ships_the_reuse_still_as_a_sequential_input(tmp_path: Path) -> None:
+    """Blocking marked this shot a continuation, so it renders from that still.
+
+    Production renders frames through this executor, not through the ensemble
+    runtime, so a continuation wired only into the latter ships no image at all
+    -- which is exactly what every live frame did.
+    """
+    project = _project_with_handoff(tmp_path, _manifest(_continuation_frame()))
+    prior = _stage_frame_project(project, prior_on_disk=True)
+    seen: dict[str, object] = {}
+
+    async def generate(_name: str, payload: object) -> object:
+        seen["sequential"] = list(payload.sequential_reference_images)
+        seen["refs"] = list(payload.reference_images)
+        out = project / "frames" / "composed" / "frame_scene_0001_0002.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"frame")
+        return SimpleNamespace(image_path=out)
+
+    report = await execute_packages(
+        project, generate=generate, kinds=["frame"], scope="short-film"
+    )
+    assert not report.failed
+    assert seen["sequential"] == [prior]
+
+
+@pytest.mark.asyncio
+async def test_unresolved_continuation_is_recorded_not_silently_dropped(
+    tmp_path: Path,
+) -> None:
+    """A continuation that cannot resolve still renders, but leaves evidence.
+
+    Blocking it would strand a frame that is otherwise fully bound; dropping it
+    without a trace is how this defect survived every run.
+    """
+    project = _project_with_handoff(tmp_path, _manifest(_continuation_frame()))
+    _stage_frame_project(project, prior_on_disk=False)
+
+    async def generate(_name: str, payload: object) -> object:
+        assert list(payload.sequential_reference_images) == []
+        out = project / "frames" / "composed" / "frame_scene_0001_0002.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"frame")
+        return SimpleNamespace(image_path=out)
+
+    report = await execute_packages(
+        project, generate=generate, kinds=["frame"], scope="short-film"
+    )
+    assert not report.failed
+    state = load_production_state(project)
+    row = state["artifacts"]["frame_scene_0001_0002"]
+    continuation = row["sequential_continuation"]
+    assert continuation["requested"] == ["frame_scene_0001_0001"]
+    assert continuation["unresolved"] == ["frame_scene_0001_0001"]
+    assert continuation["shipped"] == []
+
+
 def test_comic_preserves_panel_order_and_lettering() -> None:
     text = package_instruction(PAGE)
     assert "Ren over the ledger." in text

@@ -417,6 +417,22 @@ def binding_requirements(package: dict[str, Any]) -> list[BindingRequirement]:
                 ))
     else:
         for cid in bindings.get("places") or []: reqs.append(BindingRequirement("place", {"cid": str(cid)}, True))
+    reuse = bindings.get("reuse") if isinstance(bindings.get("reuse"), dict) else {}
+    if kind == "frame" and str(reuse.get("of") or "").strip():
+        # The already-rendered still this shot continues from. Optional by
+        # choice: an unresolvable continuation must not block a frame that is
+        # otherwise fully bound. execute() records the omission in provider
+        # evidence instead, because silently dropping it is precisely what hid
+        # this for months.
+        reqs.append(BindingRequirement(
+            "sequential",
+            {
+                "frame_id": str(reuse.get("of") or "").strip(),
+                "same": str(reuse.get("same") or ""),
+                "difference": str(reuse.get("difference") or ""),
+            },
+            False,
+        ))
     if kind == "clip":
         reqs = [BindingRequirement(req.role, req.keys, False) for req in reqs]
         for frame_id in package.get("frames_consumed") or []:
@@ -507,6 +523,8 @@ def resolve_bindings(project_dir: Path | str, package: dict[str, Any], *, state:
             found = _artifact_pointer(root, production, req.keys["cid"]); pointer = {"role": "presence", **req.keys, **found}
         elif req.role == "frame":
             found = _artifact_pointer(root, production, req.keys.get("frame_id") or ""); pointer = {"role": "frame", **req.keys, **found}
+        elif req.role == "sequential":
+            found = _artifact_pointer(root, production, req.keys.get("frame_id") or ""); pointer = {"role": "sequential", **req.keys, **found}
         else:
             pointer = {"role": req.role, **req.keys, "exists": False, "path": ""}
         pointer["binding_required"] = bool(req.required)
