@@ -513,6 +513,69 @@ def test_location_grid_reads_production_state_degree_crops(tmp_path):
     assert crop in rad["relPath"]
 
 
+def test_location_grid_reads_cells_stamped_on_their_own_package_rows(tmp_path):
+    """The package lane never stamps cells onto the location's own row.
+
+    Every view is its own artifact (``pkg_loc_x_orb_000``), and the location
+    row carries only the base plate and the contact sheet. Reading just that
+    row found no cells, so the grid fell back to compass keys and probed
+    ``locations/variants/{id}_north.png`` -- a name nothing writes. The live
+    Sinatra film rendered all six views per location and the Studio still
+    showed six "pending" tiles.
+    """
+    location_id = "loc_united_western_recorders"
+    still = f"locations/primary/{location_id}.png"
+    tour = f"locations/{location_id}_exterior_grid.png"
+    bearings = ["000", "060", "120", "180", "240", "300"]
+    crops = {b: f"locations/variants/{location_id}_orb_{b}.png" for b in bearings}
+    _write_graph(tmp_path, {"locations": {location_id: {"name": "United Western"}}})
+
+    def _object(rel):
+        return {rel: {"storage_bucket": "project-assets", "storage_object_path": rel}}
+
+    artifacts = {
+        location_id: {
+            "package_kind": "location_base",
+            "status": "complete",
+            "image_artifact_id": still,
+            "storage_objects": {**_object(still), **_object(tour)},
+        }
+    }
+    for bearing, crop in crops.items():
+        artifacts[f"pkg_{location_id}_orb_{bearing}"] = {
+            "package_kind": "location_variant",
+            "status": "complete",
+            "storage_objects": _object(crop),
+        }
+    # A different location also stamps an ``orb_000``; scoping by the bare
+    # alias key would let one location's cell answer for another's.
+    artifacts["pkg_loc_martonis_orb_000"] = {
+        "package_kind": "location_variant",
+        "status": "complete",
+        "storage_objects": _object("locations/variants/loc_martonis_orb_000.png"),
+    }
+    state_path = tmp_path / "graph" / "production_state.json"
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_path.write_text(
+        json.dumps({"schema": "morpheus.production_state/v1", "artifacts": artifacts}),
+        encoding="utf-8",
+    )
+
+    location = next(
+        item
+        for item in workspace_entities._build_entities(tmp_path, {"locations": []})
+        if item["id"] == location_id
+    )
+    artifact = location["locationGrid"]
+    keys = [cell["key"] for cell in artifact["cells"]]
+    assert keys == [f"orb_{b}" for b in bearings], keys
+    assert all(cell["available"] for cell in artifact["cells"])
+    for cell in artifact["cells"]:
+        assert crops[cell["key"].removeprefix("orb_")] in cell["relPath"]
+    # Nothing from the neighbouring location may leak into this grid.
+    assert not any("martonis" in cell["relPath"] for cell in artifact["cells"])
+
+
 def test_location_grid_reads_storage_objects_when_views_were_not_declared(tmp_path):
     """Live runs often have crops only in storage_objects, not direction_variants."""
     location_id = "loc_loft_studio"

@@ -34,10 +34,12 @@ def _production_location_grid(
     try:
         from pipeline.storyatom.production_state import get_artifact, load_production_state
 
-        row = get_artifact(
-            production if isinstance(production, dict) else load_production_state(project_dir),
-            location_id,
+        state = (
+            production
+            if isinstance(production, dict)
+            else load_production_state(project_dir)
         )
+        row = get_artifact(state, location_id)
     except Exception:
         return [], {}
     grids: list[str] = []
@@ -73,7 +75,45 @@ def _production_location_grid(
         key = stem[len(prefix) :]
         if key.startswith(("rad_", "orb_")):
             variants.setdefault(key, {"media_path": cleaned})
+    for key, value in _package_variant_cells(state, location_id).items():
+        variants.setdefault(key, value)
     return grids, variants
+
+
+def _package_variant_cells(
+    state: dict[str, Any],
+    location_id: str,
+) -> dict[str, dict[str, Any]]:
+    """Degree cells stamped on their own rows rather than the location's.
+
+    The package lane gives every view its own artifact row
+    (``pkg_loc_x_rad_000``) and aliases it under the bare ``rad_000``, which
+    collides across locations. The location's own row carries just the base
+    plate and the contact sheet, so reading only that row found no cells, and
+    the Studio grid fell back to compass keys -- probing
+    ``locations/variants/{id}_north.png``, a name nothing ever writes. Live
+    projects rendered all six views and still showed six "pending" tiles.
+    """
+    artifacts = state.get("artifacts") if isinstance(state.get("artifacts"), dict) else {}
+    found: dict[str, dict[str, Any]] = {}
+    prefix = f"{location_id}_"
+    for row in artifacts.values():
+        if not isinstance(row, dict):
+            continue
+        objects = row.get("storage_objects")
+        if not isinstance(objects, dict):
+            continue
+        for rel in objects:
+            cleaned = str(rel or "").replace("\\", "/").lstrip("./")
+            parent, _, name = cleaned.rpartition("/")
+            # Scoped by the full filename prefix, never by the bare alias key,
+            # because two locations both stamp an ``orb_000``.
+            if parent != "locations/variants" or not name.startswith(prefix):
+                continue
+            key = Path(name).stem[len(prefix) :]
+            if key.startswith(("rad_", "orb_")):
+                found.setdefault(key, {"media_path": cleaned})
+    return found
 
 
 def _state_variant_image_path(raw: dict[str, Any]) -> str | None:
