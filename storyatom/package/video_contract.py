@@ -413,14 +413,6 @@ def _acting_plan_problems(
         for row in clip_rows
         if isinstance(row.get("clip_id"), str) and row["clip_id"].strip()
     }
-    budgets = {
-        row["clip_id"].strip(): {
-            "primary": row.get("primary_duration_s"),
-            "extension": row.get("extension_budget_s"),
-        }
-        for row in clip_rows
-        if isinstance(row.get("clip_id"), str) and row["clip_id"].strip()
-    }
 
     rows = acting.get("dialogue_ownership")
     if not isinstance(rows, list):
@@ -461,10 +453,8 @@ def _acting_plan_problems(
         if start < 0 or end <= start:
             problems.append(f"{dialogue_id or f'acting row {index}'} has non-positive timing span")
             timing_valid = False
-        budget = budgets.get(clip_id, {}).get(segment)
-        if not isinstance(budget, int) or isinstance(budget, bool) or end > budget:
-            problems.append(f"{dialogue_id or f'acting row {index}'} timing does not fit {segment} budget for {clip_id or '(no clip)'}")
-            timing_valid = False
+        # Clip duration is a planner guide, not a refuse. An overlong spoken
+        # span is valid authorship; later layers consume the times as written.
 
         overlap_value = row.get("overlap_with")
         overlap_ids: set[str] = set()

@@ -837,9 +837,8 @@ def compile_container_v2(
                 local_gaps.append(Gap("video_v2_dialogue_speaker", clip_id, f"{cid} canonical speaker {canonical_speaker} != planned {planned_speaker}"))
             start_s = _strict_number(assignment.get("start_s"))
             end_s = _strict_number(assignment.get("end_s"))
-            budget = primary_s if segment == "primary" else extension_s
-            if start_s is None or end_s is None or start_s < 0 or end_s <= start_s or budget is None or end_s > budget:
-                local_gaps.append(Gap("video_v2_dialogue_timing", clip_id, f"{cid} timestamps must be authored JSON numbers inside the {segment} budget"))
+            if start_s is None or end_s is None or start_s < 0 or end_s <= start_s:
+                local_gaps.append(Gap("video_v2_dialogue_timing", clip_id, f"{cid} timestamps must be authored JSON numbers with a positive span"))
             overlap = assignment.get("overlap_with")
             if overlap is not None and not isinstance(overlap, list):
                 local_gaps.append(Gap("video_v2_overlap_shape", clip_id, f"{cid} overlap_with must be a JSON list when present"))

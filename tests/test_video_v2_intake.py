@@ -300,10 +300,59 @@ class VideoV2IntakeTests(unittest.TestCase):
         self.assertFalse(result.parsed)
         self.assertEqual(result.patch_writes, [])
         self.assertTrue(any("not canonical dialogue" in item for item in result.problems))
-        self.assertTrue(any("timing does not fit" in item for item in result.problems))
+        self.assertFalse(any("timing does not fit" in item for item in result.problems))
         stored = self.store.node(opener)
         assert stored is not None
         self.assertNotIn("video_acting_plan_v2", stored.fields or {})
+
+    def test_overlong_dialogue_timing_does_not_refuse_the_acting_emit(self) -> None:
+        self._seed_reworded_dialogue()
+        opener = f"video_{self.frames[0]}"
+        self.store.patch_field(
+            opener,
+            "video_clip_plan_v2",
+            self._clip_plan(),
+            author="clip_planner_agent",
+            run="r",
+        )
+        acting = self._acting_plan()
+        acting["dialogue_ownership"] = [
+            {
+                "dialogue_id": "dlgx_scene_0001_0001",
+                "clip_id": "clip_scene_0001_0001",
+                "segment": "primary",
+                "speaker_id": "cast_mei",
+                "start_s": 0.5,
+                "end_s": 8.0,
+                "delivery": "outside the six-second guide",
+            },
+        ]
+        client = _CapturingClient({
+            "patches": [{
+                "cid": opener,
+                "field": "video_acting_plan_v2",
+                "value": acting,
+            }],
+            "has_more": False,
+        })
+
+        result = asyncio.run(call_agent(
+            spec=AGENTS["video_acting_agent"],
+            payload=self._payload(),
+            client=client,
+            store=self.store,
+            run="r",
+            subject="scene_0001",
+        ))
+
+        self.assertTrue(result.parsed)
+        self.assertEqual(result.problems, [])
+        stored = self.store.node(opener)
+        assert stored is not None
+        self.assertEqual(
+            (stored.fields or {}).get("video_acting_plan_v2"),
+            acting,
+        )
 
     def test_motion_never_calls_provider_until_acting_emit_exists(self) -> None:
         opener = f"video_{self.frames[0]}"

@@ -281,7 +281,7 @@ def _video_execution_ledger(
     elif agent_name == "video_acting_agent":
         lines.append(
             "Acting invariant: dialogue_ownership ids must equal effective_dialogue ids "
-            "exactly once, and every end_s must fit its listed local clip/segment budget."
+            "exactly once. Spoken end_s may run past the planner duration."
         )
     elif agent_name == "video_motion_agent":
         lines.append(

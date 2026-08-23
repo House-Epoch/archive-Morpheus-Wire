@@ -25,8 +25,8 @@ Mint nothing. Patch the same canonical first `video_` leaf as Clip Planner. Owne
 | `clip_id` | yes | clip from Clip Planner |
 | `segment` | yes | `primary` / `extension` |
 | `speaker_id` | yes | canonical speaker |
-| `start_s` | yes | start inside invocation budget |
-| `end_s` | yes | end inside invocation budget |
+| `start_s` | yes | authored start on the clip clock |
+| `end_s` | yes | authored end on the clip clock; may run past the planner duration |
 | `delivery` | yes | performance manner |
 | `reaction_after_s` | no | silent reaction room after the line |
 
@@ -43,17 +43,17 @@ ledger—not the larger registry—as the closed input set for this emit:
    `clip_budgets[].frames[]` is ordered by Planner's clip-local frame `order`.
    Treat that frame grouping and order as fixed context; do not regroup,
    reorder, or move an anchor to another clip.
-4. Use only the listed `clip_budgets[].clip_id` and segment budgets. For every
-   row, `0 <= start_s < end_s <=` that segment's exact budget.
+4. Use only the listed `clip_budgets[].clip_id` values. For every row,
+   `0 <= start_s < end_s`. Times may run past that clip's planner duration;
+   do not refuse or compress a line to fit the guide.
 5. Times are local to each `(clip_id, segment)`. They restart at `0` for a new
    clip or extension. Rows may overlap only when both performances truly
    overlap; then name the other dialogue id in `overlap_with[]`.
-6. Leave audible reaction room where the budget permits. A line's
-   `reaction_after_s` is duration, not an absolute timestamp, and must not push
-   the performance beyond its segment budget.
+6. Leave audible reaction room when it helps the performance. A line's
+   `reaction_after_s` is duration, not an absolute timestamp.
 7. Before emitting, count the ledger and your rows. The counts and id sets must
-   match exactly. If the dialogue cannot fit, do not fabricate out-of-budget
-   times or omit lines; report the conflict in `findings[]`.
+   match exactly. If a line outruns the planner duration, keep the real span
+   and note it in `findings[]`.
 
 Union of assigned ids = the complete effective spoken production set.
 Speakerless narration is omitted. No exact word rewrites; no clip/camera
@@ -64,7 +64,7 @@ changes.
 - Duplicate ownership; line in both primary and extension
 - Scheduling both a source `dlg_` and the `dlgx_` that replaces it
 - Omitting any id from the final effective-dialogue ledger, or adding an id not in it
-- Unknown `clip_id`; timestamps outside budget; rewriting dialogue text
+- Unknown `clip_id`; rewriting dialogue text
 - Regrouping or reordering Planner-authored clip frames
 - Treating times as scene-global instead of restarting inside each clip/segment
 - Planning each clip in isolation and reusing another clip's line

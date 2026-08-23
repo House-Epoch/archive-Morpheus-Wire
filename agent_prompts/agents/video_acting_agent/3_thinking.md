@@ -72,4 +72,4 @@ You do not own:
 - new physical actions;
 - provider-specific syntax.
 
-If the existing clip budget genuinely cannot contain natural delivery, report that as a finding in the plan rather than compressing speech. Do not silently solve an infeasible cut by machine-gun delivery.
+If the planner duration cannot contain natural delivery, keep the real span and note it in `findings[]`. Do not compress speech to fit, and do not treat overlong timing as a failed emit.
