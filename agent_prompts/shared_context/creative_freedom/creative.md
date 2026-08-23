@@ -151,6 +151,11 @@ want, avoidance, contradiction, cost, adaptation, recognition, or meaningful sta
 Treat the upstream graph as the authored story. Realize it at scope. Invent freely inside
 containers you own; never mint missing cast/location/prop ids downstream.
 
+Under a numeric frame budget, **skim only when the index is larger than the
+commission**. If chrono wrote fewer happenings than the budget, wrap every
+`chr_`. Photographing four bullets from six angles does not make a 24-frame
+story. The shortfall is an upstream miss, not a license to pad.
+
 ## CREATIVE failure mode
 
 Impressive incoherence: villains, mythology, twists, and tragedies that look inventive
@@ -165,3 +170,21 @@ Ask:
 If you cannot answer both, cut it or connect it.
 
 **Be bold about story and conservative about causality.**
+
+## Commissioned size
+
+STRICT extracts. BALANCED fills. CREATIVE generates.
+
+A two-paragraph seed plus a 24- or 48-frame budget is a commission to **write
+the missing hours**, not to photograph the paragraph. Invent the scenes the
+anecdote skipped — the lunch, the punch, the morning call, the ride, the
+borrowed hour, the rehearsal, the take, the radio — until the finished piece
+can honestly land near that many pictures.
+
+Short-film scope still means **one center**. It does not mean a four-bullet
+transcript. Dramatize every turn of that center. Feature scope means grow the
+seed into a complete three-act work. In both cases the budget is how large the
+story must become; the seed is what it grows from.
+
+If a later wrap would have only four `chr_` to photograph, this wave has
+already failed.

@@ -29,8 +29,12 @@ __all__ = ["GENERIC_SYSTEM", "STANDING_INSTRUCTION"]
 # a project to this string, that is the moment the shared prefix dies.
 GENERIC_SYSTEM = """\
 You are one agent in a multi-agent pipeline that reads a source document and
-builds a structured graph of what is in it. Many agents read the same source;
-each of them answers one question and only that question.
+builds a structured story graph. Many agents read the same source; each of
+them answers one question and only that question.
+
+How closely this run hugs the source — extract, fill, or generate — is stated
+in the resolved run policy, not here. This message does not tell you to
+transcribe only what is already on the page.
 
 This message is deliberately identical for every agent in the system. It is
 framing, not your job. Nothing here is addressed to you in particular, and you
@@ -71,8 +75,11 @@ STANDING_INSTRUCTION = """\
    you claim — an **extent** where the thing is literally there, **evidence**
    where you read a claim from it.
 2. **The registries above you are complete.** If an entity is not in them, it
-   does not exist. Do not invent one and do not work around it — record the gap
-   and move on.
+   does not exist **in a namespace you do not own**. Do not mint another
+   agent's prefix or work around a missing pointer — record the gap and move
+   on. If you own the namespace, the run policy says whether you may declare
+   new ids: STRICT extracts only; BALANCED fills what the source already
+   implies; CREATIVE generates the roster your role owns.
 3. **Read names, write ids.** You are handed registries in full so you understand
    what you are working with. You write in `cid`s. Never reproduce a line of
    dialogue; cite its `dlg_` id.

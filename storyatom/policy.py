@@ -660,6 +660,46 @@ class RunPolicy:
         """
         return "\n".join(self._budget_lines(source_rows=source_rows))
 
+    def story_size_block(self) -> str:
+        """Commissioned picture-count for the agents that *author* story size.
+
+        ``frame_budget_block`` seats on ``scene_agent`` and talks about wrapping
+        an index that already exists. This block seats on synopsis / thematic /
+        chrono under CREATIVE so the index is written *at* the commissioned
+        size. Empty under STRICT, under BALANCED, or when no budget was set —
+        those runs do not treat a picture count as a story-generation target.
+        """
+        budget = self.budget
+        if budget is None or self.freedom.tier != "creative":
+            return ""
+        frames = budget.frame_budget
+        happenings = max(8, round(frames / 2))
+        return "\n".join(
+            [
+                f"## THE COMMISSIONED SIZE — {frames} frames",
+                "",
+                f"This job asked for about **{frames} pictures of genuine story**, "
+                f"not {frames} angles on the four bullets a paragraph already "
+                "contains. STRICT extracts. BALANCED fills spoken holes. CREATIVE "
+                "generates the work.",
+                "",
+                f"- Author on the order of **{happenings} distinct happenings** "
+                f"(`chr_`) so later waves can land near {frames} frames. Source "
+                "coverage is the floor. Graph-authored events fill the hours the "
+                "seed skipped.",
+                "- A two-paragraph anecdote that stays a four-event index has not "
+                "done this job. Invent the lunch, the punch, the morning, the ride, "
+                "the borrowed hour, the rehearsal, the take, the radio — whatever "
+                "this seed implies and does not write.",
+                "- Lock the ending the seed already owns. Grow *this* night into a "
+                "complete short or feature at the commissioned size. Do not swap "
+                "the center for a different story.",
+                "- This number is a size to write toward, not a gate. Nothing "
+                "trims or pads your answer to make the count come out.",
+                "",
+            ]
+        )
+
     # ---- the one gate the tier holds -----------------------------------
 
     def runs_freedom_gated(self) -> bool:
@@ -1229,8 +1269,14 @@ class RunPolicy:
             "have no ceiling** from the density band. None of the numbers above is a "
             "count of what you hold. Do not adopt a scene, beat, event or frame band "
             "as a ceiling, floor, rate or division target. Do not merge, cut or stop "
-            "early to match them. Your only size rule is complete coverage of the "
-            "source at your unit.",
+            "early to match them. "
+            + (
+                "CREATIVE generates: source coverage is the floor, and a "
+                "commissioned size seated on your role (segment 7) is the story "
+                "scale to write toward — not a wrap target and not a hard gate."
+                if freedom.tier == "creative"
+                else "Your only size rule is complete coverage of the source at your unit."
+            ),
             self._frame_cost_line(
                 resolved.get("frame"), superseded="frame" in superseded
             ),
@@ -1243,9 +1289,17 @@ class RunPolicy:
         lines += [
             "## The unit of the index (chrono_agent's grain — a logic, never a limit)",
             f"- {scope.event_grain_directive}",
-            "- **chrono_agent has no count ceiling.** The total number of `chr_` "
-            "events is a consequence of this unit applied end to end, never a "
-            "target taken from a density band or a frame budget.",
+            (
+                "- **chrono_agent has no count ceiling.** Density bands and a "
+                "frame budget never cap how many `chr_` you may write. Source "
+                "coverage is the floor; a commissioned size seated on your role "
+                "is the scale to generate toward, not a wrap/skim number and "
+                "not a hard gate."
+                if freedom.tier == "creative"
+                else "- **chrono_agent has no count ceiling.** The total number of `chr_` "
+                "events is a consequence of this unit applied end to end, never a "
+                "target taken from a density band or a frame budget."
+            ),
             "",
             "## Coverage vs density (do not confuse them)",
             f"- {scope.coverage_rule}",
@@ -1390,8 +1444,9 @@ FREEDOMS: dict[str, FreedomPolicy] = {
             "subplots pull focus off the spine the seed actually carries"
         ),
         prevention=(
-            "lock the core emotional arc and the final outcome first, then let everything "
-            "else expand around them; every addition must reinforce that arc, not extend it"
+            "lock the ending you are growing toward, then generate the missing hours, "
+            "scenes, and talk that make a complete work of the commissioned size; "
+            "every addition must grow this seed, not replace it with a different story"
         ),
         dialogue=DialoguePolicy(
             add=True,

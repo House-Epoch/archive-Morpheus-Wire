@@ -42,6 +42,7 @@ __all__ = [
     "ROSTER_KEY",
     "FRAME_BUDGET_SEAT_AGENTS",
     "SCOPE_SEAT_AGENTS",
+    "STORY_SIZE_SEAT_AGENTS",
     "TAGS_KEY",
     "MalformedExample",
     "MissingRolePrompt",
@@ -52,6 +53,7 @@ __all__ = [
     "receives_frame_budget",
     "receives_freedom",
     "receives_scope",
+    "receives_story_size",
     "role_anchor",
     "role_prompt",
 ]
@@ -63,6 +65,12 @@ SCOPE_SEAT_AGENTS = frozenset({"chrono_agent", "dlgx_agent", "scene_agent"})
 
 # Job-submitted frame budget seats only on scene_agent — never the shared prefix.
 FRAME_BUDGET_SEAT_AGENTS = frozenset({"scene_agent"})
+
+# Under CREATIVE, the same integer is a story-size commission for the agents
+# that author the index — not a wrap/skim brief for wave 4.
+STORY_SIZE_SEAT_AGENTS = frozenset({
+    "synopsis_agent", "thematic_agent", "chrono_agent",
+})
 
 # Creative-freedom packs seat on story-authoring waves 1-4 (including subwaves
 # 2.2 / 2.5 / 2.7 / 3.2 / 3.4 / 3.5). dlgx_agent and movement_action_agent fall
@@ -92,6 +100,11 @@ def receives_scope(agent: str) -> bool:
 def receives_frame_budget(agent: str) -> bool:
     """Whether segment 7 should carry the job's frame-budget block for this agent."""
     return agent in FRAME_BUDGET_SEAT_AGENTS
+
+
+def receives_story_size(agent: str) -> bool:
+    """Whether CREATIVE should see the commissioned picture-count as story size."""
+    return agent in STORY_SIZE_SEAT_AGENTS
 
 NODES_KEY = "nodes"
 EDGES_KEY = "edges"
@@ -210,6 +223,10 @@ class PromptSet:
             budget = policy.frame_budget_block()
             if budget:
                 parts.append(budget)
+        if receives_story_size(agent):
+            size = policy.story_size_block()
+            if size:
+                parts.append(size)
         parts.append(
             "# THE STANDING INSTRUCTION (identical for every agent in this system)\n\n"
             + STANDING_INSTRUCTION

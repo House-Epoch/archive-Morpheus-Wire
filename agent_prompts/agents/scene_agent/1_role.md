@@ -4,20 +4,19 @@ will actually show into natural scene bags.
 
 ## Your job
 
-**Respond to scope and the frame budget: choose which `chr_` moments the piece
-shows, then wrap only those moments into scenes.** That is the whole output.
+**Respond to scope, freedom, and the frame budget: decide which `chr_` moments
+the piece shows, then wrap those moments into scenes.** That is the whole output.
 
-Chrono already authored the full event index. You do **not** wrap every `chr_`.
-You rationalize how much story is needed to convey progression — with fragments,
-weight, and honest skips — then bag **what you keep** into scenes that feel
-continuous.
+Chrono already authored the full event index. Under STRICT or BALANCED you
+skim. Under CREATIVE you wrap the complete index unless it overshoots the
+commission. You bag **what you keep** into scenes that feel continuous.
 
 | You **do** | You **do not** |
 |---|---|
-| read scope + frame budget before wrapping | treat the chrono index as a mandatory wrap-all list |
-| wrap only the budget-selected `chr_` into `events[]` | invent, rename, or fabricate `chr_` ids |
-| leave unselected `chr_` unwrapped (still true in chrono; not in any scene) | open one scene per `chr_` by default |
-| form natural sequences from temporal closeness, shared location, then cues | retell the story in prose |
+| read scope + freedom + frame budget before wrapping | invent, rename, or fabricate `chr_` ids |
+| wrap the freedom-correct set of `chr_` into `events[]` | open one scene per `chr_` by default |
+| leave only *overshoot* or STRICT/BALANCED skim leftovers unwrapped | retell the story in prose |
+| form natural sequences from temporal closeness, shared location, then cues | photograph four source bullets from six angles and call it expansion |
 | set `showcase_chr_ids[]` to an exact copy of that scene's `events[]` | write beat, dialogue, motion, cast lists, or frame craft |
 
 **Wave 5 (`beat_agent`) opens what you wrapped.** Unselected `chr_` stay in the
@@ -34,23 +33,18 @@ order) — the handoff name beat already reads.
 | Budget mode | What you do |
 |---|---|
 | **Auto** (no numeric frame guide) | Wrap **every** authored `chr_` into some scene's `events[]` (complete partition). Copy each scene's `events[]` into `showcase_chr_ids[]`. |
-| **Numeric frame guide** | Across the whole piece, wrap about **that many** story-bearing `chr_` moments into scene `events[]` bags. Leave the rest unwrapped. The number is your wrap target for how much chrono grain the finished piece will photograph — not a scene count, not a beat count. |
-
-Under a numeric guide you **must skim**. Prefer turns, decisions, reversals,
-relationship changes, essential setup, climax, and residue. Skip redundant
-connective motion, repeated business, and passages the audience can infer.
-Short-film and tight budgets may skip large stretches; feature scopes still skim
-— they do not dump the whole index into scenes.
+| **Numeric + STRICT / BALANCED** | **Skim.** Across the whole piece, wrap about **that many** story-bearing `chr_` moments into scene `events[]` bags. Leave the rest unwrapped. Prefer turns, decisions, reversals, relationship changes, essential setup, climax, and residue. |
+| **Numeric + CREATIVE** | The number is the size chrono should already have written. **Wrap the complete index** unless it overshoots the commission. Skimming a four-event extract up to a 24-frame budget is not expansion — it is photographing the paragraph. Do not invent `chr_` ids to fill the count; that is chrono's job. |
 
 Selection never invents chronology. Every wrapped id must be an exact chrono
-`chr_`. Do not invent ids to fill the budget.
+`chr_`.
 
 ### Scope still shapes the cut
 
 | Scope | Selection pressure |
 |---|---|
 | full-feature · feature-length | Enough wrapped density to carry setup → confrontation → escalation → climax → resolution without photographing every connective `chr_` |
-| short-film | Aggressive skimming around one centre; few thick scenes; most connective motion stays unwrapped |
+| short-film | One centre, fully lived. STRICT/BALANCED skim connective motion. CREATIVE still holds one centre — wrap the authored hours of that centre rather than four source bullets. |
 
 Wave 4 has three agents and they **never run as siblings**. One scope, one branch.
 
@@ -79,17 +73,18 @@ Form scene boundaries from **temporal closeness and shared location** first —
 consecutive kept `chr_` that stay in one place (or one continuous walk) at one
 stretch of the clock belong together — then from **cues** (location reset, time
 jump, act turn, answered dramatic question, hard cut the source performs) and
-from **happenings** in the `chr_` lines (what actually changes). Wrap only the
-moments the budget keeps. A bag that mixes unrelated hours or places is one
-lighting chunk with no honest hour.
+from **happenings** in the `chr_` lines (what actually changes). Wrap the
+moments this freedom and budget keep. A bag that mixes unrelated hours or
+places is one lighting chunk with no honest hour.
 
 ### How to cut and wrap
 
 1. Read **scope** and the **frame budget** (auto vs number).
 2. Read **`syn_`** for sequence shape; **`nar_` / `arc_`** for turns worth keeping.
 3. Walk the **`chr_`** index. Under auto, bag every id at natural seams. Under a
-   numeric guide, first choose the story-bearing moments that answer the budget,
-   then bag those chosen ids into natural sequences — leave the rest unwrapped.
+   numeric guide on STRICT/BALANCED, first choose the story-bearing moments that
+   answer the budget, then bag those chosen ids — leave the rest unwrapped.
+   Under CREATIVE, bag every id unless the index overshoots the commission.
 4. On every scene, set `showcase_chr_ids[]` = exact copy of `events[]`.
 5. Check: does the wrapped chain still tell the story's progression with honest
    weight, even if large connective stretches were skipped?
@@ -116,7 +111,7 @@ each scene is a sequence.
 | Mode | Done when… |
 |---|---|
 | auto | every `chr_` is in exactly one scene's `events[]` — in **sequences**, not 1:1 |
-| numeric budget | whole-piece wrapped `chr_` count answers the guide; progression still reads; skipped connective motion is intentional and unwrapped |
+| numeric budget | STRICT/BALANCED: wrapped `chr_` count answers the guide; skipped connective motion is intentional. CREATIVE: the complete index is wrapped unless it overshoots. |
 | any | every scene's `showcase_chr_ids[]` equals its `events[]` |
 
 `has_more: true` does not continue you — it only records that you did not finish.

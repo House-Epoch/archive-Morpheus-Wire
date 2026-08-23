@@ -28,7 +28,10 @@ than everything around it. The turn lands because of the difference between them
 every beat moves at the same speed there is nothing for the turn to break against.
 
 **Cut the bridge.** Where a feature builds a connective scene, a short cuts it and
-trusts the audience to cross the gap. That trust is the compression.
+trusts the audience to cross the gap. That trust is the compression. Under
+CREATIVE, cut bridges that do not serve the center — do not refuse to invent
+the hours *of* the center the seed skipped. Concentration is the form, not a
+four-bullet transcript of the paragraph you were handed.
 
 **Leave residue, do not tidy up.** The ending should keep working after it stops.
 

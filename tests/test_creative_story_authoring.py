@@ -24,12 +24,13 @@ _DIALOGUE_SCOPE_MARKERS = {
 }
 
 
-def _policy(freedom: str, scope: str = "short-film"):
+def _policy(freedom: str, scope: str = "short-film", frame_budget: int = 0):
     return resolve_policy(
         freedom,
         scope,
         project="creative_story_authoring",
         run="test",
+        frame_budget=frame_budget,
     )
 
 
@@ -282,6 +283,50 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
             text.index("CREATIVE FREEDOM = CREATIVE"),
             text.index("# THE STANDING INSTRUCTION"),
         )
+
+    def test_tiers_are_extract_fill_generate(self) -> None:
+        text = " ".join(_prompt("chrono_agent", "creative").split())
+        self.assertIn("STRICT extracts. BALANCED fills. CREATIVE generates.", text)
+        self.assertIn("write the missing hours", text)
+        self.assertIn("four-bullet transcript", text)
+
+    def test_creative_prevention_grows_the_seed_instead_of_locking_the_arc(self) -> None:
+        policy = _policy("creative")
+        self.assertIn("generate the missing hours", policy.freedom.prevention)
+        self.assertIn("not replace it with a different story", policy.freedom.prevention)
+        self.assertNotIn("not extend it", policy.freedom.prevention)
+        self.assertNotIn("reinforce that arc", policy.freedom.prevention)
+        shared = policy.directive_block(source_rows=10)
+        self.assertIn("generate the missing hours", shared)
+        self.assertIn("source coverage is the floor", shared)
+
+    def test_standing_instruction_defers_invention_to_run_policy(self) -> None:
+        from storyatom.context.standing import STANDING_INSTRUCTION
+
+        self.assertIn("does not exist **in a namespace you do not own**", STANDING_INSTRUCTION)
+        self.assertIn("CREATIVE generates the roster your role owns", STANDING_INSTRUCTION)
+        self.assertNotIn("Do not invent one", STANDING_INSTRUCTION)
+
+    def test_generic_system_is_not_an_extract_only_brief(self) -> None:
+        from storyatom.context.standing import GENERIC_SYSTEM
+
+        self.assertIn("extract, fill, or generate", GENERIC_SYSTEM)
+        self.assertIn("resolved run policy, not here", GENERIC_SYSTEM)
+        self.assertNotIn("structured graph of what is in it", GENERIC_SYSTEM)
+
+    def test_creative_chrono_treats_commissioned_size_as_story_scale(self) -> None:
+        text = default_prompts().role_prompt(
+            "chrono_agent", _policy("creative", frame_budget=24)
+        )
+        self.assertIn("## THE COMMISSIONED SIZE — 24 frames", text)
+        self.assertIn("commissioned size", text)
+        self.assertIn("scale of the story you must", text)
+
+    def test_creative_scene_wraps_a_thin_index_instead_of_photographing_it(self) -> None:
+        text = _prompt("scene_agent", "creative")
+        self.assertIn("Wrap the complete index", text)
+        self.assertIn("photographing the paragraph", text)
+        self.assertIn("Do not invent `chr_` ids to fill the count", text)
 
 
 if __name__ == "__main__":  # pragma: no cover
