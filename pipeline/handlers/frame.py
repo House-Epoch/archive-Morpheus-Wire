@@ -334,6 +334,7 @@ class FrameHandler(BaseHandler):
             reference_images=[p for p in inp.reference_images if p.exists()],
             prompt_sheet_nodes_text=inp.prompt_sheet_nodes_text,
             reference_mode=inp.reference_mode,
+            sequential_refs=[p for p in inp.sequential_reference_images if p.exists()],
         )
         upload_paths: list[Path] = list(packed_refs.reference_images)
         _assert_location_ref_strict(inp, packed_refs)
@@ -432,6 +433,7 @@ class FrameHandler(BaseHandler):
                     prompt_sheet_nodes_text=inp.prompt_sheet_nodes_text,
                     include_prompt_image=True,
                     reference_mode=inp.reference_mode,
+                    sequential_refs=[p for p in inp.sequential_reference_images if p.exists()],
                 )
                 retry_upload_paths: list[Path] = list(retry_pack.reference_images)
                 _record_ref_provenance(inp, retry_pack, stage="prompt_sheet_overflow_retry")

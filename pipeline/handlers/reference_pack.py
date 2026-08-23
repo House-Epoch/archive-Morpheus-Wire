@@ -242,7 +242,17 @@ def build_reference_pack(
     prompt_sheet_nodes_text: str = "",
     include_prompt_image: bool = False,
     reference_mode: str = "frame",
+    sequential_refs: list[Path] | None = None,
 ) -> PackedReferenceSet:
+    # ``sequential_refs`` are Story Atom ``position.reuse`` stills: Blocking
+    # asserted this shot is >=75% the same picture as an earlier one and named
+    # the difference. That is an authored instruction, not speculative texture,
+    # so these ship FIRST (image1), unstamped, and are exempt from the
+    # MORPHEUSWIRE_PRIOR_FRAME_REF gate that drops the speculative
+    # prior-frame ladder. Routing them through the "previous" bucket meant a
+    # frame the author marked as a continuation was dropped outright in prod
+    # (PRIOR_FRAME_REF=0), and merely de-prioritised with a "do NOT copy"
+    # legend when it was on -- the opposite of the reuse contract.
     # "page_panels" (comic page composition) re-buckets every frames/ ref as
     # first-class panel artwork: shipped FIRST in input (panel) order, one
     # slot per panel with no cap and no "(prior frame)" stamp — path-based
@@ -285,7 +295,14 @@ def build_reference_pack(
     # request shows up in the Debug View input manifest instead of leaving a
     # log line as its only trace.
     rejected_cast: list[Path] = []
+    # Keep the reuse stills out of the ordinary buckets: they are frames/*
+    # paths, so _classify_ref would file them under "previous" and the gate
+    # below would drop them.
+    sequential_sources = [p for p in (sequential_refs or []) if p.exists()]
+    sequential_seen = {p.resolve() for p in sequential_sources}
     for path in reference_images:
+        if path.exists() and path.resolve() in sequential_seen:
+            continue
         if path.exists():
             bucket = _classify_ref(path)
             if page_mode and bucket == "previous":
@@ -339,6 +356,23 @@ def build_reference_pack(
                     "sources": [str(s) for s in sources],
                 }
             )
+
+    # Story Atom reuse stills lead the pack: this shot continues from them.
+    packed_sequential_refs: list[Path] = []
+    for idx, sequential_ref in enumerate(sequential_sources, start=1):
+        packed_sequential_refs.append(
+            _prov(
+                _resize_to_box(
+                    sequential_ref,
+                    pack_dir / f"sequential_{idx}.jpg",
+                    PREVIOUS_MAX,
+                    PREVIOUS_MAX,
+                ),
+                "sequential",
+                [sequential_ref],
+            )
+        )
+    packed_refs.extend(packed_sequential_refs)
 
     # Page-composition packs ship the panel artwork FIRST, in panel order,
     # one slot per panel (uncapped — the caller passes exactly the page's
@@ -526,6 +560,16 @@ def build_reference_pack(
     if preamble_enabled and packed_refs:
         protocol_lines: list[str] = ["Reference protocol (in order):"]
         idx = 1
+        for sequential_idx, _sequential_ref in enumerate(packed_sequential_refs, start=1):
+            suffix = "" if len(packed_sequential_refs) == 1 else f" {sequential_idx}"
+            protocol_lines.append(
+                f"  {idx}. the frame this shot continues from{suffix} — this shot is the "
+                "SAME picture as this image, continued. Start from it and keep the "
+                "camera, framing, architecture, lighting, wardrobe, and subject "
+                "positions identical; change ONLY what the EDIT line below names. "
+                "This is a direct continuation, not a style hint"
+            )
+            idx += 1
         for panel_idx, _panel_ref in enumerate(buckets["panel"], start=1):
             protocol_lines.append(
                 f"  {idx}. panel {panel_idx} source frame — reproduce exactly as "

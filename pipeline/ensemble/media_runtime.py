@@ -4646,6 +4646,30 @@ class EnsembleMediaRuntime:
                     refs.append(self.project_dir / rel)
         return [item for item in dict.fromkeys(refs) if item.exists()]
 
+    def _frame_sequential_references(
+        self, graph: NarrativeGraphV5, frame: Any
+    ) -> list[Path]:
+        """The still this shot continues from, per Story Atom ``position.reuse``.
+
+        Returned apart from the plate references so the pack can ship it as
+        image1. It stays in the plate list too; build_reference_pack filters
+        the overlap, so no caller double-ships it.
+        """
+        reuse_of = str(getattr(frame, "reuse_of_frame_id", "") or "").strip()
+        reuse_same = int(getattr(frame, "reuse_same", 0) or 0)
+        if not reuse_of or reuse_same < 75:
+            return []
+        from pipeline.storyatom.reuse import resolve_reuse_frame, reuse_image_rel
+
+        matched = resolve_reuse_frame(graph, reuse_of)
+        if matched is None:
+            return []
+        rel = reuse_image_rel(matched, self.project_dir)
+        if not rel:
+            return []
+        path = self.project_dir / rel
+        return [path] if path.exists() else []
+
     def _closest_sequence_still(self, graph: NarrativeGraphV5, frame: Any) -> Path | None:
         """Nearest earlier sequence still on disk. Same scene first, then any prior."""
         ordered: list[Any] = []
@@ -4851,6 +4875,9 @@ class EnsembleMediaRuntime:
                             reference_images=ref_paths,
                             output_dir=self.project_dir,
                             reference_mode="frame",
+                            sequential_reference_images=self._frame_sequential_references(
+                                graph, frame
+                            ),
                         )
                     )
             if not output.image_path:

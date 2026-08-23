@@ -449,6 +449,11 @@ class FrameInput(HandlerInput):
     # carries its own state continuity; and there is no location plate
     # contract. The render also switches to the "comic_page" resolution spec.
     reference_mode: Literal["frame", "page_panels"] = "frame"
+    # Story Atom ``position.reuse`` stills. Blocking marked this shot as >=75%
+    # the same picture as an earlier frame and named the difference, so the
+    # named still is the base image this render continues from: it ships as
+    # image1, ahead of the plates, rather than as a "previous" continuity guide.
+    sequential_reference_images: list[Path] = Field(default_factory=list)
 
 
 class FrameOutput(HandlerOutput):
