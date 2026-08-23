@@ -398,12 +398,14 @@ def _surface_gaps(picture: dict[str, Any], bindings: dict[str, Any], out: Packag
     conflicts = {str(row.get("cast_id") or ""): row for row in _as_list(surface.get("conflicts")) if isinstance(row, dict)}
     for binding in bindings.get("cast", []):
         cast_id = str(binding.get("cast_id") or "")
-        if cast_id and not binding.get("age_id"):
+        if not cast_id or not cast_id.startswith("cast_"):
+            continue
+        if not binding.get("age_id"):
             ready = False; out.gaps.append(Gap(f"{kind}_cast_age_missing", where, f"{cast_id} is manifested but has no age binding"))
         if cast_id in conflicts:
             ready = False; out.gaps.append(Gap(f"{kind}_surface_ambiguous", where,
                                                f"{cast_id} resolves to multiple wardrobe states: {conflicts[cast_id].get('state_ids')}"))
-        elif cast_id and not binding.get("state_id"):
+        elif not binding.get("state_id"):
             ready = False; out.gaps.append(Gap(f"{kind}_surface_missing", where,
                                                f"{cast_id} is manifested but no canonical wardrobe state resolves for this picture"))
     return ready

@@ -16,6 +16,7 @@ from storyatom.package.contracts import (
     comic_page_package,
     frame_package,
     frame_prompt,
+    picture_reference_bindings,
 )
 from storyatom.package.handoff import (
     compile_generation_handoff,
@@ -122,6 +123,58 @@ class PrimitiveTests(unittest.TestCase):
         self.assertFalse(found.packages[0]["provider_ready"])
         self.assertIsNone(found.packages[0]["prompt"])
         self.assertEqual(found.gaps[0].kind, "frame_prompt_empty")
+
+    def test_extra_in_cast_age_state_stays_presence_not_featured_cast(self) -> None:
+        """Live Bauxum: beat/frame agents named xtr_publisher inside cast_age_state[].
+
+        Extras have no age/wardrobe graph. Treating that row as featured cast
+        emitted frame_cast_age_missing + frame_surface_missing and blanked the
+        only not-ready frame, blocking the whole consume-only stills job.
+        """
+        frame = {
+            "cid": "frame_scene_0001_0002",
+            "container_id": "scene_0001",
+            "delivery_order": 2,
+            "shot": "medium",
+            "angle": "level",
+            "composition": "Bowen's fist drives toward the publisher.",
+            "cast_age_state": [
+                {
+                    "cast_id": "cast_bowen",
+                    "age_id": "age_bowen_adult",
+                    "state_id": "state_bowen_industry_gathering",
+                    "condition_state_ids": [],
+                },
+                {
+                    "cast_id": "xtr_publisher",
+                    "age_id": "",
+                    "state_id": "",
+                    "condition_state_ids": [],
+                },
+            ],
+            "presence": [{"xtr_id": "xtr_publisher", "band": "adult", "state": ""}],
+            "resolved_surface": {
+                "wardrobe": [{
+                    "cid": "state_bowen_industry_gathering",
+                    "cast_id": "cast_bowen",
+                    "age_id": "age_bowen_adult",
+                }],
+                "conditions": [],
+                "conflicts": [],
+            },
+        }
+        bindings = picture_reference_bindings(frame)
+        self.assertEqual(bindings["cast"], [{
+            "cast_id": "cast_bowen",
+            "age_id": "age_bowen_adult",
+            "state_id": "state_bowen_industry_gathering",
+            "condition_state_ids": [],
+        }])
+        self.assertEqual(bindings["presence"], ["xtr_publisher"])
+        found = frame_package([frame])
+        self.assertTrue(found.packages[0]["provider_ready"])
+        self.assertTrue(found.packages[0]["prompt"])
+        self.assertEqual(found.gaps, [])
 
     def test_dialogue_without_canonical_speaker_cannot_be_provider_ready(self) -> None:
         found = clip_package(
@@ -502,6 +555,50 @@ class CompilerTests(unittest.TestCase):
         self.assertEqual(package["target_age_id"], "age_ghost_adult")
         self.assertEqual(package["parent_package_id"], "pkg_cast_ghost_age_ghost_adult")
         self.assertIn("state_cast_missing", {gap["kind"] for gap in result["gaps"]})
+
+    def test_compiler_does_not_block_frame_when_extra_is_in_cast_age_state(self) -> None:
+        extra_frame = dict(REAL_FRAME)
+        extra_frame.update({
+            "cid": "frame_scene_0001_0002",
+            "delivery_order": 2,
+            "composition": "Bowen's fist drives toward the publisher.",
+            "cast_age_state": [
+                {
+                    "cast_id": "cast_ren",
+                    "age_id": "age_ren_adult",
+                    "state_id": "state_ren_oilskin",
+                    "condition_state_ids": [],
+                },
+                {
+                    "cast_id": "xtr_second_clerk",
+                    "age_id": "",
+                    "state_id": "",
+                    "condition_state_ids": [],
+                },
+            ],
+            "presence": [{"xtr_id": "xtr_second_clerk", "band": "adult", "state": ""}],
+        })
+        extra_frame.pop("subjects", None)
+        self.write(extra_frame["cid"], "frame", "6", "frame_agent", extra_frame, scope="short-film")
+
+        result = compile_packages(self.store, scope="short-film", families={"frame"})
+        package = next(
+            item for item in result["packages"]
+            if item.get("frame_id") == "frame_scene_0001_0002"
+        )
+        self.assertEqual(
+            [row["cast_id"] for row in package["reference_bindings"]["cast"]],
+            ["cast_ren"],
+        )
+        self.assertEqual(package["reference_bindings"]["presence"], ["xtr_second_clerk"])
+        self.assertTrue(package["provider_ready"])
+        extra_gaps = {
+            gap["kind"]
+            for gap in result["gaps"]
+            if gap.get("where") == "frame_scene_0001_0002"
+        }
+        self.assertNotIn("frame_cast_age_missing", extra_gaps)
+        self.assertNotIn("frame_surface_missing", extra_gaps)
 
     def test_unlisted_authored_mode_is_preserved_as_blocked_package(self) -> None:
         self.write("prop_signal_bell", "prop", "2", "prop_agent", {

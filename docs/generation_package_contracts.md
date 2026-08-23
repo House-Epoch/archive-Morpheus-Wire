@@ -35,8 +35,10 @@ Provider prompts and reference metadata are separate concerns. Structured bindin
 
 Picture/clip bindings may contain:
 
-- `{cast_id, age_id, state_id, condition_state_ids[]}`;
-- manifested `xtr_` / `crd_`;
+- `{cast_id, age_id, state_id, condition_state_ids[]}` for featured `cast_` only;
+- manifested `xtr_` / `crd_` in `presence` (prefix identity, including when an
+  agent also named them in `cast_age_state[]` — extras have no age/wardrobe graph);
+
 - `{prop_id, mode_id}` where an authored mode selection exists;
 - location / sublocation;
 - carried relationships;
