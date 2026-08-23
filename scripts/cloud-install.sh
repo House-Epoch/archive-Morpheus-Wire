@@ -10,14 +10,21 @@ DATA_ROOT="${MORPHEUSWIRE_LOCAL_DATA_DIR:-${HOME}/.morpheuswire-local-data}"
 export MORPHEUSWIRE_LOG_DIR="${MORPHEUSWIRE_LOG_DIR:-${DATA_ROOT}/logs}"
 export MORPHEUSWIRE_PROJECTS_ROOT="${MORPHEUSWIRE_PROJECTS_ROOT:-${DATA_ROOT}/projects}"
 export TMPDIR="${TMPDIR:-${DATA_ROOT}/tmp}"
+VENV_DIR="${REPO_ROOT}/.venv"
 mkdir -p "${MORPHEUSWIRE_LOG_DIR}" "${MORPHEUSWIRE_PROJECTS_ROOT}" "${TMPDIR}"
 
-# User-local pip scripts (pytest, pip-audit, cairosvg) must be on PATH.
-export PATH="${HOME}/.local/bin:${PATH}"
+# Ubuntu 24.04 blocks system-wide pip (PEP 668). Use a persistent venv on the
+# build disk so repeated builds only refresh changed packages.
+if [[ ! -x "${VENV_DIR}/bin/python" ]]; then
+  python3 -m venv "${VENV_DIR}"
+fi
+# shellcheck disable=SC1091
+source "${VENV_DIR}/bin/activate"
+export PATH="${VENV_DIR}/bin:${PATH}"
 
 echo "[cloud-install] Python dependencies"
-python3 -m pip install --upgrade pip
-python3 -m pip install -r requirements.txt -r requirements-dev.txt
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt -r requirements-dev.txt
 
 echo "[cloud-install] Studio frontend dependencies"
 (
@@ -39,8 +46,8 @@ if [[ "${MORPHEUSWIRE_PREFERRED_SPATIAL:-0}" == "1" ]]; then
 fi
 
 echo "[cloud-install] Verification"
-python3 -m pipeline.testbed --doctor >/tmp/cloud-install-doctor.json
-python3 - <<'PY'
+python -m pipeline.testbed --doctor >/tmp/cloud-install-doctor.json
+python - <<'PY'
 import json, sys
 payload = json.load(open("/tmp/cloud-install-doctor.json"))
 checks = payload.get("checks") or []

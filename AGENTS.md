@@ -45,8 +45,9 @@ export MORPHEUSWIRE_WORKER_ORIGIN=local-dev
 Run tests (default suite, no live/network):
 
 ```bash
+source .venv/bin/activate
 export MORPHEUSWIRE_PROJECTS_ROOT=/tmp/projects MORPHEUSWIRE_LOG_DIR=/tmp/logs
-python3 -m pytest tests/ -m "not live and not network and not e2e" -q
+python -m pytest tests/ -m "not live and not network and not e2e" -q
 ```
 
 See `.agents/skills/local-dev-bringup/SKILL.md` for full gateway/sidecar/worker
