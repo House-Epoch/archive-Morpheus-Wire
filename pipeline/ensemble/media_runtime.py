@@ -6513,6 +6513,83 @@ class EnsembleMediaRuntime:
             clear_legacy_rows(self.project_dir, "clips")
         return report
 
+    def _rehydrate_clip_nodes(
+        self, graph: NarrativeGraphV5, clip_plans: tuple[Any, ...]
+    ) -> None:
+        """Restore clip nodes that rendered in an earlier process.
+
+        A Story Atom project never reads ``narrative_graph.v5.json`` back:
+        resume treats it as debris and rebuilds an empty in-memory holder
+        (``runner._memory_scaffold_from_config``). ``graph.video_clips`` is
+        therefore ``[]`` in every fresh process, and export always runs in one
+        because it is its own queue job. Export read only that holder, so it
+        reported *every* clip missing on a film whose ten clips had all
+        rendered and were sitting in production_state marked complete.
+
+        render_clips already survives this -- its skip guard falls back to the
+        file on disk -- which is why clips are not re-rendered but cannot be
+        assembled. Rebuilding the nodes rather than routing around them keeps
+        the graph self-consistent: ``ExportNode`` validates that every id it
+        orders exists in ``video_clips``, so a path-only workaround assembles
+        the cut and then dies in ``_save_graph``.
+
+        production_state is the store that actually persists for these
+        projects. Its status is still honoured, so a clip held back by dialogue
+        review stays out of the deliverable instead of being spliced in
+        silently on the strength of an mp4 existing.
+        """
+        known = {clip.clip_id for clip in graph.video_clips}
+        wanted = {
+            f"clip_{item.beat_id}": item
+            for item in clip_plans
+            if str(getattr(item, "beat_id", "") or "").strip()
+        }
+        if not wanted or wanted.keys() <= known:
+            return
+        try:
+            from pipeline.storyatom.graph_handle import open_story_atom_graph
+            from pipeline.storyatom.production_state import get_artifact
+
+            handle = open_story_atom_graph(self.project_dir)
+        except Exception:  # noqa: BLE001 - absence just leaves the holder as-is
+            LOGGER.warning("export_production_state_unavailable", exc_info=True)
+            return
+        if not getattr(handle, "ready", False):
+            return
+
+        restored: list[str] = []
+        for clip_id, item in wanted.items():
+            if clip_id in known:
+                continue
+            row = get_artifact(handle.production, clip_id)
+            if str(row.get("status") or "").strip().lower() != "complete":
+                continue
+            if not handle.video_available(clip_id):
+                continue
+            rel = handle.video_artifact(clip_id)
+            if not rel:
+                continue
+            frame_ids = list(getattr(item, "frame_ids", ()) or ())
+            graph.video_clips.append(
+                _v5_models().VideoClipNode(
+                    clip_id=clip_id,
+                    beat_id=str(item.beat_id or ""),
+                    hero_frame_id=frame_ids[0] if frame_ids else "",
+                    frame_ids=frame_ids,
+                    duration_seconds=float(getattr(item, "duration_seconds", 0.0) or 0.0),
+                    continuous_pack=len(frame_ids) > 1,
+                    video_artifact_id=rel,
+                    content_hash=str(row.get("content_hash") or ""),
+                    status="complete",
+                )
+            )
+            restored.append(clip_id)
+        if restored:
+            LOGGER.info(
+                "export_rehydrated_clip_nodes count=%d from=production_state",
+                len(restored),
+            )
+
     async def render_export(self, *, multi_frame_r2v_verified: bool = False) -> MediaRenderReport:
         """Assemble the authoritative Stage 6 deliverables per active scope:
         film/short-story/trailer MP4s in authored order plus the comic pages
@@ -6551,6 +6628,7 @@ class EnsembleMediaRuntime:
             + (["export:trailer"] if trailer_pass else [])
             + (["export:comic"] if comic_pass else [])
         )
+        self._rehydrate_clip_nodes(graph, (*plan.clips, *plan.trailer_clips))
         clips = {item.clip_id: item for item in graph.video_clips}
         graph_dirty = False
 

@@ -535,6 +535,108 @@ def test_trailer_only_export_behavior_is_unchanged(tmp_path: Path, monkeypatch) 
     assert set(exports) == {"export_trailer"}
 
 
+class _StubStoryAtomGraph:
+    """Minimal stand-in for the production-state handle export falls back to."""
+
+    def __init__(self, rels: dict[str, str], statuses: dict[str, str] | None = None) -> None:
+        self.ready = True
+        self._rels = dict(rels)
+        marks = statuses or {}
+        self.production = {
+            "artifacts": {
+                cid: {
+                    "status": marks.get(cid, "complete"),
+                    "video_artifact_id": rel,
+                }
+                for cid, rel in rels.items()
+            }
+        }
+
+    def video_available(self, cid: str) -> bool:
+        return cid in self._rels
+
+    def video_artifact(self, cid: str) -> str:
+        return self._rels.get(cid, "")
+
+
+def test_export_resolves_clips_when_the_story_atom_graph_holder_is_empty(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Export must not depend on a store Story Atom projects never reload.
+
+    Resume treats narrative_graph.v5.json as debris for a Story Atom project
+    and rebuilds an empty in-memory holder, so `graph.video_clips` is [] in
+    every fresh process -- and export always runs in one, as its own queue job.
+    render_clips already tolerates this by accepting the file on disk; export
+    did not, so it reported *every* clip missing on the live Sinatra film whose
+    ten clips had all rendered and were sitting in production_state complete.
+    """
+    pipeline, _client = _run_through_phase5(tmp_path, ["film"])
+    runtime = EnsembleMediaRuntime(pipeline, handler_factory=lambda name, **kwargs: None)
+    _mark_clips_complete(pipeline, runtime)
+
+    graph = pipeline._graph()
+    rels = {clip.clip_id: clip.video_artifact_id for clip in graph.video_clips}
+    assert rels, "fixture must have clips before we take them away"
+    # Exactly what resume hands a Story Atom project.
+    graph.video_clips = []
+    monkeypatch.setattr(
+        "pipeline.storyatom.graph_handle.open_story_atom_graph",
+        lambda _project_dir: _StubStoryAtomGraph(rels),
+    )
+    calls: list[dict] = []
+    monkeypatch.setattr(
+        "pipeline.ensemble.export_runtime.export_ordered_clips", _fake_export(calls)
+    )
+
+    report = asyncio.run(runtime.render_export())
+
+    assert report.complete, report.item_errors
+    assert report.completed == ["export:final"]
+    # The cut is assembled from the same artifacts, in the same authored order.
+    exported = {node.export_id: node for node in pipeline._graph().exports}
+    assert set(exported) == {"export_film"}
+    assert calls and calls[0]["clips"] == [
+        Path(rels[clip_id]).name for clip_id in exported["export_film"].ordered_clip_ids
+    ]
+
+
+def test_export_still_refuses_a_clip_production_state_holds_back(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The fallback reads status, so dialogue review still blocks the cut.
+
+    Falling back to production_state must not weaken the bar to "a file
+    exists". A clip parked in dialogue review has an mp4 on disk and would
+    otherwise be spliced silently into the deliverable.
+    """
+    pipeline, _client = _run_through_phase5(tmp_path, ["film"])
+    runtime = EnsembleMediaRuntime(pipeline, handler_factory=lambda name, **kwargs: None)
+    _mark_clips_complete(pipeline, runtime)
+
+    graph = pipeline._graph()
+    rels = {clip.clip_id: clip.video_artifact_id for clip in graph.video_clips}
+    held = sorted(rels)[0]
+    graph.video_clips = []
+    monkeypatch.setattr(
+        "pipeline.storyatom.graph_handle.open_story_atom_graph",
+        lambda _project_dir: _StubStoryAtomGraph(
+            rels, statuses={held: "dialogue_check_failed"}
+        ),
+    )
+    calls: list[dict] = []
+    monkeypatch.setattr(
+        "pipeline.ensemble.export_runtime.export_ordered_clips", _fake_export(calls)
+    )
+
+    report = asyncio.run(runtime.render_export())
+
+    assert not report.complete
+    assert report.failures == ["export:final"]
+    assert held in report.item_errors["export:final"]
+    assert not calls, "nothing may be assembled when a clip is held back"
+
+
 def test_comic_only_export_without_rendered_pages_fails_loudly_with_no_spend(tmp_path: Path) -> None:
     pipeline, _client = _run_through_phase5(tmp_path, ["comic"])
     runtime = EnsembleMediaRuntime(
