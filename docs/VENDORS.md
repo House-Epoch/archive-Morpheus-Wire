@@ -110,7 +110,7 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Branch pin: **`main`** @ `64eba8f05f0ea6b4229c55e07c1479f99a6a78ab` (keeps `7e42b1a` extras/presence contract; video acting no longer drops overlong spoken spans — clip duration is a planner guide and authored `end_s` is preserved past the budget so wave 10 keeps valid plans).
+- Branch pin: **`main`** @ `64eba8f05f0ea6b4229c55e07c1479f99a6a78ab` (video acting no longer drops overlong spoken spans — clip duration is a planner guide and authored `end_s` is preserved past the budget so wave 10 keeps valid plans).
   Graph projection follows explicit fields and edges mechanically; it does not
   infer owners, prompts, required references, semantic order, or creative
   defaults. Missing or malformed authored facts become package gaps. Bump only
