@@ -1,0 +1,8 @@
+{
+  "name": "morpheus-wire",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": ".."
+  },
+  "install": "bash scripts/cloud-install.sh"
+}
