@@ -535,28 +535,37 @@ def test_trailer_only_export_behavior_is_unchanged(tmp_path: Path, monkeypatch) 
     assert set(exports) == {"export_trailer"}
 
 
-class _StubStoryAtomGraph:
-    """Minimal stand-in for the production-state handle export falls back to."""
+def _write_production_state(
+    project_dir: Path, rels: dict[str, str], statuses: dict[str, str] | None = None
+) -> None:
+    """Stamp real clip rows, and the mp4s they point at, on disk.
 
-    def __init__(self, rels: dict[str, str], statuses: dict[str, str] | None = None) -> None:
-        self.ready = True
-        self._rels = dict(rels)
-        marks = statuses or {}
-        self.production = {
-            "artifacts": {
-                cid: {
-                    "status": marks.get(cid, "complete"),
-                    "video_artifact_id": rel,
-                }
-                for cid, rel in rels.items()
+    Written as an actual file read by the real loader rather than a stubbed
+    handle: the first version of this fix resolved through ``StoryAtomGraph``
+    and was gated behind its ``ready`` flag, which needs a narrative-graph
+    sandbox an export process does not have. A stub reported ready and the
+    test passed while production still failed with the same ten clips.
+    """
+    marks = statuses or {}
+    for rel in rels.values():
+        target = project_dir / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"\x00\x00\x00\x18ftypmp42")
+    state = {
+        "schema": "morpheus.production_state/v1",
+        "artifacts": {
+            cid: {
+                "kind": "video",
+                "package_kind": "clip",
+                "status": marks.get(cid, "complete"),
+                "video_artifact_id": rel,
             }
-        }
-
-    def video_available(self, cid: str) -> bool:
-        return cid in self._rels
-
-    def video_artifact(self, cid: str) -> str:
-        return self._rels.get(cid, "")
+            for cid, rel in rels.items()
+        },
+    }
+    path = project_dir / "graph" / "production_state.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(state), encoding="utf-8")
 
 
 def test_export_resolves_clips_when_the_story_atom_graph_holder_is_empty(
@@ -580,10 +589,7 @@ def test_export_resolves_clips_when_the_story_atom_graph_holder_is_empty(
     assert rels, "fixture must have clips before we take them away"
     # Exactly what resume hands a Story Atom project.
     graph.video_clips = []
-    monkeypatch.setattr(
-        "pipeline.storyatom.graph_handle.open_story_atom_graph",
-        lambda _project_dir: _StubStoryAtomGraph(rels),
-    )
+    _write_production_state(pipeline.project_dir, rels)
     calls: list[dict] = []
     monkeypatch.setattr(
         "pipeline.ensemble.export_runtime.export_ordered_clips", _fake_export(calls)
@@ -618,11 +624,8 @@ def test_export_still_refuses_a_clip_production_state_holds_back(
     rels = {clip.clip_id: clip.video_artifact_id for clip in graph.video_clips}
     held = sorted(rels)[0]
     graph.video_clips = []
-    monkeypatch.setattr(
-        "pipeline.storyatom.graph_handle.open_story_atom_graph",
-        lambda _project_dir: _StubStoryAtomGraph(
-            rels, statuses={held: "dialogue_check_failed"}
-        ),
+    _write_production_state(
+        pipeline.project_dir, rels, statuses={held: "dialogue_check_failed"}
     )
     calls: list[dict] = []
     monkeypatch.setattr(

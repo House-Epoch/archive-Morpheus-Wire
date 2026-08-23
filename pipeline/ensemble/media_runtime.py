@@ -6546,28 +6546,41 @@ class EnsembleMediaRuntime:
         }
         if not wanted or wanted.keys() <= known:
             return
+        # Read production_state directly rather than through StoryAtomGraph.
+        # That handle's `ready` gates on a *sandbox* holding the narrative
+        # graph, which an export process does not have -- production_state is
+        # loaded unconditionally and is the only thing needed here. Gating on
+        # `ready` made this silently skip on the live film and export failed
+        # again with the same ten clips.
         try:
-            from pipeline.storyatom.graph_handle import open_story_atom_graph
-            from pipeline.storyatom.production_state import get_artifact
+            from pipeline.storyatom.production_state import (
+                durable_artifact_exists,
+                get_artifact,
+                load_production_state,
+            )
 
-            handle = open_story_atom_graph(self.project_dir)
+            state = load_production_state(self.project_dir)
         except Exception:  # noqa: BLE001 - absence just leaves the holder as-is
             LOGGER.warning("export_production_state_unavailable", exc_info=True)
             return
-        if not getattr(handle, "ready", False):
+        if not isinstance(state, dict) or not state.get("artifacts"):
             return
 
         restored: list[str] = []
         for clip_id, item in wanted.items():
             if clip_id in known:
                 continue
-            row = get_artifact(handle.production, clip_id)
+            row = get_artifact(state, clip_id)
             if str(row.get("status") or "").strip().lower() != "complete":
                 continue
-            if not handle.video_available(clip_id):
-                continue
-            rel = handle.video_artifact(clip_id)
+            rel = str(row.get("video_artifact_id") or "").strip()
             if not rel:
+                continue
+            # Local absence is not proof of absence: the worker may not have
+            # pulled the object yet, and export resolves it through storage.
+            if not durable_artifact_exists(
+                self.project_dir, row, rel=rel, field="video_artifact_id"
+            ):
                 continue
             frame_ids = list(getattr(item, "frame_ids", ()) or ())
             graph.video_clips.append(
