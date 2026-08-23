@@ -1,7 +1,8 @@
 """Frame budget is form data; only scene_agent is seated for it.
 
 Under CREATIVE the same integer is a story-size commission for the agents
-that author the index — not a wrap/skim brief, and never shared-prefix.
+that author the index. Scene still grounds container selection to that
+budget. Neither block is shared-prefix.
 """
 
 from __future__ import annotations

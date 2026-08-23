@@ -67,7 +67,8 @@ SCOPE_SEAT_AGENTS = frozenset({"chrono_agent", "dlgx_agent", "scene_agent"})
 FRAME_BUDGET_SEAT_AGENTS = frozenset({"scene_agent"})
 
 # Under CREATIVE, the same integer is a story-size commission for the agents
-# that author the index — not a wrap/skim brief for wave 4.
+# that author the index. Wave 4 still grounds container selection to the
+# picture count — it does not wrap the whole index for its own sake.
 STORY_SIZE_SEAT_AGENTS = frozenset({
     "synopsis_agent", "thematic_agent", "chrono_agent",
 })
