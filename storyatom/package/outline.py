@@ -391,9 +391,10 @@ def _block(lines: list[str], kind: str, row: dict[str, Any]) -> None:
             text = str(value).replace("\n", "\\n")
         lines.append(f"{key}\t{text}")
     for phase in row.get("progression") or []:
+        phase_text = str(phase.get("text") or "").replace("\n", "\\n")
         lines.append(
             "phase\t"
             f"{phase.get('from_chr', '')}..{phase.get('to_chr', '')}\t"
-            f"{str(phase.get('text') or '').replace(chr(10), '\\n')}"
+            f"{phase_text}"
         )
     lines.append("")

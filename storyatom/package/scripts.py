@@ -156,8 +156,9 @@ def _frame_text(lines: list[str], frame: dict[str, Any]) -> None:
     for row in frame.get("motion") or []:
         _block(lines, "motion", row)
     if frame.get("staging"):
+        staging = str(frame["staging"]).replace("\n", "\\n")
         lines.append("#staging")
-        lines.append(f"staging\t{str(frame['staging']).replace(chr(10), '\\n')}")
+        lines.append(f"staging\t{staging}")
         lines.append("")
     for row in frame.get("marks") or []:
         _block(lines, "mark", row)
@@ -584,10 +585,11 @@ def _block(lines: list[str], kind: str, row: dict[str, Any]) -> None:
             text = str(value).replace("\n", "\\n")
         lines.append(f"{key}\t{text}")
     for phase in row.get("progression") or []:
+        phase_text = str(phase.get("text") or "").replace("\n", "\\n")
         lines.append(
             "phase\t"
             f"{phase.get('from_chr', '')}..{phase.get('to_chr', '')}\t"
-            f"{str(phase.get('text') or '').replace(chr(10), '\\n')}"
+            f"{phase_text}"
         )
     lines.append("")
 
@@ -609,7 +611,8 @@ def _object_block(lines: list[str], kind: str, value: dict[str, Any]) -> None:
             text = " ".join(f"{name}={item[name]}" for name in item)
             lines.append(f"{key}\t{text}")
         else:
-            lines.append(f"{key}\t{str(item).replace(chr(10), '\\n')}")
+            text = str(item).replace("\n", "\\n")
+            lines.append(f"{key}\t{text}")
     lines.append("")
 
 
