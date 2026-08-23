@@ -110,6 +110,10 @@ media/__pycache__/
 # Local CLI orchestrator sandbox run artifacts
 .run_projects/
 .obs_run_*/
+# Live-run evidence and ad-hoc probe scripts. Nested Story Atom agent output
+# builds paths long enough that git cannot stat them on Windows, so leaving
+# this untracked put unreadable-directory warnings in every status call.
+.artifacts/
 
 # Local dev scratch scripts (ad-hoc probes, not for VCS)
 .local/
