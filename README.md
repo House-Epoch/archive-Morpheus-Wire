@@ -110,23 +110,28 @@ Bumping the pin or changing anything the vendor touches:
 - [ ] Vendor compiles on **3.11** (build gate covers this; run the Docker command above to know before you push).
 - [ ] `pytest tests/test_story_atom_vendor_pin.py` passes.
 - [ ] `pytest tests/test_storyatom_packages.py` passes.
-- [ ] Compare the frozen smoke trace **before and after** your change:
-      `pytest tests/test_storyatom_package_smoke.py`. The absolute hash is
-      currently stale (see below), so what matters is whether *your* change
-      moves it. A hash that shifts is a real package-shape change — confirm it
-      was intended and say so in the commit.
+- [ ] `pytest tests/test_storyatom_package_smoke.py` passes. A shifted trace
+      hash is a real package-shape change — never paste in the new value.
+      Diff the trace against the last blessed commit, confirm every leaf that
+      moved was intended, and record what changed next to the new hash.
 - [ ] `docs/VENDORS.md` says what the new pin changes and why.
 - [ ] Railway has **no** `STORY_ATOM_REF` service variable (it would silently beat your pin).
 - [ ] After deploy, `GET /version` shows `storyAtomPinMatches: true` and the expected sha.
 
-> **Known stale guard.** `tests/test_storyatom_package_smoke.py` asserts an
-> absolute trace hash that was last blessed 2026-08-19. Eight commits have
-> since changed `pipeline/storyatom/packages/`, at least one of them
-> legitimately moving the trace, and the expectation was never updated — so the
-> test has been failing and catching nothing. CI runs it, but CI has been
-> billing-blocked, so nothing raised it. Re-blessing the hash means reviewing
-> what those commits changed in the trace and confirming each shift was
-> intended; do not simply paste the new value in.
+**How to re-bless the trace hash.** Build the trace on the last blessed commit
+and on yours, then diff the two structurally — comparing whole traces, not
+just hashes, is what tells you whether a shift is your fix or a regression:
+
+```sh
+git worktree add /tmp/blessed <last-blessed-sha>
+# build the canonical trace in each tree, dump to JSON, diff the two
+git worktree remove /tmp/blessed --force
+```
+
+This guard was red from 2026-08-19 to 2026-08-23 because the hash was never
+updated after a fix moved it, and CI — which does run it — was billing-blocked,
+so nothing raised it. The re-bless diff was 19 leaves, all of them one intended
+fix; the note beside the hash in the test records exactly what moved and why.
 
 ## Environment
 
