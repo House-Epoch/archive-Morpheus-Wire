@@ -175,8 +175,9 @@ class PromptSet:
         return self.shared_context_dir / "creative_freedom" / f"{policy.freedom.tier}.md"
 
     def role_text(self, agent: str) -> str | None:
-        """Authored role as ``1_role`` + ``3_thinking`` + ``2_emit`` (example stripped).
+        """Authored role as ``1_role`` + ``3_thinking``. Segment 7's first piece.
 
+        ``2_emit.md`` is the emit contract and lives in segment 8, not here.
         Speak-order of the payload is unchanged: this blob is still segment 7's
         first piece, then (when seated) overlay / freedom, then standing.
         """
@@ -187,11 +188,14 @@ class PromptSet:
         thinking = _read(self.thinking_path(agent))
         if thinking:
             parts.append(thinking)
+        return _JOIN.join(part.strip() for part in parts if part.strip())
+
+    def authored_pack(self, agent: str) -> str:
+        """``1_role`` + ``3_thinking`` + ``2_emit``. Folder scan, not a payload segment."""
+        parts = [self.role_text(agent) or ""]
         emit = _read(self.emit_path(agent))
         if emit:
-            stripped = _without_worked_example(emit)
-            if stripped:
-                parts.append(stripped)
+            parts.append(emit)
         return _JOIN.join(part.strip() for part in parts if part.strip())
 
     def role_prompt(self, agent: str, policy: "RunPolicy") -> str:
@@ -247,7 +251,17 @@ class PromptSet:
         return raw
 
     def output_mandate(self, agent: str) -> str:
-        return _with_example(_mandate_body(agent), agent, self.example_document(agent))
+        """Segment 8: the JSON envelope plus this agent's ``2_emit.md``.
+
+        That file is the emit contract — field tables, mint/patch rules, worked
+        example. The generated envelope is only the shared shape (one JSON
+        object, ``cid``, ``has_more``). What the agent fills is decided above.
+        """
+        body = _mandate_body(agent)
+        emit = _read(self.emit_path(agent))
+        if emit:
+            return _JOIN.join(part.strip() for part in (body, emit) if part.strip())
+        return _with_example(body, agent, self.example_document(agent))
 
 
 def default_prompts() -> PromptSet:

@@ -375,8 +375,8 @@ class PerAgentRoleProseSmokeTests(unittest.TestCase):
                 for filename in ("1_role.md", "2_emit.md", "3_thinking.md"):
                     path = prompts.agent_dir(name) / filename
                     self.assertTrue(path.is_file(), msg=f"missing {name}/{filename}")
-                text = prompts.role_text(name) or ""
-                self.assertTrue(text.strip(), msg=f"empty assembled role {name}")
+                text = prompts.authored_pack(name)
+                self.assertTrue(text.strip(), msg=f"empty assembled pack {name}")
                 if name in {"package_agent", "thematic_agent", "movement_action_agent"}:
                     continue
                 # Envelope id key must be cid in emit guidance or body.

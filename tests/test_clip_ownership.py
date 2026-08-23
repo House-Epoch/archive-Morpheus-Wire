@@ -337,7 +337,7 @@ class RolePromptShapeTests(unittest.TestCase):
     """
 
     def role(self) -> str:
-        return default_prompts().role_text("video_prompt_agent") or ""
+        return default_prompts().authored_pack("video_prompt_agent")
 
     def test_the_role_keeps_the_headings_the_mandates_slice_on(self) -> None:
         for heading in ("## Your job", "## What you emit", "## Fail conditions"):

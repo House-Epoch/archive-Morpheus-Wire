@@ -392,7 +392,7 @@ class TestComicBranch(unittest.TestCase):
     def test_the_panel_records_what_it_drew_for_the_package_to_bind(self) -> None:
         """The page package unions final panel manifestations, so a body drawn
         and not recorded is a body no reference can be bound for."""
-        text = default_prompts().role_text("panel_agent") or ""
+        text = default_prompts().authored_pack("panel_agent")
         self.assertIn("presence[]", text)
         self.assertIn("union", text)
         example = json.loads(example_document("panel_agent") or "{}")
@@ -410,7 +410,7 @@ class TestComicBranch(unittest.TestCase):
                         self.assertIn("state", row)
 
     def test_the_panel_prompt_carries_the_same_authority_line(self) -> None:
-        text = default_prompts().role_text("panel_agent") or ""
+        text = default_prompts().authored_pack("panel_agent")
         self.assertIn("Applicability is what is in the space", text)
         self.assertIn("mass", text)
         # And no size-based visibility rule, which is the comic form of the

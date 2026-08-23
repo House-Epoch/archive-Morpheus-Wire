@@ -362,7 +362,11 @@ class Prompts:
         return self.emit_path(agent)
 
     def role(self, agent: str) -> str:
-        """The assembled role text, or "" where there is no ``1_role.md``.
+        """The agent's authored files, or "" where there is no ``1_role.md``.
+
+        Segment 7 is ``1_role`` + ``3_thinking``. Segment 8 is ``2_emit``.
+        Findings scan the whole folder so a section that lives in the emit
+        contract is still addressable.
 
         "" rather than a raise. A missing role file is `roles.MissingRolePrompt`
         at call time and the run already stopped over it; a diagnostic that
@@ -373,8 +377,8 @@ class Prompts:
         if key not in self._cache:
             from storyatom.agents.roles import PromptSet
 
-            text = PromptSet(prompts_dir=self.root).role_text(agent)
-            self._cache[key] = text or ""
+            prompts = PromptSet(prompts_dir=self.root)
+            self._cache[key] = prompts.authored_pack(agent)
         return self._cache[key]
 
     def example(self, agent: str) -> Any:

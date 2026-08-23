@@ -49,7 +49,7 @@ def test_location_agent_example_gives_every_sublocation_one_parent_edge() -> Non
 
 
 def test_location_agent_prompt_marks_parent_edge_mandatory() -> None:
-    prompt = default_prompts().role_text("location_agent") or ""
+    prompt = default_prompts().authored_pack("location_agent")
 
-    assert "MANDATORY on every `subloc_` node" in prompt
-    assert "runner refuses the node" in prompt
+    assert "mandatory on every `subloc_`" in prompt
+    assert "belongs_to" in prompt

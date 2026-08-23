@@ -35,7 +35,10 @@ def _policy(freedom: str, scope: str = "short-film", frame_budget: int = 0):
 
 
 def _prompt(agent: str, freedom: str, scope: str = "short-film") -> str:
-    return default_prompts().role_prompt(agent, _policy(freedom, scope))
+    """Segment 7 plus the emit contract (segment 8). Freedom seats in 7; emit is 8."""
+    prompts = default_prompts()
+    policy = _policy(freedom, scope)
+    return prompts.role_prompt(agent, policy) + "\n\n" + prompts.output_mandate(agent)
 
 
 def _shape(spec) -> tuple:
