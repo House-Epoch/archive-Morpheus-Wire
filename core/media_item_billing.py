@@ -140,11 +140,18 @@ def media_item_rate(
     *,
     duration_seconds: float | None = None,
 ) -> MediaItemRate:
-    """Resolve the same route and ceiling used by gate estimates."""
+    """Resolve the stage's route and the ceiling ONE item may have to settle.
+
+    Deliberately not the gate estimate's ceiling. The estimate prices the
+    primary model because that is the number the user consents to; this one has
+    to cover the dearest model the route may fall back to, because settlement
+    refuses anything above the reservation and the provider has already been
+    paid by then.
+    """
     from pipeline.ensemble.spend import (
         SpendAuthorizationError,
-        _clip_second_price,
-        _price,
+        _clip_second_price_ceiling,
+        _item_price,
         _stage_route_primary,
         _stage_route_provider,
     )
@@ -157,16 +164,16 @@ def media_item_rate(
             f"no provider route configured for media stage {normalized or 'unknown'}"
         )
     if normalized == "clips" and duration_seconds is not None:
-        per_second = _clip_second_price()
+        per_second = _clip_second_price_ceiling()
         if per_second is not None:
             maximum = round(
                 float(per_second) * max(1.0, float(duration_seconds)),
                 6,
             )
         else:
-            maximum = float(_price(normalized))
+            maximum = float(_item_price(normalized))
     else:
-        maximum = float(_price(normalized))
+        maximum = float(_item_price(normalized))
     return MediaItemRate(
         provider=provider,
         model=model,

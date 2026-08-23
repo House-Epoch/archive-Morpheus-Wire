@@ -37,8 +37,10 @@ from pipeline.ensemble.spend import (
     SpendAuthorizationError,
     _clip_second_price,
     _clip_seconds,
+    _item_price,
     _model_provider,
     _price,
+    _route_models,
 )
 from pipeline.handlers.models import MODEL_ROUTES
 
@@ -71,7 +73,9 @@ def test_ceiling_is_derived_from_the_stage_model(stage):
     assert _price(stage) == pytest.approx(row.per_call_usd * _IMAGE_RETRY_HEADROOM)
 
 
-@pytest.mark.parametrize("stage", sorted(_STAGE_ROUTE_KEYS))
+# Parametrized over the retired constants rather than every routed stage:
+# `restyle` postdates them and never had one to beat.
+@pytest.mark.parametrize("stage", sorted(_RETIRED_DEFAULTS))
 def test_ceiling_is_no_longer_the_retired_constant(stage):
     assert _price(stage) < _RETIRED_DEFAULTS[stage]
 
@@ -216,3 +220,78 @@ def test_zero_override_is_rejected(monkeypatch):
     monkeypatch.setenv("MORPHEUSWIRE_FRAMES_WORST_CASE_USD", "0")
     with pytest.raises(SpendAuthorizationError, match="greater than zero"):
         _price("frames")
+
+
+# ── Per-item reservation ceiling ───────────────────────────────────
+#
+# A quote and a reservation are different numbers with opposite failure modes.
+# Over-quoting scares a user off a $2.50 job; under-reserving kills a running
+# job after the provider has already been paid, because
+# settle_media_item_charge refuses cost_exceeds_reservation outright.
+
+
+@pytest.mark.parametrize("stage", sorted(_STAGE_ROUTE_KEYS))
+def test_the_reservation_covers_every_model_the_route_can_reach(stage):
+    """No model in the chain may cost more than one item is allowed to settle.
+
+    This is the invariant. Whichever model the route ends up on, the artifact
+    it produced has to be payable.
+    """
+    ceiling = _item_price(stage)
+    for model in _route_models(stage):
+        row = FALLBACK_PRICING[(_model_provider(model), model)]
+        cost = row.per_call_usd * (
+            _WORST_CASE_CLIP_SECONDS if row.unit == "second" else 1
+        )
+        assert cost <= ceiling, f"{stage} cannot settle a {model} render"
+
+
+def test_a_safety_filter_fallback_no_longer_kills_the_reference_stage():
+    """Live Strangers in the Night, 2026-08-23.
+
+    Four cast references rendered on nano-banana-2-lite at $0.034 and settled
+    against the $0.068 primary ceiling. The fifth was Sinatra: the lite tier
+    refused a real public figure, `cast_image` fell back to nano-banana-pro
+    exactly as designed, the render cost $0.150 -- and settlement refused it,
+    erroring the whole stage with the image already generated and paid for.
+    """
+    lite = FALLBACK_PRICING[("replicate", "google/nano-banana-2-lite")].per_call_usd
+    pro = FALLBACK_PRICING[("replicate", "google/nano-banana-pro")].per_call_usd
+    assert (lite, pro) == (0.034, 0.15)
+
+    # The quote the user consents to is unchanged: still the lite tier plus a
+    # retry, because that is what a normal run costs.
+    assert _price("references") == pytest.approx(0.068)
+    assert _credits(pro) > _credits(_price("references")), "the incident"
+
+    # The reservation now covers the fallback the route is allowed to take.
+    assert _credits(pro) <= _credits(_item_price("references"))
+
+
+def test_over_reserving_costs_the_user_nothing():
+    """Settlement refunds the reservation down to the actual cost.
+
+    Which is why the reservation can afford to assume the dearest model while
+    the quote assumes the likely one.
+    """
+    reserved = _credits(_item_price("references"))
+    actual = _credits(FALLBACK_PRICING[("replicate", "google/nano-banana-2-lite")].per_call_usd)
+    assert actual == 1
+    assert reserved > actual, "the difference is refunded at settle, not kept"
+
+
+def test_the_quote_is_not_raised_to_meet_the_reservation():
+    """The fix must not re-inflate the number the user reads.
+
+    Pricing the quote off the fallback is the 22x over-quote this whole file
+    exists to prevent.
+    """
+    for stage in ("references", "frames"):
+        assert _price(stage) == pytest.approx(0.068)
+        assert _item_price(stage) > _price(stage)
+
+
+def test_an_operator_ceiling_still_wins(monkeypatch):
+    """An explicit override is a deliberate statement, including for holds."""
+    monkeypatch.setenv("MORPHEUSWIRE_FRAMES_WORST_CASE_USD", "0.5")
+    assert _item_price("frames") == 0.5

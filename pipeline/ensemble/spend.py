@@ -184,23 +184,78 @@ def _stage_route_provider(stage: MediaStage) -> str:
     return _model_provider(_stage_route_primary(stage) or "")
 
 
-def _rate_card_row(stage: MediaStage) -> Any | None:
-    """Rate-card row for the primary model the stage's route renders through."""
+def _rate_card_row_for(model: str) -> Any | None:
+    """Rate-card row for one model id, or None when it carries no price."""
     try:
         from core.usage_tracking import FALLBACK_PRICING, normalize_pricing_model
-        from pipeline.handlers.models import MODEL_ROUTES
     except Exception:  # noqa: BLE001 - fall back to the env/default path
         return None
 
-    route = MODEL_ROUTES.get(_STAGE_ROUTE_KEYS.get(stage, ""))
-    if route is None or not route.primary:
+    name = str(model or "").strip()
+    if not name:
         return None
-    provider = _stage_route_provider(stage)
-    normalized = normalize_pricing_model(provider, route.primary)
-    row = FALLBACK_PRICING.get((provider, normalized))
+    provider = _model_provider(name)
+    row = FALLBACK_PRICING.get((provider, normalize_pricing_model(provider, name)))
     if row is None or row.per_call_usd <= 0:
         return None
     return row
+
+
+def _rate_card_row(stage: MediaStage) -> Any | None:
+    """Rate-card row for the primary model the stage's route renders through."""
+    return _rate_card_row_for(_stage_route_primary(stage) or "")
+
+
+def _route_models(stage: MediaStage) -> list[str]:
+    """Every model one item may actually be rendered by, primary first."""
+    try:
+        from pipeline.handlers.models import MODEL_ROUTES
+    except Exception:  # noqa: BLE001 - fall back to the env/default path
+        return []
+
+    route = MODEL_ROUTES.get(_STAGE_ROUTE_KEYS.get(stage, ""))
+    if route is None or not route.primary:
+        return []
+    chain = [str(route.primary)]
+    chain.extend(
+        str(model) for model in (route.fallback or []) if str(model or "").strip()
+    )
+    return chain
+
+
+def _rate_card_item_max(stage: MediaStage) -> float | None:
+    """Dearest ONE item can cost once the route's fallbacks are counted.
+
+    ``_rate_card_unit_max`` prices the gate quote off the primary on purpose:
+    a quote is what the user reads before consenting, and pricing it off the
+    fallback is what quoted a $2.50 job at $19.20.
+
+    A per-item reservation is a different number with the opposite failure
+    mode. ``settle_media_item_charge`` refuses ``cost_exceeds_reservation``
+    outright, so a reservation that cannot cover the dearest model the route is
+    allowed to reach turns an ordinary fallback into a dead job -- after the
+    provider has already been paid and the artifact already exists.
+
+    Live Strangers in the Night: four cast references rendered on
+    nano-banana-2-lite ($0.034) and settled fine against the $0.068 primary
+    ceiling. The fifth tripped the safety filter, fell back to nano-banana-pro
+    exactly as ``cast_image`` is designed to, cost $0.150, and could not be
+    settled at any price -- taking the whole reference stage down with it.
+
+    Reserving the dearest reachable model costs the user nothing: settlement
+    refunds the reservation down to the actual cost in the same transaction.
+    """
+    rows = [
+        row
+        for row in (_rate_card_row_for(model) for model in _route_models(stage))
+        if row is not None
+    ]
+    if not rows:
+        return None
+    dearest = max(row.per_call_usd for row in rows)
+    if rows[0].unit == "second":
+        return round(dearest * _WORST_CASE_CLIP_SECONDS, 6)
+    return round(dearest * _IMAGE_RETRY_HEADROOM, 6)
 
 
 def _clip_second_price() -> float | None:
@@ -213,6 +268,22 @@ def _clip_second_price() -> float | None:
     if row is None or row.unit != "second":
         return None
     return row.per_call_usd
+
+
+def _clip_second_price_ceiling() -> float | None:
+    """Dearest per-second price the clip route can fall back to.
+
+    Same reservation-vs-quote split as ``_rate_card_item_max``: the plan quotes
+    the primary's per-second rate, the reservation has to survive the chain.
+    """
+    seconds = [
+        row.per_call_usd
+        for row in (_rate_card_row_for(model) for model in _route_models("clips"))
+        if row is not None and row.unit == "second"
+    ]
+    if not seconds:
+        return None
+    return max(seconds)
 
 
 def _clip_seconds(beat: Any) -> float:
@@ -250,6 +321,20 @@ def _price(stage: MediaStage) -> float:
     if value <= 0:
         raise SpendAuthorizationError(f"{key} must be greater than zero")
     return round(value, 6)
+
+
+def _item_price(stage: MediaStage) -> float:
+    """Worst-case USD to reserve for ONE item, fallback models included.
+
+    An explicit ``MORPHEUSWIRE_*_WORST_CASE_USD`` override still wins, because
+    an operator naming a ceiling is stating one deliberately.
+    """
+    if os.getenv(f"MORPHEUSWIRE_{stage.upper()}_WORST_CASE_USD"):
+        return _price(stage)
+    derived = _rate_card_item_max(stage)
+    if derived is None:
+        return _price(stage)
+    return round(derived, 6)
 
 
 def _clip_scopes(
