@@ -1869,38 +1869,35 @@ class WaveRunner:
             if spec.name == "chrono_agent":
                 ask_prefix = (
                     "CREATIVE STORY AUTHORSHIP IS YOUR PRIMARY TASK FOR THIS CALL. "
-                    "The source is the seed, not the finished event list. First design "
-                    "the complete causal story appropriate to the selected scope, then "
-                    "canonize it event by event as chr_: setup, pressure, choices, "
-                    "escalation, reversals, consequences, and resolution. Do not stop "
-                    "when the literal source rows are covered. Source-backed events keep "
+                    "The source is the seed, not the finished event list. Design the "
+                    "complete story this scope can carry — people wanting things under "
+                    "pressure, choosing, paying for it — then write that story as the "
+                    "event list. Do not stop when the literal source rows are covered. "
+                    "Hours the seed skipped still need events. Source-backed events keep "
                     "honest extents and exact dlg_ claims. Graph-authored events omit "
-                    "extent, mint no dlg_, and carry an honest warrant plus authored_from "
-                    "using exact existing upstream ids such as nar_, ke_, cfl_, or thm_. "
-                    "Never fabricate source coordinates, dialogue ids, entity ids, or "
-                    "tags. The selected scope governs how complete the story must be; it "
-                    "is not an event quota.\n\n"
+                    "extent, mint no dlg_, and carry authored_from plus a warrant that "
+                    "says why they exist, using the exact upstream ids that require "
+                    "them. Never fake a source coordinate or a dialogue id. Scope says "
+                    "how complete the piece must feel. It is not an event quota.\n\n"
                 )
             elif spec.name == "dlgx_agent":
                 if target:
                     ask_prefix = (
                         "CREATIVE SCRIPT AUTHORSHIP IS YOUR PRIMARY TASK FOR THIS CALL. "
-                        "Write the complete playable dialogue action this exact canonical "
-                        "exchange needs: pressure, offer or provocation, response, turns, "
-                        "subtext, and consequence where they belong. Source dlg_ lines are "
-                        "protected evidence, not a ceiling on authored dialogue. Remain "
-                        "inside the supplied chr_, cast, relationship, conflict, and voice "
-                        "truth; do not invent a new event or entity, and never fabricate "
-                        "source evidence.\n\n"
+                        "Write the complete playable dialogue this exchange needs — the "
+                        "bargain, the refusal, the turn, the cost. Source dlg_ lines are "
+                        "protected evidence, not a ceiling. Stay on the supplied people, "
+                        "relationships, and voice. Do not invent a new event or entity, "
+                        "and never fake source evidence.\n\n"
                     )
                 else:
                     ask_prefix = (
                         "CREATIVE SCRIPT AUTHORSHIP IS YOUR PRIMARY TASK FOR THIS CALL. "
-                        "Plan the complete playable dialogue layer across the full authored "
-                        "chr_ story, not merely the moments already containing source dlg_. "
-                        "Roster every exchange that needs refining, filling, or invention "
-                        "so the canonical story can be performed at the selected scope. "
-                        "Source dialogue count is not a quota or ceiling.\n\n"
+                        "Plan the spoken script across the whole authored story, not only "
+                        "the moments that already have source lines. Roster every exchange "
+                        "that needs refining, filling, or invention so the piece can be "
+                        "performed at this scope. How many lines the source quoted is not "
+                        "a quota or a ceiling.\n\n"
                     )
         elif freedom_tier == "balanced":
             if spec.name == "chrono_agent":
@@ -1978,8 +1975,8 @@ class WaveRunner:
                         "frames. Chrono should already have written a story at that size. "
                         "Wrap the complete authored chr_ index into scene.events[] unless "
                         "it overshoots the commission. Set showcase_chr_ids[] to an exact "
-                        "copy of each scene's events[]. Do not skim a thin extract up to "
-                        "the picture count, and do not invent chr_ ids."
+                        "copy of each scene's events[]. Photographing a thin extract from "
+                        "several angles is not a film, and do not invent chr_ ids."
                     )
                 else:
                     showcase = (

@@ -678,24 +678,20 @@ class RunPolicy:
             [
                 f"## THE COMMISSIONED SIZE — {frames} frames",
                 "",
-                f"This job asked for about **{frames} pictures of genuine story**, "
-                f"not {frames} angles on the four bullets a paragraph already "
-                "contains. STRICT extracts. BALANCED fills spoken holes. CREATIVE "
-                "generates the work.",
+                f"This job asked for about **{frames} pictures of genuine story**. "
+                f"That is the size of the piece you are writing — not {frames} "
+                "angles on four bullets a paragraph already contains.",
                 "",
-                f"- Author on the order of **{happenings} distinct happenings** "
-                f"(`chr_`) so later waves can land near {frames} frames. Source "
-                "coverage is the floor. Graph-authored events fill the hours the "
-                "seed skipped.",
-                "- A two-paragraph anecdote that stays a four-event index has not "
-                "done this job. Invent the lunch, the punch, the morning, the ride, "
-                "the borrowed hour, the rehearsal, the take, the radio — whatever "
-                "this seed implies and does not write.",
-                "- Lock the ending the seed already owns. Grow *this* night into a "
-                "complete short or feature at the commissioned size. Do not swap "
-                "the center for a different story.",
-                "- This number is a size to write toward, not a gate. Nothing "
-                "trims or pads your answer to make the count come out.",
+                f"Write toward on the order of **{happenings} distinct happenings**, "
+                f"so a later wrap can honestly land near {frames} pictures. Cover "
+                "what the seed already wrote. Then invent the lunch, the punch, "
+                "the morning, the ride, the borrowed hour, the rehearsal, the "
+                "take, the radio — whatever this night implies and never wrote.",
+                "",
+                "Lock the ending the seed already owns. Grow *this* story at the "
+                "commissioned size. Do not swap the center for a different one. "
+                "The number is a size to write toward, not a gate. Nothing trims "
+                "or pads your answer to make the count come out.",
                 "",
             ]
         )
@@ -891,11 +887,11 @@ class RunPolicy:
         if self.allows_beat_budget():
             if self.freedom.tier == "creative":
                 wrap = (
-                    "- The number is the size chrono should already have written. "
+                    "- Chrono should already have written a story at this size. "
                     "Wrap the complete authored `chr_` index into natural-scene "
                     "`events[]` unless that index overshoots the commission. "
                     "`showcase_chr_ids[]` is an exact copy of each scene's `events[]`. "
-                    "Skimming a thin extract up to a frame count is not expansion."
+                    "Photographing a thin extract from several angles is not a film."
                 )
             else:
                 wrap = (

@@ -18,10 +18,10 @@ stricter source-only rule in this role.
 
 You do not author scenes, beats, or frames. No density band, scene count, beat count,
 frame count, or frame budget in your payload is a number of `chr_` events under
-STRICT or BALANCED. Those figures belong to waves 4–6. Under CREATIVE, a
+STRICT or BALANCED. Those figures belong to later picture work. Under CREATIVE, a
 **commissioned size** in this payload *is* the scale of the story you must
-author: source coverage remains the floor, and graph-authored events fill the
-hours the seed skipped so later waves can land near that many pictures.
+author: cover what the seed already wrote, then write the hours it skipped so
+the finished piece can honestly land near that many pictures.
 
 ## Dialogue through the index (critical)
 

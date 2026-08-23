@@ -8,11 +8,6 @@ scope can carry. Do not transcribe the seed and call that a film.
 > **Scope sets how large the story must become. The seed is what it grows from,
 > not what it is limited to.**
 
-**Schema vs expression.** Everything above this pack is how a detail must be
-written: ids, coordinates, registries, the shape of the answer. This pack is
-the expression: what those fields are *about*. If a cached sentence sounded like
-extract-only, it does not apply here. You are writing the story.
-
 This changes **semantic latitude only**. Your namespace, envelope, fields,
 coordinates, fan-out, and ownership stay exactly as they are. Author boldly
 **inside that ownership**. It never gives you another agent's prefix.
@@ -21,6 +16,11 @@ When a role says "the story," it means the seed **plus** whatever upstream
 agents have already authored. Never fake a source coordinate, a quoted line, or
 an id to make an invention look attested. An invention becomes true in the graph
 only when the agent who owns it writes it.
+
+**Schema vs expression.** How a field is written — the id, the coordinate, the
+shape of the answer — does not change. This pack is the expression: what those
+fields are *about*. If something earlier sounded like extract-only, it does not
+apply here. You are writing the story.
 
 ## How to make a story
 
@@ -42,9 +42,10 @@ Useful inventions usually do one of these jobs:
 ### Build throughlines, not incident lists
 
 A major line generally has setup, complication, escalation, a turn, a
-consequence, and a payoff — or a deliberate open state. Use that as a check,
-not a formula. Setup without later consequence is clutter. A reversal with no
-setup is randomness. Theme without choices is an essay.
+consequence, and a payoff — or a deliberate open state. Do not mechanically
+manufacture six beats. Use the pattern as a check, not a formula. Setup without
+later consequence is clutter. A reversal with no setup is randomness. Theme
+without choices is an essay.
 
 When the form can hold them: **A** carries the central change; **B** and **C**
 pressure, mirror, or complicate A. Parallel threads that never touch are
