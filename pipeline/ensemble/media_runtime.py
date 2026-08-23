@@ -1169,8 +1169,14 @@ class EnsembleMediaRuntime:
         try:
             if graph_path is not None:
                 payload = json.loads(Path(graph_path).read_text(encoding="utf-8"))
+                # Lazily, like every other v5 model use here. `DirtyRecord` is a
+                # TYPE_CHECKING-only import, so naming it directly raised
+                # NameError at runtime -- and the guard below catches OSError
+                # and ValueError, not that. This runs from _publish_live_media
+                # after every rendered item, so any project carrying a dirty
+                # record crashed mid-stage (regressed 052b39f3, 2026-08-15).
                 disk = [
-                    DirtyRecord.model_validate(item)
+                    _v5_models().DirtyRecord.model_validate(item)
                     for item in payload.get("dirty") or []
                     if isinstance(item, dict)
                 ]
