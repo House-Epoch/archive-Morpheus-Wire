@@ -486,6 +486,24 @@ def supabase_job_to_worker_payload(
         except Exception:
             eta_seconds = None
 
+    # The worker persists a redacted, capped stderr tail on exactly one
+    # condition: `_classify_failure_cause` returned `unknown`, meaning no known
+    # marker matched and a human has to read the text. Until now nothing served
+    # it, so the artifact written for humans was reachable only by querying
+    # `morpheuswire_pipeline_jobs` with the service role. The live Sinatra film
+    # spent a long diagnosis on "This step stopped before it finished." while
+    # the row already held `missing complete clips: <10 ids>`.
+    #
+    # Safe to surface because it is not raw output: `_failure_excerpt` runs it
+    # through `_redact_secrets` and truncates it before it is ever stored. The
+    # typed `displayMessage` stays the member-facing copy; this is the operator
+    # detail behind it, and it is absent unless the job actually failed unknown.
+    failure_cause = ""
+    failure_excerpt = ""
+    if worker_status == "error" and isinstance(payload, dict):
+        failure_cause = str(payload.get("failure_cause") or "").strip()
+        failure_excerpt = str(payload.get("stderr_excerpt") or "").strip()
+
     revisions = execution.get("revisions") if isinstance(execution, dict) else {}
     retry_targets = payload.get("retryTargets") or payload.get("retry_targets")
     target_media_style = str(
@@ -540,6 +558,8 @@ def supabase_job_to_worker_payload(
         "workerName": worker_name,
         "workerOrigin": worker_origin,
         "waitReason": execution.get("reasonCode") if execution else None,
+        "failureCause": failure_cause or None,
+        "failureExcerpt": failure_excerpt or None,
         "execution": execution,
         "expectedAuthoringRevision": (
             revisions.get("expected") if isinstance(revisions, dict) else None

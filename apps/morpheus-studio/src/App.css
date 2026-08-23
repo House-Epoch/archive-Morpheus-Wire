@@ -10360,6 +10360,44 @@ button.nav-project-spend:hover {
   background: transparent;
 }
 
+.workflow-diag-failure {
+  padding: 12px 24px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(244, 63, 94, 0.06);
+}
+
+.workflow-diag-failure-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #fecdd3;
+  font-size: 12px;
+}
+
+.workflow-diag-failure-head code {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(244, 63, 94, 0.18);
+  font-size: 11px;
+}
+
+.workflow-diag-failure pre {
+  margin: 8px 0 0;
+  max-height: 220px;
+  overflow: auto;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: rgba(2, 6, 23, 0.55);
+  color: #e2e8f0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  /* Provider tails arrive as long unbroken lines; wrapping keeps the modal
+     from growing a horizontal scrollbar the reader has to fight. */
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .workflow-diag-body {
   flex: 1 1 auto;
   overflow: auto;

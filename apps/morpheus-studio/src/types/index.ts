@@ -1027,6 +1027,18 @@ export interface WorkerStatus {
   // Operator wait reason from the worker (stale_revision, sidecar_preflight, …).
   // When set, the UI prefers message over generic "slot available" copy.
   waitReason?: string | null;
+  /**
+   * Failure bucket the worker classified this into, present only on error.
+   * `unknown` means no marker matched and a person has to read the excerpt.
+   */
+  failureCause?: string | null;
+  /**
+   * Redacted, capped tail of the failing subprocess. Written by the worker on
+   * `unknown` failures precisely so a human can diagnose one without a live
+   * reproduction, and served only for a job that actually failed. Absent for
+   * classified failures, which already have typed copy.
+   */
+  failureExcerpt?: string | null;
   expectedAuthoringRevision?: string | null;
   retryTargetsRevision?: string | null;
   currentAuthoringRevision?: string | null;

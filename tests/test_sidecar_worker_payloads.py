@@ -164,3 +164,66 @@ def test_worker_payload_projects_only_sanitized_style_target() -> None:
         }
     )
     assert unsafe["targetMediaStyle"] is None
+
+
+def test_failed_job_surfaces_the_excerpt_written_for_humans() -> None:
+    """An ``unknown`` failure must be readable without a service-role query.
+
+    The worker persists ``stderr_excerpt`` on exactly one condition: the
+    classifier returned ``unknown``, so no marker matched and a person has to
+    read the text. Nothing served it, so the one artifact written for humans
+    lived only in ``morpheuswire_pipeline_jobs``. The live Sinatra film showed
+    "This step stopped before it finished." for three retries while the row
+    already said which clips were missing.
+    """
+
+    def project(row):
+        return supabase_job_to_worker_payload(
+            row,
+            default_job_name=lambda name, _phase: name,
+            pipeline_job_status_from_row=lambda _row: None,
+            job_sub_progress=lambda *_args, **_kwargs: None,
+        )
+
+    excerpt = '"error": "missing complete clips: clip_scene_0001_0001"'
+    failed = project(
+        {
+            "id": "job-3",
+            "job_key": "export",
+            "status": "error",
+            "target_phase": 7,
+            "message": "This step stopped before it finished.",
+            "payload": {"failure_cause": "unknown", "stderr_excerpt": excerpt},
+        }
+    )
+    assert failed["failureExcerpt"] == excerpt
+    assert failed["failureCause"] == "unknown"
+    # The typed copy stays the member-facing message; the excerpt sits beside it.
+    assert failed["message"] == "This step stopped before it finished."
+
+    # A job that has not failed must not carry diagnostics, even if a stale
+    # excerpt from an earlier attempt is still sitting in the payload.
+    running = project(
+        {
+            "id": "job-4",
+            "job_key": "export",
+            "status": "running",
+            "target_phase": 7,
+            "payload": {"failure_cause": "unknown", "stderr_excerpt": excerpt},
+        }
+    )
+    assert running["failureExcerpt"] is None
+    assert running["failureCause"] is None
+
+    # Classified failures need no excerpt; absence must read as None, not "".
+    classified = project(
+        {
+            "id": "job-5",
+            "job_key": "export",
+            "status": "error",
+            "target_phase": 7,
+            "payload": {"failure_cause": "insufficient_credits"},
+        }
+    )
+    assert classified["failureCause"] == "insufficient_credits"
+    assert classified["failureExcerpt"] is None

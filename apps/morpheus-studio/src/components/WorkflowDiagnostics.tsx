@@ -345,6 +345,25 @@ function WorkflowDiagnosticsModal({
         </div>
 
         {error ? <div className="workflow-diag-error"><AlertTriangle size={16} /> {error}</div> : null}
+
+        {/* The worker's typed copy for an unclassified failure is
+            "This step stopped before it finished." — true, and useless. The
+            real text is already persisted as a redacted excerpt for exactly
+            this reason; it just had no reader. A live export failure showed
+            the generic line through three retries while the job row said
+            `missing complete clips: <10 ids>`. Diagnostics is where someone
+            has already come looking, so it is served here rather than in the
+            member-facing status line. */}
+        {failedWorker?.failureExcerpt ? (
+          <div className="workflow-diag-failure" data-testid="workflow-diag-failure-excerpt">
+            <div className="workflow-diag-failure-head">
+              <AlertTriangle size={15} />
+              <strong>{failedWorker.id} failed</strong>
+              {failedWorker.failureCause ? <code>{failedWorker.failureCause}</code> : null}
+            </div>
+            <pre>{failedWorker.failureExcerpt}</pre>
+          </div>
+        ) : null}
         {!report && loading ? <div className="workflow-diag-loading"><Loader2 size={22} className="btn-spinner" /> Reading ledger and project artifacts…</div> : null}
 
         {report ? (
