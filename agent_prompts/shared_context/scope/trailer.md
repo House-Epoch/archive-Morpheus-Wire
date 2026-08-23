@@ -64,6 +64,6 @@ carries away — it matters more than the title card.
 - Loglines, stingers and copy-like lines are encouraged.
 
 ## Density
-Your band is in the RESOLVED RUN POLICY block and it is the tightest of any scope. Every beat must
+Your band is in the RUN SETTINGS block and it is the tightest of any scope. Every beat must
 earn its place by impact. Under-filling is not the risk here; over-filling is — a trailer that
 covers the plot is a synopsis.

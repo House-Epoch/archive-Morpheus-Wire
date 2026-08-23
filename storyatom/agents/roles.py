@@ -436,7 +436,12 @@ request for deterministic code to normalize or discard authored data.
 def _node_mandate(spec: AgentSpec) -> str:
     minted = ", ".join(f"`{prefix}`" for prefix in spec.namespaces) or "your own prefix"
     wrong = ", ".join(f"`{prefix}id`" for prefix in spec.namespaces) or "`<prefix>_id`"
-    return f"""# OUTPUT — the shape (binding)
+    return f"""# OUTPUT — your emit contract
+
+This segment is the **contract for this call**. It is special to you. The
+shared prefix is source, prior-agent registries, and job labels — not a
+contract. This is how you must express your answer. What you fill these
+fields with is your role plus the freedom and scope packs above.
 
 **This is the only allowed output.** Return **one** JSON object and nothing else:
 no markdown fence, no commentary, no preface, no trailer, no second object, no
@@ -532,7 +537,12 @@ def _patch_target_labels(spec: AgentSpec) -> str:
 def _layered_video_patch_mandate(spec: AgentSpec) -> str:
     fields = ", ".join(f"`{name}`" for name in spec.patch_fields) or "your own field"
     field = spec.patch_fields[0] if spec.patch_fields else "<your_field>"
-    return f"""# OUTPUT — layered Video v2 patch shape
+    return f"""# OUTPUT — your emit contract
+
+This segment is the **contract for this call**. It is special to you. The
+shared prefix is source, prior-agent registries, and job labels — not a
+contract. This is how you must express your answer. Layered Video v2: one
+patch on the canonical opening `video_` leaf.
 
 **This is the only allowed output.** Return **one** JSON object and nothing else:
 no markdown fence, no commentary, no preface, no trailer, no second object.
@@ -579,7 +589,11 @@ def _patch_mandate(spec: AgentSpec) -> str:
     fields = ", ".join(f"`{name}`" for name in spec.patch_fields) or "your own field"
     targets = _patch_target_labels(spec)
     if spec.name == "video_prompt_agent":
-        return f"""# OUTPUT — the shape (binding)
+        return f"""# OUTPUT — your emit contract
+
+This segment is the **contract for this call**. It is special to you. The
+shared prefix is source, prior-agent registries, and job labels — not a
+contract.
 
 You patch fields on existing `video_` leaves and mint nothing.
 
@@ -602,7 +616,12 @@ You patch fields on existing `video_` leaves and mint nothing.
 wave 8. This compatibility agent is legacy authority only.
 """
 
-    return f"""# OUTPUT — the shape (binding)
+    return f"""# OUTPUT — your emit contract
+
+This segment is the **contract for this call**. It is special to you. The
+shared prefix is source, prior-agent registries, and job labels — not a
+contract. This is how you must express your answer. What you fill these
+fields with is your role plus the freedom and scope packs above.
 
 **This is the only allowed output.** Return **one** JSON object and nothing else:
 no markdown fence, no commentary, no preface, no trailer, no second object, no

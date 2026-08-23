@@ -1171,13 +1171,13 @@ class RunPolicy:
         )
 
     def directive_block(self, *, source_rows: int = 0) -> str:
-        """The RESOLVED RUN POLICY text, injected as cached segment 2.5.
+        """Shared job labels, injected as cached segment 2.5.
 
-        This block is the run's **format** contract — named tier and scope,
-        density bands, the unit of the index, dialogue envelope. It must not
-        teach extract / fill / generate. Those verbs live in the freedom and
-        scope packs at segment 7; that is the **expression**. A cached extract
-        size rule would override every CREATIVE pack that follows.
+        This block names the run — freedom, scope, density bands, the unit of
+        the index. It is **not** a contract. The contract is each agent's emit
+        instruction at segment 8. Extract / fill / generate live in the freedom
+        and scope packs at segment 7. A cached extract size rule would override
+        every CREATIVE pack that follows.
 
         The agent sees the numbers it is being held to rather than a token budget
         it cannot reason about mid-scene. `source_rows` defaults to zero so the
@@ -1190,14 +1190,15 @@ class RunPolicy:
         superseded = set(self.superseded_bands())
 
         lines: list[str] = [
-            "# RESOLVED RUN POLICY (binding)",
+            "# RUN SETTINGS",
             "",
-            "This block is the run's **format**: named tier and scope, density "
-            "bands, the unit of the index, the dialogue envelope. It does not "
-            "decide what story you write. Extract, fill, and generate live in "
-            "the freedom and scope packs in your role (segment 7). Where this "
-            "block and those packs differ on authoring latitude, segment 7 is "
-            "the text.",
+            "These are shared **job labels** for every agent on this run: named "
+            "freedom, scope, density bands, the unit of the index. They are not "
+            "a contract. The contract is your emit instruction (segment 8) — "
+            "the shape special to you. What you fill those fields with is "
+            "decided by the freedom and scope packs in your role (segment 7). "
+            "Where these labels and those packs differ on authoring latitude, "
+            "segment 7 is the text.",
             "",
             f"- Creative freedom: **{freedom.label}** — {freedom.directive}",
             f"- Scope: **{scope.label}**"

@@ -351,7 +351,7 @@ class DirectiveBlockTests(unittest.TestCase):
             for key in SCOPE_KEYS:
                 with self.subTest(freedom=tier, scope=key):
                     block = resolve_policy(tier, key).directive_block(source_rows=900)
-                    self.assertIn("# RESOLVED RUN POLICY (binding)", block)
+                    self.assertIn("# RUN SETTINGS", block)
                     self.assertIn(resolve_scope(key).coverage_rule, block)
                     self.assertIn(resolve_scope(key).pacing_rule, block)
                     self.assertIn(resolve_scope(key).segmentation_directive, block)

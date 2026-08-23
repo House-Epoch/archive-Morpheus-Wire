@@ -43,7 +43,7 @@ Frame-level dialogue must carry styling notes so a letterer could work from it:
   they sit in the panel. A comic without sound effects has thrown away one of its channels.
 
 ## Density
-Your band is in the RESOLVED RUN POLICY block. Events-per-beat runs higher here than in film scopes
+Your band is in the RUN SETTINGS block. Events-per-beat runs higher here than in film scopes
 because panels are cheaper than shots — that is the medium, not sprawl.
 
 ## Atmosphere at this scope

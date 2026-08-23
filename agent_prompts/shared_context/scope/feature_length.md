@@ -18,7 +18,7 @@ the graph should be able to reconstruct the source's whole shape, then stage it.
   one moment in a wide, a detail and a reaction is a decision wave 6 makes, not you.
 
 ## Density
-Your density band is stated numerically in the RESOLVED RUN POLICY block. Write to it. It is not a
+Your density band is stated numerically in the RUN SETTINGS block. Write to it. It is not a
 token budget and it is not a suggestion: below the floor the piece is under-built, above the ceiling
 you have quietly changed medium.
 
@@ -56,7 +56,7 @@ chrono events), not one event retitled.
 - Supporting cast and set-pieces are present and developed, not gestured at.
 
 ## Density
-Your band is in the RESOLVED RUN POLICY block. Feature-length runs fewer, thicker scenes than a
+Your band is in the RUN SETTINGS block. Feature-length runs fewer, thicker scenes than a
 one-to-one map of the chrono index. That tightness is the scope, not a shortfall. Spend beats
 inside sequences that carry the arc.
 

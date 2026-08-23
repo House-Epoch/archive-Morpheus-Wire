@@ -44,7 +44,7 @@ four-bullet transcript of the paragraph you were handed.
 - It is still complete: beginning, middle and end, with a full emotional payoff at compact runtime.
 
 ## Density
-Your band is in the RESOLVED RUN POLICY block, and it is deliberately narrow. Do not treat the
+Your band is in the RUN SETTINGS block, and it is deliberately narrow. Do not treat the
 ceiling as a failure to expand — a short that sprawls is a bad short, not a generous one. Do not
 treat the floor as license to under-write either: the beats you do have must be fully staged.
 

@@ -54,12 +54,11 @@ Your payload is assembled most-stable-first, and that order never changes:
 
   1    this message — schema framing, identical for every agent
   2    the normalized source, addressable by row and column
-  2.5  the resolved run policy: the format this run is held to (bands, units,
-       envelope). Not a brief for what story to write
+  2.5  run settings: named freedom, scope, bands — shared labels, not a contract
   3-6  registries of what earlier agents have already declared, each complete
   7    your role: the one question you answer, plus freedom and scope — what
        you fill the schema with
-  8    the shape your output must take
+  8    your emit contract: the shape this call must return, special to you
   9    the slice of material this particular call is about
   9.5  your role, restated in a paragraph — a summary of 7, never a new
        instruction. Where the two differ, segment 7 is the text

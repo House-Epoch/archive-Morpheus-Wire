@@ -257,9 +257,19 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
                 self.assertEqual(strict_shapes, balanced_shapes)
                 self.assertEqual(strict_shapes, creative_shapes)
 
+    def test_the_emit_instruction_is_the_contract(self) -> None:
+        mandate = output_mandate("chrono_agent")
+        self.assertIn("# OUTPUT — your emit contract", mandate)
+        self.assertIn("contract for this call", mandate)
+        self.assertNotIn("CREATIVE FREEDOM", mandate)
+        shared = _policy("creative").directive_block(source_rows=10)
+        self.assertIn("# RUN SETTINGS", shared)
+        self.assertIn("They are not a contract", shared)
+        self.assertNotIn("# OUTPUT — your emit contract", shared)
+
     def test_output_mandates_do_not_contain_freedom_or_scope_authoring_semantics(self) -> None:
-        # The emit envelope is policy-independent. Freedom/scope authoring lives in
-        # segment 7 semantic text and must never leak into the binding mandate.
+        # The emit contract is policy-independent. Freedom/scope authoring lives
+        # in segment 7 semantic text and must never leak into the emit envelope.
         for agent in (
             "synopsis_agent",
             "cast_agent",
@@ -298,7 +308,8 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
         self.assertNotIn("reinforce that arc", policy.freedom.prevention)
         shared = policy.directive_block(source_rows=10)
         self.assertIn("generate the missing hours", shared)
-        self.assertIn("This block is the run's **format**", shared)
+        self.assertIn("# RUN SETTINGS", shared)
+        self.assertIn("They are not a contract", shared)
         self.assertNotIn("Your only size rule is complete coverage", shared)
         self.assertIn("Literal source coverage is a floor", _prompt("chrono_agent", "creative"))
 
@@ -320,6 +331,8 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
         self.assertIn("does not tell you to extract, fill, or generate", GENERIC_SYSTEM)
         self.assertNotIn("structured graph of what is in it", GENERIC_SYSTEM)
         self.assertNotIn("how far this run may travel", GENERIC_SYSTEM)
+        self.assertIn("your emit contract", GENERIC_SYSTEM)
+        self.assertIn("shared labels, not a contract", GENERIC_SYSTEM)
 
     def test_freedom_packs_claim_expression_over_the_cache(self) -> None:
         for freedom in ("strict", "balanced", "creative"):
