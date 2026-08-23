@@ -132,6 +132,20 @@ Scope deltas (append into `sweep_close` / first `grain_check` as applicable): co
       "grain_check": "at r0451 -- 32 events over r0001-r0451, 451 / 32 = 14.1 rows/event"
     },
     {
+      "cid": "chr_0034",
+      "tags": {"wave": "3", "kind": "index", "scope": "feature-length", "authored_by": "chrono_agent"},
+      "lane": "lane_2",
+      "line": "the west wall of loc_harbour comes down in the night and is not rebuilt",
+      "grain": "a change that advances a thread or discloses something",
+      "extent": [1204, 1219],
+      "participants": ["loc_harbour"],
+      "dialogue": [],
+      "lane_seq": 4,
+      "edges": [
+        {"to": "loc_harbour", "type": "participates_in"}
+      ]
+    },
+    {
       "cid": "chr_0035",
       "tags": {
         "wave": "3",
@@ -154,20 +168,6 @@ Scope deltas (append into `sweep_close` / first `grain_check` as applicable): co
         {"to": "cast_sett", "type": "participates_in"},
         {"to": "prop_ledger", "type": "participates_in"},
         {"to": "subloc_harbour_countinghouse", "type": "participates_in"}
-      ]
-    },
-    {
-      "cid": "chr_0034",
-      "tags": {"wave": "3", "kind": "index", "scope": "feature-length", "authored_by": "chrono_agent"},
-      "lane": "lane_2",
-      "line": "the west wall of loc_harbour comes down in the night and is not rebuilt",
-      "grain": "a change that advances a thread or discloses something",
-      "extent": [1204, 1219],
-      "participants": ["loc_harbour"],
-      "dialogue": [],
-      "lane_seq": 4,
-      "edges": [
-        {"to": "loc_harbour", "type": "participates_in"}
       ],
       "sweep_close": "last row examined r1219, last row of source · 87 events, no cap submitted · 180/13=13.8 over r0001-r0180 vs 119/8=14.9 over r1100-r1219 · 0 rows unclaimed"
     }
