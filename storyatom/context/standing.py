@@ -58,7 +58,7 @@ Your payload is assembled most-stable-first, and that order never changes:
   3-6  registries of what earlier agents have already declared, each complete
   7    your role: the one question you answer, plus freedom and scope — what
        you fill the schema with
-  8    your emit contract: the shape this call must return, special to you
+  8    your emit contract: this agent's 2_emit.md plus the JSON envelope
   9    the slice of material this particular call is about
   9.5  your role, restated in a paragraph — a summary of 7, never a new
        instruction. Where the two differ, segment 7 is the text
