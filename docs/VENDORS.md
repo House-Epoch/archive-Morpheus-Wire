@@ -107,7 +107,13 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Tracks **`main`** @ `64eba8f05f0ea6b4229c55e07c1479f99a6a78ab`. Bump via
+- Tracks **`main`** @ `42c4d021460fa57f95efbf20f8d68c7002aef5cb` (keeps the
+  `64eba8f` acting contract; restores Python 3.11 import for the outline and
+  scripts packet writers, which `SyntaxError`ed on the deploy runtime and took
+  every `atom_outline` job down; and restores the `7e42b1a` extras/presence
+  classification, which `64eba8f` dropped despite claiming to keep it —
+  `xtr_`/`crd_` named in `cast_age_state[]` stay in presence instead of
+  becoming featured cast with no age binding). Bump via
   `git submodule update --remote vendors/story_atom`, then write the same sha to
   `vendors/STORY_ATOM_REF`.
 
