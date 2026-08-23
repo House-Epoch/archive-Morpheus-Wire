@@ -409,7 +409,8 @@ class WhoIsToldWhat(unittest.TestCase):
         ).frame_budget_block(source_rows=1503)
         self.assertIn("showcase_chr_ids", text)
         self.assertIn("not an exact quota", text)
-        self.assertIn("never removes a `chr_` from the complete `events[]`", text)
+        self.assertIn("Skim.", text)
+        self.assertNotIn("Wrap the complete authored", text)
 
     def test_the_index_is_still_told_it_has_no_ceiling_in_shared_policy(self) -> None:
         text = resolve_policy(

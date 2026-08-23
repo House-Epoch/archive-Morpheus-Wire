@@ -889,6 +889,21 @@ class RunPolicy:
         if budget is None:
             return []
         if self.allows_beat_budget():
+            if self.freedom.tier == "creative":
+                wrap = (
+                    "- The number is the size chrono should already have written. "
+                    "Wrap the complete authored `chr_` index into natural-scene "
+                    "`events[]` unless that index overshoots the commission. "
+                    "`showcase_chr_ids[]` is an exact copy of each scene's `events[]`. "
+                    "Skimming a thin extract up to a frame count is not expansion."
+                )
+            else:
+                wrap = (
+                    "- Skim. Wrap about that many story-bearing `chr_` moments into "
+                    "scene `events[]` bags and leave connective leftovers unwrapped. "
+                    "`showcase_chr_ids[]` is an exact copy of each scene's `events[]`. "
+                    "This is editorial selection, not an exact quota."
+                )
             return [
                 f"## THE FRAME BUDGET — {budget.frame_budget} frames (submitted with this job)",
                 "",
@@ -896,11 +911,7 @@ class RunPolicy:
                 "spot or gate. It does not authorize program code to invent, distribute, "
                 "trim, pad or repair story truth.",
                 "",
-                "- You claim every `chr_` into clean natural-scene containers. You also "
-                "author `showcase_chr_ids[]`: approximately the strongest story-bearing "
-                "`chr_` moments the whole-piece guide can show. This is editorial "
-                "selection, not an exact quota, and it never removes a `chr_` from the "
-                "complete `events[]` partition.",
+                wrap,
                 "- Downstream `beat_agent` / `frame_agent` read that authored showcase "
                 "handoff. They do not re-receive this whole-piece number.",
                 "- Every agent owns auditing its part of this handoff before emission. A "

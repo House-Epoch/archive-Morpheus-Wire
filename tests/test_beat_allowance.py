@@ -79,6 +79,7 @@ class FrameBudgetSeatingTest(unittest.TestCase):
                 self.assertNotIn("## THE FRAME BUDGET —", text)
         scene = self.prompts.role_prompt("scene_agent", policy)
         self.assertIn(BUDGET_HEADING, scene)
+        self.assertIn("Wrap the complete authored", scene)
         self.assertNotIn("## THE COMMISSIONED SIZE —", scene)
 
     def test_creative_48_commissions_twenty_four_happenings(self) -> None:
@@ -109,8 +110,8 @@ class FrameBudgetSeatingTest(unittest.TestCase):
 
     def test_film_seat_names_showcase_handoff(self) -> None:
         block = self.policy().frame_budget_block(source_rows=10)
-        self.assertIn("author `showcase_chr_ids[]`", block)
-        self.assertIn("never removes a `chr_` from the complete `events[]`", block)
+        self.assertIn("`showcase_chr_ids[]`", block)
+        self.assertIn("Skim.", block)
         self.assertIn("not a mandatory landing spot or gate", block)
 
     def test_non_film_seat_keeps_caps_nothing_contract(self) -> None:

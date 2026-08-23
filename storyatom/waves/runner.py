@@ -1972,24 +1972,34 @@ class WaveRunner:
             )
         if spec.name == "scene_agent" and target is None:
             if self.policy.frame_budget > 0:
-                showcase = (
-                    f"The submitted whole-piece guide is {self.policy.frame_budget} "
-                    "frames. In addition to partitioning every chr_ exactly once across "
-                    "scene.events[], author showcase_chr_ids[] on each scene. Across the "
-                    "piece, select approximately the strongest story-bearing chr_ moments "
-                    "that this guide can comfortably show; the number is editorial "
-                    "guidance, not an exact quota. Keep every selected id inside that "
-                    "same scene's events[]."
-                )
+                if freedom_tier == "creative":
+                    showcase = (
+                        f"The submitted whole-piece guide is {self.policy.frame_budget} "
+                        "frames. Chrono should already have written a story at that size. "
+                        "Wrap the complete authored chr_ index into scene.events[] unless "
+                        "it overshoots the commission. Set showcase_chr_ids[] to an exact "
+                        "copy of each scene's events[]. Do not skim a thin extract up to "
+                        "the picture count, and do not invent chr_ ids."
+                    )
+                else:
+                    showcase = (
+                        f"The submitted whole-piece guide is {self.policy.frame_budget} "
+                        "frames. Skim. Wrap about that many story-bearing chr_ moments "
+                        "into scene.events[] bags and leave connective leftovers "
+                        "unwrapped. Set showcase_chr_ids[] to an exact copy of each "
+                        "scene's events[]. The number is editorial guidance, not an "
+                        "exact quota."
+                    )
             else:
                 showcase = (
-                    "No frame guide was submitted (auto). Author showcase_chr_ids[] on "
-                    "each scene as an exact copy of that scene's complete events[] list, "
+                    "No frame guide was submitted (auto). Wrap every authored chr_ "
+                    "into some scene's events[]. Author showcase_chr_ids[] on each "
+                    "scene as an exact copy of that scene's complete events[] list, "
                     "in the same order, so every authored chr_ proceeds to visual planning."
                 )
             return (
-                "Find the natural story seams and partition every authored chr_ exactly "
-                "once across scene.events[]; omit, duplicate, rename, and invent none. "
+                "Find the natural story seams and bag the freedom-correct set of "
+                "chr_ into scene.events[]; omit, duplicate, rename, and invent none. "
                 + showcase
                 + " This is your only call; there is no second one, and no code selects "
                 "or repairs the answer."
