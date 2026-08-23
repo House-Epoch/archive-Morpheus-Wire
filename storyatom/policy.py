@@ -887,20 +887,21 @@ class RunPolicy:
         if self.allows_beat_budget():
             if self.freedom.tier == "creative":
                 wrap = (
-                    "- Chrono should already have written a larger story. "
-                    "Ground the selection to the budget when you select the "
-                    "`chr_` into scene `events[]` containers — bag about as "
-                    "many story-bearing hours as this picture count can carry. "
-                    "`showcase_chr_ids[]` is an exact copy of each scene's "
-                    "`events[]`. Do not invent `chr_` ids. Photographing a "
-                    "thin extract from several angles is not a film."
+                    f"- Chrono should already have written a larger story. "
+                    f"Ground the selection to the budget when you select the "
+                    f"`chr_` into scene `events[]` containers: disperse only "
+                    f"{budget.frame_budget} `chr_` in total among the scenes. "
+                    f"`showcase_chr_ids[]` is an exact copy of each scene's "
+                    f"`events[]`. Do not invent `chr_` ids. Photographing a "
+                    f"thin extract from several angles is not a film."
                 )
             else:
                 wrap = (
-                    "- Skim. Wrap about that many story-bearing `chr_` moments into "
-                    "scene `events[]` bags and leave connective leftovers unwrapped. "
-                    "`showcase_chr_ids[]` is an exact copy of each scene's `events[]`. "
-                    "This is editorial selection, not an exact quota."
+                    f"- Skim. Disperse only {budget.frame_budget} `chr_` in "
+                    f"total among the scenes and leave connective leftovers "
+                    f"unwrapped. `showcase_chr_ids[]` is an exact copy of each "
+                    f"scene's `events[]`. This is editorial selection, not an "
+                    f"exact quota."
                 )
             return [
                 f"## THE FRAME BUDGET — {budget.frame_budget} frames (submitted with this job)",

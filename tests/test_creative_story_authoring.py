@@ -359,6 +359,12 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
         self.assertIn("Do not invent `chr_` ids to fill the count", text)
         self.assertNotIn("Wrap the complete index", text)
 
+    def test_scene_thinking_disperses_the_budget_or_wraps_every_chr(self) -> None:
+        text = " ".join(_prompt("scene_agent", "creative").split())
+        self.assertIn("wrap every `chr_`", text)
+        self.assertIn("Disperse only that many `chr_` in total among the scenes", text)
+        self.assertIn("Not that many per scene", text)
+
 
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

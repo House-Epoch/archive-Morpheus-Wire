@@ -23,24 +23,29 @@ filing every bullet onto a reel.
 
 ### 1. Budget first
 
-- **Auto** → wrap everything; scene cuts are only about natural seams.
-- **Numeric guide** → that number is how many pictures the piece can afford.
-  Ground the selection to it across the whole piece, not per scene. One
-  wrapped `chr_` may later become several frames; you still select **chrono
-  moments**, not frames. Under CREATIVE the index should already be a larger
-  story; the budget still decides which of those hours enter containers.
-  Unselected ids stay in chrono and never enter `events[]`.
+Two modes. Nothing else.
+
+- **Auto** (no number submitted) — wrap every `chr_`. Scene cuts are only
+  about natural seams. Every id goes into some scene's `events[]`.
+- **A number was submitted** — that number is the whole-piece total.
+  Disperse only that many `chr_` in total among the scenes. Not that many
+  per scene. Count them across the finished wrap. Leave the rest unwrapped.
+  Do not invent `chr_` to make the count.
+
+Under CREATIVE the index should already be a larger story, so you have
+hours to choose from. The budget still caps how many of them enter
+containers. Unselected ids stay in chrono and never enter `events[]`.
 
 ### 2. Select, then wrap
 
-First pass — **choose**: under a numeric guide, mark the story-bearing moments
-that carry progression (turns, decisions, reversals, essential setup, climax,
-residue). Skip connective stretches the audience can infer.
+First pass — **choose**: under a number, mark exactly that many story-bearing
+`chr_` for the whole piece (turns, decisions, reversals, essential setup,
+climax, residue). That is the total to disperse, not a per-scene target.
 
-Second pass — **wrap**: bag only the chosen ids into natural `events[]` sequences.
-The default keep-together test is **temporal closeness + shared location**.
-Under auto, every `chr_` gets a bag. Under numeric, unselected ids are simply
-not wrapped.
+Second pass — **wrap**: bag only those chosen ids into natural `events[]`
+sequences. The default keep-together test is **temporal closeness + shared
+location**. Under auto, every `chr_` gets a bag. Under a number, unselected
+ids are simply not wrapped.
 
 **Keep in one scene** when consecutive kept `chr_` share a place (same `loc_` /
 `subloc_`, or one continuous walk between adjoining places) **and** the clock

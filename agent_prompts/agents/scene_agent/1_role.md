@@ -34,9 +34,9 @@ order) — the handoff name beat already reads.
 
 | Budget mode | What you do |
 |---|---|
-| **Auto** (no numeric frame guide) | Wrap **every** authored `chr_` into some scene's `events[]` (complete partition). Copy each scene's `events[]` into `showcase_chr_ids[]`. |
-| **Numeric + STRICT / BALANCED** | **Skim.** Across the whole piece, wrap about **that many** story-bearing `chr_` moments into scene `events[]` bags. Leave the rest unwrapped. Prefer turns, decisions, reversals, relationship changes, essential setup, climax, and residue. |
-| **Numeric + CREATIVE** | Chrono should already have written the larger story. **Ground the selection to the budget** when you select the `chr_` into scene containers — bag about as many story-bearing hours as this picture count can carry. If the index is already that size, wrap it. If it overshoots, leave connective leftovers unwrapped. If it is a four-bullet extract, wrap what exists. Do not invent `chr_` ids to fill the count; that is chrono's job. Photographing four bullets from six angles is not a film. |
+| **Auto** (no numeric frame guide) | Wrap **every** authored `chr_` into some scene's `events[]`. Copy each scene's `events[]` into `showcase_chr_ids[]`. |
+| **Numeric + STRICT / BALANCED** | **Skim.** Disperse only that many `chr_` in total among the scenes. Leave the rest unwrapped. Prefer turns, decisions, reversals, relationship changes, essential setup, climax, and residue. |
+| **Numeric + CREATIVE** | Chrono should already have written the larger story. **Ground the selection to the budget** when you select the `chr_` into scene containers: disperse only that many `chr_` in total among the scenes. If the index is smaller than the number, wrap what exists. Do not invent `chr_` ids to fill the count; that is chrono's job. Photographing four bullets from six angles is not a film. |
 
 Selection never invents chronology. Every wrapped id must be an exact chrono
 `chr_`.
@@ -83,11 +83,10 @@ places is one lighting chunk with no honest hour.
 
 1. Read **scope** and the **frame budget** (auto vs number).
 2. Read **`syn_`** for sequence shape; **`nar_` / `arc_`** for turns worth keeping.
-3. Walk the **`chr_`** index. Under auto, bag every id at natural seams. Under a
-   numeric guide, first choose the story-bearing moments that answer the
-   budget, then bag those chosen ids — leave the rest unwrapped. Under
-   CREATIVE that budget is grounding a larger authored story, not a skim of
-   four source bullets.
+3. Walk the **`chr_`** index. Under auto, bag every id at natural seams. Under
+   a number, choose that many `chr_` for the whole piece, then disperse them
+   among the scenes — leave the rest unwrapped. Under CREATIVE that number
+   grounds a larger authored story, not a skim of four source bullets.
 4. On every scene, set `showcase_chr_ids[]` = exact copy of `events[]`.
 5. Check: does the wrapped chain still tell the story's progression with honest
    weight, even if large connective stretches were skipped?
@@ -114,7 +113,7 @@ each scene is a sequence.
 | Mode | Done when… |
 |---|---|
 | auto | every `chr_` is in exactly one scene's `events[]` — in **sequences**, not 1:1 |
-| numeric budget | wrapped `chr_` count answers the guide; skipped connective motion is intentional. CREATIVE grounds a larger story to that same budget — it does not wrap the whole index for its own sake. |
+| numeric budget | the scenes together hold only that many `chr_`; leftovers stay unwrapped. CREATIVE still uses that same whole-piece total. |
 | any | every scene's `showcase_chr_ids[]` equals its `events[]` |
 
 `has_more: true` does not continue you — it only records that you did not finish.

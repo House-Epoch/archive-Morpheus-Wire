@@ -1974,18 +1974,20 @@ class WaveRunner:
                         f"The submitted whole-piece guide is {self.policy.frame_budget} "
                         "frames. Chrono should already have written a larger story. "
                         "Ground the selection to the budget when you select the chr_ "
-                        "into scene.events[] containers. Set showcase_chr_ids[] to an "
-                        "exact copy of each scene's events[]. Do not invent chr_ ids. "
-                        "Photographing a thin extract from several angles is not a film."
+                        "into scene.events[] containers: disperse only "
+                        f"{self.policy.frame_budget} chr_ in total among the scenes. "
+                        "Set showcase_chr_ids[] to an exact copy of each scene's "
+                        "events[]. Do not invent chr_ ids. Photographing a thin "
+                        "extract from several angles is not a film."
                     )
                 else:
                     showcase = (
                         f"The submitted whole-piece guide is {self.policy.frame_budget} "
-                        "frames. Skim. Wrap about that many story-bearing chr_ moments "
-                        "into scene.events[] bags and leave connective leftovers "
-                        "unwrapped. Set showcase_chr_ids[] to an exact copy of each "
-                        "scene's events[]. The number is editorial guidance, not an "
-                        "exact quota."
+                        "frames. Skim. Disperse only "
+                        f"{self.policy.frame_budget} chr_ in total among the scenes "
+                        "and leave connective leftovers unwrapped. Set "
+                        "showcase_chr_ids[] to an exact copy of each scene's "
+                        "events[]. The number is editorial guidance, not an exact quota."
                     )
             else:
                 showcase = (

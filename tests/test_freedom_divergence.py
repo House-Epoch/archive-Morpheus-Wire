@@ -126,6 +126,8 @@ class FreedomDivergenceOnATwentyFourFrameJob(unittest.TestCase):
         self.assertIn("Skim.", bal_ask)
         self.assertIn("Ground the selection to the budget", cre_ask)
         self.assertIn("select the chr_ into", cre_ask)
+        self.assertIn("in total among the scenes", cre_ask)
+        self.assertIn("in total among the scenes", bal_ask)
         self.assertNotIn("Ground the selection to the budget", bal_ask)
         self.assertNotIn("Skim.", cre_ask)
         self.assertNotEqual(bal_ask, cre_ask)
