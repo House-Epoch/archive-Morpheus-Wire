@@ -224,3 +224,23 @@ def test_the_dockerfile_and_restore_script_have_no_second_copy_of_the_pin() -> N
     assert 'pin_file="/app/vendors/STORY_ATOM_REF"' in script
     # Without a pin from either source the build must fail, not ship a tip.
     assert re.search(r"no Story Atom pin.*\n\s*exit 1", script)
+
+
+def test_storyatom_packet_modules_stay_valid_on_python_311() -> None:
+    """Production workers parse Story Atom on 3.11.
+
+    3.11 rejects a backslash inside an f-string expression. The Bauxum Test
+    ``atom_outline`` job died at import of ``storyatom.package.outline`` after
+    pin ``110a601`` reintroduced ``replace(chr(10), '\\\\n')`` in an f-string.
+    Flatten first; do not interpolate a backslash expression.
+    """
+    package = REPO_ROOT / "vendors" / vendor_pins.STORY_SUBMODULE / "storyatom" / "package"
+    if not package.is_dir():
+        pytest.skip("story-atom submodule is not checked out in this tree")
+    banned = "replace(chr(10),"
+    for name in ("outline.py", "scripts.py"):
+        text = (package / name).read_text(encoding="utf-8")
+        assert banned not in text, (
+            f"{name} still flattens newlines inside an f-string expression"
+        )
+        assert "def _one_line(" in text, f"{name} must flatten outside f-strings"

@@ -110,7 +110,7 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Branch pin: **`main`** @ `110a6016c4879ec41d534b5cc857feed529e5bfa` (BALANCED no longer rolls implied speech into speakerless narration; dlgx keeps yielded hours and called takes as authored dialogue).
+- Branch pin: **`cursor/outline-py311-fstring-ba45`** @ `9b5b3c8145e8341e075d066c6be2d485eee9b42b` (110a601 plus Python 3.11-safe outline/scripts packet flattening so `atom_outline` can import on production workers).
   Graph projection follows explicit fields and edges mechanically; it does not
   infer owners, prompts, required references, semantic order, or creative
   defaults. Missing or malformed authored facts become package gaps. Bump only
