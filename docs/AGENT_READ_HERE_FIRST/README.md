@@ -79,7 +79,7 @@ mark a clip complete without transcript evidence.
 The graph-v5 ensemble, stage2 node-REP, and v3/v4 adapters remain compatibility
 readers/runners only for projects with no Story Atom graph package. SpatialLang
 is vendored in-process; no sibling checkout or HTTP service is allowed. The
-`vendors/` git submodules (SpatialLang, story-atom on their `morpheus` branches)
+`vendors/` git submodules (SpatialLang on `morpheus`, story-atom on `main`)
 are provenance and update channels verified by `python -m pipeline.testbed
 --doctor` — never Python imports (see `docs/VENDORS.md`). ACTS never emits
 cameras. State continuity and frame construction are mechanical validators, not

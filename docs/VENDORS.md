@@ -1,15 +1,13 @@
 # Vendored repositories (`vendors/`)
 
 Morpheus Wire vendors its sibling engines as git submodules so each one pins
-and updates independently in git. Every submodule tracks a dedicated
-`morpheus` branch on its upstream repository — upstream development continues
-on its own main line, and the `morpheus` branch is the integration line this
-repo consumes.
+and updates independently in git. SpatialLang tracks the upstream `morpheus`
+integration branch; story-atom tracks upstream `main`.
 
 | Path | Upstream | Branch | Runtime role |
 | --- | --- | --- | --- |
 | `vendors/spatial_lang` | https://github.com/houseepoch/SpatialLang.git | `morpheus` | Provenance + update channel for the inline runtime boundary at `pipeline/spatial/spatiallang/` |
-| `vendors/story_atom` | https://github.com/houseepoch/story-atom.git | `morpheus` | Reference implementation; the directing shape is encoded natively in `pipeline/ensemble/spec.py` |
+| `vendors/story_atom` | https://github.com/houseepoch/story-atom.git | `main` | Reference implementation; the directing shape is encoded natively in `pipeline/ensemble/spec.py` |
 
 ## Runtime contract
 
@@ -56,7 +54,7 @@ Actions) need explicit access to the vendor repos to clone submodules.
 - **story-atom must be present in worker/web images** for the default story
   engine. Railway GitHub clones do **not** populate submodule trees; the
   Dockerfile restores `vendors/story_atom` at build time by cloning the
-  pinned `morpheus` commit. Set a service variable **`GITHUB_TOKEN`** (classic
+  pinned `main` commit. Set a service variable **`GITHUB_TOKEN`** (classic
   PAT or `gh` token with **`repo`** scope on `houseepoch/story-atom`) on **web**
   and **worker** so that private clone succeeds. Without the token the image
   build fails early with a clear message.
@@ -65,9 +63,8 @@ Actions) need explicit access to the vendor repos to clone submodules.
 
 ## Updating a vendor (pin bump)
 
-1. Land changes upstream, then advance the vendor's `morpheus` branch (for
-   example `git checkout morpheus && git merge main && git push` in the vendor
-   repo — story-atom merges from `v.002`).
+1. Land changes upstream on the vendor branch this repo tracks (`morpheus` for
+   SpatialLang, `main` for story-atom).
 2. In this repo: `git submodule update --remote vendors/<name>` (or
    `git -C vendors/<name> checkout <sha>` to pin an exact commit).
 3. `vendors/spatial_lang` only:
@@ -110,11 +107,9 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Branch pin: **`main`** @ `64eba8f05f0ea6b4229c55e07c1479f99a6a78ab` (video acting no longer drops overlong spoken spans — clip duration is a planner guide and authored `end_s` is preserved past the budget so wave 10 keeps valid plans).
-  Graph projection follows explicit fields and edges mechanically; it does not
-  infer owners, prompts, required references, semantic order, or creative
-  defaults. Missing or malformed authored facts become package gaps. Bump only
-  via deliberate submodule update + MW translate tests.
+- Tracks **`main`** @ `64eba8f05f0ea6b4229c55e07c1479f99a6a78ab`. Bump via
+  `git submodule update --remote vendors/story_atom`, then write the same sha to
+  `vendors/STORY_ATOM_REF`.
 
   **Pin source of truth (since 2026-08-19): `vendors/STORY_ATOM_REF`.** That
   one file is what the image build reads (`scripts/restore_story_atom.sh`,
