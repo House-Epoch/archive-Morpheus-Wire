@@ -298,21 +298,35 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
         self.assertNotIn("reinforce that arc", policy.freedom.prevention)
         shared = policy.directive_block(source_rows=10)
         self.assertIn("generate the missing hours", shared)
-        self.assertIn("source coverage is the floor", shared)
+        self.assertIn("This block is the run's **format**", shared)
+        self.assertNotIn("Your only size rule is complete coverage", shared)
+        self.assertIn("Literal source coverage is a floor", _prompt("chrono_agent", "creative"))
 
-    def test_standing_instruction_defers_invention_to_run_policy(self) -> None:
+    def test_standing_instruction_is_schema_not_a_tier_brief(self) -> None:
         from storyatom.context.standing import STANDING_INSTRUCTION
 
-        self.assertIn("does not exist **in a namespace you do not own**", STANDING_INSTRUCTION)
-        self.assertIn("CREATIVE generates the roster your role owns", STANDING_INSTRUCTION)
-        self.assertNotIn("Do not invent one", STANDING_INSTRUCTION)
+        text = " ".join(STANDING_INSTRUCTION.split())
+        self.assertIn("does not exist **in a namespace you do not own**", text)
+        self.assertIn("freedom and scope packs already in this segment", text)
+        self.assertIn("What you fill your own namespace with is the expression", text)
+        self.assertNotIn("Do not invent one", text)
+        self.assertNotIn("STRICT extracts only", text)
 
-    def test_generic_system_is_not_an_extract_only_brief(self) -> None:
+    def test_generic_system_is_schema_not_an_extract_brief(self) -> None:
         from storyatom.context.standing import GENERIC_SYSTEM
 
-        self.assertIn("extract, fill, or generate", GENERIC_SYSTEM)
-        self.assertIn("resolved run policy, not here", GENERIC_SYSTEM)
+        self.assertIn("This message is the **schema**, not the story", GENERIC_SYSTEM)
+        self.assertIn("What you fill those fields with is your", GENERIC_SYSTEM)
+        self.assertIn("does not tell you to extract, fill, or generate", GENERIC_SYSTEM)
         self.assertNotIn("structured graph of what is in it", GENERIC_SYSTEM)
+        self.assertNotIn("how far this run may travel", GENERIC_SYSTEM)
+
+    def test_freedom_packs_claim_expression_over_the_cache(self) -> None:
+        for freedom in ("strict", "balanced", "creative"):
+            with self.subTest(freedom=freedom):
+                text = " ".join(_prompt("chrono_agent", freedom).split())
+                self.assertIn("Schema vs expression", text)
+                self.assertIn("This pack is the expression", text)
 
     def test_creative_chrono_treats_commissioned_size_as_story_scale(self) -> None:
         text = default_prompts().role_prompt(

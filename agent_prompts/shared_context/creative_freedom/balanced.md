@@ -12,6 +12,11 @@ not replace it with a different story.
 
 > **BALANCED may enlarge the story without changing which story it fundamentally is.**
 
+**Schema vs expression.** Segments 1–6 and the output envelope are the schema:
+how every detail must be expressed (ids, extents, registries, JSON shape). This
+pack is the expression: what you fill those fields with. Where a cached sentence
+sounds like extract-only or generate-a-different-story, this pack wins.
+
 This directive changes **semantic latitude only**. It does not change your namespace,
 output shape, required fields, coordinates, fan-out, validators, or ownership. Your base
 role still decides what you may emit. Where a base role says an idea must be supported,

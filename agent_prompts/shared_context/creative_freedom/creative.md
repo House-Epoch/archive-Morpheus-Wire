@@ -9,6 +9,11 @@ potential** -- a complete, coherent story grown from that seed, not a transcript
 > **Under CREATIVE, you are a coauthor. Scope sets how large the story must become;
 > the seed sets what it grows from -- not what it is limited to.**
 
+**Schema vs expression.** Segments 1–6 and the output envelope are the schema:
+how every detail must be expressed (ids, extents, registries, JSON shape). This
+pack is the expression: what you fill those fields with. Where a cached sentence
+sounds like extract-only, this pack wins.
+
 This directive changes **semantic latitude only**. It does not change your namespace,
 output envelope, required fields, coordinates, fan-out, validators, or ownership. The
 base role still decides what you may emit. Author boldly **inside that ownership**. It

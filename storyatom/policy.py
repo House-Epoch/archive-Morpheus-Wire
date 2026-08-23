@@ -1171,18 +1171,18 @@ class RunPolicy:
         )
 
     def directive_block(self, *, source_rows: int = 0) -> str:
-        """The RESOLVED RUN POLICY text, injected as part of segment 7.
+        """The RESOLVED RUN POLICY text, injected as cached segment 2.5.
+
+        This block is the run's **format** contract — named tier and scope,
+        density bands, the unit of the index, dialogue envelope. It must not
+        teach extract / fill / generate. Those verbs live in the freedom and
+        scope packs at segment 7; that is the **expression**. A cached extract
+        size rule would override every CREATIVE pack that follows.
 
         The agent sees the numbers it is being held to rather than a token budget
         it cannot reason about mid-scene. `source_rows` defaults to zero so the
         contract's no-argument call resolves the freedom-scaled bands; passing the
         real row count also applies the source-size lift on the floor.
-
-        **A run with no frame budget produces exactly the block it always did.**
-        Every budget line below is inside a branch on `self.budget`, which is None
-        unless a job submitted an integer, so the no-budget payload is unchanged
-        byte for byte — including its hash, which is the property the wave runner
-        stops the run over.
         """
         freedom = self.freedom
         scope = self.scope
@@ -1191,6 +1191,13 @@ class RunPolicy:
 
         lines: list[str] = [
             "# RESOLVED RUN POLICY (binding)",
+            "",
+            "This block is the run's **format**: named tier and scope, density "
+            "bands, the unit of the index, the dialogue envelope. It does not "
+            "decide what story you write. Extract, fill, and generate live in "
+            "the freedom and scope packs in your role (segment 7). Where this "
+            "block and those packs differ on authoring latitude, segment 7 is "
+            "the text.",
             "",
             f"- Creative freedom: **{freedom.label}** — {freedom.directive}",
             f"- Scope: **{scope.label}**"
@@ -1269,14 +1276,9 @@ class RunPolicy:
             "have no ceiling** from the density band. None of the numbers above is a "
             "count of what you hold. Do not adopt a scene, beat, event or frame band "
             "as a ceiling, floor, rate or division target. Do not merge, cut or stop "
-            "early to match them. "
-            + (
-                "CREATIVE generates: source coverage is the floor, and a "
-                "commissioned size seated on your role (segment 7) is the story "
-                "scale to write toward — not a wrap target and not a hard gate."
-                if freedom.tier == "creative"
-                else "Your only size rule is complete coverage of the source at your unit."
-            ),
+            "early to match them. How large the index should be — extract, fill, or "
+            "generate — is in your role and the freedom/scope packs (segment 7), "
+            "not here.",
             self._frame_cost_line(
                 resolved.get("frame"), superseded="frame" in superseded
             ),
@@ -1289,17 +1291,9 @@ class RunPolicy:
         lines += [
             "## The unit of the index (chrono_agent's grain — a logic, never a limit)",
             f"- {scope.event_grain_directive}",
-            (
-                "- **chrono_agent has no count ceiling.** Density bands and a "
-                "frame budget never cap how many `chr_` you may write. Source "
-                "coverage is the floor; a commissioned size seated on your role "
-                "is the scale to generate toward, not a wrap/skim number and "
-                "not a hard gate."
-                if freedom.tier == "creative"
-                else "- **chrono_agent has no count ceiling.** The total number of `chr_` "
-                "events is a consequence of this unit applied end to end, never a "
-                "target taken from a density band or a frame budget."
-            ),
+            "- **chrono_agent has no count ceiling.** Density bands and a frame "
+            "budget never cap how many `chr_` you may write. The size of the "
+            "index is decided in segment 7, not by this block.",
             "",
             "## Coverage vs density (do not confuse them)",
             f"- {scope.coverage_rule}",

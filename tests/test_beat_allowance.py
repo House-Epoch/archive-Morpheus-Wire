@@ -97,10 +97,9 @@ class FrameBudgetSeatingTest(unittest.TestCase):
 
     def test_shared_directive_never_carries_commissioned_size(self) -> None:
         policy = self.policy(frame_budget=24, freedom="creative")
-        self.assertNotIn(
-            "## THE COMMISSIONED SIZE",
-            policy.directive_block(source_rows=10),
-        )
+        shared = policy.directive_block(source_rows=10)
+        self.assertNotIn("## THE COMMISSIONED SIZE", shared)
+        self.assertNotIn("Your only size rule is complete coverage", shared)
 
     def test_no_budget_means_empty_seat_block(self) -> None:
         policy = self.policy(frame_budget=0)

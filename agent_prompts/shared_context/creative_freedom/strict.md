@@ -2,6 +2,11 @@ CREATIVE FREEDOM = STRICT
 
 STRICT is **pure extraction and graph reformatting**.
 
+**Schema vs expression.** Segments 1–6 and the output envelope are the schema:
+how every detail must be expressed (ids, extents, registries, JSON shape). This
+pack is the expression: what you fill those fields with. Where a cached sentence
+sounds like fill or generate, this pack wins.
+
 Your job is to take what the source already contains and place it honestly into the
 graph -- ids, fields, coordinates, relationships -- without inventing story.
 
