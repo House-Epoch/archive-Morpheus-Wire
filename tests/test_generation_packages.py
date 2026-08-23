@@ -124,6 +124,60 @@ class PrimitiveTests(unittest.TestCase):
         self.assertIsNone(found.packages[0]["prompt"])
         self.assertEqual(found.gaps[0].kind, "frame_prompt_empty")
 
+    def _positioned(self, **position: object) -> dict[str, object]:
+        frame = dict(REAL_FRAME)
+        frame["position"] = {
+            "staging": "Ren square to the counter, the clerk behind his shoulder.",
+            "mark": [{
+                "subject": "cast_ren", "placement": "square to the counter",
+                "facing": "front", "looking": "the closed ledger",
+                "mark": "attested", "from": "mov_chr_0001_0001 description",
+            }],
+            **position,
+        }
+        return frame
+
+    def test_dict_blocking_is_prose_not_a_python_repr(self) -> None:
+        """Live frames rendered from prompts holding ``str(position_dict)``.
+
+        The provider received braces, quotes and the authoring provenance this
+        contract says is never stringified into a prompt.
+        """
+        prompt = frame_prompt(self._positioned())
+        self.assertIn("Ren square to the counter, the clerk behind his shoulder.", prompt)
+        self.assertIn("cast_ren: square to the counter; facing front", prompt)
+        for leak in ("{'", "'staging'", "'mark'", "attested", "mov_chr_0001_0001 description"):
+            self.assertNotIn(leak, prompt)
+
+    def test_reuse_binds_the_earlier_picture_and_names_the_edit(self) -> None:
+        frame = self._positioned(reuse={
+            "of": "frame_scene_0001_0002", "same": 90,
+            "difference": "Ren now looks up from the ledger.",
+        })
+        package = frame_package([frame]).packages[0]
+        self.assertEqual(package["reference_bindings"]["reuse"], {
+            "of": "frame_scene_0001_0002", "same": 90,
+            "difference": "Ren now looks up from the ledger.",
+        })
+        self.assertIn("Continues from frame_scene_0001_0002", package["prompt"])
+        self.assertIn("EDIT: Ren now looks up from the ledger.", package["prompt"])
+
+    def test_reuse_below_the_gate_or_unnamed_is_not_bound(self) -> None:
+        """Blocking's own gate: >=75% the same picture, and name the change."""
+        for reuse in (
+            {"of": "frame_scene_0001_0002", "same": 50, "difference": "he looks up"},
+            {"of": "frame_scene_0001_0002", "same": 90, "difference": ""},
+            {"of": "", "same": 90, "difference": "he looks up"},
+        ):
+            package = frame_package([self._positioned(reuse=reuse)]).packages[0]
+            self.assertNotIn("reuse", package["reference_bindings"])
+            self.assertNotIn("Continues from", package["prompt"])
+
+    def test_a_frame_without_reuse_keeps_its_binding_shape(self) -> None:
+        """An unconditional key would rewrite every existing frame's hash."""
+        package = frame_package([self._positioned()]).packages[0]
+        self.assertNotIn("reuse", package["reference_bindings"])
+
     def test_extra_in_cast_age_state_stays_presence_not_featured_cast(self) -> None:
         """Live Bauxum: beat/frame agents named xtr_publisher inside cast_age_state[].
 

@@ -261,6 +261,31 @@ def _age_from_subject(picture: dict[str, Any], cast_id: str) -> str:
     return ""
 
 
+REUSE_MIN_SAME = 75
+
+
+def _reuse_binding(picture: dict[str, Any]) -> dict[str, Any]:
+    """Blocking's ``position.reuse``, once it clears its own gate.
+
+    Blocking emits this only when >=75% of the *visible* picture matches an
+    earlier frame in the chunk and it can name what changed. Below the gate, or
+    with nothing named, there is no continuation and nothing to bind.
+    """
+    position = picture.get("position")
+    raw = position.get("reuse") if isinstance(position, dict) else None
+    if not isinstance(raw, dict):
+        return {}
+    of = str(raw.get("of") or raw.get("frame") or "").strip()
+    difference = str(raw.get("difference") or "").strip()
+    try:
+        same = int(raw.get("same") or 0)
+    except (TypeError, ValueError):
+        return {}
+    if not of or not difference or same < REUSE_MIN_SAME:
+        return {}
+    return {"of": of, "same": same, "difference": difference}
+
+
 def picture_reference_bindings(picture: dict[str, Any]) -> dict[str, Any]:
     """Final manifested reference combinations for one picture.
 
@@ -376,6 +401,7 @@ def picture_reference_bindings(picture: dict[str, Any]) -> dict[str, Any]:
     if not carried: carried.extend(_as_list(picture.get("carried")))
 
     view_id = str(picture.get("view") or "")
+    reuse = _reuse_binding(picture)
     return {
         "cast": list(by_cast.values()),
         "presence": presence,
@@ -386,6 +412,10 @@ def picture_reference_bindings(picture: dict[str, Any]) -> dict[str, Any]:
             for place_id in places if view_id
         ],
         "carried": carried,
+        # Present only when authored. An unconditional key would change the
+        # binding shape of every picture that has no continuation, and with it
+        # the reference hash that decides whether existing art is still current.
+        **({"reuse": reuse} if reuse else {}),
     }
 
 
@@ -402,6 +432,47 @@ def _visual_patch(frame: dict[str, Any]) -> tuple[dict[str, Any], str, str]:
     return light, weather_text, "\n".join(value for value in (scene_condition, progression) if value)
 
 
+def _blocking_prose(blocking: Any) -> list[str]:
+    """Renderer-facing staging lines for one picture.
+
+    ``position`` is a dict, and it used to reach the provider through
+    ``str(...)`` -- a Python repr, quotes and braces included, carrying the
+    authoring provenance (``from``, ``mark``) that this contract says is never
+    stringified into the prompt. Live frames were rendered from prompts holding
+    ``{'staging': ..., 'mark': [{... 'from': 'mov_chr_0001_0001 description'}]}``.
+    """
+    if not isinstance(blocking, dict):
+        text = str(blocking or "").strip()
+        return [text] if text else []
+    lines: list[str] = []
+    staging = str(blocking.get("staging") or "").strip()
+    if staging: lines.append(staging)
+    for row in blocking.get("mark") or []:
+        if not isinstance(row, dict): continue
+        subject = str(row.get("subject") or "").strip()
+        detail = "; ".join(
+            value for value in (
+                str(row.get("placement") or "").strip(),
+                *(
+                    f"{name} {str(row.get(name) or '').strip()}"
+                    for name in ("facing", "looking")
+                    if str(row.get(name) or "").strip()
+                ),
+            ) if value
+        )
+        if not detail: continue
+        lines.append(f"- {subject}: {detail}" if subject else f"- {detail}")
+    reuse = _reuse_binding({"position": blocking})
+    if reuse:
+        # The picture this shot continues from, named for the renderer as well
+        # as bound as a reference, so the edit is legible beside the image.
+        lines.append(
+            f"Continues from {reuse['of']}: {reuse['same']}% of this picture is "
+            f"unchanged. EDIT: {reuse['difference']}"
+        )
+    return lines
+
+
 def frame_prompt(frame: dict[str, Any]) -> str:
     """Serialize renderer-facing picture prose in canonical field order."""
     lines: list[str] = []
@@ -409,8 +480,8 @@ def frame_prompt(frame: dict[str, Any]) -> str:
     if frame.get("angle"): lines.append(f"Angle: {frame['angle']}")
     if frame.get("composition"): lines.extend(["", str(frame["composition"])])
     if frame.get("focus"): lines.extend(["", "Focus:", str(frame["focus"])])
-    blocking = frame.get("position") or frame.get("blocking")
-    if blocking: lines.extend(["", "Blocking:", str(blocking)])
+    blocking = _blocking_prose(frame.get("position") or frame.get("blocking"))
+    if blocking: lines.extend(["", "Blocking:", *blocking])
 
     light, weather, chunk_text = _visual_patch(frame)
     if isinstance(frame.get("light"), dict):
