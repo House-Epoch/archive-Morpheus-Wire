@@ -16,6 +16,7 @@ from storyatom.package.contracts import (
     comic_page_package,
     frame_package,
     frame_prompt,
+    picture_reference_bindings,
 )
 from storyatom.package.handoff import (
     compile_generation_handoff,
@@ -122,6 +123,58 @@ class PrimitiveTests(unittest.TestCase):
         self.assertFalse(found.packages[0]["provider_ready"])
         self.assertIsNone(found.packages[0]["prompt"])
         self.assertEqual(found.gaps[0].kind, "frame_prompt_empty")
+
+    def test_extra_in_cast_age_state_stays_presence_not_featured_cast(self) -> None:
+        """Live Bauxum: beat/frame agents named xtr_publisher inside cast_age_state[].
+
+        Extras have no age/wardrobe graph. Treating that row as featured cast
+        emitted frame_cast_age_missing + frame_surface_missing and blanked the
+        only not-ready frame, blocking the whole consume-only stills job.
+        """
+        frame = {
+            "cid": "frame_scene_0001_0002",
+            "container_id": "scene_0001",
+            "delivery_order": 2,
+            "shot": "medium",
+            "angle": "level",
+            "composition": "Bowen's fist drives toward the publisher.",
+            "cast_age_state": [
+                {
+                    "cast_id": "cast_bowen",
+                    "age_id": "age_bowen_adult",
+                    "state_id": "state_bowen_industry_gathering",
+                    "condition_state_ids": [],
+                },
+                {
+                    "cast_id": "xtr_publisher",
+                    "age_id": "",
+                    "state_id": "",
+                    "condition_state_ids": [],
+                },
+            ],
+            "presence": [{"xtr_id": "xtr_publisher", "band": "adult", "state": ""}],
+            "resolved_surface": {
+                "wardrobe": [{
+                    "cid": "state_bowen_industry_gathering",
+                    "cast_id": "cast_bowen",
+                    "age_id": "age_bowen_adult",
+                }],
+                "conditions": [],
+                "conflicts": [],
+            },
+        }
+        bindings = picture_reference_bindings(frame)
+        self.assertEqual(bindings["cast"], [{
+            "cast_id": "cast_bowen",
+            "age_id": "age_bowen_adult",
+            "state_id": "state_bowen_industry_gathering",
+            "condition_state_ids": [],
+        }])
+        self.assertEqual(bindings["presence"], ["xtr_publisher"])
+        found = frame_package([frame])
+        self.assertTrue(found.packages[0]["provider_ready"])
+        self.assertTrue(found.packages[0]["prompt"])
+        self.assertEqual(found.gaps, [])
 
     def test_dialogue_without_canonical_speaker_cannot_be_provider_ready(self) -> None:
         found = clip_package(
