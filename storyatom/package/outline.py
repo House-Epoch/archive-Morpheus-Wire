@@ -375,6 +375,15 @@ def _dlgx_order(cid: str, index: dict[str, Any]) -> tuple[int, int, str]:
     )
 
 
+def _one_line(value: Any) -> str:
+    """One record per line, with newlines escaped rather than interpolated.
+
+    Callers must flatten before the f-string: Python 3.11 rejects a backslash
+    inside an f-string expression, and the deploy runtime is 3.11.
+    """
+    return str(value).replace("\n", "\\n")
+
+
 def _block(lines: list[str], kind: str, row: dict[str, Any]) -> None:
     cid = str(row.get("cid") or "")
     header = f"#{kind}\t{cid}"
@@ -388,10 +397,10 @@ def _block(lines: list[str], kind: str, row: dict[str, Any]) -> None:
         if isinstance(value, list):
             text = " | ".join(str(item) for item in value)
         else:
-            text = str(value).replace("\n", "\\n")
+            text = _one_line(value)
         lines.append(f"{key}\t{text}")
     for phase in row.get("progression") or []:
-        phase_text = str(phase.get("text") or "").replace("\n", "\\n")
+        phase_text = _one_line(phase.get("text") or "")
         lines.append(
             "phase\t"
             f"{phase.get('from_chr', '')}..{phase.get('to_chr', '')}\t"

@@ -148,6 +148,15 @@ def render_scripts_text(payload: dict[str, Any]) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def _one_line(value: Any) -> str:
+    """One record per line, with newlines escaped rather than interpolated.
+
+    Callers must flatten before the f-string: Python 3.11 rejects a backslash
+    inside an f-string expression, and the deploy runtime is 3.11.
+    """
+    return str(value).replace("\n", "\\n")
+
+
 def _frame_text(lines: list[str], frame: dict[str, Any]) -> None:
     kind = str(frame.get("kind") or "frame")
     _block(lines, kind, frame.get("picture") or {"cid": frame.get("cid")})
@@ -156,7 +165,7 @@ def _frame_text(lines: list[str], frame: dict[str, Any]) -> None:
     for row in frame.get("motion") or []:
         _block(lines, "motion", row)
     if frame.get("staging"):
-        staging = str(frame["staging"]).replace("\n", "\\n")
+        staging = _one_line(frame["staging"])
         lines.append("#staging")
         lines.append(f"staging\t{staging}")
         lines.append("")
@@ -582,10 +591,10 @@ def _block(lines: list[str], kind: str, row: dict[str, Any]) -> None:
         if isinstance(value, list):
             text = " | ".join(str(item) for item in value)
         else:
-            text = str(value).replace("\n", "\\n")
+            text = _one_line(value)
         lines.append(f"{key}\t{text}")
     for phase in row.get("progression") or []:
-        phase_text = str(phase.get("text") or "").replace("\n", "\\n")
+        phase_text = _one_line(phase.get("text") or "")
         lines.append(
             "phase\t"
             f"{phase.get('from_chr', '')}..{phase.get('to_chr', '')}\t"
@@ -611,7 +620,7 @@ def _object_block(lines: list[str], kind: str, value: dict[str, Any]) -> None:
             text = " ".join(f"{name}={item[name]}" for name in item)
             lines.append(f"{key}\t{text}")
         else:
-            text = str(item).replace("\n", "\\n")
+            text = _one_line(item)
             lines.append(f"{key}\t{text}")
     lines.append("")
 

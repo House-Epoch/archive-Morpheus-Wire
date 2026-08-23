@@ -235,6 +235,11 @@ def _append_unique(rows: list[Any], row: Any) -> None:
     if row not in rows: rows.append(row)
 
 
+def _supporting_body_id(cid: str) -> bool:
+    """Extras and crowds are roster identities, not featured-cast age/state rows."""
+    return str(cid or "").startswith(("xtr_", "crd_"))
+
+
 def _surface_patch(picture: dict[str, Any]) -> dict[str, Any]:
     value = picture.get("resolved_surface")
     return dict(value) if isinstance(value, dict) else {}
@@ -273,6 +278,8 @@ def picture_reference_bindings(picture: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(row, dict) or not row.get("cast_id"):
             continue
         cast_id = str(row.get("cast_id") or "")
+        if _supporting_body_id(cast_id):
+            continue
         by_cast[cast_id] = {
             "cast_id": cast_id,
             "age_id": str(row.get("age_id") or ""),
@@ -286,6 +293,8 @@ def picture_reference_bindings(picture: dict[str, Any]) -> dict[str, Any]:
     for row in _as_list(surface.get("wardrobe")):
         if not isinstance(row, dict) or not row.get("cast_id"): continue
         cast_id = str(row["cast_id"])
+        if _supporting_body_id(cast_id):
+            continue
         binding = by_cast.setdefault(cast_id, {
             "cast_id": cast_id,
             "age_id": str(row.get("age_id") or _age_from_subject(picture, cast_id)),
@@ -298,6 +307,8 @@ def picture_reference_bindings(picture: dict[str, Any]) -> dict[str, Any]:
     for row in _as_list(surface.get("conditions")):
         if not isinstance(row, dict) or not row.get("cast_id"): continue
         cast_id = str(row["cast_id"])
+        if _supporting_body_id(cast_id):
+            continue
         binding = by_cast.setdefault(cast_id, {
             "cast_id": cast_id,
             "age_id": str(row.get("age_id") or _age_from_subject(picture, cast_id)),
@@ -313,6 +324,8 @@ def picture_reference_bindings(picture: dict[str, Any]) -> dict[str, Any]:
         for row in subject_states:
             if not isinstance(row, dict) or not row.get("cast_id"): continue
             cast_id = str(row["cast_id"])
+            if _supporting_body_id(cast_id):
+                continue
             by_cast.setdefault(cast_id, {
                 "cast_id": cast_id,
                 "age_id": str(row.get("age_id") or _age_from_subject(picture, cast_id)),
@@ -349,7 +362,10 @@ def picture_reference_bindings(picture: dict[str, Any]) -> dict[str, Any]:
                         if mode_id: break
             _append_unique(props, {"prop_id": prop_id, "mode_id": mode_id})
 
-    presence = _ids([picture.get("presence"), picture.get("subjects")], "xtr_", "crd_")
+    presence = _ids(
+        [picture.get("presence"), picture.get("subjects"), picture.get("cast_age_state")],
+        "xtr_", "crd_",
+    )
     places = _ids([picture.get("location"), picture.get("sublocation")], "loc_", "subloc_")
     carried: list[Any] = []
     if "carried" in legacy:
@@ -427,9 +443,10 @@ def frame_package(frames: list[dict[str, Any]]) -> PackageResult:
         if not ready: out.gaps.append(Gap("frame_prompt_empty", cid, "no authored renderer-facing picture prose"))
         bindings = picture_reference_bindings(frame)
         for binding in bindings["cast"]:
-            if binding.get("cast_id") and not binding.get("age_id"):
+            cast_id = str(binding.get("cast_id") or "")
+            if cast_id and not _supporting_body_id(cast_id) and not binding.get("age_id"):
                 ready = False
-                out.gaps.append(Gap("frame_cast_age_missing", cid, f"{binding['cast_id']} is manifested but has no age binding"))
+                out.gaps.append(Gap("frame_cast_age_missing", cid, f"{cast_id} is manifested but has no age binding"))
         out.packages.append({
             "package_kind": "frame", "sequence": frame.get("delivery_order"), "frame_id": cid,
             "container_id": frame.get("container_id", ""), "scene_id": frame.get("scene_id", ""),
