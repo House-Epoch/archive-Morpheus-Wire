@@ -15,7 +15,7 @@ Exactly one `syn_main` node. Never mint any other id or namespace. No `evidence[
 | `cid` | yes | always `syn_main` |
 | `tags` | yes | `wave/1` `kind/interpret` `authored_by/synopsis_agent` (no `attested/`) |
 | `premise` | yes | situation + pressure; what the story *is*, not what it does (2-3 sentences) |
-| `follows` | yes | who it is with, in the source's words, and whose account we are inside |
+| `follows` | yes | who it is with, in the story's words, and whose account we are inside |
 | `turns_on` | yes | what is weighed: what is asked, of whom, what either answer costs -- not a theme |
 | `changes` | yes | difference end vs start -- never the route |
 | `costs` | yes | what the change takes, and from whom |

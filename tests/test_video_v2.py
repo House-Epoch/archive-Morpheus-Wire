@@ -157,7 +157,7 @@ class VideoV2ContractTests(unittest.TestCase):
     def test_clip_planner_prompt_owns_primary_and_ordered_reference_wire(self) -> None:
         from storyatom.agents.roles import default_prompts
 
-        prompt = default_prompts().role_text("clip_planner_agent") or ""
+        prompt = default_prompts().authored_pack("clip_planner_agent")
         self.assertIn("opening frame's authored details always enter the package", prompt)
         self.assertIn("Both lists may be empty", prompt)
         self.assertIn("The closed role vocabulary is", prompt)
@@ -171,8 +171,8 @@ class VideoV2ContractTests(unittest.TestCase):
         from storyatom.agents.roles import default_prompts
 
         prompts = default_prompts()
-        acting = prompts.role_text("video_acting_agent") or ""
-        motion = prompts.role_text("video_motion_agent") or ""
+        acting = prompts.authored_pack("video_acting_agent")
+        motion = prompts.authored_pack("video_motion_agent")
         self.assertIn("Copy every `effective_dialogue[].dialogue_id`", acting)
         self.assertIn("Never schedule both the source and replacement", acting)
         self.assertIn("Build timing rows from `effective_dialogue[]` only", acting)
@@ -185,7 +185,7 @@ class VideoV2ContractTests(unittest.TestCase):
         self.assertIn("are the only audible performances Motion may stage", motion)
         self.assertIn("rendered image attachments use", motion)
 
-        planner = prompts.role_text("clip_planner_agent") or ""
+        planner = prompts.authored_pack("clip_planner_agent")
         self.assertIn("Effective dialogue is the only duration set", planner)
         self.assertIn("Do not count both versions", planner)
 

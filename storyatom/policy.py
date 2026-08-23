@@ -660,6 +660,42 @@ class RunPolicy:
         """
         return "\n".join(self._budget_lines(source_rows=source_rows))
 
+    def story_size_block(self) -> str:
+        """Commissioned picture-count for the agents that *author* story size.
+
+        ``frame_budget_block`` seats on ``scene_agent`` and talks about wrapping
+        an index that already exists. This block seats on synopsis / thematic /
+        chrono under CREATIVE so the index is written *at* the commissioned
+        size. Empty under STRICT, under BALANCED, or when no budget was set —
+        those runs do not treat a picture count as a story-generation target.
+        """
+        budget = self.budget
+        if budget is None or self.freedom.tier != "creative":
+            return ""
+        frames = budget.frame_budget
+        happenings = max(8, round(frames / 2))
+        return "\n".join(
+            [
+                f"## THE COMMISSIONED SIZE — {frames} frames",
+                "",
+                f"This job asked for about **{frames} pictures of genuine story**. "
+                f"That is the size of the piece you are writing — not {frames} "
+                "angles on four bullets a paragraph already contains.",
+                "",
+                f"Write toward on the order of **{happenings} distinct happenings**, "
+                f"so a later wrap can honestly land near {frames} pictures. Cover "
+                "what the seed already wrote. Then invent the lunch, the punch, "
+                "the morning, the ride, the borrowed hour, the rehearsal, the "
+                "take, the radio — whatever this night implies and never wrote.",
+                "",
+                "Lock the ending the seed already owns. Grow *this* story at the "
+                "commissioned size. Do not swap the center for a different one. "
+                "The number is a size to write toward, not a gate. Nothing trims "
+                "or pads your answer to make the count come out.",
+                "",
+            ]
+        )
+
     # ---- the one gate the tier holds -----------------------------------
 
     def runs_freedom_gated(self) -> bool:
@@ -849,6 +885,24 @@ class RunPolicy:
         if budget is None:
             return []
         if self.allows_beat_budget():
+            if self.freedom.tier == "creative":
+                wrap = (
+                    f"- Chrono should already have written a larger story. "
+                    f"Ground the selection to the budget when you select the "
+                    f"`chr_` into scene `events[]` containers: disperse only "
+                    f"{budget.frame_budget} `chr_` in total among the scenes. "
+                    f"`showcase_chr_ids[]` is an exact copy of each scene's "
+                    f"`events[]`. Do not invent `chr_` ids. Photographing a "
+                    f"thin extract from several angles is not a film."
+                )
+            else:
+                wrap = (
+                    f"- Skim. Disperse only {budget.frame_budget} `chr_` in "
+                    f"total among the scenes and leave connective leftovers "
+                    f"unwrapped. `showcase_chr_ids[]` is an exact copy of each "
+                    f"scene's `events[]`. This is editorial selection, not an "
+                    f"exact quota."
+                )
             return [
                 f"## THE FRAME BUDGET — {budget.frame_budget} frames (submitted with this job)",
                 "",
@@ -856,11 +910,7 @@ class RunPolicy:
                 "spot or gate. It does not authorize program code to invent, distribute, "
                 "trim, pad or repair story truth.",
                 "",
-                "- You claim every `chr_` into clean natural-scene containers. You also "
-                "author `showcase_chr_ids[]`: approximately the strongest story-bearing "
-                "`chr_` moments the whole-piece guide can show. This is editorial "
-                "selection, not an exact quota, and it never removes a `chr_` from the "
-                "complete `events[]` partition.",
+                wrap,
                 "- Downstream `beat_agent` / `frame_agent` read that authored showcase "
                 "handoff. They do not re-receive this whole-piece number.",
                 "- Every agent owns auditing its part of this handoff before emission. A "
@@ -1131,18 +1181,18 @@ class RunPolicy:
         )
 
     def directive_block(self, *, source_rows: int = 0) -> str:
-        """The RESOLVED RUN POLICY text, injected as part of segment 7.
+        """Shared job labels, injected as cached segment 2.5.
+
+        This block names the run — freedom, scope, density bands, the unit of
+        the index. It is **not** a contract. The contract is each agent's emit
+        instruction at segment 8. Extract / fill / generate live in the freedom
+        and scope packs at segment 7. A cached extract size rule would override
+        every CREATIVE pack that follows.
 
         The agent sees the numbers it is being held to rather than a token budget
         it cannot reason about mid-scene. `source_rows` defaults to zero so the
         contract's no-argument call resolves the freedom-scaled bands; passing the
         real row count also applies the source-size lift on the floor.
-
-        **A run with no frame budget produces exactly the block it always did.**
-        Every budget line below is inside a branch on `self.budget`, which is None
-        unless a job submitted an integer, so the no-budget payload is unchanged
-        byte for byte — including its hash, which is the property the wave runner
-        stops the run over.
         """
         freedom = self.freedom
         scope = self.scope
@@ -1150,7 +1200,15 @@ class RunPolicy:
         superseded = set(self.superseded_bands())
 
         lines: list[str] = [
-            "# RESOLVED RUN POLICY (binding)",
+            "# RUN SETTINGS",
+            "",
+            "These are shared **job labels** for every agent on this run: named "
+            "freedom, scope, density bands, the unit of the index. They are not "
+            "a contract. The contract is your emit instruction (segment 8) — "
+            "the shape special to you. What you fill those fields with is "
+            "decided by the freedom and scope packs in your role (segment 7). "
+            "Where these labels and those packs differ on authoring latitude, "
+            "segment 7 is the text.",
             "",
             f"- Creative freedom: **{freedom.label}** — {freedom.directive}",
             f"- Scope: **{scope.label}**"
@@ -1229,8 +1287,9 @@ class RunPolicy:
             "have no ceiling** from the density band. None of the numbers above is a "
             "count of what you hold. Do not adopt a scene, beat, event or frame band "
             "as a ceiling, floor, rate or division target. Do not merge, cut or stop "
-            "early to match them. Your only size rule is complete coverage of the "
-            "source at your unit.",
+            "early to match them. How large the index should be — extract, fill, or "
+            "generate — is in your role and the freedom/scope packs (segment 7), "
+            "not here.",
             self._frame_cost_line(
                 resolved.get("frame"), superseded="frame" in superseded
             ),
@@ -1243,9 +1302,9 @@ class RunPolicy:
         lines += [
             "## The unit of the index (chrono_agent's grain — a logic, never a limit)",
             f"- {scope.event_grain_directive}",
-            "- **chrono_agent has no count ceiling.** The total number of `chr_` "
-            "events is a consequence of this unit applied end to end, never a "
-            "target taken from a density band or a frame budget.",
+            "- **chrono_agent has no count ceiling.** Density bands and a frame "
+            "budget never cap how many `chr_` you may write. The size of the "
+            "index is decided in segment 7, not by this block.",
             "",
             "## Coverage vs density (do not confuse them)",
             f"- {scope.coverage_rule}",
@@ -1390,8 +1449,9 @@ FREEDOMS: dict[str, FreedomPolicy] = {
             "subplots pull focus off the spine the seed actually carries"
         ),
         prevention=(
-            "lock the core emotional arc and the final outcome first, then let everything "
-            "else expand around them; every addition must reinforce that arc, not extend it"
+            "lock the ending you are growing toward, then generate the missing hours, "
+            "scenes, and talk that make a complete work of the commissioned size; "
+            "every addition must grow this seed, not replace it with a different story"
         ),
         dialogue=DialoguePolicy(
             add=True,

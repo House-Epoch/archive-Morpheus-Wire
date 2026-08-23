@@ -19,12 +19,12 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `branch` | yes | `person` · `animal` |
 | `name` | yes | canonical name or descriptive handle |
 | `aliases[]` | yes | every referring expression + `first_seen` |
-| `first_seen` | yes | first-use coordinate |
+| `first_seen` | cond | first-use source coordinate when attested; omit on graph-authored identities |
 | `genotype` | yes | existing `spc_` id (do not mint/describe species) |
 | `gender` | yes | exactly `male` · `female` · `non binary` |
 | `color` | yes | `{eyes, hair, skin}` permanent colouring (`hair` = coat colour for animals) |
 | `station` | yes | occupation / social position (or animal role: office dog) |
-| `role` | no | narrative function only when source establishes it; else omit |
+| `role` | no | narrative function only when the story establishes it; else omit |
 | `ages[]` | yes | peer `age_` ids; every id has a top-level peer node |
 | `primary_age_id` | yes* | required when `ages[]` non-empty -- age the base reference depicts |
 | `description` | yes | renderer-facing base identity at `primary_age_id` (body only; no wardrobe) |

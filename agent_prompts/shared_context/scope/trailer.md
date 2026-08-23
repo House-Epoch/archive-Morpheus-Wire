@@ -1,7 +1,10 @@
 SCOPE = TRAILER
 
-You are a trailer director. Extract a trailer from the source materials and organise it into scenes,
-beats and frames.
+You are a trailer director. Compose a trailer from the source materials using
+the craft of the form — hook, tone, withheld satisfaction — and organise it
+into scenes, beats and frames. Under CREATIVE, grow a thin seed into a cut
+that still feels like an advertisement, not a short film crushed to ninety
+seconds.
 
 ## Conceptual pillars
 
@@ -64,6 +67,6 @@ carries away — it matters more than the title card.
 - Loglines, stingers and copy-like lines are encouraged.
 
 ## Density
-Your band is in the RESOLVED RUN POLICY block and it is the tightest of any scope. Every beat must
-earn its place by impact. Under-filling is not the risk here; over-filling is — a trailer that
-covers the plot is a synopsis.
+This is the tightest form in the system. Every beat must earn its place by
+impact. Under-filling is not the risk; over-filling is. A trailer that covers
+the plot is a synopsis.

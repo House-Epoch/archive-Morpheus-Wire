@@ -17,22 +17,24 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `cid` | yes | `nar_<slug>` |
 | `title` | yes | short thread name |
 | `spine` | yes | causal/attention line through the piece -- citation-heavy, not a synopsis |
-| `events[]` | yes | source coordinate ranges the thread occupies |
-| `dialogue[]` | yes | supporting `dlg_` ids |
+| `events[]` | cond | source coordinate ranges the thread occupies; empty on graph-authored threads |
+| `dialogue[]` | yes | supporting `dlg_` ids; empty when none exist yet |
 | `principals[]` | yes | primary `cast_` / related ids |
 | `themes[]` | yes | related `thm_` ids |
-| `resolution` | yes | open / resolved / suspended (source state) |
+| `resolution` | yes | open / resolved / suspended (story state) |
+| `warrant` / `authored_from` | graph | graph-authored threads only -- omit forged coordinates |
 
 ### `ke_` key turn
 
 | Field | Req | Contents |
 |------|-----|----------|
 | `cid` | yes | `ke_<slug>` |
-| `extent` | yes | precise coordinate range |
-| `dialogue[]` | yes | load-bearing `dlg_` ids |
+| `extent` | cond | precise coordinate range when source-backed; omit on graph-authored |
+| `dialogue[]` | yes | load-bearing `dlg_` ids; empty when none exist yet |
 | `weight` | yes | why the piece cannot lose this moment |
 | `narratives[]` | yes | `nar_` ids it belongs to |
 | `why` | yes | why it is indispensable (not an event-boundary order) |
+| `warrant` / `authored_from` | graph | graph-authored turns only -- omit forged `extent` |
 | `edges[]` | no | `belongs_to` related `nar_` |
 
 ### `cfl_` conflict
@@ -45,8 +47,9 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `kind` | yes | interpersonal · internal · institutional · environmental · circumstantial |
 | `over` | no | contested object / stake locus (`prop_`, etc.) |
 | `stakes` | yes | per-side map of what is at risk |
-| `escalations[]` | yes | coordinate ranges and/or `dlg_` ids |
+| `escalations[]` | cond | coordinate ranges and/or `dlg_` ids when attested; empty on graph-authored |
 | `resolution` | yes | how it ends (or that it does not) |
+| `warrant` / `authored_from` | graph | graph-authored conflicts only |
 | `edges[]` | no | `belongs_to` related `nar_` |
 
 ### `thm_` theme
@@ -57,14 +60,15 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `name` | yes | claim in this story's terms |
 | `statement` | yes | what the piece argues -- not a generic label |
 | `showcases[]` | yes | `{extent, how, carriers[], narratives[]}` -- how it is shown/tested/inverted |
-| `evidence[]` | yes | coordinate ranges supporting the argument |
+| `evidence[]` | cond | coordinate ranges when attested; empty on graph-authored arguments |
+| `warrant` / `authored_from` | graph | graph-authored themes only |
 
 Envelope is `nodes` / `edges` / `has_more` only -- no top-level synopsis keys.
 
 ## Fail conditions
 - Creating `chr_` or event boundaries; flattening families
 - Reproducing dialogue text instead of citing `dlg_`
-- Inventing unsupported conflicts/themes; ranking themes
+- Inventing conflicts/themes with neither source support nor an honest warrant; ranking themes
 - Prescribing shots, panels, blocking, movement, arcs, or audience knowledge
 - Top-level keys outside the mandated envelope
 - Prose / markdown / second object instead of one JSON envelope
@@ -136,6 +140,24 @@ Envelope is `nodes` / `edges` / `has_more` only -- no top-level synopsis keys.
         }
       ],
       "evidence": ["r0412-r0437", "r0891-r0940", "r1655-r1702"]
+    },
+    {
+      "cid": "ke_ren_chooses_the_cost",
+      "tags": {
+        "wave": "2.7",
+        "kind": "interpret",
+        "scope": "full-feature",
+        "authored_by": "thematic_agent",
+        "attested": "required",
+        "freedom": "balanced"
+      },
+      "dialogue": [],
+      "weight": "The source stages the refusal; the choice that makes the refusal costly is the turn the architecture still needs.",
+      "narratives": ["nar_the_ledger"],
+      "why": "Without this turn, cfl_debt_called_in never changes cost and nar_the_ledger stays a still life of a book on a counter.",
+      "authored_from": ["nar_the_ledger", "cfl_debt_called_in"],
+      "warrant": "The conflict already minted as cfl_debt_called_in requires a choice that raises the cost of not calling the debt; the source never stages that choice.",
+      "edges": [{"to": "nar_the_ledger", "type": "belongs_to"}]
     }
   ],
   "edges": [],

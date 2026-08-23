@@ -176,37 +176,52 @@ class TheKnob(unittest.TestCase):
 #: already holds" — a bound on the wrong quantity, which on a short source reads
 #: as a prohibition. The 568-against-413 ceiling is kept, restated per reported
 #: line and by identity.
+#:
+#: RE-BASELINED A SIXTH TIME (2026-08-23), CREATIVE keys only. STRICT and
+#: BALANCED hashes are unmoved. CREATIVE stopped telling chrono that "complete
+#: coverage of the source" is the only size rule, and prevention now grows the
+#: seed to a commissioned size instead of forbidding the arc to extend. Those
+#: sentences live in the shared prefix, so the ten CREATIVE hashes moved.
+#:
+#: RE-BASELINED A SEVENTH TIME (2026-08-23). The shared policy is format, not
+#: authoring. Every freedom lost "your only size rule is complete coverage"
+#: and the CREATIVE-only generate paragraph; size now lives in segment 7.
+#: All thirty hashes moved.
+#:
+#: RE-BASELINED AN EIGHTH TIME (2026-08-23). The shared block is RUN SETTINGS
+#: (job labels, not a contract). The emit instruction is the contract. All
+#: thirty hashes moved.
 BEFORE_THE_BUDGET: dict[str, str] = {
-    "strict|full-feature|0": "d59fcc078569fd3025af4360f5f0b1d0d441754a79d87a75c39d5ac47f79f84a",
-    "strict|full-feature|1503": "6d1f450a70a0f3a30b9dff5af63e1384cc19a7030f73e477b5dd5225f3e3589e",
-    "strict|feature-length|0": "43b0711e3bc72b7f787930baac254afb7062bbc5b070e6178353a8fbe7625513",
-    "strict|feature-length|1503": "19d3bfe7a83992554946d331083f79a2151f450794e582a0c95a5311c4ef5abe",
-    "strict|short-film|0": "07bb599e8013dd6fbae71db8f933e7bbb4734bdfd9eb964d785abf268b2c207f",
-    "strict|short-film|1503": "cc9bf645fa1d0ac23120d3e3e90dd44edd007c2b4057f56dbb341b30ae129c16",
-    "strict|comic|0": "9bcb01d419e6e29cdf12779a6a222ad93ecb8b0a89f5f85ab377f8fab2771fab",
-    "strict|comic|1503": "9bcb01d419e6e29cdf12779a6a222ad93ecb8b0a89f5f85ab377f8fab2771fab",
-    "strict|trailer|0": "267a39b36f221b57d082740309b01b45afa51928a68fa3232c873010e420a7aa",
-    "strict|trailer|1503": "267a39b36f221b57d082740309b01b45afa51928a68fa3232c873010e420a7aa",
-    "balanced|full-feature|0": "7b511418a5510a1f3741c5ee566bf063fd9ed47d1e8b5604a4e8741355efe400",
-    "balanced|full-feature|1503": "73a53227a8861f7c523b0ab064df6f82fbc9faecdde6d85a79568148ae0d59cc",
-    "balanced|feature-length|0": "e3a358ed13154b1587dc84c8be5d79211e9e1a264886d1f961a3ae88df185566",
-    "balanced|feature-length|1503": "229c57cd43c87ef6ec785e85a8c949e2566e5c8ae65a87977f44aabcd6f37e96",
-    "balanced|short-film|0": "bcef732f1865543b6fc3c7a0231e4a5704b8f82f2fba92695144259856552e2a",
-    "balanced|short-film|1503": "6cd95c89b1bd73fb3100bdd57a9830e3305819d548dda5bb811b74f756270216",
-    "balanced|comic|0": "431f12d312f79522c075017bc1672897fc389fb65dd5ab7d221fdfcd1cc69959",
-    "balanced|comic|1503": "431f12d312f79522c075017bc1672897fc389fb65dd5ab7d221fdfcd1cc69959",
-    "balanced|trailer|0": "5e69f2bd949d27c0c19e809b71616ebb1a665cb44a4b8890b7646e79896857d0",
-    "balanced|trailer|1503": "5e69f2bd949d27c0c19e809b71616ebb1a665cb44a4b8890b7646e79896857d0",
-    "creative|full-feature|0": "5932fd011eacf55398e741a4ab547ea46d8e154294a34be6587aa84ba46afda4",
-    "creative|full-feature|1503": "bcd3475a7f03ec4990728409312b769873a537a4244f21bc3a6b2be12fae4f4e",
-    "creative|feature-length|0": "8e14eaef1420086d7b5f8fef1d43097afd4d9db89362f11d047b08027b3e9e5f",
-    "creative|feature-length|1503": "9395ad81d17be5fefb1a9da45ac926160a68251c3f5f568f19b7ee9a8819a6ab",
-    "creative|short-film|0": "5433964e3246cbea94b57ea0debd6a93f66c516895f550e0ae414f6839198d0e",
-    "creative|short-film|1503": "a38b8499d6127a90fec0ca804f01af27e2cc11e78dc935805f72fc5c91c89714",
-    "creative|comic|0": "5ef99d575e029dd242519aaa26f380e5d4fe582fb6583b24cc81acabb99b6efd",
-    "creative|comic|1503": "5ef99d575e029dd242519aaa26f380e5d4fe582fb6583b24cc81acabb99b6efd",
-    "creative|trailer|0": "3d595616e57e705fce7069807003e7cf27aa6505642617d2cbf30d10c5a9333b",
-    "creative|trailer|1503": "3d595616e57e705fce7069807003e7cf27aa6505642617d2cbf30d10c5a9333b",
+    "strict|full-feature|0": "64e1bcf9c8a8cccbfe247771f56f009b7cac40b891d8e685c8ce3b93cf595daf",
+    "strict|full-feature|1503": "67e546c002944de8d11ac86616ac1eb5361b8b99dd1f40e29cac9d38bfbe38d1",
+    "strict|feature-length|0": "b6aa72202dcccdf82f07f6bd2b442932d8342b5be623ad99b9bceeee5db9a0c2",
+    "strict|feature-length|1503": "f60af36395dd5d934dbf70e75932f9a7aa061b215bf9633b4108f4719e78d504",
+    "strict|short-film|0": "5aea6469d48ef327acf5a332420d176be4ca83327b00a7c501e4e0dc44b63e6f",
+    "strict|short-film|1503": "ac7f510741b434da47d32599859569d8c435fd2cacd54f06419071b5a2dfafeb",
+    "strict|comic|0": "62f44331d5086dc4bdf7a1ec87aa0d67d833d52af6d5e56e33a5bf7f87d24303",
+    "strict|comic|1503": "62f44331d5086dc4bdf7a1ec87aa0d67d833d52af6d5e56e33a5bf7f87d24303",
+    "strict|trailer|0": "4e2b4615d95bcdddc8c1c6717b344219d52e0268dad6df753697967363c90e06",
+    "strict|trailer|1503": "4e2b4615d95bcdddc8c1c6717b344219d52e0268dad6df753697967363c90e06",
+    "balanced|full-feature|0": "0581096d96080c9e6de100223e17b75191ba3c7a01cafe1a42d13dc2ab68895a",
+    "balanced|full-feature|1503": "efe999abdf66b49f113b406d81e171a7e38678ce1612e1913d90343468f561f6",
+    "balanced|feature-length|0": "d3eb7a95cd778cb871120fe1f31aec16af1df7647e6a53468e58dde039cd9bba",
+    "balanced|feature-length|1503": "a65596f54361009d6a944e9624954a1639a1344ded36391c133a9a4dc1cc26c9",
+    "balanced|short-film|0": "77c7f05c9cbbde514afff30220be510c9c4bb027661b63553911e443da6d8477",
+    "balanced|short-film|1503": "5f396549473f2d4fd700f655ae2df103fd5eb0e0ce9b8edfbfebdb031f5151d8",
+    "balanced|comic|0": "bff0df2a448d0b0f10935059661834c25f66ba150c6db41fbcef4ab7c832d48c",
+    "balanced|comic|1503": "bff0df2a448d0b0f10935059661834c25f66ba150c6db41fbcef4ab7c832d48c",
+    "balanced|trailer|0": "14bc6ba3b01a9a3f248de07cd1d25eecaf2d364cea0452f5439f12c06b9decde",
+    "balanced|trailer|1503": "14bc6ba3b01a9a3f248de07cd1d25eecaf2d364cea0452f5439f12c06b9decde",
+    "creative|full-feature|0": "b4614ad3a2e6dbdbc411c7d56067092f7c3d521bb41be4d1902cd7734465b470",
+    "creative|full-feature|1503": "eab481905b1c7056365f2ea521cf345f8f25e450f0147e063ced337ac04119b8",
+    "creative|feature-length|0": "2d8f5e3c4142547f70ea5ace367461d7f74f29c8e1492feb13292d7323f3fbad",
+    "creative|feature-length|1503": "9acfcd5ba7ee6a91c55920d2c1bff97872cf7929989d78ba1fec473ddff70904",
+    "creative|short-film|0": "8d47373ffed5e89b4099616c0f99d720062f6de25b96d92b7666219d9be400b8",
+    "creative|short-film|1503": "809be3e562b3611a89dcead6c8025abc9c915dc38f4070ef2817fea68cad42fa",
+    "creative|comic|0": "d1e99b6c22ad3686a27363a0daf4f47713e47b9326d786a146a0b07773b04cdd",
+    "creative|comic|1503": "d1e99b6c22ad3686a27363a0daf4f47713e47b9326d786a146a0b07773b04cdd",
+    "creative|trailer|0": "0d8c3c2583b599e26bfc0d687a688bcd115a60f7d8947a7c4cc7a2242e38160c",
+    "creative|trailer|1503": "0d8c3c2583b599e26bfc0d687a688bcd115a60f7d8947a7c4cc7a2242e38160c",
 }
 
 
@@ -394,7 +409,8 @@ class WhoIsToldWhat(unittest.TestCase):
         ).frame_budget_block(source_rows=1503)
         self.assertIn("showcase_chr_ids", text)
         self.assertIn("not an exact quota", text)
-        self.assertIn("never removes a `chr_` from the complete `events[]`", text)
+        self.assertIn("Skim.", text)
+        self.assertNotIn("Wrap the complete authored", text)
 
     def test_the_index_is_still_told_it_has_no_ceiling_in_shared_policy(self) -> None:
         text = resolve_policy(

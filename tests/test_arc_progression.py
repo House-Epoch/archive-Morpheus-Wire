@@ -56,7 +56,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _role(name: str) -> str:
-    return default_prompts().role_text(name) or ""
+    return default_prompts().authored_pack(name)
 
 
 def seed(store: Store) -> None:

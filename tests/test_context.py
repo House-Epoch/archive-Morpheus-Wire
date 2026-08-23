@@ -255,7 +255,7 @@ class TestRunPolicySegment(ContextTestCase):
         ]
         blocks = {self.payload(agent).segment(SEG_POLICY).text for agent in agents}
         self.assertEqual(len(blocks), 1)
-        self.assertIn("# RESOLVED RUN POLICY (binding)", blocks.pop())
+        self.assertIn("# RUN SETTINGS", blocks.pop())
 
     def test_the_policy_is_inside_the_shared_cacheable_region(self) -> None:
         # Two agents in one wave share segments 1..6, and the policy is now one
@@ -268,11 +268,11 @@ class TestRunPolicySegment(ContextTestCase):
     def test_the_policy_is_not_in_the_role_prompt_any_more(self) -> None:
         role = "# lore_agent\nRecover what the story leans on. Leave the gap."
         payload = self.payload(Spec("lore_agent", "3"), role_prompt=role)
-        self.assertNotIn("RESOLVED RUN POLICY", payload.segment(SEG_ROLE).text)
+        self.assertNotIn("RUN SETTINGS", payload.segment(SEG_ROLE).text)
         # And it arrives before the role prompt rather than after it, which is
         # the whole point: it is run framing, not the last word on the job.
         self.assertLess(
-            payload.user.index("# RESOLVED RUN POLICY"), payload.user.index(role)
+            payload.user.index("# RUN SETTINGS"), payload.user.index(role)
         )
 
     def test_the_source_size_lifts_the_band_floor_in_this_segment(self) -> None:

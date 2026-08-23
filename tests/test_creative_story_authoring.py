@@ -24,17 +24,21 @@ _DIALOGUE_SCOPE_MARKERS = {
 }
 
 
-def _policy(freedom: str, scope: str = "short-film"):
+def _policy(freedom: str, scope: str = "short-film", frame_budget: int = 0):
     return resolve_policy(
         freedom,
         scope,
         project="creative_story_authoring",
         run="test",
+        frame_budget=frame_budget,
     )
 
 
 def _prompt(agent: str, freedom: str, scope: str = "short-film") -> str:
-    return default_prompts().role_prompt(agent, _policy(freedom, scope))
+    """Segment 7 plus the emit contract (segment 8). Freedom seats in 7; emit is 8."""
+    prompts = default_prompts()
+    policy = _policy(freedom, scope)
+    return prompts.role_prompt(agent, policy) + "\n\n" + prompts.output_mandate(agent)
 
 
 def _shape(spec) -> tuple:
@@ -256,9 +260,19 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
                 self.assertEqual(strict_shapes, balanced_shapes)
                 self.assertEqual(strict_shapes, creative_shapes)
 
+    def test_the_emit_instruction_is_the_contract(self) -> None:
+        mandate = output_mandate("chrono_agent")
+        self.assertIn("# OUTPUT — your emit contract", mandate)
+        self.assertIn("contract for this call", mandate)
+        self.assertNotIn("CREATIVE FREEDOM", mandate)
+        shared = _policy("creative").directive_block(source_rows=10)
+        self.assertIn("# RUN SETTINGS", shared)
+        self.assertIn("They are not a contract", shared)
+        self.assertNotIn("# OUTPUT — your emit contract", shared)
+
     def test_output_mandates_do_not_contain_freedom_or_scope_authoring_semantics(self) -> None:
-        # The emit envelope is policy-independent. Freedom/scope authoring lives in
-        # segment 7 semantic text and must never leak into the binding mandate.
+        # The emit contract is policy-independent. Freedom/scope authoring lives
+        # in segment 7 semantic text and must never leak into the emit envelope.
         for agent in (
             "synopsis_agent",
             "cast_agent",
@@ -282,6 +296,74 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
             text.index("CREATIVE FREEDOM = CREATIVE"),
             text.index("# THE STANDING INSTRUCTION"),
         )
+
+    def test_tiers_are_extract_fill_generate(self) -> None:
+        text = " ".join(_prompt("chrono_agent", "creative").split())
+        self.assertIn("STRICT extracts. BALANCED fills. CREATIVE generates.", text)
+        self.assertIn("write the missing hours", text)
+        self.assertIn("four-bullet transcript", text)
+
+    def test_creative_prevention_grows_the_seed_instead_of_locking_the_arc(self) -> None:
+        policy = _policy("creative")
+        self.assertIn("generate the missing hours", policy.freedom.prevention)
+        self.assertIn("not replace it with a different story", policy.freedom.prevention)
+        self.assertNotIn("not extend it", policy.freedom.prevention)
+        self.assertNotIn("reinforce that arc", policy.freedom.prevention)
+        shared = policy.directive_block(source_rows=10)
+        self.assertIn("generate the missing hours", shared)
+        self.assertIn("# RUN SETTINGS", shared)
+        self.assertIn("They are not a contract", shared)
+        self.assertNotIn("Your only size rule is complete coverage", shared)
+        self.assertIn("Literal source coverage is a floor", _prompt("chrono_agent", "creative"))
+
+    def test_standing_instruction_is_schema_not_a_tier_brief(self) -> None:
+        from storyatom.context.standing import STANDING_INSTRUCTION
+
+        text = " ".join(STANDING_INSTRUCTION.split())
+        self.assertIn("does not exist **in a namespace you do not own**", text)
+        self.assertIn("freedom and scope packs already in this segment", text)
+        self.assertIn("What you fill your own namespace with is the expression", text)
+        self.assertNotIn("Do not invent one", text)
+        self.assertNotIn("STRICT extracts only", text)
+
+    def test_generic_system_is_schema_not_an_extract_brief(self) -> None:
+        from storyatom.context.standing import GENERIC_SYSTEM
+
+        self.assertIn("This message is the **schema**, not the story", GENERIC_SYSTEM)
+        self.assertIn("What you fill those fields with is your", GENERIC_SYSTEM)
+        self.assertIn("does not tell you to extract, fill, or generate", GENERIC_SYSTEM)
+        self.assertNotIn("structured graph of what is in it", GENERIC_SYSTEM)
+        self.assertNotIn("how far this run may travel", GENERIC_SYSTEM)
+        self.assertIn("your emit contract", GENERIC_SYSTEM)
+        self.assertIn("shared labels, not a contract", GENERIC_SYSTEM)
+
+    def test_freedom_packs_claim_expression_over_the_cache(self) -> None:
+        for freedom in ("strict", "balanced", "creative"):
+            with self.subTest(freedom=freedom):
+                text = " ".join(_prompt("chrono_agent", freedom).split())
+                self.assertIn("Schema vs expression", text)
+                self.assertIn("This pack is the expression", text)
+
+    def test_creative_chrono_treats_commissioned_size_as_story_scale(self) -> None:
+        text = default_prompts().role_prompt(
+            "chrono_agent", _policy("creative", frame_budget=24)
+        )
+        self.assertIn("## THE COMMISSIONED SIZE — 24 frames", text)
+        self.assertIn("commissioned size", text)
+        self.assertIn("scale of the story you must", text)
+
+    def test_creative_scene_grounds_selection_to_the_budget(self) -> None:
+        text = _prompt("scene_agent", "creative")
+        self.assertIn("Ground the selection to the budget", text)
+        self.assertIn("select the `chr_` into scene containers", text)
+        self.assertIn("Do not invent `chr_` ids to fill the count", text)
+        self.assertNotIn("Wrap the complete index", text)
+
+    def test_scene_thinking_disperses_the_budget_or_wraps_every_chr(self) -> None:
+        text = " ".join(_prompt("scene_agent", "creative").split())
+        self.assertIn("wrap every `chr_`", text)
+        self.assertIn("Disperse only that many `chr_` in total among the scenes", text)
+        self.assertIn("Not that many per scene", text)
 
 
 if __name__ == "__main__":  # pragma: no cover

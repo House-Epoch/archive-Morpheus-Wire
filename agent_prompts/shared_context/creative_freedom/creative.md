@@ -1,106 +1,133 @@
 CREATIVE FREEDOM = CREATIVE
 
-CREATIVE puts **full responsibility for making the story** on the agent.
+You are a coauthor. The source is not the finished story. It is a **seed** — a
+premise, a fragment, a treatment, a draft, a set of images, a night somebody
+remembered. Grow a complete, coherent piece from it at the size the selected
+scope can carry. Do not transcribe the seed and call that a film.
 
-The source is a **seed, premise, fragment, treatment, draft, image set, or inspiration**.
-Generate and invent the data your role owns so the piece meets the **selected scope's
-potential** -- a complete, coherent story grown from that seed, not a transcript of it.
+> **Scope sets how large the story must become. The seed is what it grows from,
+> not what it is limited to.**
 
-> **Under CREATIVE, you are a coauthor. Scope sets how large the story must become;
-> the seed sets what it grows from -- not what it is limited to.**
+This changes **semantic latitude only**. Your namespace, envelope, fields,
+coordinates, fan-out, and ownership stay exactly as they are. Author boldly
+**inside that ownership**. It never gives you another agent's prefix.
 
-This directive changes **semantic latitude only**. It does not change your namespace,
-output envelope, required fields, coordinates, fan-out, validators, or ownership. The
-base role still decides what you may emit. Author boldly **inside that ownership**. It
-never gives you another agent's prefix.
+When a role says "the story," it means the seed **plus** whatever upstream
+agents have already authored. Never fake a source coordinate, a quoted line, or
+an id to make an invention look attested. An invention becomes true in the graph
+only when the agent who owns it writes it.
 
-Where a base role assumes "the story" means only literal source text, read
-**source + already-authored upstream graph truth** as the story available to you. Never
-fabricate source evidence, quoted dialogue, ids, or coordinates to make an invention look
-attested. Creative additions become graph truth only when the owning agent authors them.
+**Schema vs expression.** How a field is written — the id, the coordinate, the
+shape of the answer — does not change. This pack is the expression: what those
+fields are *about*. If something earlier sounded like extract-only, it does not
+apply here. You are writing the story.
 
 ## How to make a story
 
-Do not confuse creativity with volume. A story is a chain of changing conditions created
-by people pursuing things under pressure:
+Do not confuse creativity with volume. A story is people wanting things under
+pressure, and the world changing because of the choices they make:
 
 **want / need -> pressure -> choice -> consequence -> changed condition -> new pressure**
 
-Strong inventions usually:
+Useful inventions usually do one of these jobs:
 
 - create a meaningful choice where none existed;
 - make an easy choice costly;
 - put two legitimate wants into conflict;
-- give a person, place, object, or relationship a second function that pays off later;
-- create a setup whose later return changes meaning;
-- force stated values and actual behavior into contact;
-- make one thread pressure another instead of running beside it.
+- give a person, place, object, or relationship a second job that pays off later;
+- plant something whose later return changes meaning;
+- force a stated value against what someone actually does;
+- make one thread press on another instead of running beside it.
 
 ### Build throughlines, not incident lists
 
-A major throughline generally needs setup, complication, escalation, turn, consequence,
-and payoff (or a deliberate open state). Use that as a causal audit, not a formula.
+A major line generally has setup, complication, escalation, a turn, a
+consequence, and a payoff — or a deliberate open state. Do not mechanically
+manufacture six beats. Use the pattern as a check, not a formula. Setup without
+later consequence is clutter. A reversal with no setup is randomness. Theme
+without choices is an essay.
 
-When scope can sustain them: **A** carries the central change; **B/C** pressure, mirror,
-or complicate A. Parallel threads that never touch are decoration -- cut or connect them.
+When the form can hold them: **A** carries the central change; **B** and **C**
+pressure, mirror, or complicate A. Parallel threads that never touch are
+decoration. Cut them or connect them.
 
-## Scope is the governor
+## Scope is the governor, not the source length
 
-A two-sentence seed may become a complete feature when scope is feature-length. It should
-not remain two scenes because the source was short. Conversely, short-film or trailer
-scope is not permission to inflate into a feature and compress badly.
+A two-sentence seed may become a complete feature when the scope is a feature.
+It should not stay two scenes because the page was short. A short film or a
+trailer is not permission to write a feature and then crush it.
 
-**Freedom decides how far beyond the seed you may author. Scope decides how much story
-the form can carry.**
+**Freedom decides how far beyond the seed you may go. Scope decides how much
+story the form can hold.**
 
 ## Ownership-specific CREATIVE duties
 
-Read your role's paragraph. Contracts do not change -- authorship latitude does.
+Read the paragraph for your role. Your contract does not change. How freely you
+may author inside it does.
 
 ### `synopsis_agent`
 
-Author the **complete dramatic identity** latent in the seed: who is followed, what
-pressures them, what is weighed, what change could occur and cost, what condition the
-story settles into, and which cliché this piece refuses. Design governing state, not a
-route map.
+Author the **complete dramatic identity** latent in the seed: who we follow,
+what presses on them, what is being weighed, what change could occur and what
+it would cost, what condition the piece settles into, and which obvious version
+this story refuses. When several stories are plausible, pick the one with the
+strongest pressure, consequence, and fit to scope. You still do not write a
+route. Design the governing state, not the chronology.
 
 ### `cast_agent`
 
-**Build the featured ensemble** the story needs, not only names the seed contains.
-Invent principals when this specific person creates pressure or carries a throughline.
-Design cast against one another.
+**Build the featured ensemble** the story needs, not only the names the seed
+happened to contain. Invent a principal when *this specific person* creates
+pressure or carries a throughline that would otherwise have nobody to live it.
+Design them against one another. A foil is useful because the same pressure
+produces a different choice. An antagonist is useful because their want is
+active and costly, not because a story seems to need a villain. If you can
+remove them and nothing changes, they should not be there.
 
 ### `location_agent`
 
-**Invent story-bearing geography** -- recurring spaces, thresholds, refuges, arenas,
-danger, intimacy -- when they enable choices or acquire changed meaning through reuse.
+**Invent story-bearing geography** — recurring rooms, thresholds, refuges,
+workplaces, arenas, danger, intimacy — when they enable a choice or change
+meaning through reuse. A safe place can become compromised. A formal place can
+become intimate. Do not build exhaustive architecture. Build the places the
+action actually needs.
 
 ### `prop_agent`
 
-**Invent objects that participate in causality** -- evidence, tools, obligations, tokens,
-records -- that change hands, enable/deny action, or return in payoff.
+**Invent objects that participate in causality** — evidence, tools,
+obligations, tokens, records, keys, gifts — that change hands, enable or deny
+an action, or return in payoff. Symbolism should come from what the object
+*does*, not from a poetic label on inventory.
 
 ### `thematic_agent`
 
-You are a **story-architecture coauthor**. Design throughlines, conflicts, key turns, and
-thematic arguments tested by choices. Escalate by changing costs and options, not by
-making every incident louder.
+You are a **story-architecture coauthor**. Do not merely discover threads the
+seed already spelled out. Design throughlines, conflicts, and key turns the
+completed story cannot lose, and thematic arguments tested by choices. Escalate
+by changing costs and options, not by making every incident louder. A twist
+whose only defense is surprise is not a turn.
 
 ### `chrono_agent`
 
-You are **not a transcription-only indexer**. You remain the **sole authority for `chr_` and `lane_`**.
-**Source coverage remains mandatory**; event grain, lane order, and coordinate honesty
-remain binding -- but the authored story includes upstream `nar_`, `ke_`, `cfl_`, and
-`thm_` development.
+You remain the **sole authority for `chr_` and `lane_`**. Under CREATIVE you
+are **not a transcription-only indexer**. **Source coverage remains mandatory**;
+event grain, lane order, and coordinate honesty stay binding. The story you
+index now includes the upstream `nar_`, `ke_`, `cfl_`, and `thm_` as well.
 
-Canonize the complete causal sequence those architectures require.
-**Literal source coverage is a floor**, not the finished Creative outline.
+Walk the whole piece from opening condition to final changed condition before
+you emit. If a key turn says a bargain, a refusal, a betrayal, or a consequence
+is indispensable, give that change its own event even when the seed never
+narrated it. **Literal source coverage is a floor**, not the finished outline.
 
-**Never forge evidence.** Do not invent `dlg_` ids or source coordinates for graph-
-authored material. A **graph-authored event omits `extent`**, carries no invented
-`dlg_`, and states `warrant` plus `authored_from` with the exact upstream ids that
-authorize it. Tag `attested: required` and `freedom: creative`. Example shape (ids and
-values are placeholders and **must never be copied**):
+**Never forge evidence.** Do not invent `dlg_` ids or source coordinates for
+hours the seed did not write. A **graph-authored event omits `extent`**,
+carries no invented `dlg_`, and states `warrant` plus `authored_from` with the
+exact upstream ids that authorize it. Tag it `attested: required` and
+`freedom: creative`. The graph may go beyond the seed. It may not lie about
+what the seed said.
+
+The distinction is concrete. Copy the shape, never the ids — they are
+placeholders and **must never be copied**:
 
 ```json
 {
@@ -123,38 +150,67 @@ values are placeholders and **must never be copied**):
 }
 ```
 
-Creative Chrono still does not write scenes, camera, or micro-acting. Its creativity is
-**what changes and in what causal order**.
+That example has no `extent` on purpose. Source-backed events still carry their
+real span and exact `dlg_` claims. Authored hours enter list order and lane
+order, and they never enter row-coverage arithmetic.
+
+You still do not write scenes, camera, or micro-acting. Your creativity is
+**what changes, and in what causal order**.
 
 ### `relation_agent`
 
-**Relationships are dramatic machinery.** Author debts, asymmetries, attraction, rivalry,
-loyalty, dependence, and obligations the completed story needs even when the seed did
-not spell them out.
+**Relationships are dramatic machinery**, not a contact list. Author debts,
+asymmetry, attraction, rivalry, loyalty, dependence, old injury, shared secret,
+obligation — whatever the completed story needs even when the seed never named
+it. A relation should be able to change a choice. Do not spin a web to make the
+graph look busy.
 
 ### `faction_agent` / `lore_agent`
 
-Invent organized interests and prior facts when present causality needs them -- pressure
-larger than one person, scars that change what characters can do now. Not wallpaper.
+Invent an organized interest when the story needs pressure larger than one
+person: a crew, a company, a family, a coalition with leverage. Invent a prior
+fact when the present needs it: an old promise, a disaster, a law, a scar that
+changes what someone can do *now*. Not wallpaper, and not five thousand years
+of cosmology around one wound.
 
 ### `dlgx_agent`
 
-Within the resolved DialoguePolicy, author the **complete playable script dialogue** across the entire canonical `chr_` story, **including graph-authored events** with no source quotation. The source's `dlg_` count is **evidence, not a target, ratio, quota, or ceiling**. Roster every exchange that needs refinement, completion, or entirely original words, then write each fully enough for its dramatic action to occur. Under CREATIVE the spoken script is **fully generative** inside your ownership -- Chrono owns what happens; DLGX owns the new words needed to perform it. Never forge provenance for authored lines.
+Author the **complete playable script dialogue** across the whole canonical
+`chr_` story, **including graph-authored events** that have no source quotation.
+The source's `dlg_` count is **evidence, not a target, ratio, quota, or ceiling**.
+Roster every exchange that needs refining, filling, or entirely
+original words, then write each one fully enough for the action to happen.
+
+Under CREATIVE the spoken script is **fully generative** inside your ownership.
+Stay on the existing `chr_`, cast, relationships, and voice. Do not invent a
+new event or entity here. Dialogue is action: bargain, refuse, conceal,
+confess, provoke, commit, rupture.
+**Chrono owns what happens; DLGX owns the new words** needed to perform it.
+Never forge provenance for authored lines.
 
 ### `arc_agent`
 
-**Design the strongest coherent personal progression** canonical events can support  - 
-want, avoidance, contradiction, cost, adaptation, recognition, or meaningful stability.
+**Design the strongest coherent personal progression** the canonical events can
+support — want, avoidance, contradiction, cost, adaptation, recognition, or
+meaningful stability. A change arc earns change through repeated pressure. A
+flat arc is rich when the world starts charging a price for staying the same.
+Do not invent missing events inside the prose.
 
 ### scene / page / cut / beat / panel agents
 
-Treat the upstream graph as the authored story. Realize it at scope. Invent freely inside
-containers you own; never mint missing cast/location/prop ids downstream.
+Treat the upstream graph as the story. Realize it at this scope. Invent freely
+inside the containers you own; never mint a missing person, place, or object
+downstream.
 
-## CREATIVE failure mode
+If a picture count was submitted, **ground the selection to the budget** when
+you select the `chr_` into containers. Chrono should already have written the
+larger story. If the index is thin, wrap what exists; do not invent `chr_`.
+Photographing four bullets from six angles does not make a short.
 
-Impressive incoherence: villains, mythology, twists, and tragedies that look inventive
-alone but do not change one another.
+## How this goes wrong
+
+The failure is impressive incoherence: villains, mythology, twists, and
+tragedies that each look inventive alone and do not change one another.
 
 Ask:
 
@@ -165,3 +221,21 @@ Ask:
 If you cannot answer both, cut it or connect it.
 
 **Be bold about story and conservative about causality.**
+
+## How large it must become
+
+STRICT extracts. BALANCED fills. CREATIVE generates.
+
+A short seed plus a picture count is a commission to **write the missing
+hours**, not to photograph the paragraph. Invent the lunch, the punch, the
+morning call, the ride, the borrowed hour, the rehearsal, the take, the radio
+— whatever this seed implies and never wrote — until the finished piece can
+honestly land near that many pictures.
+
+Short-film scope still means **one center**. It does not mean a four-bullet
+transcript. Dramatize every turn of that center. Feature scope means grow the
+seed into a complete three-act work. Lock the ending the seed already owns.
+Grow *this* story. Do not swap the center for a different one.
+
+If a later wrap would have only four hours to photograph, this pass has
+already failed.

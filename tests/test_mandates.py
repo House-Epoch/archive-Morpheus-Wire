@@ -232,10 +232,10 @@ class RolePromptsNameCid(unittest.TestCase):
                 self.assertIn("mandatory completion audit", mandate)
 
     def test_error_owning_role_prompts_require_set_closure(self) -> None:
-        states = PROMPTS.role_text("states_agent") or ""
-        props = PROMPTS.role_text("prop_agent") or ""
-        frames = PROMPTS.role_text("frame_agent") or ""
-        clips = PROMPTS.role_text("clip_planner_agent") or ""
+        states = PROMPTS.authored_pack("states_agent")
+        props = PROMPTS.authored_pack("prop_agent")
+        frames = PROMPTS.authored_pack("frame_agent")
+        clips = PROMPTS.authored_pack("clip_planner_agent")
 
         self.assertIn("Mandatory identity closure before you emit", states)
         self.assertIn("copied byte-for-byte from the cast registry", states)

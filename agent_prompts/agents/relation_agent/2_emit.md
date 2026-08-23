@@ -6,7 +6,7 @@ Agent: `relation_agent`.
 Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
 
 ## You mint
-`rel_` only -- ordinal, source order, zero-padded four. Never mint endpoints. Missing upstream endpoints go in top-level `dangling[]`, not invented ids.
+`rel_` only -- ordinal, mint order, zero-padded four. Never mint endpoints. Missing upstream endpoints go in top-level `dangling[]`, not invented ids.
 
 ## Field contract
 
@@ -17,9 +17,10 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `cid` | yes | `rel_0114` |
 | `type` | yes | family: address · hierarchy · kinship · intimacy · obligation · ownership · membership · residence · allegiance / enmity |
 | `from` / `to` | yes | existing entity ids (any namespace); kinship requires singular persons both ends |
-| `statement` | yes | free prose -- what the relation is in source terms |
-| `evidence[]` | yes | prefer `dlg_` when evidence is spoken; else coordinate ranges |
-| `span` | yes | coordinate range where it holds (not yet resolved to `chr_`) |
+| `statement` | yes | free prose -- what the relation is in the story's terms |
+| `evidence[]` | cond | prefer `dlg_` when spoken and attested; empty on graph-authored |
+| `span` | cond | coordinate range where it holds when source-backed; omit on graph-authored |
+| `warrant` / `authored_from` | graph | graph-authored relations only -- omit forged `span` / evidence |
 | `asymmetric` | yes | boolean -- whether it runs the same both ways |
 | `contested` | yes | boolean -- source disagrees; record, do not resolve |
 | `edges[]` | no | e.g. `participates_in` endpoints |
@@ -37,7 +38,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 Do not point at or invent `fac_` (faction runs beside you) -- name the group in `statement`. Membership into `cul_` may cite the id.
 
 ## Fail conditions
-- Plausible genre graph without citation; empty `evidence[]`
+- Plausible genre graph with neither citation nor an honest warrant; empty `evidence[]` on a source-backed claim
 - Citing ranges when a `dlg_` exists; collapsing asymmetry
 - Resolving contested relations; resolving `span` to `chr_`
 - Declaring nodes; inferring arcs; writing per-line tone transcripts
@@ -87,6 +88,30 @@ Do not point at or invent `fac_` (faction runs beside you) -- name the group in 
       "span": [1, 1780],
       "asymmetric": false,
       "contested": false
+    },
+    {
+      "cid": "rel_0117",
+      "tags": {
+        "wave": "3",
+        "kind": "extract",
+        "scope": "full-feature",
+        "authored_by": "relation_agent",
+        "attested": "required",
+        "freedom": "balanced"
+      },
+      "type": "obligation",
+      "from": "cast_ren",
+      "to": "cast_sett",
+      "statement": "Ren will not collect the quay debt in front of Sett's family. The refusal is the relation, not a courtesy.",
+      "evidence": [],
+      "asymmetric": true,
+      "contested": false,
+      "authored_from": ["cfl_debt_called_in", "nar_the_ledger"],
+      "warrant": "cfl_debt_called_in requires an obligation Ren will not call in company; the source never names that debt as a relation.",
+      "edges": [
+        {"to": "cast_ren", "type": "participates_in"},
+        {"to": "cast_sett", "type": "participates_in"}
+      ]
     }
   ],
   "edges": [],

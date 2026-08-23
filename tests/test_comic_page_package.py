@@ -234,8 +234,8 @@ class ComicPagePackageTests(unittest.TestCase):
 
     def test_comic_prompts_prefer_dlgx_replacements(self) -> None:
         prompts = default_prompts()
-        page = prompts.role_text("page_agent") or ""
-        panel = prompts.role_text("panel_agent") or ""
+        page = prompts.authored_pack("page_agent")
+        panel = prompts.authored_pack("panel_agent")
         self.assertIn("claim only the `dlgx_`", page)
         self.assertIn("never claim or count both as separate balloons", page)
         self.assertIn("Never place both forms", panel)

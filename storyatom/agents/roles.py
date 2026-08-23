@@ -42,6 +42,7 @@ __all__ = [
     "ROSTER_KEY",
     "FRAME_BUDGET_SEAT_AGENTS",
     "SCOPE_SEAT_AGENTS",
+    "STORY_SIZE_SEAT_AGENTS",
     "TAGS_KEY",
     "MalformedExample",
     "MissingRolePrompt",
@@ -52,6 +53,7 @@ __all__ = [
     "receives_frame_budget",
     "receives_freedom",
     "receives_scope",
+    "receives_story_size",
     "role_anchor",
     "role_prompt",
 ]
@@ -63,6 +65,13 @@ SCOPE_SEAT_AGENTS = frozenset({"chrono_agent", "dlgx_agent", "scene_agent"})
 
 # Job-submitted frame budget seats only on scene_agent — never the shared prefix.
 FRAME_BUDGET_SEAT_AGENTS = frozenset({"scene_agent"})
+
+# Under CREATIVE, the same integer is a story-size commission for the agents
+# that author the index. Wave 4 still grounds container selection to the
+# picture count — it does not wrap the whole index for its own sake.
+STORY_SIZE_SEAT_AGENTS = frozenset({
+    "synopsis_agent", "thematic_agent", "chrono_agent",
+})
 
 # Creative-freedom packs seat on story-authoring waves 1-4 (including subwaves
 # 2.2 / 2.5 / 2.7 / 3.2 / 3.4 / 3.5). dlgx_agent and movement_action_agent fall
@@ -92,6 +101,11 @@ def receives_scope(agent: str) -> bool:
 def receives_frame_budget(agent: str) -> bool:
     """Whether segment 7 should carry the job's frame-budget block for this agent."""
     return agent in FRAME_BUDGET_SEAT_AGENTS
+
+
+def receives_story_size(agent: str) -> bool:
+    """Whether CREATIVE should see the commissioned picture-count as story size."""
+    return agent in STORY_SIZE_SEAT_AGENTS
 
 NODES_KEY = "nodes"
 EDGES_KEY = "edges"
@@ -162,8 +176,9 @@ class PromptSet:
         return self.shared_context_dir / "creative_freedom" / f"{policy.freedom.tier}.md"
 
     def role_text(self, agent: str) -> str | None:
-        """Authored role as ``1_role`` + ``3_thinking`` + ``2_emit`` (example stripped).
+        """Authored role as ``1_role`` + ``3_thinking``. Segment 7's first piece.
 
+        ``2_emit.md`` is the emit contract and lives in segment 8, not here.
         Speak-order of the payload is unchanged: this blob is still segment 7's
         first piece, then (when seated) overlay / freedom, then standing.
         """
@@ -174,11 +189,14 @@ class PromptSet:
         thinking = _read(self.thinking_path(agent))
         if thinking:
             parts.append(thinking)
+        return _JOIN.join(part.strip() for part in parts if part.strip())
+
+    def authored_pack(self, agent: str) -> str:
+        """``1_role`` + ``3_thinking`` + ``2_emit``. Folder scan, not a payload segment."""
+        parts = [self.role_text(agent) or ""]
         emit = _read(self.emit_path(agent))
         if emit:
-            stripped = _without_worked_example(emit)
-            if stripped:
-                parts.append(stripped)
+            parts.append(emit)
         return _JOIN.join(part.strip() for part in parts if part.strip())
 
     def role_prompt(self, agent: str, policy: "RunPolicy") -> str:
@@ -210,6 +228,10 @@ class PromptSet:
             budget = policy.frame_budget_block()
             if budget:
                 parts.append(budget)
+        if receives_story_size(agent):
+            size = policy.story_size_block()
+            if size:
+                parts.append(size)
         parts.append(
             "# THE STANDING INSTRUCTION (identical for every agent in this system)\n\n"
             + STANDING_INSTRUCTION
@@ -230,7 +252,17 @@ class PromptSet:
         return raw
 
     def output_mandate(self, agent: str) -> str:
-        return _with_example(_mandate_body(agent), agent, self.example_document(agent))
+        """Segment 8: the JSON envelope plus this agent's ``2_emit.md``.
+
+        That file is the emit contract — field tables, mint/patch rules, worked
+        example. The generated envelope is only the shared shape (one JSON
+        object, ``cid``, ``has_more``). What the agent fills is decided above.
+        """
+        body = _mandate_body(agent)
+        emit = _read(self.emit_path(agent))
+        if emit:
+            return _JOIN.join(part.strip() for part in (body, emit) if part.strip())
+        return _with_example(body, agent, self.example_document(agent))
 
 
 def default_prompts() -> PromptSet:
@@ -360,7 +392,8 @@ def _clip(text: str, limit: int) -> str:
 
 
 def output_mandate(agent: str) -> str:
-    return _with_example(_mandate_body(agent), agent, example_document(agent))
+    """Segment 8 — same document the runner seats: envelope plus ``2_emit.md``."""
+    return default_prompts().output_mandate(agent)
 
 
 def _mandate_body(agent: str) -> str:
@@ -419,7 +452,12 @@ request for deterministic code to normalize or discard authored data.
 def _node_mandate(spec: AgentSpec) -> str:
     minted = ", ".join(f"`{prefix}`" for prefix in spec.namespaces) or "your own prefix"
     wrong = ", ".join(f"`{prefix}id`" for prefix in spec.namespaces) or "`<prefix>_id`"
-    return f"""# OUTPUT — the shape (binding)
+    return f"""# OUTPUT — your emit contract
+
+This segment is the **contract for this call**. It is special to you. The
+shared prefix is source, prior-agent registries, and job labels — not a
+contract. This is how you must express your answer. What you fill these
+fields with is your role plus the freedom and scope packs above.
 
 **This is the only allowed output.** Return **one** JSON object and nothing else:
 no markdown fence, no commentary, no preface, no trailer, no second object, no
@@ -515,7 +553,12 @@ def _patch_target_labels(spec: AgentSpec) -> str:
 def _layered_video_patch_mandate(spec: AgentSpec) -> str:
     fields = ", ".join(f"`{name}`" for name in spec.patch_fields) or "your own field"
     field = spec.patch_fields[0] if spec.patch_fields else "<your_field>"
-    return f"""# OUTPUT — layered Video v2 patch shape
+    return f"""# OUTPUT — your emit contract
+
+This segment is the **contract for this call**. It is special to you. The
+shared prefix is source, prior-agent registries, and job labels — not a
+contract. This is how you must express your answer. Layered Video v2: one
+patch on the canonical opening `video_` leaf.
 
 **This is the only allowed output.** Return **one** JSON object and nothing else:
 no markdown fence, no commentary, no preface, no trailer, no second object.
@@ -562,7 +605,11 @@ def _patch_mandate(spec: AgentSpec) -> str:
     fields = ", ".join(f"`{name}`" for name in spec.patch_fields) or "your own field"
     targets = _patch_target_labels(spec)
     if spec.name == "video_prompt_agent":
-        return f"""# OUTPUT — the shape (binding)
+        return f"""# OUTPUT — your emit contract
+
+This segment is the **contract for this call**. It is special to you. The
+shared prefix is source, prior-agent registries, and job labels — not a
+contract.
 
 You patch fields on existing `video_` leaves and mint nothing.
 
@@ -585,7 +632,12 @@ You patch fields on existing `video_` leaves and mint nothing.
 wave 8. This compatibility agent is legacy authority only.
 """
 
-    return f"""# OUTPUT — the shape (binding)
+    return f"""# OUTPUT — your emit contract
+
+This segment is the **contract for this call**. It is special to you. The
+shared prefix is source, prior-agent registries, and job labels — not a
+contract. This is how you must express your answer. What you fill these
+fields with is your role plus the freedom and scope packs above.
 
 **This is the only allowed output.** Return **one** JSON object and nothing else:
 no markdown fence, no commentary, no preface, no trailer, no second object, no

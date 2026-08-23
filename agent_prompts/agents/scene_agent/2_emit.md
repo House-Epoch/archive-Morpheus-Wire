@@ -9,8 +9,8 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 `scene_` only -- ordinal, delivery order, zero-padded four. Never mint `chr_`, `beat_`, `evt_`, `dlg_`, `mov_`.
 
 Under **auto**, every scoped `chr_` appears in exactly one scene's `events[]`.
-Under a **numeric frame budget**, only the selected story-bearing `chr_` appear in
-any `events[]`; unselected chrono ids stay unwrapped.
+Under a **numeric frame budget**, disperse only that many `chr_` in total among
+the scenes; unselected chrono ids stay unwrapped.
 
 ## Field contract
 
@@ -31,7 +31,9 @@ Do not emit on the scene: long summary, `dialogue[]`, `movements[]`, cast/prop i
 ## Fail conditions
 - Missing `showcase_chr_ids[]`, or not an exact ordered copy of that scene's `events[]`
 - Auto budget but some authored `chr_` is missing from every `events[]`
-- Numeric budget but nearly every `chr_` is wrapped with no intentional skim
+- Numeric + STRICT/BALANCED budget but nearly every `chr_` is wrapped with no intentional skim
+- Numeric budget but the scenes together hold more `chr_` than the number, or invent `chr_` to pad it
+- Numeric + CREATIVE budget but a four-bullet extract is photographed from several angles instead of selecting from the larger authored story
 - One scene per `chr_` by default; duplicated or invented `chr_` in `events[]`
 - Dialogue, motion, or beat prose on the scene node
 - Story-order sort that erases flashbacks; delivery order is required

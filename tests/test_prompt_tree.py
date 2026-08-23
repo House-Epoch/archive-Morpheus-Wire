@@ -123,24 +123,29 @@ class LoaderReadsTheNewTreeTests(unittest.TestCase):
         opening = next(line for line in role.splitlines() if line.strip() and not line.startswith("#"))
         self.assertIn(opening, segment7)
         self.assertIn("What you are reading", segment7)
-        self.assertIn("What you emit", segment7)
+        self.assertNotIn("What you emit", segment7)
         self.assertLess(segment7.index(opening), segment7.index("What you are reading"))
-        self.assertLess(segment7.index("What you are reading"), segment7.index("What you emit"))
-        # cast is wave 2: freedom seats, scope does not.
+        # cast is wave 2: freedom seats, scope does not. Emit is segment 8.
         self.assertIn(freedom.strip().splitlines()[0], segment7)
         self.assertNotIn("SCOPE = FULL-FEATURE", segment7)
-        self.assertLess(segment7.index("What you emit"), segment7.index(freedom.strip().splitlines()[0]))
+        self.assertLess(
+            segment7.index("What you are reading"),
+            segment7.index(freedom.strip().splitlines()[0]),
+        )
         self.assertTrue(segment7.rstrip().endswith("What you write is what the graph holds."))
         self.assertNotIn("```json", segment7)
         self.assertIn(thinking.strip().splitlines()[0], segment7)
+        self.assertIn(role.strip().splitlines()[0], segment7)
 
         example = self.prompts.example_document("cast_agent")
         self.assertIsNotNone(example)
         document = json.loads(example or "")
         self.assertIn("nodes", document)
         mandate = self.prompts.output_mandate("cast_agent")
+        self.assertIn("What you emit", mandate)
         self.assertIn(example or "", mandate)
         self.assertIn("## A worked answer — `cast_agent`", emit)
+        self.assertIn(emit.strip(), mandate)
 
     def test_scope_seats_only_on_chrono_dlgx_and_scene(self) -> None:
         overlay = (PROMPTS / "shared_context" / "scope" / "feature_length.md").read_text(

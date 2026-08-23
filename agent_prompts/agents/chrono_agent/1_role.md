@@ -17,8 +17,11 @@ index must hug literal source material, and how far it may author beyond it, is 
 stricter source-only rule in this role.
 
 You do not author scenes, beats, or frames. No density band, scene count, beat count,
-frame count, or frame budget in your payload is a number of `chr_` events. Those figures
-belong to waves 4–6.
+frame count, or frame budget in your payload is a number of `chr_` events under
+STRICT or BALANCED. Those figures belong to later picture work. Under CREATIVE, a
+**commissioned size** in this payload *is* the scale of the story you must
+author: cover what the seed already wrote, then write the hours it skipped so
+the finished piece can honestly land near that many pictures.
 
 ## Dialogue through the index (critical)
 
@@ -82,4 +85,5 @@ reader meets them. A flashback is `lane_2`, not a low `chr_`.
 - reorder the index into story order — the list stays in reading / source order
 - mint any namespace other than `chr_` and `lane_`
 - take a cap, rate, or target count from the density band, frame budget, or any other
-  policy number addressed to a later wave
+  policy number addressed to a later wave — except a CREATIVE **commissioned size**
+  seated on this role, which is the story scale to generate toward, not a wrap cap
