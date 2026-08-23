@@ -32,7 +32,7 @@ Do not emit on the scene: long summary, `dialogue[]`, `movements[]`, cast/prop i
 - Missing `showcase_chr_ids[]`, or not an exact ordered copy of that scene's `events[]`
 - Auto budget but some authored `chr_` is missing from every `events[]`
 - Numeric + STRICT/BALANCED budget but nearly every `chr_` is wrapped with no intentional skim
-- Numeric + CREATIVE budget but a thin extract is photographed instead of wrapping the complete authored index (unless that index overshoots)
+- Numeric + CREATIVE budget but the wrap ignores the picture count, or invents `chr_` to pad it, or photographs a four-bullet extract from several angles
 - One scene per `chr_` by default; duplicated or invented `chr_` in `events[]`
 - Dialogue, motion, or beat prose on the scene node
 - Story-order sort that erases flashbacks; delivery order is required

@@ -352,11 +352,12 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
         self.assertIn("commissioned size", text)
         self.assertIn("scale of the story you must", text)
 
-    def test_creative_scene_wraps_a_thin_index_instead_of_photographing_it(self) -> None:
+    def test_creative_scene_grounds_selection_to_the_budget(self) -> None:
         text = _prompt("scene_agent", "creative")
-        self.assertIn("Wrap the complete index", text)
-        self.assertIn("photographing the paragraph", text)
+        self.assertIn("Ground the selection to the budget", text)
+        self.assertIn("select the `chr_` into scene containers", text)
         self.assertIn("Do not invent `chr_` ids to fill the count", text)
+        self.assertNotIn("Wrap the complete index", text)
 
 
 if __name__ == "__main__":  # pragma: no cover

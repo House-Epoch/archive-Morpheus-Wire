@@ -887,11 +887,13 @@ class RunPolicy:
         if self.allows_beat_budget():
             if self.freedom.tier == "creative":
                 wrap = (
-                    "- Chrono should already have written a story at this size. "
-                    "Wrap the complete authored `chr_` index into natural-scene "
-                    "`events[]` unless that index overshoots the commission. "
-                    "`showcase_chr_ids[]` is an exact copy of each scene's `events[]`. "
-                    "Photographing a thin extract from several angles is not a film."
+                    "- Chrono should already have written a larger story. "
+                    "Ground the selection to the budget when you select the "
+                    "`chr_` into scene `events[]` containers — bag about as "
+                    "many story-bearing hours as this picture count can carry. "
+                    "`showcase_chr_ids[]` is an exact copy of each scene's "
+                    "`events[]`. Do not invent `chr_` ids. Photographing a "
+                    "thin extract from several angles is not a film."
                 )
             else:
                 wrap = (

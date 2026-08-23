@@ -183,7 +183,7 @@ class FieldContractsStaySchemaNotExtractBriefs(unittest.TestCase):
                 )
         scene = PROMPTS.role_prompt("scene_agent", policy)
         self.assertNotIn("## THE COMMISSIONED SIZE — 24 frames", scene)
-        self.assertIn("Wrap the complete index", scene)
+        self.assertIn("Ground the selection to the budget", scene)
 
 
 if __name__ == "__main__":

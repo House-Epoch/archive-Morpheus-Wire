@@ -24,10 +24,12 @@ filing every bullet onto a reel.
 ### 1. Budget first
 
 - **Auto** → wrap everything; scene cuts are only about natural seams.
-- **Numeric guide** → that number is how many `chr_` moments the piece can afford
-  to photograph. Count toward it across the whole piece, not per scene. One
+- **Numeric guide** → that number is how many pictures the piece can afford.
+  Ground the selection to it across the whole piece, not per scene. One
   wrapped `chr_` may later become several frames; you still select **chrono
-  moments**, not frames. Unselected ids stay in chrono and never enter `events[]`.
+  moments**, not frames. Under CREATIVE the index should already be a larger
+  story; the budget still decides which of those hours enter containers.
+  Unselected ids stay in chrono and never enter `events[]`.
 
 ### 2. Select, then wrap
 

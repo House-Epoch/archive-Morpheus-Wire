@@ -202,8 +202,9 @@ Treat the upstream graph as the story. Realize it at this scope. Invent freely
 inside the containers you own; never mint a missing person, place, or object
 downstream.
 
-If a picture count was submitted, only skim when the index is already larger
-than that commission. If chrono wrote a thin extract, wrap every hour of it.
+If a picture count was submitted, **ground the selection to the budget** when
+you select the `chr_` into containers. Chrono should already have written the
+larger story. If the index is thin, wrap what exists; do not invent `chr_`.
 Photographing four bullets from six angles does not make a short.
 
 ## How this goes wrong

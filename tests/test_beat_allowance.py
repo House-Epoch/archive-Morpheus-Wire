@@ -79,7 +79,7 @@ class FrameBudgetSeatingTest(unittest.TestCase):
                 self.assertNotIn("## THE FRAME BUDGET —", text)
         scene = self.prompts.role_prompt("scene_agent", policy)
         self.assertIn(BUDGET_HEADING, scene)
-        self.assertIn("Wrap the complete authored", scene)
+        self.assertIn("Ground the selection to the budget", scene)
         self.assertNotIn("## THE COMMISSIONED SIZE —", scene)
 
     def test_creative_48_commissions_twenty_four_happenings(self) -> None:

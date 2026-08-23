@@ -1972,11 +1972,11 @@ class WaveRunner:
                 if freedom_tier == "creative":
                     showcase = (
                         f"The submitted whole-piece guide is {self.policy.frame_budget} "
-                        "frames. Chrono should already have written a story at that size. "
-                        "Wrap the complete authored chr_ index into scene.events[] unless "
-                        "it overshoots the commission. Set showcase_chr_ids[] to an exact "
-                        "copy of each scene's events[]. Photographing a thin extract from "
-                        "several angles is not a film, and do not invent chr_ ids."
+                        "frames. Chrono should already have written a larger story. "
+                        "Ground the selection to the budget when you select the chr_ "
+                        "into scene.events[] containers. Set showcase_chr_ids[] to an "
+                        "exact copy of each scene's events[]. Do not invent chr_ ids. "
+                        "Photographing a thin extract from several angles is not a film."
                     )
                 else:
                     showcase = (

@@ -2,8 +2,8 @@
 
 Emit syntax stays identical. Expression — segment 7, the commissioned size,
 and the final ask — must not. A 24-frame short-film job is the measuring stick:
-CREATIVE commissions ~12 happenings and wraps them; BALANCED fills the seed
-and skims.
+CREATIVE commissions ~12 happenings; scene grounds that larger story to the
+budget when it selects chr_ into containers. BALANCED fills the seed and skims.
 """
 from __future__ import annotations
 
@@ -116,7 +116,7 @@ class FreedomDivergenceOnATwentyFourFrameJob(unittest.TestCase):
         self.assertIn("source is the seed, not the finished event list", cre_ask)
         self.assertNotEqual(bal_ask, cre_ask)
 
-    def test_scene_asks_diverge_skim_vs_wrap(self) -> None:
+    def test_scene_asks_diverge_skim_vs_budget_grounding(self) -> None:
         balanced = _AskFixture("balanced")
         creative = _AskFixture("creative")
         self.addCleanup(balanced.close)
@@ -124,8 +124,9 @@ class FreedomDivergenceOnATwentyFourFrameJob(unittest.TestCase):
         bal_ask = balanced.ask("scene_agent")
         cre_ask = creative.ask("scene_agent")
         self.assertIn("Skim.", bal_ask)
-        self.assertIn("Wrap the complete authored chr_ index", cre_ask)
-        self.assertNotIn("Wrap the complete authored chr_ index", bal_ask)
+        self.assertIn("Ground the selection to the budget", cre_ask)
+        self.assertIn("select the chr_ into", cre_ask)
+        self.assertNotIn("Ground the selection to the budget", bal_ask)
         self.assertNotIn("Skim.", cre_ask)
         self.assertNotEqual(bal_ask, cre_ask)
 
