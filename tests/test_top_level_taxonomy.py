@@ -9,6 +9,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 ALLOWED_TRACKED_TOP_LEVEL = {
     ".agents",
     ".claude",
+    # Agent/editor configuration, same class as .agents and .claude.
+    # .cursor carries the Cloud agent environment that AGENTS.md documents.
+    ".cursor",
     ".dockerignore",
     ".env.example",
     ".flake8",
@@ -17,6 +20,7 @@ ALLOWED_TRACKED_TOP_LEVEL = {
     ".gitignore",
     ".gitmodules",
     ".pre-commit-config.yaml",
+    ".vscode",
     "AGENTS.md",
     "CONTRIBUTING.md",
     "Dockerfile",
