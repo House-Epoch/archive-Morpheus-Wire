@@ -113,15 +113,22 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Tracks **`main`** @ `1c8967c3a7add5c5a704551e071242ec28cebc4c` (keeps the
+- Tracks **`main`** @ `2f7c512df4921356dc16f00373c0d17684c4e92a` (keeps the
   `64eba8f` acting contract; restores Python 3.11 import for the outline and
   scripts packet writers, which `SyntaxError`ed on the deploy runtime and took
   every `atom_outline` job down; restores the `7e42b1a` extras/presence
   classification, which `64eba8f` dropped despite claiming to keep it —
   `xtr_`/`crd_` named in `cast_age_state[]` stay in presence instead of
   becoming featured cast with no age binding; keeps the two frame-package
-  fixes from `64d430e`; and adds the video no-overlay clause below). Bump via
+  fixes from `64d430e`; and adds the video no-overlay clause and wrap
+  contract below). Bump via
   `python scripts/bump_story_atom.py` after checking out the vendor sha.
+
+  `2f7c512` (story-atom #84, merged) tells `location_agent` that flags bind
+  bags: an entered building with no minted rooms must carry a radial wrap on
+  the `loc_` itself, and the runner refuses the 0824 flag-without-bag emit.
+  Frame and blocking picture prompts stay stateless and name-and-tag only;
+  location wrap prose remains allowed.
 
   `1c8967c` (story-atom #83, merged) tells `clip_planner_agent`, `video_acting_agent`,
   and `video_motion_agent` that timestamps, dialogue IDs, and bearing keys are
