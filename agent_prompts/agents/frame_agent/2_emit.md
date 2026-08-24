@@ -50,6 +50,8 @@ Neutral base only -- no light/weather/mood/sound/blocking. Second film frame mus
 - `dialogue[]` without matching `delivers` edges; `motion_phase` `mov_` without `cites`
 - Undrawn event; unearned second frames everywhere or nowhere without tests
 - Dialogue text in prose; inventing geography/variants/identity
+- Cast or prop physical description in `composition` / `focus` — tags select the plate; location wrap prose is allowed
+- `as before` / `same as last` / `still wearing` — each picture is a stateless prompt
 - Baking wave-7 light/sound/position into the base
 - Emptying applied presence on a close-up; inventing presence
 - Bare `xtr_` id in `presence[]`; inventing `band` / `state` the `xtr_` node did not write

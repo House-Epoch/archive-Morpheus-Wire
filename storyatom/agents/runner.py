@@ -758,6 +758,7 @@ def _write_nodes(
 
     written: list[str] = []
     edges = 0
+    wrap_problems = _required_wrap_problems(spec, nodes)
     for index, item in enumerate(nodes):
         if not isinstance(item, dict):
             problems.append(f"{spec.name}: nodes[{index}] is not an object")
@@ -769,6 +770,10 @@ def _write_nodes(
         edge_problem = _required_node_edge_problem(spec, item)
         if edge_problem:
             problems.append(f"{spec.name}: {cid} — {edge_problem}; node refused")
+            continue
+        wrap_problem = wrap_problems.get(cid)
+        if wrap_problem:
+            problems.append(f"{spec.name}: {cid} — {wrap_problem}; node refused")
             continue
         holder = None if ledger is None else ledger.claim(cid, call)
         if holder is not None and _may_supersede(cid, subject):
@@ -822,6 +827,63 @@ def _required_node_edge_problem(spec: AgentSpec, item: dict[str, Any]) -> str:
     if len(parents) != 1:
         return "requires exactly one belongs_to edge to its parent loc_ cid"
     return ""
+
+
+_WRAP_BEARINGS: tuple[str, ...] = ("000", "060", "120", "180", "240", "300")
+
+
+def _wrap_bag_complete(value: Any) -> bool:
+    if not isinstance(value, dict):
+        return False
+    return all(str(value.get(bearing) or "").strip() for bearing in _WRAP_BEARINGS)
+
+
+def _required_wrap_problems(spec: AgentSpec, nodes: Any) -> dict[str, str]:
+    """Refuse a location flag that never paid its wrap bag.
+
+    Roster rows omit the flags and are not checked. A per-place emit that
+    claims `has_interior` + `entered` with no rooms and no `radial{}` is
+    the 0824 film fault: the booth exists in prose and nowhere a camera
+    can stand.
+    """
+    if spec.name != "location_agent" or not isinstance(nodes, list):
+        return {}
+    by_cid: dict[str, dict[str, Any]] = {}
+    rooms_for: dict[str, bool] = {}
+    for item in nodes:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get(CID_KEY) or "").strip()
+        if not cid:
+            continue
+        by_cid[cid] = item
+        for child_id in item.get("sub_locations") or []:
+            if isinstance(child_id, str) and child_id.startswith("subloc_"):
+                rooms_for[cid] = True
+        for edge in item.get(EDGES_KEY) or []:
+            if not isinstance(edge, dict):
+                continue
+            if str(edge.get("type") or "").strip() != "belongs_to":
+                continue
+            parent = str(edge.get("to") or "").strip()
+            if parent.startswith("loc_") and cid.startswith("subloc_"):
+                rooms_for[parent] = True
+
+    problems: dict[str, str] = {}
+    for cid, item in by_cid.items():
+        if not (cid.startswith("loc_") or cid.startswith("subloc_")):
+            continue
+        if item.get("has_exterior") is True and not _wrap_bag_complete(item.get("orbital")):
+            problems[cid] = (
+                "has_exterior true requires orbital{} with six bearings 000..300"
+            )
+        interior_owed = item.get("has_interior") is True and item.get("entered") is True
+        if interior_owed and not _wrap_bag_complete(item.get("radial")) and not rooms_for.get(cid):
+            problems[cid] = (
+                "has_interior and entered require radial{} with six bearings "
+                "000..300, or entered rooms that carry that wrap"
+            )
+    return problems
 
 
 def _write_edges(

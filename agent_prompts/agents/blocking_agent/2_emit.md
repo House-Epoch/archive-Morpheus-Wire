@@ -51,6 +51,7 @@ Stage only who this camera sees. No `as before`. No light/sound.
 - Patching any field but `position`/`bearing`, or any target but `frame_` / `panel_`
 - Missing `facing`/`looking` on person marks; inventing wrap bearings
 - Staging off-camera presence; `reuse` below 75% / future / other chunk
+- Cast or prop physical description in `staging` — tags pick the plate; location wrap fixtures may be named
 - Rewriting `view`/`shot`; inventing architecture; emitting coordinates
 - Prose / markdown / second object instead of one JSON envelope
 

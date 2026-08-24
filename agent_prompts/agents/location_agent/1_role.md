@@ -87,12 +87,14 @@ This is not a table you consult when the geometry feels unclear. It is the opera
 |---|---|---|---|
 | region | **no** | **no** | too large to circle and too large to stand at the centre of. It gets a `description` and stops there |
 | settlement | **optional** — the approach only | **no** | you arrive at a village from outside it; its interiors are its buildings, and its buildings' rooms |
-| building | **yes** | **no — its rooms carry it** | you walk round a building; you do not stand at the centre of one. Each room inside it is its own `subloc_` with its own radial |
+| building | **yes** when it has an exterior | **yes on this `loc_` when the story stands inside it as one interior; otherwise its entered rooms carry radial** | you walk round a building. You also stand inside it when the story enters and the source does not name distinct rooms. `has_interior` + `entered` with an empty `sub_locations[]` is an unwrapped interior — the rooms-carry rule only applies to rooms you actually mint. Distinct rooms the story enters stay `subloc_` with their own radial |
 | room | **no** | **yes** | you stand in a room and turn. Its outside is the building's face, and the building's orbital already holds that |
 | vehicle | **yes** | **yes** | the one row that takes both — the object is circled on the pad, the cabin is stood inside |
 | open ground | **no** | **yes** | a clearing, a trail, a bridge, a terrace, a shelf, an overlook, a deck, open space — **the camera is standing in it and turning.** There is no outside of a clearing to be carried around |
 
 A place that gets neither still gets a `description`. The wrap is for places a camera stands in or circles, not for everything named. A ship is a vehicle and gets both wraps.
+
+**Flags bind bags.** `has_exterior: true` is a claim that this node emits `orbital{}` plus `facing`. `has_interior: true` and `entered: true` is a claim that a camera stands inside — this node emits `radial{}` plus `entrance`, unless you minted entered rooms that carry that wrap. A flag without the matching six-bearing bag is a failed emit, not a later job. Measured on the 0824 live film: two entered buildings (`loc_martonis`, `loc_united_western_recorders`) wrote `has_interior: true`, `entered: true`, empty `sub_locations[]`, and only `orbital{}`. Every interior frame then had a booth or a live room and no radial slice to stand in.
 
 **Open ground is radial, and it is the row you will get backwards.** The words are what does it: *inside* sounds like *enclosed*, a forest trail has no roof, and so the sentence seems to send it to orbital. It does not. **Inside means the camera is standing in the place. It does not mean the place has walls.** You stand on the trail. You stand at the overlook. You stand on the terrace. Every one of those is radial and not one of them is orbital, because a clearing has no outside to be carried around.
 

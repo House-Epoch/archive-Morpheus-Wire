@@ -84,7 +84,7 @@ The replacement for v1's compass views. Compass bearings are absolute, which mak
 |---|---|---|---|
 | region | **no** | **no** | too large to circle and too large to stand at the centre of |
 | settlement | **optional** — the approach only | **no** | you arrive at a village from outside it; its interiors are its buildings, and its buildings' rooms |
-| building | **yes** | **no — its rooms carry it** | you walk round a building; you do not stand at the centre of one |
+| building | **yes** when it has an exterior | **yes on this loc_ when the story stands inside it as one interior; otherwise its entered rooms carry radial** | you walk round a building; you also stand inside it when the story enters and no distinct rooms were minted |
 | room | **no** | **yes** | you stand in a room and turn; its outside is the building's face |
 | vehicle | **yes** | **yes** | the one row that takes both — circled on the pad, stood inside |
 | open ground | **no** | **yes** | a clearing, a trail, a bridge, a terrace, a shelf, an overlook, open space — the camera is standing in it and turning, and there is no outside of a clearing to be carried around |
@@ -213,7 +213,7 @@ The span is not annotation, it is the **resolution mechanism**, and stating that
 - ❌ history of the place — [[lore_agent]]
 - ❌ what the place means — [[thematic_agent]]
 - ❌ who moves through it and how — [[movement_action_agent]]
-- ❌ a wrap the scale table's row does not give, or the omission of one it does — open ground is radial and never orbital, a room is radial and never orbital, a building is orbital and wraps its interior through its rooms
+- ❌ a wrap the scale table's row does not give, or the omission of one it does — open ground is radial and never orbital, a room is radial and never orbital, a building is orbital and, when entered as one interior with no minted rooms, radial as well. `has_interior` + `entered` with an empty room list is an unwrapped interior, not a later job
 - ❌ leaving a place the story walks through undeclared because the source never announced it as a setting — the walk, the bridge, the stair and the crossing are places
 - ❌ compass bearings — the anchors are `facing` and `entrance`, never north
 - ❌ a `cast_` id in `account_of` — [[cast_agent]] is minting those in a sibling call at this wave and none of them exists yet; the field names the teller and cites the coordinate

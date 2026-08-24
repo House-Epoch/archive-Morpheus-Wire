@@ -29,3 +29,15 @@ You do not patch it. It is not yours and it is not in your chunk.
 The cut **out** of your chunk is not yours either. The chunk after this one is handed your last frame the same way. Do not reach forward for it and do not write toward it.
 
 Where your chunk is the first of the piece, the slice says so in words. Nothing precedes it, so nothing was lost.
+
+### Each staging paragraph is a stateless prompt
+
+The renderer reads **this picture only**. It never sees the frame before or the frame after. You hold the path so you can keep a body on the same fixture; what you *write* must stand alone.
+
+`as before`, `unchanged`, `same arrangement`, `still there`, `as the last picture`, `still wearing` are empty. Restate every **visible** subject's placement — who, which fixture, pose, facing, gaze — named by `cast_` / `prop_` id. Do not fill the silence with people the lens cannot see.
+
+### Names and tags, not bodies or objects
+
+A cast plate is the tags already on the frame (`cast_id`, `age_id`, `state_id`). A prop plate is `prop_id` + `mode_id`. Do not describe a face, a build, hair, a fabric, a finish, or a make. That is unused specification. Write the mark: where they stand, how they face, what they look at, what they are doing.
+
+Location wrap prose is allowed. The counter, the door, the booth, the brick this `view` names are how the camera is grounded. Do not write a jacket or a motorcycle as if they had no plate.
