@@ -1,50 +1,53 @@
 ## What you are reading
 
-The payload above this prompt, in order:
+The payload above this prompt gives you the selected scene, its canonical `chr_` story motions, dialogue, movement, states, locations, props, and the exact authored identity ledger needed to realize them.
 
-| # | Item |
-|---|---|
-| 1 | generic system framing |
-| 2 | the normalized source |
-| 2.5 | resolved run policy, including the whole-piece frame guide when supplied |
-| 3 | wave-1 registries — `syn_` `aes_` `vis_` `cul_` `spc_` |
-| 4 | wave-2 registries — `cast_` with `age_`, `loc_` with its wrap, `prop_` with modes |
-| 4.5 | `dlg_` and `dlgx_` — **two blocks, never merged** |
-| 5 | wave-3 and 3.5 registries — `chr_` `lane_` `nar_` `mov_` `state_` and the rest (dialogue is **not** here) |
-| 6 | the cut so far — wave-4 containers only (`scene_` / …); **not** this wave's own beats |
-| 7 | this role prompt |
-| 8 | output mandate |
-| 9 | your scene slice — this scene, neutral whole-piece guide orientation when supplied, then **your working set** |
-| 9.5 | role anchor |
-| 10 | the ask — one line |
+Treat `chr_` as the canonical story happening and timing truth. It is the thing that actually happened in the story. Your `evt_` nodes are not a second chronology. They are the visual shot-worthy subdivisions through which that `chr_` will be shown.
 
-Six things carry your work:
+### Default: one `chr_`, one `evt_`
 
-1. **This scene's `showcase_chr_ids[]`** — the exact `chr_` ids wave 4 selected for visual planning. `events[]` remains the complete scene partition for audit.
-2. **Each `chr_` object resolved** — the excerpt: bullet + row span. That is the source window you open.
-3. **`dlg_` / `dlgx_`** — place lines that fall in those excerpts (two blocks, never merge the lists).
-4. **`mov_`** — motion ids and phases for the happenings you author.
-5. **`nar_`** — which thread a stretch serves (how wide to open it).
-6. **cast / loc / prop / state** — pointers on each `evt_`, never invented namespaces.
+Most selected `chr_` need one visual event. Keep them 1:1 when a single image can honestly communicate the happening.
 
-The **EXACT AUTHORED IDENTITY LEDGER** beside your scene is the complete vocabulary for
-those pointers. Its stored fields are binding truth, not inspiration. Copy only exact
-ids printed there; a name or object mentioned in prose but absent from the ledger has no
-production identity and must not acquire one in your answer.
+Create additional `evt_` only when the visual telling genuinely needs another distinct image. Good reasons include:
 
-scene_agent did **not** pre-place dialogue or motion on the scene. If those fields are empty
-or missing on the scene node, that is correct — **you** attach lines and motion to beats and
-events by reading the `chr_` excerpts.
+- one composition cannot faithfully show the defining parts of the happening;
+- a reaction is itself important enough to see;
+- a counter-subject deserves its own view, such as Mei watching from the balcony and Lin tending orchids below;
+- an establishing or introduction view is necessary to orient the audience or meaningfully introduce a place, person, object, or situation;
+- a consequential insert or detail carries information the primary shot cannot;
+- environmental or B-roll imagery materially expresses the canonical moment rather than merely decorating it;
+- one `chr_` contains distinct visual phases that cannot honestly be represented as one still.
 
-### Your working set is the same objects, brought to you
+Do not create routine wide/medium/close coverage of the same information. Each additional `evt_` must contribute something the other view cannot naturally carry.
 
-Under `## YOUR WORKING SET`, at segment 9, every id your scene names arrives **resolved into the object behind it**: the `chr_` events inside your boundary (the excerpts), the `dlg_` and `dlgx_` lines that sit on those spans, and the `mov_` entries authored against those events.
+### Beats are dramatic organization; events are visual realization
 
-None of it is new and none of it was chosen for you. It is a join on the ids already written in your slice — nothing was ranked, shortened, summarised or judged relevant — and every one of those objects is also above, in the registries at segments 3 through 6, unchanged. The duplication is deliberate: you expand against the event, not against the memory of having read it a hundred thousand characters ago, and the registries stay untouched so the payload above your slice is byte-identical for every scene in this fan-out.
+Use beats to group and interpret the meaningful dramatic turns in the selected `chr_` material. Ask what turned, not how much happened.
 
-Where a `## NAMED AND NOT DECLARED` list follows it, those ids are named in your material and **no node declares them**. Nothing was renamed and nothing was invented to close the gap. Work from what is actually there and report the rest.
+Use `evt_` to decide what the audience needs to see for those happenings. An `evt_` may isolate one subject, reaction, environment, insert, or action phase while still belonging to the same parent `chr_` and the same canonical story time.
 
-Segments 1 through 8 are identical for every other scene running right now. Only your
-scene slice—the record, optional neutral guide orientation, working set, and ask—differs.
-Every other scene in this fan-out is being authored at this moment by a call you cannot
-see.
+Do not invent a new plot event merely to justify another shot. If the story itself needs another happening, that belongs in the canonical `chr_` truth upstream.
+
+### Dialogue belongs to the visual event where it plays
+
+You own placement of existing `dlg_` and `dlgx_` ids onto the `evt_` where that speech is delivered or where its dramatically intended visual presentation occurs.
+
+When a `chr_` becomes multiple `evt_`, decide deliberately which event carries each line. A line may play over the speaker, over the listener's reaction, over an establishing/cutaway image, or across the appropriate visual subdivision when that is the intended storytelling choice. Preserve the canonical words and speaker identity; you are deciding visual placement, not rewriting dialogue.
+
+Every canonical line assigned to the selected `chr_` material must remain accounted for exactly once at this layer unless the emit contract explicitly represents a span or continuation.
+
+### State and identity truth remain canonical
+
+`state_`, cast/age identity, prop modes, locations, presence, and movement are authored upstream against canonical story truth. Use the exact ids and relationships provided.
+
+When you subdivide one `chr_` into several `evt_`, each event must carry the exact subset of those bindings needed for what that event actually depicts. Do not invent a new wardrobe, condition, prop mode, age, presence fact, or location merely because you created another view.
+
+If a state visibly changes within one canonical `chr_`, respect the authored `state_trigger_` or other upstream transition truth so the event before the change and the event after it receive the correct appearance. Visual subdivision must expose state truth accurately, never blur a transition across frames.
+
+### No project frame-budget reasoning here
+
+Scene Agent already consumed the project frame-budget setting when it selected the `chr_` that entered the cut. Do not trim, pad, or multiply visual events to chase that project number.
+
+Your task is to faithfully open the selected canonical happenings into the minimum sufficient set of meaningful visual events.
+
+The output contract in `2_emit.md` remains the authority for ids, fields, envelopes, and representation.
