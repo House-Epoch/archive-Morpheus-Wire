@@ -610,7 +610,7 @@ class CompilerTests(unittest.TestCase):
         self.assertEqual(package["parent_package_id"], "pkg_cast_ghost_age_ghost_adult")
         self.assertIn("state_cast_missing", {gap["kind"] for gap in result["gaps"]})
 
-    def test_unlisted_authored_mode_is_preserved_as_blocked_package(self) -> None:
+    def test_unlisted_authored_mode_is_indexed_from_the_owned_cid(self) -> None:
         self.write("prop_signal_bell", "prop", "2", "prop_agent", {
             "description": "A palm-sized bronze signal bell.", "modes": [],
         })
@@ -624,11 +624,58 @@ class CompilerTests(unittest.TestCase):
             item for item in result["packages"]
             if item.get("variant_id") == "mode_signal_bell_rung"
         )
-        self.assertFalse(package["provider_ready"])
+        self.assertTrue(package["provider_ready"])
         self.assertEqual(package["prop_id"], "prop_signal_bell")
         self.assertEqual(package["parent_package_id"], "pkg_prop_signal_bell")
+        parent = next(
+            item for item in result["packages"]
+            if item.get("package_kind") == "prop_base"
+            and item.get("prop_id") == "prop_signal_bell"
+        )
         self.assertIn(
+            "mode_signal_bell_rung",
+            parent["reference_contract"]["gen_reference"]["derivative_plan"]["modes"],
+        )
+        self.assertNotIn(
             "prop_mode_not_declared_by_parent",
+            {gap["kind"] for gap in result["gaps"]},
+        )
+
+    def test_state_cited_age_is_packaged_when_omitted_from_cast_ages(self) -> None:
+        self.write("cast_mei", "cast", "2", "cast_agent", {
+            "name": "Mei", "genotype": "spc_human",
+            "description": "A young woman with a still face.",
+            "ages": ["age_mei_adolescent"], "primary_age_id": "age_mei_adolescent",
+        })
+        self.write("age_mei_adolescent", "age", "2", "cast_agent", {
+            "build": "slight", "face": "unpainted",
+        })
+        self.write("age_mei_adult", "age", "2", "cast_agent", {
+            "build": "slight", "face": "still",
+        })
+        self.write("state_mei_escape_bridal", "state", "3.5", "states_agent", {
+            "cast_id": "cast_mei", "age_id": "age_mei_adult",
+            "wardrobe": {"robe": "bridal red"},
+            "applies": ["chr_0001"],
+        }, scope="short-film")
+
+        result = compile_packages(self.store, scope="short-film", families={"cast"})
+        age_ids = {
+            item.get("target_age_id")
+            for item in result["packages"]
+            if item.get("package_kind") == "cast_variant"
+            and item.get("variant_kind") == "age"
+            and item.get("cast_id") == "cast_mei"
+        }
+        self.assertEqual(age_ids, {"age_mei_adolescent", "age_mei_adult"})
+        state = next(
+            item for item in result["packages"]
+            if item.get("target_state_id") == "state_mei_escape_bridal"
+        )
+        self.assertTrue(state["provider_ready"])
+        self.assertEqual(state["parent_package_id"], "pkg_cast_mei_age_mei_adult")
+        self.assertNotIn(
+            "state_age_variant_missing",
             {gap["kind"] for gap in result["gaps"]},
         )
 

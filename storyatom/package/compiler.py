@@ -41,6 +41,69 @@ def _as_list(value: Any) -> list[Any]:
     return [value]
 
 
+def _belongs_to(row: dict[str, Any], *prefixes: str) -> list[str]:
+    """Explicit parent pointers on a child node — field, edges, or owned cid."""
+    found: list[str] = []
+    for key in ("cast_id", "prop_id", "parent"):
+        token = str(row.get(key) or "").strip()
+        if token.startswith(prefixes) and token not in found:
+            found.append(token)
+    for cid in _ids([row.get("edges")], *prefixes):
+        if cid not in found:
+            found.append(cid)
+    return found
+
+
+def _owned_cid_parent(cid: str, known: set[str], prefix: str) -> str:
+    slugs = [canon.owner_slug_of(owner) for owner in known]
+    parsed = canon.parse(cid, owner_slugs=slugs)
+    owner = str(getattr(parsed, "owner_cid", "") or "")
+    return owner if owner.startswith(prefix) and owner in known else ""
+
+
+def _age_ids_for_cast(
+    cast_id: str,
+    cast: dict[str, Any],
+    ages: dict[str, dict[str, Any]],
+    states: list[dict[str, Any]],
+) -> list[str]:
+    """Every existing ``age_`` this cast already authored or its states cite.
+
+    ``cast.ages[]`` is the roster list. Agents also emit the ``age_`` node and
+    copy that id onto ``state.age_id``. Packaging indexes those pointers; it
+    does not mint an age that is not in the store.
+    """
+    known = {cast_id}
+    ordered: list[str] = []
+
+    def add(age_id: str) -> None:
+        token = str(age_id or "").strip()
+        if token in ages and token not in ordered:
+            ordered.append(token)
+
+    for value in _as_list(cast.get("ages")):
+        if isinstance(value, str):
+            add(value)
+    for age_id, age in ages.items():
+        if cast_id in _belongs_to(age, "cast_") or _owned_cid_parent(age_id, known, "cast_") == cast_id:
+            add(age_id)
+    for state in states:
+        add(str(state.get("age_id") or ""))
+    return ordered
+
+
+def _mode_owner(mode_id: str, mode: dict[str, Any], known_props: set[str]) -> str:
+    owners = [
+        cid for cid in _belongs_to(mode, "prop_")
+        if cid in known_props
+    ]
+    parsed_owner = _owned_cid_parent(mode_id, known_props, "prop_")
+    if parsed_owner:
+        owners.append(parsed_owner)
+    owners = list(dict.fromkeys(owners))
+    return owners[0] if len(owners) == 1 else ""
+
+
 def _ids(value: Any, *prefixes: str) -> list[str]:
     found: list[str] = []
     def walk(item: Any) -> None:
@@ -227,11 +290,17 @@ def _compile_cast(store: Any, out: PackageResult) -> None:
             ]
         out.packages.extend(base.packages); out.gaps.extend(base.gaps)
         declared = [str(value) for value in _as_list(cast.get("ages")) if isinstance(value, str)]
-        produced: set[str] = set()
+        owned_ages = _age_ids_for_cast(
+            cast_id, cast, ages, states_by_cast.get(cast_id, []),
+        )
         for age_id in declared:
+            if age_id not in ages:
+                out.gaps.append(Gap("cast_age_missing", cast_id, f"{age_id} is declared but no age_ node exists"))
+        produced: set[str] = set()
+        for age_id in owned_ages:
             age = ages.get(age_id)
             if age is None:
-                out.gaps.append(Gap("cast_age_missing", cast_id, f"{age_id} is declared but no age_ node exists")); continue
+                continue
             found = cast_variant_package(cast_id, variant_kind="age", parent_package_id=f"pkg_{cast_id}",
                                          target_age_id=age_id, delta=_age_delta(age))
             out.packages.extend(found.packages); out.gaps.extend(found.gaps); produced.add(age_id)
@@ -284,6 +353,9 @@ def _compile_cast(store: Any, out: PackageResult) -> None:
             str(value) for value in _as_list(prop.get("modes"))
             if isinstance(value, str)
         ]
+        for mode_id, mode in modes.items():
+            if _mode_owner(mode_id, mode, known_props) == prop_id and mode_id not in declared_modes:
+                declared_modes.append(mode_id)
         found = entity_base_package(
             prop, entity_kind="prop",
             derivative_plan={"modes": declared_modes},
@@ -301,43 +373,18 @@ def _compile_cast(store: Any, out: PackageResult) -> None:
             out.packages.extend(variant.packages); out.gaps.extend(variant.gaps)
             packaged_modes.add(mode_id)
 
-    # A top-level mode omitted from its owner's modes[] is malformed authorship,
-    # but omitting it from the handoff would be a second, mechanical data loss.
-    # Preserve it as a blocked package when its exact authored owner pointer is
-    # unambiguous; never add it to the parent's derivative plan.
+    # Modes with one exact authored owner are packaged with that prop above.
+    # A leftover mode with no unique owner stays a gap; packaging does not
+    # guess a parent.
     for mode_id, mode in modes.items():
         if mode_id in packaged_modes:
             continue
-        owner_ids = [
-            cid for cid in _ids([mode.get("prop_id"), mode.get("edges")], "prop_")
-            if cid in known_props
-        ]
-        parsed = canon.parse(
-            mode_id,
-            owner_slugs=[canon.owner_slug_of(prop_id) for prop_id in known_props],
-        )
-        if parsed is not None and parsed.owner_cid in known_props:
-            owner_ids.append(str(parsed.owner_cid))
-        owner_ids = list(dict.fromkeys(owner_ids))
-        if len(owner_ids) != 1:
-            out.gaps.append(Gap(
-                "prop_mode_owner_missing", mode_id,
-                "top-level mode is not listed by a prop and has no one exact authored prop owner",
-            ))
+        if _mode_owner(mode_id, mode, known_props):
             continue
-        prop_id = owner_ids[0]
         out.gaps.append(Gap(
-            "prop_mode_not_declared_by_parent", mode_id,
-            f"{prop_id}.modes[] does not list this exact authored mode",
+            "prop_mode_owner_missing", mode_id,
+            "top-level mode is not listed by a prop and has no one exact authored prop owner",
         ))
-        variant = entity_variant_package(
-            prop_id, entity_kind="prop", variant_kind="mode",
-            parent_package_id=f"pkg_{prop_id}", variant_id=mode_id,
-            description=str(mode.get("appearance") or ""),
-        )
-        for package in variant.packages:
-            package["provider_ready"] = False
-        out.packages.extend(variant.packages); out.gaps.extend(variant.gaps)
 
     locations = [*_rows(store, "loc_"), *_rows(store, "subloc_")]
     for location in locations:
