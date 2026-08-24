@@ -320,3 +320,30 @@ def test_storyatom_keeps_extras_in_presence_not_featured_cast() -> None:
     assert found.packages[0]["provider_ready"] is True
     assert found.packages[0]["prompt"]
     assert found.gaps == []
+
+
+def test_video_agents_refuse_on_screen_text() -> None:
+    """The pin must carry the no-overlay clause on every video thinking file.
+
+    The clip preset forbids burned-in type at the provider boundary. That is
+    not enough if the motion agent is still allowed to write ``during dlg_``
+    timestamps as if they belong in the picture. Production clones the pin,
+    so a bump that drops this section ships the leak again.
+    """
+    prompts = (
+        REPO_ROOT
+        / "vendors"
+        / vendor_pins.STORY_SUBMODULE
+        / "agent_prompts"
+        / "agents"
+    )
+    if not (prompts / "video_motion_agent" / "3_thinking.md").is_file():
+        pytest.skip("story-atom submodule is not checked out in this tree")
+    for agent in (
+        "clip_planner_agent",
+        "video_acting_agent",
+        "video_motion_agent",
+    ):
+        thinking = (prompts / agent / "3_thinking.md").read_text(encoding="utf-8")
+        assert "Nothing you author is on-screen text" in thinking, agent
+        assert "timestamp" in thinking.lower(), agent

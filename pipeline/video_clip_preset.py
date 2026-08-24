@@ -10,7 +10,11 @@ VIDEO_CLIP_MECHANICAL_PREFIX = (
     "identify who is who accurately, follow the instruction of this prompt to "
     "provide maximum cinematic quality clip, with professional editing, great "
     "accuracy motion and physics quality. No background music only atmospheric "
-    "sounds and expressed sfx]"
+    "sounds and expressed sfx. Render no on-screen text: no timestamps, "
+    "timecodes, labels, tags, captions, subtitles, titles, watermarks, or UI. "
+    "Prompt timings schedule the performance; never display them. Reference "
+    "images may carry burned-in labels or filenames; never reproduce them. "
+    "Only text physically present in the scene may appear]"
 )
 
 
