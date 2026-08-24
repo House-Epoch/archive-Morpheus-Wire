@@ -21,6 +21,7 @@ from pipeline.storyatom.packages import (
     LANE_LEGACY_GRAPH,
     LANE_LEGACY_PACKAGE,
     PackageReadError,
+    VIDEO_CONSUME_ALLOWED_GAP_KINDS,
     resolve_package_authority,
 )
 from pipeline.storyatom.packages.planner import COMPLETE, plan_packages
@@ -264,6 +265,7 @@ def _v2_export_rows(
         sa.project_dir,
         scope=map_scope(scope),
         expected_authoring_revision=expected_authoring_revision,
+        allowed_gap_kinds=VIDEO_CONSUME_ALLOWED_GAP_KINDS,
     )
     if authority.lane == LANE_LEGACY_GRAPH:
         return [], []
