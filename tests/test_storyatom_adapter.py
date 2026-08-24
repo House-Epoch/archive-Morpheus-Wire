@@ -18,6 +18,8 @@ from pipeline.storyatom.adapter import (
     STAGE3_WAVES,
     STAGE4_WAVES,
     STAGE_VIDEO_WAVES,
+    StoryAtomEngine,
+    StoryAtomRunResult,
     StoryAtomStageError,
     StoryAtomUnavailableError,
     SubprocessStoryAtomEngine,
@@ -31,6 +33,7 @@ from pipeline.storyatom.adapter import (
     sandbox_root,
     select_intake_files,
     stage_video_waves,
+    wrap_bags_unpaid,
 )
 from pipeline.storyatom.testing import FixtureStoryAtomEngine
 
@@ -187,6 +190,80 @@ def test_run_stage1_skips_intake_when_source_grid_exists(
 
     assert result.ok is True
     assert [call["command"][3] for call in recorder.calls] == ["run", "package"]
+
+
+def test_wrap_bags_unpaid_detects_location_refuse() -> None:
+    result = StoryAtomRunResult(
+        ok=False,
+        returncode=2,
+        phases=STAGE1_WAVES,
+        sandbox_dir=Path("."),
+        project_id="x",
+        stderr_tail=(
+            "location_agent: loc_qinhuai_canal — has_interior and entered "
+            "require radial{} with six bearings 000..300; node refused"
+        ),
+    )
+    assert wrap_bags_unpaid(result) is True
+    clean = StoryAtomRunResult(
+        ok=False,
+        returncode=2,
+        phases=STAGE1_WAVES,
+        sandbox_dir=Path("."),
+        project_id="x",
+        stderr_tail="AuthoringWaveFailed: structurally unreadable",
+    )
+    assert wrap_bags_unpaid(clean) is False
+
+
+def test_run_stage1_requests_wrap_authoring_after_unpaid_bags(tmp_path: Path) -> None:
+    project = _make_project(tmp_path)
+    grid = sandbox_root(project) / "blue_door_001" / "source" / "grid.json"
+    grid.parent.mkdir(parents=True)
+    grid.write_text("{}", encoding="utf-8")
+    calls: list[tuple[str, ...]] = []
+
+    class _WrapRecoveryEngine(StoryAtomEngine):
+        def intake(self, **kwargs):
+            raise AssertionError("intake should be skipped")
+
+        def run_waves(self, *, sandbox_root, project_id, waves, frame_budget=None):
+            calls.append(tuple(str(wave) for wave in waves))
+            sandbox_dir = Path(sandbox_root) / project_id
+            if len(calls) == 1:
+                return StoryAtomRunResult(
+                    ok=False,
+                    returncode=2,
+                    phases=tuple(waves),
+                    sandbox_dir=sandbox_dir,
+                    project_id=project_id,
+                    stderr_tail=(
+                        "location_agent: loc_bridge — has_interior and entered "
+                        "require radial{}; node refused"
+                    ),
+                )
+            return StoryAtomRunResult(
+                ok=True,
+                returncode=0,
+                phases=tuple(waves),
+                sandbox_dir=sandbox_dir,
+                project_id=project_id,
+            )
+
+        def package(self, *, sandbox_root, project_id):
+            return StoryAtomRunResult(
+                ok=True,
+                returncode=0,
+                phases=("package",),
+                sandbox_dir=Path(sandbox_root) / project_id,
+                project_id=project_id,
+            )
+
+    result = run_stage1(project, _WrapRecoveryEngine())
+
+    assert result.ok is True
+    assert calls[0] == STAGE1_WAVES
+    assert calls[1] == tuple(wave for wave in STAGE1_WAVES if float(wave) >= 2)
 
 
 def test_run_stage3_requires_stage1_sandbox(

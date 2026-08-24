@@ -5912,7 +5912,8 @@ def _classify_failure_cause(
     ``project_path_too_long`` | ``project_files_missing`` |
     ``media_path_validation`` | ``replicate_api`` | ``xai_api`` |
     ``oom`` | ``disk_full`` | ``supabase_timeout`` | ``graph_validation`` |
-    ``pipeline_fail`` | ``provider_output_invalid`` | ``unknown``.
+    ``pipeline_fail`` | ``provider_output_invalid`` |
+    ``storyatom_wrap_incomplete`` | ``unknown``.
 
     ``stderr_tail`` and ``stdout_tail`` are the last N lines from each
     stream captured by ``_stream_subprocess_output``; only the final 40
@@ -6007,6 +6008,16 @@ def _classify_failure_cause(
         or ("authoringwavefailed" in joined_all and "exact outputs are preserved" in joined_all)
     ):
         return "provider_output_invalid"
+    if (
+        "node refused" in joined_all
+        and (
+            "require radial" in joined_all
+            or "require orbital" in joined_all
+            or "has_interior and entered require" in joined_all
+            or "has_exterior true requires orbital" in joined_all
+        )
+    ):
+        return "storyatom_wrap_incomplete"
     # Deterministic pipeline.runtime.log.fail() abort. Last-resort but distinct
     # from "unknown" so the UI can render the FAIL line as a known
     # actionable cause and the breaker can fingerprint it.
@@ -9960,6 +9971,40 @@ async def _run_claimed_job_body(
                                     },
                                 )
                         return
+            if early_failure_cause == "storyatom_wrap_incomplete":
+                prior_payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+                retry_count = int(prior_payload.get("wrap_authoring_retry_count") or 0)
+                if retry_count < 1:
+                    retry_payload = progress_state.snapshot_payload(target_phase=target_phase)
+                    retry_payload["wrap_authoring_retry_count"] = retry_count + 1
+                    requeued = await _requeue_transient_supabase_job(
+                        persistence,
+                        job,
+                        project_id=project_id,
+                        job_key=job_key,
+                        target_phase=target_phase,
+                        active_phase=target_phase,
+                        progress=int((post_exit_row or {}).get("progress") or 0),
+                        payload=retry_payload,
+                        reason="storyatom_wrap_incomplete",
+                        error_summary=(
+                            "Story Atom declared places without interior or exterior "
+                            "views; location_agent will be asked to author those wraps."
+                        ),
+                        project_dir=project_dir,
+                    )
+                    if requeued:
+                        if usage_handle is not None and tracker is not None:
+                            with suppress(Exception):
+                                await tracker.complete_job(
+                                    usage_handle,
+                                    status="interrupted",
+                                    metadata={
+                                        "reason": "storyatom_wrap_incomplete",
+                                        "retry_count": retry_count + 1,
+                                    },
+                                )
+                        return
             if early_failure_cause == "authoring_revision_replan_required":
                 try:
                     replan_result = await _replan_fenced_authoring_transition(
@@ -10298,6 +10343,7 @@ async def _run_claimed_job_body(
                 "authoring_revision_replan_required",
                 "provider_output_invalid",
                 "insufficient_credits",
+                "storyatom_wrap_incomplete",
             }
             if failure_cause in soft_causes:
                 # Pull the actionable diagnostic line, strip the
@@ -10337,6 +10383,13 @@ async def _run_claimed_job_body(
                     failure_message = f"Reference build paused — {detail}"
                 elif failure_cause == "phase_6_video_generation_blocked":
                     failure_message = f"Video generation paused — {detail}"
+                elif failure_cause == "storyatom_wrap_incomplete":
+                    failure_message = (
+                        "Story Atom declared places without their interior or "
+                        "exterior views. Outline asked location_agent to author "
+                        "those wraps; retry after it pays the bags. Morpheus "
+                        "does not invent missing location views."
+                    )
                 else:  # pipeline_fail
                     failure_message = detail
             else:
