@@ -162,3 +162,6 @@ def test_location_agent_prompt_binds_flags_to_bags() -> None:
     assert "empty `sub_locations[]`" in prompt
     assert "Decide the wraps before you write a slice" in prompt
     assert "`has_interior: true` and `entered: true`" in prompt
+    assert "Identify every place the story uses, and describe that place" in prompt
+    assert "Mandatory interiors and exteriors" in prompt
+    assert "Do not omit `orbital{}` or `radial{}` when this node owes that bag" in prompt

@@ -54,6 +54,9 @@ class MadeThingDescriptionTests(unittest.TestCase):
         self.assertIn("empty `sub_locations[]`", loc)
         self.assertIn("Decide the wraps before you write a slice", loc)
         self.assertIn("rooms-carry rule only applies to rooms you actually mint", loc)
+        self.assertIn("Identify every place the story uses, and describe that place", loc)
+        self.assertIn("Mandatory interiors and exteriors", loc)
+        self.assertIn("Do not omit `orbital{}` or `radial{}` when this node owes that bag", loc)
 
     def test_wardrobe_and_culture_registers_are_made_garments(self) -> None:
         states = _pack("states_agent")

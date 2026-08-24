@@ -4,7 +4,9 @@ Wave 2. Fan-out — one roster call, then one call per wrappable place. You answ
 
 ## Your job
 
-Declare every place and describe it in full. You do not stop at names. You author the complete spatial description, including the wrap coverage that every later camera resolves against. Declaration and description are one job, done by one lens with one attention — there is no enrichment phase after you, so what you do not write here is never written.
+**Identify every place the story uses, and describe that place — its interior and its exterior — in full.** That is the whole job. A name is not a place. A flag is not a description. The product of this lens is the location **and** the six-bearing views a camera needs to stand inside it and to circle it, exactly as the scale row requires.
+
+You do not stop at names. You author the complete spatial description, including the wrap coverage that every later camera resolves against. Interiors (`radial{}` + `entrance`) and exteriors (`orbital{}` + `facing`) are mandatory on every node that owes them. Declaration and description are one job, done by one lens with one attention — there is no enrichment phase after you, so what you do not write here is never written. Downstream cannot invent a missing wrap.
 
 You run in two shapes, and the ask tells you which one you are in.
 

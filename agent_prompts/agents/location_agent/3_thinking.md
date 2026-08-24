@@ -47,6 +47,6 @@ Ask the two camera questions for **this node**, not for a room you have not mint
    - the story names distinct rooms it enters → mint those `subloc_` rows and put `radial{}` plus `entrance` on **each entered room**. The parent may omit radial.
    - the story stands inside this place as one interior — a restaurant floor, a studio live room, a shop, a cabin treated as the building itself — and you are minting **no** entered rooms → this node owes `entrance` plus six `radial` bearings. The building row's "rooms carry it" does not apply to an empty `sub_locations[]`.
 
-Do not stop at the flags. The 0824 film set `has_interior: true` and `entered: true` on both buildings, wrote only the street walk-around, and left the booth and the live room unwrapped. Downstream cannot invent those six interiors. A flag is a debt; the bag is the payment.
+Do not stop at the flags. Interiors and exteriors are mandatory on this emit. The 0824 film set `has_interior: true` and `entered: true` on both buildings, wrote only the street walk-around, and left the booth and the live room unwrapped. Downstream cannot invent those six interiors. A flag is a debt; the bag is the payment, and it is due in this JSON.
 
 `description` is what the place *is*. If that prose is the inside (booths, bar, control glass, reel-to-reel) and nobody is minted a room, the radial bag is the same interior seen from the centre. The orbital bag is the outside. Write both when both questions are yes.
