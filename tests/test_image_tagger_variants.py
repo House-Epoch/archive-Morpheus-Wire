@@ -28,8 +28,9 @@ def _write_graph(project_dir: Path, payload: dict) -> None:
 def test_variant_and_sublocation_dirs_are_watched() -> None:
     assert TAGGED_DIRS.get("cast/variants") == "cast_variant"
     assert TAGGED_DIRS.get("props/variants") == "prop_variant"
-    # Sublocations share the locations/primary directory with root locations.
-    assert TAGGED_DIRS.get("locations/primary") == "location"
+    # Location stills stay unlabeled; wrap cells already carry bearing keys.
+    assert "locations/primary" not in TAGGED_DIRS
+    assert "locations/variants" not in TAGGED_DIRS
 
 
 def test_cast_prop_variants_and_sublocations_get_tagged(tmp_path: Path) -> None:
@@ -66,10 +67,12 @@ def test_cast_prop_variants_and_sublocations_get_tagged(tmp_path: Path) -> None:
 
     count, tagged = tag_all_project_images(tmp_path)
 
-    assert count == 4
-    for p in (cast_default, cast_aged, prop_variant, subloc):
+    assert count == 3
+    for p in (cast_default, cast_aged, prop_variant):
         assert str(p) in tagged
         assert is_tagged(p, tmp_path)
+    assert str(subloc) not in tagged
+    assert not is_tagged(subloc, tmp_path)
 
     assert resolve_label(cast_default, "cast_variant", tmp_path) == "Jules — Wet"
     assert resolve_label(cast_aged, "cast_variant", tmp_path) == "Jules — Teenage Wounded"
@@ -162,9 +165,11 @@ def test_graph_v5_cast_name_and_state_name_labels(tmp_path: Path) -> None:
         _png(path)
 
     count, tagged = tag_all_project_images(tmp_path)
-    assert count == 4
+    assert count == 3
     assert str(composite) in tagged
     assert str(variant) in tagged
+    assert str(prop) in tagged
+    assert str(location) not in tagged
 
     assert resolve_label(composite, "cast", tmp_path) == "Mara Voss"
     assert resolve_label(variant, "cast_variant", tmp_path) == "Mara Voss — Wounded Scout"

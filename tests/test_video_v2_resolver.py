@@ -193,7 +193,19 @@ def _resolved_item(index: int, *, required: bool) -> dict:
 
 def test_v2_capacity_guard_blocks_when_story_atom_requires_more_images_than_handler_can_carry() -> None:
     package = {"schema": "storyatom.video_generation.v2", "package_kind": "clip"}
-    resolved = ResolvedBindings(items=[_resolved_item(index, required=True) for index in range(8)])
+    # Eight frame anchors still cannot fit: frames are not stitched.
+    resolved = ResolvedBindings(
+        items=[
+            {
+                "role": "frame",
+                "reference_role": "opening_anchor" if index == 0 else "intermediate_anchor",
+                "path": f"frames/ref_{index}.png",
+                "exists": True,
+                "binding_required": True,
+            }
+            for index in range(8)
+        ]
+    )
 
     _apply_v2_capacity_guard(package, resolved)
 
@@ -201,8 +213,46 @@ def test_v2_capacity_guard_blocks_when_story_atom_requires_more_images_than_hand
     finding = resolved.missing[0]
     assert finding["role"] == "provider_capacity"
     assert finding["keys"]["required_reference_count"] == "8"
+    assert finding["keys"]["authored_reference_count"] == "8"
     assert finding["keys"]["max_reference_images"] == "7"
     assert "refuses to drop required Story Atom data" in finding["detail"]
+
+
+def test_v2_capacity_guard_counts_stitched_cast_plates_as_one_slot() -> None:
+    package = {"schema": "storyatom.video_generation.v2", "package_kind": "clip"}
+    items = [
+        {
+            "role": "frame",
+            "path": f"frames/frame_{index}.png",
+            "exists": True,
+            "binding_required": True,
+        }
+        for index in range(4)
+    ]
+    items.extend(
+        {
+            "role": "cast",
+            "path": f"cast/state_{index}.png",
+            "exists": True,
+            "binding_required": True,
+        }
+        for index in range(3)
+    )
+    items.append(
+        {
+            "role": "place",
+            "path": "locations/control_room.png",
+            "exists": True,
+            "binding_required": True,
+        }
+    )
+    resolved = ResolvedBindings(items=items)
+
+    _apply_v2_capacity_guard(package, resolved)
+
+    # 4 frames + 1 cast sheet + 1 place = 6 provider slots, even though
+    # Story Atom authored 8 distinct required images.
+    assert resolved.missing == []
 
 
 def test_v2_capacity_guard_allows_optional_refs_to_exceed_provider_ceiling() -> None:

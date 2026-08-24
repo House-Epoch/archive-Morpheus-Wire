@@ -34,6 +34,11 @@ PROMPT_IMAGE_TRIGGER_CHARS = 3200
 SHEET_BG = (18, 18, 18)
 SHEET_FG = (245, 245, 245)
 SHEET_GAP = 20
+CAST_SHEET_BG = (10, 14, 20)
+CAST_SHEET_CELL_BG = (18, 22, 30)
+CAST_SHEET_FRAME = (78, 92, 110)
+CAST_SHEET_GAP = 28
+CAST_SHEET_CAPTION_H = 64
 
 
 @dataclass
@@ -203,6 +208,116 @@ def _prompt_sheet(prompt_text: str, dst: Path, *, font_size: int = PROMPT_SHEET_
 def prompt_sheet_image(prompt_text: str, dst: Path) -> Path:
     """Render structured prompt text as a PNG reference sheet."""
     return _prompt_sheet(prompt_text, dst)
+
+
+def _sheet_caption(label: str, width: int, height: int) -> Image.Image:
+    """Glass name chip under a sheet cell — same family as image_tagger."""
+    from media.image_tagger import PANEL_BORDER, PANEL_FILL, TEXT_COLOR, TEXT_STROKE, _ui_font
+
+    caption = Image.new("RGBA", (width, height), (*CAST_SHEET_BG, 255))
+    draw = ImageDraw.Draw(caption)
+    text = str(label or "").strip() or "Cast"
+    font_size = max(18, min(28, height - 28))
+    font = _ui_font(font_size)
+    stroke = max(1, font_size // 16)
+    bbox = draw.textbbox((0, 0), text, font=font, stroke_width=stroke)
+    text_w = bbox[2] - bbox[0]
+    text_h = bbox[3] - bbox[1]
+    pad_x = 16
+    pad_y = 8
+    box_w = min(width - 16, text_w + pad_x * 2)
+    box_h = min(height - 8, text_h + pad_y * 2)
+    box_x = max(8, (width - box_w) // 2)
+    box_y = max(4, (height - box_h) // 2)
+    draw.rounded_rectangle(
+        [box_x, box_y, box_x + box_w - 1, box_y + box_h - 1],
+        radius=12,
+        fill=PANEL_FILL,
+        outline=PANEL_BORDER,
+        width=1,
+    )
+    draw.text(
+        (box_x + (box_w - text_w) / 2 - bbox[0], box_y + (box_h - text_h) / 2 - bbox[1]),
+        text,
+        font=font,
+        fill=TEXT_COLOR,
+        stroke_width=stroke,
+        stroke_fill=TEXT_STROKE,
+    )
+    return caption
+
+
+def _labeled_identity_sheet(
+    paths: list[Path],
+    dst: Path,
+    *,
+    labels: list[str] | None = None,
+    cell: int,
+) -> Path:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    columns = min(3, len(paths))
+    rows = max(1, math.ceil(len(paths) / columns))
+    tile_h = cell + CAST_SHEET_CAPTION_H
+    width = columns * cell + (columns - 1) * CAST_SHEET_GAP + CAST_SHEET_GAP * 2
+    height = rows * tile_h + (rows - 1) * CAST_SHEET_GAP + CAST_SHEET_GAP * 2
+    sheet = Image.new("RGB", (width, height), CAST_SHEET_BG)
+    names = list(labels or [])
+    while len(names) < len(paths):
+        names.append(paths[len(names)].stem.replace("_", " "))
+
+    for idx, path in enumerate(paths):
+        col = idx % columns
+        row = idx // columns
+        origin_x = CAST_SHEET_GAP + col * (cell + CAST_SHEET_GAP)
+        origin_y = CAST_SHEET_GAP + row * (tile_h + CAST_SHEET_GAP)
+        well = Image.new("RGB", (cell, cell), CAST_SHEET_CELL_BG)
+        with Image.open(path) as image:
+            fitted = ImageOps.contain(image.convert("RGB"), (cell - 8, cell - 8))
+        well.paste(fitted, ((cell - fitted.width) // 2, (cell - fitted.height) // 2))
+        sheet.paste(well, (origin_x, origin_y))
+        frame = ImageDraw.Draw(sheet)
+        frame.rectangle(
+            [origin_x, origin_y, origin_x + cell - 1, origin_y + cell - 1],
+            outline=CAST_SHEET_FRAME,
+            width=2,
+        )
+        caption = _sheet_caption(names[idx], cell, CAST_SHEET_CAPTION_H)
+        sheet.paste(caption.convert("RGB"), (origin_x, origin_y + cell))
+
+    sheet.save(dst, format="JPEG", quality=90, optimize=True)
+    return dst
+
+
+def cast_reference_sheet(
+    paths: list[Path],
+    dst: Path,
+    *,
+    labels: list[str] | None = None,
+) -> Path:
+    """Pack two or more cast plates into one labeled provider slot.
+
+    One existing plate is returned unchanged. Every source still ships as a
+    framed cell with a name chip. The video prefix forbids reproducing those
+    chips in the generated shot.
+    """
+    existing = [path for path in paths if path.is_file()]
+    if not existing:
+        raise RuntimeError("cast reference sheet has no source plates")
+    if len(existing) == 1:
+        return existing[0]
+    kept_labels = None
+    if labels:
+        kept_labels = [
+            label
+            for path, label in zip(paths, labels, strict=False)
+            if path in existing
+        ]
+    return _labeled_identity_sheet(
+        existing,
+        dst,
+        labels=kept_labels,
+        cell=CAST_CELL,
+    )
 
 
 def prompt_overflow_image(prompt_text: str, dst: Path) -> Path:

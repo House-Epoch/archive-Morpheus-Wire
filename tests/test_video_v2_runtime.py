@@ -8,7 +8,6 @@ import pytest
 
 from pipeline.storyatom.adapter import STAGE_VIDEO_WAVES
 from pipeline.storyatom.packages.clip_runtime import (
-    VIDEO_V2_PROVIDER_PRESET,
     acting_timeline_block,
     clip_owned_prompt,
     clip_runtime_spec,
@@ -21,6 +20,7 @@ from pipeline.storyatom.packages.execute import (
     _v2_ordered_reference_paths,
     _v2_primary_overflow_transport,
     _v2_reference_inputs,
+    _v2_transport_reference_paths,
 )
 
 
@@ -106,11 +106,15 @@ def test_v2_primary_request_contains_primary_dialogue_only() -> None:
     assert {card["cast_id"] for card in spec.voices} == {"cast_lyra", "cast_lyron"}
 
     motion = clip_owned_prompt(package)
-    assert VIDEO_V2_PROVIDER_PRESET in motion
-    assert "dlg_001" in motion
+    assert "0.00–8.00s: Begin from OPENING_ANCHOR. During dlg_001 hold, then travel toward TERMINAL_ANCHOR." in motion
+    assert "1.00–2.50s: cast_lyra, quietly" in motion
     assert "Primary words only." not in motion
     assert "Extension words only." not in motion
-    assert "cast_lyra: pitch mid" in motion
+    assert "cast_lyra: pitch mid" not in motion
+    assert "[STORY ATOM VIDEO PACKAGE]" not in motion
+    assert "[OPENING ANCHOR]" not in motion
+    assert "[cast]" not in motion
+    assert "register" not in motion.casefold()
 
 
 def test_v2_runtime_accepts_story_atom_primary_durations_above_one_grok_request() -> None:
@@ -145,32 +149,92 @@ def test_v2_primary_overflow_is_transported_not_rejected() -> None:
     assert primary_s == 10
     assert durations == (4.0,)
     assert len(prompts) == 1
-    assert "[PROVIDER DURATION WINDOW]" in prompts[0]
+    assert "10.00s through 14.00s" in prompts[0]
     assert "[CONTINUATION WINDOW]" not in prompts[0]
-    assert "t=10.00s through t=14.00s" in prompts[0]
+    assert "[PROVIDER DURATION WINDOW]" not in prompts[0]
     assert "Keep going." in prompts[0]
     assert "Primary words only." not in prompts[0]
 
 
-def test_v2_opening_anchor_uses_exact_renderer_text_once() -> None:
+def test_v2_provider_prompt_is_timestamped_performance_and_light() -> None:
     package = _package()
     package["opening_anchor_context"]["order"] = 1
     package["opening_anchor_context"]["image_package"] = {
-        "prompt": "Exact authored composition, light, location, and cast binding."
+        "prompt": (
+            "composition\n"
+            "Lyra at the mark.\n"
+            "position / staging\n"
+            "staging=Faces rad_000 — console along the window wall.\n"
+            "[cast] cast_lyra at age_lyra_adult · state_lyra_working\n"
+            "register (aes)\n"
+            "register=polished studio spectacle\n"
+            "place\n"
+            "control room · subloc_studio · radial · rad_000 · Console wall.\n"
+            "light\n"
+            "hour=night; light=Single overhead fixture on the console.\n"
+            "palette_roles\n"
+            "vis_warm_tobacco_brown on the console and walls\n"
+        )
     }
     package["opening_anchor_context"]["authored_frame"]["light"] = (
-        "A duplicate structured light field that must not also be serialized."
+        "Hard side light from the booth window."
     )
+    package["motion"]["timeline"] = [
+        {"kind": "frame_hold", "start_s": 0.0, "end_s": 2.0, "frame_ids": ["frame_001"]},
+        {"kind": "reaction", "start_s": 2.0, "end_s": 5.5, "frame_ids": ["frame_001", "frame_002"]},
+        {"kind": "frame_transition", "start_s": 5.5, "end_s": 8.0, "frame_ids": ["frame_002"]},
+    ]
 
     prompt = clip_owned_prompt(package)
 
-    assert prompt.count(
-        "Exact authored composition, light, location, and cast binding."
-    ) == 1
-    assert "frame_id=frame_001" in prompt
-    assert "role=opening_anchor" in prompt
-    assert "order=1" in prompt
-    assert "duplicate structured light field" not in prompt
+    assert "0.00–2.00s: frame hold" in prompt
+    assert "2.00–5.50s: reaction" in prompt
+    assert "5.50–8.00s: frame transition" in prompt
+    assert "Overall: Begin from OPENING_ANCHOR. During dlg_001 hold, then travel toward TERMINAL_ANCHOR." in prompt
+    assert "1.00–2.50s: cast_lyra, quietly" in prompt
+    assert "Light: Hard side light from the booth window." in prompt
+    assert "hour=night" not in prompt
+    assert "shadow=" not in prompt
+    assert "Exact authored composition" not in prompt
+    assert "Lyra at the mark." not in prompt
+    assert "[cast]" not in prompt
+    assert "polished studio spectacle" not in prompt
+    assert "palette_roles" not in prompt
+    assert "vis_warm_tobacco_brown" not in prompt
+    assert "position / staging" not in prompt
+    assert "staging=" not in prompt
+    assert "register=" not in prompt
+    assert "register (aes)" not in prompt
+    assert not any(line.strip().casefold() == "place" for line in prompt.splitlines())
+    assert "subloc_studio" not in prompt
+    assert "frame_id=frame_001" not in prompt
+    assert "REFERENCE PLAN" not in prompt
+    assert '"start_s"' not in prompt
+
+
+def test_v2_provider_prompt_keeps_frame_light_to_one_short_clause() -> None:
+    package = _package()
+    package["opening_anchor_context"]["image_package"] = {
+        "prompt": (
+            "light\n"
+            "hour=night; light=Single practical overhead fixture, harsh and "
+            "directional from above; institutional fluorescent with warm "
+            "tungsten spill on wood and console; no fill.; "
+            "shadow=Hard short shadows beneath the console; "
+            "temperature=Cool studio pallor; air=Cigarette haze; "
+            "mood=Tense setup.\n"
+        )
+    }
+
+    prompt = clip_owned_prompt(package)
+
+    assert "Light: Single practical overhead fixture" in prompt
+    assert "hour=night" not in prompt
+    assert "shadow=" not in prompt
+    assert "Cigarette haze" not in prompt
+    assert "Tense setup" not in prompt
+    light_line = next(line for line in prompt.splitlines() if line.startswith("Light:"))
+    assert len(light_line) <= 80
 
 
 def test_provider_prompt_spells_story_atom_anchor_roles_into_exact_reference_slots() -> None:
@@ -299,3 +363,75 @@ def test_provider_images_are_frames_then_cast_extras_crowds_then_props_then_plac
 def test_opening_anchor_must_be_in_exact_reference_plan() -> None:
     with pytest.raises(RuntimeError, match="does not contain its opening anchor"):
         _v2_reference_inputs([Path("opening.png")], [Path("cast.png")])
+
+
+def _write_rgb(path: Path, color: tuple[int, int, int]) -> Path:
+    from PIL import Image
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (32, 32), color).save(path)
+    return path
+
+
+def test_v2_transport_stitches_cast_plates_into_one_sheet(tmp_path: Path) -> None:
+    frames = [
+        _write_rgb(tmp_path / "frame_1.png", (10, 10, 10)),
+        _write_rgb(tmp_path / "frame_2.png", (20, 20, 20)),
+    ]
+    casts = [
+        _write_rgb(tmp_path / "cast_a.png", (200, 0, 0)),
+        _write_rgb(tmp_path / "cast_b.png", (0, 200, 0)),
+        _write_rgb(tmp_path / "cast_c.png", (0, 0, 200)),
+    ]
+    place = _write_rgb(tmp_path / "place.png", (80, 80, 80))
+    rows = [
+        {"role": "frame", "frame_id": "frame_1", "path": frames[0]},
+        {"role": "frame", "frame_id": "frame_2", "path": frames[1]},
+        {"role": "cast", "path": casts[0]},
+        {"role": "cast", "path": casts[1]},
+        {"role": "extra", "path": casts[2]},
+        {"role": "place", "path": place},
+    ]
+    item = SimpleNamespace(
+        identity="clip_scene_0004_0001",
+        package={
+            "clip_id": "clip_scene_0004_0001",
+            "frames": [{"frame_id": "frame_1"}, {"frame_id": "frame_2"}],
+        },
+        bindings=SimpleNamespace(items=rows),
+    )
+
+    transported = _v2_transport_reference_paths(tmp_path, item)
+    sheet = tmp_path / "video" / "ref_packs" / "clip_scene_0004_0001" / "cast_sheet.jpg"
+
+    assert transported == [frames[0], frames[1], sheet, place]
+    assert sheet.is_file()
+    assert sheet.stat().st_size > 0
+    assert _v2_ordered_reference_paths(tmp_path, item) == [
+        frames[0],
+        frames[1],
+        casts[0],
+        casts[1],
+        casts[2],
+        place,
+    ]
+
+
+def test_provider_prompt_collapses_cast_refs_onto_one_sheet_slot() -> None:
+    package = _package()
+    package["references"]["required"].extend(
+        [
+            {"reference_id": "state_lyra", "role": "cast_state", "required": True},
+            {"reference_id": "state_lyron", "role": "cast_state", "required": True},
+            {"reference_id": "loc_bridge", "role": "location_reference", "required": True},
+        ]
+    )
+
+    block = v2_reference_order_block(package)
+
+    assert "frames[0] -> image1: role=opening_anchor; reference_id=frame_001" in block
+    assert "cast identity sheet -> image4:" in block
+    assert "reference_id=state_lyra" in block
+    assert "reference_id=state_lyron" in block
+    assert "required[5] -> image5: role=location_reference; reference_id=loc_bridge" in block
+    assert "required[3] -> image4: role=cast_state" not in block

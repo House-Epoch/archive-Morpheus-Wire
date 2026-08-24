@@ -1810,8 +1810,9 @@ async def test_video_v2_requires_the_opening_frame_as_image1(
     assert seen["frame"] == opening
     assert seen["refs"] == []
     assert seen["owned"] == []
-    assert "A florist opens the shop in soft morning light." in str(seen["prompt"])
-    assert "frames[0] -> image1: role=opening_anchor" in str(seen["prompt"])
+    assert "The door opens and orchids stir in the breeze." in str(seen["prompt"])
+    assert "A florist opens the shop in soft morning light." not in str(seen["prompt"])
+    assert "frames[0] -> image1" not in str(seen["prompt"])
 
 
 def test_stale_when_package_hash_changes(tmp_path: Path) -> None:

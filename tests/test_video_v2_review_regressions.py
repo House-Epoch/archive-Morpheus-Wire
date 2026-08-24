@@ -63,9 +63,10 @@ def _package(*, extension_s: int = 11, extension_timeline: list[dict] | None = N
 
 def test_primary_motion_timeline_reaches_provider_prompt() -> None:
     prompt = clip_owned_prompt(_package())
-    assert "[MOTION TIMELINE — STORY ATOM PRIMARY]" in prompt
-    assert "primary authored cue" in prompt
-    assert '"start_s": 0.0' in prompt
+    assert "0.00–6.00s: primary authored cue" in prompt
+    assert "Overall: Move through the authored primary beat." in prompt
+    assert "[MOTION TIMELINE — STORY ATOM PRIMARY]" not in prompt
+    assert '"start_s": 0.0' not in prompt
 
 
 def test_eleven_second_extension_partitions_exactly_nine_plus_two() -> None:

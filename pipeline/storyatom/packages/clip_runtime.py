@@ -7,7 +7,6 @@ retain their compatibility helpers in the legacy-only branch below.
 """
 from __future__ import annotations
 
-import json
 import math
 from dataclasses import dataclass
 from typing import Any
@@ -263,21 +262,6 @@ def acting_timeline_block(package: dict[str, Any], *, segment: str = "primary") 
     return "\n".join(lines)
 
 
-def _motion_timeline_block(value: Any, label: str, title: str) -> str:
-    """Serialize Story Atom-authored Motion rows verbatim for provider timing."""
-    rows = _v2_list(value, label)
-    if not rows:
-        return ""
-    lines = [title]
-    for index, row in enumerate(rows):
-        if not isinstance(row, dict):
-            raise RuntimeError(f"v2 {label}[{index}] is not an authored object")
-        # Timeline content is authored semantic data. Morpheus validates shape
-        # and serializes it; it does not infer missing timing or rewrite keys.
-        lines.append(json.dumps(row, ensure_ascii=False, sort_keys=False, default=str))
-    return "\n".join(lines)
-
-
 def _voice_cards(package: dict[str, Any]) -> list[dict[str, str]]:
     if is_video_v2(package):
         source = _v2_list(package.get("voices"), "voices")
@@ -396,9 +380,26 @@ def v2_reference_order_block(package: dict[str, Any]) -> str:
     )
     emitted: set[tuple[str, int]] = set()
     for roles in role_groups:
-        for bucket, index, role, reference_id in selected:
-            if role not in roles:
-                continue
+        group = [
+            (bucket, index, role, reference_id)
+            for bucket, index, role, reference_id in selected
+            if role in roles
+        ]
+        if not group:
+            continue
+        if roles == {"cast_state", "cast_identity", "extra_identity"} and len(group) > 1:
+            position += 1
+            sources = "; ".join(
+                f"{bucket}[{index}] role={role}; reference_id={reference_id}"
+                for bucket, index, role, reference_id in group
+            )
+            for bucket, index, _role, _reference_id in group:
+                emitted.add((bucket, index))
+            lines.append(
+                f"cast identity sheet -> image{position}: {sources}."
+            )
+            continue
+        for bucket, index, role, reference_id in group:
             position += 1
             emitted.add((bucket, index))
             lines.append(
@@ -414,11 +415,82 @@ def v2_reference_order_block(package: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _v2_opening_context_block(package: dict[str, Any]) -> str:
+_STILL_SECTION_HEADINGS = frozenset(
+    {
+        "composition",
+        "focus",
+        "position / staging",
+        "register",
+        "register (aes)",
+        "camera",
+        "place",
+        "light",
+        "weather",
+        "palette_roles",
+    }
+)
+_STILL_PROMPT_LEAK_HEADINGS = frozenset(
+    {
+        "palette_roles",
+        "place",
+        "register",
+        "register (aes)",
+        "position / staging",
+        "staging",
+        "composition",
+        "focus",
+        "camera",
+        "weather",
+    }
+)
+
+
+def _v2_clock(start: float, end: float) -> str:
+    return f"{start:.2f}–{end:.2f}s"
+
+
+def _is_video_owned_line(line: str) -> bool:
+    stripped = line.strip()
+    if not stripped:
+        return False
+    lowered = stripped.casefold()
+    if lowered.startswith(("light:", "overall:")):
+        return True
+    return bool(stripped[:4].replace(".", "").isdigit()) and "–" in stripped
+
+
+def _is_still_image_leak_line(line: str) -> bool:
+    stripped = line.strip()
+    if not stripped:
+        return False
+    heading = stripped.casefold()
+    if heading.startswith("[cast]"):
+        return True
+    if heading in _STILL_PROMPT_LEAK_HEADINGS or heading.startswith("register"):
+        return True
+    return heading.startswith(("register=", "staging=", "palette_roles"))
+
+
+def _drop_still_image_fields(text: str) -> str:
+    """Remove still-packet headings that must never enter a video prompt."""
+    kept: list[str] = []
+    skipping = False
+    for raw in text.splitlines():
+        if _is_still_image_leak_line(raw):
+            skipping = True
+            continue
+        if skipping and not _is_video_owned_line(raw):
+            continue
+        skipping = False
+        kept.append(raw)
+    return "\n".join(kept)
+
+
+def _v2_opening_parts(
+    package: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None]:
     context = _v2_dict(package.get("opening_anchor_context"), "opening_anchor_context")
-    frame_id = _v2_text(
-        context.get("frame_id"), "opening_anchor_context.frame_id"
-    )
+    frame_id = _v2_text(context.get("frame_id"), "opening_anchor_context.frame_id")
     frames = _v2_list(package.get("frames"), "frames")
     first = frames[0] if frames else None
     if not isinstance(first, dict) or frame_id != _v2_text(
@@ -430,63 +502,217 @@ def _v2_opening_context_block(package: dict[str, Any]) -> str:
     authored_frame = _v2_dict(
         context.get("authored_frame"), "opening_anchor_context.authored_frame"
     )
-    # Current Story Atom packages place the renderer-ready image package next
-    # to ``authored_frame``.  A short-lived earlier shape nested it inside the
-    # frame, so retain that placement as package compatibility only.
     image_package = context.get("image_package")
     if not isinstance(image_package, dict):
-        image_package = authored_frame.get("image_package")
-    if isinstance(image_package, dict):
-        authored_prompt = image_package.get("prompt")
-        if isinstance(authored_prompt, str) and authored_prompt.strip():
-            # The frame package already contains Story Atom's renderer-ready
-            # textual anchor. Transport it exactly once. Serializing the full
-            # authored_frame as well duplicated every composition, staging,
-            # location, light, and style field (the same values are already in
-            # image_package.prompt) and exceeded xAI's 4096-character limit.
-            # IDs remain explicit; no semantic selection or rewriting occurs.
-            return "\n".join(
-                [
-                    "[OPENING ANCHOR]",
-                    "; ".join(
-                        (
-                            f"frame_id={frame_id}",
-                            f"role={_v2_text(context.get('role'), 'opening_anchor_context.role')}",
-                            f"order={context.get('order')}",
-                        )
-                    ),
-                    authored_prompt,
-                ]
-            )
-    # Compatibility for early Video-v2 packages whose opening context predates
-    # the nested image package. The package object remains the sole authority.
-    return (
-        "[OPENING ANCHOR CONTEXT — STORY ATOM]\n"
-        + json.dumps(context, ensure_ascii=False, sort_keys=False, default=str)
-    )
+        nested = authored_frame.get("image_package")
+        image_package = nested if isinstance(nested, dict) else None
+    return context, authored_frame, image_package
+
+
+def _still_section(prompt: str, name: str) -> str:
+    wanted = name.casefold()
+    taking = False
+    body: list[str] = []
+    for raw in prompt.splitlines():
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        heading = stripped.casefold()
+        if heading.startswith("[cast]"):
+            if taking:
+                break
+            continue
+        if heading in _STILL_SECTION_HEADINGS or heading.startswith("register"):
+            if taking:
+                break
+            taking = heading == wanted
+            continue
+        if taking:
+            body.append(stripped)
+    return " ".join(body)
+
+
+def _small_frame_light(raw: str) -> str:
+    """Keep one short frame-authored light source. Video never authors light."""
+    text = raw.strip()
+    if not text:
+        return ""
+    lowered = text.casefold()
+    if "light=" in lowered or lowered.startswith("hour="):
+        chosen = ""
+        for part in text.split(";"):
+            piece = part.strip()
+            if piece.casefold().startswith("light="):
+                chosen = piece.split("=", 1)[1].strip()
+                break
+        text = chosen
+    if not text:
+        return ""
+    if ";" in text:
+        text = text.split(";", 1)[0].strip()
+    elif ". " in text:
+        text = text.split(". ", 1)[0].strip()
+    if "," in text:
+        head, tail = text.split(",", 1)
+        if len(head) >= 24:
+            text = head.strip()
+        elif len(text) > 72:
+            text = f"{head.strip()}, {tail.split(',', 1)[0].strip()}"
+    if len(text) > 72:
+        text = text[:72].rsplit(" ", 1)[0].rstrip(",;")
+    return text
+
+
+def _v2_light_from_opening(package: dict[str, Any]) -> str:
+    _context, authored_frame, image_package = _v2_opening_parts(package)
+    for source in (authored_frame, image_package or {}):
+        light = source.get("light")
+        if isinstance(light, str) and light.strip():
+            return _small_frame_light(light)
+    prompt = ""
+    if image_package is not None:
+        raw = image_package.get("prompt")
+        if isinstance(raw, str):
+            prompt = raw
+    return _small_frame_light(_still_section(prompt, "light"))
+
+
+def _timeline_bounds(row: dict[str, Any], label: str) -> tuple[float, float]:
+    start_key = "start_s" if "start_s" in row else "start"
+    end_key = "end_s" if "end_s" in row else "end"
+    if start_key not in row or end_key not in row:
+        raise RuntimeError(f"{label} must carry authored start_s/end_s timing")
+    start = _v2_number(row.get(start_key), f"{label}.{start_key}")
+    end = _v2_number(row.get(end_key), f"{label}.{end_key}")
+    if start < 0 or end <= start:
+        raise RuntimeError(f"{label} has invalid authored timing {start:g}-{end:g}s")
+    return start, end
+
+
+def _motion_beat_prose(row: dict[str, Any], label: str) -> str:
+    cue = row.get("cue")
+    if isinstance(cue, str) and cue.strip():
+        return cue.strip()
+    kind = row.get("kind")
+    if isinstance(kind, str) and kind.strip():
+        return kind.replace("_", " ").strip()
+    raise RuntimeError(f"{label} must carry authored kind or cue")
+
+
+def format_v2_provider_prose(
+    *,
+    direction: str,
+    motion_timeline: Any,
+    motion_label: str,
+    acting_rows: list[dict[str, Any]],
+    light: str = "",
+    clip_duration_s: float | None = None,
+    window_start: float | None = None,
+    window_end: float | None = None,
+    window_note: str = "",
+    include_direction: bool = True,
+    include_spoken: bool = False,
+) -> str:
+    """Serialize one clip window as timestamped performance prose.
+
+    Uses authored Motion/Acting clocks and light only. Does not transport the
+    still-image packet, register, cast tags, reference-order dump, or JSON.
+    """
+    lines: list[str] = []
+    note = window_note.strip()
+    if note:
+        lines.append(note)
+
+    motion_beats: list[tuple[float, float, str]] = []
+    rows = [] if motion_timeline is None else _v2_list(motion_timeline, motion_label)
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            raise RuntimeError(f"{motion_label}[{index}] is not an authored object")
+        start, end = _timeline_bounds(row, f"{motion_label}[{index}]")
+        if window_end is not None:
+            origin = 0.0 if window_start is None else window_start
+            if end <= origin or start >= window_end:
+                continue
+            start = max(start, origin) - origin
+            end = min(end, window_end) - origin
+        motion_beats.append(
+            (start, end, _motion_beat_prose(row, f"{motion_label}[{index}]"))
+        )
+
+    acting_beats: list[tuple[float, float, str]] = []
+    for index, row in enumerate(acting_rows):
+        start = _v2_number(row.get("start_s"), f"dialogue[{index}].start_s")
+        end = _v2_number(row.get("end_s"), f"dialogue[{index}].end_s")
+        if start < 0 or end <= start:
+            raise RuntimeError(f"dialogue[{index}] has invalid authored timing")
+        if window_end is not None:
+            origin = 0.0 if window_start is None else window_start
+            if end <= origin or start >= window_end:
+                continue
+            if include_spoken and (start < origin or end > window_end):
+                continue
+            start = start - origin
+            end = end - origin
+        speaker = _record_speaker(row, v2=True)
+        delivery = _v2_text(
+            row.get("delivery"), f"dialogue[{index}].delivery", allow_empty=True
+        )
+        spoken = (
+            _v2_text(row.get("text"), f"dialogue[{index}].text", allow_empty=True)
+            if include_spoken
+            else ""
+        )
+        parts = [part for part in (speaker, delivery) if part]
+        text = ", ".join(parts)
+        if spoken:
+            text = f'{text}. "{spoken}"' if text else f'"{spoken}"'
+        if text:
+            acting_beats.append((start, end, text))
+
+    body = direction.strip()
+    if motion_beats:
+        for start, end, text in motion_beats:
+            lines.append(f"{_v2_clock(start, end)}: {text}")
+        if include_direction and body:
+            lines.append(f"Overall: {body}")
+    elif include_direction and body:
+        span_end = None
+        if window_end is not None:
+            origin = 0.0 if window_start is None else window_start
+            span_end = window_end - origin
+        elif clip_duration_s is not None:
+            span_end = float(clip_duration_s)
+        if span_end is not None:
+            lines.append(f"{_v2_clock(0.0, span_end)}: {body}")
+        else:
+            lines.append(body)
+
+    for start, end, text in acting_beats:
+        lines.append(f"{_v2_clock(start, end)}: {text}")
+    if light.strip():
+        lines.append(f"Light: {light.strip()}")
+    assembled = "\n".join(line for line in lines if line).strip()
+    assembled = _drop_still_image_fields(assembled).strip()
+    return assembled + ("\n" if assembled else "")
 
 
 def _v2_motion_prompt(package: dict[str, Any]) -> str:
     motion = _v2_dict(package.get("motion"), "motion")
     direction = _v2_text(motion.get("direction"), "motion.direction")
-    timeline = _motion_timeline_block(
-        motion.get("timeline"),
-        "motion.timeline",
-        "[MOTION TIMELINE — STORY ATOM PRIMARY]",
+    duration = package.get("duration_s")
+    clip_duration = (
+        float(_v2_number(duration, "duration_s"))
+        if duration is not None
+        else None
     )
-    parts = [
-        VIDEO_V2_PROVIDER_PRESET,
-        _v2_opening_context_block(package),
-        v2_reference_order_block(package),
-        acting_timeline_block(package, segment="primary"),
-        "[MOTION / VISIBLE PERFORMANCE]",
-        direction,
-        timeline,
-    ]
-    voices = speaker_voice_block(package)
-    if voices:
-        parts.extend(["[SPEAKER VOICE DETAILS — STORY ATOM]", voices])
-    return "\n\n".join(part for part in parts if part).strip() + "\n"
+    return format_v2_provider_prose(
+        direction=direction,
+        motion_timeline=motion.get("timeline"),
+        motion_label="motion.timeline",
+        acting_rows=_v2_records(package, "primary"),
+        light=_v2_light_from_opening(package),
+        clip_duration_s=clip_duration,
+    )
 
 
 def _v2_extension_prompt(package: dict[str, Any]) -> str:
@@ -501,25 +727,15 @@ def _v2_extension_prompt(package: dict[str, Any]) -> str:
         label="clip extension budget_s",
     )
     direction = _v2_text(extension.get("motion_direction"), "extension.motion_direction")
-    timeline = _motion_timeline_block(
-        extension.get("timeline"),
-        "extension.timeline",
-        "[CONTINUATION MOTION TIMELINE — STORY ATOM]",
+    return format_v2_provider_prose(
+        direction=direction,
+        motion_timeline=extension.get("timeline"),
+        motion_label="extension.timeline",
+        acting_rows=_v2_records(package, "extension"),
+        light=_v2_light_from_opening(package),
+        clip_duration_s=float(budget),
+        include_spoken=True,
     )
-    dialogue = extension_dialogue_from_package(package)
-    parts = [
-        VIDEO_V2_PROVIDER_PRESET,
-        acting_timeline_block(package, segment="extension"),
-        "[CONTINUATION MOTION / VISIBLE PERFORMANCE]",
-        direction,
-        timeline,
-    ]
-    voices = speaker_voice_block(package)
-    if voices:
-        parts.extend(["[SPEAKER VOICE DETAILS — STORY ATOM]", voices])
-    if dialogue:
-        parts.extend(["[DIALOGUE / SPOKEN PERFORMANCE — EXTENSION ONLY]", dialogue])
-    return "\n\n".join(part for part in parts if part).strip()
 
 
 def _looks_like_dialogue_line(line: str, *, speakers: set[str] | None = None) -> bool:
@@ -843,6 +1059,7 @@ __all__ = [
     "clip_owned_prompt",
     "clip_runtime_spec",
     "extension_dialogue_from_package",
+    "format_v2_provider_prose",
     "is_video_v2",
     "overlay_clip_plan_row",
     "owned_dialogue_from_package",
