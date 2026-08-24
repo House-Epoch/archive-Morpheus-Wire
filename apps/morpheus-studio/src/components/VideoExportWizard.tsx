@@ -24,17 +24,6 @@ function resolveAssetUrl(url: string): string {
   return url;
 }
 
-function inferExtension(url: string): string {
-  try {
-    const pathname = new URL(resolveAssetUrl(url), backendConfig.apiBaseUrl).pathname;
-    const filename = pathname.split('/').pop() || '';
-    const ext = filename.includes('.') ? filename.split('.').pop() : '';
-    return ext ? ext.toLowerCase() : 'mp4';
-  } catch {
-    return 'mp4';
-  }
-}
-
 function sanitizeFilename(value: string): string {
   const sanitized = value
     .trim()
@@ -62,19 +51,18 @@ export function VideoExportWizard() {
 
   const exportSources = useMemo<ExportSourceOption[]>(() => {
     const sources: ExportSourceOption[] = [];
-    if (reports.finalExport) {
-      const extension = inferExtension(reports.finalExport);
+    const clipCount = timelineFrames.filter((frame) => Boolean(frame.videoUrl)).length;
+    if (currentProject && clipCount > 0) {
       sources.push({
         id: 'final-export',
         label: 'Final video',
-        title: currentProject?.name || 'Final video',
-        description: 'Your whole film, every approved clip joined in order.',
-        extension,
-        url: reports.finalExport,
-        defaultFilename: `${sanitizeFilename(currentProject?.name || 'morpheus')}-final-export.${extension}`,
+        title: currentProject.name || 'Final video',
+        description: 'Your whole film, every rendered clip joined in order. Downloads to this computer — nothing is stored on the project.',
+        extension: 'mp4',
+        url: API.video.downloadExportUrl(currentProject.id),
+        defaultFilename: `${sanitizeFilename(currentProject.name || 'morpheus')}-final-export.mp4`,
       });
     }
-    const clipCount = timelineFrames.filter((frame) => Boolean(frame.videoUrl)).length;
     if (currentProject && clipCount > 0) {
       sources.push({
         id: 'clips-zip',
@@ -136,7 +124,7 @@ export function VideoExportWizard() {
       }
     }
     return sources;
-  }, [currentProject, reports.finalExport, reports.comicPagesZip, reports.comicPdf, storyboardFrames, timelineFrames]);
+  }, [currentProject, reports.comicPagesZip, reports.comicPdf, storyboardFrames, timelineFrames]);
 
   const selectedSource =
     exportSources.find((source) => source.id === selectedSourceId) ??

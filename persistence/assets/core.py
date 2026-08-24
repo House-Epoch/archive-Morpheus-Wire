@@ -806,6 +806,10 @@ def should_persist_rel_path(rel_path: str | Path) -> bool:
     # raw log files are never project assets.
     if rel.startswith("logs/"):
         return False
+    # Assembled film/trailer MP4s are browser downloads, not project assets.
+    # Clips stay durable; the stitch is rebuilt per request.
+    if rel.startswith("video/export/"):
+        return False
     if rel.startswith(".pipeline/staging/"):
         return False
     # Staged reference grids are rebuilt from the graph on every packaging run

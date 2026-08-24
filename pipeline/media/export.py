@@ -39,6 +39,17 @@ class ComicPageRecord:
 
 
 @dataclass
+class VideoExportPlan:
+    logical_ids: list[str]
+    all_logical_ids: list[str]
+    rels: list[str]
+    ordered_frame_ids: list[str]
+    partial: bool
+    variant: str
+    error: str = ""
+
+
+@dataclass
 class NativeExportReport:
     operation: str = "final_export"
     expected: list[str] = field(default_factory=list)
@@ -336,17 +347,22 @@ def _v2_export_rows(
     return ids, rels
 
 
-async def _export_video(
+def _plan_video_export(
     sa: StoryAtomGraph,
-    report: NativeExportReport,
     scope: str,
     *,
     expected_authoring_revision: str | None = None,
     only_clip_ids: Sequence[str] | None = None,
-) -> None:
-    from pipeline.ensemble.export_runtime import ExportRuntimeError, export_ordered_clips
-
-    item_id = f"export:{scope}"
+) -> VideoExportPlan:
+    """Resolve the clip files a film/trailer download will stitch."""
+    empty = VideoExportPlan(
+        logical_ids=[],
+        all_logical_ids=[],
+        rels=[],
+        ordered_frame_ids=[],
+        partial=False,
+        variant="final",
+    )
     try:
         logical_ids, v2_rels = _v2_export_rows(
             sa,
@@ -354,10 +370,8 @@ async def _export_video(
             expected_authoring_revision=expected_authoring_revision,
         )
     except PackageReadError as exc:
-        error = f"{exc.code}: {exc}"
-        sa.stamp_export(scope, status="failed", error=error)
-        report.fail(item_id, error)
-        return
+        empty.error = f"{exc.code}: {exc}"
+        return empty
     if logical_ids:
         all_logical_ids = list(logical_ids)
         partial = False
@@ -369,20 +383,16 @@ async def _export_video(
             }
             unknown = sorted(requested.difference(all_logical_ids))
             if unknown:
-                error = "partial export names unknown clips: " + ", ".join(unknown)
-                sa.stamp_export(scope, status="failed", error=error)
-                report.fail(item_id, error)
-                return
+                empty.error = "partial export names unknown clips: " + ", ".join(unknown)
+                return empty
             selected = [
                 (clip_id, rel)
                 for clip_id, rel in zip(logical_ids, v2_rels)
                 if clip_id in requested
             ]
             if not selected:
-                error = "partial export requires at least one authored clip"
-                sa.stamp_export(scope, status="failed", error=error)
-                report.fail(item_id, error)
-                return
+                empty.error = "partial export requires at least one authored clip"
+                return empty
             logical_ids = [clip_id for clip_id, _ in selected]
             v2_rels = [rel for _, rel in selected]
             partial = len(logical_ids) < len(all_logical_ids)
@@ -393,10 +403,8 @@ async def _export_video(
         ]
         missing_ids = [clip_id for clip_id, rel in zip(logical_ids, v2_rels) if not rel]
         if not present:
-            error = "missing complete clips: " + ", ".join(missing_ids or ["all clips"])
-            sa.stamp_export(scope, status="failed", error=error)
-            report.fail(item_id, error)
-            return
+            empty.error = "missing complete clips: " + ", ".join(missing_ids or ["all clips"])
+            return empty
         if missing_ids:
             partial = True
         logical_ids = [clip_id for clip_id, _ in present]
@@ -416,61 +424,117 @@ async def _export_video(
         partial = False
         all_logical_ids = []
         if only_clip_ids:
-            error = "partial clip export requires Video v2 package authority"
-            sa.stamp_export(scope, status="failed", error=error)
-            report.fail(item_id, error)
-            return
+            empty.error = "partial clip export requires Video v2 package authority"
+            return empty
         # Legacy packages still use frame aliases as their historical export
         # ordering surface. V2 never does: its package sequence is authoritative.
         frames = sa.frames()
         missing_ids = [frame.cid for frame in frames if not sa.video_artifact(frame.cid)]
         if not frames or missing_ids:
-            error = "missing complete clips: " + ", ".join(missing_ids or ["all clips"])
-            sa.stamp_export(scope, status="failed", error=error)
-            report.fail(item_id, error)
-            return
+            empty.error = "missing complete clips: " + ", ".join(missing_ids or ["all clips"])
+            return empty
         rels = list(dict.fromkeys(sa.video_artifact(frame.cid) for frame in frames if sa.video_artifact(frame.cid)))
         ordered_frame_ids = [frame.cid for frame in frames]
+        logical_ids = list(ordered_frame_ids)
+    variant = "preview" if partial else ("final" if scope != "trailer" else "trailer")
+    return VideoExportPlan(
+        logical_ids=logical_ids,
+        all_logical_ids=all_logical_ids,
+        rels=rels,
+        ordered_frame_ids=ordered_frame_ids,
+        partial=partial,
+        variant=variant,
+    )
 
-    missing_files = await _ensure_local(sa.project_dir, rels)
+
+async def write_ephemeral_video_export(
+    project_dir: Path | str,
+    dest_dir: Path | str,
+    *,
+    scope: str,
+    expected_authoring_revision: str | None = None,
+    only_clip_ids: Sequence[str] | None = None,
+) -> Path:
+    """Stitch the film to ``dest_dir`` for a one-shot download. Do not persist."""
+    from pipeline.ensemble.export_runtime import export_ordered_clips
+
+    project_dir = Path(project_dir)
+    dest_dir = Path(dest_dir)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    sa = open_story_atom_graph(project_dir)
+    if not sa.ready:
+        raise RuntimeError(f"Story Atom graph is unavailable for {project_dir}")
+    plan = _plan_video_export(
+        sa,
+        scope,
+        expected_authoring_revision=expected_authoring_revision,
+        only_clip_ids=only_clip_ids,
+    )
+    if plan.error:
+        from pipeline.ensemble.export_runtime import ExportRuntimeError
+
+        raise ExportRuntimeError(plan.error)
+    missing_files = await _ensure_local(project_dir, plan.rels)
+    if missing_files:
+        from pipeline.ensemble.export_runtime import ExportRuntimeError
+
+        raise ExportRuntimeError(
+            "rendered clip files are unavailable: " + ", ".join(missing_files)
+        )
+    result = export_ordered_clips(
+        project_dir,
+        project_id=project_dir.name,
+        ordered_clip_paths=[project_dir / rel for rel in plan.rels],
+        variant=plan.variant,
+        output_dir=dest_dir,
+    )
+    assembled = dest_dir / Path(result.artifact_id).name
+    if not assembled.is_file():
+        assembled = dest_dir / f"project_{project_dir.name}_{plan.variant}.mp4"
+    return assembled
+
+
+async def _export_video(
+    sa: StoryAtomGraph,
+    report: NativeExportReport,
+    scope: str,
+    *,
+    expected_authoring_revision: str | None = None,
+    only_clip_ids: Sequence[str] | None = None,
+) -> None:
+    item_id = f"export:{scope}"
+    plan = _plan_video_export(
+        sa,
+        scope,
+        expected_authoring_revision=expected_authoring_revision,
+        only_clip_ids=only_clip_ids,
+    )
+    if plan.error:
+        sa.stamp_export(scope, status="failed", error=plan.error)
+        report.fail(item_id, plan.error)
+        return
+
+    missing_files = await _ensure_local(sa.project_dir, plan.rels)
     if missing_files:
         error = "rendered clip files are unavailable: " + ", ".join(missing_files)
         sa.stamp_export(scope, status="failed", error=error)
         report.fail(item_id, error)
         return
-    try:
-        result = export_ordered_clips(
-            sa.project_dir,
-            project_id=sa.project_dir.name,
-            ordered_clip_paths=[sa.project_dir / rel for rel in rels],
-            variant=(
-                "preview"
-                if partial
-                else ("final" if scope != "trailer" else "trailer")
-            ),
-        )
-    except ExportRuntimeError as exc:
-        sa.stamp_export(scope, status="failed", error=str(exc)[:1000])
-        report.fail(item_id, str(exc))
-        return
     sa.stamp_export(
         scope,
-        artifact_id=result.artifact_id,
-        status="degraded" if partial else "complete",
-        content_hash=result.content_hash,
-        size_bytes=result.size_bytes,
-        duration_seconds=result.duration_seconds,
-        video_codec=result.video_codec,
-        audio_codec=result.audio_codec,
-        resolution=result.resolution,
-        ordered_frame_ids=ordered_frame_ids,
-        ordered_clip_ids=logical_ids,
-        ordered_clip_artifacts=rels,
-        partial=partial,
-        omitted_clip_ids=[clip_id for clip_id in all_logical_ids if clip_id not in logical_ids],
+        artifact_id="",
+        status="degraded" if plan.partial else "complete",
+        ordered_frame_ids=plan.ordered_frame_ids,
+        ordered_clip_ids=plan.logical_ids,
+        ordered_clip_artifacts=plan.rels,
+        partial=plan.partial,
+        omitted_clip_ids=[
+            clip_id for clip_id in plan.all_logical_ids if clip_id not in plan.logical_ids
+        ],
         error="",
     )
-    (report.skipped if result.reused else report.rendered).append(result.artifact_id)
+    # Assembly is a browser download. The worker only records that clips are
+    # ready; it must not write a stored final MP4 into the project or Storage.
     report.completed.append(item_id)
 
 
@@ -508,4 +572,10 @@ async def run_native_export(
     return report
 
 
-__all__ = ["ComicPageRecord", "NativeExportReport", "run_native_export"]
+__all__ = [
+    "ComicPageRecord",
+    "NativeExportReport",
+    "VideoExportPlan",
+    "run_native_export",
+    "write_ephemeral_video_export",
+]

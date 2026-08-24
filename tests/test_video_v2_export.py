@@ -15,6 +15,7 @@ class _FakeStoryAtom:
         self.project_dir = project_dir
         self.production = {}
         self.stamps = []
+        self.ready = True
 
     def frames(self):
         return [SimpleNamespace(cid="frame_001"), SimpleNamespace(cid="frame_002"), SimpleNamespace(cid="frame_003"), SimpleNamespace(cid="frame_004")]
@@ -42,30 +43,15 @@ async def test_three_frame_aliases_export_one_logical_clip(monkeypatch, tmp_path
         captured["hydrated"] = list(rels)
         return []
 
-    def _export(_project_dir, *, project_id, ordered_clip_paths, variant):
-        captured["ordered"] = [path.relative_to(tmp_path).as_posix() for path in ordered_clip_paths]
-        return SimpleNamespace(
-            artifact_id="video/export/final.mp4",
-            content_hash="abc",
-            size_bytes=123,
-            duration_seconds=12.0,
-            video_codec="h264",
-            audio_codec="aac",
-            resolution="1920x1080",
-            reused=False,
-        )
-
     monkeypatch.setattr(media_export, "_ensure_local", _local)
-    import pipeline.ensemble.export_runtime as export_runtime
-    monkeypatch.setattr(export_runtime, "export_ordered_clips", _export)
 
     await media_export._export_video(sa, report, "film")
 
     assert captured["hydrated"] == ["video/clips/clip_A.mp4", "video/clips/clip_B.mp4"]
-    assert captured["ordered"] == ["video/clips/clip_A.mp4", "video/clips/clip_B.mp4"]
     assert report.completed == ["export:film"]
-    assert report.rendered == ["video/export/final.mp4"]
+    assert report.rendered == []
     _args, stamped = sa.stamps[-1]
+    assert stamped["artifact_id"] == ""
     assert stamped["ordered_clip_artifacts"] == ["video/clips/clip_A.mp4", "video/clips/clip_B.mp4"]
 
 
@@ -165,23 +151,7 @@ async def test_targeted_v2_export_is_durable_degraded_preview(monkeypatch, tmp_p
         captured["hydrated"] = list(rels)
         return []
 
-    def _export(_project_dir, *, project_id, ordered_clip_paths, variant):
-        captured["variant"] = variant
-        captured["ordered"] = [path.relative_to(tmp_path).as_posix() for path in ordered_clip_paths]
-        return SimpleNamespace(
-            artifact_id="video/export/project_project-test_preview.mp4",
-            content_hash="preview-hash",
-            size_bytes=321,
-            duration_seconds=12.0,
-            video_codec="h264",
-            audio_codec="aac",
-            resolution="1280x720",
-            reused=False,
-        )
-
     monkeypatch.setattr(media_export, "_ensure_local", _local)
-    import pipeline.ensemble.export_runtime as export_runtime
-    monkeypatch.setattr(export_runtime, "export_ordered_clips", _export)
 
     await media_export._export_video(
         sa,
@@ -190,13 +160,13 @@ async def test_targeted_v2_export_is_durable_degraded_preview(monkeypatch, tmp_p
         only_clip_ids=clip_ids[:3],
     )
 
-    assert captured["variant"] == "preview"
     assert captured["hydrated"] == clip_rels[:3]
-    assert captured["ordered"] == clip_rels[:3]
     assert report.completed == ["export:film"]
+    assert report.rendered == []
     _args, stamped = sa.stamps[-1]
     assert stamped["status"] == "degraded"
     assert stamped["partial"] is True
+    assert stamped["artifact_id"] == ""
     assert stamped["ordered_clip_ids"] == clip_ids[:3]
     assert stamped["ordered_frame_ids"] == ["frame_001", "frame_002", "frame_003"]
     assert stamped["omitted_clip_ids"] == ["clip_004"]
@@ -224,31 +194,66 @@ async def test_full_v2_export_stitches_clips_that_are_not_done(monkeypatch, tmp_
         captured["hydrated"] = list(rels)
         return []
 
-    def _export(_project_dir, *, project_id, ordered_clip_paths, variant):
-        captured["variant"] = variant
+    monkeypatch.setattr(media_export, "_ensure_local", _local)
+
+    await media_export._export_video(sa, report, "film")
+
+    assert captured["hydrated"] == ["video/clips/clip_001.mp4", "video/clips/clip_003.mp4"]
+    assert report.completed == ["export:film"]
+    assert report.rendered == []
+    _args, stamped = sa.stamps[-1]
+    assert stamped["status"] == "degraded"
+    assert stamped["partial"] is True
+    assert stamped["artifact_id"] == ""
+    assert stamped["ordered_clip_ids"] == ["clip_001", "clip_003"]
+    assert stamped["omitted_clip_ids"] == ["clip_002"]
+
+
+@pytest.mark.asyncio
+async def test_ephemeral_download_stitches_to_temp_not_project_storage(
+    monkeypatch, tmp_path
+) -> None:
+    dest = tmp_path / "download"
+    dest.mkdir()
+    captured = {}
+
+    monkeypatch.setattr(
+        media_export,
+        "open_story_atom_graph",
+        lambda _project_dir: _FakeStoryAtom(tmp_path),
+    )
+    monkeypatch.setattr(
+        media_export,
+        "_plan_video_export",
+        lambda *_args, **_kwargs: media_export.VideoExportPlan(
+            logical_ids=["clip_A", "clip_B"],
+            all_logical_ids=["clip_A", "clip_B"],
+            rels=["video/clips/clip_A.mp4", "video/clips/clip_B.mp4"],
+            ordered_frame_ids=["frame_001", "frame_002"],
+            partial=False,
+            variant="final",
+        ),
+    )
+
+    async def _local(_project_dir, rels):
+        captured["hydrated"] = list(rels)
+        return []
+
+    def _export(_project_dir, *, project_id, ordered_clip_paths, variant, output_dir=None):
         captured["ordered"] = [path.relative_to(tmp_path).as_posix() for path in ordered_clip_paths]
-        return SimpleNamespace(
-            artifact_id="video/export/project_project-test_preview.mp4",
-            content_hash="preview-hash",
-            size_bytes=321,
-            duration_seconds=8.0,
-            video_codec="h264",
-            audio_codec="aac",
-            resolution="1280x720",
-            reused=False,
-        )
+        captured["output_dir"] = str(output_dir)
+        assembled = dest / "film.mp4"
+        assembled.write_bytes(b"mp4-bytes")
+        return SimpleNamespace(artifact_id="film.mp4")
 
     monkeypatch.setattr(media_export, "_ensure_local", _local)
     import pipeline.ensemble.export_runtime as export_runtime
     monkeypatch.setattr(export_runtime, "export_ordered_clips", _export)
 
-    await media_export._export_video(sa, report, "film")
+    assembled = await media_export.write_ephemeral_video_export(tmp_path, dest, scope="film")
 
-    assert captured["variant"] == "preview"
-    assert captured["ordered"] == ["video/clips/clip_001.mp4", "video/clips/clip_003.mp4"]
-    assert report.completed == ["export:film"]
-    _args, stamped = sa.stamps[-1]
-    assert stamped["status"] == "degraded"
-    assert stamped["partial"] is True
-    assert stamped["ordered_clip_ids"] == ["clip_001", "clip_003"]
-    assert stamped["omitted_clip_ids"] == ["clip_002"]
+    assert captured["hydrated"] == ["video/clips/clip_A.mp4", "video/clips/clip_B.mp4"]
+    assert captured["ordered"] == ["video/clips/clip_A.mp4", "video/clips/clip_B.mp4"]
+    assert captured["output_dir"] == str(dest)
+    assert assembled.read_bytes() == b"mp4-bytes"
+    assert not (tmp_path / "video" / "export").exists()

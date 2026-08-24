@@ -106,8 +106,8 @@ def test_output_read_model_lists_film_and_comic_deliverables(tmp_path: Path) -> 
         "comic-pdf",
     }
     assert items["film-final"]["available"] is True
-    assert items["film-final"]["url"].startswith(
-        "/api/projects/project_story_order/file/video/export/"
+    assert items["film-final"]["url"] == (
+        "/api/projects/project_story_order/video/export.mp4?scope=film"
     )
     assert items["clips-zip"]["url"] == "/api/projects/project_story_order/video/clips.zip"
     assert items["clips-zip"]["count"] == 2
@@ -127,9 +127,9 @@ def test_output_read_model_lists_film_and_comic_deliverables(tmp_path: Path) -> 
 
 
 def test_output_read_model_legacy_manifest_falls_back_to_snapshot(tmp_path: Path) -> None:
-    # No graph checkpoint at all — a legacy manifest project. The final video
-    # comes from the snapshot's resolved finalExport; zips stay unavailable
-    # until frames/clips exist; comic never appears without the scope.
+    # No graph checkpoint at all — a legacy manifest project. Final film and
+    # zips stay unavailable until clips exist; a stored export path is ignored.
+    # Comic never appears without the scope.
     project_dir = tmp_path / "legacy_project"
     project_dir.mkdir()
 
@@ -142,8 +142,9 @@ def test_output_read_model_legacy_manifest_falls_back_to_snapshot(tmp_path: Path
     assert payload["scopes"] == ["film"]
     items = _items(payload)
     assert set(_scope_items(payload)) == {"film-final", "clips-zip", "images-zip", "storyboard-pdf"}
-    assert items["film-final"]["available"] is True
-    assert items["film-final"]["url"].endswith("x_final.mp4")
+    # A stored export is not a download. Final film unlocks when clips exist.
+    assert items["film-final"]["available"] is False
+    assert items["film-final"]["url"] is None
     assert items["clips-zip"]["available"] is False
     assert items["clips-zip"]["url"] is None
     assert items["images-zip"]["available"] is False
@@ -174,7 +175,9 @@ def test_output_read_model_lists_short_story_film(tmp_path: Path) -> None:
     assert payload["scopes"] == ["short_story"]
     assert item["label"] == "Short story film"
     assert item["available"] is True
-    assert rel in item["url"]
+    assert item["url"] == (
+        "/api/projects/short_story_project/video/export.mp4?scope=short_story"
+    )
 
 
 def test_output_read_model_surfaces_failed_comic_export(tmp_path: Path) -> None:
@@ -448,6 +451,14 @@ def test_story_atom_output_exposes_an_explicit_degraded_preview(tmp_path: Path) 
     _touch(project_dir, preview_rel)
     state = empty_state()
     state["artifacts"] = {
+        "frame_001": {
+            "kind": "video",
+            "video_artifact_id": "video/clips/frame_001.mp4",
+        },
+        "video_frame_001": {
+            "kind": "video",
+            "video_artifact_id": "video/clips/frame_001.mp4",
+        },
         "export_film": {
             "kind": "export",
             "status": "degraded",
@@ -465,7 +476,7 @@ def test_story_atom_output_exposes_an_explicit_degraded_preview(tmp_path: Path) 
     assert item["label"] == "Preview cut"
     assert "3 rendered clips" in item["description"]
     assert "2 authored clips remain omitted" in item["description"]
-    assert preview_rel in item["url"]
+    assert item["url"] == "/api/projects/proj_sa_preview/video/export.mp4?scope=film"
 
 
 def test_reference_deliverables_are_listed_for_every_scope(tmp_path: Path) -> None:
@@ -579,8 +590,10 @@ def test_output_route_serves_read_model(tmp_path: Path) -> None:
     assert payload["scopes"] == ["film"]
     items = _items(payload)
     assert items["clips-zip"]["available"] is True
-    # No export node and no legacy fallback -> final video listed but pending.
-    assert items["film-final"]["available"] is False
+    assert items["film-final"]["available"] is True
+    assert items["film-final"]["url"] == (
+        "/api/projects/project_story_order/video/export.mp4?scope=film"
+    )
 
 
 def test_workspace_snapshot_reports_carry_comic_deliverables(tmp_path: Path) -> None:

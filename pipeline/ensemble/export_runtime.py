@@ -108,8 +108,12 @@ def _cached_result(project_dir: Path, final_path: Path, manifest_path: Path, sig
     actual_hash = file_hash(final_path)
     if payload.get("inputSignature") != signature or payload.get("contentHash") != actual_hash:
         return None
+    try:
+        artifact_id = final_path.relative_to(project_dir).as_posix()
+    except ValueError:
+        artifact_id = final_path.name
     return ExportResult(
-        artifact_id=final_path.relative_to(project_dir).as_posix(),
+        artifact_id=artifact_id,
         content_hash=actual_hash,
         size_bytes=final_path.stat().st_size,
         duration_seconds=float(payload.get("durationSeconds") or 0.0),
@@ -126,11 +130,14 @@ def export_ordered_clips(
     project_id: str,
     ordered_clip_paths: list[Path],
     variant: str = "final",
+    output_dir: Path | str | None = None,
 ) -> ExportResult:
     """Normalize, concatenate, loudness-process, and verify ordered clips.
 
     ``variant`` names the deliverable in the output filename so multi-scope
     projects (film final + trailer) never overwrite each other's MP4.
+    ``output_dir`` writes the assembled file off the project tree so a
+    download can stream it without persisting a project asset.
     """
     project_dir = Path(project_dir)
     if not ordered_clip_paths:
@@ -143,7 +150,7 @@ def export_ordered_clips(
     if not ffmpeg or not ffprobe:
         raise ExportRuntimeError("final export requires ffmpeg and ffprobe on PATH")
 
-    export_dir = project_dir / "video" / "export"
+    export_dir = Path(output_dir) if output_dir is not None else project_dir / "video" / "export"
     work_dir = export_dir / ".work"
     export_dir.mkdir(parents=True, exist_ok=True)
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -266,12 +273,16 @@ def export_ordered_clips(
     if size_bytes <= 0:
         raise ExportRuntimeError("final MP4 is empty")
     content_hash = file_hash(final_path)
+    try:
+        artifact_id = final_path.relative_to(project_dir).as_posix()
+    except ValueError:
+        artifact_id = final_path.name
     payload = {
         "schemaVersion": 1,
         "projectId": project_id,
         "inputSignature": signature,
         "orderedClips": source_records,
-        "artifactId": final_path.relative_to(project_dir).as_posix(),
+        "artifactId": artifact_id,
         "contentHash": content_hash,
         "sizeBytes": size_bytes,
         "durationSeconds": duration,

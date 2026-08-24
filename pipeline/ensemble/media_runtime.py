@@ -1339,12 +1339,7 @@ class EnsembleMediaRuntime:
             # Live runs lazily construct pipeline.client mid-run, so gate on
             # how the client arrived, not on whether one exists — the presence
             # check forced every production cover to the fallback poster.
-            injected = getattr(
-                self.pipeline,
-                "_client_injected",
-                getattr(self.pipeline, "client", None) is not None,
-            )
-            if injected:
+            if getattr(self.pipeline, "_client_injected", False):
                 import subprocess
 
                 command = args[0] if args else kwargs.get("cmd", [])
@@ -6758,7 +6753,6 @@ class EnsembleMediaRuntime:
                 )
             )
             graph_dirty = True
-            (report.skipped if result.reused else report.rendered).append(result.artifact_id)
             report.completed.append(item_key)
             return True
 

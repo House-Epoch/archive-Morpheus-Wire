@@ -2091,3 +2091,60 @@ def test_cover_hydrates_pkg_stamps_without_cast_id_column(tmp_path: Path) -> Non
     assert selected["cast_mei"]["imagePath"] == state_path
     assert selected["cast_mei"]["imageKind"] == "cast_state"
     assert selected["loc_shop"]["imagePath"] == location_path
+
+
+def test_project_cover_skills_dir_points_at_nano_banana_skill() -> None:
+    skills = project_cover_module.project_cover_skills_dir()
+    assert skills.name == "skills"
+    assert skills.parent.name == "agent"
+    assert (skills / "sw_fresh_generation").is_file()
+
+
+def test_project_cover_retries_then_keeps_a_valid_png(tmp_path: Path) -> None:
+    attempts = {"n": 0}
+
+    def flaky_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        attempts["n"] += 1
+        if attempts["n"] < 2:
+            return subprocess.CompletedProcess(cmd, returncode=1, stdout="", stderr="provider 503")
+        out_path = Path(cmd[cmd.index("--out") + 1])
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (768, 1024), (10, 20, 30)).save(out_path, format="PNG")
+        with out_path.open("ab") as handle:
+            handle.write(b"\0" * MIN_VALID_SIZE)
+        return subprocess.CompletedProcess(cmd, returncode=0, stdout="ok", stderr="")
+
+    generate_project_cover_art(
+        tmp_path,
+        dry_run=False,
+        context=_cover_context(tmp_path, flaky_stream_subprocess),
+    )
+
+    meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
+    assert attempts["n"] == 2
+    assert meta["generationStatus"] == "generated"
+    assert (tmp_path / "reports" / "project_cover.png").stat().st_size >= MIN_VALID_SIZE
+
+
+def test_sync_project_cover_outputs_stamps_listing_url(tmp_path: Path, monkeypatch) -> None:
+    cover = tmp_path / "reports" / "project_cover.png"
+    cover.parent.mkdir(parents=True)
+    cover.write_bytes(b"x" * (MIN_VALID_SIZE + 1))
+    stamped: list[tuple[str, dict]] = []
+
+    class _Projects:
+        async def update_user_project_listing_fields(self, project_id, fields):
+            stamped.append((project_id, dict(fields)))
+
+    import persistence as persistence_module
+
+    monkeypatch.setattr(persistence_module, "get_assets_persistence", lambda: None)
+    monkeypatch.setattr(persistence_module, "get_projects_persistence", lambda: _Projects())
+
+    project_cover_module.sync_project_cover_outputs(
+        tmp_path, status="generated", log_warn=lambda _msg: None
+    )
+
+    assert stamped
+    assert stamped[0][0] == tmp_path.name
+    assert stamped[0][1]["cover_image_url"] == f"/bridge/projects/{tmp_path.name}/cover"

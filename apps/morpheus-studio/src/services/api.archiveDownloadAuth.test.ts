@@ -29,7 +29,7 @@ const routes = readFileSync(join(REPO, 'web', 'routes', 'frame_review.py'), 'utf
 /** `/api/projects/{project_id}/<tail>` archive routes the gateway serves. */
 function declaredArchiveRoutes(): string[] {
   const pattern =
-    /@router\.get\(\s*["']\/api\/projects\/\{project_id\}\/([^"']+\.(?:zip|pdf))["']/g;
+    /@router\.get\(\s*["']\/api\/projects\/\{project_id\}\/([^"']+\.(?:zip|pdf|mp4))["']/g;
   return [...routes.matchAll(pattern)].map((match) => match[1]);
 }
 
