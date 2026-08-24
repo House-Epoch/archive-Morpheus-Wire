@@ -73,3 +73,15 @@ You do not own:
 - provider-specific syntax.
 
 If the planner duration cannot contain natural delivery, keep the real span and note it in `findings[]`. Do not compress speech to fit, and do not treat overlong timing as a failed emit.
+
+## Nothing you author is on-screen text
+
+`start_s`, `end_s`, `dialogue_id`, and `delivery` schedule and colour a
+spoken performance. They are never burned into the frame as captions,
+subtitles, name plates, timecodes, or lyric text.
+
+Do not write delivery that asks the picture to show the words, the
+speaker's name, a timestamp, or a dialogue ID. Canonical speech enters
+the provider request later as *audio*, not as visible type. If a
+reference image already has a label painted on it, ignore that label —
+it is authoring scaffolding, not part of the performance.

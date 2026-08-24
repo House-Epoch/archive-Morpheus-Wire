@@ -29,3 +29,4 @@ changes a timeline, fills an extension, or repairs your structure.
 - invent story events, Movement, or canonical states/presence
 - redesign approved anchors or silently canonize pixel conflicts over graph truth
 - pack provider-specific reference prefixes
+- author on-screen text: no timestamps, timecodes, labels, tags, captions, subtitles, titles, or IDs painted into the shot. Prompt timings and `dlg_` references schedule the performance; they are never displayed. Burned-in labels on reference images are scaffolding, never content to reproduce

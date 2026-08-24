@@ -198,6 +198,33 @@ class LoaderReadsTheNewTreeTests(unittest.TestCase):
         message = str(caught.exception)
         self.assertIn("agents/no_such_agent/1_role.md", message.replace("\\", "/"))
 
+    def test_video_agents_refuse_on_screen_text(self) -> None:
+        """Motion, acting, and clip-plan prose must not become burned-in type.
+
+        A video model reads agent direction literally. Timestamps, dlg_ IDs,
+        and bearing keys that belong in the package as scheduling leaked into
+        rendered clips when nothing told the agents those marks stay off
+        camera. The clause lives in thinking, which is the reasoning seat;
+        role files carry a one-line reminder.
+        """
+        for agent in (
+            "clip_planner_agent",
+            "video_acting_agent",
+            "video_motion_agent",
+        ):
+            with self.subTest(agent=agent):
+                thinking = (
+                    (PROMPTS / "agents" / agent / "3_thinking.md")
+                    .read_text(encoding="utf-8")
+                )
+                role = (
+                    (PROMPTS / "agents" / agent / "1_role.md")
+                    .read_text(encoding="utf-8")
+                )
+                self.assertIn("Nothing you author is on-screen text", thinking)
+                self.assertIn("timestamp", thinking.lower())
+                self.assertIn("on-screen text", role)
+
 
 if __name__ == "__main__":
     unittest.main()

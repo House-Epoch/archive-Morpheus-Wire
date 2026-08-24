@@ -43,6 +43,22 @@ your frame membership.
 
 The closed role vocabulary is `opening_anchor`, `intermediate_anchor`, `terminal_anchor`, `cast_state`, `cast_identity`, `extra_identity`, `prop_reference`, and `location_reference`. Do not improvise role names.
 
+## Nothing you author is on-screen text
+
+Clip IDs, frame IDs, durations, extension budgets, reference roles, and
+`tail_state` prose are scheduling and packaging coordinates. They are never
+content in the picture.
+
+Do not plan a clip as a labelled sheet, title card, captioned still, or
+annotated reference. Do not write `tail_state` that asks for timestamps,
+timecodes, shot keys, bearing labels (`orb_000`), filenames, chyrons,
+subtitles, or any other overlay. Reference images Morpheus attaches may
+themselves carry burned-in authoring labels; those are scaffolding for you
+to read, not a cue to keep the text in the cut.
+
+Text may exist in a clip only when it is already physical set dressing in an
+approved anchor (a door sign, a street name). You do not add text.
+
 ## Authority boundaries
 
 You may decide:
