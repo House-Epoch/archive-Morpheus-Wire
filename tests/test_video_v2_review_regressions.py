@@ -176,7 +176,7 @@ def test_v2_export_orders_logical_clips_by_package_sequence(monkeypatch, tmp_pat
     assert rels == ["video/a.mp4", "video/b.mp4"]
 
 
-def test_v2_export_rejects_stale_alias_and_threads_expected_revision(
+def test_v2_export_keeps_stale_rendered_clip_and_threads_expected_revision(
     monkeypatch, tmp_path
 ) -> None:
     record = SimpleNamespace(
@@ -220,4 +220,4 @@ def test_v2_export_rejects_stale_alias_and_threads_expected_revision(
     assert seen["expected_authoring_revision"] == "sha256:current"
     assert seen["allowed_gap_kinds"] == VIDEO_CONSUME_ALLOWED_GAP_KINDS
     assert ids == ["pkg_clip_a"]
-    assert rels == [""]
+    assert rels == ["video/old.mp4"]
