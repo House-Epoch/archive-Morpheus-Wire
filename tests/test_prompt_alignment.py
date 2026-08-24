@@ -48,6 +48,13 @@ class MadeThingDescriptionTests(unittest.TestCase):
         self.assertIn("never the sentence", prop)
         self.assertIn("never the sentence", loc)
 
+    def test_location_agent_requires_radial_on_entered_building_without_rooms(self) -> None:
+        loc = _pack("location_agent")
+        self.assertIn("Flags bind bags", loc)
+        self.assertIn("empty `sub_locations[]`", loc)
+        self.assertIn("Decide the wraps before you write a slice", loc)
+        self.assertIn("rooms-carry rule only applies to rooms you actually mint", loc)
+
     def test_wardrobe_and_culture_registers_are_made_garments(self) -> None:
         states = _pack("states_agent")
         cultures = _pack("cultures_agent")
@@ -238,6 +245,13 @@ class FrameExampleEmphasisTests(unittest.TestCase):
         self.assertIn("xtr_id", text)
         self.assertIn("band", text)
 
+    def test_frame_thinking_requires_stateless_name_and_tag_prompts(self) -> None:
+        text = default_prompts().role_text("frame_agent") or ""
+        self.assertIn("Each picture is a stateless prompt", text)
+        self.assertIn("Names and tags for people and props", text)
+        self.assertIn("unused specification", text)
+        self.assertIn("as before", text)
+
 
 class DeadOverlayTests(unittest.TestCase):
     def test_comic_scene_agent_overlay_is_gone(self) -> None:
@@ -278,6 +292,8 @@ class BlockingFacingLookingTests(unittest.TestCase):
         self.assertIn("last known moment", text)
         self.assertIn("`reuse`", text)
         self.assertIn("Each picture is stateless downstream", text)
+        self.assertIn("Each staging paragraph is a stateless prompt", text)
+        self.assertIn("Names and tags, not bodies or objects", text)
         self.assertIn("as before", text)
         self.assertIn("A change of `view` is a **camera move**", text)
         self.assertNotIn("Scene company stays on the mark", text)

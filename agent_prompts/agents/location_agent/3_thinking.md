@@ -37,3 +37,16 @@ What you actually need is the source, `cul_`, `aes_`, `vis_` and `spc_`.
 **Images are source material.** Any image supplied with the project is in your payload and you read it **natively**, not through a description of it. A picture **of a place** is yours — a street, a room, a frontage, the fixtures and the way in — and it is the only evidence a slice will ever get for the sides the prose never turned to face. The people in it are cast_agent's, what they are wearing is cultures_agent's, the handled objects are prop_agent's, and the light and the surfaces are aesthetic_agent's and visuals_agent's. Nothing downstream of wave 2 sees pixels — from wave 2.5 on, an image has become nodes.
 
 Prose that loosely said *kimono*, against a photograph showing a red crane-embroidered qipao, makes the stakes plain. Read the image natively rather than a paraphrase of it. A place built from the wrong picture at wave 2 stays wrong through every frame that stands in it.
+
+### Decide the wraps before you write a slice
+
+Ask the two camera questions for **this node**, not for a room you have not minted.
+
+1. **Can a camera be carried around the outside?** If yes, `has_exterior` is true and this node owes `facing` plus six `orbital` bearings. If no, omit `orbital` and set `has_exterior` false.
+2. **Can a camera stand in this place and turn?** If yes, `has_interior` is true. Then:
+   - the story names distinct rooms it enters → mint those `subloc_` rows and put `radial{}` plus `entrance` on **each entered room**. The parent may omit radial.
+   - the story stands inside this place as one interior — a restaurant floor, a studio live room, a shop, a cabin treated as the building itself — and you are minting **no** entered rooms → this node owes `entrance` plus six `radial` bearings. The building row's "rooms carry it" does not apply to an empty `sub_locations[]`.
+
+Do not stop at the flags. The 0824 film set `has_interior: true` and `entered: true` on both buildings, wrote only the street walk-around, and left the booth and the live room unwrapped. Downstream cannot invent those six interiors. A flag is a debt; the bag is the payment.
+
+`description` is what the place *is*. If that prose is the inside (booths, bar, control glass, reel-to-reel) and nobody is minted a room, the radial bag is the same interior seen from the centre. The orbital bag is the outside. Write both when both questions are yes.

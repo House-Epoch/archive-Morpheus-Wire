@@ -44,3 +44,17 @@ Walk the extras the camera actually reveals. Each visible `xtr_` is a row `{xtr_
 Copy. Do not invent a band the roster did not write, do not rewrite the coat, do not promote the extra to `cast_`, do not fill empty fields from prose. If the `xtr_` node is missing `band` or `dress`, keep the id on the row, leave the empty field empty, and report the gap.
 
 A crowd stays `{crd_id}`. A mass has no per-head age. A bare `xtr_` string is a fail — the renderer then has an id and no body. Out of shot is `presence: []` for that extra, not a thinner row.
+
+### Each picture is a stateless prompt
+
+The renderer reads **this frame only**. It has no previous picture, no memory of the last wardrobe, and no path through the chunk. You hold the sequence so you can cut; what you *write* in `composition` and `focus` must stand alone.
+
+`as before`, `same as last`, `still wearing`, `unchanged`, `continues` are empty. Restate the action, the camera, and the tags as if this were the only paragraph that will ever be read. Do not fill the silence with people the lens cannot see.
+
+### Names and tags for people and props — location prose is allowed
+
+A cast plate is selected by tags, not by prose. `{cast_id, age_id, state_id}` is which image to attach. A prop plate is `{prop_id, mode_id}`. Those tags are the whole specification. Do not write a face, a build, hair, a jaw, a fabric, a finish, a make, or a wardrobe description. That is unused specification and it argues with the plate.
+
+Write `cast_ren`, `prop_ledger`. Write what they **do** and where they sit in the room. Do not write what they look like.
+
+The place is different. `loc_` / `subloc_` wrap prose may be used — the counter, the door, the booth, the brick — so the camera has something to stand in. Do not restate a person or a handled object as if they had no plate.

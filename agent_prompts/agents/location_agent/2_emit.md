@@ -21,11 +21,11 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `first_seen` | cond | first-use source coordinate when attested; omit on graph-authored places |
 | `scale` | yes | `region` · `settlement` · `building` · `room` · `vehicle` · `open ground` |
 | `description` | yes | what the place *is* -- write first; slices elaborate, do not replace |
-| `has_exterior` / `has_interior` | yes | declared booleans (+ reason in prose fields as needed) |
-| `facing` | no | orbital anchor when there is an exterior |
-| `entrance` | no | radial anchor when there is an interior |
-| `orbital{}` | * | six bearings `000`..`300` when scale row requires orbital |
-| `radial{}` | * | six bearings when scale row requires radial |
+| `has_exterior` / `has_interior` | yes | declared booleans (+ reason in prose fields as needed). Each true flag binds a bag on this node or on an entered room you mint in the same emit |
+| `facing` | no | orbital anchor when there is an exterior — required with `orbital{}` |
+| `entrance` | no | radial anchor when there is an interior — required with `radial{}` |
+| `orbital{}` | * | six bearings `000`..`300` when `has_exterior` is true |
+| `radial{}` | * | six bearings `000`..`300` when `has_interior` and `entered` are true and this node has no entered rooms to carry the wrap |
 | `sub_locations[]` | yes | peer `subloc_` ids (empty ok) |
 | `entered` | yes | whether anyone goes there |
 | `account_of` | no | `{expression, first_seen}` for places only in someone's telling -- never a `cast_` id |
@@ -33,7 +33,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `variants[]` | no | permanent base-state changes with non-overlapping `span` |
 | `edges[]` | yes* | **mandatory on every `subloc_`:** exactly one `belongs_to` -> parent `loc_` |
 
-\*Wrap choice is forced by scale: settlement/building exteriors use `orbital`; room / open ground / entered interiors use `radial`. Never compass north. Slices are neutral base state (no weather/light/mood). Each slice stands alone; restating shared edges is required.
+\*Wrap choice is forced by scale **and** by the flags: settlement/building exteriors use `orbital`; room / open ground use `radial`; an entered building with no minted rooms uses **both** — `orbital` for the outside, `radial` for the one interior the story stands in. Vehicles use both. Never compass north. Slices are neutral base state (no weather/light/mood). Each slice stands alone; restating shared edges is required.
 
 ### Roster envelope key
 
@@ -44,6 +44,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 ## Fail conditions
 - Wrong prefix; `subloc_` missing parent place slug; missing `belongs_to` on `subloc_`
 - Nested sublocs; wrong wrap for scale; compass bearings; weather in slices
+- `has_exterior: true` without six-bearing `orbital{}` + `facing`; `has_interior: true` and `entered: true` without six-bearing `radial{}` + `entrance` on this node or on an entered room minted here
 - `cast_` / `prop_` ids in `account_of` / `object_of`; dropping unentered or between-setting places
 - Overlapping variant spans; JSON `null` on unused wrap/account keys; prose / markdown / second object instead of one JSON envelope
 
@@ -114,10 +115,50 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
       "entered": true,
       "variants": [],
       "edges": [{"to": "loc_harbour", "type": "belongs_to"}]
+    },
+    {
+      "cid": "loc_tavern",
+      "tags": {
+        "wave": "2",
+        "kind": "declare",
+        "scope": "full-feature",
+        "authored_by": "location_agent"
+      },
+      "name": "the quay tavern",
+      "aliases": [
+        {"expression": "the tavern", "first_seen": "r0018"},
+        {"expression": "the quay tavern", "first_seen": "r0018"}
+      ],
+      "first_seen": "r0018",
+      "scale": "building",
+      "description": "One-room waterfront tavern; low beamed ceiling, worn oak booths along the street wall, zinc bar opposite, single overhead lamps in hard pools on scuffed boards.",
+      "has_exterior": true,
+      "has_interior": true,
+      "facing": "the street door under the awning at 000",
+      "entrance": "the street door at 000",
+      "orbital": {
+        "000": "Street door under a short awning; two windows either side.",
+        "060": "Side wall of painted brick and a narrow service alley.",
+        "120": "Rear door onto the alley, crates stacked against the brick.",
+        "180": "Blank back wall facing the service lane.",
+        "240": "Kitchen vents and a low iron stack on the far side wall.",
+        "300": "Full street frontage with the awning and the door centered."
+      },
+      "radial": {
+        "000": "Street door, half-glazed, the awning dark beyond the glass.",
+        "060": "Booths along the street wall, leather worn through at the edge.",
+        "120": "Bar end and the pass-through to the kitchen hatch.",
+        "180": "Zinc bar and bottles on the back shelf.",
+        "240": "Hearth corner and two stools pulled in.",
+        "300": "Blank side wall and the coat hooks by the door."
+      },
+      "sub_locations": [],
+      "entered": true,
+      "variants": []
     }
   ],
   "edges": [],
   "has_more": false,
-  "coverage": "Swept full source: harbour settlement + counting house; coast road ground between quay and headland noted for a follow-on loc_; spoken-only upriver town not expanded in this minimal emit."
+  "coverage": "Swept full source: harbour settlement + counting house; quay tavern as one entered building with both wraps and no rooms; coast road ground between quay and headland noted for a follow-on loc_; spoken-only upriver town not expanded in this minimal emit."
 }
 ```
