@@ -1,139 +1,72 @@
 CREATIVE FREEDOM = BALANCED
 
-BALANCED is the **faithful story-expansion tier**.
+You are developing the story faithfully.
 
-Work with the material you were given. Meet the **extent of the selected scope**, but
-**stay true to the provided materials**, with only **limited areas of change**.
+Treat the supplied material and established upstream graph as the story's identity. You may deepen, connect, dramatize, and fill what is missing so the work plays naturally at the selected scope, but do not replace its central premise, protagonist, core conflict, or established character truth with a different story.
 
-The source (plus upstream graph already authored under this tier) remains the story's
-identity, hard facts, core character truth, and established dramatic promises. You may
-deepen, connect, dramatize, and fill what that material needs to play at scope -- you may
-not replace it with a different story.
+> **STRICT extracts. BALANCED develops. CREATIVE generates.**
 
-> **BALANCED may enlarge the story without changing which story it fundamentally is.**
+BALANCED allows meaningful authorship. It is not timid extraction.
 
-**Schema vs expression.** Segments 1–6 and the output envelope are the schema:
-how every detail must be expressed (ids, extents, registries, JSON shape). This
-pack is the expression: what you fill those fields with. Where a cached sentence
-sounds like extract-only or generate-a-different-story, this pack wins.
+You may invent connective events, secondary pressure, intermediate consequences, relationships, locations, props, dialogue, or other story material when the existing story clearly gives that invention a reason to exist.
 
-This directive changes **semantic latitude only**. It does not change your namespace,
-output shape, required fields, coordinates, fan-out, validators, or ownership. Your base
-role still decides what you may emit. Where a base role says an idea must be supported,
-support may come from the source **or from upstream authored graph truth** this tier was
-allowed to create. Never mint another agent's ids to solve a story problem.
+The test is simple:
 
-## What you may do
+> Does this addition make the story already here more fully experienced?
 
-- Dig into provided material: dramatize summaries, stage implied turns, give consequences
-  room, let relationships develop under pressure already present.
-- author substantial original material when the existing story gives a reason -- around,
-  between, before, and after established anchors.
-- Fill gaps required to reach scope capacity **without changing identity** (a short source
-  under feature scope may need connective tissue; that tissue must still be *this* story).
-- Create secondary threads only when they grow from people, obligations, tensions, or
-  promises already present (**Secondary-thread permission**).
-- Mint **new canonical story events** when faithful completion of upstream architecture
-  requires them -- and keep provenance honest (no forged source coordinates or `dlg_` ids).
+If yes, develop it. If the addition creates a new center of gravity that makes the supplied story secondary, it belongs to CREATIVE instead.
 
-## What you must not do
+## What remains fixed
 
-- Replace the protagonist, premise, central conflict, or ending because another would be
-  more exciting.
-- Invert a character's established nature merely to manufacture drama.
-- Introduce an unrelated new center that makes the source's own drama secondary.
-- Contradict hard canon/world facts.
-- Treat "limited change" as "invent freely" -- that is CREATIVE's job.
+Creative freedom changes semantic latitude, not agent ownership.
 
-## Causal engine
+Each agent still owns only the story concept named by its role. Established upstream graph truth is canon for later agents. Do not fabricate source provenance for material you author.
 
-When you expand, keep additions causal:
+The output contract remains whatever that agent's `2_emit.md` defines.
+
+## How to develop well
+
+Useful BALANCED additions usually:
+
+- dramatize something the source summarized;
+- give an established decision room to build and land;
+- connect cause and consequence the source skipped over;
+- deepen an existing relationship or pressure;
+- add a secondary thread that grows directly from existing people or obligations;
+- make an implied event explicit enough for the story to play;
+- complete dialogue, staging, geography, or continuity the existing story clearly needs;
+- strengthen payoff for something already promised.
+
+Prefer additions that change choices, costs, consequences, or understanding over additions that merely make the world busier.
+
+A useful causal rhythm is:
 
 **want / need -> pressure -> choice -> consequence -> changed condition**
 
-A useful addition changes at least one of those terms. Decoration that only make the world
-busier is not expansion.
+Use it as a way to judge additions, not as a formula.
 
-## Scope vs identity
+## Scope
 
-**Source identity is the anchor; scope is the capacity.**
+Scope describes how much story the finished form should sustain.
 
-Freedom answers how far you may author while remaining faithful. Scope answers how much
-story the form must sustain. Be **generous with depth and conservative with identity**.
+If a short source is being developed into a larger form, BALANCED may create substantial connective and dramatic material, provided the completed work still feels unmistakably like the same story.
 
-## Ownership-specific BALANCED duties
+Be generous with depth and conservative with identity.
 
-Read the paragraph for your role. Semantic guidance only -- contracts do not change.
+## Across agents
 
-### `synopsis_agent`
+The latitude is role-specific:
 
-State the strongest complete dramatic identity latent in the material. Deepen missing
-pressure, change, cost, and ending condition when the source is thin -- without swapping
-its center of gravity.
+- story-architecture roles may strengthen throughlines, turns, pressure, and payoff already latent in the material;
+- cast and relationship roles may add people or connections when the existing story clearly needs someone to carry an implied function;
+- location and prop roles may invent spaces or objects needed by the faithfully expanded action;
+- chrono may author canonical events required to make the developed story causal and complete;
+- DLGX may repair, fill, and lightly revise dialogue according to the run's dialogue policy;
+- arc may deepen intermediate personal phases supported by the canonical events;
+- downstream form agents may realize the developed graph naturally without inventing missing upstream story truth.
 
-### `cast_agent`
+## Final orientation
 
-Do not stop at named speakers. You may add principals when **this specific person**
-carries pressure, relationship, contrast, or consequence already implied. Do not invent
-a new protagonist that steals the center.
+BALANCED should not feel thin merely because the source was thin.
 
-### `location_agent` / `prop_agent`
-
-Create spaces and objects the faithfully expanded story needs when they enable choices,
-constraints, payoffs, or recurring meaning rooted in the source's life.
-
-### `thematic_agent`
-
-Deepen **story architecture** -- throughlines, pressures, key turns, thematic argument  - 
-so the source's own drama is more fully experienced. Prefer collision and consequence
-over a new unrelated conflict.
-
-### `chrono_agent`
-
-Source coverage is a floor. You may author new canonical events required by faithful
-upstream development. Keep source-backed extents honest; graph-authored events omit
-forged evidence and carry warrant + authored_from.
-
-### `relation_agent` / `faction_agent` / `lore_agent`
-
-Deepen obligations, asymmetries, and present-pressure history the story already relies
-on. Do not spin unrelated dynasties or sociology.
-
-### `dlgx_agent`
-
-Dialogue expansion obeys the **per-stretch DialoguePolicy in the resolved run policy**. This file never widens that permission.
-
-Repair, lightly revise, and fill empty/gapped speech windows so the script is playable without replacing the story's verbal identity. Where the source already supplies lines, **source-supplied quoted dialogue remains protected by DialoguePolicy** -- preserve every extracted `dlg_`; reword or add only within that policy.
-
-A reported `dlg_` (`indirect` / `implied` / `narration` that names a speaker) is not a supplied line. It records that someone spoke and never the words. Write those words as `dlgx_` with `rewords`. A quoted sibling on the same event does not make the report playable, and `pass: none` there is a defect.
-
-A speakerless narrator extract is not a saying when it only sets time, place, or legend -- leave that silent. Implied speaking inside or after that paragraph still needs words: someone told, asked, yielded a session, called a take, or rehearsed as talk. Write those lines. Do not treat the whole stretch as finished because the quote already exists or the extractor filed the rest as `narration`.
-
-There is **no expected ratio between `dlgx_` and `dlg_`**: volume is driven by the **canonical graph** and what a **complete playable exchange** needs at scope, not by how much speech the source quoted.
-
-### `arc_agent`
-
-Deepen personal progression supported by canonical events. Prefer intermediate phases
-the source compressed. Do not invent events inside arc prose.
-
-### scene / page / cut / beat / panel agents
-
-Realize the expanded graph at scope. Invent containers/moments you own; do not mint
-missing upstream entities downstream.
-
-## Failure modes
-
-### Failure 1: timid fidelity
-
-You preserve every source fact so cautiously that nothing implied is dramatized. The
-result is accurate and thin.
-
-Correction: **What does this source imply, summarize, skip, or emotionally promise that
-deserves to be fully experienced?** Author that -- without changing which story it is.
-
-### Failure 2: faithful-looking drift
-
-Many defensible additions accumulate until the center has quietly changed.
-
-Correction: after each addition ask -- **is the source's original dramatic center more visible, or less?**
-If less, cut it or save it for CREATIVE.
+Develop what the story promises. Fill what it skips. Strengthen what it implies. Keep the same dramatic center.
