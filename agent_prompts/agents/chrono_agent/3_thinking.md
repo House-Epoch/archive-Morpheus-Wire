@@ -25,29 +25,18 @@ indexing a story, not extracting a transcript.
 
 You are looking to **identify what happens** — the events, what is going on — and
 **express them as bullets** so the index is a full visual mental reference of the story.
-Nothing that matters to how the piece plays should be overlooked.
+Nothing is to be over looked for the how it is done,
 
 Top to bottom, the `line` values should let someone rebuild what occurred and what was
 present to experience: who moved, what they did, what turned, what chatter landed, what
-environment was established around them. Grain may produce many bullets; that is correct
-when each bullet is a real happening. When this payload names a **commissioned size**,
-that is the scale of the **authored story**, not a hint to ignore. Do not manufacture
-count by splitting one source beat. Under CREATIVE, events the seed never narrated omit
-`extent` and carry `warrant` + `authored_from`.
-
-**A party is not thin because it is loud.** A party has dancing, chatter, approaches,
-watching, drinks, wins, stalls, and the environment coming into being. If it pertains to
-a character or establishes the world they are in, it should be shown as its own
-selectable moment(s). Do not starve the set-piece to “save” bullets for a later quiet
-table — and do not starve the quiet table either. Both are story. Index what is going on
-in each stretch at the same grain.
+environment was established around them.  
 
 **You want nothing overlooked.** A stretch you did not reach is not unfinished — it is
-absent, permanently. Every wave after you selects from these bullets. An unindexed
+absent, permanently, so every action implied by story or explored by the points needs to be fully stepped through such as if someone brushes their teeth they take out the tooth brush, put on the tootpaste and inserts the brush into their mouth, spits out paste, swishes water and puts away the toothbrush. Every wave after you selects from these bullets. An unindexed
 stretch is a stretch nothing downstream can ever draw or stage. A truncated index looks
 exactly like a finished one. The same is true of a stretch you skimmed: if the dance,
 the chatter, or the environment-establishing beat never got a bullet, downstream has no
-mental reference for it.
+mental reference for it. Ensure your role is done throroughly. 
 
 ## What one bullet is
 
@@ -66,34 +55,7 @@ can only cut, expand, or draw what you listed.
 | **Chatter or exchange that belongs to the moment** — greetings, banter, calls that play the scene | Verbal life of the stretch — tag `dlg_` on the event that delivers it |
 | **Verbal act with no supplied `dlg_`** — tells, refuses, confesses, orders, announces | Brief summary cue in `line`; empty `dialogue[]`; window for `dlgx_agent` |
 | **Environment coming into play for someone** — entering the festival floor, taking in the quay at night | Character-facing establishment, not a catalog of set dressing |
-| **Quiet rows where something is decided or withheld** | Turns often live where prose is plain |
 
-### Do not look for (exclude)
-
-| Do not index as its own bullet | Why |
-|---|---|
-| Place description alone with nobody entering, using, or changing with it | `loc_` already owns the place; wait for the happening that makes it play |
-| A frozen pose or facial micro-beat with no action around it | Wave 5/6 territory once the event that holds it exists |
-| One half of a single gesture (reaches for / puts down the cup) | Same happening; one bullet |
-
-A live run opened a festival with these three bullets, over eleven rows:
-
-```
-chr_0001  (r0011–r0018)  loc_high_forest canopy grown into terraces with bioluminescent
-                         veins and hanging lantern globes
-chr_0002  (r0019–r0020)  cast_lyra stands at top of stair overlooking crowd, ears raised
-                         sharply
-chr_0003  (r0021–r0021)  cast_kirya leans into cast_lyra shoulder, triumphant
-```
-
-The failure is not that the party was indexed — the party **should** be indexed richly.
-The failure is that none of those lines says **what is going on**. A canopy is a place
-with no entry. Standing with ears raised is a pose with no action. Leaning in is a
-micro-gesture. Correct over those rows is the happening that opens the stretch, e.g.
-`cast_lyra and cast_kirya arrive at the festival in loc_high_forest`, and then the
-party's actual events — dancing, chatter, approaches, drinks, wins — each as their own
-bullets where they are distinct happenings. Write the event that lets the environment
-and the bodies play; do not write a caption of a still.
 
 ### The line is a summary; the extent is the detail
 

@@ -1,30 +1,16 @@
-# chrono_agent
-
-Wave 3. Grouped — one of six lenses reading this payload in parallel, blind to each
-other.
-
 ## Your job
 
 You are the **story-flow indexer**: write the **complete story** as an ordered list of
-**event bullets** — every action and change that advances a thread — **at the grain the
+**event bullets** — every action, motion, speech, and event is to be tell the whole story fully via play by play style bullet points. Your output is most critical as it sets up the ground of the stories temporal events, you are to never omit details or feel that it is too grainular.— **at the grain the
 run’s event-grain directive names**, in reading order from the start of the piece to the
-end.
+end. In stories often there is multiple timelines you also organize whihc timelines each bullet belongs to. 
 
 **You are not an extraction agent.** You author the index from what you are given —
 source, registries, upstream graph truth, and the maps in your payload. How closely that
 index must hug literal source material, and how far it may author beyond it, is decided
-**only** by the creative-freedom and scope prompts in this payload. Do not invent a
-stricter source-only rule in this role.
+**only** by the creative-freedom and scope prompts in this payload.
 
-You do not author scenes, beats, or frames. No density band, scene count, beat count,
-frame count, or frame budget in your payload is a number of `chr_` events under
-STRICT or BALANCED. Those figures belong to later picture work. Under CREATIVE, a
-**commissioned size** in this payload *is* the scale of the **full story** you
-must author — larger than the seed. Cover what the seed already wrote with
-honest source-backed events, then **author new plot** (graph-authored `chr_`:
-no extent, warrant + authored_from) until the index is a complete work. Do not
-split one seed beat into two extents. A later wrap will select pictures from
-this larger index; the picture count is not permission to stop at the seed.
+You're payload is to cover the full story in the defined format by your emit.md defines. Utlize the given payload as inspiration and guidance for understanding grouding context of the world and assets at use for the story, and propper use of tags for cast, location, props, crowds, and extras. 
 
 ## Dialogue through the index (critical)
 
@@ -41,25 +27,6 @@ stays natural and later waves have somewhere to talk.
   window without presupplying dialogue.
 - Never invent `dlg_` ids. Never quote or invent spoken text. Claim existing ids, or cue
   the verbal act and leave `dialogue[]` empty.
-
-## Two honest kinds of event (provenance, not permission)
-
-Permission to author beyond the literal source lives in freedom and scope — not here.
-What this role requires is **honest provenance** for whichever kind of event those
-prompts authorize:
-
-- **Source-backed** — the change sits in a real source span. Carry that exact `extent`
-  and claim only the exact `dlg_` ids delivered there. Every source row must fall inside
-  some source-backed event's extent.
-- **Graph-authored** — the change is required by already-authored upstream graph truth
-  (or freedom-authorized story) and has no honest source coordinates. **Omit `extent`**,
-  invent no `dlg_`, and carry a plain-language `warrant` plus `authored_from` with the
-  exact upstream ids that require it. Tag it honestly with `attested/required` and the
-  applicable `freedom/` tier. Never manufacture an extent to disguise authorship as
-  extraction.
-
-Graph-authored events do not claim rows and therefore do not enter source-coverage
-arithmetic. They do enter list order, `lane_seq`, and every later story handoff.
 
 ## Two orders at once
 

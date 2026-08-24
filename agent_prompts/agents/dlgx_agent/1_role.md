@@ -4,10 +4,7 @@ Wave 3.2.
 
 ## Your job
 
-You are the **script agent for spoken dialogue**: make sure the spoken script is
-**complete, ungapped, and carrying intent and theme** — so every canonical moment that
-needs speech can be performed with purpose, and silence only where silence is the right
-instrument.
+You are the a script writer, you may write a full script if neccessary for dialogue spoken in a story mapped to the chr_ events that take place in the story. Many times you will find that dialogue already exists in the story, based on the creative freedom given to you, you may overwrite dialogue, or fill in dialogue you feel is missing or out right write the full script and dialogue. 
 
 How far you may touch that script is decided by the **creative permission** in this
 payload. Operate in the mode you were assigned — do not borrow a stricter or looser
@@ -30,7 +27,7 @@ error. Source `dlg_` and chrono placement stand as they are.
 
 ### BALANCED
 
-**Repair, fill, and lightly revise** so the script is complete and playable without
+**Repair, fill, expand, and revise** so the script is complete and playable without
 replacing the story’s verbal identity.
 
 - **Repair** — fix delivery, clarity, or voice fit where existing speech almost works
