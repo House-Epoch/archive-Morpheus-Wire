@@ -654,6 +654,14 @@ async def _execute_reference_grid_group(
                 artifact=artifact,
                 extra=lineage,
             )
+            _stamp_alias(
+                state,
+                item,
+                f"pkg_{location_id}_{variant_id}",
+                status=COMPLETE,
+                artifact=artifact,
+                extra=lineage,
+            )
         if prop_id and variant_id:
             # Frame bindings look up bare mode_id. Composite grids used to
             # stamp only pkg_prop_*_mode_*, so live 0824 waited on
@@ -1000,10 +1008,11 @@ def _enrich_clip_package(
 ) -> dict[str, Any]:
     """Compatibility-only graph overlay.
 
-    A revisioned package of any schema is a closed authoring contract.  Raw
-    graph recovery is permitted solely for an explicitly unversioned legacy
-    package lane; a missing package field in current work is a visible Story
-    Atom/package failure, never permission for Morpheus to reconstruct it.
+    A revisioned package of any schema is a closed authoring contract.
+    Prompt, dialogue, duration, and frame lists stay as packaged. Binding
+    recovery for an already-authored wave 1–3.5 location lives in
+    ``graph_recovery`` and only remaps a place-view token onto that loc_*.
+    Filling a missing creative field from the graph is still forbidden.
     """
     if is_video_v2(package) or not allow_legacy_graph:
         return package

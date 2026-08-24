@@ -166,9 +166,16 @@ class MediaRenderReport:
     resolved_dirty: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
 
+    deferred: list[str] = field(default_factory=list)
+
     @property
     def complete(self) -> bool:
         return not self.failures and set(self.expected).issubset(self.completed)
+
+    @property
+    def job_ok(self) -> bool:
+        """Chargeable work had no failures. Waiting siblings are not errors."""
+        return not self.failures
 
     def fail(self, item_id: str, error: str) -> None:
         self.failures.append(item_id)
@@ -177,15 +184,18 @@ class MediaRenderReport:
     def to_dict(self) -> dict[str, Any]:
         return {
             "operation": self.operation,
+            "expected": list(self.expected),
             "expectedCount": len(self.expected),
             "renderedCount": len(self.rendered),
             "rendered": self.rendered,
             "skipped": self.skipped,
+            "deferred": self.deferred,
             "failures": self.failures,
             "itemErrors": self.item_errors,
             "resolvedDirty": self.resolved_dirty,
             "notes": self.notes,
             "complete": self.complete,
+            "jobOk": self.job_ok,
         }
 
 
@@ -407,8 +417,10 @@ class EnsembleMediaRuntime:
         authoritative. The retired v5 planner is not consulted.
         """
         from pipeline.storyatom.packages import (
+            FRAME_CONSUME_ALLOWED_GAP_KINDS,
             LANE_LEGACY_GRAPH,
             PackageReadError,
+            VIDEO_CONSUME_ALLOWED_GAP_KINDS,
             resolve_package_authority,
         )
         from pipeline.storyatom.packages.execute import execute_packages
@@ -417,13 +429,28 @@ class EnsembleMediaRuntime:
             GENERATING,
             QUEUED,
             READY_FOR_GENERATION,
+            SIBLING_SAFE_WAITING,
             STALE,
             WAITING_FOR_PARENT,
             plan_packages,
         )
 
+        allowed_gap_kinds: Collection[str] = ()
+        if operation == "video_generation":
+            allowed_gap_kinds = VIDEO_CONSUME_ALLOWED_GAP_KINDS
+        elif operation == "frame_generation":
+            allowed_gap_kinds = FRAME_CONSUME_ALLOWED_GAP_KINDS
+        elif operation == "reference_build":
+            from pipeline.media.reference_workflow import (
+                REFERENCE_CONSUME_ALLOWED_GAP_KINDS,
+            )
+
+            allowed_gap_kinds = REFERENCE_CONSUME_ALLOWED_GAP_KINDS
         try:
-            authority = resolve_package_authority(self.project_dir)
+            authority = resolve_package_authority(
+                self.project_dir,
+                allowed_gap_kinds=allowed_gap_kinds,
+            )
         except PackageReadError as exc:
             report = MediaRenderReport(operation=operation)
             report.fail("packages", f"{exc.code}: {exc}")
@@ -468,17 +495,20 @@ class EnsembleMediaRuntime:
             ]
         chargeable = []
         preflight = MediaRenderReport(operation=operation)
-        preflight.expected.extend(item.identity for item in planned)
         planned_ids = {item.identity for item in planned}
+        waiting_items = []
         for item in planned:
             if item.readiness in {READY_FOR_GENERATION, STALE}:
                 chargeable.append(item)
+                preflight.expected.append(item.identity)
             elif item.readiness == COMPLETE and force:
                 chargeable.append(item)
+                preflight.expected.append(item.identity)
             elif item.readiness in {COMPLETE, QUEUED, GENERATING}:
                 preflight.skipped.append(item.identity)
                 if item.readiness == COMPLETE:
                     preflight.completed.append(item.identity)
+                    preflight.expected.append(item.identity)
             elif (
                 item.readiness == WAITING_FOR_PARENT
                 and str(item.package.get("parent_package_id") or "") in planned_ids
@@ -487,9 +517,23 @@ class EnsembleMediaRuntime:
                 # replans after each materialized parent and will promote the
                 # child when its declared binding resolves.
                 continue
+            elif item.readiness in SIBLING_SAFE_WAITING:
+                waiting_items.append(item)
             else:
                 preflight.fail(item.identity, item.why())
-        if not chargeable:
+                preflight.expected.append(item.identity)
+        if chargeable:
+            for item in waiting_items:
+                # Live 0824: four clips bound orb_* as location_reference.
+                # Story Atom correctly left them not provider_ready. Failing
+                # those rows used to abort the seven ready siblings.
+                preflight.skipped.append(item.identity)
+                preflight.deferred.append(item.identity)
+                preflight.notes.append(item.why())
+        else:
+            for item in waiting_items:
+                preflight.fail(item.identity, item.why())
+                preflight.expected.append(item.identity)
             preflight.notes.append(
                 "package preflight found no chargeable provider work"
             )
@@ -556,12 +600,28 @@ class EnsembleMediaRuntime:
         report.rendered.extend(family.rendered)
         report.skipped.extend(family.skipped)
         report.completed.extend(family.completed)
-        report.failures.extend([*family.failed, *family.blocked_ids])
+        sibling_blocks = {item.identity for item in waiting_items} | {
+            item.identity
+            for item in family.planned
+            if item.identity in set(family.blocked_ids)
+            and item.readiness in SIBLING_SAFE_WAITING
+        }
+        report.failures.extend(
+            [
+                *family.failed,
+                *[
+                    identity
+                    for identity in family.blocked_ids
+                    if identity not in sibling_blocks
+                ],
+            ]
+        )
         report.item_errors.update(family.item_errors)
         blocked_by_id = {
             item.identity: item.why()
             for item in family.planned
             if item.identity in set(family.blocked_ids)
+            and item.identity not in sibling_blocks
         }
         report.item_errors.update(blocked_by_id)
         report.notes.append("package_native")

@@ -1098,7 +1098,11 @@ async def run_image_generation(
     expected_authoring_revision: str | None = None,
 ) -> WorkflowReport:
     """Draw the stills Story Atom has described, and record what was drawn."""
-    from pipeline.storyatom.packages import PackageReadError, resolve_package_authority
+    from pipeline.storyatom.packages import (
+        FRAME_CONSUME_ALLOWED_GAP_KINDS,
+        PackageReadError,
+        resolve_package_authority,
+    )
 
     try:
         authority = resolve_package_authority(
@@ -1108,7 +1112,7 @@ async def run_image_generation(
             # executable before the scene fan-outs have authored clip plans.
             # Only that explicitly future gap is tolerated here; malformed
             # frame/reference packages still fail closed.
-            allowed_gap_kinds={"clip_plan_missing"},
+            allowed_gap_kinds=FRAME_CONSUME_ALLOWED_GAP_KINDS,
         )
     except PackageReadError as exc:
         report = WorkflowReport(kind="image_generation", stage="frames")
@@ -1179,6 +1183,7 @@ async def _run_package_family(
         GENERATING,
         QUEUED,
         READY_FOR_GENERATION,
+        SIBLING_SAFE_WAITING,
         STALE,
         plan_packages,
     )
@@ -1201,6 +1206,7 @@ async def _run_package_family(
     )
     report.planned = [item.identity for item in planned]
     payable = []
+    waiting_items = []
     for item in planned:
         if item.readiness in {READY_FOR_GENERATION, STALE}:
             payable.append(item)
@@ -1208,13 +1214,20 @@ async def _run_package_family(
             payable.append(item)
         elif item.readiness in {COMPLETE, QUEUED, GENERATING}:
             report.skipped.append(item.identity)
+        elif item.readiness in SIBLING_SAFE_WAITING:
+            waiting_items.append(item)
         else:
-            # Waiting for Story Atom, a parent, a reference, or a user gate is
-            # not a billable retry merely because --force was supplied. Surface
-            # the planner decision without minting a hold the executor cannot
-            # consume.
+            # Waiting for a parent that is not in this batch, or any other
+            # terminal planner state, is not a billable retry merely because
+            # --force was supplied.
             report.fail(item.identity, item.why())
-    if not payable:
+    if payable:
+        for item in waiting_items:
+            report.skipped.append(item.identity)
+            report.notes.append(item.why())
+    else:
+        for item in waiting_items:
+            report.fail(item.identity, item.why())
         report.notes.append(
             "nothing chargeable to render; requested packages are complete, "
             "in flight, or blocked before authorization"
@@ -1284,9 +1297,18 @@ async def _run_package_family(
             family.item_errors.get(failed_id)
             or f"package {kind} render failed",
         )
-    blocked = set(family.blocked_ids)
+    sibling_blocks = {item.identity for item in waiting_items} | {
+        item.identity
+        for item in family.planned
+        if item.identity in set(family.blocked_ids)
+        and item.readiness in SIBLING_SAFE_WAITING
+    }
     reasons = {item.identity: item.why() for item in family.planned}
-    for blocked_id in blocked:
+    for blocked_id in family.blocked_ids:
+        if blocked_id in sibling_blocks:
+            report.skipped.append(blocked_id)
+            report.notes.append(reasons.get(blocked_id, "package is not ready"))
+            continue
         report.fail(blocked_id, reasons.get(blocked_id, "package is not ready"))
     report.notes.extend(family.notes)
     report.notes.extend(family.blocked)
@@ -1309,12 +1331,17 @@ async def run_clip_generation(
     expected_authoring_revision: str | None = None,
 ) -> WorkflowReport:
     """Animate the pictures that carry a Story Atom video leaf."""
-    from pipeline.storyatom.packages import PackageReadError, resolve_package_authority
+    from pipeline.storyatom.packages import (
+        PackageReadError,
+        VIDEO_CONSUME_ALLOWED_GAP_KINDS,
+        resolve_package_authority,
+    )
 
     try:
         authority = resolve_package_authority(
             project_dir,
             expected_authoring_revision=expected_authoring_revision,
+            allowed_gap_kinds=VIDEO_CONSUME_ALLOWED_GAP_KINDS,
         )
     except PackageReadError as exc:
         report = WorkflowReport(kind="clip_generation", stage="clips")

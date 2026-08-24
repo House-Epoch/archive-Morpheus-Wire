@@ -26,6 +26,7 @@ from pipeline.storyatom.packages import (
     PackageLegacyRevisionError,
     PackageRegistry,
     PackageStaleError,
+    VIDEO_CONSUME_ALLOWED_GAP_KINDS,
     load_project_manifest,
     plan_packages,
     resolve_package_authority,
@@ -268,6 +269,56 @@ def test_reference_execution_allows_future_clip_plan_gaps(tmp_path: Path) -> Non
             allowed_gap_kinds=REFERENCE_CONSUME_ALLOWED_GAP_KINDS,
         )
     assert "state_cast_missing@state_florist" in str(blocked.value)
+
+
+def test_video_consume_allows_clip_local_reference_gaps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Live 0824: orb_* location plates must not refuse ready sibling clips."""
+    from pipeline.media import workflow as media_workflow
+
+    project, graph = _project(tmp_path)
+    payload = _manifest(_v2_clip(), revision=REV_A)
+    payload["gaps"] = [
+        {
+            "kind": "video_v2_reference_outside_clip",
+            "where": "clip_scene_0003_0001",
+            "detail": "references.required names loc_united_western_recorders_orb_000",
+        }
+    ]
+    _write(graph, payload)
+
+    authority = resolve_package_authority(
+        project,
+        allowed_gap_kinds=VIDEO_CONSUME_ALLOWED_GAP_KINDS,
+    )
+    assert authority.registry is not None
+
+    with pytest.raises(PackageIncompleteError) as caught:
+        resolve_package_authority(project)
+    assert "video_v2_reference_outside_clip@clip_scene_0003_0001" in str(caught.value)
+
+    observed: dict[str, object] = {}
+
+    async def fake_run_package_family(project_dir, **kwargs):
+        observed.update(kwargs)
+        return media_workflow.WorkflowReport(kind="clip_generation", stage="clips")
+
+    monkeypatch.setattr(media_workflow, "_run_package_family", fake_run_package_family)
+    import asyncio
+
+    report = asyncio.run(
+        media_workflow.run_clip_generation(
+            project,
+            handler=object(),
+            require_spend=False,
+            expected_authoring_revision=REV_A,
+        )
+    )
+
+    assert report.stage == "clips"
+    assert not report.failed
+    assert observed["kind"] == "clip"
 
 
 def test_unversioned_handoff_consume_uses_derived_fingerprint(tmp_path: Path) -> None:

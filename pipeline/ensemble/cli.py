@@ -135,10 +135,10 @@ def _run(args: argparse.Namespace) -> int:
             dirty_only=args.dirty_only,
         )
         print(json.dumps(report.to_dict(), indent=2, ensure_ascii=False), flush=True)
-        # A required item failure is an operation failure even when sibling
-        # items rendered successfully.  The worker must never mark a partial
-        # media plan complete from a zero process exit.
-        return 0 if report.complete else 1
+        # Waiting siblings are not chargeable failures. Recovery, not this
+        # exit, decides whether the lane is finished. A required item
+        # failure is still an operation failure.
+        return 0 if report.job_ok else 1
 
     result = pipeline.run(
         from_phase=args.from_phase,

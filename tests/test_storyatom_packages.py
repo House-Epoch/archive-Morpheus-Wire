@@ -2185,6 +2185,55 @@ async def test_blocked_package_report_is_not_a_false_success(tmp_path: Path) -> 
     assert "waiting_for_reference" in report.item_errors["frame_scene_0001_0001"]
 
 
+@pytest.mark.asyncio
+async def test_waiting_sibling_does_not_fail_ready_package(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from pipeline.ensemble.media_runtime import EnsembleMediaRuntime
+    from pipeline.storyatom.packages.execute import ExecutionReport
+
+    ready_frame = {
+        **FRAME,
+        "reference_bindings": {
+            "cast": [],
+            "presence": [],
+            "props": [],
+            "places": [],
+            "carried": [],
+        },
+    }
+    waiting_frame = {
+        **FRAME,
+        "sequence": 2,
+        "frame_id": "frame_scene_0001_0002",
+    }
+    project = _project_with_handoff(tmp_path, _manifest(ready_frame, waiting_frame))
+    runtime = object.__new__(EnsembleMediaRuntime)
+    runtime.project_dir = project
+    runtime._check_spend = lambda *_args, **_kwargs: None
+
+    async def fake_execute(*_args, **_kwargs):
+        return ExecutionReport(
+            rendered=["frames/composed/ready.png"],
+            completed=["frame_scene_0001_0001"],
+        )
+
+    monkeypatch.setattr(
+        "pipeline.storyatom.packages.execute.execute_packages",
+        fake_execute,
+    )
+
+    report = await runtime._render_packages("frame_generation", ["frame"])
+
+    assert report is not None
+    assert report.complete is True
+    assert report.job_ok is True
+    assert report.expected == ["frame_scene_0001_0001"]
+    assert "frame_scene_0001_0002" in report.skipped
+    assert "frame_scene_0001_0002" in report.deferred
+    assert "frame_scene_0001_0002" not in report.failures
+
+
 def test_adapter_no_longer_lists_pre_handoff_waves_only() -> None:
     from pipeline.storyatom.adapter import STAGE1_WAVES
 

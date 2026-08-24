@@ -35,6 +35,16 @@ FAILED = "failed"
 STALE = "stale"
 WAITING_FOR_PARENT = "waiting_for_parent"
 
+# Clip-local / upstream waits. Ready siblings must still render; an all-waiting
+# family is not a success (see media_runtime / workflow preflight).
+SIBLING_SAFE_WAITING = frozenset(
+    {
+        WAITING_FOR_STORY_ATOM,
+        WAITING_FOR_REFERENCE,
+        AWAITING_USER_GATE,
+    }
+)
+
 _ACTIVE_STATUSES = {QUEUED, GENERATING}
 
 
@@ -387,7 +397,7 @@ def _package_missing_binding_ids(
             else:
                 key_order = {
                     "cast": ("reference_id", "cid", "state_id", "age_id", "cast_id"),
-                    "place": ("cid",),
+                    "place": ("location_id", "cid", "reference_id"),
                     "frame": ("frame_id",),
                 }.get(role, ())
                 target = next(
@@ -484,7 +494,13 @@ def _readiness(
     ):
         return COMPLETE, "legacy_complete_artifact_predates_fingerprints"
     if not record.provider_ready:
-        return WAITING_FOR_STORY_ATOM, "package is not provider_ready"
+        from pipeline.storyatom.packages.clip_runtime import is_video_v2
+
+        recovered = record.kind == "clip" and is_video_v2(record.package) and _graph_recovered(
+            bindings
+        )
+        if not recovered:
+            return WAITING_FOR_STORY_ATOM, "package is not provider_ready"
     if revisioned:
         contract_error = _current_renderer_contract_error(
             record,
@@ -579,6 +595,18 @@ def _readiness(
     if gate_required:
         return AWAITING_USER_GATE, "spend/gate authorization required"
     return READY_FOR_GENERATION, "package valid, bindings resolved, no current artifact"
+
+
+def _graph_recovered(bindings: ResolvedBindings) -> bool:
+    """True when wave 1–3.5 already authored the missing plate identity."""
+    rows = list(bindings.items) + list(bindings.missing)
+    for row in rows:
+        if str(row.get("recovered_from") or "") == "graph":
+            return True
+        keys = row.get("keys")
+        if isinstance(keys, dict) and str(keys.get("recovered_from") or "") == "graph":
+            return True
+    return False
 
 
 def _current_renderer_contract_error(
