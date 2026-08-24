@@ -9,11 +9,22 @@ manifest never mutates graph truth.
 from __future__ import annotations
 
 import json
+import math
 import mimetypes
 import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
+
+from PIL import Image, ImageDraw, ImageFont
+
+_GRID_CELL_W = 480
+_GRID_CELL_H = 270
+_GRID_SEP = 12
+_GRID_LABEL_H = 28
+_GRID_BG = (8, 10, 14)
+_GRID_CHIP = (0, 0, 0)
+_GRID_CHIP_FG = (255, 255, 255)
 
 from pipeline.storyatom.packages.registry import PackageRegistry
 from pipeline.storyatom.production_state import get_artifact, load_production_state
@@ -105,6 +116,90 @@ def _frame_rows(project_dir: Path, scope: str | None) -> list[dict[str, Any]]:
     return rows
 
 
+def _open_rgb(path: Path) -> Image.Image | None:
+    try:
+        image = Image.open(path)
+        image.load()
+        return image.convert("RGB")
+    except Exception:
+        return None
+
+
+def stitch_numbered_scene_grid(rows: list[dict[str, Any]], destination: Path) -> dict[str, Any] | None:
+    """Stitch available stills for one container into a numbered delivery-order grid."""
+    cells: list[tuple[int, str, Image.Image]] = []
+    for row in rows:
+        if not row.get("available"):
+            continue
+        raw = str(row.get("artifact_path") or "").strip()
+        if not raw:
+            continue
+        opened = _open_rgb(Path(raw))
+        if opened is None:
+            continue
+        cells.append((int(row["order"]), str(row["frame_id"]), opened))
+    if not cells:
+        return None
+    count = len(cells)
+    cols = min(4, count)
+    grid_rows = int(math.ceil(count / cols))
+    canvas_w = _GRID_SEP + cols * (_GRID_CELL_W + _GRID_SEP)
+    canvas_h = _GRID_SEP + grid_rows * (_GRID_CELL_H + _GRID_SEP)
+    canvas = Image.new("RGB", (canvas_w, canvas_h), _GRID_BG)
+    draw = ImageDraw.Draw(canvas)
+    try:
+        font = ImageFont.load_default()
+    except Exception:
+        font = None
+    legend: list[dict[str, Any]] = []
+    for index, (order, frame_id, image) in enumerate(cells):
+        col = index % cols
+        row_i = index // cols
+        left = _GRID_SEP + col * (_GRID_CELL_W + _GRID_SEP)
+        top = _GRID_SEP + row_i * (_GRID_CELL_H + _GRID_SEP)
+        fitted = image.copy()
+        fitted.thumbnail((_GRID_CELL_W, _GRID_CELL_H))
+        ox = left + (_GRID_CELL_W - fitted.width) // 2
+        oy = top + (_GRID_CELL_H - fitted.height) // 2
+        canvas.paste(fitted, (ox, oy))
+        chip = f"{order}"
+        bbox = draw.textbbox((0, 0), chip, font=font) if font else (0, 0, 10, 12)
+        tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+        pad = 4
+        draw.rectangle(
+            (left, top, left + tw + pad * 2, top + max(th + pad * 2, _GRID_LABEL_H // 2)),
+            fill=_GRID_CHIP,
+        )
+        draw.text((left + pad, top + pad), chip, fill=_GRID_CHIP_FG, font=font)
+        legend.append({"n": order, "frame_id": frame_id})
+        image.close()
+        fitted.close()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    canvas.save(destination, format="JPEG", quality=90)
+    canvas.close()
+    return {
+        "artifact_path": str(destination.resolve()),
+        "mime": "image/jpeg",
+        "cells": legend,
+    }
+
+
+def _write_container_grids(
+    rows: list[dict[str, Any]], sandbox: Path
+) -> list[dict[str, Any]]:
+    by_container: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        by_container.setdefault(str(row["container_id"]), []).append(row)
+    grids: list[dict[str, Any]] = []
+    for container_id, owned in by_container.items():
+        dest = sandbox / "video_context" / f"{container_id}_grid.jpg"
+        stitched = stitch_numbered_scene_grid(owned, dest)
+        if stitched is None:
+            continue
+        grids.append({"container_id": container_id, **stitched})
+    return grids
+
+
 def write_rendered_frame_context(project_dir: Path | str, *, scope: str | None = None) -> Path | None:
     """Publish current frame renders into the Story Atom sandbox.
 
@@ -117,11 +212,13 @@ def write_rendered_frame_context(project_dir: Path | str, *, scope: str | None =
         return None
     destination = Path(sandbox) / VIDEO_CONTEXT_REL
     destination.parent.mkdir(parents=True, exist_ok=True)
+    frames = _frame_rows(root, scope)
     payload = {
         "format": VIDEO_CONTEXT_FORMAT,
         "scope": scope or "",
         "project_dir": str(root.resolve()),
-        "frames": _frame_rows(root, scope),
+        "frames": frames,
+        "grids": _write_container_grids(frames, Path(sandbox)),
     }
     text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
     staged: Path | None = None
@@ -148,5 +245,6 @@ def write_rendered_frame_context(project_dir: Path | str, *, scope: str | None =
 __all__ = [
     "VIDEO_CONTEXT_FORMAT",
     "VIDEO_CONTEXT_REL",
+    "stitch_numbered_scene_grid",
     "write_rendered_frame_context",
 ]

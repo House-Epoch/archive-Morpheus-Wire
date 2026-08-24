@@ -106,9 +106,12 @@ def test_v2_primary_request_contains_primary_dialogue_only() -> None:
     assert {card["cast_id"] for card in spec.voices} == {"cast_lyra", "cast_lyron"}
 
     motion = clip_owned_prompt(package)
-    assert "0.00–8.00s: Begin from OPENING_ANCHOR. During dlg_001 hold, then travel toward TERMINAL_ANCHOR." in motion
-    assert "1.00–2.50s: cast_lyra, quietly" in motion
-    assert "Primary words only." not in motion
+    assert "Begin from OPENING_ANCHOR. During dlg_001 hold, then travel toward TERMINAL_ANCHOR." in motion
+    assert '1.00–2.50s: Lyra, quietly: "Primary words only."' in motion
+    assert "[MOTION TIMELINE — STORY ATOM PRIMARY]" not in motion
+    assert '"kind": "frame_hold"' not in motion
+    spoken = next(line for line in motion.splitlines() if line.startswith("1.00–2.50s:"))
+    assert "dlg_001" not in spoken
     assert "Extension words only." not in motion
     assert "cast_lyra: pitch mid" not in motion
     assert "[STORY ATOM VIDEO PACKAGE]" not in motion
@@ -187,11 +190,14 @@ def test_v2_provider_prompt_is_timestamped_performance_and_light() -> None:
 
     prompt = clip_owned_prompt(package)
 
-    assert "0.00–2.00s: frame hold" in prompt
-    assert "2.00–5.50s: reaction" in prompt
-    assert "5.50–8.00s: frame transition" in prompt
-    assert "Overall: Begin from OPENING_ANCHOR. During dlg_001 hold, then travel toward TERMINAL_ANCHOR." in prompt
-    assert "1.00–2.50s: cast_lyra, quietly" in prompt
+    assert "Begin from OPENING_ANCHOR. During dlg_001 hold, then travel toward TERMINAL_ANCHOR." in prompt
+    assert "0.00–2.00s: frame hold" not in prompt
+    assert "2.00–5.50s: reaction" not in prompt
+    assert "5.50–8.00s: frame transition" not in prompt
+    assert "[MOTION TIMELINE — STORY ATOM PRIMARY]" not in prompt
+    assert '"kind": "frame_hold"' not in prompt
+    assert '"start_s": 0.0' not in prompt
+    assert '1.00–2.50s: Lyra, quietly: "Primary words only."' in prompt
     assert "Light: Hard side light from the booth window." in prompt
     assert "hour=night" not in prompt
     assert "shadow=" not in prompt
@@ -210,6 +216,79 @@ def test_v2_provider_prompt_is_timestamped_performance_and_light() -> None:
     assert "frame_id=frame_001" not in prompt
     assert "REFERENCE PLAN" not in prompt
     assert '"start_s"' not in prompt
+
+
+def test_v2_timestamped_direction_is_sent_as_the_prompt_body() -> None:
+    package = _package()
+    package["motion"]["direction"] = (
+        "attribute-image-1\n"
+        "0.00–2.00s: Medium shot in the control room. Lyra stands at the console, "
+        "hands on the board, facing slightly toward camera. Soft practical overhead light.\n"
+        "2.00–5.50s: She turns from the board as the spoken beat lands, weight settling. "
+        "Camera holds the same medium frame.\n"
+        "5.50–8.00s: Camera drifts toward the terminal-anchor framing. She reaches the mark.\n"
+        "Overall style: Continuous live-action performance between the approved anchors. "
+        "No on-screen text. Atmospheric room tone and expressed sfx only."
+    )
+    package["motion"]["timeline"] = [
+        {"kind": "frame_hold", "start_s": 0.0, "end_s": 2.0, "frame_ids": ["frame_001"]},
+        {"kind": "reaction", "start_s": 2.0, "end_s": 5.5},
+        {"kind": "frame_transition", "start_s": 5.5, "end_s": 8.0, "frame_ids": ["frame_003"]},
+    ]
+
+    prompt = clip_owned_prompt(package)
+
+    assert prompt.startswith("attribute-image-1")
+    assert "0.00–2.00s: Medium shot in the control room." in prompt
+    assert "2.00–5.50s: She turns from the board as the spoken beat lands" in prompt
+    assert "Overall style: Continuous live-action" in prompt
+    assert "0.00–2.00s: frame hold" not in prompt
+    assert "Overall: Begin from OPENING_ANCHOR" not in prompt
+    assert '1.00–2.50s: Lyra, quietly: "Primary words only."' in prompt
+    assert prompt.index("0.00–2.00s:") < prompt.index("1.00–2.50s:") < prompt.index("2.00–5.50s:")
+    assert "dlg_001" not in prompt
+
+
+def test_v2_mmss_clock_lines_are_timestamped_prose() -> None:
+    package = _package()
+    package["motion"]["direction"] = (
+        "00:00-00:03s Abby walks through the door\n"
+        "00:03-00:06s she sits"
+    )
+    package["motion"]["timeline"] = []
+
+    prompt = clip_owned_prompt(package)
+
+    assert "0.00–3.00s: Abby walks through the door" in prompt
+    assert "0.00–6.00s: she sits" not in prompt
+    assert "3.00–6.00s: she sits" in prompt
+    assert "frame hold" not in prompt
+    assert "[MOTION TIMELINE" not in prompt
+
+
+def test_v2_timestamped_direction_is_sliced_for_overflow_windows() -> None:
+    package = _package()
+    package["duration_s"] = 14
+    package["motion"]["direction"] = (
+        "attribute-image-1\n"
+        "0.00–10.00s: Hold the opening mark under the approved light.\n"
+        "10.00–14.00s: Camera settles on the terminal-anchor framing.\n"
+        "Overall style: Continuous live-action. No on-screen text."
+    )
+    package["motion"]["timeline"] = [
+        {"kind": "frame_hold", "start_s": 0.0, "end_s": 10.0},
+        {"kind": "frame_transition", "start_s": 10.0, "end_s": 14.0},
+    ]
+
+    primary_s, prompts, durations = _v2_primary_overflow_transport(package, 14)
+
+    assert primary_s == 10
+    assert durations == (4.0,)
+    assert "attribute-image-1" not in prompts[0]
+    assert "0.00–4.00s: Camera settles on the terminal-anchor framing." in prompts[0]
+    assert "Hold the opening mark" not in prompts[0]
+    assert "Overall style: Continuous live-action." in prompts[0]
+    assert "Keep going." not in prompts[0]
 
 
 def test_v2_provider_prompt_keeps_frame_light_to_one_short_clause() -> None:

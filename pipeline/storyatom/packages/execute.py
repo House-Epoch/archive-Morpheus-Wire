@@ -44,6 +44,7 @@ from pipeline.video_clip_preset import lead_with_video_clip_prefix
 from pipeline.storyatom.graph_operations import execute_graph_reference_operations
 from pipeline.storyatom.packages.clip_runtime import (
     VIDEO_V2_PROVIDER_PRESET,
+    _direction_is_timestamped_prose,
     clip_owned_prompt,
     clip_runtime_spec,
     format_v2_provider_prose,
@@ -1405,10 +1406,12 @@ def _v2_extension_transport(
         if end > total:
             raise RuntimeError(f"v2 extension.timeline[{index}] exceeds authored {total:g}s budget")
     if total > max_window and not motion_rows:
-        raise RuntimeError(
-            "v2 logical extension requires multiple provider calls but carries no authored extension.timeline; "
-            "Morpheus refuses to duplicate or invent Motion across transport windows"
-        )
+        extension_direction = str(extension.get("motion_direction") or "")
+        if not _direction_is_timestamped_prose(extension_direction):
+            raise RuntimeError(
+                "v2 logical extension requires multiple provider calls but carries no authored extension.timeline; "
+                "Morpheus refuses to duplicate or invent Motion across transport windows"
+            )
 
     windows: list[tuple[float, float]] = []
     cursor = 0.0
