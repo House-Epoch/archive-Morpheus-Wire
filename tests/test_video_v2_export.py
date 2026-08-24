@@ -6,6 +6,8 @@ from types import SimpleNamespace
 import pytest
 
 from pipeline.media import export as media_export
+from pipeline.storyatom.packages import VIDEO_CONSUME_ALLOWED_GAP_KINDS
+from pipeline.storyatom.packages.clip_runtime import VIDEO_V2_SCHEMA
 
 
 class _FakeStoryAtom:
@@ -65,6 +67,42 @@ async def test_three_frame_aliases_export_one_logical_clip(monkeypatch, tmp_path
     assert report.rendered == ["video/export/final.mp4"]
     _args, stamped = sa.stamps[-1]
     assert stamped["ordered_clip_artifacts"] == ["video/clips/clip_A.mp4", "video/clips/clip_B.mp4"]
+
+
+def test_v2_export_allows_sibling_safe_video_gaps(monkeypatch, tmp_path) -> None:
+    """Ready clips must still stitch when a sibling left a clip-local plate gap."""
+    seen: dict[str, object] = {}
+    record = SimpleNamespace(
+        identity="clip_ready",
+        sequence=1,
+        package={"schema": VIDEO_V2_SCHEMA, "clip_id": "clip_ready"},
+    )
+
+    class Registry:
+        def clips_in_order(self):
+            return [record]
+
+    def authority(*_args, **kwargs):
+        seen.update(kwargs)
+        return SimpleNamespace(lane="video_v2_package", registry=Registry())
+
+    monkeypatch.setattr(media_export, "resolve_package_authority", authority)
+    monkeypatch.setattr(
+        media_export,
+        "plan_packages",
+        lambda *_args, **_kwargs: [
+            SimpleNamespace(
+                identity="clip_ready",
+                readiness="complete",
+                production={"video_artifact_id": "video/clips/clip_ready.mp4"},
+            )
+        ],
+    )
+    sa = SimpleNamespace(project_dir=tmp_path, production={})
+    ids, rels = media_export._v2_export_rows(sa, "film")
+    assert seen["allowed_gap_kinds"] == VIDEO_CONSUME_ALLOWED_GAP_KINDS
+    assert ids == ["clip_ready"]
+    assert rels == ["video/clips/clip_ready.mp4"]
 
 
 @pytest.mark.asyncio

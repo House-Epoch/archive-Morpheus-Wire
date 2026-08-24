@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 import pipeline.media.export as media_export
+from pipeline.storyatom.packages import VIDEO_CONSUME_ALLOWED_GAP_KINDS
 from pipeline.storyatom.packages.clip_runtime import VIDEO_V2_SCHEMA
 from pipeline.storyatom.packages.execute import _v2_extension_transport, clip_owned_prompt
 from pipeline.storyatom.packages.resolver import binding_requirements
@@ -213,5 +214,6 @@ def test_v2_export_rejects_stale_alias_and_threads_expected_revision(
     )
 
     assert seen["expected_authoring_revision"] == "sha256:current"
+    assert seen["allowed_gap_kinds"] == VIDEO_CONSUME_ALLOWED_GAP_KINDS
     assert ids == ["pkg_clip_a"]
     assert rels == [""]
