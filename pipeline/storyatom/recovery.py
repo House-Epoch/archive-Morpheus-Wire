@@ -785,6 +785,37 @@ def reference_package_status(sa: StoryAtomGraph) -> ProductionSetStatus | None:
                 }
             )
             continue
+        rendered = bool(
+            sa._artifact_available(identity, "image_artifact_id")
+            or sa._artifact_available(identity, "video_artifact_id")
+        )
+        if (
+            rendered
+            and readiness
+            in {
+                "waiting_for_story_atom",
+                "waiting_for_reference",
+                "waiting_for_parent",
+                "awaiting_user_gate",
+            }
+        ):
+            # Live 0824: prop modes existed as pkg_prop_*_mode_* while the
+            # planner still called the frame waiting_for_reference. A durable
+            # still must not keep the references lane incomplete after export.
+            complete.append(identity)
+            decisions.append(
+                {
+                    "packageId": identity,
+                    "detail": f"{identity}: durable artifact already present",
+                    **_safe_execution_contract(
+                        lane="references",
+                        readiness="complete",
+                        reason_code="fingerprints_match",
+                        retryable=False,
+                    ),
+                }
+            )
+            continue
         if readiness == "complete":
             complete.append(identity)
         elif readiness == "failed":

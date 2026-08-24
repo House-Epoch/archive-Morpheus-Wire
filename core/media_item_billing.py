@@ -303,9 +303,26 @@ class MediaItemLease:
             raise MediaItemBillingError("media item settlement persistence unavailable")
         routed_metadata: dict[str, Any] = {}
         if actual_cost_usd is None:
-            actual, settled_credits, routed_metadata = await self._routed_usage_cost(
-                persistence
-            )
+            try:
+                actual, settled_credits, routed_metadata = await self._routed_usage_cost(
+                    persistence
+                )
+            except MediaItemBillingError:
+                durable = str(
+                    artifact_content_hash or self.reconciled_artifact_hash or ""
+                ).strip()
+                if not durable:
+                    raise
+                # Live 0824 clip_scene_0003_0001: the mp4 was already written,
+                # then usage rows lagged and settlement aborted the whole
+                # video job. Keep the durable media and settle the reserved
+                # ceiling so siblings can continue.
+                actual = max(0.0, float(self.max_cost_usd or 0.0))
+                settled_credits = unit_credits_billed(actual)
+                routed_metadata = {
+                    "usage_attribution": "deferred_reserved_ceiling",
+                    "usage_row_count": 0,
+                }
             if not provider_request_id:
                 request_ids = routed_metadata.get("provider_request_ids") or []
                 provider_request_id = str(request_ids[-1] if request_ids else "") or None

@@ -607,6 +607,13 @@ async def _render_pages(
                     ),
                 )
             except MediaItemBillingError:
+                if provider_completed:
+                    LOGGER.warning(
+                        "media_item_settlement_deferred cid=%s",
+                        page_id,
+                        exc_info=True,
+                    )
+                    continue
                 raise
             except Exception as exc:  # noqa: BLE001 - one page must not kill siblings
                 if lease.enabled and not provider_completed:
@@ -776,6 +783,13 @@ async def _render_images(
                     ),
                 )
             except MediaItemBillingError:
+                if provider_completed:
+                    LOGGER.warning(
+                        "media_item_settlement_deferred cid=%s",
+                        unit.cid,
+                        exc_info=True,
+                    )
+                    continue
                 raise
             except Exception as exc:  # noqa: BLE001 - one unit must not kill the run
                 if lease.enabled and not provider_completed:
@@ -981,6 +995,13 @@ async def _render_clips(
                     ),
                 )
             except MediaItemBillingError:
+                if provider_completed:
+                    LOGGER.warning(
+                        "media_item_settlement_deferred cid=%s",
+                        unit.cid,
+                        exc_info=True,
+                    )
+                    continue
                 raise
             except Exception as exc:  # noqa: BLE001 - one unit must not kill the run
                 if lease.enabled and not provider_completed:

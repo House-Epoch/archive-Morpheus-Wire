@@ -123,7 +123,7 @@ Rolling back is the same flow with an older `<sha>` in step 2.
   fixes from `64d430e`; and adds the video no-overlay clause below). Bump via
   `python scripts/bump_story_atom.py` after checking out the vendor sha.
 
-  `482e49de` (story-atom #83) tells `clip_planner_agent`, `video_acting_agent`,
+  `1c8967c` (story-atom #83, merged) tells `clip_planner_agent`, `video_acting_agent`,
   and `video_motion_agent` that timestamps, dialogue IDs, and bearing keys are
   scheduling, never on-screen text, and that clip planner must put bound
   `cast_state` and `location_reference` plates on `references.required`. Motion

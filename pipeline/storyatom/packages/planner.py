@@ -363,20 +363,41 @@ def _package_missing_binding_ids(
             keys = missing.get("keys") if isinstance(missing.get("keys"), dict) else {}
             # Cast variants are independent reference units. Props render as a
             # single all-states grid, so prop_id precedes mode_id.
-            key_order = {
-                "cast": ("reference_id", "cid", "state_id", "age_id", "cast_id"),
-                "prop": ("reference_id", "cid", "mode_id", "prop_id"),
-                "place": ("cid",),
-                "frame": ("frame_id",),
-            }.get(role, ())
-            target = next(
-                (
-                    str(keys.get(key) or "").strip()
-                    for key in key_order
-                    if str(keys.get(key) or "").strip()
-                ),
-                "",
-            )
+            if role == "prop":
+                # Frame bindings name mode_id. Composite grids stamp
+                # pkg_prop_*_mode_*. Recovery used to ask render_references
+                # for the bare mode cid, which is not a package identity, so
+                # the still already on disk never regenerated an alias and
+                # frames stayed waiting_for_reference (live 0824 Sinatra).
+                prop_id = str(keys.get("prop_id") or keys.get("cid") or "").strip()
+                mode_id = str(keys.get("mode_id") or keys.get("reference_id") or "").strip()
+                package_id = f"pkg_{prop_id}_{mode_id}" if prop_id and mode_id else ""
+                known = {
+                    record.identity
+                    for record in registry.of_kind("prop_variant", "prop_base")
+                }
+                target = next(
+                    (
+                        candidate
+                        for candidate in (package_id, mode_id, prop_id)
+                        if candidate and candidate in known
+                    ),
+                    package_id or mode_id or prop_id,
+                )
+            else:
+                key_order = {
+                    "cast": ("reference_id", "cid", "state_id", "age_id", "cast_id"),
+                    "place": ("cid",),
+                    "frame": ("frame_id",),
+                }.get(role, ())
+                target = next(
+                    (
+                        str(keys.get(key) or "").strip()
+                        for key in key_order
+                        if str(keys.get(key) or "").strip()
+                    ),
+                    "",
+                )
             if target and target not in missing_ids:
                 missing_ids.append(target)
     return tuple(missing_ids)

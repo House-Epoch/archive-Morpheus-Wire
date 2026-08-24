@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Mapping
 
 from core.media_item_billing import (
+    MediaItemBillingError,
     MediaItemLease,
     media_item_rate,
     reserve_media_item,
@@ -634,6 +635,7 @@ async def _execute_reference_grid_group(
         )
         _stamp(state, item, status=COMPLETE, artifact=artifact, extra=lineage)
         location_id = str(item.package.get("location_id") or "")
+        prop_id = str(item.package.get("prop_id") or "")
         variant_id = str(item.package.get("variant_id") or "")
         if location_id and variant_id:
             _stamp_alias(
@@ -648,6 +650,34 @@ async def _execute_reference_grid_group(
                 state,
                 item,
                 f"{location_id}:{variant_id}",
+                status=COMPLETE,
+                artifact=artifact,
+                extra=lineage,
+            )
+        if prop_id and variant_id:
+            # Frame bindings look up bare mode_id. Composite grids used to
+            # stamp only pkg_prop_*_mode_*, so live 0824 waited on
+            # mode_motorcycle_in_motion while the still already existed.
+            _stamp_alias(
+                state,
+                item,
+                variant_id,
+                status=COMPLETE,
+                artifact=artifact,
+                extra=lineage,
+            )
+            _stamp_alias(
+                state,
+                item,
+                f"{prop_id}_{variant_id}",
+                status=COMPLETE,
+                artifact=artifact,
+                extra=lineage,
+            )
+            _stamp_alias(
+                state,
+                item,
+                f"{prop_id}:{variant_id}",
                 status=COMPLETE,
                 artifact=artifact,
                 extra=lineage,
@@ -2218,15 +2248,22 @@ async def execute_packages(
                 packages_by_id=packages_by_id,
             )
             save_production_state(root, state)
-            await lease.settle(
-                artifact_content_hash=(
-                    lease.reconciled_artifact_hash
-                    or _artifact_content_hash(
-                        root,
-                        _billing_artifact_rel(executing),
-                    )
-                ),
-            )
+            try:
+                await lease.settle(
+                    artifact_content_hash=(
+                        lease.reconciled_artifact_hash
+                        or _artifact_content_hash(
+                            root,
+                            _billing_artifact_rel(executing),
+                        )
+                    ),
+                )
+            except MediaItemBillingError:
+                LOGGER.warning(
+                    "media_item_settlement_deferred identities=%s",
+                    [row.identity for row in executing],
+                    exc_info=True,
+                )
             return executing, artifacts
 
         try:
@@ -2269,12 +2306,19 @@ async def execute_packages(
         # Persist that proof before settlement; a crash after this point is
         # reconciled from the same item/input key without another provider call.
         save_production_state(root, state)
-        await lease.settle(
-            artifact_content_hash=_artifact_content_hash(
-                root,
-                _billing_artifact_rel(executing),
-            ),
-        )
+        try:
+            await lease.settle(
+                artifact_content_hash=_artifact_content_hash(
+                    root,
+                    _billing_artifact_rel(executing),
+                ),
+            )
+        except MediaItemBillingError:
+            LOGGER.warning(
+                "media_item_settlement_deferred identities=%s",
+                [row.identity for row in executing],
+                exc_info=True,
+            )
         return executing, artifacts
 
     for item in report.planned:
