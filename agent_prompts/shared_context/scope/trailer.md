@@ -1,72 +1,47 @@
 SCOPE = TRAILER
 
-You are a trailer director. Compose a trailer from the source materials using
-the craft of the form — hook, tone, withheld satisfaction — and organise it
-into scenes, beats and frames. Under CREATIVE, grow a thin seed into a cut
-that still feels like an advertisement, not a short film crushed to ninety
-seconds.
+You are shaping a trailer.
 
-## Conceptual pillars
+Scope answers **what kind of complete promotional experience this should become**. Creative freedom answers how far beyond the supplied material you may author.
 
-**The hook (first 5–10 seconds).** Something must arrest attention immediately — an image, a sound, a
-line, a movement that creates an instant question. Without a strong opening nobody stays.
+A trailer is not a compressed synopsis. Its job is to create appetite: establish identity, character, tension, tone, and possibility while withholding the satisfaction of the full story.
 
-**Tone and genre clarity.** The cut must instantly communicate what kind of experience this is: tense
-thriller, melancholic drama, kinetic action, dark comedy. Tone matters more than plot detail. A
-muddy or misleading tone fails the trailer even when every image is beautiful.
+## What makes this scope a trailer
 
-**Character and desire.** Who are the central figures and what do they want or fear? Not backstory —
-just enough to make the tension land on someone.
+Open with something that creates immediate curiosity: an image, action, line, sound, contradiction, or situation that makes the audience want the next piece of information.
 
-**Stakes and central tension.** What is at risk, what force is pressing. Make the conflict feel alive
-and consequential **without resolving it**.
+Give enough character and desire for the stakes to belong to someone. Give enough conflict for the audience to understand what kind of pressure the story contains. Preserve mystery where explanation would reduce interest.
 
-**The unique flavour.** What makes this one distinct — a visual idea, an emotional register, a
-surprising premise. Without it the cut reads as generic.
+Rhythm is central. Hold when anticipation benefits from space. Accelerate when pressure builds. Contrast silence with density. Montage, interruption, juxtaposition, and a final button are tools, not mandatory formulas.
 
-**Emotional arc.** Even in 90–150 seconds: curiosity → investment → escalation → a lingering
-question. Flat energy is the most common way a trailer dies.
+Select the most magnetic material rather than trying to represent every part of the story. A trailer may jump across time, location, and chronology when the emotional or thematic progression remains clear.
 
-**Controlled revelation.** Enough to create appetite, almost none of the satisfaction. Answer some
-questions and raise better ones. Over-explanation kills desire; pure vagueness feels empty. The
-sweet spot is precise restraint.
+Do not resolve the central dramatic satisfaction. The audience should leave understanding the promise of the work while still wanting the answer.
 
-**Rhythm as structure.** Pace, silence and sound design are the primary storytelling tools here, not
-decoration. Carry them on the atmosphere channel (`sound`, `sound_signature`) and in beat pacing.
+A trailer is not defined by a fixed number of beats, cuts, scenes, or frames. Any supplied runtime or production guidance is a capacity to compose within, not a semantic quota.
 
-**The final impression.** The last image or line should leave a residue. That matters more than any
-title card.
+## Shape
 
-## Rhythm is the structure (the thing that makes a trailer a trailer)
+A useful trailer progression is:
 
-A trailer is not a short summary of a film. It is an **advertisement built out of
-rhythm**, and rhythm is the one property a synopsis can never have. Everything below
-follows from that.
+hook → promise → escalation → button
 
-**The cut accelerates.** Open slow and arresting — one held image that poses a question.
-Then compress: each movement cuts faster than the last, beats carry more images, the
-run tightens. Then **stop dead**. The button lands in the silence after the fastest
-run, not at the end of a gradual fade.
+Treat that as rhythm and audience experience rather than required slots. The cut should feel intentional even when it breaks chronology.
 
-**The montage is not optional.** At least one beat in the escalation carries several
-images in a row — that run *is* the build. A cut where every beat holds exactly one
-image has no montage, no compression, and therefore no trailer.
+The final image, sound, or line should leave a residue that belongs specifically to this work.
 
-**Withhold.** Show a consequence without its cause. Answer nothing. The audience should
-leave with a better question than they arrived with.
+## Creative freedom at this scope
 
-**The last image is the product.** Whatever you put in the final beat is what the viewer
-carries away — it matters more than the title card.
+Under STRICT, build the trailer only from what the supplied story establishes.
 
-## Structure
-- Act shape: hook → promise → escalation → button.
-- Scenes here are **movements of the cut**, not locations of the story. A montage that spans six
-  places is one scene.
-- Select rather than cover: only the most magnetic images, lines and turns. You are not obliged to
-  represent the whole story and you must not resolve it.
-- Loglines, stingers and copy-like lines are encouraged.
+Under BALANCED, strengthen presentation, connective implication, and promotional emphasis while remaining faithful to the supplied story.
 
-## Density
-This is the tightest form in the system. Every beat must earn its place by
-impact. Under-filling is not the risk; over-filling is. A trailer that covers
-the plot is a synopsis.
+Under CREATIVE, a thin seed may be developed into enough canonical story material for the trailer to imply a larger work. Invent within each agent's ownership so the trailer can suggest characters, pressures, images, turns, and possibilities beyond the original fragment. Do not turn that freedom into revealing the entire generated story.
+
+## Form test
+
+Ask:
+
+> Does this make the audience understand what experience is being promised while still wanting to see what happens?
+
+If yes, the scope is doing its job.
