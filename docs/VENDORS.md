@@ -113,7 +113,7 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Tracks **`main`** @ `35f6f9deef8737f9ae7f8787cda35d8f4c45e762` (keeps the
+- Tracks **`main`** @ `7d472e14d3a86e9f5b84c40735650ccb75c0fe6b` (keeps the
   `64eba8f` acting contract; restores Python 3.11 import for the outline and
   scripts packet writers, which `SyntaxError`ed on the deploy runtime and took
   every `atom_outline` job down; restores the `7e42b1a` extras/presence
@@ -123,6 +123,11 @@ Rolling back is the same flow with an older `<sha>` in step 2.
   fixes from `64d430e`; and adds the video no-overlay clause, wrap
   contract, wrap-debt re-ask, and the timestamped clip-prompt contract below). Bump via
   `python scripts/bump_story_atom.py` after checking out the vendor sha.
+
+  `7d472e1` (story-atom #87) indexes existing `age_` and `mode_` nodes when
+  packaging references. A wardrobe that cites an age the cast already wrote,
+  or a `mode_` whose owned cid names its prop, is packaged even if the parent
+  list omitted it. Morpheus still does not invent ages or modes.
 
   `35f6f9d` (story-atom #86) makes location interiors and exteriors mandatory
   in the role and emit prompts. When a roster declare is refused for unpaid

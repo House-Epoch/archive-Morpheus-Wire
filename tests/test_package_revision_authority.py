@@ -270,6 +270,19 @@ def test_reference_execution_allows_future_clip_plan_gaps(tmp_path: Path) -> Non
         )
     assert "state_cast_missing@state_florist" in str(blocked.value)
 
+    payload["gaps"] = [
+        {"kind": "state_age_variant_missing", "where": "state_mei_escape_bridal"},
+        {"kind": "prop_mode_not_declared_by_parent", "where": "mode_bronze_shears_pruning"},
+    ]
+    _write(graph, payload)
+    allowed = resolve_package_authority(
+        project,
+        allowed_gap_kinds=REFERENCE_CONSUME_ALLOWED_GAP_KINDS,
+    )
+    assert allowed.registry is not None
+    assert "state_age_variant_missing" in REFERENCE_CONSUME_ALLOWED_GAP_KINDS
+    assert "prop_mode_not_declared_by_parent" in REFERENCE_CONSUME_ALLOWED_GAP_KINDS
+
 
 def test_video_consume_allows_clip_local_reference_gaps(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

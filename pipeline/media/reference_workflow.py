@@ -121,6 +121,11 @@ _UPLOAD_IDENTITY_LOCK = (
 REFERENCE_CONSUME_ALLOWED_GAP_KINDS = (
     "location_reference_description_missing",
     "clip_plan_missing",
+    # Parent list omitted an age_/mode_ the child already pointed at. Story
+    # Atom packaging now indexes those nodes; keep consume unblocked when an
+    # older handoff still reports the list-sync gap.
+    "state_age_variant_missing",
+    "prop_mode_not_declared_by_parent",
 )
 _PACKAGE_REFERENCE_KINDS = frozenset({
     "cast_base", "cast_variant", "prop_base", "prop_variant",
