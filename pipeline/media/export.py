@@ -254,6 +254,40 @@ async def _export_comic(
     report.completed.append(item_id)
 
 
+def _clip_file_rel(project_dir: Path, *candidates: str) -> str:
+    """First existing rendered clip path, otherwise empty."""
+    for candidate in candidates:
+        rel = str(candidate or "").strip().replace("\\", "/")
+        if not rel:
+            continue
+        path = project_dir / rel
+        if path.is_file() and path.stat().st_size > 0:
+            return rel
+    return ""
+
+
+def _v2_export_artifact(
+    project_dir: Path,
+    record: Any,
+    item: Any | None,
+) -> str:
+    """Use the rendered clip whenever a file exists, even if it is not COMPLETE.
+
+    Dialogue QA, fingerprint staleness, and in-flight statuses must not pull a
+    packaged clip out of the assembled film. The file is the export input.
+    """
+    production = item.production if item is not None else {}
+    stamped = str(production.get("video_artifact_id") or "").strip()
+    if stamped:
+        return stamped
+    clip_id = str(record.package.get("clip_id") or record.identity or "").strip()
+    return _clip_file_rel(
+        project_dir,
+        f"video/clips/{record.identity}.mp4",
+        f"video/clips/{clip_id}.mp4" if clip_id else "",
+    )
+
+
 def _v2_export_rows(
     sa: StoryAtomGraph,
     scope: str,
@@ -296,11 +330,9 @@ def _v2_export_rows(
     rels: list[str] = []
     for record in records:
         ids.append(record.identity)
-        item = planned.get(record.identity)
-        rel = ""
-        if item is not None and item.readiness == COMPLETE:
-            rel = str(item.production.get("video_artifact_id") or "").strip()
-        rels.append(rel)
+        rels.append(
+            _v2_export_artifact(sa.project_dir, record, planned.get(record.identity))
+        )
     return ids, rels
 
 
@@ -354,13 +386,21 @@ async def _export_video(
             logical_ids = [clip_id for clip_id, _ in selected]
             v2_rels = [rel for _, rel in selected]
             partial = len(logical_ids) < len(all_logical_ids)
+        present = [
+            (clip_id, rel)
+            for clip_id, rel in zip(logical_ids, v2_rels)
+            if rel
+        ]
         missing_ids = [clip_id for clip_id, rel in zip(logical_ids, v2_rels) if not rel]
-        if missing_ids:
-            error = "missing complete clips: " + ", ".join(missing_ids)
+        if not present:
+            error = "missing complete clips: " + ", ".join(missing_ids or ["all clips"])
             sa.stamp_export(scope, status="failed", error=error)
             report.fail(item_id, error)
             return
-        rels = list(v2_rels)
+        if missing_ids:
+            partial = True
+        logical_ids = [clip_id for clip_id, _ in present]
+        rels = [rel for _, rel in present]
         ordered_frame_ids: list[str] = []
         for clip_id in logical_ids:
             row = sa.clip_plan_row_for(clip_id)
