@@ -507,6 +507,45 @@ class VideoV2IntakeTests(unittest.TestCase):
         self.assertFalse(motion.problems)
         self.assertEqual([path for path, _mime in motion_client.images], [first, second])
 
+    def test_motion_receives_numbered_scene_grid_when_published(self) -> None:
+        first, second = self._write_manifest()
+        grid = self.root / "video_context" / "scene_0001_grid.jpg"
+        grid.write_bytes(b"grid")
+        manifest = self.root / "video_context" / "rendered_frames.json"
+        payload = json.loads(manifest.read_text(encoding="utf-8"))
+        payload["grids"] = [{
+            "container_id": "scene_0001",
+            "artifact_path": str(grid),
+            "mime": "image/jpeg",
+            "cells": [
+                {"n": 1, "frame_id": self.frames[0]},
+                {"n": 2, "frame_id": self.frames[1]},
+            ],
+        }]
+        manifest.write_text(json.dumps(payload), encoding="utf-8")
+        opener = f"video_{self.frames[0]}"
+        self.store.patch_field(
+            opener, "video_clip_plan_v2", self._clip_plan(),
+            author="clip_planner_agent", run="r",
+        )
+        self.store.patch_field(
+            opener, "video_acting_plan_v2", self._acting_plan(),
+            author="video_acting_agent", run="r",
+        )
+        motion_client = _CapturingClient({
+            "patches": [{"cid": opener, "field": "video_motion_plan_v2", "value": self._motion_plan()}],
+            "has_more": False,
+        })
+        motion = asyncio.run(call_agent(
+            spec=AGENTS["video_motion_agent"], payload=self._payload(), client=motion_client,
+            store=self.store, run="r", subject="scene_0001",
+        ))
+        self.assertFalse(motion.problems)
+        self.assertEqual([path for path, _mime in motion_client.images], [grid])
+        self.assertIn("NUMBERED SCENE GRID", motion_client.user)
+        self.assertIn(f"cell 1: frame `{self.frames[0]}`", motion_client.user)
+        self.assertEqual(first.is_file() and second.is_file(), True)
+
     def test_predecessor_container_mismatch_blocks_paid_call(self) -> None:
         opener = f"video_{self.frames[0]}"
         wrong = self._clip_plan()

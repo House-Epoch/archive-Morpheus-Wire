@@ -42,6 +42,23 @@ No canonical line may be omitted, duplicated between sibling clips, placed in bo
 
 The exact text belongs to the canonical dialogue node. In your authoritative output, identify dialogue by `dialogue_id`; do not create a second authoritative copy of the words.
 
+Your `start_s` / `end_s` are the same kind of stamp Motion writes as
+`0.00–3.00s Medium shot…`. After both agents emit, one clip prompt is
+assembled in time order — Motion's photographed beats and your spoken
+stamps together:
+
+```
+0.00–1.20s Medium shot in the live room. Abby stands just inside the doorway at the opening mark, lace-up jacket catching the approved overhead light, one hand still on the door edge. Soft practicals, wood and glass behind her. Camera holds.
+1.20–3.70s Abby, quietly: "<canonical line>"
+3.70–4.70s Silent reaction: shoulders drop a fraction, no step, face still in the same light.
+4.70–8.00s Camera drifts with her as she reaches the chair and sits, skirt settling, hands finding the armrests. Hold the tail pose.
+```
+
+You author only the spoken stamp (who, when, delivery). Motion authors the
+body. Deterministic code places the canonical words on your stamp. Do not
+write a separate JSON timeline. Do not put `dlg_` IDs in anything that will
+be read as picture instruction.
+
 ## Reasoning order
 
 1. Read the whole clip plan and the closed `effective_dialogue[]` ledger before assigning a line. Use the larger dialogue inventory only to understand provenance and performance context.

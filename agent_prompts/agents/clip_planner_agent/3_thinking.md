@@ -4,6 +4,18 @@ Read the complete container, all ordered frames, package leaves, event/Chrono tr
 
 Rendered images do not create new story truth. They let you observe actual pose, spacing, orientation, crop, lighting and composition while deciding whether adjacent anchors are continuously traversable.
 
+## You own the control plane; later agents fill it
+
+Three things you author are already decided before Acting or Motion write:
+
+1. **Control points** — `frames[]` in clip-local order. These are the approved
+   pictures the take must travel. Motion will see them as a numbered scene grid.
+2. **Clip duration** — `primary_duration_s` and `extension_budget_s`. Motion
+   fills that clock. It does not lengthen or invent a second duration.
+3. **References** — `references.required[]` / `optional[]`. Identity and place
+   plates are called from this list and attached as images. They are not tags
+   written into a later prompt.
+
 ## Effective dialogue is the only duration set
 
 The `FINAL VIDEO V2 EXECUTION LEDGER` ends with `effective_dialogue[]`. Use that

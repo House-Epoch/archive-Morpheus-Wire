@@ -286,7 +286,9 @@ def _video_execution_ledger(
     elif agent_name == "video_motion_agent":
         lines.append(
             "Motion invariant: emit every listed clip exactly once and use only its "
-            "listed acting ids/times inside the corresponding local budget."
+            "listed acting ids/times inside the corresponding local budget. "
+            "Duration is already on clip_budgets[].primary_duration_s; fill that "
+            "clock. Do not lengthen it."
         )
     return lines
 
@@ -454,11 +456,59 @@ def _trusted_project_root(store: Store) -> Path:
     return sandbox
 
 
+def _scene_grid_attachment(
+    payload: dict[str, Any],
+    subject: str | None,
+    allowed_root: Path,
+) -> tuple[list[str], list[tuple[Path, str]]]:
+    """Return the numbered scene grid for this container when Morpheus published one."""
+    raw_grids = payload.get("grids")
+    grids = [row for row in raw_grids if isinstance(row, dict)] if isinstance(raw_grids, list) else []
+    wanted = str(subject or "").strip()
+    chosen = None
+    for row in grids:
+        if str(row.get("container_id") or "").strip() == wanted:
+            chosen = row
+            break
+    if chosen is None:
+        return [], []
+    raw_path = str(chosen.get("artifact_path") or "").strip()
+    if not raw_path:
+        return [], []
+    candidate = Path(raw_path)
+    artifact = (
+        candidate.resolve()
+        if candidate.is_absolute()
+        else (Path(allowed_root) / candidate).resolve()
+    )
+    inside_project = artifact != allowed_root and allowed_root in artifact.parents
+    if not inside_project or not artifact.is_file():
+        return [], []
+    mime = str(chosen.get("mime") or "image/jpeg")
+    cells = chosen.get("cells") if isinstance(chosen.get("cells"), list) else []
+    lines = [
+        "# NUMBERED SCENE GRID — read-only Morpheus realization context",
+        "One stitched image. Cells are numbered in delivery order. Those numbers "
+        "are control points, not on-screen text. Graph truth wins on conflict.",
+    ]
+    for cell in cells:
+        if not isinstance(cell, dict):
+            continue
+        number = cell.get("n")
+        frame_id = str(cell.get("frame_id") or "").strip()
+        if number is None or not frame_id:
+            continue
+        lines.append(f"- cell {number}: frame `{frame_id}`")
+    return lines, [(artifact, mime)]
+
+
 def _rendered_video_context(
     store: Store,
     subject: str | None,
     scope: str | None,
     user_text: str,
+    *,
+    prefer_scene_grid: bool = False,
 ) -> tuple[str, list[tuple[Path, str]]]:
     """Attach only current project-local Morpheus renders for canonical pictures."""
     try:
@@ -505,7 +555,22 @@ def _rendered_video_context(
         if frame_id and frame_id not in by_frame:
             by_frame[frame_id] = row
 
+    allowed_root = _trusted_project_root(store)
     roles = _anchor_roles(opener)
+    if prefer_scene_grid:
+        grid_lines, grid_parts = _scene_grid_attachment(payload, subject, allowed_root)
+        if grid_parts:
+            annotated = []
+            for line in grid_lines:
+                prefix = "- cell "
+                if line.startswith(prefix) and "frame `" in line:
+                    frame_id = line.split("frame `", 1)[1].split("`", 1)[0]
+                    role = roles.get(frame_id)
+                    if role:
+                        line = f"{line} role `{role}`"
+                annotated.append(line)
+            return user_text + "\n\n" + "\n".join(annotated), grid_parts
+
     parts: list[tuple[Path, str]] = []
     lines = [
         "# RENDERED VIDEO ANCHORS — read-only Morpheus realization context",
@@ -515,7 +580,6 @@ def _rendered_video_context(
         "The Morpheus manifest supplies only the current file for that exact id. "
         "Graph truth wins on conflict.",
     ]
-    allowed_root = _trusted_project_root(store)
     for order, picture in enumerate(pictures, start=1):
         frame_id = picture.cid
         role = roles.get(frame_id) or "approved_anchor"
@@ -622,7 +686,13 @@ async def call_agent(
         # deliberately graph/metadata-only.
         images = None
         if spec.name in _VIDEO_IMAGE_AGENT_NAMES:
-            user_text, video_images = _rendered_video_context(store, subject, scope, user_text)
+            user_text, video_images = _rendered_video_context(
+                store,
+                subject,
+                scope,
+                user_text,
+                prefer_scene_grid=spec.name == "video_motion_agent",
+            )
             images = video_images or None
 
     result = await chat_json_with_retry(

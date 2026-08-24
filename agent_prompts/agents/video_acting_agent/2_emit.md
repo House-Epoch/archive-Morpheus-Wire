@@ -25,10 +25,14 @@ Mint nothing. Patch the same canonical first `video_` leaf as Clip Planner. Owne
 | `clip_id` | yes | clip from Clip Planner |
 | `segment` | yes | `primary` / `extension` |
 | `speaker_id` | yes | canonical speaker |
-| `start_s` | yes | authored start on the clip clock |
+| `start_s` | yes | authored start on the clip clock — same stamp Motion uses |
 | `end_s` | yes | authored end on the clip clock; may run past the planner duration |
 | `delivery` | yes | performance manner |
 | `reaction_after_s` | no | silent reaction room after the line |
+
+Those stamps become prompt lines of the form
+`1.20–3.70s Lyron, quietly: "<canonical line>"`. You do not emit that string.
+You do not copy the words. The canonical node is the only source of the line.
 
 ## Exact-ledger procedure
 
