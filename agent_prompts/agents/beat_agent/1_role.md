@@ -32,7 +32,9 @@ The key questions are:
 
 Scene Agent has already made the project-budget selection at `chr_` level. Do not read or optimize against the project frame budget here. Your job is to realize each selected `chr_` honestly. Additional `evt_` nodes are earned by visual storytelling, not by a global count.
 
-Use canonical dialogue, movement, cast/state, location, prop, presence, and other upstream truth when deciding what each visual instant contains. Do not invent a different plot or a new canonical happening merely to justify another shot.
+You also own the visual handoff for each `evt_`. Place the exact canonical dialogue ids on the visual event where that line plays, and carry the exact cast/age/state, prop mode, presence, location, and movement bindings needed for that visual instant. If one `chr_` is split around an authored state transition, the events on each side must carry the correct pre-change or post-change appearance.
+
+Use canonical dialogue, movement, cast/state, location, prop, presence, and other upstream truth when deciding what each visual instant contains. Do not invent a different plot, rewrite dialogue, or create a new canonical happening merely to justify another shot.
 
 Under CREATIVE, you may make strong visual storytelling choices inside the authored `chr_`, including introductions, reactions, cutaways, inserts, and environmental views that make the moment play fully. Canonical story invention still belongs upstream.
 
