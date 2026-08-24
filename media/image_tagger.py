@@ -25,7 +25,6 @@ from media.paths import (
     cast_variant_path,
     cast_variants_dir,
     frame_composed_dir,
-    location_primary_dir,
     location_primary_path,
     prop_generated_dir,
     prop_variant_path,
@@ -38,32 +37,33 @@ _logger = logging.getLogger("image_tagger")
 # Configuration
 # ---------------------------------------------------------------------------
 
-FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-FONT_SIZE_RATIO = 0.052
-MIN_FONT_SIZE = 20
-MAX_FONT_SIZE_RATIO = 0.072
-PADDING_X_RATIO = 0.018
-PADDING_Y_RATIO = 0.010
-TOP_MARGIN_RATIO = 0.022
-PANEL_RADIUS_RATIO = 0.018
-LABEL_MAX_WIDTH_RATIO = 0.72
+FONT_CANDIDATES = (
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    r"C:\Windows\Fonts\segoeuib.ttf",
+    r"C:\Windows\Fonts\arialbd.ttf",
+    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+)
+FONT_PATH = FONT_CANDIDATES[0]
+FONT_SIZE_RATIO = 0.048
+MIN_FONT_SIZE = 18
+MAX_FONT_SIZE_RATIO = 0.066
+PADDING_X_RATIO = 0.020
+PADDING_Y_RATIO = 0.011
+TOP_MARGIN_RATIO = 0.020
+PANEL_RADIUS_RATIO = 0.016
+LABEL_MAX_WIDTH_RATIO = 0.70
 TEXT_COLOR = (248, 251, 255, 255)
-TEXT_STROKE = (10, 16, 24, 220)
-PANEL_FILL = (15, 24, 36, 132)
-PANEL_GLOSS = (255, 255, 255, 26)
-PANEL_BORDER = (255, 255, 255, 72)
+TEXT_STROKE = (8, 12, 18, 180)
+PANEL_FILL = (12, 18, 28, 168)
+PANEL_GLOSS = (255, 255, 255, 22)
+PANEL_BORDER = (210, 224, 240, 88)
+PANEL_SHADOW = (0, 0, 0, 90)
 
-# Directories to watch — ONLY reference images get tagged.
-# State/variant reference images live in their own subdirectories
-# (cast/variants, props/variants) and must be tagged too. Sublocation
-# references are written into locations/primary alongside root locations,
-# so location_primary_dir() already covers them.
+# Directories to watch — ONLY identity plates get tagged (cast and props).
+# Location stills stay unlabeled; wrap cells already carry bearing keys.
 TAGGED_DIRS = {
     cast_composites_dir(): "cast",
     cast_variants_dir(): "cast_variant",
-    location_primary_dir(): "location",
-    # Dissected camera-facing cells (six-dir / spectrum) used by frame refs.
-    "locations/variants": "location_variant",
     prop_generated_dir(): "prop",
     prop_variants_dir(): "prop_variant",
     "assets/active/mood": "mood",
@@ -170,6 +170,15 @@ def inherit_tag_record(
     return True
 
 
+def _ui_font(size: int) -> ImageFont.ImageFont:
+    for candidate in FONT_CANDIDATES:
+        try:
+            return ImageFont.truetype(candidate, size)
+        except Exception:
+            continue
+    return ImageFont.load_default()
+
+
 def _fit_font(
     draw: ImageDraw.ImageDraw,
     label: str,
@@ -181,11 +190,8 @@ def _fit_font(
     max_font_size = max(MIN_FONT_SIZE, int(basis * MAX_FONT_SIZE_RATIO))
     font_size = max(MIN_FONT_SIZE, min(max_font_size, int(basis * FONT_SIZE_RATIO)))
     while True:
-        try:
-            font = ImageFont.truetype(FONT_PATH, font_size)
-        except Exception:
-            return ImageFont.load_default()
-        stroke_width = max(1, int(font_size * 0.07))
+        font = _ui_font(font_size)
+        stroke_width = max(1, int(font_size * 0.06))
         bbox = draw.textbbox((0, 0), label, font=font, stroke_width=stroke_width)
         text_w = bbox[2] - bbox[0]
         if text_w <= max_label_width or font_size <= MIN_FONT_SIZE:
@@ -254,8 +260,18 @@ def tag_image(
     if box_y + box_h > h:
         box_y = max(0, h - box_h)
     box_rect = (box_x, box_y, box_x + box_w, box_y + box_h)
+    shadow_pad = max(4, int(basis * 0.008))
+    shadow = Image.new("RGBA", (box_w + shadow_pad * 2, box_h + shadow_pad * 2), (0, 0, 0, 0))
+    shadow_draw = ImageDraw.Draw(shadow)
+    shadow_draw.rounded_rectangle(
+        [0, shadow_pad // 2, box_w + shadow_pad * 2 - 1, box_h + shadow_pad * 2 - 1],
+        radius=panel_radius + 2,
+        fill=PANEL_SHADOW,
+    )
+    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=max(3, shadow_pad)))
+    img.alpha_composite(shadow, dest=(max(0, box_x - shadow_pad), max(0, box_y - shadow_pad // 2)))
 
-    blurred_region = img.crop(box_rect).filter(ImageFilter.GaussianBlur(radius=12))
+    blurred_region = img.crop(box_rect).filter(ImageFilter.GaussianBlur(radius=10))
     panel = Image.new("RGBA", (box_w, box_h), (0, 0, 0, 0))
     panel_draw = ImageDraw.Draw(panel)
     panel_draw.rounded_rectangle(
@@ -263,11 +279,11 @@ def tag_image(
         radius=panel_radius,
         fill=PANEL_FILL,
         outline=PANEL_BORDER,
-        width=max(1, int(basis * 0.0012)),
+        width=max(1, int(basis * 0.0014)),
     )
     panel_draw.rounded_rectangle(
-        [2, 2, box_w - 3, max(8, int(box_h * 0.52))],
-        radius=max(8, panel_radius - max(2, int(panel_radius * 0.22))),
+        [2, 2, box_w - 3, max(8, int(box_h * 0.48))],
+        radius=max(7, panel_radius - max(2, int(panel_radius * 0.22))),
         fill=PANEL_GLOSS,
     )
     blurred_region.alpha_composite(panel)

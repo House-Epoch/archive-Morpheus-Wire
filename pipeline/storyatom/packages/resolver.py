@@ -20,6 +20,10 @@ from pipeline.storyatom.production_state import (
 
 WAITING = "waiting_for_reference"
 VIDEO_V2_SCHEMA = "storyatom.video_generation.v2"
+# People plates share one R2V slot after execute stitches them. Frame
+# anchors and place/prop plates stay one-slot-each — those are distinct
+# chronological or spatial facts, not interchangeable identity tiles.
+VIDEO_V2_CAST_TRANSPORT_ROLES = frozenset({"cast", "extra", "crowd"})
 
 
 @dataclass(frozen=True)
@@ -506,35 +510,68 @@ def binding_requirements(
     return reqs
 
 
+def _v2_required_transport_slots(
+    resolved: ResolvedBindings,
+) -> tuple[list[str], list[str]]:
+    """Return (non-cast paths, cast paths) that occupy provider slots.
+
+    Cast/extra/crowd plates become one sheet at send time, so they count as
+    one slot here. Story Atom still selected every plate; nothing is dropped.
+    """
+    other: list[str] = []
+    cast: list[str] = []
+    seen_other: set[str] = set()
+    seen_cast: set[str] = set()
+    for row in resolved.items:
+        if not row.get("binding_required") or not row.get("exists"):
+            continue
+        path = str(row.get("path") or "").strip()
+        if not path:
+            continue
+        role = str(row.get("role") or "")
+        if role in VIDEO_V2_CAST_TRANSPORT_ROLES:
+            if path not in seen_cast:
+                seen_cast.add(path)
+                cast.append(path)
+            continue
+        if path not in seen_other:
+            seen_other.add(path)
+            other.append(path)
+    return other, cast
+
+
 def _apply_v2_capacity_guard(package: dict[str, Any], resolved: ResolvedBindings) -> None:
     """Fail before generation if required Story Atom images cannot fit the handler.
 
     This is transport validation, not planning. Story Atom chose every required
     reference. Morpheus may omit optional plates, but it may not choose one
-    required anchor/state image to sacrifice for another.
+    required anchor/state image to sacrifice for another. Cast plates are
+    stitched into one sheet, so they occupy one handler slot rather than N.
     """
     if str(package.get("schema") or "") != VIDEO_V2_SCHEMA:
         return
     from pipeline.storyatom.packages.video_capabilities import default_video_capabilities
 
     capabilities = default_video_capabilities()
-    required_paths = list(dict.fromkeys(
-        str(row.get("path") or "").strip()
-        for row in resolved.items
-        if row.get("binding_required") and row.get("exists") and str(row.get("path") or "").strip()
-    ))
-    if len(required_paths) <= capabilities.max_reference_images:
+    other_paths, cast_paths = _v2_required_transport_slots(resolved)
+    authored_count = len(other_paths) + len(cast_paths)
+    transport_count = len(other_paths) + (1 if cast_paths else 0)
+    if transport_count <= capabilities.max_reference_images:
         return
     resolved.missing.append({
         "role": "provider_capacity",
         "keys": {
             "provider": capabilities.provider,
             "model": capabilities.model,
-            "required_reference_count": str(len(required_paths)),
+            "required_reference_count": str(transport_count),
+            "authored_reference_count": str(authored_count),
+            "cast_sheet_plates": str(len(cast_paths)),
             "max_reference_images": str(capabilities.max_reference_images),
         },
         "detail": (
-            f"Story Atom requires {len(required_paths)} distinct video references, but "
+            f"Story Atom requires {authored_count} distinct video references "
+            f"({transport_count} provider slots after stitching "
+            f"{len(cast_paths) or 0} cast plates into one sheet), but "
             f"{capabilities.provider}/{capabilities.model} accepts at most "
             f"{capabilities.max_reference_images}; Morpheus refuses to drop required Story Atom data"
         ),

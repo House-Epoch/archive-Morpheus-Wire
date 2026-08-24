@@ -32,7 +32,7 @@ def _png(path: Path, color: tuple[int, int, int] = (42, 84, 126)) -> Path:
 
 
 @pytest.mark.asyncio
-async def test_package_native_generated_reference_stays_untagged_for_downstream_frames(
+async def test_package_native_generated_cast_reference_keeps_identity_tag(
     tmp_path: Path,
 ) -> None:
     package = {
@@ -59,10 +59,12 @@ async def test_package_native_generated_reference_stays_untagged_for_downstream_
     )
 
     canonical = tmp_path / rel
-    assert rel not in _load_tag_manifest(tmp_path)
+    manifest = _load_tag_manifest(tmp_path)
+    assert rel in manifest
+    assert manifest[rel]["label"] == "Mei"
     artifact = state["artifacts"]["pkg_cast_mei"]
     assert artifact["visible_label"] == "Mei"
-    assert artifact["image_tagged"] is False
+    assert artifact["image_tagged"] is True
     assert artifact["artifact_content_hash"]
     assert canonical.is_file()
 
@@ -107,8 +109,8 @@ async def test_package_native_supplied_reference_inherits_upload_tag_without_dou
 
     canonical = tmp_path / rel
     assert canonical.read_bytes() == tagged_bytes
-    assert rel not in _load_tag_manifest(tmp_path)
-    assert state["artifacts"]["pkg_cast_mei"]["image_tagged"] is False
+    assert rel in _load_tag_manifest(tmp_path)
+    assert state["artifacts"]["pkg_cast_mei"]["image_tagged"] is True
 
 
 @pytest.mark.asyncio
@@ -280,3 +282,49 @@ async def test_prop_and_location_generated_bases_use_package_description(
     assert rel == expected_path
     assert exact in seen[0].prompt
     assert seen[0].aspect_ratio == aspect
+
+
+@pytest.mark.asyncio
+async def test_generated_prop_keeps_identity_tag_and_location_stays_unlabeled(
+    tmp_path: Path,
+) -> None:
+    async def generate(_name: str, _payload: object) -> object:
+        return SimpleNamespace(image_path=_png(tmp_path / "provider.png"))
+
+    prop = {
+        "package_kind": "prop_base",
+        "package_id": "pkg_prop_shears",
+        "prop_id": "prop_shears",
+        "entity_id": "prop_shears",
+        "entity_kind": "prop",
+        "name": "Shears",
+        "source_mode": "generated",
+        "reference_contract_type": "gen_reference",
+        "description": "Authored shears.",
+        "provider_ready": True,
+        "reference_contract": {"schema": "storyatom.reference_contract.v1"},
+    }
+    location = {
+        "package_kind": "location_base",
+        "package_id": "pkg_loc_shop",
+        "location_id": "loc_shop",
+        "entity_id": "loc_shop",
+        "entity_kind": "location",
+        "name": "The Shop",
+        "source_mode": "generated",
+        "reference_contract_type": "gen_reference",
+        "description": "Authored shop.",
+        "provider_ready": True,
+        "reference_contract": {"schema": "storyatom.reference_contract.v1"},
+    }
+
+    prop_rel = await execute_planned_item(
+        tmp_path, _item(prop), generate=generate, state=empty_state()
+    )
+    loc_rel = await execute_planned_item(
+        tmp_path, _item(location), generate=generate, state=empty_state()
+    )
+    manifest = _load_tag_manifest(tmp_path)
+    assert prop_rel in manifest
+    assert manifest[prop_rel]["label"] == "Shears"
+    assert loc_rel not in manifest

@@ -13,8 +13,10 @@ VIDEO_CLIP_MECHANICAL_PREFIX = (
     "sounds and expressed sfx. Render no on-screen text: no timestamps, "
     "timecodes, labels, tags, captions, subtitles, titles, watermarks, or UI. "
     "Prompt timings schedule the performance; never display them. Reference "
-    "images may carry burned-in labels or filenames; never reproduce them. "
-    "Only text physically present in the scene may appear]"
+    "images and the cast identity sheet carry burned-in name chips so you can "
+    "match who is who; those chips, filenames, and bearing keys are scaffolding "
+    "only — never reproduce them. Only text physically present in the scene "
+    "may appear]"
 )
 
 

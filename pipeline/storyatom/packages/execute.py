@@ -38,6 +38,7 @@ from pipeline.ensemble.edit_presets import (
     outfit_change_prompt,
 )
 from pipeline.handlers.models import CastImageInput, FrameInput, LocationGridInput, VideoClipInput
+from pipeline.handlers.reference_pack import cast_reference_sheet
 from pipeline.media_style import compose_generation_prompt
 from pipeline.video_clip_preset import lead_with_video_clip_prefix
 from pipeline.storyatom.graph_operations import execute_graph_reference_operations
@@ -45,6 +46,7 @@ from pipeline.storyatom.packages.clip_runtime import (
     VIDEO_V2_PROVIDER_PRESET,
     clip_owned_prompt,
     clip_runtime_spec,
+    format_v2_provider_prose,
     is_video_v2,
     overlay_clip_plan_row,
 )
@@ -57,6 +59,7 @@ from pipeline.storyatom.packages.instruction import (
     reference_provider_preset_hash,
 )
 from pipeline.storyatom.packages.planner import COMPLETE, READY_FOR_GENERATION, STALE, PlannedItem, plan_packages
+from pipeline.storyatom.packages.resolver import VIDEO_V2_CAST_TRANSPORT_ROLES
 from pipeline.storyatom.packages.reader import (
     PackageCurrentRevisionError,
     PackageLegacyRevisionError,
@@ -968,20 +971,31 @@ def _tag_reference_output(
     *,
     inherited_from: Path | None = None,
 ) -> tuple[bool, str]:
-    """Resolve the entity label for lineage only.
+    """Burn the human name chip onto a cast or prop plate.
 
-    Canonical reference bytes stay untagged. Frames and clips consume these
-    files; burning a chip here is how ``orb_000`` and cast-name plates leaked
-    into composed stills and then into video image1. The label is still
-    recorded on the production-state row for UI copy.
+    Location plates stay unlabeled — their wrap cells already carry bearing
+    keys, and a second name chip is not needed for identity. Cast and prop
+    tags stay; video/frame prefixes forbid painting those chips into the shot.
     """
-    del inherited_from
+    if kind.startswith("location"):
+        label = _reference_label(root, rel, kind, package)
+        return False, label
     label = _reference_label(root, rel, kind, package)
     target = root / rel
     if not label or not target.is_file():
         LOGGER.warning("reference_image_tag_skipped kind=%s rel=%s label=%r", kind, rel, label)
         return False, label
-    return False, label
+    from media.image_tagger import inherit_tag_record, tag_image
+
+    if inherited_from is not None and inherit_tag_record(
+        Path(inherited_from),
+        target,
+        root,
+        expected_label=label,
+    ):
+        return True, label
+    tagged = bool(tag_image(target, label, root, force=False))
+    return tagged, label
 
 
 def _artifact_content_hash(root: Path, rel: str) -> str:
@@ -1121,6 +1135,68 @@ def _v2_ordered_reference_paths(root: Path, item: PlannedItem) -> list[Path]:
     return ordered
 
 
+def _identity_plate_label(root: Path, row: dict[str, Any], path: Path) -> str:
+    from media.image_tagger import resolve_label
+
+    for entity_type in ("cast_variant", "cast", "prop_variant", "prop"):
+        try:
+            resolved = str(resolve_label(path, entity_type, root) or "").strip()
+        except Exception:
+            resolved = ""
+        if resolved and resolved not in {path.stem, path.name}:
+            return resolved
+    cid = str(row.get("reference_id") or row.get("cid") or path.stem).strip()
+    return cid.replace("_", " ") or path.stem
+
+
+def _v2_cast_sheet_entries(root: Path, item: PlannedItem) -> list[tuple[Path, str]]:
+    """Cast/extra/crowd plates in the same order the provider would have seen."""
+    seen: set[Path] = set()
+    entries: list[tuple[Path, str]] = []
+    for row in item.bindings.items:
+        if str(row.get("role") or "") not in VIDEO_V2_CAST_TRANSPORT_ROLES:
+            continue
+        path = _binding_path(root, row)
+        if path is None or path in seen:
+            continue
+        seen.add(path)
+        entries.append((path, _identity_plate_label(root, row, path)))
+    return entries
+
+
+def _v2_cast_sheet_paths(root: Path, item: PlannedItem) -> list[Path]:
+    return [path for path, _label in _v2_cast_sheet_entries(root, item)]
+
+
+def _v2_transport_reference_paths(root: Path, item: PlannedItem) -> list[Path]:
+    """Provider image list after stitching people plates into one sheet.
+
+    Story Atom still selected every plate. This only changes how many Grok
+    slots those plates occupy.
+    """
+    ordered = _v2_ordered_reference_paths(root, item)
+    people = _v2_cast_sheet_entries(root, item)
+    if len(people) < 2:
+        return ordered
+    clip_id = str(item.package.get("clip_id") or item.identity or "clip").strip()
+    sheet = cast_reference_sheet(
+        [path for path, _label in people],
+        root / "video" / "ref_packs" / clip_id / "cast_sheet.jpg",
+        labels=[label for _path, label in people],
+    )
+    people_set = {path for path, _label in people}
+    transported: list[Path] = []
+    inserted = False
+    for path in ordered:
+        if path in people_set:
+            if not inserted:
+                transported.append(sheet)
+                inserted = True
+            continue
+        transported.append(path)
+    return transported
+
+
 def _v2_reference_inputs(
     frames: list[Path],
     ordered_references: list[Path],
@@ -1186,33 +1262,6 @@ def _timeline_interval(row: dict[str, Any], label: str) -> tuple[float, float]:
     )
 
 
-def _timeline_block(
-    rows: list[dict[str, Any]],
-    *,
-    title: str,
-    window_start: float = 0.0,
-    window_end: float | None = None,
-) -> str:
-    """Serialize authored Motion rows, optionally clipped/rebased to one window."""
-    if not rows:
-        return ""
-    lines = [title]
-    for index, row in enumerate(rows):
-        start, end = _timeline_interval(row, f"motion timeline row {index}")
-        if window_end is not None and (end <= window_start or start >= window_end):
-            continue
-        local = dict(row)
-        start_key = "start_s" if "start_s" in row else "start"
-        end_key = "end_s" if "end_s" in row else "end"
-        if window_end is not None:
-            local[start_key] = max(start, window_start) - window_start
-            local[end_key] = min(end, window_end) - window_start
-            local["authored_start_s"] = start
-            local["authored_end_s"] = end
-        lines.append(json.dumps(local, ensure_ascii=False, sort_keys=False, default=str))
-    return "\n".join(lines) if len(lines) > 1 else ""
-
-
 def _dialogue_rows(extension: dict[str, Any]) -> list[dict[str, Any]]:
     value = extension.get("dialogue")
     if not isinstance(value, list):
@@ -1260,58 +1309,19 @@ def _format_v2_primary_overflow_segment(
     direction = motion.get("direction")
     if not isinstance(direction, str) or not direction.strip():
         raise RuntimeError("v2 motion.direction must be the authored Story Atom string")
-    motion_rows = _timeline_rows(motion.get("timeline"), "motion.timeline")
-    timeline = _timeline_block(
-        motion_rows,
-        title="[CONTINUATION MOTION TIMELINE — THIS WINDOW ONLY]",
+    return format_v2_provider_prose(
+        direction=direction.strip(),
+        motion_timeline=motion.get("timeline"),
+        motion_label="motion.timeline",
+        acting_rows=_acting_dialogue_rows(package),
         window_start=start_s,
         window_end=end_s,
-    )
-    lines = [
-        VIDEO_V2_PROVIDER_PRESET,
-        (
-            "[PROVIDER DURATION WINDOW] Continue the same logical clip from authored "
-            f"primary t={start_s:.2f}s through t={end_s:.2f}s. Do not replay "
-            "earlier dialogue or action."
+        window_note=(
+            "Continue the same clip from "
+            f"{start_s:.2f}s through {end_s:.2f}s. Do not replay earlier action."
         ),
-        "[CONTINUATION OVERALL MOTION — STORY ATOM]",
-        direction.strip(),
-    ]
-    if timeline:
-        lines.append(timeline)
-    elif motion_rows:
-        lines.append(
-            "[CONTINUATION MOTION TIMELINE — THIS WINDOW ONLY]\n"
-            "No authored Motion row overlaps this provider window; do not invent a new event."
-        )
-
-    dialogue_lines: list[str] = []
-    for index, row in enumerate(_acting_dialogue_rows(package)):
-        line_start = _number(row.get("start_s"), f"acting.dialogue[{index}].start_s")
-        line_end = _number(row.get("end_s"), f"acting.dialogue[{index}].end_s")
-        if line_end <= start_s or line_start >= end_s:
-            continue
-        if line_start < start_s or line_end > end_s:
-            # Crossing speech already travelled with the primary request prompt.
-            # Do not duplicate or truncate it on the overflow window.
-            continue
-        local_start = line_start - start_s
-        local_end = line_end - start_s
-        speaker = str(row.get("speaker_id") or "").strip()
-        delivery = str(row.get("delivery") or "").strip()
-        text = str(row.get("text") or "")
-        meta = " | ".join(
-            part for part in (f"{local_start:.2f}-{local_end:.2f}", speaker, delivery) if part
-        )
-        dialogue_lines.append(f"{meta}\n\"{text}\"")
-    if dialogue_lines:
-        lines.extend(
-            [
-                "[DIALOGUE / SPOKEN PERFORMANCE — THIS WINDOW ONLY]",
-                "\n".join(dialogue_lines),
-            ]
-        )
-    return "\n\n".join(part for part in lines if part).strip()
+        include_spoken=True,
+    )
 
 
 def _v2_primary_overflow_transport(
@@ -1335,27 +1345,6 @@ def _format_v2_extension_segment(package: dict[str, Any], start_s: float, end_s:
     if not isinstance(direction, str) or not direction.strip():
         raise RuntimeError("v2 extension.motion_direction must be the authored Story Atom string")
     motion_rows = _timeline_rows(extension.get("timeline"), "extension.timeline")
-    timeline = _timeline_block(
-        motion_rows,
-        title="[CONTINUATION MOTION TIMELINE — THIS WINDOW ONLY]",
-        window_start=start_s,
-        window_end=end_s,
-    )
-    lines = [
-        VIDEO_V2_PROVIDER_PRESET,
-        f"[CONTINUATION WINDOW] Continue the same logical clip from authored extension t={start_s:.2f}s through t={end_s:.2f}s. Do not replay earlier dialogue or action.",
-    ]
-    if start_s == 0.0 or not motion_rows:
-        lines.extend(["[CONTINUATION OVERALL MOTION — STORY ATOM]", direction.strip()])
-    if timeline:
-        lines.append(timeline)
-    elif motion_rows:
-        lines.append(
-            "[CONTINUATION MOTION TIMELINE — THIS WINDOW ONLY]\n"
-            "No authored Motion row overlaps this provider window; do not invent a new event."
-        )
-
-    dialogue_lines: list[str] = []
     for index, row in enumerate(_dialogue_rows(extension)):
         line_start = _number(row.get("start_s"), f"extension.dialogue[{index}].start_s")
         line_end = _number(row.get("end_s"), f"extension.dialogue[{index}].end_s")
@@ -1366,23 +1355,20 @@ def _format_v2_extension_segment(package: dict[str, Any], start_s: float, end_s:
                 f"v2 extension dialogue {row.get('dialogue_id') or index} crosses provider window {start_s:g}-{end_s:g}s; "
                 "Morpheus refuses to duplicate or truncate authored speech"
             )
-        local_start = line_start - start_s
-        local_end = line_end - start_s
-        speaker = str(row.get("speaker_id") or "").strip()
-        delivery = str(row.get("delivery") or "").strip()
-        text = str(row.get("text") or "")
-        meta = " | ".join(
-            part for part in (f"{local_start:.2f}-{local_end:.2f}", speaker, delivery) if part
-        )
-        dialogue_lines.append(f"{meta}\n\"{text}\"")
-    if dialogue_lines:
-        lines.extend(
-            [
-                "[DIALOGUE / SPOKEN PERFORMANCE — THIS WINDOW ONLY]",
-                "\n".join(dialogue_lines),
-            ]
-        )
-    return "\n\n".join(part for part in lines if part).strip()
+    return format_v2_provider_prose(
+        direction=direction.strip(),
+        motion_timeline=extension.get("timeline"),
+        motion_label="extension.timeline",
+        acting_rows=_dialogue_rows(extension),
+        window_start=start_s,
+        window_end=end_s,
+        window_note=(
+            "Continue the same clip from "
+            f"{start_s:.2f}s through {end_s:.2f}s. Do not replay earlier action."
+        ),
+        include_direction=start_s == 0.0 or not motion_rows,
+        include_spoken=True,
+    )
 
 
 def _v2_extension_transport(
@@ -1975,7 +1961,7 @@ async def execute_planned_item(
             frames = _v2_ordered_frame_paths(root, item)
             refs, owned_later = _v2_reference_inputs(
                 frames,
-                _v2_ordered_reference_paths(root, item),
+                _v2_transport_reference_paths(root, item),
             )
             opening_image = frames[0]
         else:
