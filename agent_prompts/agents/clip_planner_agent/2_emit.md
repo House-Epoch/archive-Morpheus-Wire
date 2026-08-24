@@ -86,11 +86,11 @@ Plan enough clip time for that ledger before emitting:
               {"frame_id": "frame_scene_0003_0002", "role": "terminal_anchor", "order": 2}
             ],
             "references": {
-              "required": [],
-              "optional": [
-                {"reference_id": "frame_scene_0003_0001", "role": "opening_anchor", "required": false},
-                {"reference_id": "loc_counting_house", "role": "location_reference", "required": false}
-              ]
+              "required": [
+                {"reference_id": "state_ren_oilskin", "role": "cast_state", "required": true},
+                {"reference_id": "loc_counting_house_orb_000", "role": "location_reference", "required": true}
+              ],
+              "optional": []
             },
             "primary_duration_s": 8,
             "extension_budget_s": 0,

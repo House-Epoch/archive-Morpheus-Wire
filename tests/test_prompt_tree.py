@@ -225,6 +225,28 @@ class LoaderReadsTheNewTreeTests(unittest.TestCase):
                 self.assertIn("timestamp", thinking.lower())
                 self.assertIn("on-screen text", role)
 
+    def test_clip_planner_authors_cast_and_location_plates(self) -> None:
+        """Clips that only ship the composed still lose identity. The planner
+        must put bound cast_state and location_reference plates on the clip.
+        """
+        thinking = (
+            (PROMPTS / "agents" / "clip_planner_agent" / "3_thinking.md")
+            .read_text(encoding="utf-8")
+        )
+        role = (
+            (PROMPTS / "agents" / "clip_planner_agent" / "1_role.md")
+            .read_text(encoding="utf-8")
+        )
+        emit = (
+            (PROMPTS / "agents" / "clip_planner_agent" / "2_emit.md")
+            .read_text(encoding="utf-8")
+        )
+        self.assertIn("cast_state", thinking)
+        self.assertIn("location_reference", thinking)
+        self.assertIn("references.required", role)
+        self.assertIn('"role": "cast_state"', emit)
+        self.assertIn('"role": "location_reference"', emit)
+
 
 if __name__ == "__main__":
     unittest.main()
