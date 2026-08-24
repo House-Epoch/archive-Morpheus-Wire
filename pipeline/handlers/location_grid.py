@@ -685,7 +685,6 @@ def _finalize_location_variant_cuts(
     variants_dir, _ = _location_grid_project_layout(grid_path)
     if publish_six_dir:
         _publish_six_dir_aliases(location_id, variants_dir, out)
-    _tag_location_variant_pngs(grid_path, location_id, out)
     return out
 
 
@@ -1967,8 +1966,7 @@ def build_spectrum_grid_prompt(
             pos = _SS_POSITION_LABEL.get(shot_key, f"col{col}-row{row}")
             desc = _SS_PANEL_VIEW_DESC.get(shot_key, shot_key)
             panel_lines.append(
-                f"{pos} panel ({shot_key}): {desc}. "
-                f"Small corner label text exactly '{shot_key}'."
+                f"{pos} panel ({shot_key}): {desc}."
             )
     else:
         # Short keys + orbit facings (cameras MUST rotate; not one static look)
@@ -1978,7 +1976,7 @@ def build_spectrum_grid_prompt(
             "wide_high=NW, mid_high=N, close_high=NE, "
             "wide_eye=W, mid_eye=N hero, close_eye=E, "
             "wide_low=SW, mid_low=S, close_low=SE. "
-            "Keep small corner label per cell."
+            "Do not paint cell keys, shot ids, or any other label onto the cells."
         ]
 
     _ORBIT_ANGLE_RULE = (

@@ -41,11 +41,33 @@ export function defaultClipFrameTiming(frame: TimelineFrame): ClipFrameTiming {
   };
 }
 
+function mediaStem(value: string | null | undefined): string {
+  const raw = String(value || '').replace(/\\/g, '/').split('?')[0];
+  if (!raw) {
+    return '';
+  }
+  const base = raw.split('/').pop() || raw;
+  return base.replace(/\.[^.]+$/, '');
+}
+
 export function videoClipKeyForFrame(frame: TimelineFrame): string | null {
-  if (!frame.videoUrl) {
+  if (!frame.videoUrl && !frame.videoPath) {
     return null;
   }
-  return frame.videoPushId || frame.videoPath || frame.videoUrl || frame.id;
+  if (frame.videoPushId) {
+    return frame.videoPushId;
+  }
+  if (frame.videoPushFrameIds && frame.videoPushFrameIds.length > 0) {
+    return `bundle:${frame.videoPushFrameIds.join(',')}`;
+  }
+  const stem = mediaStem(frame.videoPath) || mediaStem(frame.videoUrl);
+  if (!stem) {
+    return frame.videoUrl || frame.id;
+  }
+  // Frame-row aliases (`video/clips/frame_scene_0001_0001.mp4`) are the same
+  // generated take as `clip_scene_0001_0001`. Treat them as one clip so
+  // play-through does not replay the same audio.
+  return stem.replace(/^frame_scene_/, 'clip_scene_').replace(/^video_frame_scene_/, 'clip_scene_');
 }
 
 export function clipPosterUrl(frame: TimelineFrame | null | undefined): string | undefined {

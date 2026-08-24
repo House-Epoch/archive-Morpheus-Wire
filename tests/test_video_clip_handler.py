@@ -10,11 +10,53 @@ from typing import Any
 
 from pipeline.handlers.models import VideoClipInput
 from pipeline.handlers.video_clip import (
+    XAI_VIDEO_PROMPT_MAX_CHARS,
     VideoClipHandler,
     _slim_motion_prompt,
+    _split_xai_video_prompt,
     video_prompt_sheet_overflow,
 )
-from pipeline.video_clip_preset import VIDEO_CLIP_MECHANICAL_PREFIX
+from pipeline.video_clip_preset import (
+    VIDEO_CLIP_MECHANICAL_PREFIX,
+    lead_with_video_clip_prefix,
+)
+
+
+def test_clip_preset_forbids_on_screen_text_and_survives_provider_truncation() -> None:
+    """The no-text contract has to reach the provider as *text*, always.
+
+    Two ways this silently stops working. The graph-v4 assembler's
+    "NEGATIVE CONSTRAINTS" clause is stripped out of the prompt by
+    ``_slim_motion_prompt`` and rendered onto prompt_sheet_video.png, so it
+    often never reaches xAI as words at all. And a clip prompt over 4,096
+    characters is split, with the tail moved to an overflow image. A rule
+    living anywhere but the front of the prefix can end up in either bucket.
+
+    Live evidence this matters: the Sinatra film's opening frame shipped with
+    ``orb_000`` and a garbled location filename painted across it, inherited
+    from labels burned into the location reference crops.
+    """
+    preset = VIDEO_CLIP_MECHANICAL_PREFIX.lower()
+    for banned in ("timestamp", "label", "caption", "subtitle", "watermark"):
+        assert banned in preset, f"preset no longer forbids {banned}"
+    # The observed defect is inheritance from a labelled reference, not the
+    # model inventing a caption unprompted.
+    assert "never reproduce them" in preset
+
+    # Budget: the prefix is boilerplate on every single clip request, and
+    # every character it takes is a character of authored motion or dialogue
+    # pushed onto an image the model reads less reliably.
+    assert len(VIDEO_CLIP_MECHANICAL_PREFIX) < XAI_VIDEO_PROMPT_MAX_CHARS // 4
+
+    # Overflow the contract and confirm the rule stays in the provider text.
+    body = "Authored motion. " * 400
+    full = lead_with_video_clip_prefix(body)
+    assert len(full) > XAI_VIDEO_PROMPT_MAX_CHARS
+    provider_prompt, overflow_prompt = _split_xai_video_prompt(full)
+    assert overflow_prompt, "fixture must actually overflow to be meaningful"
+    assert provider_prompt.startswith(VIDEO_CLIP_MECHANICAL_PREFIX)
+    assert "timestamp" in provider_prompt.lower()
+    assert "timestamp" not in overflow_prompt.lower()
 
 
 def _capture_xai_calls(handler: VideoClipHandler, sink: list[dict]):

@@ -131,6 +131,39 @@ describe('videoClipSegments', () => {
     expect(queueIndexForFrame(playthrough, segments, 'frame_scene_0002_0002')).toBe(1);
   });
 
+  it('collapses frame-row aliases onto the same clip as clip_scene paths', () => {
+    const frames = [
+      frame({
+        id: 'frame_scene_0001_0001',
+        sequence: 1,
+        videoUrl: 'https://cdn.example/clip_scene_0001_0001.mp4',
+        videoPath: 'video/clips/clip_scene_0001_0001.mp4',
+      }),
+      frame({
+        id: 'frame_scene_0001_0002',
+        sequence: 2,
+        videoUrl: 'https://cdn.example/frame_scene_0001_0001.mp4',
+        videoPath: 'video/clips/frame_scene_0001_0001.mp4',
+      }),
+      frame({
+        id: 'frame_scene_0002_0001',
+        sequence: 3,
+        videoUrl: 'https://cdn.example/clip_scene_0002_0001.mp4',
+        videoPath: 'video/clips/clip_scene_0002_0001.mp4',
+      }),
+    ];
+
+    expect(videoClipKeyForFrame(frames[0])).toBe('clip_scene_0001_0001');
+    expect(videoClipKeyForFrame(frames[1])).toBe('clip_scene_0001_0001');
+    const segments = buildVideoClipSegments(frames);
+    expect(segments).toHaveLength(2);
+    expect(segments[0].frames.map((item) => item.id)).toEqual([
+      'frame_scene_0001_0001',
+      'frame_scene_0001_0002',
+    ]);
+    expect(segments[1].anchor.id).toBe('frame_scene_0002_0001');
+  });
+
   it('skips stills without video and treats a missing clip key as no clip', () => {
     const frames = [
       frame({ id: 'still_only', sequence: 1, imageUrl: 'https://cdn.example/still.webp' }),

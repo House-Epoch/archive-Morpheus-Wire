@@ -103,15 +103,23 @@ def _place_artifact_pointer(
     otherwise consume the location cid.
     """
     view_id = str(keys.get("view_id") or "").strip()
-    cid = str(keys.get("cid") or "").strip()
+    cid = str(keys.get("cid") or keys.get("location_id") or "").strip()
     candidates = []
-    if view_id:
-        candidates.append(view_id)
+    # Never look up a bare view id (`orb_000`). Location grids used to stamp
+    # that alias, so the first location that generated the orbit answered for
+    # every later place_view — live Sinatra scene 2 bound Martoni's and got
+    # United Western Recorders cells.
     if cid and view_id:
-        candidates.extend((f"{cid}:{view_id}", f"{cid}_{view_id}"))
+        candidates.extend(
+            (
+                f"{cid}_{view_id}",
+                f"{cid}:{view_id}",
+                f"pkg_{cid}_{view_id}",
+            )
+        )
     if cid:
         candidates.append(cid)
-    empty = {"cid": view_id or cid, "path": "", "digest": "", "exists": False, "status": ""}
+    empty = {"cid": (f"{cid}_{view_id}" if cid and view_id else view_id or cid), "path": "", "digest": "", "exists": False, "status": ""}
     for target in candidates:
         found = _artifact_pointer(project_dir, state, target)
         if found.get("exists") and found.get("path"):

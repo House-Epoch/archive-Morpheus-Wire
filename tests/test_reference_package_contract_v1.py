@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from PIL import Image
 
-from media.image_tagger import _load_tag_manifest, is_tagged, tag_image
+from media.image_tagger import _load_tag_manifest, tag_image
 from pipeline.storyatom.packages.execute import execute_planned_item
 from pipeline.storyatom.packages.planner import PlannedItem
 from pipeline.storyatom.packages.registry import LANE_STORYATOM_PACKAGE
@@ -33,7 +32,7 @@ def _png(path: Path, color: tuple[int, int, int] = (42, 84, 126)) -> Path:
 
 
 @pytest.mark.asyncio
-async def test_package_native_generated_reference_is_visibly_tagged_before_lineage_hash(
+async def test_package_native_generated_reference_stays_untagged_for_downstream_frames(
     tmp_path: Path,
 ) -> None:
     package = {
@@ -60,11 +59,12 @@ async def test_package_native_generated_reference_is_visibly_tagged_before_linea
     )
 
     canonical = tmp_path / rel
-    assert _load_tag_manifest(tmp_path)[rel]["label"] == "Mei"
+    assert rel not in _load_tag_manifest(tmp_path)
     artifact = state["artifacts"]["pkg_cast_mei"]
     assert artifact["visible_label"] == "Mei"
-    assert artifact["image_tagged"] is True
+    assert artifact["image_tagged"] is False
     assert artifact["artifact_content_hash"]
+    assert canonical.is_file()
 
 
 @pytest.mark.asyncio
@@ -107,13 +107,8 @@ async def test_package_native_supplied_reference_inherits_upload_tag_without_dou
 
     canonical = tmp_path / rel
     assert canonical.read_bytes() == tagged_bytes
-    record = _load_tag_manifest(tmp_path)[rel]
-    assert record["label"] == "Mei"
-    assert record["inherited_from"] == "uploads/mei.png"
-
-    hydrated = tmp_path.with_name(f"{tmp_path.name}-worker-b")
-    shutil.copytree(tmp_path, hydrated)
-    assert is_tagged(hydrated / rel, hydrated)
+    assert rel not in _load_tag_manifest(tmp_path)
+    assert state["artifacts"]["pkg_cast_mei"]["image_tagged"] is False
 
 
 @pytest.mark.asyncio

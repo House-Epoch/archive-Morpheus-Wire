@@ -489,6 +489,54 @@ def test_indexed_asset_preserves_locked_reference_status() -> None:
         assert state["artifacts"]["cast_1"]["storage_bucket"] == "project-assets"
 
 
+def test_clip_alias_does_not_clobber_a_frame_row_image_pointer() -> None:
+    """A clip stamp onto a frame row must not steal the scalar image path.
+
+    ``stamp_indexed_asset`` is called once per cid that the object maps to.
+    A clip mp4 resolves to both ``clip_scene_*`` and ``frame_scene_*``. The
+    frame row already owns a PNG; the map should grow the mp4 entry, but the
+    scalar ``storage_object_path`` and ``kind`` stay with the still. Live
+    Sinatra frames kept ``image_artifact_id`` on the PNG while the scalar
+    pointed at the clip, so any consumer reading the scalar for a frame
+    image received a video file.
+    """
+    state = empty_state()
+    frame_id = "frame_scene_0001_0001"
+    still = "frames/composed/frame_scene_0001_0001_gen.png"
+    clip = "video/clips/clip_scene_0001_0001.mp4"
+    state["artifacts"][frame_id] = {
+        "kind": "image",
+        "package_kind": "frame",
+        "status": "complete",
+        "image_artifact_id": still,
+        "storage_bucket": "project-assets",
+        "storage_object_path": f"project/{still}",
+        "storage_objects": {
+            still: {
+                "storage_bucket": "project-assets",
+                "storage_object_path": f"project/{still}",
+            }
+        },
+    }
+
+    stamp_indexed_asset(
+        state,
+        frame_id,
+        asset_kind="video_clip",
+        logical_path=clip,
+        storage_bucket="project-assets",
+        storage_object_path=f"project/{clip}",
+    )
+
+    row = state["artifacts"][frame_id]
+    assert row["image_artifact_id"] == still
+    assert row["video_artifact_id"] == clip
+    assert row["kind"] == "image"
+    assert row["storage_object_path"] == f"project/{still}"
+    assert row["storage_objects"][still]["storage_object_path"] == f"project/{still}"
+    assert row["storage_objects"][clip]["storage_object_path"] == f"project/{clip}"
+
+
 def test_rendered_comic_pages_and_export_reconcile_to_complete(tmp_path: Path) -> None:
     project = _project(
         tmp_path,

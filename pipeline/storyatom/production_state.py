@@ -910,10 +910,14 @@ _NON_PRIMARY_CLIP_MARKERS = (
 )
 
 
+def _is_video_media_path(path_value: str | Path) -> bool:
+    return Path(str(path_value or "")).suffix.lower() in {".mp4", ".mov", ".webm", ".m4v"}
+
+
 def _is_primary_video_path(path_value: str | Path) -> bool:
     path = Path(str(path_value or ""))
     return (
-        path.suffix.lower() in {".mp4", ".mov", ".webm", ".m4v"}
+        _is_video_media_path(path)
         and not any(marker in path.stem.lower() for marker in _NON_PRIMARY_CLIP_MARKERS)
     )
 
@@ -1262,7 +1266,12 @@ def stamp_indexed_asset(
         else str(asset_kind or "image")
     )
     if video:
-        row["kind"] = "video"
+        # An alias stamp (clip mp4 onto a frame row) must not rewrite the
+        # row's native kind. Live frames kept package_kind=frame while this
+        # assignment flipped kind to video and then let the scalar walk over
+        # the PNG pointer.
+        if not str(row.get("image_artifact_id") or "").strip():
+            row["kind"] = "video"
     elif indexed_kind == "comic_page":
         row["kind"] = indexed_kind
     else:
@@ -1313,11 +1322,20 @@ def stamp_indexed_asset(
         "storage_object_path": str(storage_object_path or "").strip(),
     }
     row["storage_objects"] = storage_objects
-    if (
+    # The scalar is a vestigial "the object for this row". The map above
+    # already records every object. Updating the scalar whenever
+    # ``selecting_primary_clip`` is true, or whenever the typed field we
+    # *just wrote* equals ``logical``, lets a clip alias walk over a frame
+    # row's PNG — the live Sinatra frames kept ``image_artifact_id`` pointing
+    # at the still while ``storage_object_path`` named the mp4.
+    current_scalar = str(row.get("storage_object_path") or "").strip()
+    same_media_class = (not current_scalar) or (
+        _is_video_media_path(current_scalar) == video
+    )
+    if same_media_class and (
         selecting_primary_clip
-        or
-        str(row.get(artifact_field) or "").strip() == logical
-        or not str(row.get("storage_object_path") or "").strip()
+        or str(row.get(artifact_field) or "").strip() == logical
+        or not current_scalar
     ):
         row["storage_bucket"] = str(storage_bucket or "").strip()
         row["storage_object_path"] = str(storage_object_path or "").strip()
