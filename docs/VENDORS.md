@@ -113,7 +113,7 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Tracks **`main`** @ `482e49de9e2717e4fb65fadd58dd106525f261ec` (keeps the
+- Tracks **`main`** @ `1c8967c3a7add5c5a704551e071242ec28cebc4c` (keeps the
   `64eba8f` acting contract; restores Python 3.11 import for the outline and
   scripts packet writers, which `SyntaxError`ed on the deploy runtime and took
   every `atom_outline` job down; restores the `7e42b1a` extras/presence
