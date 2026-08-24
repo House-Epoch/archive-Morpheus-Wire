@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import shutil
 import tempfile
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
@@ -59,6 +60,14 @@ _read_project_export_asset = read_project_export_asset
 def _cleanup_temp_file(path: Path) -> None:
     with suppress(OSError):
         path.unlink(missing_ok=True)
+
+
+def _cleanup_temp_tree(path: Path) -> None:
+    with suppress(OSError):
+        if path.is_dir():
+            shutil.rmtree(path, ignore_errors=True)
+        else:
+            path.unlink(missing_ok=True)
 
 
 def _ordered_snapshot_frames(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
@@ -479,6 +488,48 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
                 "Content-Disposition": f'attachment; filename="{project_name}_script.md"',
                 "Cache-Control": "no-store",
             },
+        )
+
+    @router.get("/api/projects/{project_id}/video/export.mp4")
+    async def download_project_video_export(
+        project_id: str,
+        scope: str | None = None,
+    ) -> FileResponse:
+        from pipeline.ensemble.export_runtime import ExportRuntimeError
+        from pipeline.media.export import write_ephemeral_video_export
+        from pipeline.project_runtime_config import (
+            project_scopes_from_config,
+            read_onboarding_config,
+        )
+
+        project_dir = deps.assert_project(project_id)
+        await deps.refresh_project_scaffold(project_id, force=True)
+        video_scopes = [
+            item
+            for item in project_scopes_from_config(read_onboarding_config(project_dir))
+            if item in {"film", "short_story", "trailer"}
+        ]
+        chosen = str(scope or "").strip() or (video_scopes[0] if video_scopes else "film")
+        if chosen not in {"film", "short_story", "trailer"}:
+            raise HTTPException(status_code=400, detail="unknown export scope")
+        dest_dir = Path(tempfile.mkdtemp(prefix=f"{zip_safe_name(project_id, 'project')}_export_"))
+        try:
+            final_path = await write_ephemeral_video_export(
+                project_dir,
+                dest_dir,
+                scope=chosen,
+            )
+        except (ExportRuntimeError, RuntimeError) as exc:
+            _cleanup_temp_tree(dest_dir)
+            raise HTTPException(status_code=404, detail=str(exc)[:800]) from exc
+        snapshot = deps.workspace_snapshot(project_id)
+        project_name = zip_safe_name((snapshot.get("project") or {}).get("name"), project_id)
+        return FileResponse(
+            final_path,
+            media_type="video/mp4",
+            filename=f"{project_name}_{chosen}.mp4",
+            background=BackgroundTask(_cleanup_temp_tree, dest_dir),
+            headers={"Cache-Control": "no-store"},
         )
 
     @router.get("/api/projects/{project_id}/video/clips.zip")

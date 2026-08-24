@@ -1,12 +1,12 @@
 """Stage 6 output read model: available deliverables per active scope.
 
 Lists what the Output tab can offer for download right now, grouped by the
-northstar's three output forms — video (final assemblies + clips zip),
+northstar's three output forms — video (final film + clips zip),
 images (frame images zip), comic (pages zip + PDF). Every item an active
-scope can produce is always listed; ``available``/``url`` reflect on-disk
-truth so the tab can render pending deliverables without inventing
-availability. Story Atom projects read scopes from onboarding and media from
-Morpheus production state; pre-migration projects retain the graph-v5 reader.
+scope can produce is always listed. Final film and clips ZIP are assembled
+on request; they are not stored project assets. Story Atom projects read
+scopes from onboarding and media from Morpheus production state;
+pre-migration projects retain the graph-v5 reader.
 """
 
 from __future__ import annotations
@@ -191,27 +191,34 @@ def build_workspace_output(
             for item in graph.get("exports") or []
             if isinstance(item, dict)
         }
-    reports = snapshot.get("reports") or {}
     outputs: list[dict[str, Any]] = []
 
     video_scopes = [scope for scope in scopes if scope in _VIDEO_EXPORT_SCOPES]
+    clip_count = (
+        _production_picture_count(
+            production,
+            authored_cids={f"video_{unit.cid}" for unit in story_atom.frames()},
+            artifact_field="video_artifact_id",
+        )
+        if story_atom_ready and video_scopes
+        else sum(
+            1 for frame in snapshot.get("timelineFrames") or [] if frame.get("videoUrl")
+        )
+        if video_scopes
+        else 0
+    )
     for scope in video_scopes:
         node = exports.get(f"export_{scope}") or {}
         partial = bool(node.get("partial")) and node.get("status") == "degraded"
         ordered_clip_count = len(node.get("ordered_clip_ids") or [])
         omitted_clip_count = len(node.get("omitted_clip_ids") or [])
-        rel = str(
-            node.get("artifact_id")
-            or node.get("video_artifact_id")
-            or ""
-        ) if node.get("status") in {"complete", "degraded"} else ""
-        # A complete export or explicitly degraded partial preview is durable
-        # evidence. The web pod signs the indexed Storage object directly.
-        url = _project_file_url(project_dir, rel) if rel else None
-        if url is None and scope == video_scopes[0]:
-            # Legacy lane: phase-7 writes video/export/*_final.mp4 with no
-            # graph export ledger; the snapshot already resolved it.
-            url = reports.get("finalExport")
+        # Final film is assembled on download, same as clips ZIP. Availability
+        # is "clips exist", not "a stored export artifact sits in Storage".
+        url = (
+            f"/api/projects/{project_id}/video/export.mp4?scope={scope}"
+            if clip_count
+            else None
+        )
         outputs.append(
             _output_item(
                 item_id=f"{scope}-final",
@@ -238,17 +245,6 @@ def build_workspace_output(
             )
         )
     if video_scopes:
-        clip_count = (
-            _production_picture_count(
-                production,
-                authored_cids={f"video_{unit.cid}" for unit in story_atom.frames()},
-                artifact_field="video_artifact_id",
-            )
-            if story_atom_ready
-            else sum(
-                1 for frame in snapshot.get("timelineFrames") or [] if frame.get("videoUrl")
-            )
-        )
         outputs.append(
             _output_item(
                 item_id="clips-zip",

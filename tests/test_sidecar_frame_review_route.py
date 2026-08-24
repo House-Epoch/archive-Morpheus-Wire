@@ -383,3 +383,34 @@ def test_frame_review_downloads_video_clips_zip(tmp_path: Path) -> None:
     assert index["clipCount"] == 1
     assert index["missingCount"] == 0
     assert side_effects == [("refresh", "project-a")]
+
+
+def test_frame_review_downloads_final_film(tmp_path: Path, monkeypatch) -> None:
+    project_dir = tmp_path / "project-a"
+    project_dir.mkdir()
+    side_effects: list[tuple[str, str | None]] = []
+
+    async def _write_export(_project_dir, dest_dir, *, scope, **_kwargs):
+        assembled = Path(dest_dir) / f"{scope}.mp4"
+        assembled.write_bytes(b"assembled-mp4")
+        return assembled
+
+    monkeypatch.setattr(
+        "pipeline.media.export.write_ephemeral_video_export",
+        _write_export,
+    )
+    snapshot = {
+        "project": {"name": "Demo Project"},
+        "storyboardFrames": [],
+        "timelineFrames": [],
+    }
+
+    response = _client_for(project_dir, snapshot=snapshot, side_effects=side_effects).get(
+        "/api/projects/project-a/video/export.mp4"
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "video/mp4"
+    assert "attachment" in response.headers.get("content-disposition", "")
+    assert response.content == b"assembled-mp4"
+    assert side_effects == [("refresh", "project-a")]

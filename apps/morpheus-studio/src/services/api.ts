@@ -227,6 +227,7 @@ export const PROJECT_ARCHIVE_ENDPOINTS = [
   'storyboard/storyboard.pdf',
   'comic/pages.zip',
   'video/clips.zip',
+  'video/export.mp4',
   'bible/entities.zip',
 ] as const;
 
@@ -2245,6 +2246,13 @@ export const VideoAPI = {
     normalizeAssetUrl(`/api/projects/${projectId}/video/clips.zip`) || `/api/projects/${projectId}/video/clips.zip`,
   downloadClipsZip: (projectId: string): Promise<{ blob: Blob; filename?: string }> =>
     fetchApiBlob(`/api/projects/${projectId}/video/clips.zip`),
+  downloadExportUrl: (projectId: string, scope?: string): string => {
+    const query = scope ? `?scope=${encodeURIComponent(scope)}` : '';
+    return (
+      normalizeAssetUrl(`/api/projects/${projectId}/video/export.mp4${query}`)
+      || `/api/projects/${projectId}/video/export.mp4${query}`
+    );
+  },
 
   // GET /api/video/jobs/:jobId/status - Get generation status
   getJobStatus: (jobId: string): Promise<{

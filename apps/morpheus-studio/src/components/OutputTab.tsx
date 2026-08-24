@@ -107,7 +107,7 @@ export function OutputTab() {
         <div>
           <h3 style={{ margin: 0, fontSize: '15px' }}>Your files</h3>
           <p style={{ margin: '4px 0 0', fontSize: '12px', color: 'var(--text-secondary)' }}>
-            Everything this project has made, ready to download.
+            Download these files to your computer. Film and ZIP exports are built on request and are not stored in the project.
           </p>
         </div>
         <button

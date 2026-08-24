@@ -6758,7 +6758,6 @@ class EnsembleMediaRuntime:
                 )
             )
             graph_dirty = True
-            (report.skipped if result.reused else report.rendered).append(result.artifact_id)
             report.completed.append(item_key)
             return True
 

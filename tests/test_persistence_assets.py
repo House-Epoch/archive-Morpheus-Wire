@@ -47,6 +47,7 @@ def test_asset_helpers_classify_and_filter_paths():
     assert guess_asset_kind("frames/composed/frame_001.png") == "frame_image"
     assert guess_asset_kind("comic/pages/page_0001.png") == "comic_page"
     assert guess_asset_kind("video/export/final.mp4") == "video_export"
+    assert not should_persist_rel_path("video/export/final.mp4")
     assert should_persist_rel_path("graph/narrative_graph.json")
     assert not should_persist_rel_path("dispatch/manifest_queue/job.json")
     assert not should_persist_rel_path("creative_output/.gitkeep")
