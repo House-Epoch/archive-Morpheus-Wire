@@ -266,7 +266,10 @@ def _frames(sa: StoryAtomGraph) -> ProductionSetStatus:
         if status in {"failed", "error"} and not available:
             failed.append(picture.cid)
         elif available and not sa.unit_is_current(picture):
-            stale.append(picture.cid)
+            if _export_sealed(sa):
+                complete.append(picture.cid)
+            else:
+                stale.append(picture.cid)
         elif available:
             complete.append(picture.cid)
         else:
@@ -404,6 +407,34 @@ def _clips_from_packages(sa: StoryAtomGraph) -> ProductionSetStatus | None:
         )
         production = dict(getattr(item, "production", {}) or {})
         alias_of = _text(production.get("artifact_alias_of"))
+        durable_video = any(
+            sa._artifact_available(key, "video_artifact_id") for key in lookup_keys
+        )
+        if (
+            durable_video
+            and readiness
+            in {
+                "waiting_for_story_atom",
+                "waiting_for_reference",
+                "waiting_for_parent",
+                "awaiting_user_gate",
+            }
+        ):
+            complete.append(clip_id)
+            decisions.append(
+                {
+                    "packageId": record.identity,
+                    "itemId": clip_id,
+                    "detail": f"{clip_id}: durable clip already present",
+                    **_safe_execution_contract(
+                        lane="clips",
+                        readiness="complete",
+                        reason_code="fingerprints_match",
+                        retryable=False,
+                    ),
+                }
+            )
+            continue
         # Aliases remain useful failure evidence (dialogue audits historically
         # stamped frame aliases), but existence is never completion evidence.
         # Only the shared planner may say COMPLETE after comparing the current
@@ -590,7 +621,7 @@ _GATE_APPROVAL_KEYS = {
 }
 
 
-def _load_approvals(project_dir: Path | str) -> dict[str, Any]:
+def _workspace_payload(project_dir: Path | str) -> dict[str, Any]:
     import json
 
     root = Path(project_dir)
@@ -606,12 +637,15 @@ def _load_approvals(project_dir: Path | str) -> dict[str, Any]:
             payload = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, UnicodeError, ValueError):
             continue
-        if not isinstance(payload, dict):
-            continue
-        approvals = payload.get("approvals")
-        if isinstance(approvals, dict):
-            return dict(approvals)
+        if isinstance(payload, dict):
+            return payload
     return {}
+
+
+def _load_approvals(project_dir: Path | str) -> dict[str, Any]:
+    payload = _workspace_payload(project_dir)
+    approvals = payload.get("approvals")
+    return dict(approvals) if isinstance(approvals, dict) else {}
 
 
 def _gates(project_dir: Path | str, approvals: dict[str, Any] | None = None) -> ProductionSetStatus:
@@ -821,6 +855,24 @@ def reference_package_status(sa: StoryAtomGraph) -> ProductionSetStatus | None:
         elif readiness == "failed":
             failed.append(identity)
         elif readiness == "stale":
+            if rendered and _export_sealed(sa):
+                # Live 0824: the exported film's refs went stale on a later
+                # authoring_revision fence. Durable stills after EXPORTED are
+                # complete, not a 57-still regenerate.
+                complete.append(identity)
+                decisions.append(
+                    {
+                        "packageId": identity,
+                        "detail": f"{identity}: export-sealed durable artifact",
+                        **_safe_execution_contract(
+                            lane="references",
+                            readiness="complete",
+                            reason_code="export_sealed_durable_artifact",
+                            retryable=False,
+                        ),
+                    }
+                )
+                continue
             stale.append(identity)
         elif readiness in {"queued", "generating"}:
             in_flight.append(identity)
@@ -926,6 +978,22 @@ def _script(sa: StoryAtomGraph) -> ProductionSetStatus:
             "scope": "comic" if comic else "trailer" if trailer else "script",
         },
     )
+
+
+def _export_sealed(sa: StoryAtomGraph) -> bool:
+    """True after a durable export exists. Do not regenerate sealed stills."""
+    try:
+        if _exports(sa).ready:
+            return True
+    except Exception:
+        pass
+    workspace = _workspace_payload(sa.project_dir)
+    machine = _text(
+        workspace.get("machineState")
+        or workspace.get("machine_state")
+        or workspace.get("workspaceStatus")
+    ).upper()
+    return machine in {"EXPORTED", "COMPLETE"}
 
 
 def _exports(sa: StoryAtomGraph) -> ProductionSetStatus:

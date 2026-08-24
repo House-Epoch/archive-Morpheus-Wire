@@ -1035,11 +1035,20 @@ def _story_atom_verdict(
             # malformed/missing bindings for those kinds.  Requiring the
             # future video family to be complete prevents the revision-fenced
             # A -> B handoff from ever funding its media-only frame claim.
+            from pipeline.storyatom.packages import (
+                FRAME_CONSUME_ALLOWED_GAP_KINDS,
+                VIDEO_CONSUME_ALLOWED_GAP_KINDS,
+            )
+
+            if stage == "frames":
+                consume_gaps: set[str] = set(FRAME_CONSUME_ALLOWED_GAP_KINDS)
+            elif stage == "clips":
+                consume_gaps = set(VIDEO_CONSUME_ALLOWED_GAP_KINDS)
+            else:
+                consume_gaps = set()
             authority = resolve_package_authority(
                 project_dir,
-                allowed_gap_kinds=(
-                    {"clip_plan_missing"} if stage == "frames" else set()
-                ),
+                allowed_gap_kinds=consume_gaps,
             )
         except PackageReadError:
             # Same stale-handoff case as references: the Store/graph still

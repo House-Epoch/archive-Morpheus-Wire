@@ -76,8 +76,15 @@ same revisioned registry. Current Story Atom packages carry explicit
 locations. The generated branch transports one complete agent-authored
 renderer description; Morpheus adds only mechanical provider/style
 constraints. A declared but missing supplied asset fails closed. Unversioned
-projects keep the isolated compatibility serializer, while malformed v1
-reference contracts never fall back to graph-field reconstruction.
+projects keep the isolated compatibility serializer. Malformed v1
+reference contracts never invent story facts. When a current video package is missing a plate, or names a place-view
+cell (`loc_*_orb_*`) as `location_reference`, Morpheus may mechanically
+index the parent `loc_*`, unique `state_*`, unique `xtr_*`, or unique
+prop `mode_*` already authored on that clip's wave 1–3.5 frames or
+scene. That is pointer recovery, not reconstruction: it does not rewrite
+the package, flip `provider_ready`, or choose a fact when frames
+disagree. Waiting siblings do not fail chargeable work. After export,
+durable stills are not regenerated on an `authoring_revision` fence.
 
 The packaged fingerprint *is* the authored revision. Workers that hydrate
 the Store may pass an explicit Store hash to fence execution. Web pods use

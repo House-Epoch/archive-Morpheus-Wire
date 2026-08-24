@@ -5643,7 +5643,13 @@ def ingest_media_cli_report(
             candidate, _end = decoder.raw_decode(text[index:])
         except json.JSONDecodeError:
             continue
-        if isinstance(candidate, dict) and isinstance(candidate.get("failed"), list):
+        if not isinstance(candidate, dict):
+            continue
+        if isinstance(candidate.get("failed"), list):
+            report = candidate
+        elif isinstance(candidate.get("failures"), list) and (
+            "itemErrors" in candidate or "operation" in candidate
+        ):
             report = candidate
     if report is None:
         return None
@@ -5651,13 +5657,29 @@ def ingest_media_cli_report(
         return None
     failed = report.get("failed")
     if not isinstance(failed, list):
-        return None
-    report_kind = str(report.get("kind") or "").strip().lower()
+        failures = report.get("failures")
+        item_errors = report.get("itemErrors")
+        if not isinstance(failures, list):
+            return None
+        if not isinstance(item_errors, dict):
+            item_errors = {}
+        failed = [
+            {
+                "id": str(item_id),
+                "error": str(item_errors.get(item_id) or "render failed"),
+            }
+            for item_id in failures
+            if str(item_id or "").strip()
+        ]
+    report_kind = str(report.get("kind") or report.get("operation") or "").strip().lower()
     item_kind = {
         "clip_generation": "clip",
+        "video_generation": "clip",
         "image_generation": "frame",
+        "frame_generation": "frame",
         "page_generation": "page",
         "reference_generation": "reference",
+        "reference_build": "reference",
     }.get(report_kind, "media")
     for item in failed:
         if isinstance(item, dict):
@@ -5750,6 +5772,7 @@ def _last_stderr_line_summary(
         "asyncio",
     )
     diagnostic_prefixes = ("FAIL:", "ERROR:", "Error:", "Exception:")
+    diagnostic_substrings = ("storyatom_package_incomplete",)
 
     def _clean(raw: str) -> str:
         line = _ANSI_ESCAPE_RE.sub("", raw or "").rstrip()
@@ -5768,6 +5791,8 @@ def _last_stderr_line_summary(
         for raw in reversed(stream):
             line = _clean(raw)
             if any(line.startswith(p) for p in diagnostic_prefixes):
+                return line[:240]
+            if any(marker in line for marker in diagnostic_substrings):
                 return line[:240]
 
     # Pass 1b: the traceback's final exception line (`RuntimeError: ...`,
@@ -5881,6 +5906,7 @@ def _classify_failure_cause(
 
     Returns one of ``insufficient_credits`` | ``authoring_revision_mismatch`` |
     ``authoring_revision_replan_required`` |
+    ``storyatom_package_incomplete`` |
     ``phase_4_references_blocked`` |
     ``phase_6_video_generation_blocked`` | ``pydantic_validation`` |
     ``project_path_too_long`` | ``project_files_missing`` |
@@ -5925,6 +5951,8 @@ def _classify_failure_cause(
         return "authoring_revision_replan_required"
     if "authoring_revision_mismatch" in joined_all:
         return "authoring_revision_mismatch"
+    if "storyatom_package_incomplete" in joined_all:
+        return "storyatom_package_incomplete"
     # CPython on Windows can surface the legacy MAX_PATH ceiling as
     # FileNotFoundError rather than WinError 206. Detect the operation's exact
     # path from the unabridged in-memory tail before it is reduced to a UI-safe

@@ -28,6 +28,23 @@ from pipeline.storyatom.packages.registry import (
     PackageRegistry,
 )
 
+# Future clip-plan gaps. Frames may render before waves 9–11 shape the cut.
+FRAME_CONSUME_ALLOWED_GAP_KINDS = ("clip_plan_missing",)
+
+# Clip-local plate errors. Story Atom already marks those clips
+# provider_ready=false. They must not refuse ready siblings.
+VIDEO_CONSUME_ALLOWED_GAP_KINDS = (
+    "video_v2_reference_outside_clip",
+    "video_v2_reference_duplicate",
+    "video_v2_reference_role_missing",
+    "video_v2_reference_role_unknown",
+    "video_v2_reference_requirement",
+    "video_v2_references_shape",
+    "video_v2_reference_row_shape",
+    "video_v2_reference_id_missing",
+    "video_v2_frame_reference_role",
+)
+
 
 @dataclass(frozen=True)
 class PackageAuthority:
@@ -202,4 +219,9 @@ def _require_complete_handoff(
     )
 
 
-__all__ = ["PackageAuthority", "resolve_package_authority"]
+__all__ = [
+    "FRAME_CONSUME_ALLOWED_GAP_KINDS",
+    "PackageAuthority",
+    "VIDEO_CONSUME_ALLOWED_GAP_KINDS",
+    "resolve_package_authority",
+]

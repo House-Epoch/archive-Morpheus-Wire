@@ -441,9 +441,20 @@ def _v2_requirements(package: dict[str, Any]) -> list[BindingRequirement]:
     return [*frames, *reqs]
 
 
-def binding_requirements(package: dict[str, Any]) -> list[BindingRequirement]:
+def binding_requirements(
+    package: dict[str, Any],
+    project_dir: Path | str | None = None,
+) -> list[BindingRequirement]:
     kind = str(package.get("package_kind") or "")
-    if kind == "clip" and str(package.get("schema") or "") == VIDEO_V2_SCHEMA: return _v2_requirements(package)
+    if kind == "clip" and str(package.get("schema") or "") == VIDEO_V2_SCHEMA:
+        reqs = _v2_requirements(package)
+        if project_dir is not None:
+            from pipeline.storyatom.packages.graph_recovery import (
+                recover_v2_requirements,
+            )
+
+            return recover_v2_requirements(project_dir, package, reqs)
+        return reqs
     reqs: list[BindingRequirement] = []
     if kind in {"cast_base", "prop_base", "location_base"}:
         if str(package.get("source_mode") or "") == "supplied":
@@ -546,7 +557,7 @@ def resolve_bindings(project_dir: Path | str, package: dict[str, Any], *, state:
                 "role": "supplied_root", "asset": found["path"],
                 **found, "binding_required": True,
             })
-    for req in binding_requirements(package):
+    for req in binding_requirements(package, project_dir=root):
         pointer: dict[str, Any]
         if req.role == "parent":
             parent_id = req.keys.get("parent_package_id") or ""; rel = package_artifacts.get(parent_id) or ""

@@ -2,11 +2,18 @@
 
 Morpheus does not import ``vendors/story_atom``. This package reads the
 handoff artifacts Story Atom already wrote (``generation_packages*.json``)
-and never reconstructs story meaning from raw graph nodes.
+and does not invent story meaning. When a clip package names a place-view
+cell as ``location_reference``, binding recovery may index the ``loc_*``
+already authored on that clip's wave 1–3.5 frames.
 """
 
 from pipeline.storyatom.packages.hashes import package_hash, reference_binding_hash
-from pipeline.storyatom.packages.authority import PackageAuthority, resolve_package_authority
+from pipeline.storyatom.packages.authority import (
+    FRAME_CONSUME_ALLOWED_GAP_KINDS,
+    PackageAuthority,
+    VIDEO_CONSUME_ALLOWED_GAP_KINDS,
+    resolve_package_authority,
+)
 from pipeline.storyatom.packages.planner import PlannedItem, plan_packages
 from pipeline.storyatom.packages.reader import (
     HANDOFF_FORMAT,
@@ -76,4 +83,6 @@ __all__ = [
     "reference_binding_hash",
     "resolve_bindings",
     "resolve_package_authority",
+    "FRAME_CONSUME_ALLOWED_GAP_KINDS",
+    "VIDEO_CONSUME_ALLOWED_GAP_KINDS",
 ]

@@ -1327,6 +1327,50 @@ def test_ingest_media_cli_report_finds_pretty_report_after_json_noise() -> None:
     )
 
 
+def test_ingest_ensemble_media_report_records_item_errors() -> None:
+    state = worker.JobProgressState(target_phase=6)
+    report = worker.ingest_media_cli_report(
+        [
+            "{",
+            '  "operation": "video_generation",',
+            '  "failures": ["packages"],',
+            '  "itemErrors": {',
+            '    "packages": "storyatom_package_incomplete: Story Atom package revision sha256:abc declares 1 unresolved handoff gap(s)"',
+            "  },",
+            '  "complete": false,',
+            '  "jobOk": false',
+            "}",
+        ],
+        state,
+    )
+
+    assert report is not None
+    assert state.failed_items[0]["kind"] == "clip"
+    assert state.failed_items[0]["id"] == "packages"
+    assert "storyatom_package_incomplete" in state.failed_items[0]["errorType"]
+
+
+def test_classify_storyatom_package_incomplete() -> None:
+    cause = worker._classify_failure_cause(
+        [],
+        1,
+        [
+            "storyatom_package_incomplete: Story Atom package revision "
+            "sha256:abc declares 1 unresolved handoff gap(s); "
+            "first gaps: video_v2_reference_outside_clip@clip_scene_0003_0001"
+        ],
+    )
+    assert cause == "storyatom_package_incomplete"
+    summary = worker._last_stderr_line_summary(
+        ["}"],
+        [
+            "storyatom_package_incomplete: Story Atom package revision "
+            "sha256:abc declares 1 unresolved handoff gap(s)"
+        ],
+    )
+    assert "storyatom_package_incomplete" in summary
+
+
 def test_last_stderr_line_summary_prefers_fail_prefix_from_stdout() -> None:
     summary = worker._last_stderr_line_summary(
         ["  some noisy stderr frame"],
