@@ -2588,6 +2588,59 @@ class TestRosterShapes(RunnerTestCase):
         )
         self.assertEqual(len(report.calls), 3)
 
+    def test_wrap_refused_roster_places_are_still_asked_to_author_wraps(self) -> None:
+        """Roster flags without bags are refused; those exact loc_ ids still get a call.
+
+        The orchids outline died here: entered interiors were declared, none
+        stored, and the runner reported "declared nothing in loc_". The
+        per-place call is the request to author the missing interiors and
+        exteriors. Nothing here invents a wrap.
+        """
+        bearings = ("000", "060", "120", "180", "240", "300")
+
+        def _place(cid: str, *, wraps: bool = False) -> dict:
+            node = {
+                "cid": cid,
+                "scale": "building",
+                "has_exterior": True,
+                "has_interior": True,
+                "entered": True,
+                "facing": "door at 000",
+            }
+            if wraps:
+                node["entrance"] = "door at 000"
+                node["orbital"] = {key: f"orb {key}" for key in bearings}
+                node["radial"] = {key: f"rad {key}" for key in bearings}
+            return node
+
+        def responder(n, user):
+            if n == 1:
+                return answer([_place("loc_canal"), _place("loc_bridge")])
+            if "loc_canal" in user:
+                return answer([_place("loc_canal", wraps=True)])
+            return answer([_place("loc_bridge", wraps=True)])
+
+        runner = self.runner(responder)
+        report = self.run_async(runner.run_agent(AGENTS["location_agent"]))
+
+        self.assertEqual(report.calls[0].cid_writes, [])
+        self.assertEqual(
+            [call.target for call in report.calls],
+            [None, "loc_canal", "loc_bridge"],
+        )
+        joined_problems = " ".join(report.problems)
+        self.assertIn("refused at write", joined_problems)
+        self.assertIn("author the owed interiors", joined_problems)
+        follow_ups = [user for _, user in self.client.prompts[1:]]
+        self.assertTrue(any("WRAP DEBT" in user for user in follow_ups))
+        self.assertTrue(
+            any("author the missing interior and exterior" in user for user in follow_ups)
+        )
+        self.assertEqual(
+            sorted(node.cid for node in self.store.nodes(prefix="loc_")),
+            ["loc_bridge", "loc_canal"],
+        )
+
     def test_a_minting_roster_that_returns_a_plan_key_is_reported(self) -> None:
         """Reported, never read. Its roster's rows are nodes and it wrote none."""
         def responder(n, user):

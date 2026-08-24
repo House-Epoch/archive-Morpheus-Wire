@@ -415,6 +415,11 @@ class WaveRunner:
         # and rewritten when its roster lands, so a second run cannot be served a
         # first run's plan. Written before the fan-out opens, read-only after.
         self._plans: dict[tuple[str, str], str] = {}
+        # Roster places that were declared and then refused at write because
+        # the wrap bags were unpaid. Keyed by (agent, cid). The per-place
+        # call is the request to author those interiors and exteriors; the
+        # stash is the refused emit, not a wrap Morpheus invented.
+        self._wrap_debt: dict[tuple[str, str], dict[str, Any]] = {}
         self._images: list[tuple[Path, str]] | None = None
         self._sem_obj: asyncio.Semaphore | None = None
         self._sem_loop: Any = None
@@ -911,11 +916,26 @@ class WaveRunner:
                 f"gap in the roster table, not an answer from the agent."
             )
             return []
-        cids = [node.cid for node in registry(self.store, prefix, scope=self.policy.scope.name)]
+        stored = [node.cid for node in registry(self.store, prefix, scope=self.policy.scope.name)]
+        declared = self._stash_wrap_debt(spec, primed, prefix)
+        cids: list[str] = []
+        seen: set[str] = set()
+        for cid in stored + declared:
+            if cid in seen:
+                continue
+            seen.add(cid)
+            cids.append(cid)
         if not cids:
             report.problems.append(
                 f"{spec.name}: the roster call declared nothing in {prefix}, so there "
                 f"is nothing to describe. No further calls were made."
+            )
+        elif not stored and declared:
+            report.problems.append(
+                f"{spec.name}: the roster call declared {len(declared)} {prefix} "
+                f"place(s) that were refused at write because wrap bags were unpaid. "
+                f"Those exact ids are now being asked to author the owed interiors "
+                f"and exteriors. Nothing here invents a place or a wrap."
             )
         return cids
 
@@ -961,6 +981,67 @@ class WaveRunner:
             self._plans[(spec.name, label)] = _render_plan(unit, rows, row, label)
             targets.append(label)
         return targets
+
+    def _stash_wrap_debt(
+        self, spec: AgentSpec, primed: AgentResult, prefix: str
+    ) -> list[str]:
+        """Keep the roster's declared place ids even when wrap refuse dropped them.
+
+        The per-place call is the request to author the owed interior and
+        exterior. The stash is the refused emit. Nothing here writes a wrap.
+        """
+        for key in [key for key in self._wrap_debt if key[0] == spec.name]:
+            del self._wrap_debt[key]
+        raw = primed.raw if isinstance(primed.raw, dict) else {}
+        nodes = raw.get("nodes")
+        if not isinstance(nodes, list):
+            return []
+        reasons = _wrap_refuse_reasons(primed.problems)
+        cids: list[str] = []
+        seen: set[str] = set()
+        for item in nodes:
+            if not isinstance(item, dict):
+                continue
+            cid = str(item.get("cid") or "").strip()
+            if not cid.startswith(prefix) or cid in seen:
+                continue
+            seen.add(cid)
+            reason = reasons.get(cid, "")
+            if not reason:
+                for problem in primed.problems:
+                    if cid in problem and "node refused" in problem:
+                        reason = problem
+                        break
+            self._wrap_debt[(spec.name, cid)] = {"node": item, "reason": reason}
+            cids.append(cid)
+        return cids
+
+    def _wrap_debt_slice(self, target: str, debt: dict[str, Any]) -> str:
+        """Segment 9 for a place the roster declared and the write layer refused."""
+        reason = str(debt.get("reason") or "").strip() or (
+            "wrap bags required by the declared interior/exterior flags were unpaid"
+        )
+        node = debt.get("node")
+        body = (
+            json.dumps(node, ensure_ascii=False, indent=2)
+            if isinstance(node, dict)
+            else "{}"
+        )
+        return "\n".join(
+            [
+                f"## WRAP DEBT — {target}",
+                "The roster declared this exact place. The write layer refused the "
+                "node because the wrap bags were unpaid. This call is the request to "
+                "author the missing interior and exterior. Do not invent a new cid. "
+                "Do not drop the flags you already declared. Pay every bag the scale "
+                "row and those flags require.",
+                "",
+                f"Unpaid: {reason}",
+                "",
+                "Declared node (as the roster emitted it):",
+                body,
+            ]
+        )
 
     # ------------------------------------------------------------------ #
     # The payload
@@ -1072,6 +1153,9 @@ class WaveRunner:
         # `scene_0001`.
         node = self.store.node(target, scope=self.policy.scope.name)
         if node is None:
+            debt = self._wrap_debt.get((spec.name, target))
+            if debt:
+                return self._wrap_debt_slice(target, debt)
             # Reported by being visible in the prompt rather than by raising: the
             # id came out of a registry a moment ago, so its absence now is worth
             # the agent seeing.
@@ -2024,6 +2108,24 @@ class WaveRunner:
                 + _id_space(spec, target)
             )
         if target:
+            debt = self._wrap_debt.get((spec.name, target))
+            if (
+                spec.name == "location_agent"
+                and debt
+                and self.store.node(target, scope=self.policy.scope.name) is None
+            ):
+                return (
+                    f"Your subject is {target}. The roster declared this exact place "
+                    "and the write layer refused it because the wrap bags were unpaid. "
+                    "Author the complete node now, including every interior and "
+                    "exterior the scale row and the flags require. Do not mint a "
+                    "different cid. Do not invent a new place. `has_exterior: true` "
+                    "requires `facing` plus six-bearing `orbital{}`. `has_interior: "
+                    "true` and `entered: true` requires `entrance` plus six-bearing "
+                    "`radial{}`, or entered rooms minted here that carry that wrap. "
+                    "A flag without the bag is a failed emit."
+                    + _id_space(spec, target)
+                )
             if spec.name == "beat_agent":
                 return (
                     f"Your subject is {target}. Open every chr_ named in the scene's "
@@ -2086,8 +2188,13 @@ class WaveRunner:
             return (
                 f"This is the roster call, and it is the only one. Declare every {over} "
                 f"the source contains, with the whole set in view, before any single "
-                f"one of them is written out in full. Each one you declare will be "
-                f"asked for on its own call after this; each one you leave out will not."
+                f"one of them is written out in full. Identifying a place is not the "
+                f"job; describing its interior and exterior is. If this emit sets "
+                f"`has_exterior` or `has_interior` + `entered`, the matching wrap bags "
+                f"are mandatory on this same emit. A flag without the bag refuses the "
+                f"node, and that exact id is then asked to author the owed wraps. Each "
+                f"one you declare will be asked for on its own call after this; each "
+                f"one you leave out will not."
             )
         return (
             "This is your only call and there is no second one. Read the whole source "
@@ -2627,6 +2734,21 @@ def _render_call(spec: AgentSpec, payload: Payload, record: CallRecord) -> str:
         lines.append(segment.text)
         lines.append("")
     return "\n".join(lines)
+
+
+_WRAP_REFUSE_RE = re.compile(
+    r":\s*((?:loc_|subloc_)\S+)\s+[—-]\s+(.+?);\s*node refused"
+)
+
+
+def _wrap_refuse_reasons(problems: Sequence[str]) -> dict[str, str]:
+    """Parse write-layer wrap refuses into {cid: reason}."""
+    found: dict[str, str] = {}
+    for problem in problems:
+        match = _WRAP_REFUSE_RE.search(problem)
+        if match:
+            found[match.group(1)] = match.group(2).strip()
+    return found
 
 
 # --------------------------------------------------------------------------- #
