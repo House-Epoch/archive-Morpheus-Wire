@@ -322,6 +322,41 @@ def test_place_view_does_not_take_another_locations_orbit_cell(tmp_path: Path) -
     assert "united_western" not in place["path"]
 
 
+def test_prop_mode_resolves_from_package_identity(tmp_path: Path) -> None:
+    project = _project_with_handoff(tmp_path, _manifest(FRAME))
+    still = project / "props" / "variants" / "prop_motorcycle_state_grid.png"
+    still.parent.mkdir(parents=True)
+    still.write_bytes(b"bike-in-motion")
+    state = empty_state()
+    stamp_package_execution(
+        state,
+        "pkg_prop_motorcycle_mode_motorcycle_in_motion",
+        package_id="pkg_prop_motorcycle_mode_motorcycle_in_motion",
+        package_kind="prop_variant",
+        input_package_hash="abc",
+        artifact=still.relative_to(project).as_posix(),
+        status="complete",
+    )
+    frame = {
+        **FRAME,
+        "reference_bindings": {
+            **FRAME["reference_bindings"],
+            "props": [
+                {
+                    "prop_id": "prop_motorcycle",
+                    "mode_id": "mode_motorcycle_in_motion",
+                }
+            ],
+        },
+    }
+
+    resolved = resolve_bindings(project, frame, state=state)
+    prop = next(row for row in resolved.items if row["role"] == "prop")
+    assert prop["exists"] is True
+    assert prop["path"].endswith("prop_motorcycle_state_grid.png")
+    assert not any(row.get("role") == "prop" for row in resolved.missing)
+
+
 def test_resolver_hash_moves_only_when_artifacts_change(tmp_path: Path) -> None:
     project = _project_with_handoff(tmp_path, _manifest(FRAME))
     still = project / "cast" / "variants" / "cast_ren_age_ren_adult_state_ren_oilskin.png"

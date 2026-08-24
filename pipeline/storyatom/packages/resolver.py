@@ -127,6 +127,53 @@ def _place_artifact_pointer(
     return empty
 
 
+def _prop_artifact_pointer(
+    project_dir: Path,
+    state: dict[str, Any],
+    keys: dict[str, str],
+) -> dict[str, str]:
+    """Resolve a prop binding to a durable still.
+
+    Frame packages name ``mode_id`` (``mode_motorcycle_in_motion``). Composite
+    prop grids stamp the package identity ``pkg_prop_*_mode_*`` and, after the
+    live 0824 film, also the mode and ``prop_id_mode_id`` aliases. Look those
+    up before falling back to the bare prop base — never treat a missing mode
+    as a hard miss when the grid cell already exists.
+    """
+    prop_id = str(keys.get("prop_id") or keys.get("cid") or "").strip()
+    mode_id = str(keys.get("mode_id") or "").strip()
+    candidates: list[str] = []
+    if prop_id and mode_id:
+        candidates.extend(
+            (
+                mode_id,
+                f"{prop_id}_{mode_id}",
+                f"{prop_id}:{mode_id}",
+                f"pkg_{prop_id}_{mode_id}",
+            )
+        )
+    if mode_id:
+        candidates.append(mode_id)
+    if prop_id:
+        candidates.append(prop_id)
+    empty = {
+        "cid": mode_id or prop_id,
+        "path": "",
+        "digest": "",
+        "exists": False,
+        "status": "",
+    }
+    seen: set[str] = set()
+    for target in candidates:
+        if not target or target in seen:
+            continue
+        seen.add(target)
+        found = _artifact_pointer(project_dir, state, target)
+        if found.get("exists") and found.get("path"):
+            return found
+    return empty
+
+
 def _artifact_pointer(project_dir: Path, state: dict[str, Any], cid: str, *, field: str = "image_artifact_id") -> dict[str, str]:
     row = get_artifact(state, cid)
     rel = str(row.get(field) or row.get("image_artifact_id") or row.get("video_artifact_id") or "").strip()
@@ -523,7 +570,8 @@ def resolve_bindings(project_dir: Path | str, package: dict[str, Any], *, state:
         elif req.role == "extra":
             found = _artifact_pointer(root, production, req.keys.get("cid") or ""); pointer = {"role": "extra", **req.keys, **found}
         elif req.role == "prop":
-            cid = str(req.keys.get("cid") or req.keys.get("mode_id") or req.keys.get("prop_id") or ""); found = _artifact_pointer(root, production, cid); pointer = {"role": "prop", **req.keys, **found}
+            found = _prop_artifact_pointer(root, production, req.keys)
+            pointer = {"role": "prop", **req.keys, **found}
         elif req.role == "place":
             found = _place_artifact_pointer(root, production, req.keys)
             pointer = {"role": "place", **req.keys, **found}

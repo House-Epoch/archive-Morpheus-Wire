@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from pathlib import Path
@@ -57,6 +58,8 @@ from pipeline.storyatom.production_state import (
     load_production_state,
     stamp_artifact,
 )
+
+LOGGER = logging.getLogger(__name__)
 
 
 def _text(value: Any) -> str:
@@ -1806,6 +1809,13 @@ async def run_reference_generation(
                         ),
                     )
             except MediaItemBillingError:
+                if provider_completed:
+                    LOGGER.warning(
+                        "media_item_settlement_deferred cid=%s",
+                        task.cid,
+                        exc_info=True,
+                    )
+                    continue
                 raise
             except AuthoringRevisionMismatchError:
                 if lease.enabled and not provider_completed:

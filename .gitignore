@@ -130,6 +130,8 @@ media/__pycache__/
 !/tests/fixtures/storyatom_package_smoke/
 # Frozen graph-v5 checkpoint for the content-hash stability regression test
 !/tests/fixtures/graph_v5/
+# Deterministic progress-safety graphs (prop-mode resolve + waiting-but-rendered)
+!/tests/fixtures/progress_safety/
 
 # Debug-run logs (test38 harness + playwright install helper)
 .test38-*.log
