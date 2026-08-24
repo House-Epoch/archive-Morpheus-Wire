@@ -1031,6 +1031,12 @@ async def bridge_list_projects(
             row_cover = row.get("cover_image_url")
             if isinstance(row_cover, str) and row_cover.strip() and "v=remote" not in row_cover:
                 summary["coverImageUrl"] = row_cover.strip()
+            elif _int_value(row.get("progress")) >= 40:
+                # References have run; the worker stamps this row when the PNG
+                # lands. If the stamp raced the list, still point the card at
+                # the cover route so it can resolve Storage instead of the
+                # empty placeholder.
+                summary["coverImageUrl"] = f"/bridge/projects/{project_id}/cover"
         row_manifest = row.get("manifest_summary") if isinstance(row.get("manifest_summary"), dict) else {}
         row_cover_status = row_manifest.get("coverGenerationStatus")
         if isinstance(row_cover_status, str) and row_cover_status.strip():

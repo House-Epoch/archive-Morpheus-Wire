@@ -30,6 +30,12 @@ MIN_VALID_SIZE = 10240
 PROJECT_COVER_REFRESHABLE_STATUSES = {"fallback", "healed_fallback"}
 PROJECT_COVER_GENERATED_STATUSES = {"generated", "generated_with_warning"}
 PROJECT_COVER_LOCK_STALE_SECONDS = 60 * 60 * 2
+PROJECT_COVER_GENERATE_ATTEMPTS = 3
+
+
+def project_cover_skills_dir() -> Path:
+    """Canonical Nano Banana skill directory: ``pipeline/agent/skills``."""
+    return Path(__file__).resolve().parent / "agent" / "skills"
 
 # How many reference images the poster may take from each entity kind. One
 # image per entity, and never two for the same cast member.
@@ -2240,13 +2246,13 @@ def sync_project_cover_outputs(
     log_warn: Callable[[str], None],
 ) -> None:
     try:
-        from persistence import get_assets_persistence
+        from persistence import get_assets_persistence, get_projects_persistence
 
         persistence = get_assets_persistence()
-        if persistence is None:
-            return
 
         async def sync_all() -> None:
+            if persistence is None:
+                return
             for rel in (
                 "reports/project_cover.png",
                 "reports/project_cover_summary.md",
@@ -2263,7 +2269,22 @@ def sync_project_cover_outputs(
                     metadata={"source": "project_cover", "status": status},
                 )
 
-        asyncio.run(sync_all())
+        async def stamp_listing() -> None:
+            projects = get_projects_persistence()
+            if projects is None:
+                return
+            project_id = project_dir.name
+            await projects.update_user_project_listing_fields(
+                project_id,
+                {"cover_image_url": f"/bridge/projects/{project_id}/cover"},
+            )
+
+        if persistence is not None:
+            asyncio.run(sync_all())
+        try:
+            asyncio.run(stamp_listing())
+        except Exception as exc:
+            log_warn(f"Project cover listing URL stamp skipped: {exc}")
     except Exception as exc:
         log_warn(f"Project cover Supabase sync skipped: {exc}")
 
@@ -2453,29 +2474,46 @@ def generate_project_cover_art(
         if ref_images:
             args.extend(["--ref-images", ",".join(ref_images)])
 
-        context.log("Starting project cover Nano Banana generation subprocess")
-        try:
-            result = context.stream_subprocess(args, cwd=project_dir, timeout=900, label="project_cover")
-        except subprocess.TimeoutExpired as exc:
-            result = subprocess.CompletedProcess(
-                args,
-                returncode=-1,
-                stdout="",
-                stderr=f"Project cover generation timed out after {exc.timeout} seconds",
+        result = subprocess.CompletedProcess(args, returncode=-1, stdout="", stderr="")
+        error_detail = ""
+        cover_valid = False
+        for attempt in range(1, PROJECT_COVER_GENERATE_ATTEMPTS + 1):
+            context.log(
+                f"Starting project cover Nano Banana generation subprocess "
+                f"(attempt {attempt}/{PROJECT_COVER_GENERATE_ATTEMPTS})"
             )
-        except OSError as exc:
-            result = subprocess.CompletedProcess(
-                args,
-                returncode=-1,
-                stdout="",
-                stderr=f"Project cover generation could not start: {exc}",
+            try:
+                result = context.stream_subprocess(
+                    args, cwd=project_dir, timeout=900, label="project_cover"
+                )
+            except subprocess.TimeoutExpired as exc:
+                result = subprocess.CompletedProcess(
+                    args,
+                    returncode=-1,
+                    stdout="",
+                    stderr=f"Project cover generation timed out after {exc.timeout} seconds",
+                )
+            except OSError as exc:
+                result = subprocess.CompletedProcess(
+                    args,
+                    returncode=-1,
+                    stdout="",
+                    stderr=f"Project cover generation could not start: {exc}",
+                )
+            error_detail = "\n".join(
+                part.strip()
+                for part in (result.stderr or "", result.stdout or "")
+                if str(part or "").strip()
             )
-        error_detail = "\n".join(
-            part.strip()
-            for part in (result.stderr or "", result.stdout or "")
-            if str(part or "").strip()
-        )
-        cover_valid = cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE
+            cover_valid = cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE
+            if cover_valid:
+                break
+            if attempt < PROJECT_COVER_GENERATE_ATTEMPTS:
+                context.log_warn(
+                    f"Project cover attempt {attempt} failed "
+                    f"({error_detail[:180] or f'exit={result.returncode}'}); retrying"
+                )
+                time.sleep(min(2 * attempt, 6))
         if result.returncode != 0 and cover_valid:
             write_project_cover_meta(
                 project_dir,
@@ -2551,7 +2589,7 @@ def launch_project_cover_after_references(
     Cosmetic only: never raises.
     """
     try:
-        skills_dir = Path(__file__).resolve().parents[1] / "agent" / "skills"
+        skills_dir = project_cover_skills_dir()
         run_id = str(
             pipeline_run_id
             or os.getenv("MORPHEUSWIRE_CURRENT_RUN_ID")
@@ -2588,6 +2626,13 @@ def launch_project_cover_after_references(
                 project_dir,
                 dry_run=False,
                 reason="reference_build_complete",
+                context=context,
+            )
+        if not project_cover_is_valid(project_dir):
+            ensure_project_cover_art(
+                project_dir,
+                dry_run=False,
+                reason="reference_build_cover_missing",
                 context=context,
             )
     except Exception:
