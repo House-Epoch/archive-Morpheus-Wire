@@ -80,6 +80,18 @@ def _duration(payload: dict[str, Any]) -> float:
         return 0.0
 
 
+def _frame_exact_duration(source_duration: float, *, fps: float = 24.0) -> float:
+    """Snap a probed clip to a whole number of export frames.
+
+    Provider files rarely land on 24fps boundaries. ``-r 24`` plus a raw
+    ``-t`` then emits one or two extra frames per shot; nine clips on
+    strangers_wraps_0824_0715 stacked that into 94.130s against 93.196s of
+    source and failed the duration contract after every clip was present.
+    """
+    frames = max(1, int(round(float(source_duration) * fps)))
+    return frames / fps
+
+
 def _signature(clips: Iterable[Path]) -> tuple[str, list[dict[str, str]]]:
     records = [{"path": path.as_posix(), "sha256": file_hash(path)} for path in clips]
     encoded = json.dumps(records, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -152,6 +164,8 @@ def export_ordered_clips(
         source_duration = _duration(source_probe)
         if source_duration <= 0:
             raise ExportRuntimeError(f"clip {source.name} has no positive duration")
+        clip_duration = _frame_exact_duration(source_duration)
+        frame_count = max(1, int(round(clip_duration * 24.0)))
         has_audio = _stream(source_probe, "audio") is not None
         any_real_audio = any_real_audio or has_audio
         target = work_dir / f"normalized_{index:04d}.mp4"
@@ -164,7 +178,7 @@ def export_ordered_clips(
             # padding into every downstream offset. `-t` before `-i` makes it an
             # input option, which ends the generator exactly.
             command.extend(
-                ["-f", "lavfi", "-t", f"{source_duration:.6f}", "-i", "anullsrc=r=48000:cl=stereo"]
+                ["-f", "lavfi", "-t", f"{clip_duration:.6f}", "-i", "anullsrc=r=48000:cl=stereo"]
             )
         command.extend(
             [
@@ -172,6 +186,7 @@ def export_ordered_clips(
                 "-map", "0:a:0" if has_audio else "1:a:0",
                 "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1",
                 "-r", "24",
+                "-frames:v", str(frame_count),
                 "-c:v", "libx264",
                 "-preset", "medium",
                 "-crf", "18",
@@ -191,7 +206,7 @@ def export_ordered_clips(
                 # is what ends the clip -- at exactly the source duration the
                 # contract sums.
                 "-af", "apad",
-                "-t", f"{source_duration:.6f}",
+                "-t", f"{clip_duration:.6f}",
                 "-movflags", "+faststart",
                 str(target),
             ]
@@ -201,11 +216,7 @@ def export_ordered_clips(
         normalized_duration = _duration(normalized_probe)
         if normalized_duration <= 0 or _stream(normalized_probe, "audio") is None:
             raise ExportRuntimeError(f"normalized clip {index} failed stream validation")
-        # Measure the contract against the SOURCE, not against our own
-        # intermediate. Summing normalized durations made the guard below
-        # compare an inflated total to itself, so it validated the very
-        # padding it exists to catch.
-        expected_duration += source_duration
+        expected_duration += clip_duration
         normalized.append(target)
 
     concat_path = work_dir / "concat.txt"
@@ -227,6 +238,7 @@ def export_ordered_clips(
                 ffmpeg, "-y", "-i", str(draft),
                 "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
                 "-c:v", "copy", "-c:a", "aac", "-ar", "48000", "-ac", "2",
+                "-t", f"{expected_duration:.6f}",
                 "-movflags", "+faststart", str(final_path),
             ],
             label="normalize final audio",

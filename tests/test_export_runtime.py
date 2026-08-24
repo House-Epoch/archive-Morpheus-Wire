@@ -7,7 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from pipeline.ensemble.export_runtime import ExportRuntimeError, export_ordered_clips
+from pipeline.ensemble.export_runtime import (
+    ExportRuntimeError,
+    _duration,
+    _frame_exact_duration,
+    _probe,
+    export_ordered_clips,
+)
 
 
 def _media_tools() -> tuple[str, str]:
@@ -135,6 +141,32 @@ def test_short_audio_does_not_truncate_the_shot(tmp_path: Path) -> None:
     # The shot is 2s. Truncating to the 1s audio track was the bug.
     assert result.duration_seconds >= 1.9, result.duration_seconds
     assert result.audio_codec == "aac"
+
+
+def test_fractional_provider_clips_stay_on_the_24fps_clock(tmp_path: Path) -> None:
+    """Nine off-grid provider durations must not inflate the assembled film.
+
+    Live strangers_wraps_0824_0715 assembled every clip, then failed:
+    final 94.130s vs ordered 93.196s. ``-r 24`` plus a raw probed ``-t``
+    had been emitting extra frames on each shot.
+    """
+    _media_tools()
+    clips = []
+    for index, seconds in enumerate((1.04, 1.07, 1.11, 1.03), start=1):
+        path = tmp_path / "video" / "clips" / f"clip_{index}.mp4"
+        _clip_with_short_audio(path, video_seconds=seconds, audio_seconds=seconds - 0.2)
+        clips.append(path)
+
+    result = export_ordered_clips(
+        tmp_path,
+        project_id="project-frames",
+        ordered_clip_paths=clips,
+    )
+    ffprobe = _media_tools()[1]
+    expected = sum(
+        _frame_exact_duration(_duration(_probe(path, ffprobe))) for path in clips
+    )
+    assert abs(result.duration_seconds - expected) <= max(0.25, len(clips) / 24.0)
 
 
 def test_export_rejects_empty_required_inputs(tmp_path: Path) -> None:
