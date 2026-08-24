@@ -815,6 +815,17 @@ export function TimelineBar() {
     setActiveClipFrameId(null);
   }, []);
 
+  const startVideoPlaythrough = useCallback((frameId?: string) => {
+    const start = frameId
+      ? videoClipSegments.find((segment) => segment.frameIds.includes(frameId))
+      : (activeClipSegment ?? videoClipSegments[0]);
+    if (!start?.videoUrl) {
+      return;
+    }
+    setTimelineSelection(start.anchor.id);
+    setActiveClipFrameId(start.anchor.id);
+  }, [activeClipSegment, setTimelineSelection, videoClipSegments]);
+
   const stepPlayableClip = useCallback((direction: -1 | 1) => {
     if (activePlayableIndex < 0) {
       return;
@@ -1977,7 +1988,7 @@ export function TimelineBar() {
             type="button"
             className={`timeline-video-segment-card ${isSelected ? 'selected' : ''} ${isMultiSelected ? 'multi-selected' : ''} ${
               isResizingSegment ? 'is-resizing' : ''
-            }`}
+            } ${activeClipSegment?.id === segment.id ? 'is-playing' : ''}`}
             onClick={() => openClipModal(segment.anchor.id)}
             onContextMenu={(event) => handleFrameContextMenu(segment.anchor.id, event, 'clip')}
             aria-label={`Play ${segmentKind.toLowerCase()} ${segmentLabel}`}
@@ -2105,7 +2116,9 @@ export function TimelineBar() {
                   <span className="timeline-clip-modal-kicker">Timeline Clip</span>
                   <h3>{activeClipLabel}</h3>
                   <p>
-                    Clips continue in timeline order. Use left/right arrow keys or click another clip to browse manually.
+                    {activePlayableIndex >= 0
+                      ? `Playing clip ${activePlayableIndex + 1} of ${videoClipSegments.length}. Continues through the queue; arrows jump clips.`
+                      : 'Clips continue in timeline order. Use left/right arrow keys or click another clip to browse.'}
                   </p>
                 </div>
                 <div className="timeline-clip-modal-actions">
@@ -2141,11 +2154,22 @@ export function TimelineBar() {
                   current={{
                     src: activeClipFrame.videoUrl,
                     poster: activeClipSegment?.posterUrl || activeClipFrame.imageUrl,
+                    startTime: activeClipSegment
+                      ? getFrameTiming(activeClipSegment.frames[0] ?? activeClipFrame).trimStart
+                      : getFrameTiming(activeClipFrame).trimStart,
+                    endPadding: activeClipSegment
+                      ? getFrameTiming(activeClipSegment.frames[activeClipSegment.frames.length - 1] ?? activeClipFrame).trimEnd
+                      : getFrameTiming(activeClipFrame).trimEnd,
                   }}
                   next={nextClipSegment?.videoUrl ? {
                     src: nextClipSegment.videoUrl,
                     poster: nextClipSegment.posterUrl,
+                    startTime: getFrameTiming(nextClipSegment.frames[0] ?? nextClipSegment.anchor).trimStart,
+                    endPadding: getFrameTiming(
+                      nextClipSegment.frames[nextClipSegment.frames.length - 1] ?? nextClipSegment.anchor,
+                    ).trimEnd,
                   } : null}
+                  clipKey={activeClipSegment?.id || activeClipFrame.id}
                   autoPlay
                   className="timeline-clip-player-stack"
                   playerClassName="timeline-clip-player"
@@ -2243,6 +2267,25 @@ export function TimelineBar() {
           </button>
           <span className="timeline-bar-title">Timeline</span>
           <span className="timeline-bar-meta">{timelineBarMeta}</span>
+          {mediaView === 'video' && videoClipSegments.length > 0 ? (
+            <button
+              type="button"
+              className={`timeline-header-btn timeline-playthrough-btn ${activeClipFrameId ? 'is-active' : ''}`}
+              data-testid="timeline-video-playthrough"
+              aria-label={activeClipFrameId ? 'Stop clip play-through' : 'Play through all clips'}
+              title={activeClipFrameId ? 'Stop clip play-through' : 'Play through all clips'}
+              onClick={() => {
+                if (activeClipFrameId) {
+                  closeClipModal();
+                  return;
+                }
+                startVideoPlaythrough(selectedFrameId ?? undefined);
+              }}
+            >
+              <Play size={14} />
+              {activeClipFrameId ? 'Stop' : 'Play through'}
+            </button>
+          ) : null}
           <button
             type="button"
             className="timeline-header-btn timeline-tour-btn"

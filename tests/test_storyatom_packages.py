@@ -278,6 +278,50 @@ def test_place_view_binding_consumes_location_primary(tmp_path: Path) -> None:
     assert not any(row["role"] == "place" for row in resolved.missing)
 
 
+def test_place_view_does_not_take_another_locations_orbit_cell(tmp_path: Path) -> None:
+    project = _project_with_handoff(tmp_path, _manifest(FRAME))
+    uwr = project / "locations" / "variants" / "loc_united_western_recorders_orb_240.png"
+    martoni = project / "locations" / "variants" / "loc_martonis_orb_240.png"
+    uwr.parent.mkdir(parents=True)
+    uwr.write_bytes(b"uwr-orb-240")
+    martoni.write_bytes(b"martoni-orb-240")
+    state = empty_state()
+    stamp_package_execution(
+        state,
+        "orb_240",
+        package_id="pkg_loc_united_western_recorders_orb_240",
+        package_kind="location_variant",
+        input_package_hash="abc",
+        artifact=uwr.relative_to(project).as_posix(),
+        status="complete",
+    )
+    stamp_package_execution(
+        state,
+        "loc_martonis_orb_240",
+        package_id="pkg_loc_martonis_orb_240",
+        package_kind="location_variant",
+        input_package_hash="abc",
+        artifact=martoni.relative_to(project).as_posix(),
+        status="complete",
+    )
+    frame = {
+        **FRAME,
+        "reference_bindings": {
+            **FRAME["reference_bindings"],
+            "places": [],
+            "place_views": [
+                {"location_id": "loc_martonis", "view_id": "orb_240"},
+            ],
+        },
+    }
+
+    resolved = resolve_bindings(project, frame, state=state)
+    place = next(row for row in resolved.items if row["role"] == "place")
+    assert place["exists"] is True
+    assert place["path"].endswith("loc_martonis_orb_240.png")
+    assert "united_western" not in place["path"]
+
+
 def test_resolver_hash_moves_only_when_artifacts_change(tmp_path: Path) -> None:
     project = _project_with_handoff(tmp_path, _manifest(FRAME))
     still = project / "cast" / "variants" / "cast_ren_age_ren_adult_state_ren_oilskin.png"

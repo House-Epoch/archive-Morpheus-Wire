@@ -347,3 +347,6 @@ def test_video_agents_refuse_on_screen_text() -> None:
         thinking = (prompts / agent / "3_thinking.md").read_text(encoding="utf-8")
         assert "Nothing you author is on-screen text" in thinking, agent
         assert "timestamp" in thinking.lower(), agent
+    planner = (prompts / "clip_planner_agent" / "3_thinking.md").read_text(encoding="utf-8")
+    assert "cast_state" in planner
+    assert "location_reference" in planner

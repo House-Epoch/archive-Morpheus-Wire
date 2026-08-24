@@ -3,16 +3,20 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffec
 export interface DualClipSource {
   src: string;
   poster?: string | null;
+  startTime?: number;
+  endPadding?: number;
 }
 
 export interface DualClipPlayerHandle {
   play: () => void;
+  stop: () => void;
   getActiveElement: () => HTMLVideoElement | null;
 }
 
 interface DualClipPlayerProps {
   current: DualClipSource | null;
   next?: DualClipSource | null;
+  clipKey?: string | null;
   autoPlay?: boolean;
   controls?: boolean;
   className?: string;
@@ -25,18 +29,38 @@ interface DualClipPlayerProps {
 interface PlayerSlot {
   src: string;
   poster: string | null;
+  startTime: number;
+  endPadding: number;
 }
 
-const EMPTY_SLOT: PlayerSlot = { src: '', poster: null };
+const EMPTY_SLOT: PlayerSlot = { src: '', poster: null, startTime: 0, endPadding: 0 };
 
 function sameSlot(left: PlayerSlot, right: PlayerSlot): boolean {
-  return left.src === right.src && left.poster === right.poster;
+  return (
+    left.src === right.src
+    && left.poster === right.poster
+    && left.startTime === right.startTime
+    && left.endPadding === right.endPadding
+  );
+}
+
+function toSlot(source: DualClipSource | null | undefined): PlayerSlot {
+  if (!source?.src) {
+    return { ...EMPTY_SLOT };
+  }
+  return {
+    src: source.src,
+    poster: source.poster ?? null,
+    startTime: Number.isFinite(source.startTime) ? Math.max(0, source.startTime ?? 0) : 0,
+    endPadding: Number.isFinite(source.endPadding) ? Math.max(0, source.endPadding ?? 0) : 0,
+  };
 }
 
 export const DualClipPlayer = forwardRef<DualClipPlayerHandle, DualClipPlayerProps>(function DualClipPlayer(
   {
     current,
     next,
+    clipKey = null,
     autoPlay = false,
     controls = true,
     className,
@@ -53,61 +77,111 @@ export const DualClipPlayer = forwardRef<DualClipPlayerHandle, DualClipPlayerPro
   const slotsRef = useRef(slots);
   const activeSlotRef = useRef<0 | 1>(0);
   const prevCurrentSrcRef = useRef<string | null>(null);
-  const pendingPreloadSwapRef = useRef(false);
+  const prevClipKeyRef = useRef<string | null>(null);
+  const pendingResumeRef = useRef(false);
   const continuePlaybackRef = useRef(false);
+  const suppressPauseRef = useRef(false);
+  const endingRef = useRef(false);
   const inactiveSlot = activeSlot === 0 ? 1 : 0;
+  const playbackIdentity = `${clipKey ?? ''}::${current?.src ?? ''}`;
 
   slotsRef.current = slots;
   activeSlotRef.current = activeSlot;
 
-  const playActive = useCallback(() => {
-    const slot = activeSlotRef.current;
-    const player = playerRefs.current[slot];
-    if (!player || !slotsRef.current[slot].src) {
+  const silenceSlot = useCallback((index: 0 | 1) => {
+    const player = playerRefs.current[index];
+    if (!player) {
       return;
     }
-    if (player.readyState === 0) {
-      player.load();
+    player.muted = true;
+    player.volume = 0;
+    if (!player.paused) {
+      suppressPauseRef.current = true;
+      player.pause();
+      suppressPauseRef.current = false;
+    }
+  }, []);
+
+  const applyWindow = useCallback((player: HTMLVideoElement, slot: PlayerSlot) => {
+    if (slot.startTime > 0 && Number.isFinite(player.duration) && player.duration > 0) {
+      const start = Math.min(slot.startTime, Math.max(0, player.duration - 0.05));
+      if (Math.abs(player.currentTime - start) > 0.05) {
+        player.currentTime = start;
+      }
+      return;
     }
     if (Number.isFinite(player.duration) && player.duration > 0 && player.currentTime >= player.duration - 0.05) {
       player.currentTime = 0;
     }
+  }, []);
+
+  const playActive = useCallback(() => {
+    const slot = activeSlotRef.current;
+    const player = playerRefs.current[slot];
+    const source = slotsRef.current[slot];
+    if (!player || !source.src) {
+      return;
+    }
+    silenceSlot(slot === 0 ? 1 : 0);
+    endingRef.current = false;
+    player.muted = false;
+    player.volume = 1;
+    if (player.readyState === 0) {
+      player.load();
+    }
+    applyWindow(player, source);
     void player.play().catch((error) => {
       console.error('Failed to start clip playback:', error);
     });
-  }, []);
+  }, [applyWindow, silenceSlot]);
+
+  const stopPlayback = useCallback(() => {
+    continuePlaybackRef.current = false;
+    pendingResumeRef.current = false;
+    silenceSlot(0);
+    silenceSlot(1);
+  }, [silenceSlot]);
 
   useImperativeHandle(ref, () => ({
     play: playActive,
+    stop: stopPlayback,
     getActiveElement: () => playerRefs.current[activeSlotRef.current],
-  }), [playActive]);
+  }), [playActive, stopPlayback]);
 
   useLayoutEffect(() => {
     const currentSrc = current?.src ?? '';
     const previousSrc = prevCurrentSrcRef.current;
+    const previousKey = prevClipKeyRef.current;
     prevCurrentSrcRef.current = currentSrc || null;
+    prevClipKeyRef.current = clipKey;
 
     const previousActive = activeSlotRef.current;
     const previousInactive = previousActive === 0 ? 1 : 0;
+    const identityChanged = previousKey !== clipKey || previousSrc !== currentSrc;
     const shouldSwap =
-      Boolean(currentSrc) &&
-      Boolean(previousSrc) &&
-      currentSrc !== previousSrc &&
-      slotsRef.current[previousInactive].src === currentSrc &&
-      slotsRef.current[previousActive].src !== currentSrc;
+      identityChanged
+      && Boolean(currentSrc)
+      && Boolean(previousSrc)
+      && currentSrc !== previousSrc
+      && slotsRef.current[previousInactive].src === currentSrc
+      && slotsRef.current[previousActive].src !== currentSrc;
     const nextActive = (shouldSwap ? previousInactive : previousActive) as 0 | 1;
     const nextInactive = nextActive === 0 ? 1 : 0;
-    const currentSlot: PlayerSlot = currentSrc
-      ? { src: currentSrc, poster: current?.poster ?? null }
-      : { ...EMPTY_SLOT };
-    const queuedSlot: PlayerSlot = next?.src
-      ? { src: next.src, poster: next.poster ?? null }
-      : { ...EMPTY_SLOT };
+    const currentSlot = toSlot(current);
+    const queuedSlot = toSlot(next);
 
     if (shouldSwap) {
-      pendingPreloadSwapRef.current = true;
-      playerRefs.current[previousActive]?.pause();
+      silenceSlot(previousActive);
       setActiveSlot(nextActive);
+    } else if (identityChanged && previousSrc && currentSrc === previousSrc) {
+      const replay = playerRefs.current[previousActive];
+      if (replay) {
+        replay.currentTime = currentSlot.startTime;
+      }
+    }
+
+    if (identityChanged && (autoPlay || continuePlaybackRef.current)) {
+      pendingResumeRef.current = true;
     }
 
     setSlots((previous) => {
@@ -119,22 +193,34 @@ export const DualClipPlayer = forwardRef<DualClipPlayerHandle, DualClipPlayerPro
       nextSlots[nextInactive] = queuedSlot;
       return nextSlots;
     });
-  }, [current?.poster, current?.src, next?.poster, next?.src]);
+  }, [
+    autoPlay,
+    clipKey,
+    current?.endPadding,
+    current?.poster,
+    current?.src,
+    current?.startTime,
+    next?.endPadding,
+    next?.poster,
+    next?.src,
+    next?.startTime,
+    silenceSlot,
+  ]);
 
   useEffect(() => {
     const queuedPlayer = playerRefs.current[inactiveSlot];
     const queuedSource = slots[inactiveSlot];
+    silenceSlot(inactiveSlot);
     if (!queuedPlayer || !queuedSource.src) {
       return;
     }
-    queuedPlayer.pause();
-    queuedPlayer.currentTime = 0;
+    queuedPlayer.currentTime = queuedSource.startTime;
     queuedPlayer.load();
-  }, [inactiveSlot, slots]);
+  }, [inactiveSlot, silenceSlot, slots]);
 
   useEffect(() => {
-    if (pendingPreloadSwapRef.current) {
-      pendingPreloadSwapRef.current = false;
+    if (pendingResumeRef.current) {
+      pendingResumeRef.current = false;
       if (autoPlay || continuePlaybackRef.current) {
         playActive();
       }
@@ -145,7 +231,17 @@ export const DualClipPlayer = forwardRef<DualClipPlayerHandle, DualClipPlayerPro
     }
     const timeoutId = window.setTimeout(playActive, 40);
     return () => window.clearTimeout(timeoutId);
-  }, [activeSlot, autoPlay, current?.src, playActive]);
+  }, [activeSlot, autoPlay, current?.src, playActive, playbackIdentity]);
+
+  const finishActiveClip = useCallback((slotIndex: number) => {
+    if (slotIndex !== activeSlotRef.current || endingRef.current) {
+      return;
+    }
+    endingRef.current = true;
+    continuePlaybackRef.current = true;
+    silenceSlot(slotIndex === 0 ? 1 : 0);
+    onEnded?.();
+  }, [onEnded, silenceSlot]);
 
   return (
     <div className={className}>
@@ -156,6 +252,12 @@ export const DualClipPlayer = forwardRef<DualClipPlayerHandle, DualClipPlayerPro
             key={`dual-clip-slot-${slotIndex}`}
             ref={(node) => {
               playerRefs.current[slotIndex] = node;
+              if (node) {
+                node.muted = !isActiveSlot;
+                if (!isActiveSlot) {
+                  node.volume = 0;
+                }
+              }
             }}
             className={`${playerClassName ?? ''} ${isActiveSlot ? 'is-active' : 'is-preloaded'}`.trim()}
             src={slot.src || undefined}
@@ -163,27 +265,48 @@ export const DualClipPlayer = forwardRef<DualClipPlayerHandle, DualClipPlayerPro
             preload="auto"
             controls={isActiveSlot && controls}
             playsInline
+            muted={!isActiveSlot}
             aria-hidden={!isActiveSlot}
             tabIndex={isActiveSlot ? 0 : -1}
             onPlay={() => {
-              if (isActiveSlot) {
-                continuePlaybackRef.current = true;
-                onPlay?.();
+              if (!isActiveSlot) {
+                silenceSlot(slotIndex as 0 | 1);
+                return;
               }
+              continuePlaybackRef.current = true;
+              endingRef.current = false;
+              onPlay?.();
             }}
             onPause={() => {
-              if (isActiveSlot) {
-                const player = playerRefs.current[slotIndex];
-                if (!player?.ended) {
-                  continuePlaybackRef.current = false;
-                }
-                onPause?.();
+              if (suppressPauseRef.current || !isActiveSlot) {
+                return;
+              }
+              const player = playerRefs.current[slotIndex];
+              if (player?.ended || endingRef.current) {
+                return;
+              }
+              continuePlaybackRef.current = false;
+              onPause?.();
+            }}
+            onTimeUpdate={() => {
+              if (!isActiveSlot) {
+                return;
+              }
+              const player = playerRefs.current[slotIndex];
+              const windowed = slotsRef.current[slotIndex];
+              if (!player || windowed.endPadding <= 0 || !Number.isFinite(player.duration) || player.duration <= 0) {
+                return;
+              }
+              if (player.currentTime >= player.duration - windowed.endPadding - 0.05) {
+                suppressPauseRef.current = true;
+                player.pause();
+                suppressPauseRef.current = false;
+                finishActiveClip(slotIndex);
               }
             }}
             onEnded={() => {
               if (isActiveSlot) {
-                continuePlaybackRef.current = true;
-                onEnded?.();
+                finishActiveClip(slotIndex);
               }
             }}
           />

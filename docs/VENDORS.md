@@ -113,7 +113,7 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Tracks **`main`** @ `5d9d78882662bb467306e790befd3879c4fa3089` (keeps the
+- Tracks **`main`** @ `482e49de9e2717e4fb65fadd58dd106525f261ec` (keeps the
   `64eba8f` acting contract; restores Python 3.11 import for the outline and
   scripts packet writers, which `SyntaxError`ed on the deploy runtime and took
   every `atom_outline` job down; restores the `7e42b1a` extras/presence
@@ -123,10 +123,12 @@ Rolling back is the same flow with an older `<sha>` in step 2.
   fixes from `64d430e`; and adds the video no-overlay clause below). Bump via
   `python scripts/bump_story_atom.py` after checking out the vendor sha.
 
-  `5d9d788` (story-atom #83) tells `clip_planner_agent`, `video_acting_agent`,
+  `482e49de` (story-atom #83) tells `clip_planner_agent`, `video_acting_agent`,
   and `video_motion_agent` that timestamps, dialogue IDs, and bearing keys are
-  scheduling, never on-screen text. Motion was allowed to write
-  `during dlg_0041` as directing prose; a video model reads that literally.
+  scheduling, never on-screen text, and that clip planner must put bound
+  `cast_state` and `location_reference` plates on `references.required`. Motion
+  was allowed to write `during dlg_0041` as directing prose; a video model
+  reads that literally.
 
   `64d430e` carries two frame-package fixes that MW consumes directly:
   `frame_prompt()` walks `position` into prose instead of `str()`-ing the dict

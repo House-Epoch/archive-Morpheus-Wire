@@ -1081,6 +1081,7 @@ export function DetailPanel() {
 
   const handleVideoPlaybackModeToggle = () => {
     const nextMode = videoPlaybackMode === 'playthrough' ? 'isolate' : 'playthrough';
+    videoPreviewPlayerRef.current?.stop();
     setVideoPlaybackMode(nextMode);
     setIsVideoPreviewPlaying(false);
     if (nextMode === 'playthrough' && playableClipAnchors[0]) {
@@ -2820,10 +2821,18 @@ export function DetailPanel() {
                     src: queuedPlaybackFrame.videoUrl,
                     poster: clipPosterUrl(queuedPlaybackFrame),
                   } : null}
+                  clipKey={previewClipSegment?.id || previewVideoFrame?.id || previewVideoUrl}
+                  autoPlay={isVideoPreviewPlaying && !useFinalExportForPreview}
                   className="video-panel-player-stack"
                   playerClassName="video-panel-player"
                   onPlay={() => setIsVideoPreviewPlaying(true)}
-                  onPause={() => setIsVideoPreviewPlaying(false)}
+                  onPause={() => {
+                    const active = videoPreviewPlayerRef.current?.getActiveElement();
+                    if (active?.ended) {
+                      return;
+                    }
+                    setIsVideoPreviewPlaying(false);
+                  }}
                   onEnded={handleVideoPreviewEnded}
                 />
               ) : (

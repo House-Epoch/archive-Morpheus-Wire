@@ -633,14 +633,25 @@ async def _execute_reference_grid_group(
             }
         )
         _stamp(state, item, status=COMPLETE, artifact=artifact, extra=lineage)
-        _stamp_alias(
-            state,
-            item,
-            str(item.package.get("variant_id") or ""),
-            status=COMPLETE,
-            artifact=artifact,
-            extra=lineage,
-        )
+        location_id = str(item.package.get("location_id") or "")
+        variant_id = str(item.package.get("variant_id") or "")
+        if location_id and variant_id:
+            _stamp_alias(
+                state,
+                item,
+                f"{location_id}_{variant_id}",
+                status=COMPLETE,
+                artifact=artifact,
+                extra=lineage,
+            )
+            _stamp_alias(
+                state,
+                item,
+                f"{location_id}:{variant_id}",
+                status=COMPLETE,
+                artifact=artifact,
+                extra=lineage,
+            )
     return artifacts
 
 
@@ -919,41 +930,20 @@ def _tag_reference_output(
     *,
     inherited_from: Path | None = None,
 ) -> tuple[bool, str]:
-    """Burn the entity label into a canonical reference artifact.
+    """Resolve the entity label for lineage only.
 
-    This runs after revision-fenced materialization and before hashing/storage,
-    so every durable artifact and every downstream provider sees the same
-    labeled bytes. It deliberately never runs for frames or video.
+    Canonical reference bytes stay untagged. Frames and clips consume these
+    files; burning a chip here is how ``orb_000`` and cast-name plates leaked
+    into composed stills and then into video image1. The label is still
+    recorded on the production-state row for UI copy.
     """
-    target = root / rel
+    del inherited_from
     label = _reference_label(root, rel, kind, package)
+    target = root / rel
     if not label or not target.is_file():
         LOGGER.warning("reference_image_tag_skipped kind=%s rel=%s label=%r", kind, rel, label)
         return False, label
-    try:
-        from media.image_tagger import inherit_tag_record, tag_image
-
-        if inherited_from is not None and inherit_tag_record(
-            inherited_from,
-            target,
-            root,
-            expected_label=label,
-        ):
-            return True, label
-        tagged = bool(tag_image(target, label, root, force=True))
-        if not tagged:
-            LOGGER.warning("reference_image_tag_failed kind=%s rel=%s label=%r", kind, rel, label)
-        return tagged, label
-    except Exception as exc:  # noqa: BLE001 - preserve completed provider work
-        LOGGER.warning(
-            "reference_image_tag_failed kind=%s rel=%s label=%r error=%s",
-            kind,
-            rel,
-            label,
-            exc,
-            exc_info=True,
-        )
-        return False, label
+    return False, label
 
 
 def _artifact_content_hash(root: Path, rel: str) -> str:
