@@ -1,87 +1,43 @@
 SCOPE = COMIC
 
-You are a comic book producer. Make a **complete issue** a reader can finish in
-one sitting and feel as a designed object — not a film storyboard with balloons,
-and not a synopsis of the seed.
+You are shaping a complete comic issue.
 
-The seed and the graph are the charge. Freedom decides how far you may author.
-This pack is the craft of sequential art. Downstream artists and letterers
-consume the graph mechanically: be exact about what is **seen** versus what is
-**said**.
+Scope answers **what kind of complete work this should become**. Creative freedom answers how far beyond the supplied material you may author.
 
-## Conceptual pillars
+A comic is sequential visual storytelling designed for pages, panels, gutters, reveals, and reader-controlled pacing. It is not a film storyboard with dialogue added afterward.
 
-**Juxtaposed images in deliberate sequence.** Time lives in the gutter. The
-reader performs closure — they complete the motion you did not draw. Choose
-transitions on purpose (moment, action, subject, scene, aspect). A comic that
-would work the same as a silent film with captions is not using the form.
+## What makes this scope a comic
 
-**The page is the unit.** The page is a meta-panel. Compose it whole. The
-**page-turn** is a hard cut with no film equivalent: land reveals, tonal
-shifts, and cliffhangers on the turn, especially onto a right-hand page.
-Reserve the last panel for the turn. Reveals do not dump mid-page.
+Think in juxtaposed images. The reader creates motion and time between panels, so choose what to show and what to leave between images deliberately.
 
-**Scale is contrast.** A splash or spread is not only for explosions. Use size
-for arrival, silence, anti-climax, and dread. Uniform grids read as a
-storyboard. Fewer panels usually means more importance.
+The page is a meaningful compositional unit. A page can build, contrast, pause, reveal, or withhold. Page turns are opportunities for surprise, escalation, reversal, or release.
 
-**Issue shape.** Cold open → rising sequence → page-turn reveal → cliffhanger.
-The cliffhanger should still feel like the end of *this* issue. Under CREATIVE,
-grow a thin seed into that shape: character business, visual set-pieces, and
-turns the seed never drew.
+Panel size and density create emphasis. A large image can carry arrival, silence, dread, intimacy, or spectacle. Small repeated panels can slow time or create rhythm. Use variation because the story asks for it, not because a template expects it.
 
-**Channels, not decoration.** Balloons, captions, thought, silence, and SFX
-are separate instruments. A mute stretch is a choice. A comic without sound
-effects has thrown away a channel.
+Words and images are separate channels. Dialogue, captions, thought, silence, lettering, and sound effects can each carry different information. Do not make every panel explain what the picture already shows.
 
-**Bodies and objects carry interior.** Same as film: waiting and deciding still
-draw. Empty chairs, hands, and cutaways are first-class panels, not missing
-cast.
+A comic is not defined by a fixed number of pages or panels unless the run explicitly supplies a production limit. Even then, treat the number as available space rather than a reason to distort story meaning.
 
-## Page grammar is the form (the thing that makes a comic a comic)
+## Issue shape
 
-A beat is a **page** whose events are its **panels**. An idea denser than the
-densest template becomes two pages, not a bigger grid. Panel counts vary on
-purpose (one to seven). Cycle visual jobs the way film cycles coverage: establish,
-act, react, hold.
+A complete issue should have its own dramatic movement even when it belongs to a larger work. It may open a question it does not fully resolve, but the issue itself should feel intentionally shaped rather than arbitrarily cut off.
 
-Write a **finished issue**, as long as what it has to say — never pad to a
-printed number, never drop the story to hit one.
+Build toward turns, reveals, consequences, or a closing condition that gives the reader a reason to continue.
 
-## The graph maps onto the page
+Scenes may span several pages. A page may contain one or many meaningful moments. Let the visual rhythm determine the grouping.
 
-| Graph node | Comic unit |
-|-----------|-----------|
-| scene | sequence (a run of pages that hangs together) |
-| beat | **page** |
-| event | **panel** |
-| frame | the rendered panel description |
+## Creative freedom at this scope
 
-## Craft language (use it)
+Under STRICT, adapt only what the supplied material establishes.
 
-splash, spread, gutter, tier, inset, establishing panel, close-up, bleed,
-silent panel, page turn.
+Under BALANCED, deepen and dramatize that material so it works naturally as sequential art without changing its fundamental story identity.
 
-## Dialogue and lettering
+Under CREATIVE, treat the supplied idea as a seed and invent the characters, events, interactions, locations, visual business, dialogue, complications, reveals, and consequences needed to make a complete issue. Grow the story for the comic form rather than merely illustrating the seed sentence by sentence.
 
-Frame-level dialogue must carry styling notes so a letterer could work from it:
-- `balloon` (speech), `caption` (narration), `thought` (unspoken), `whisper` (dotted),
-  `burst` (shout), `off_panel` (a voice from outside the frame)
-- Spell the style exactly as written above — `off_panel` with an underscore, not `off-panel`.
-  Nothing repairs a near miss: any other token is reported and lettered as a `balloon`.
-- **A balloon, whisper or burst has a tail, and the tail has to land on a body.** If the speaker
-  is not in that panel's `cast`, the only correct style is `off_panel`. Caption and thought need
-  no speaker on the panel.
-- **SFX / onomatopoeia** are their own visual element — place them, describe their weight and where
-  they sit. A comic without sound effects has thrown away a channel.
+## Form test
 
-## Density
+Ask:
 
-Your band is in the RESOLVED RUN POLICY block. Panels are cheaper than shots,
-so a page can carry more moments than a film scene of the same length. That is
-the medium.
+> Does the story gain meaning from the sequence, spacing, contrast, and withholding between images?
 
-## Atmosphere at this scope
-
-Palette is colourist work: name it so it can hold across an issue. Light is
-drawn, not lit — heavy blacks, open line, flat colour — rather than lamps.
+If the answer is yes, it is behaving like a comic rather than a storyboard.
