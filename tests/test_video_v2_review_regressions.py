@@ -61,24 +61,27 @@ def _package(*, extension_s: int = 11, extension_timeline: list[dict] | None = N
     }
 
 
-def test_primary_motion_timeline_reaches_provider_prompt() -> None:
+def test_primary_motion_timeline_does_not_enter_provider_prompt() -> None:
     prompt = clip_owned_prompt(_package())
-    assert "0.00–6.00s: primary authored cue" in prompt
-    assert "Overall: Move through the authored primary beat." in prompt
+    assert "Move through the authored primary beat." in prompt
+    assert "primary authored cue" not in prompt
     assert "[MOTION TIMELINE — STORY ATOM PRIMARY]" not in prompt
+    assert '"kind": "primary_move"' not in prompt
     assert '"start_s": 0.0' not in prompt
+    assert "frame_ids" not in prompt
 
 
 def test_eleven_second_extension_partitions_exactly_nine_plus_two() -> None:
     prompts, durations = _v2_extension_transport(_package(extension_s=11), 11)
     assert durations == (9.0, 2.0)
     assert sum(durations) == 11.0
-    assert "phase one" in prompts[0]
+    assert "phase one" not in prompts[0]
     assert "phase two" not in prompts[0]
-    assert "phase two" in prompts[1]
-    assert "phase one" not in prompts[1]
+    assert "phase two" not in prompts[1]
     assert "Continue the authored extension from beginning to end." in prompts[0]
-    assert "Continue the authored extension from beginning to end." not in prompts[1]
+    assert "9.00s through 11.00s" in prompts[1]
+    assert "[MOTION TIMELINE" not in prompts[0]
+    assert "[MOTION TIMELINE" not in prompts[1]
 
 
 def test_fourteen_second_extension_remains_ten_plus_four() -> None:

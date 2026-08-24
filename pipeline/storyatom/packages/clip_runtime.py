@@ -8,8 +8,17 @@ retain their compatibility helpers in the legacy-only branch below.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 from typing import Any
+
+_TIMESTAMPED_CLOCK = re.compile(
+    r"^(?:"
+    r"(?P<start>\d+\.\d{2})\s*[–-]\s*(?P<end>\d+\.\d{2})s"
+    r"|"
+    r"(?P<start_mm>\d{1,2}):(?P<start_ss>\d{2})\s*[–-]\s*(?P<end_mm>\d{1,2}):(?P<end_ss>\d{2})s"
+    r")\s*:?\s*(?P<body>.+)$"
+)
 
 VIDEO_V2_SCHEMA = "storyatom.video_generation.v2"
 _VOICE_FIELDS = ("pitch", "timbre", "tone", "delivery")
@@ -454,7 +463,7 @@ def _is_video_owned_line(line: str) -> bool:
     if not stripped:
         return False
     lowered = stripped.casefold()
-    if lowered.startswith(("light:", "overall:")):
+    if lowered.startswith(("light:", "overall:", "overall style:")):
         return True
     return bool(stripped[:4].replace(".", "").isdigit()) and "–" in stripped
 
@@ -589,14 +598,85 @@ def _timeline_bounds(row: dict[str, Any], label: str) -> tuple[float, float]:
     return start, end
 
 
-def _motion_beat_prose(row: dict[str, Any], label: str) -> str:
-    cue = row.get("cue")
-    if isinstance(cue, str) and cue.strip():
-        return cue.strip()
-    kind = row.get("kind")
-    if isinstance(kind, str) and kind.strip():
-        return kind.replace("_", " ").strip()
-    raise RuntimeError(f"{label} must carry authored kind or cue")
+def _direction_is_timestamped_prose(direction: str) -> bool:
+    return any(
+        _TIMESTAMPED_CLOCK.match(line.strip()) for line in direction.splitlines()
+    )
+
+
+def _clock_match_bounds(match: re.Match[str]) -> tuple[float, float]:
+    if match.group("start") is not None:
+        return float(match.group("start")), float(match.group("end"))
+    start = int(match.group("start_mm")) * 60 + int(match.group("start_ss"))
+    end = int(match.group("end_mm")) * 60 + int(match.group("end_ss"))
+    return float(start), float(end)
+
+
+def _slice_timestamped_direction(
+    direction: str,
+    *,
+    window_start: float | None,
+    window_end: float | None,
+) -> tuple[list[str], list[tuple[float, float, str]], list[str]]:
+    """Split authored prompt clocks from preface/suffix; shift sliced windows."""
+    origin = 0.0 if window_start is None else window_start
+    later_window = window_end is not None and origin > 0
+    preface: list[str] = []
+    suffix: list[str] = []
+    chunks: list[tuple[float, float, str]] = []
+    for raw in direction.splitlines():
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        match = _TIMESTAMPED_CLOCK.match(stripped)
+        if match is None:
+            if stripped.casefold().startswith("overall"):
+                suffix.append(stripped)
+                continue
+            if later_window:
+                continue
+            preface.append(stripped)
+            continue
+        start, end = _clock_match_bounds(match)
+        body = match.group("body").strip()
+        if window_end is not None:
+            if end <= origin or start >= window_end:
+                continue
+            start = max(start, origin) - origin
+            end = min(end, window_end) - origin
+        chunks.append((start, end, body))
+    return preface, chunks, suffix
+
+
+def _prompt_speaker_name(speaker_id: str) -> str:
+    name = speaker_id.strip()
+    if name.startswith("cast_"):
+        name = name[5:].replace("_", " ").strip()
+    return name[:1].upper() + name[1:] if name else ""
+
+
+def _acting_prompt_chunk(
+    row: dict[str, Any],
+    *,
+    index: int,
+    include_spoken: bool,
+) -> str:
+    speaker = _prompt_speaker_name(
+        _v2_text(row.get("speaker_id"), f"dialogue[{index}].speaker_id", allow_empty=True)
+    )
+    delivery = _v2_text(
+        row.get("delivery"), f"dialogue[{index}].delivery", allow_empty=True
+    )
+    spoken = (
+        _v2_text(row.get("text"), f"dialogue[{index}].text", allow_empty=True)
+        if include_spoken
+        else ""
+    )
+    head = ", ".join(part for part in (speaker, delivery) if part)
+    if spoken:
+        quote = spoken if spoken.startswith('"') else f'"{spoken}"'
+        return f"{head}: {quote}" if head else quote
+    return head
 
 
 def format_v2_provider_prose(
@@ -613,9 +693,12 @@ def format_v2_provider_prose(
     include_direction: bool = True,
     include_spoken: bool = False,
 ) -> str:
-    """Serialize one clip window as timestamped performance prose.
+    """Serialize one clip window from authored Motion direction.
 
-    Uses authored Motion/Acting clocks and light only. Does not transport the
+    ``direction`` is the prompt. ``timeline[]`` is package clock data and is
+    never written into the provider text — not as JSON, not as kind labels.
+    When direction already carries ``0.00–1.20s:`` windows, those lines are
+    the body (sliced to the provider window). Does not transport the
     still-image packet, register, cast tags, reference-order dump, or JSON.
     """
     lines: list[str] = []
@@ -623,23 +706,14 @@ def format_v2_provider_prose(
     if note:
         lines.append(note)
 
-    motion_beats: list[tuple[float, float, str]] = []
-    rows = [] if motion_timeline is None else _v2_list(motion_timeline, motion_label)
-    for index, row in enumerate(rows):
-        if not isinstance(row, dict):
-            raise RuntimeError(f"{motion_label}[{index}] is not an authored object")
-        start, end = _timeline_bounds(row, f"{motion_label}[{index}]")
-        if window_end is not None:
-            origin = 0.0 if window_start is None else window_start
-            if end <= origin or start >= window_end:
-                continue
-            start = max(start, origin) - origin
-            end = min(end, window_end) - origin
-        motion_beats.append(
-            (start, end, _motion_beat_prose(row, f"{motion_label}[{index}]"))
-        )
+    if motion_timeline is not None:
+        rows = _v2_list(motion_timeline, motion_label)
+        for index, row in enumerate(rows):
+            if not isinstance(row, dict):
+                raise RuntimeError(f"{motion_label}[{index}] is not an authored object")
+            _timeline_bounds(row, f"{motion_label}[{index}]")
 
-    acting_beats: list[tuple[float, float, str]] = []
+    acting_chunks: list[tuple[float, float, str]] = []
     for index, row in enumerate(acting_rows):
         start = _v2_number(row.get("start_s"), f"dialogue[{index}].start_s")
         end = _v2_number(row.get("end_s"), f"dialogue[{index}].end_s")
@@ -653,43 +727,35 @@ def format_v2_provider_prose(
                 continue
             start = start - origin
             end = end - origin
-        speaker = _record_speaker(row, v2=True)
-        delivery = _v2_text(
-            row.get("delivery"), f"dialogue[{index}].delivery", allow_empty=True
-        )
-        spoken = (
-            _v2_text(row.get("text"), f"dialogue[{index}].text", allow_empty=True)
-            if include_spoken
-            else ""
-        )
-        parts = [part for part in (speaker, delivery) if part]
-        text = ", ".join(parts)
-        if spoken:
-            text = f'{text}. "{spoken}"' if text else f'"{spoken}"'
+        text = _acting_prompt_chunk(row, index=index, include_spoken=include_spoken)
         if text:
-            acting_beats.append((start, end, text))
+            acting_chunks.append((start, end, text))
 
     body = direction.strip()
-    if motion_beats:
-        for start, end, text in motion_beats:
-            lines.append(f"{_v2_clock(start, end)}: {text}")
-        if include_direction and body:
-            lines.append(f"Overall: {body}")
+    timestamped = _direction_is_timestamped_prose(body)
+    motion_chunks: list[tuple[float, float, str]] = []
+    if timestamped and body:
+        preface, motion_chunks, suffix = _slice_timestamped_direction(
+            body,
+            window_start=window_start,
+            window_end=window_end,
+        )
+        lines.extend(preface)
     elif include_direction and body:
-        span_end = None
-        if window_end is not None:
-            origin = 0.0 if window_start is None else window_start
-            span_end = window_end - origin
-        elif clip_duration_s is not None:
-            span_end = float(clip_duration_s)
-        if span_end is not None:
-            lines.append(f"{_v2_clock(0.0, span_end)}: {body}")
-        else:
-            lines.append(body)
+        lines.append(body)
+        suffix = []
+    else:
+        suffix = []
 
-    for start, end, text in acting_beats:
+    merged = sorted(
+        motion_chunks + acting_chunks,
+        key=lambda item: (item[0], item[1], item[2]),
+    )
+    for start, end, text in merged:
         lines.append(f"{_v2_clock(start, end)}: {text}")
-    if light.strip():
+    lines.extend(suffix)
+    has_light_line = any(line.casefold().startswith("light:") for line in lines)
+    if light.strip() and not has_light_line:
         lines.append(f"Light: {light.strip()}")
     assembled = "\n".join(line for line in lines if line).strip()
     assembled = _drop_still_image_fields(assembled).strip()
@@ -712,6 +778,7 @@ def _v2_motion_prompt(package: dict[str, Any]) -> str:
         acting_rows=_v2_records(package, "primary"),
         light=_v2_light_from_opening(package),
         clip_duration_s=clip_duration,
+        include_spoken=True,
     )
 
 

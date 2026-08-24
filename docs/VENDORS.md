@@ -113,16 +113,23 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Tracks **`main`** @ `2f7c512df4921356dc16f00373c0d17684c4e92a` (keeps the
+- Tracks **`main`** @ `c5d48f84cf4d476ef072d0f3264a7c8da24aa40f` (keeps the
   `64eba8f` acting contract; restores Python 3.11 import for the outline and
   scripts packet writers, which `SyntaxError`ed on the deploy runtime and took
   every `atom_outline` job down; restores the `7e42b1a` extras/presence
   classification, which `64eba8f` dropped despite claiming to keep it —
   `xtr_`/`crd_` named in `cast_age_state[]` stay in presence instead of
   becoming featured cast with no age binding; keeps the two frame-package
-  fixes from `64d430e`; and adds the video no-overlay clause and wrap
-  contract below). Bump via
+  fixes from `64d430e`; and adds the video no-overlay clause, wrap
+  contract, and the timestamped clip-prompt contract below). Bump via
   `python scripts/bump_story_atom.py` after checking out the vendor sha.
+
+  `c5d48f8` (story-atom #85, merged) tells Motion to write photographed
+  time-stamped action that fills the planner duration, Acting to stamp spoken
+  lines on the same clock, and the runner to attach one numbered scene grid.
+  Tags stay on `references.required` plates. Morpheus merges both halves into
+  one clip prompt and does not paste `timeline[]` JSON into the provider
+  request.
 
   `2f7c512` (story-atom #84, merged) tells `location_agent` that flags bind
   bags: an entered building with no minted rooms must carry a radial wrap on
