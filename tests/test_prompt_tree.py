@@ -224,6 +224,9 @@ class LoaderReadsTheNewTreeTests(unittest.TestCase):
                 self.assertIn("Nothing you author is on-screen text", thinking)
                 self.assertIn("timestamp", thinking.lower())
                 self.assertIn("on-screen text", role)
+                if agent == "video_motion_agent":
+                    self.assertIn("numbered scene grid", thinking)
+                    self.assertIn("primary_duration_s", role)
 
     def test_clip_planner_authors_cast_and_location_plates(self) -> None:
         """Clips that only ship the composed still lose identity. The planner

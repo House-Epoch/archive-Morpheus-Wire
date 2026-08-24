@@ -184,6 +184,11 @@ class VideoV2ContractTests(unittest.TestCase):
         self.assertIn("`acting_ownership[]` rows", motion)
         self.assertIn("are the only audible performances Motion may stage", motion)
         self.assertIn("rendered image attachments use", motion)
+        self.assertIn("primary_duration_s", motion)
+        self.assertIn("numbered scene grid", motion)
+        self.assertIn("Do not emit `timeline[]`", motion)
+        self.assertIn("timestamped clip prompt", acting)
+        self.assertIn("merged into the same document", motion)
 
         planner = prompts.authored_pack("clip_planner_agent")
         self.assertIn("Effective dialogue is the only duration set", planner)
