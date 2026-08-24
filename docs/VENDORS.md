@@ -113,7 +113,7 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Tracks **`main`** @ `c5d48f84cf4d476ef072d0f3264a7c8da24aa40f` (keeps the
+- Tracks **`main`** @ `35f6f9deef8737f9ae7f8787cda35d8f4c45e762` (keeps the
   `64eba8f` acting contract; restores Python 3.11 import for the outline and
   scripts packet writers, which `SyntaxError`ed on the deploy runtime and took
   every `atom_outline` job down; restores the `7e42b1a` extras/presence
@@ -121,8 +121,13 @@ Rolling back is the same flow with an older `<sha>` in step 2.
   `xtr_`/`crd_` named in `cast_age_state[]` stay in presence instead of
   becoming featured cast with no age binding; keeps the two frame-package
   fixes from `64d430e`; and adds the video no-overlay clause, wrap
-  contract, and the timestamped clip-prompt contract below). Bump via
+  contract, wrap-debt re-ask, and the timestamped clip-prompt contract below). Bump via
   `python scripts/bump_story_atom.py` after checking out the vendor sha.
+
+  `35f6f9d` (story-atom #86) makes location interiors and exteriors mandatory
+  in the role and emit prompts. When a roster declare is refused for unpaid
+  wrap bags, those exact `loc_` ids are asked again to author the views.
+  Morpheus does not invent wrap prose.
 
   `c5d48f8` (story-atom #85, merged) tells Motion to write photographed
   time-stamped action that fills the planner duration, Acting to stamp spoken

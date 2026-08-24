@@ -655,6 +655,30 @@ def select_intake_files(project_dir: Path | str) -> list[Path]:
     return selected
 
 
+def wrap_bags_unpaid(result: StoryAtomRunResult) -> bool:
+    """True when Story Atom declared places and refused them for missing wraps."""
+    text = f"{result.stderr_tail or ''}\n{result.stdout_tail or ''}".lower()
+    if "node refused" not in text:
+        return False
+    return any(
+        marker in text
+        for marker in (
+            "require radial",
+            "require orbital",
+            "has_interior and entered require",
+            "has_exterior true requires orbital",
+        )
+    )
+
+
+def _waves_from(waves: Sequence[str], start: str) -> tuple[str, ...]:
+    try:
+        floor = float(start)
+    except ValueError:
+        return tuple(str(wave) for wave in waves)
+    return tuple(str(wave) for wave in waves if float(wave) >= floor)
+
+
 def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -> StoryAtomRunResult:
     root = Path(project_dir).resolve(); engine = engine or SubprocessStoryAtomEngine(); config = read_onboarding_config(root)
     project_id = storyatom_project_id(root, config); sandbox = sandbox_root(root); sandbox_dir = sandbox / project_id
@@ -669,6 +693,21 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
             return intake_result
     waves = stage_phases(scope)[0]
     result = engine.run_waves(sandbox_root=sandbox, project_id=project_id, waves=waves, frame_budget=budget)
+    if not result.ok and wrap_bags_unpaid(result):
+        # Location_agent declared places and the write layer refused them.
+        # Ask Story Atom again from wave 2 so it can author the owed interiors
+        # and exteriors. Morpheus does not invent wrap prose.
+        recovery_waves = _waves_from(waves, "2")
+        logger.info(
+            "storyatom wrap bags unpaid; requesting location_agent to author interiors and exteriors waves=%s",
+            ",".join(recovery_waves),
+        )
+        result = engine.run_waves(
+            sandbox_root=sandbox,
+            project_id=project_id,
+            waves=recovery_waves,
+            frame_budget=budget,
+        )
     if result.ok:
         try:
             export = engine.package(sandbox_root=sandbox, project_id=project_id)
@@ -827,6 +866,7 @@ __all__ = [
     "installed_story_atom_ref", "load_generation_packages", "intake_complete", "map_creative_freedom", "map_scope",
     "package_wiki", "project_frame_budget_int", "project_scope", "project_wiki_slug", "stage_phases", "stage_waves",
     "stage1_complete", "stage3_complete", "stage4_complete", "stage4_package_complete", "run_stage1", "run_stage3",
+    "wrap_bags_unpaid",
     "run_stage4", "STAGE4_PHASES", "STAGE4_WAVES", "STAGE_VIDEO_WAVES", "sandbox_root", "select_intake_files",
     "scope_authors_film_frames", "scope_authors_pages", "stage1_authors_scenes", "stage_video_waves",
     "stage_video_complete", "run_stage_video", "storyatom_authors_pages", "storyatom_project_id",

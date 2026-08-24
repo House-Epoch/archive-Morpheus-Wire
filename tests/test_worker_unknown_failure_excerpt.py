@@ -111,6 +111,18 @@ def test_storyatom_structurally_unreadable_output_is_retryable_provider_failure(
     assert worker._classify_failure_cause(stderr, 1, []) == "provider_output_invalid"
 
 
+def test_storyatom_wrap_refuse_is_classified() -> None:
+    stderr = [
+        "problem [location_agent] location_agent: loc_qinhuai_canal — "
+        "has_interior and entered require radial{} with six bearings "
+        "000..300, or entered rooms that carry that wrap; node refused",
+        "problem [location_agent] location_agent: the roster call declared "
+        "nothing in loc_, so there is nothing to describe.",
+    ]
+
+    assert worker._classify_failure_cause(stderr, 2, []) == "storyatom_wrap_incomplete"
+
+
 def test_item_credit_shortfall_is_classified_as_resumable_pause() -> None:
     stderr = [
         "core.media_item_billing.InsufficientMediaCredits: "
