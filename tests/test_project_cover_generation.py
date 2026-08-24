@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import subprocess
 import asyncio
+from dataclasses import replace
 from pathlib import Path
 
 from PIL import Image
@@ -2148,3 +2149,56 @@ def test_sync_project_cover_outputs_stamps_listing_url(tmp_path: Path, monkeypat
     assert stamped
     assert stamped[0][0] == tmp_path.name
     assert stamped[0][1]["cover_image_url"] == f"/bridge/projects/{tmp_path.name}/cover"
+
+
+def test_sync_project_cover_outputs_from_running_event_loop(tmp_path: Path, monkeypatch) -> None:
+    """Worker reference/frame renders are already inside an event loop.
+
+    asyncio.run from that stack used to raise and swallow the listing stamp.
+    """
+    cover = tmp_path / "reports" / "project_cover.png"
+    cover.parent.mkdir(parents=True)
+    cover.write_bytes(b"x" * (MIN_VALID_SIZE + 1))
+    stamped: list[tuple[str, dict]] = []
+
+    class _Projects:
+        async def update_user_project_listing_fields(self, project_id, fields):
+            stamped.append((project_id, dict(fields)))
+
+    import persistence as persistence_module
+
+    monkeypatch.setattr(persistence_module, "get_assets_persistence", lambda: None)
+    monkeypatch.setattr(persistence_module, "get_projects_persistence", lambda: _Projects())
+
+    async def _inside_worker_loop() -> None:
+        project_cover_module.sync_project_cover_outputs(
+            tmp_path, status="generated", log_warn=lambda _msg: None
+        )
+
+    asyncio.run(_inside_worker_loop())
+
+    assert stamped
+    assert stamped[0][1]["cover_image_url"] == f"/bridge/projects/{tmp_path.name}/cover"
+
+
+def test_existing_cover_still_stamps_listing_url(tmp_path: Path) -> None:
+    cover_path = tmp_path / "reports" / "project_cover.png"
+    cover_path.parent.mkdir(parents=True)
+    cover_path.write_bytes(b"x" * (MIN_VALID_SIZE + 1))
+    (tmp_path / "reports" / "project_cover_meta.json").write_text(
+        json.dumps({"generationStatus": "generated"}),
+        encoding="utf-8",
+    )
+    published: list[tuple[Path, str]] = []
+
+    def fail_generate(*args, **kwargs):
+        raise AssertionError("existing cover should not be regenerated")
+
+    context = replace(
+        _cover_context(tmp_path, fail_generate),
+        sync_outputs=lambda project_dir, status: published.append((project_dir, status)),
+    )
+
+    generate_project_cover_art(tmp_path, dry_run=False, context=context)
+
+    assert published == [(tmp_path, "generated")]

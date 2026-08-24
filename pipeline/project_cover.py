@@ -8,6 +8,7 @@ import os
 import random
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -2239,6 +2240,36 @@ def record_project_cover_in_manifest(project_dir: Path, payload: dict[str, Any])
     os.replace(tmp_path, manifest_path)
 
 
+def _run_cover_coro(factory: Callable[[], Any], *, timeout_seconds: float = 90.0) -> None:
+    """Run cover Storage/listing IO from sync or already-running async code.
+
+    Reference and frame renders are async. ``asyncio.run`` from that stack
+    raises RuntimeError and used to swallow both the Storage upload and the
+    dashboard URL stamp, so a generated PNG never occupied the project card.
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        asyncio.run(factory())
+        return
+
+    error: list[BaseException] = []
+
+    def _in_thread() -> None:
+        try:
+            asyncio.run(factory())
+        except BaseException as exc:  # noqa: BLE001 - re-raise on the caller
+            error.append(exc)
+
+    thread = threading.Thread(target=_in_thread, name="project-cover-io", daemon=True)
+    thread.start()
+    thread.join(timeout=timeout_seconds)
+    if thread.is_alive():
+        raise TimeoutError(f"project cover IO exceeded {timeout_seconds:.0f}s")
+    if error:
+        raise error[0]
+
+
 def sync_project_cover_outputs(
     project_dir: Path,
     *,
@@ -2247,46 +2278,59 @@ def sync_project_cover_outputs(
 ) -> None:
     try:
         from persistence import get_assets_persistence, get_projects_persistence
+    except Exception as exc:
+        log_warn(f"Project cover persistence import skipped: {exc}")
+        return
 
+    async def sync_all() -> None:
         persistence = get_assets_persistence()
-
-        async def sync_all() -> None:
-            if persistence is None:
-                return
-            for rel in (
-                "reports/project_cover.png",
-                "reports/project_cover_summary.md",
-                "reports/project_cover_meta.json",
-                "project_manifest.json",
-            ):
-                path = project_dir / rel
-                if not path.exists() or not path.is_file():
-                    continue
-                await persistence.ensure_asset_synced(
-                    project_dir,
-                    rel,
-                    local_path=path,
-                    metadata={"source": "project_cover", "status": status},
-                )
-
-        async def stamp_listing() -> None:
-            projects = get_projects_persistence()
-            if projects is None:
-                return
-            project_id = project_dir.name
-            await projects.update_user_project_listing_fields(
-                project_id,
-                {"cover_image_url": f"/bridge/projects/{project_id}/cover"},
+        if persistence is None:
+            return
+        for rel in (
+            "reports/project_cover.png",
+            "reports/project_cover_summary.md",
+            "reports/project_cover_meta.json",
+            "project_manifest.json",
+        ):
+            path = project_dir / rel
+            if not path.exists() or not path.is_file():
+                continue
+            await persistence.ensure_asset_synced(
+                project_dir,
+                rel,
+                local_path=path,
+                metadata={"source": "project_cover", "status": status},
             )
 
-        if persistence is not None:
-            asyncio.run(sync_all())
-        try:
-            asyncio.run(stamp_listing())
-        except Exception as exc:
-            log_warn(f"Project cover listing URL stamp skipped: {exc}")
+    async def stamp_listing() -> None:
+        projects = get_projects_persistence()
+        if projects is None:
+            return
+        project_id = project_dir.name
+        await projects.update_user_project_listing_fields(
+            project_id,
+            {"cover_image_url": f"/bridge/projects/{project_id}/cover"},
+        )
+
+    try:
+        _run_cover_coro(sync_all)
     except Exception as exc:
         log_warn(f"Project cover Supabase sync skipped: {exc}")
+    try:
+        _run_cover_coro(stamp_listing)
+    except Exception as exc:
+        log_warn(f"Project cover listing URL stamp skipped: {exc}")
+
+
+def _publish_existing_cover(project_dir: Path, context: ProjectCoverContext) -> None:
+    """Stamp Storage + listing URL when a valid poster is already on disk."""
+    if context.sync_outputs is None or not project_cover_is_valid(project_dir):
+        return
+    status = project_cover_generation_status(project_dir) or "generated"
+    try:
+        context.sync_outputs(project_dir, status)
+    except Exception as exc:
+        context.log_warn(f"Project cover listing publish skipped: {exc}")
 
 
 def run_project_cover_subprocess(
@@ -2329,6 +2373,7 @@ def generate_project_cover_art(
         and cover_path.stat().st_size >= MIN_VALID_SIZE
     ):
         context.log_ok("User-uploaded project cover already present; skipping generated cover")
+        _publish_existing_cover(project_dir, context)
         return
 
     existing_status = project_cover_generation_status(project_dir)
@@ -2341,6 +2386,7 @@ def generate_project_cover_art(
             or refresh_for_new_references
         ):
             context.log_ok("Project cover artwork already present; skipping duplicate cover generation")
+            _publish_existing_cover(project_dir, context)
             return
 
     lock_path = acquire_project_cover_generation_lock(
@@ -2365,6 +2411,7 @@ def generate_project_cover_art(
                 or refresh_for_new_references
             ):
                 context.log_ok("Project cover artwork already present; skipping duplicate cover generation")
+                _publish_existing_cover(project_dir, context)
                 return
 
         if context.build_project_cover_summary is not None:
@@ -2635,6 +2682,7 @@ def launch_project_cover_after_references(
                 reason="reference_build_cover_missing",
                 context=context,
             )
+        _publish_existing_cover(project_dir, context)
     except Exception:
         # Cover must never fail the paid references operation.
         return
@@ -2649,6 +2697,7 @@ def ensure_project_cover_art(
 ) -> None:
     if project_cover_is_valid(project_dir):
         context.log_ok("Project cover artwork already present; skipping cover heal")
+        _publish_existing_cover(project_dir, context)
         return
     context.log(f"Project cover missing after {reason}; generating cover artwork now...")
     try:
