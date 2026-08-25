@@ -23,6 +23,8 @@ from pipeline.storyatom.progression import (
     STATUS_FAILED_BLOCKING,
     STATUS_FAILED_NONBLOCKING,
     STATUS_INCOMPLETE,
+    STATUS_WAITING,
+    apply_classifications_to_workers,
     classify_job,
     evaluate,
     uses_legacy_prelaunch,
@@ -504,6 +506,52 @@ def test_historical_failed_attempt_does_not_make_workspace_status_error() -> Non
         record = next(item for item in snapshot.operations if item.operation == operation)
         assert record.completion_true is True
         assert record.attempts[0].status == STATUS_FAILED_NONBLOCKING
+
+
+def test_prerequisite_refusal_waits_when_upstream_fact_completed() -> None:
+    snapshot = _snapshot(
+        approvals=_approvals("outline", "entity", "references"),
+        facts=_facts(references_complete=True),
+        jobs=[
+            _job("reference_build", "error"),
+            _job(
+                "script_generation",
+                "error",
+                waitReason="worker_prerequisite_incomplete",
+                execution={"reasonCode": "worker_prerequisite_incomplete"},
+            ),
+        ],
+    )
+    workers = apply_classifications_to_workers(
+        [
+            {
+                "id": "reference_build",
+                "status": "error",
+                "execution": {"state": "failed", "action": "retry", "retryable": True},
+            },
+            {
+                "id": "script_generation",
+                "status": "error",
+                "waitReason": "worker_prerequisite_incomplete",
+                "execution": {
+                    "state": "failed",
+                    "reasonCode": "worker_prerequisite_incomplete",
+                    "action": "retry",
+                    "retryable": True,
+                },
+            },
+        ],
+        snapshot,
+    )
+    reference = next(item for item in workers if item["id"] == "reference_build")
+    script = next(item for item in workers if item["id"] == "script_generation")
+    assert reference["execution"]["statusClass"] == STATUS_FAILED_NONBLOCKING
+    assert reference["execution"]["action"] == "none"
+    assert script["execution"]["state"] == "blocked"
+    assert script["execution"]["statusClass"] == STATUS_WAITING
+    assert script["execution"]["action"] == "wait"
+    assert script["execution"]["retryable"] is False
+    assert script["execution"]["reasonCode"] == "worker_prerequisite_incomplete"
 
 
 def test_incomplete_is_not_failed() -> None:

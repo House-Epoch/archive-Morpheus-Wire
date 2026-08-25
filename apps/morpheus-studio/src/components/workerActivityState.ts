@@ -141,6 +141,24 @@ export function isRevisionRetrackWait(
   );
 }
 
+/** A leftover upstream error later completed; this consumer is waiting, not failed. */
+export function isPrerequisiteRecoveryWait(
+  execution: ExecutionState | null | undefined,
+): boolean {
+  if (!execution) return false;
+  return (
+    execution.reasonCode === 'worker_prerequisite_incomplete' &&
+    (execution.action === 'wait' ||
+      execution.resolutionAction === 'wait_producer_ready')
+  );
+}
+
+export function isPipelineRecoveryWait(
+  execution: ExecutionState | null | undefined,
+): boolean {
+  return isRevisionRetrackWait(execution) || isPrerequisiteRecoveryWait(execution);
+}
+
 /** Fold runtime-added fence/revision evidence back into the typed DTO.
  *
  * The sidecar runtime verifies the current Story Atom revision and project

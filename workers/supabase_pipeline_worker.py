@@ -7303,19 +7303,17 @@ async def _storyatom_job_prerequisite_issues(
     job_key: str,
     project_dir: Path,
 ) -> list[str]:
-    """Fail paid/downstream jobs closed while an upstream author is active.
+    """Refuse to overlap an active upstream author, not leftover attempts.
 
-    Approval timestamps can be written before the worker started by that
-    approval has reached its terminal sync.  Queue concurrency then lets two
-    jobs mutate and compact the same project tree at once.  Check both halves
-    of readiness: the durable producer row must not be active, and the
+    Approval timestamps can land before that producer reaches terminal sync.
+    Queue concurrency then lets two jobs mutate the same tree.  Check both
+    halves of readiness: the producer row must not still be writing, and the
     current Story Atom checkpoint must carry the fact that producer owes.
 
-    A terminal producer failure blocks its immediate consumer even if a
-    separately-derived graph fact looks ready.  The producer's own gate
-    contract is the authority for whether that phase completed; allowing a
-    downstream phase to reinterpret the output recreated the exact
-    reference-error -> script-start race this guard exists to prevent.
+    Durable completion facts outrank leftover queue errors.  A historical
+    ``reference_build`` error after ``references_complete`` must not fail
+    ``script_generation`` — that leftover is observability, not a live
+    blocker.  A genuine incomplete producer (fact still false) still blocks.
     Projects retained without historical queue rows are accepted when their
     graph fact is current.
     """
@@ -7357,7 +7355,7 @@ async def _storyatom_job_prerequisite_issues(
             status = str(row.get("status") or "").strip().lower()
             if status in _ACTIVE_UPSTREAM_JOB_STATUSES:
                 issues.append(f"{producer_key} status is {status or 'unknown'}")
-            elif status in _TERMINAL_FAILURE_JOB_STATUSES:
+            elif status in _TERMINAL_FAILURE_JOB_STATUSES and not fact_ready:
                 issues.append(f"{producer_key} status is {status or 'unknown'}")
 
     if not fact_ready:

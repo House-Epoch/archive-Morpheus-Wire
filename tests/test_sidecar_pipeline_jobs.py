@@ -12,12 +12,14 @@ from web.sidecar_pipeline_jobs import (
     default_job_complete_message,
     default_job_name,
     default_job_running_message,
+    failed_job_blocks_automatic_catchup,
     parse_utc_datetime,
     pipeline_job_status_from_row,
     pipeline_status_for_phase,
     prelaunch_failure_detail,
     producer_job_blocks_approval,
     queue_completion_covers_dirty_state,
+    row_is_prerequisite_refusal,
     row_is_revision_retrack,
     stop_phase_and_approvals_for_target_phase,
 )
@@ -425,6 +427,45 @@ def test_revision_retrack_does_not_block_approval_when_the_gate_fact_is_true() -
     assert row_is_revision_retrack(leftover) is True
     assert producer_job_blocks_approval(leftover, fact_true=True) is False
     assert producer_job_blocks_approval(leftover, fact_true=False) is True
+
+
+def test_leftover_producer_error_does_not_block_approval_when_fact_is_true() -> None:
+    leftover = {
+        "job_key": "reference_build",
+        "status": "error",
+        "payload": {"failure_cause": "worker_gate_contract_failed"},
+    }
+    assert producer_job_blocks_approval(leftover, fact_true=True) is False
+    assert producer_job_blocks_approval(leftover, fact_true=False) is True
+
+
+def test_stale_prerequisite_refusal_does_not_block_catchup_when_fact_is_true() -> None:
+    leftover = {
+        "job_key": "script_generation",
+        "status": "error",
+        "message": "Worker error: worker_prerequisite_incomplete: reference_build status is error",
+        "payload": {"failure_cause": "worker_prerequisite_incomplete"},
+    }
+    assert row_is_prerequisite_refusal(leftover) is True
+    assert failed_job_blocks_automatic_catchup(
+        leftover, producer_fact_ready=True
+    ) is False
+    assert failed_job_blocks_automatic_catchup(
+        leftover, producer_fact_ready=False
+    ) is True
+
+
+def test_genuine_provider_failure_still_blocks_catchup() -> None:
+    failed = {
+        "job_key": "script_generation",
+        "status": "error",
+        "message": "Provider refused the prompt",
+        "payload": {"failure_cause": "provider_error"},
+    }
+    assert row_is_prerequisite_refusal(failed) is False
+    assert failed_job_blocks_automatic_catchup(
+        failed, producer_fact_ready=True
+    ) is True
 
 
 def test_plain_running_producer_still_blocks_approval() -> None:

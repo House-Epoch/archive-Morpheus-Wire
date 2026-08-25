@@ -17,7 +17,7 @@ import { useMorpheusStore } from '../store';
 import {
   getWorkerDisplayState,
   isRetryCurrentRevisionExecution,
-  isRevisionRetrackWait,
+  isPipelineRecoveryWait,
   isStatusUnavailableWorker,
   REVISION_RETRACK_WAIT_COPY,
   workerStatusUnavailable,
@@ -247,7 +247,7 @@ export function WorkerNavStrip() {
     !isPausedSentinel &&
     !isStatusUnavailable &&
     !isRevisionRetrySentinel &&
-    isRevisionRetrackWait(primaryWorker?.execution);
+    isPipelineRecoveryWait(primaryWorker?.execution);
   const isFailureSentinel =
     !isPausedSentinel &&
     !isStatusUnavailable &&

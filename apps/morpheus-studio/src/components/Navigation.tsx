@@ -26,7 +26,7 @@ import { GateNotifyBell } from './GateNotifyBell';
 import { toast } from 'sonner';
 import {
   isRetryCurrentRevisionExecution,
-  isRevisionRetrackWait,
+  isPipelineRecoveryWait,
   isStatusUnavailableWorker,
   workerStatusUnavailable,
   workerWithRuntimeExecution,
@@ -215,6 +215,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     visibleWorkers.find(
       (w) =>
         !isHistoricalPipelineFailure(w.execution) &&
+        !isPipelineRecoveryWait(w.execution) &&
         (w.execution
           ? w.execution.state === 'failed'
           : isPipelineFailureActionable(currentProject?.status || 'draft', w?.status)) &&
@@ -223,7 +224,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const revisionRetryWorker =
     visibleWorkers.find((worker) => isRetryCurrentRevisionExecution(worker.execution)) || null;
   const revisionWaitWorker =
-    visibleWorkers.find((worker) => isRevisionRetrackWait(worker.execution)) || null;
+    visibleWorkers.find((worker) => isPipelineRecoveryWait(worker.execution)) || null;
   const revisionRetryExecution =
     revisionRetryWorker?.execution ||
     (isRetryCurrentRevisionExecution(shellExecution) ? shellExecution : null);
@@ -233,7 +234,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     revisionRetryExecution && revisionRetryWorkerId,
   );
   const isRevisionWait =
-    Boolean(revisionWaitWorker) || isRevisionRetrackWait(shellExecution);
+    Boolean(revisionWaitWorker) || isPipelineRecoveryWait(shellExecution);
   // An explicit revision fence is not a historical worker failure: the queued
   // transport is exactly the attempt that cannot run against the new story.
   // Its refresh-and-retry action therefore outranks raw queued/running rows.

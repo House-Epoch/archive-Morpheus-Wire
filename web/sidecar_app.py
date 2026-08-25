@@ -2539,15 +2539,33 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
             return
         failed_job = await _failed_queue_job(project_id, job_name)
         if failed_job is not None:
+            from web.sidecar_pipeline_jobs import (
+                consumer_producer_fact_ready,
+                failed_job_blocks_automatic_catchup,
+            )
+
+            producer_ready = consumer_producer_fact_ready(PROJECT_DIR, job_name)
+            if failed_job_blocks_automatic_catchup(
+                failed_job,
+                producer_fact_ready=producer_ready,
+            ):
+                log(
+                    "PipelineCatchup",
+                    "Skipped automatic catch-up because the latest queue job failed and requires an explicit retry",
+                    project_id=project_id,
+                    job_name=job_name,
+                    target_phase=target_phase,
+                    failure_message=str(failed_job.get("message") or ""),
+                )
+                return
             log(
                 "PipelineCatchup",
-                "Skipped automatic catch-up because the latest queue job failed and requires an explicit retry",
+                "Recovering stale prerequisite refusal after the durable producer fact completed",
                 project_id=project_id,
                 job_name=job_name,
                 target_phase=target_phase,
                 failure_message=str(failed_job.get("message") or ""),
             )
-            return
         completed_job = await _completed_queue_job_covers_dirty_state(
             project_id,
             job_name,
@@ -2635,7 +2653,23 @@ async def _repair_approval_frontier_if_needed(project_id: str) -> bool:
     job_name, target_phase = next_target
     failed_job = await _failed_queue_job(project_id, job_name)
     if failed_job is not None:
-        return False
+        from web.sidecar_pipeline_jobs import (
+            consumer_producer_fact_ready,
+            failed_job_blocks_automatic_catchup,
+        )
+
+        if failed_job_blocks_automatic_catchup(
+            failed_job,
+            producer_fact_ready=consumer_producer_fact_ready(PROJECT_DIR, job_name),
+        ):
+            return False
+        log(
+            "PipelineCatchup",
+            "Frontier repair recovering stale prerequisite refusal after the durable producer fact completed",
+            project_id=project_id,
+            job_name=job_name,
+            target_phase=target_phase,
+        )
     log(
         "PipelineCatchup",
         "Repairing approval frontier miss",
