@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from web.sidecar_pipeline_jobs import (
+    REVISION_RETRACK_WAIT_COPY,
     build_pipeline_job_command,
     default_job_complete_message,
     default_job_name,
@@ -15,7 +16,9 @@ from web.sidecar_pipeline_jobs import (
     pipeline_job_status_from_row,
     pipeline_status_for_phase,
     prelaunch_failure_detail,
+    producer_job_blocks_approval,
     queue_completion_covers_dirty_state,
+    row_is_revision_retrack,
     stop_phase_and_approvals_for_target_phase,
 )
 
@@ -343,9 +346,9 @@ def test_pipeline_job_status_converts_authoring_revision_failure_to_replanning()
         "state": "replanning",
         "readiness": "stale",
         "reasonCode": "authoring_revision_mismatch",
-        "displayMessage": "Story changes were detected. Refresh the plan and try this step again.",
-        "action": "retry",
-        "retryable": True,
+        "displayMessage": REVISION_RETRACK_WAIT_COPY,
+        "action": "wait",
+        "retryable": False,
         "lane": "video_v2_package",
         "jobKey": "video_generation",
         "packageId": None,
@@ -359,7 +362,7 @@ def test_pipeline_job_status_converts_authoring_revision_failure_to_replanning()
         },
         "revisionState": "stale",
         "replanRequired": True,
-        "resolutionAction": "retry_current_revision",
+        "resolutionAction": "wait_current_revision",
         "fence": None,
         "updatedAt": None,
     }
@@ -408,6 +411,36 @@ def test_pipeline_job_status_explains_classified_windows_path_limit() -> None:
         "A generated project path exceeded the local Windows path limit. "
         "Restart local development with a shorter data directory, then retry."
     )
+
+
+def test_revision_retrack_does_not_block_approval_when_the_gate_fact_is_true() -> None:
+    leftover = {
+        "job_key": "script_generation",
+        "status": "running",
+        "payload": {
+            "failure_cause": "authoring_revision_mismatch",
+            "replanRequired": True,
+        },
+    }
+    assert row_is_revision_retrack(leftover) is True
+    assert producer_job_blocks_approval(leftover, fact_true=True) is False
+    assert producer_job_blocks_approval(leftover, fact_true=False) is True
+
+
+def test_plain_running_producer_still_blocks_approval() -> None:
+    running = {"job_key": "script_generation", "status": "running"}
+    assert row_is_revision_retrack(running) is False
+    assert producer_job_blocks_approval(running, fact_true=True) is True
+
+
+def test_execute_current_revision_is_not_a_retrack_wait() -> None:
+    executing = {
+        "job_key": "video_generation",
+        "status": "running",
+        "payload": {"resolutionAction": "execute_current_revision"},
+    }
+    assert row_is_revision_retrack(executing) is False
+    assert producer_job_blocks_approval(executing, fact_true=True) is True
 
 
 def test_pipeline_job_status_keeps_automatic_revision_handoff_as_a_wait() -> None:

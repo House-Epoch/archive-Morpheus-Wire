@@ -960,6 +960,17 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                 job = await get_pipeline_job(project_id, worker_id) if get_pipeline_job is not None else None
                 if job is None:
                     raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
+                from web.sidecar_pipeline_jobs import (
+                    in_progress_wait_payload,
+                    revision_retrack_wait_payload,
+                    row_is_revision_retrack,
+                )
+
+                job_status = str(job.get("status") or "").strip().lower()
+                if job_status in {"running", "queued"}:
+                    if row_is_revision_retrack(job):
+                        return revision_retrack_wait_payload(worker_id)
+                    return in_progress_wait_payload(worker_id)
                 # Resume pressed while the stop is still draining. The row only
                 # becomes retryable once the owning worker finalizes it to
                 # status='error' + cancel_requested=True, which takes at most
@@ -1149,17 +1160,9 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                 await _release_stale_retry_hold(
                     project_id, worker_id, revision_after_authorization
                 )
-                raise HTTPException(
-                    status_code=409,
-                    detail={
-                        "error": "authoring_revision_changed_during_retry",
-                        "expectedAuthoringRevision": current_revision,
-                        "currentAuthoringRevision": revision_after_authorization,
-                        "replanRequired": True,
-                        "resolutionAction": "retry_current_revision",
-                        "message": "Story Atom changed while the retry was being authorized. Replan and retry again.",
-                    },
-                )
+                from web.sidecar_pipeline_jobs import revision_retrack_wait_payload
+
+                return revision_retrack_wait_payload(worker_id)
             spawned = await deps.spawn_pipeline_phase_job(
                 worker_id,
                 target_phase,
@@ -1252,17 +1255,9 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             await _release_stale_retry_hold(
                 project_id, worker_id, revision_after_authorization
             )
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "error": "authoring_revision_changed_during_retry",
-                    "expectedAuthoringRevision": current_revision,
-                    "currentAuthoringRevision": revision_after_authorization,
-                    "replanRequired": True,
-                    "resolutionAction": "retry_current_revision",
-                    "message": "Story Atom changed while the retry was being authorized. Replan and retry again.",
-                },
-            )
+            from web.sidecar_pipeline_jobs import revision_retrack_wait_payload
+
+            return revision_retrack_wait_payload(worker_id)
         spawned = await deps.spawn_pipeline_phase_job(
             worker_id,
             target_phase,

@@ -50,18 +50,18 @@ const revisionWorker: WorkerStatus = {
   currentAuthoringRevision: 'revision-b',
   revisionState: 'stale',
   replanRequired: true,
-  resolutionAction: 'retry_current_revision',
+  resolutionAction: 'wait_current_revision',
   execution: {
     state: 'replanning',
     readiness: 'stale',
     reasonCode: 'authoring_revision_mismatch',
-    displayMessage: 'Story changes were detected. Refresh the plan and try this step again.',
-    action: 'retry',
-    retryable: true,
+    displayMessage: 'Story Atom is refreshing the package. Waiting to continue on the current revision.',
+    action: 'wait',
+    retryable: false,
     jobKey: 'video_generation',
     revisionState: 'stale',
     replanRequired: true,
-    resolutionAction: 'retry_current_revision',
+    resolutionAction: 'wait_current_revision',
   },
 };
 
@@ -105,6 +105,7 @@ beforeEach(() => {
   vi.spyOn(API.workers, 'cancelAll').mockResolvedValue({ cancelled: [] });
   vi.spyOn(API.workers, 'getStatus').mockResolvedValue([queuedWorker, revisionWorker]);
   vi.spyOn(API.workspace, 'get').mockResolvedValue(refreshedWorkspace());
+  vi.spyOn(API.workflow, 'approve').mockResolvedValue(refreshedWorkspace());
 });
 
 afterEach(() => {
@@ -115,7 +116,7 @@ afterEach(() => {
 
 describe('Navigation revision recovery precedence', () => {
   it.each(['queued', 'running'] as const)(
-    'retries the current-revision job instead of toggling an unrelated %s row',
+    'waits for a revision refresh instead of retrying beside an unrelated %s row',
     async (transportStatus) => {
       const transportWorker = { ...queuedWorker, status: transportStatus };
       useMorpheusStore.setState({
@@ -128,21 +129,14 @@ describe('Navigation revision recovery precedence', () => {
       render(<Navigation />);
 
       const button = screen.getByTestId('workflow-continue-button') as HTMLButtonElement;
-      expect(button.textContent).toContain('refresh & retry');
-      expect(button.disabled).toBe(false);
+      expect(button.textContent).toMatch(/Refreshing changes|framing|rendering/i);
+      expect(button.textContent).not.toContain('refresh & retry');
       expect(button.getAttribute('title')).not.toContain('do-not-render');
-
-      fireEvent.click(button);
-
-      await waitFor(() => {
-        expect(API.workers.retry).toHaveBeenCalledWith('project_1', 'video_generation');
-      });
-      expect(API.workers.cancelAll).not.toHaveBeenCalled();
-      expect(bridgeService.cancelProjectJobsViaBridge).not.toHaveBeenCalled();
+      expect(API.workers.retry).not.toHaveBeenCalled();
     },
   );
 
-  it('retries the fenced job even when entity review is already open', async () => {
+  it('does not force a retry when a leftover revision wait sits on an open review gate', async () => {
     const preproductionWorker: WorkerStatus = {
       ...revisionWorker,
       id: 'preproduction_build',
@@ -161,12 +155,11 @@ describe('Navigation revision recovery precedence', () => {
     render(<Navigation />);
 
     const button = screen.getByTestId('workflow-continue-button') as HTMLButtonElement;
-    expect(button.textContent).toContain('refresh & retry');
+    expect(button.textContent).not.toContain('refresh & retry');
     fireEvent.click(button);
 
-    await waitFor(() => {
-      expect(API.workers.retry).toHaveBeenCalledWith('project_1', 'preproduction_build');
-    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(API.workers.retry).not.toHaveBeenCalled();
   });
 
   it('resumes a paused reference build from the main progress control', async () => {

@@ -2520,6 +2520,40 @@ export function isDeadLetteredJobError(err: unknown): boolean {
   return err instanceof ApiProblemError && err.code === 'job_dead_lettered';
 }
 
+const PIPELINE_WAIT_CONFLICT_CODES = new Set([
+  'approval_gate_producer_incomplete',
+  'authoring_revision_mismatch',
+  'authoring_revision_changed_during_retry',
+  'cancel_in_progress',
+  'already_generating',
+  'already_queued',
+]);
+
+/**
+ * True when a 409 means "keep waiting", not a member-facing failure.
+ *
+ * Story Atom can move the package fingerprint after a durable fact is
+ * already true. The queue row stays running while Morpheus retraces, and
+ * Studio must poll instead of toasting retry/continue errors.
+ */
+export function isPipelineWaitConflict(err: unknown): boolean {
+  if (err instanceof ApiProblemError) {
+    if (err.status === 409 && err.code && PIPELINE_WAIT_CONFLICT_CODES.has(err.code)) {
+      return true;
+    }
+    if (err.problem.resolutionAction === 'wait_current_revision') {
+      return true;
+    }
+  }
+  const message = err instanceof Error ? err.message.toLowerCase() : '';
+  return (
+    message.includes('not in a retryable failed state') ||
+    message.includes('story atom is refreshing the package') ||
+    message.includes('still stopping') ||
+    message.includes('previous generation step is still running')
+  );
+}
+
 export const WorkersAPI = {
   // GET /api/projects/:id/workers - Get worker statuses
   getStatus: (projectId: string, signal?: AbortSignal): Promise<WorkerStatus[]> =>

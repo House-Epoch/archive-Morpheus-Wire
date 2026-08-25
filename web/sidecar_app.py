@@ -3252,20 +3252,20 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                         rows[producer_key] = await get_pipeline_job(
                             project_id, producer_key
                         )
+                facts = story_atom.gate_facts()
+                fact_true = bool(facts.get(required_fact))
                 blockers = [
                     {
                         "job_key": producer_key,
                         "status": str((rows.get(producer_key) or {}).get("status") or "missing"),
                     }
                     for producer_key in producer_keys
-                    if rows.get(producer_key) is not None
-                    and str((rows.get(producer_key) or {}).get("status") or "")
-                    .strip()
-                    .lower()
-                    != "complete"
+                    if _sidecar_pipeline_jobs.producer_job_blocks_approval(
+                        rows.get(producer_key),
+                        fact_true=fact_true,
+                    )
                 ]
-                facts = story_atom.gate_facts()
-                if blockers or not bool(facts.get(required_fact)):
+                if blockers or not fact_true:
                     raise HTTPException(
                         status_code=409,
                         detail={

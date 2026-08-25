@@ -112,6 +112,9 @@ export function isStatusUnavailableWorker(
   );
 }
 
+export const REVISION_RETRACK_WAIT_COPY =
+  'Story Atom is refreshing the package. Waiting to continue on the current revision.';
+
 /** A stale Story Atom fence that requires an explicit retry, not a passive wait. */
 export function isRetryCurrentRevisionExecution(
   execution: ExecutionState | null | undefined,
@@ -122,6 +125,19 @@ export function isRetryCurrentRevisionExecution(
       (execution.action === 'retry' ||
         execution.resolutionAction === 'retry_current_revision' ||
         execution.resolutionAction === 'replan_retry'),
+  );
+}
+
+/** Story Atom moved the package fingerprint; Studio waits while Morpheus retraces. */
+export function isRevisionRetrackWait(
+  execution: ExecutionState | null | undefined,
+): boolean {
+  if (!execution) return false;
+  if (isRetryCurrentRevisionExecution(execution)) return false;
+  return (
+    execution.reasonCode === 'authoring_revision_mismatch' ||
+    execution.resolutionAction === 'wait_current_revision' ||
+    (execution.state === 'replanning' && execution.action === 'wait')
   );
 }
 
@@ -143,7 +159,6 @@ export function workerWithRuntimeExecution(worker: WorkerStatus): WorkerStatus {
     match: current && expected ? current === expected : base?.revisions?.match ?? null,
   };
   const revisionState = worker.revisionState || base?.revisionState || null;
-  const resolutionAction = worker.resolutionAction || base?.resolutionAction || null;
   const isProjectFenceWait = Boolean(
     worker.waitReason === 'project_fence' ||
       worker.waitReason === 'project_execution_fence_busy' ||
@@ -151,11 +166,6 @@ export function workerWithRuntimeExecution(worker: WorkerStatus): WorkerStatus {
   );
 
   if (!isProjectFenceWait && (worker.replanRequired || revisionState === 'stale')) {
-    const retryCurrentRevision = Boolean(
-      base?.action === 'retry' ||
-        resolutionAction === 'retry_current_revision' ||
-        resolutionAction === 'replan_retry',
-    );
     return {
       ...worker,
       execution: {
@@ -163,15 +173,13 @@ export function workerWithRuntimeExecution(worker: WorkerStatus): WorkerStatus {
         state: 'replanning',
         readiness: 'stale',
         reasonCode: 'authoring_revision_mismatch',
-        displayMessage: retryCurrentRevision
-          ? 'Story changes were detected. Refresh the plan and try this step again.'
-          : 'Story changes were detected. The generation plan is being refreshed.',
-        action: retryCurrentRevision ? 'retry' : 'replan',
-        retryable: true,
+        displayMessage: REVISION_RETRACK_WAIT_COPY,
+        action: 'wait',
+        retryable: false,
         revisions,
         revisionState,
         replanRequired: true,
-        resolutionAction,
+        resolutionAction: 'wait_current_revision',
       },
     };
   }

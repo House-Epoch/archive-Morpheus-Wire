@@ -26,13 +26,13 @@ beforeEach(() => {
       state: 'replanning',
       readiness: 'stale',
       reasonCode: 'authoring_revision_mismatch',
-      displayMessage: 'Story changes were detected. Refresh the plan and try this step again.',
-      action: 'retry',
-      retryable: true,
+      displayMessage: 'Story Atom is refreshing the package. Waiting to continue on the current revision.',
+      action: 'wait',
+      retryable: false,
       jobKey: 'video_generation',
       revisionState: 'stale',
       replanRequired: true,
-      resolutionAction: 'retry_current_revision',
+      resolutionAction: 'wait_current_revision',
     },
   };
   useMorpheusStore.setState({
@@ -51,16 +51,15 @@ afterEach(() => {
 });
 
 describe('WorkerNavStrip revision recovery', () => {
-  it('renders an amber refresh-and-retry action without failure or raw diagnostics', () => {
+  it('renders a wait strip without retry or raw diagnostics', () => {
     render(<WorkerNavStrip />);
 
-    expect(screen.getByTestId('nav-worker-revision-badge').textContent).toContain(
-      'Story changed',
+    expect(screen.getByTestId('nav-worker-revision-wait-badge').textContent).toContain(
+      'Updating story',
     );
-    expect(screen.getByTestId('nav-worker-revision-retry-btn').textContent).toContain(
-      'Refresh & retry',
-    );
+    expect(screen.queryByTestId('nav-worker-revision-retry-btn')).toBeNull();
     expect(screen.queryByTestId('nav-worker-failure-badge')).toBeNull();
+    expect(document.body.textContent).toContain('Waiting to continue on the current revision');
     expect(document.body.textContent).not.toContain('super-secret');
     expect(document.body.textContent).not.toContain('/private/owner');
   });

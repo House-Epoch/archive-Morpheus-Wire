@@ -1131,7 +1131,7 @@ def test_bridge_project_workspace_overlays_current_revision_before_execution_sum
     (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
 
     import web.workspace_snapshot as workspace_snapshot
-    from pipeline.storyatom import adapter
+    from pipeline.storyatom import consumption
 
     monkeypatch.setattr(
         workspace_snapshot,
@@ -1146,9 +1146,9 @@ def test_bridge_project_workspace_overlays_current_revision_before_execution_sum
         },
     )
     monkeypatch.setattr(
-        adapter,
-        "current_authoring_revision",
-        lambda _project_dir: "revision-b",
+        consumption,
+        "resolve_presentation_revision",
+        lambda _project_dir: ("revision-b", "test", True),
     )
 
     async def queued_stale_worker(_project_id: str):
@@ -1193,11 +1193,11 @@ def test_bridge_project_workspace_overlays_current_revision_before_execution_sum
     assert worker["currentAuthoringRevision"] == "revision-b"
     assert worker["revisionState"] == "stale"
     assert worker["replanRequired"] is True
-    assert worker["resolutionAction"] == "retry_current_revision"
+    assert worker["resolutionAction"] == "wait_current_revision"
     assert worker["execution"]["state"] == "replanning"
-    assert worker["execution"]["action"] == "retry"
-    assert worker["execution"]["retryable"] is True
-    assert worker["execution"]["resolutionAction"] == "retry_current_revision"
+    assert worker["execution"]["action"] == "wait"
+    assert worker["execution"]["retryable"] is False
+    assert worker["execution"]["resolutionAction"] == "wait_current_revision"
     assert worker["execution"]["fence"] == {"version": 7}
     assert worker["execution"]["revisions"] == {
         "expected": "revision-a",
@@ -1209,7 +1209,7 @@ def test_bridge_project_workspace_overlays_current_revision_before_execution_sum
     assert "nested-secret-lease-capability" not in repr(result)
     assert "failedItems" not in worker
     assert result["executionState"]["state"] == "replanning"
-    assert result["executionState"]["action"] == "retry"
+    assert result["executionState"]["action"] == "wait"
     assert result["executionState"]["source"] == "pipeline_job"
 
 

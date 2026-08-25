@@ -351,9 +351,13 @@ async def test_worker_runtime_preserves_canonical_revision_resolution_action(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from pipeline.storyatom import adapter
+    from pipeline.storyatom import consumption
 
-    monkeypatch.setattr(adapter, "current_authoring_revision", lambda _project_dir: "rev-b")
+    monkeypatch.setattr(
+        consumption,
+        "resolve_presentation_revision",
+        lambda _project_dir: ("rev-b", "test", True),
+    )
     persistence = FakePipelineJobsPersistence(tmp_path)
     persistence.rows = [
         {
@@ -383,8 +387,9 @@ async def test_worker_runtime_preserves_canonical_revision_resolution_action(
 
     assert workers[0]["currentAuthoringRevision"] == "rev-b"
     assert workers[0]["revisionState"] == "stale"
-    assert workers[0]["resolutionAction"] == "retry_current_revision"
-    assert workers[0]["execution"]["action"] == "retry"
+    assert workers[0]["resolutionAction"] == "wait_current_revision"
+    assert workers[0]["execution"]["action"] == "wait"
+    assert workers[0]["execution"]["resolutionAction"] == "wait_current_revision"
 
 
 @pytest.mark.asyncio

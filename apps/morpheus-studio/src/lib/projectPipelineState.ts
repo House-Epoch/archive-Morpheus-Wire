@@ -72,17 +72,9 @@ export function projectPipelineAttention(
 
   const execution = job.execution;
   if (execution?.state === 'replanning') {
-    const needsRevisionRetry = Boolean(
-      execution.retryable &&
-        (execution.action === 'retry' ||
-          execution.resolutionAction === 'retry_current_revision' ||
-          execution.resolutionAction === 'replan_retry'),
-    );
     return {
       tone: 'waiting',
-      label: needsRevisionRetry
-        ? 'Refresh & retry'
-        : executionStateLabel(execution) || 'Refreshing changes',
+      label: executionStateLabel(execution) || 'Refreshing changes',
       detail: execution.displayMessage,
     };
   }

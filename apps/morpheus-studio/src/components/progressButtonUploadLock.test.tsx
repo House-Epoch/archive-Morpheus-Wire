@@ -98,30 +98,29 @@ describe('ProgressButton reference-upload lock', () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
-  it('turns a retryable revision mismatch into a refresh-and-retry CTA', () => {
+  it('keeps a revision mismatch as a wait instead of a retry CTA', () => {
     const onClick = vi.fn();
     render(
       <ProgressButton
-        status="generating_video"
-        hasFailed
+        status="generating_script"
         execution={{
           state: 'replanning',
           readiness: 'stale',
           reasonCode: 'authoring_revision_mismatch',
-          displayMessage: 'Story changes were detected. Refresh the plan and try this step again.',
-          action: 'retry',
-          retryable: true,
-          resolutionAction: 'retry_current_revision',
+          displayMessage: 'Story Atom is refreshing the package. Waiting to continue on the current revision.',
+          action: 'wait',
+          retryable: false,
+          resolutionAction: 'wait_current_revision',
         }}
         onClick={onClick}
       />,
     );
 
     const button = progressButton();
-    expect(button.textContent).toContain('refresh & retry');
-    expect(button.disabled).toBe(false);
-    expect(button.getAttribute('aria-label')).toContain('Refresh the plan and try again');
+    expect(button.textContent).toContain('Refreshing changes');
+    expect(button.textContent).not.toContain('refresh & retry');
+    expect(button.textContent).not.toContain('retry');
     fireEvent.click(button);
-    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onClick).not.toHaveBeenCalled();
   });
 });

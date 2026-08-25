@@ -15,6 +15,115 @@ STYLE_MAINTENANCE_OPERATIONS = frozenset(
     {"media_style_change", "media_restyle"}
 )
 
+REVISION_RETRACK_CAUSES = frozenset(
+    {
+        "authoring_revision_mismatch",
+        "authoring_revision_replan_required",
+    }
+)
+REVISION_RETRACK_WAIT_COPY = (
+    "Story Atom is refreshing the package. Waiting to continue on the current revision."
+)
+_REVISION_RETRACK_ACTIONS = frozenset(
+    {
+        "retry_current_revision",
+        "replan_retry",
+        "wait_current_revision",
+    }
+)
+
+
+def _row_payload_dict(row: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(row, dict):
+        return {}
+    payload = row.get("payload")
+    return payload if isinstance(payload, dict) else {}
+
+
+def row_is_revision_retrack(row: dict[str, Any] | None) -> bool:
+    """True when a queue row is only waiting to follow a new Story Atom revision.
+
+    Durable completion facts outrank leftover attempts. A running or errored
+    row with this marker is a retrack wait, not a member-facing failure.
+    """
+    if not isinstance(row, dict):
+        return False
+    payload = _row_payload_dict(row)
+    cause = str(
+        payload.get("failure_cause")
+        or payload.get("failureCause")
+        or payload.get("reason_code")
+        or payload.get("reasonCode")
+        or payload.get("wait_reason")
+        or payload.get("waitReason")
+        or row.get("reason_code")
+        or row.get("waitReason")
+        or ""
+    ).strip().lower()
+    if cause in REVISION_RETRACK_CAUSES:
+        return True
+    if bool(payload.get("replanRequired") or payload.get("replan_required")):
+        return True
+    revision_state = str(
+        payload.get("revisionState")
+        or payload.get("revision_state")
+        or row.get("revisionState")
+        or row.get("revision_state")
+        or ""
+    ).strip().lower()
+    if revision_state == "stale":
+        return True
+    resolution = str(
+        payload.get("resolutionAction")
+        or payload.get("resolution_action")
+        or row.get("resolutionAction")
+        or ""
+    ).strip().lower()
+    if resolution in _REVISION_RETRACK_ACTIONS:
+        return True
+    message = str(row.get("message") or payload.get("message") or "").lower()
+    return "story changes were detected" in message or "revision changed" in message
+
+
+def producer_job_blocks_approval(
+    row: dict[str, Any] | None,
+    *,
+    fact_true: bool,
+) -> bool:
+    """Whether a producer queue row should keep the next review gate closed.
+
+    A leftover running/error row that is only retracing a new authoring
+    revision must not block once the durable gate fact is already true.
+    """
+    if row is None:
+        return not fact_true
+    status = str(row.get("status") or "").strip().lower()
+    if status in {"complete", "completed", "success", "succeeded"}:
+        return False
+    if fact_true and row_is_revision_retrack(row):
+        return False
+    return status not in {"", "complete", "completed", "success", "succeeded"}
+
+
+def revision_retrack_wait_payload(job_key: str) -> dict[str, Any]:
+    return {
+        "status": "waiting",
+        "jobKey": job_key,
+        "reasonCode": "authoring_revision_mismatch",
+        "resolutionAction": "wait_current_revision",
+        "message": REVISION_RETRACK_WAIT_COPY,
+    }
+
+
+def in_progress_wait_payload(job_key: str) -> dict[str, Any]:
+    return {
+        "status": "waiting",
+        "jobKey": job_key,
+        "reasonCode": "already_generating",
+        "resolutionAction": "wait",
+        "message": "This step is still in progress. Waiting to continue.",
+    }
+
 
 def is_style_maintenance_operation(operation: str) -> bool:
     """Return whether an operation changes style without advancing a phase.
@@ -358,7 +467,7 @@ _REASON_ALIASES = {
 }
 
 _REASON_COPY = {
-    "authoring_revision_mismatch": "Story changes were detected. The generation plan is being refreshed.",
+    "authoring_revision_mismatch": REVISION_RETRACK_WAIT_COPY,
     "worker_build_revision_mismatch": "Waiting for an updated worker to become available.",
     "project_execution_fence_busy": "Waiting for another task in this project to finish.",
     "sidecar_preflight_wait": "Checking that generation is ready to start.",
@@ -528,7 +637,7 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
     retryable = bool(
         payload.get(
             "retryable",
-            state in {"failed", "paused", "replanning"}
+            state in {"failed", "paused"}
             and not bool(payload.get("dead_lettered")),
         )
     )
@@ -537,14 +646,15 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
         "resolution_action",
         "resolutionAction",
     )
-    revision_retry_required = bool(
-        state == "replanning"
-        and retryable
-        and resolution_action in {"retry_current_revision", "replan_retry"}
-    )
+    if state == "replanning" and reason_code == "authoring_revision_mismatch":
+        # Story Atom recovery is expected to move the fingerprint. The
+        # client waits; the worker/retry path retraces the current revision.
+        retryable = False
+        if resolution_action in {"", "retry_current_revision", "replan_retry"}:
+            resolution_action = "wait_current_revision"
     action = {
         "awaiting_user_gate": "review_gate",
-        "replanning": "retry" if revision_retry_required else "replan",
+        "replanning": "wait",
         "failed": "retry",
         "paused": "resume",
     }.get(state, "wait" if state in {"queued", "generating", "blocked"} else "none")
@@ -620,9 +730,7 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
         or ("stale" if state == "replanning" else None),
         "reasonCode": reason_code or None,
         "displayMessage": (
-            "Story changes were detected. Refresh the plan and try this step again."
-            if revision_retry_required
-            else safe_failure[1]
+            safe_failure[1]
             if safe_failure is not None
             else _REASON_COPY.get(reason_code)
         )

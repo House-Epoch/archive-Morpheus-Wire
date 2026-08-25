@@ -17,11 +17,13 @@ import { useMorpheusStore } from '../store';
 import {
   getWorkerDisplayState,
   isRetryCurrentRevisionExecution,
+  isRevisionRetrackWait,
   isStatusUnavailableWorker,
+  REVISION_RETRACK_WAIT_COPY,
   workerStatusUnavailable,
 } from './workerActivityState';
 import type { WorkerStatus } from '../types';
-import API from '../services/api';
+import API, { isPipelineWaitConflict } from '../services/api';
 import { bridgeService } from '../services/bridge';
 import { showFullErrorToast } from '../lib/errorToast';
 import {
@@ -241,6 +243,11 @@ export function WorkerNavStrip() {
     !isPausedSentinel &&
     !isStatusUnavailable &&
     isRetryCurrentRevisionExecution(primaryWorker?.execution);
+  const isRevisionWaitSentinel =
+    !isPausedSentinel &&
+    !isStatusUnavailable &&
+    !isRevisionRetrySentinel &&
+    isRevisionRetrackWait(primaryWorker?.execution);
   const isFailureSentinel =
     !isPausedSentinel &&
     !isStatusUnavailable &&
@@ -265,6 +272,7 @@ export function WorkerNavStrip() {
     subProgress &&
     !isFailureSentinel &&
     !isRevisionRetrySentinel &&
+    !isRevisionWaitSentinel &&
     !isPausedSentinel &&
     !isStalledSentinel &&
     !isStatusUnavailable
@@ -274,6 +282,7 @@ export function WorkerNavStrip() {
     etaSeconds != null &&
     !isFailureSentinel &&
     !isRevisionRetrySentinel &&
+    !isRevisionWaitSentinel &&
     !isPausedSentinel &&
     !isStalledSentinel &&
     !isStatusUnavailable
@@ -355,6 +364,34 @@ export function WorkerNavStrip() {
             title="Pipeline queue status unavailable"
           >
             Status unavailable
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  // Story Atom moved the package fingerprint. Wait while Morpheus retraces
+  // the current revision — do not offer retry or toast a client failure.
+  if (isRevisionWaitSentinel) {
+    const revisionMessage =
+      primaryWorker?.execution?.displayMessage || REVISION_RETRACK_WAIT_COPY;
+    return (
+      <div className="nav-worker-strip" data-testid="nav-worker-strip">
+        <div className="nav-worker-strip-main">
+          <div className="worker-icon-wrap">
+            <Loader2 size={12} className="worker-icon-spinner" />
+          </div>
+          <div className="nav-worker-strip-copy">
+            <span className="nav-worker-strip-message">{revisionMessage}</span>
+          </div>
+        </div>
+        <div className="nav-worker-strip-side">
+          <span
+            className="worker-events-badge is-warning"
+            data-testid="nav-worker-revision-wait-badge"
+            title={revisionMessage}
+          >
+            Updating story
           </span>
         </div>
       </div>
@@ -597,6 +634,10 @@ export function WorkerRetryButton({
       await API.workers.retry(projectId, workerId);
       retrySucceeded = true;
     } catch (error) {
+      if (isPipelineWaitConflict(error)) {
+        retrySucceeded = true;
+        return;
+      }
       console.error('Worker retry failed:', error);
       showFullErrorToast(revisionRefresh ? 'Could not refresh the plan' : 'Could not retry project', error, {
         fallback: revisionRefresh
