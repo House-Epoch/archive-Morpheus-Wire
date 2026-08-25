@@ -32,10 +32,6 @@ class TableShapeTests(unittest.TestCase):
         for name, spec in AGENTS.items():
             with self.subTest(agent=name):
                 self.assertIn(spec.wave, WAVE_ORDER)
-                # Canon's persisted node tag vocabulary does not need a new entry
-                # for patch-only Video v2 layers: they patch existing video_ leaves
-                # and do not mint tagged graph nodes. Earlier node-writing waves
-                # remain governed by canon's vocabulary.
                 if spec.emits == NODES:
                     self.assertIn(spec.wave, TAG_VOCABULARY["wave"])
                 else:
@@ -52,9 +48,11 @@ class TableShapeTests(unittest.TestCase):
         for wave in WAVE_ORDER:
             self.assertTrue(agents_at(wave), wave)
 
-    def test_package_agent_is_mechanical(self) -> None:
+    def test_package_agent_dispatches_at_wave_eight(self) -> None:
         self.assertEqual([spec.name for spec in agents_at("8")], ["package_agent"])
-        self.assertEqual(agents_for("8", resolve_policy(None, "comic")), [])
+        for scope in SCOPE_KEYS:
+            policy = resolve_policy(None, scope)
+            self.assertEqual([spec.name for spec in agents_for("8", policy)], ["package_agent"])
 
 
 class NamespaceOwnershipTests(unittest.TestCase):
@@ -139,8 +137,6 @@ class ModelTierAndVisionTests(unittest.TestCase):
             self.assertEqual(spec.model, expected, name)
 
     def test_image_reading_is_declared_explicitly(self) -> None:
-        # This flag covers intake/source image loading only. Video v2 pixels are
-        # supplied later through the dedicated Morpheus rendered-anchor manifest.
         self.assertEqual(IMAGE_WAVES, ("1", "2", "2.2"))
         for name, spec in AGENTS.items():
             self.assertEqual(spec.reads_images, spec.wave in IMAGE_WAVES, name)
@@ -215,6 +211,13 @@ class FanoutTests(unittest.TestCase):
             "panel_agent": "page_",
         }
         for name, prefix in expected.items(): self.assertEqual(AGENTS[name].fanout_over, prefix)
+
+    def test_dlgx_runs_once_over_complete_story(self) -> None:
+        dlgx = AGENTS["dlgx_agent"]
+        self.assertEqual(dlgx.fanout, FANOUT_NONE)
+        self.assertIsNone(dlgx.fanout_over)
+        self.assertIsNone(dlgx.roster_emits)
+        self.assertIsNone(dlgx.roster_unit)
 
     def test_non_none_fanout_has_declared_unit(self) -> None:
         policy = resolve_policy(None, "full-feature")
