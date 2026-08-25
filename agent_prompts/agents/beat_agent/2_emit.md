@@ -12,7 +12,7 @@ Every `events[]` id has one peer `evt_` node in the same `nodes[]`; every `evt_`
 
 ## Semantic contract
 
-`chr_` is canonical story/timing truth. `evt_` is a **visual subdivision** of selected `chr_` truth, not a second chronology.
+`chr_` is canonical story/timing truth. `evt_` is a visual subdivision of selected `chr_` truth, not a second chronology.
 
 Default: one selected `chr_` should usually yield one `evt_`.
 
@@ -20,7 +20,26 @@ Create more than one `evt_` for a `chr_` only when another distinct still is mat
 
 Do not create routine wide/medium/close coverage of identical information.
 
-Beat Agent is the **only** layer that decides whether a selected canonical happening gets multiple visual events. Frame Agent renders every supplied `evt_` exactly once.
+Beat Agent is the only layer that decides whether a selected canonical happening gets multiple visual events. Frame Agent renders every supplied `evt_` exactly once.
+
+## Featured-cast appearance handoff
+
+Every visible featured cast member on an `evt_` must carry one exact authored appearance tuple:
+
+`{cast_id, age_id, state_id, condition_state_ids}`
+
+These four parts mean different things and none may substitute for another:
+
+- `cast_id` = permanent person identity;
+- `age_id` = permanent body at this life stage;
+- `state_id` = transient wardrobe base for this story moment;
+- `condition_state_ids[]` = transient condition overlays active at this instant.
+
+Copy these ids from upstream authored truth. Do not choose a plausible age, nearest state, default wardrobe, or condition because another visual event used it.
+
+When one `chr_` becomes several `evt_`, each event independently carries the correct tuple for the instant it depicts. If an authored `state_trigger_` divides the `chr_`, bind pre-transition and post-transition events to the correct side.
+
+If the upstream state layer does not provide one unambiguous tuple for a visible featured cast member, report the upstream continuity gap rather than guessing.
 
 ## Field contract
 
@@ -47,12 +66,12 @@ Beat Agent is the **only** layer that decides whether a selected canonical happe
 | `cid` | yes | `evt_beat_scene_0012_0003_0001` |
 | `delivery_order` | yes | position within beat, from 1 |
 | `description` | yes | the single shot-worthy visual instant this event represents |
-| `cast_age_state[]` | yes | exact `{cast_id, age_id, state_id, condition_state_ids}` rows for cast visible in this instant |
+| `cast_age_state[]` | yes | exact `{cast_id, age_id, state_id, condition_state_ids}` rows for featured cast visible in this instant |
 | `prop_state[]` | yes | exact `{prop_id, mode_id}` rows visible in this instant |
 | `location` | yes | declared `loc_` / `subloc_` where this visual instant actually occurs |
 | `motion_phase` | yes | `<mov_id> anticipation|execution|aftermath` sampled by this instant |
 | `dialogue[]` | yes | exact `dlg_` / `dlgx_` ids that play over this visual event |
-| `disclosure` | yes | what this image contributes to the audience (or `nothing new` when it is needed for rhythm/reaction) |
+| `disclosure` | yes | what this image contributes to the audience (or `nothing new` when needed for rhythm/reaction) |
 | `edges[]` | yes | `belongs_to` owning beat |
 
 ## Dialogue placement
@@ -67,7 +86,7 @@ Every effective canonical line belonging to selected `chr_` material must remain
 
 Every `evt_` must be renderable without downstream semantic repair.
 
-- Copy exact cast/age/state and prop-mode bindings appropriate to what that visual instant depicts.
+- Copy exact cast/age/state/condition bindings appropriate to what that visual instant depicts.
 - If a `state_trigger_` changes appearance inside one `chr_`, put pre-change and post-change visual events on the correct side of the transition.
 - `location` must be the place where the event actually occurs. A transit/action event cannot borrow the destination location merely because that destination exists in the same canonical `chr_`.
 - If upstream canonical truth fused actions that occur at materially different times/places and cannot honestly be visual subdivisions of one happening, report the upstream grain problem rather than hiding it with `evt_`.
@@ -87,6 +106,8 @@ Do not read or optimize against the project frame budget. Scene Agent already se
 - Splitting into generic duplicate coverage with no new visual contribution
 - Fusing distinct canonical pivots/times/places into one visual event
 - Assigning one canonical dialogue line to multiple `evt_` without explicit continuation semantics
+- Visible featured cast missing any member of the exact cast/age/state/condition tuple
+- Age/state/condition id not owned by the named cast or not applicable to the parent `chr_`
 - Wrong state side of an authored `state_trigger_`
 - Using destination/set location for an action that actually occurs somewhere else
 - Prose string instead of structured bindings
@@ -104,10 +125,7 @@ Do not read or optimize against the project frame budget. Scene Agent already se
       "delivery_order": 3,
       "intent": "The demand lands and Sett refuses it.",
       "source_events": ["chr_0031"],
-      "events": [
-        "evt_beat_scene_0012_0003_0001",
-        "evt_beat_scene_0012_0003_0002"
-      ],
+      "events": ["evt_beat_scene_0012_0003_0001", "evt_beat_scene_0012_0003_0002"],
       "dialogue": ["dlgx_chr_0031_0001", "dlg_0042"],
       "cast_present": ["cast_ren", "cast_sett"],
       "movements": ["mov_chr_0031_0001"],
@@ -123,28 +141,13 @@ Do not read or optimize against the project frame budget. Scene Agent already se
       "delivery_order": 1,
       "description": "Ren's hand settles on the closed ledger as he makes the demand.",
       "cast_age_state": [
-        {"cast_id": "cast_ren", "age_id": "age_ren_grown", "state_id": "state_ren_walked_the_sea_wall", "condition_state_ids": []}
+        {"cast_id": "cast_ren", "age_id": "age_ren_adult", "state_id": "state_ren_walked_the_sea_wall", "condition_state_ids": []}
       ],
       "prop_state": [{"prop_id": "prop_ledger", "mode_id": "mode_ledger_shut"}],
       "location": "subloc_harbour_countinghouse",
       "motion_phase": "mov_chr_0031_0001 execution",
       "dialogue": ["dlgx_chr_0031_0001"],
       "disclosure": "Ren commits to the demand",
-      "edges": [{"to": "beat_scene_0012_0003", "type": "belongs_to"}]
-    },
-    {
-      "cid": "evt_beat_scene_0012_0003_0002",
-      "tags": {"wave": "5", "kind": "compose", "scope": "full-feature", "authored_by": "beat_agent"},
-      "delivery_order": 2,
-      "description": "Sett holds Ren's gaze after refusing, leaving the closed ledger between them.",
-      "cast_age_state": [
-        {"cast_id": "cast_sett", "age_id": "age_sett_grown", "state_id": "state_sett_good_coat", "condition_state_ids": []}
-      ],
-      "prop_state": [{"prop_id": "prop_ledger", "mode_id": "mode_ledger_shut"}],
-      "location": "subloc_harbour_countinghouse",
-      "motion_phase": "mov_chr_0031_0001 aftermath",
-      "dialogue": ["dlg_0042"],
-      "disclosure": "the refusal lands on Sett's reaction",
       "edges": [{"to": "beat_scene_0012_0003", "type": "belongs_to"}]
     }
   ],
