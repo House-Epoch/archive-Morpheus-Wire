@@ -17601,6 +17601,37 @@ button.outline-section-item {
   cursor: not-allowed;
 }
 
+.expand-story-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.expand-story-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  background: rgba(6, 12, 22, 0.55);
+  cursor: pointer;
+}
+
+.expand-story-toggle input {
+  margin-top: 3px;
+}
+
+.expand-story-toggle strong {
+  display: block;
+  font-size: 14px;
+}
+
+.expand-story-toggle.is-disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .creativity-section {
   display: flex;
   flex-direction: column;

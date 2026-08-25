@@ -248,6 +248,7 @@ export interface CreativeConcept {
   mediaStylePrefix?: string;
   projectScopes?: string[];
   frameBudget?: number | string;
+  expandPrompt?: boolean;
   creativityLevel?: string;
   conceptSubmittedAt?: string;
 }

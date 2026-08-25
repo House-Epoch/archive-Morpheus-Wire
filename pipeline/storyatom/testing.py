@@ -202,6 +202,7 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
         freedom: str = "",
         scope: str = "",
         frame_budget: int | None = None,
+        expand_prompt: bool = False,
     ) -> StoryAtomRunResult:
         sandbox_dir = Path(sandbox_root).resolve() / project_id
         self._copy(sandbox_dir, _INTAKE_ARTIFACTS)

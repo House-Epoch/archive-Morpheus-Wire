@@ -113,7 +113,7 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Tracks **`main`** @ `2ed971d0a5ca0f698e2752d2931b0796c8b99527` (keeps the
+- Tracks **`main`** @ `ae812c0b3f560be8c4d009bf25b0a2b2ee424e19` (keeps the
   `64eba8f` acting contract; restores Python 3.11 import for the outline and
   scripts packet writers, which `SyntaxError`ed on the deploy runtime and took
   every `atom_outline` job down; restores the `7e42b1a` extras/presence
@@ -123,6 +123,11 @@ Rolling back is the same flow with an older `<sha>` in step 2.
   fixes from `64d430e`; and adds the video no-overlay clause, wrap
   contract, wrap-debt re-ask, and the timestamped clip-prompt contract below). Bump via
   `python scripts/bump_story_atom.py` after checking out the vendor sha.
+
+  `ae812c0` (story-atom #89) adds optional `expand_prompt_agent` at wave 0.5.
+  Intake `--expand-prompt` writes one `exp_` prose treatment before Wave 1.
+  STRICT and an unset flag leave the existing pipeline unchanged. Morpheus
+  still does not invent story meaning.
 
   `2ed971d` (story-atom #88) refactors agent prompts around role / thinking /
   emit ownership. Wave 8 is mechanical `assemble()` only — no `package_agent`

@@ -162,6 +162,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
   const [selectedCreativity, setSelectedCreativity] = useState<CreativityLevel>(
     () => currentProject?.creativityLevel ?? creativityLevel,
   );
+  const [expandStory, setExpandStory] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const uploadedFilesRef = useRef<UploadedFile[]>([]);
@@ -199,6 +200,9 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
   const chooseCreativity = (level: CreativityLevel) => {
     setSelectedCreativity(level);
     setCreativityLevel(level);
+    if (level === 'strict') {
+      setExpandStory(false);
+    }
   };
   
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -382,6 +386,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
           projectScopes,
           // Still-frame target for SA wave budget + ensemble readers.
           frameBudget,
+          expandPrompt: selectedCreativity !== 'strict' && expandStory,
           creativityLevel: selectedCreativity,
           visualReferences,
         });
@@ -782,6 +787,28 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
                   );
                 })}
               </div>
+            </div>
+
+            <div className="expand-story-section">
+              <label
+                className={`expand-story-toggle ${selectedCreativity === 'strict' ? 'is-disabled' : ''}`}
+                data-testid="onboarding-expand-story"
+              >
+                <input
+                  type="checkbox"
+                  checked={expandStory && selectedCreativity !== 'strict'}
+                  disabled={selectedCreativity === 'strict'}
+                  onChange={(event) => setExpandStory(event.target.checked)}
+                />
+                <span>
+                  <strong>Expand story</strong>
+                  <span className="wizard-field-hint">
+                    {selectedCreativity === 'strict'
+                      ? 'Stick to it keeps the source as written, so expansion stays off.'
+                      : 'Turn a thin idea into fuller story prose before outlining. Story Atom runs expand_prompt; it does not rewrite your original text.'}
+                  </span>
+                </span>
+              </label>
             </div>
 
             <div className="creativity-section">
