@@ -485,12 +485,35 @@ async def _latest_pipeline_jobs_for_projects(
         return {}
 
     latest: dict[str, dict[str, Any]] = {}
+    by_project: dict[str, list[dict[str, Any]]] = {}
     for row in rows or []:
         if not isinstance(row, dict):
             continue
         project_id = str(row.get("project_id") or "")
-        if project_id not in latest:
-            latest[project_id] = row
+        if not project_id:
+            continue
+        by_project.setdefault(project_id, []).append(row)
+    for project_id, items in by_project.items():
+        newest = items[0]
+        newest_status = str(newest.get("status") or "").strip().lower()
+        if newest_status in {"queued", "running", "idle"}:
+            latest[project_id] = newest
+            continue
+        latest_by_key: dict[str, dict[str, Any]] = {}
+        for row in items:
+            key = str(row.get("job_key") or "")
+            if key and key not in latest_by_key:
+                latest_by_key[key] = row
+        preferred_error = next(
+            (
+                row
+                for row in latest_by_key.values()
+                if str(row.get("status") or "").strip().lower() in {"error", "failed"}
+                and not bool(row.get("cancel_requested"))
+            ),
+            None,
+        )
+        latest[project_id] = preferred_error or newest
     return latest
 
 

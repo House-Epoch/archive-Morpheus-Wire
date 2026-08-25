@@ -870,6 +870,57 @@ def test_bridge_list_projects_includes_latest_pipeline_job_health(tmp_path: Path
     }
 
 
+def test_bridge_list_projects_prefers_actionable_error_over_later_complete(
+    tmp_path: Path,
+) -> None:
+    """A recovered upstream complete must not hide the still-failed next step."""
+    calls: dict[str, Any] = {}
+
+    async def fetch_user_projects_rows(_owner_user_id: str):
+        return [
+            {
+                "id": "gambit",
+                "name": "The Gambit Demo",
+                "status": "generating_script",
+                "progress": 62,
+            }
+        ]
+
+    async def select(table: str, *, params: dict[str, Any]):
+        assert table == "morpheuswire_pipeline_jobs"
+        return [
+            {
+                "project_id": "gambit",
+                "job_key": "reference_build",
+                "status": "complete",
+                "progress": 100,
+                "message": "Pipeline job completed",
+                "cancel_requested": False,
+                "updated_at": "2026-08-25T08:43:03+00:00",
+            },
+            {
+                "project_id": "gambit",
+                "job_key": "script_generation",
+                "status": "error",
+                "progress": 100,
+                "message": "Worker error: worker_prerequisite_incomplete: reference_build status is error",
+                "cancel_requested": False,
+                "updated_at": "2026-08-25T07:37:32+00:00",
+            },
+        ]
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        fetch_user_projects_rows=fetch_user_projects_rows,
+        supabase_rest_select=select,
+    )
+    result = asyncio.run(gateway_bridge_projects.bridge_list_projects(object(), deps=deps))
+    job = result["items"][0]["pipelineJob"]
+    assert job["key"] == "script_generation"
+    assert job["status"] == "error"
+
+
 def test_bridge_list_projects_bounds_optional_pipeline_job_lookup(
     tmp_path: Path,
     monkeypatch,
