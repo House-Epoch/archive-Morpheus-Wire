@@ -108,11 +108,12 @@ _VIDEO_CONTEXT = (
 )
 
 _TABLE = (
-    _spec("synopsis_agent","1","interpret",("syn_",),(SOURCE,)),
-    _spec("aesthetic_agent","1","interpret",("aes_",),(SOURCE,)),
-    _spec("visuals_agent","1","interpret",("vis_",),(SOURCE,)),
-    _spec("cultures_agent","1","interpret",("cul_",),(SOURCE,)),
-    _spec("species_agent","1","declare",("spc_",),(SOURCE,)),
+    _spec("expand_prompt_agent","0.5","compose",("exp_",),(SOURCE,)),
+    _spec("synopsis_agent","1","interpret",("syn_",),(SOURCE,"exp_")),
+    _spec("aesthetic_agent","1","interpret",("aes_",),(SOURCE,"exp_")),
+    _spec("visuals_agent","1","interpret",("vis_",),(SOURCE,"exp_")),
+    _spec("cultures_agent","1","interpret",("cul_",),(SOURCE,"exp_")),
+    _spec("species_agent","1","declare",("spc_",),(SOURCE,"exp_")),
     _spec("cast_agent","2","declare",("cast_","age_"),(SOURCE,"cul_","aes_","spc_")),
     _spec("location_agent","2","declare",("loc_","subloc_"),(SOURCE,"cul_","aes_","vis_"),fanout=FANOUT_ROSTER_THEN_EACH,fanout_over="loc_",roster_emits=NODES),
     _spec("prop_agent","2","declare",("prop_","mode_"),(SOURCE,"cul_","aes_")),
@@ -120,7 +121,7 @@ _TABLE = (
     _spec("dialogue_agent","2.5","extract",("dlg_",),(SOURCE,"cast_","xtr_"),fanout=FANOUT_PER_SOURCE_CHUNK,fanout_over=SOURCE),
     _spec("thematic_agent","2.7","interpret",("nar_","ke_","cfl_","thm_"),(SOURCE,"cast_","loc_","prop_","dlg_")),
     _spec("choreography_agent","2.7","extract",("cho_",),(SOURCE,"cast_","xtr_","crd_","spc_","loc_","subloc_","prop_","dlg_")),
-    _spec("chrono_agent","3","index",("chr_","lane_"),(SOURCE,"cast_","xtr_","crd_","loc_","prop_","dlg_","nar_","ke_","cfl_","thm_","cho_",SCOPE),scope_sensitive=True),
+    _spec("chrono_agent","3","index",("chr_","lane_"),(SOURCE,"exp_","cast_","xtr_","crd_","loc_","prop_","dlg_","nar_","ke_","cfl_","thm_","cho_",SCOPE),scope_sensitive=True),
     _spec("relation_agent","3","extract",("rel_",),(SOURCE,"cast_","dlg_")),
     _spec("faction_agent","3","declare",("fac_",),(SOURCE,"cast_","cul_")),
     _spec("lore_agent","3","interpret",("lore_",),(SOURCE,"loc_","prop_","cul_","dlg_")),
@@ -147,7 +148,8 @@ _TABLE = (
 AGENTS = {s.name:s for s in _TABLE}
 PATCH_TARGETS = ("frame_","panel_")
 PATCH_FIELDS = tuple(dict.fromkeys(f for s in _TABLE if s.wave == PATCH_WAVE for f in s.patch_fields))
-WAVE_ORDER = ("1","2","2.2","2.5","2.7","3","3.2","3.4","3.5","4","5","6","7","8","9","10","11")
+EXPAND_PROMPT_WAVE = "0.5"
+WAVE_ORDER = ("0.5","1","2","2.2","2.5","2.7","3","3.2","3.4","3.5","4","5","6","7","8","9","10","11")
 SCOPE_BRANCHING_WAVES = tuple(w for w in WAVE_ORDER if any(s.scope_sensitive for s in _TABLE if s.wave == w))
 SCOPE_SHARED_WAVES = tuple(
     w for w in WAVE_ORDER
@@ -183,6 +185,7 @@ def agents_at(wave): return [s for s in _TABLE if s.wave == wave]
 def agents_for(wave, policy):
     if wave not in WAVE_ORDER: raise ValueError(f"{wave!r} is not a wave; pipeline: {' '.join(WAVE_ORDER)}")
     if wave == PACKAGE_WAVE: return []
+    if wave == EXPAND_PROMPT_WAVE and not policy.runs_expand_prompt(): return []
     if wave == GATED_WAVE and not policy.runs_freedom_gated(): return []
     if wave == "4": return [_resolved(_wave4_spec(policy),policy)]
     if wave == "5":
@@ -200,7 +203,7 @@ def patch_targets_for(policy): return ("panel_",) if policy.scope.wave5_agent ==
 
 __all__ = [
     "AgentSpec","AGENTS","WAVE_ORDER","SCOPE_BRANCHING_WAVES","SCOPE_SHARED_WAVES","DEEPSEEK_WAVES","IMAGE_WAVES","VIDEO_WAVES","VIDEO_AGENT_NAMES",
-    "FRAME_WAVE","PATCH_WAVE","PACKAGE_WAVE","PACKAGE_AUTHOR","PACKAGE_NAMESPACES","PATCH_TARGETS","PATCH_FIELDS","GATED_WAVE","NODES","PATCHES","HANDOFF_NONE",
+    "FRAME_WAVE","PATCH_WAVE","PACKAGE_WAVE","PACKAGE_AUTHOR","PACKAGE_NAMESPACES","PATCH_TARGETS","PATCH_FIELDS","EXPAND_PROMPT_WAVE","GATED_WAVE","NODES","PATCHES","HANDOFF_NONE",
     "HANDOFF_BOUNDARY_FRAME","HANDOFF_EXIT_STATE","CHUNK_HANDOFFS","CHAINED_HANDOFFS","FANOUT_NONE","FANOUT_ROSTER_THEN_EACH",
     "FANOUT_PER_ENTITY","FANOUT_PER_CHUNK","FANOUT_PER_SOURCE_CHUNK","FANOUT_SHAPES","ROSTER_PLAN","ROSTER_SHAPES","SOURCE","SCOPE","PICTURE_NAMESPACES",
     "agents_for","agents_at","fanout_over_for","owner_of_namespace","patch_targets_for","picture_wave_for",

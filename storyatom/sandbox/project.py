@@ -49,6 +49,7 @@ class SandboxProject:
         # every medium over one shared spine, so the budget that governs a run is
         # the one that run was invoked with — see `cli._resolve_policy`.
         frame_budget: int = 0,
+        expand_prompt: bool = False,
         waves: list[str] | None = None,
         project_id: str | None = None,
     ) -> "SandboxProject":
@@ -71,6 +72,7 @@ class SandboxProject:
                 "creative_freedom": creative_freedom,
                 "scope": scope,
                 "frame_budget": int(frame_budget or 0),
+                "expand_prompt": bool(expand_prompt),
                 # The wave order, not a per-scope plan. Where a scope branches —
                 # the exclusive wave-4 agent, the wave 5 a trailer skips, the
                 # wave a STRICT tier does not call — the branch is resolved by

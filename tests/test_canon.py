@@ -63,6 +63,7 @@ from storyatom.canon import (  # noqa: E402
 SIX = {
     # The one namespace with no coordinate and no id in it: one claim about what
     # the story IS, upstream of every namespace that says what it contains.
+    "exp_": (NAMED, "expand_prompt_agent", "0.5"),
     "syn_": (NAMED, "synopsis_agent", "1"),
     "aes_": (NAMED, "aesthetic_agent", "1"),
     "vis_": (NAMED, "visuals_agent", "1"),
@@ -77,6 +78,7 @@ SIX = {
     "prop_": (NAMED, "prop_agent", "2"),
     "mode_": (OWNED, "prop_agent", "2"),
     "dlg_": (ORDINAL, "dialogue_agent", "2.5"),
+    "cho_": (ORDINAL, "choreography_agent", "2.7"),
     "chr_": (ORDINAL, "chrono_agent", "3"),
     "lane_": (ORDINAL, "chrono_agent", "3"),
     "rel_": (ORDINAL, "relation_agent", "3"),
