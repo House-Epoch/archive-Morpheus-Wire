@@ -268,8 +268,8 @@ STUCK_PROGRESS_REQUEUE_SECONDS_PHASE5 = max(
     ),
 )
 STUCK_PROGRESS_PHASES = _parse_int_set_csv(
-    os.getenv("MORPHEUSWIRE_WORKER_STUCK_PROGRESS_PHASES") or "3,4,5,6",
-    default={3, 4, 5, 6},
+    os.getenv("MORPHEUSWIRE_WORKER_STUCK_PROGRESS_PHASES") or "1,2,3,4,5,6",
+    default={1, 2, 3, 4, 5, 6},
 )
 STUCK_PROGRESS_RECOVERY_LIMIT = max(
     0,

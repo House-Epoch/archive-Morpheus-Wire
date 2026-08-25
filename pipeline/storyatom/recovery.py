@@ -18,7 +18,12 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from pipeline.project_runtime_config import project_scopes_from_config, read_onboarding_config
-from pipeline.storyatom.graph_handle import PictureUnit, StoryAtomGraph, open_story_atom_graph
+from pipeline.storyatom.graph_handle import (
+    PictureUnit,
+    StoryAtomGraph,
+    export_record_is_ready,
+    open_story_atom_graph,
+)
 from pipeline.storyatom.production_state import get_artifact
 
 
@@ -1006,7 +1011,29 @@ def _exports(sa: StoryAtomGraph) -> ProductionSetStatus:
     except Exception:
         scopes = []
     ids = tuple(f"export_{scope}" for scope in scopes)
-    return _classify_simple(sa, "exports", ids, field="artifact_id")
+    complete: list[str] = []
+    missing: list[str] = []
+    failed: list[str] = []
+    stale: list[str] = []
+    for scope, cid in zip(scopes, ids):
+        record = get_artifact(sa.production, cid)
+        status = _record_status(sa, cid)
+        if export_record_is_ready(record, scope):
+            complete.append(cid)
+        elif status in {"failed", "error"}:
+            failed.append(cid)
+        elif status in _BAD_STATUSES:
+            stale.append(cid)
+        else:
+            missing.append(cid)
+    return ProductionSetStatus(
+        lane="exports",
+        expected_ids=ids,
+        complete_ids=tuple(complete),
+        missing_ids=tuple(missing),
+        failed_ids=tuple(failed),
+        stale_ids=tuple(stale),
+    )
 
 
 def reconcile_storyatom_production(

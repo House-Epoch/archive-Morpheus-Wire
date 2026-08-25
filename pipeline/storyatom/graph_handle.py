@@ -34,6 +34,31 @@ from pipeline.storyatom.v15_graph import (
 
 LOGGER = logging.getLogger(__name__)
 
+_VIDEO_EXPORT_SCOPES = frozenset({"film", "short_story", "trailer"})
+
+
+def export_record_is_ready(row: Any, scope: str) -> bool:
+    """True when a scoped export stamp satisfies the progression gate.
+
+    Video assembly is a browser download: the worker stamps ``complete`` with
+    an empty ``artifact_id`` and the ordered clip list. Requiring a stored
+    MP4 kept ``exports_done`` false after a successful export (Expand story
+    proof 0824, 2026-08-25) and catch-up then flagged a gate contradiction.
+    Comic still stores a durable PDF/zip, so it needs ``artifact_id``.
+    """
+    if not isinstance(row, dict):
+        return False
+    status = str(row.get("status") or "").strip().lower()
+    if status not in {"complete", "degraded"}:
+        return False
+    if str(row.get("artifact_id") or "").strip():
+        return True
+    if str(scope or "").strip().lower() == "comic":
+        return False
+    if str(scope or "").strip().lower() not in _VIDEO_EXPORT_SCOPES:
+        return False
+    return bool(row.get("ordered_clip_ids") or row.get("ordered_clip_artifacts"))
+
 
 def _text(value: Any) -> str:
     if isinstance(value, str):
@@ -1572,9 +1597,7 @@ class StoryAtomGraph:
             required_exports = set()
         artifacts = self.production.get("artifacts") or {}
         exports_done = bool(required_exports) and all(
-            isinstance(artifacts.get(f"export_{scope}"), dict)
-            and artifacts[f"export_{scope}"].get("status") == "complete"
-            and bool(artifacts[f"export_{scope}"].get("artifact_id"))
+            export_record_is_ready(artifacts.get(f"export_{scope}"), scope)
             for scope in required_exports
         )
 
@@ -1649,5 +1672,6 @@ def open_story_atom_graph(project_dir: Path | str) -> StoryAtomGraph:
 __all__ = [
     "PictureUnit",
     "StoryAtomGraph",
+    "export_record_is_ready",
     "open_story_atom_graph",
 ]

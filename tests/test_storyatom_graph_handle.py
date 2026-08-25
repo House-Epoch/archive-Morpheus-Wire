@@ -6,13 +6,14 @@ import json
 from pathlib import Path
 
 from pipeline.media_style import lead_with_media_style_prefix, resolve_media_style_prefix
-from pipeline.storyatom.graph_handle import open_story_atom_graph
+from pipeline.storyatom.graph_handle import export_record_is_ready, open_story_atom_graph
 from pipeline.storyatom.production_state import (
     empty_state,
     load_production_state,
     save_production_state,
     stamp_artifact,
 )
+from pipeline.storyatom.recovery import reconcile_storyatom_production
 
 
 def _write_sa_sandbox(project_dir: Path, nodes: list[dict]) -> Path:
@@ -276,6 +277,48 @@ def test_export_gate_requires_every_selected_scope(tmp_path: Path) -> None:
 
     sa.stamp_export("comic", artifact_id="comic/export/final.pdf")
     assert sa.gate_facts()["exports_done"] is True
+
+
+def test_video_export_gate_accepts_browser_assembly_stamp(tmp_path: Path) -> None:
+    """Native video export stamps complete without a stored MP4."""
+    project = tmp_path / "proj"
+    project.mkdir()
+    _write_sa_sandbox(project, [{"cid": "syn_main", "fields": {"premise": "A short."}}])
+    config = project / "source_files" / "onboarding_config.json"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(
+        json.dumps({"projectScopes": ["short_story"]}),
+        encoding="utf-8",
+    )
+    sa = open_story_atom_graph(project)
+    sa.stamp_export(
+        "short_story",
+        artifact_id="",
+        status="complete",
+        ordered_clip_ids=["clip_scene_0001_0001", "clip_scene_0002_0001"],
+    )
+
+    assert export_record_is_ready(sa.production["artifacts"]["export_short_story"], "short_story")
+    assert sa.gate_facts()["exports_done"] is True
+    assert reconcile_storyatom_production(project, graph=sa)["exports"]["ready"] is True
+
+
+def test_video_export_gate_rejects_failed_or_empty_stamp(tmp_path: Path) -> None:
+    project = tmp_path / "proj"
+    project.mkdir()
+    _write_sa_sandbox(project, [])
+    config = project / "source_files" / "onboarding_config.json"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(
+        json.dumps({"projectScopes": ["film"]}),
+        encoding="utf-8",
+    )
+    sa = open_story_atom_graph(project)
+    sa.stamp_export("film", artifact_id="", status="failed", error="clips missing")
+    assert sa.gate_facts()["exports_done"] is False
+
+    sa.stamp_export("film", artifact_id="", status="complete")
+    assert sa.gate_facts()["exports_done"] is False
 
 
 def test_production_state_revision_bumps_on_every_save(tmp_path: Path) -> None:
