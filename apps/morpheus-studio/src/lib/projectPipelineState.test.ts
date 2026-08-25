@@ -78,7 +78,7 @@ describe('projectPipelineAttention', () => {
     });
   });
 
-  it('names the operator action when replanning requires a current-revision retry', () => {
+  it('keeps a leftover revision mismatch as a wait, not a retry CTA', () => {
     expect(projectPipelineAttention(project('generating_video', {
       key: 'video_generation:6',
       status: 'error',
@@ -88,15 +88,15 @@ describe('projectPipelineAttention', () => {
         state: 'replanning',
         readiness: 'stale',
         reasonCode: 'authoring_revision_mismatch',
-        displayMessage: 'Story changes were detected. Refresh the plan and try this step again.',
-        action: 'retry',
-        retryable: true,
-        resolutionAction: 'retry_current_revision',
+        displayMessage: 'Story Atom is refreshing the package. Waiting to continue on the current revision.',
+        action: 'wait',
+        retryable: false,
+        resolutionAction: 'wait_current_revision',
       },
     }))).toEqual({
       tone: 'waiting',
-      label: 'Refresh & retry',
-      detail: 'Story changes were detected. Refresh the plan and try this step again.',
+      label: 'Refreshing changes',
+      detail: 'Story Atom is refreshing the package. Waiting to continue on the current revision.',
     });
   });
 });

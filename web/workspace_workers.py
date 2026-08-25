@@ -242,10 +242,19 @@ def apply_worker_revision_overlay(
             # A stale web-pod Story Atom tree must not reopen retry on it.
             revision_state = "current"
         elif status in {"error", "failed"}:
-            # Keep the worker's recorded failure. Web-pod hash drift must not
-            # rewrite a leftover reference/script error into a fake
-            # "story changed" retry that outranks the real next step.
-            revision_state = "current"
+            from web.sidecar_pipeline_jobs import row_is_revision_retrack
+
+            # A leftover mismatch is Story Atom recovery, not a member-facing
+            # crash. Keep genuine provider errors as the recorded failure so
+            # web-pod hash drift cannot invent a "story changed" retry.
+            if row_is_revision_retrack(worker) or str(
+                execution.get("reasonCode") or ""
+            ).strip().lower() == "authoring_revision_mismatch":
+                revision_state = (
+                    "current" if current and current == expected else "stale"
+                )
+            else:
+                revision_state = "current"
         elif current:
             revision_state = "current" if current == expected else "stale"
         else:
@@ -289,27 +298,26 @@ def apply_worker_revision_overlay(
 
         if revision_state == "stale":
             execution = _clear_historical_failure_evidence(worker, execution)
-            # This is the one canonical member action. ``replan_retry`` stays
-            # a read-only Studio compatibility spelling but is never emitted.
-            worker["resolutionAction"] = "retry_current_revision"
+            from web.sidecar_pipeline_jobs import REVISION_RETRACK_WAIT_COPY
+
+            # Story Atom self-recovery is expected to move the fingerprint.
+            # Keep this a wait, not a member retry, so Studio continues
+            # instead of toasting a client-side failure.
+            worker["resolutionAction"] = "wait_current_revision"
             worker["waitReason"] = "authoring_revision_mismatch"
-            worker["message"] = (
-                "Story changes were detected. Refresh the plan and try this step again."
-            )
+            worker["message"] = REVISION_RETRACK_WAIT_COPY
             worker["execution"] = {
                 **execution,
                 "state": "replanning",
                 "readiness": "stale",
                 "reasonCode": "authoring_revision_mismatch",
-                "displayMessage": (
-                    "Story changes were detected. Refresh the plan and try this step again."
-                ),
-                "action": "retry",
-                "retryable": True,
+                "displayMessage": REVISION_RETRACK_WAIT_COPY,
+                "action": "wait",
+                "retryable": False,
                 "revisions": revisions,
                 "revisionState": "stale",
                 "replanRequired": True,
-                "resolutionAction": "retry_current_revision",
+                "resolutionAction": "wait_current_revision",
             }
             continue
 

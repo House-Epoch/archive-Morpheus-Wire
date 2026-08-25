@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMorpheusStore } from '../store';
-import API from '../services/api';
+import API, { isPipelineWaitConflict } from '../services/api';
 import { bridgeService } from '../services';
 import { errorMessageFromUnknown, showFullErrorToast } from '../lib/errorToast';
 import {
@@ -26,6 +26,7 @@ import { GateNotifyBell } from './GateNotifyBell';
 import { toast } from 'sonner';
 import {
   isRetryCurrentRevisionExecution,
+  isRevisionRetrackWait,
   isStatusUnavailableWorker,
   workerStatusUnavailable,
   workerWithRuntimeExecution,
@@ -221,6 +222,8 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     ) || null;
   const revisionRetryWorker =
     visibleWorkers.find((worker) => isRetryCurrentRevisionExecution(worker.execution)) || null;
+  const revisionWaitWorker =
+    visibleWorkers.find((worker) => isRevisionRetrackWait(worker.execution)) || null;
   const revisionRetryExecution =
     revisionRetryWorker?.execution ||
     (isRetryCurrentRevisionExecution(shellExecution) ? shellExecution : null);
@@ -229,18 +232,21 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const hasRevisionRetryAction = Boolean(
     revisionRetryExecution && revisionRetryWorkerId,
   );
+  const isRevisionWait =
+    Boolean(revisionWaitWorker) || isRevisionRetrackWait(shellExecution);
   // An explicit revision fence is not a historical worker failure: the queued
   // transport is exactly the attempt that cannot run against the new story.
   // Its refresh-and-retry action therefore outranks raw queued/running rows.
   // Generic failures keep the old no-inflight guard to avoid flashing RETRY
   // during healthy auto-heal.
   const hasFailed =
-    hasRevisionRetryAction ||
-    (!hasInflightWorker &&
-      (Boolean(failedWorker) ||
-        Boolean(pipelineBlocked) ||
-        (shellExecution?.state === 'failed' &&
-          !isHistoricalPipelineFailure(shellExecution))));
+    !isRevisionWait &&
+    (hasRevisionRetryAction ||
+      (!hasInflightWorker &&
+        (Boolean(failedWorker) ||
+          Boolean(pipelineBlocked) ||
+          (shellExecution?.state === 'failed' &&
+            !isHistoricalPipelineFailure(shellExecution)))));
   // The queue stores the worker's raw failure text, and this went straight
   // into the retry button's tooltip and its screen-reader label. Seen live on
   // a finished comic: `Worker error: Supabase request failed: PUT
@@ -494,6 +500,21 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
         });
       }
     } catch (error) {
+      if (isPipelineWaitConflict(error)) {
+        try {
+          const [snapshot, workerState] = await Promise.all([
+            API.workspace.get(currentProject.id),
+            API.workers.getStatus(currentProject.id).catch((pollError) =>
+              workerStatusUnavailable(pollError),
+            ),
+          ]);
+          hydrateWorkspace({ ...snapshot, workers: workerState });
+          setWorkers(workerState);
+        } catch (refreshError) {
+          console.warn('Wait-conflict workspace refresh failed:', refreshError);
+        }
+        return;
+      }
       console.error(`Failed to continue ${continueGate}:`, error);
       const message = errorMessageFromUnknown(error, 'Failed to continue the pipeline.');
       setContinueError(message);
@@ -515,6 +536,9 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     try {
       await API.workers.retry(projectId, retryWorkerId);
     } catch (error) {
+      if (isPipelineWaitConflict(error)) {
+        return;
+      }
       console.error('Worker retry failed:', error);
       const message = errorMessageFromUnknown(error, 'The failed project could not be re-queued.');
       setContinueError(message);

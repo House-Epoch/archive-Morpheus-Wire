@@ -68,10 +68,10 @@ def test_attached_revision_retry_wins_over_stale_failure_summary() -> None:
     revision_retry = {
         **_execution("replanning", "authoring_revision_mismatch"),
         "readiness": "stale",
-        "displayMessage": "Story changes were detected. Refresh the plan and try this step again.",
-        "action": "retry",
-        "retryable": True,
-        "resolutionAction": "retry_current_revision",
+        "displayMessage": "Story Atom is refreshing the package. Waiting to continue on the current revision.",
+        "action": "wait",
+        "retryable": False,
+        "resolutionAction": "wait_current_revision",
     }
     state = derive_workspace_execution_state(
         {"status": "generating_video"},

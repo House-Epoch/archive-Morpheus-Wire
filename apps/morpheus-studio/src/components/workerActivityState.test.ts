@@ -5,7 +5,9 @@ import {
   fallbackWorkers,
   getWorkerDisplayState,
   isRetryCurrentRevisionExecution,
+  isRevisionRetrackWait,
   isStatusUnavailableWorker,
+  REVISION_RETRACK_WAIT_COPY,
   workerStatusUnavailable,
 } from './workerActivityState';
 
@@ -42,10 +44,14 @@ describe('workerStatusUnavailable', () => {
     expect(state.primaryWorker?.execution).toMatchObject({
       state: 'replanning',
       reasonCode: 'authoring_revision_mismatch',
-      action: 'retry',
+      action: 'wait',
+      retryable: false,
+      resolutionAction: 'wait_current_revision',
+      displayMessage: REVISION_RETRACK_WAIT_COPY,
       revisions: { current: 'rev-current', expected: 'rev-old', match: false },
     });
-    expect(isRetryCurrentRevisionExecution(state.primaryWorker?.execution)).toBe(true);
+    expect(isRetryCurrentRevisionExecution(state.primaryWorker?.execution)).toBe(false);
+    expect(isRevisionRetrackWait(state.primaryWorker?.execution)).toBe(true);
     expect(state.statusLabel).toBe('Refreshing changes');
     expect(state.supportingMessage).not.toContain('arbitrary backend');
   });
