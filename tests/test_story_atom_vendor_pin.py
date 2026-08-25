@@ -345,8 +345,20 @@ def test_video_agents_refuse_on_screen_text() -> None:
         "video_motion_agent",
     ):
         thinking = (prompts / agent / "3_thinking.md").read_text(encoding="utf-8")
-        assert "Nothing you author is on-screen text" in thinking, agent
         assert "timestamp" in thinking.lower(), agent
+        # #88 rewrote Motion's heading; the no-overlay rule stayed. Planner and
+        # Acting still use the original section title.
+        has_heading = "Nothing you author is on-screen text" in thinking
+        has_motion_rewrite = (
+            "timestamps as visible content" in thinking
+            or "mistaken for visible labels" in thinking
+        )
+        assert has_heading or has_motion_rewrite, agent
     planner = (prompts / "clip_planner_agent" / "3_thinking.md").read_text(encoding="utf-8")
+    assert "Nothing you author is on-screen text" in planner
     assert "cast_state" in planner
     assert "location_reference" in planner
+    acting = (prompts / "video_acting_agent" / "3_thinking.md").read_text(encoding="utf-8")
+    assert "Nothing you author is on-screen text" in acting
+    motion = (prompts / "video_motion_agent" / "3_thinking.md").read_text(encoding="utf-8")
+    assert "timestamps as visible content" in motion
