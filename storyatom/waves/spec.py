@@ -32,9 +32,6 @@ ROSTER_SHAPES = (NODES, ROSTER_PLAN)
 SOURCE = "source"
 SCOPE = "scope"
 DEEPSEEK_WAVES = ("5", "6")
-# Generic runner image loading is intake/source-image context only. Video v2
-# rendered anchors are supplied through agents.runner's dedicated Morpheus
-# manifest path, so they can never be confused with source artwork.
 IMAGE_WAVES = ("1", "2", "2.2")
 VIDEO_WAVES = ("9", "10", "11")
 VIDEO_AGENT_NAMES = ("clip_planner_agent", "video_acting_agent", "video_motion_agent")
@@ -101,8 +98,6 @@ def _spec(name, wave, kind, namespaces, load_bearing, *, fanout=FANOUT_NONE,
         chunk_handoff=chunk_handoff,
     )
 
-# Complete semantic intake needed by all three layered Video roles. Rendered
-# pixels remain a separate Morpheus handoff and are routed only by agents.runner.
 _VIDEO_CONTEXT = (
     "video_","media_","image_","sound_","frame_","panel_","scene_","page_","cut_",
     "evt_","chr_","lane_","rel_","mov_","dlg_","dlgx_","aes_","cast_","age_","arc_",
@@ -137,7 +132,7 @@ _TABLE = (
     _spec("faction_agent","3","declare",("fac_",),(SOURCE,"cast_","cul_")),
     _spec("lore_agent","3","interpret",("lore_",),(SOURCE,"loc_","prop_","cul_","dlg_")),
     _spec("dlgx_agent","3.2","compose",("dlgx_",),("cast_","dlg_","chr_","rel_","cfl_"),
-          fanout=FANOUT_ROSTER_THEN_EACH,roster_emits=ROSTER_PLAN,roster_unit="exchange",scope_sensitive=True),
+          fanout=FANOUT_NONE,scope_sensitive=True),
     _spec("arc_agent","3.4","interpret",("arc_",),("rel_","chr_","cast_","dlg_","dlgx_","fac_"),
           fanout=FANOUT_PER_ENTITY,fanout_over="cast_",scope_sensitive=True),
 
@@ -219,7 +214,6 @@ def agents_for(wave, policy):
         if spec is None: raise ValueError(f"scope {policy.scope.name!r} names unknown wave-5 agent")
         return [_resolved(spec,policy)]
     if wave == FRAME_WAVE and picture_wave_for(policy) == "5": return []
-    if wave == "8": return []
     return [_resolved(s,policy) for s in _TABLE if s.wave == wave]
 
 def picture_wave_for(policy): return "5" if policy.scope.wave5_agent == "panel_agent" else FRAME_WAVE
