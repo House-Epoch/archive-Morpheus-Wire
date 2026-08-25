@@ -49,7 +49,7 @@ def test_motion_preflight_rejects_acting_that_omits_canonical_dialogue() -> None
                 },
             )
             store.write_node(
-                cid=opener, type="video", wave="8", authored_by="package_agent", run="r",
+                cid=opener, type="video", wave="8", authored_by="assemble", run="r",
                 fields={
                     "video_clip_plan_v2": {
                         "format": "storyatom.video_clip_plan.v2",
@@ -132,7 +132,7 @@ def test_motion_preflight_uses_authored_spoken_projection() -> None:
                 },
             )
             store.write_node(
-                cid=opener, type="video", wave="8", authored_by="package_agent", run="r",
+                cid=opener, type="video", wave="8", authored_by="assemble", run="r",
                 fields={
                     "video_clip_plan_v2": {
                         "format": "storyatom.video_clip_plan.v2",

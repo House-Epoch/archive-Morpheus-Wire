@@ -11,7 +11,8 @@ from storyatom.waves.spec import (
     FANOUT_ROSTER_THEN_EACH,
     FANOUT_SHAPES, FRAME_WAVE, GATED_WAVE, HANDOFF_BOUNDARY_FRAME, IMAGE_WAVES,
     NODES, PATCHES, PATCH_FIELDS, ROSTER_PLAN, ROSTER_SHAPES, SCOPE,
-    SCOPE_SHARED_WAVES, SOURCE, VIDEO_AGENT_NAMES, VIDEO_WAVES, WAVE_ORDER,
+    PACKAGE_AUTHOR, PACKAGE_NAMESPACES, PACKAGE_WAVE, SCOPE_SHARED_WAVES, SOURCE,
+    VIDEO_AGENT_NAMES, VIDEO_WAVES, WAVE_ORDER,
     agents_at, agents_for, fanout_over_for, owner_of_namespace, patch_targets_for,
     picture_wave_for,
 )
@@ -46,10 +47,15 @@ class TableShapeTests(unittest.TestCase):
 
     def test_every_pipeline_wave_has_a_declared_stage(self) -> None:
         for wave in WAVE_ORDER:
+            if wave == PACKAGE_WAVE:
+                self.assertEqual(agents_at(wave), [])
+                continue
             self.assertTrue(agents_at(wave), wave)
 
-    def test_package_agent_is_mechanical_wave_eight_authority(self) -> None:
-        self.assertEqual([spec.name for spec in agents_at("8")], ["package_agent"])
+    def test_wave_eight_has_no_agent(self) -> None:
+        self.assertEqual(agents_at("8"), [])
+        self.assertNotIn("package_agent", AGENTS)
+        self.assertEqual(PACKAGE_AUTHOR, "assemble")
         for scope in SCOPE_KEYS:
             policy = resolve_policy(None, scope)
             self.assertEqual(agents_for("8", policy), [])
@@ -68,6 +74,13 @@ class NamespaceOwnershipTests(unittest.TestCase):
         for prefix, namespace in NAMESPACES.items():
             with self.subTest(prefix=prefix):
                 owners = [spec.name for wave in WAVE_ORDER for spec in agents_at(wave) if prefix in spec.namespaces]
+                if prefix in PACKAGE_NAMESPACES:
+                    self.assertEqual(owners, [])
+                    self.assertEqual(namespace.agent, PACKAGE_AUTHOR)
+                    self.assertEqual(namespace.wave, PACKAGE_WAVE)
+                    self.assertEqual(owner_of_namespace(prefix), PACKAGE_AUTHOR)
+                    self.assertNotIn(PACKAGE_AUTHOR, AGENTS)
+                    continue
                 self.assertEqual(owners, [namespace.agent])
                 self.assertEqual(owner_of_namespace(prefix), namespace.agent)
                 self.assertEqual(AGENTS[namespace.agent].wave, namespace.wave)

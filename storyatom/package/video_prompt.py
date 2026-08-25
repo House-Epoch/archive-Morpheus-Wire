@@ -347,7 +347,7 @@ def _containers_with_frames(store: Store) -> list[str]:
 
 
 def attach_container_clip_prompts(
-    store: Store, *, run: str = "package", author: str = "package_agent",
+    store: Store, *, run: str = "package", author: str = "assemble",
     seconds_per_frame: float = SECONDS_PER_FRAME, containers: list[str] | None = None,
 ) -> dict[str, Any]:
     del run, author, seconds_per_frame

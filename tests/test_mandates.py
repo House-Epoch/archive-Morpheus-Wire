@@ -151,15 +151,15 @@ def load(agent: str) -> dict[str, Any]:
 
 
 def llm_agents() -> list[str]:
-    """Roster agents that return model JSON. Wave 8 is mechanical."""
-    return sorted(name for name in AGENTS if name != "package_agent")
+    """Roster agents that return model JSON. Wave 8 has no agent."""
+    return sorted(AGENTS)
 
 
 def node_agents() -> list[str]:
     return sorted(
         name
         for name, spec in AGENTS.items()
-        if spec.emits != PATCHES and name != "package_agent"
+        if spec.emits != PATCHES
     )
 
 

@@ -38,6 +38,8 @@ VIDEO_AGENT_NAMES = ("clip_planner_agent", "video_acting_agent", "video_motion_a
 FRAME_WAVE = "6"
 PATCH_WAVE = "7"
 PACKAGE_WAVE = "8"
+PACKAGE_AUTHOR = "assemble"
+PACKAGE_NAMESPACES = ("media_", "image_", "sound_", "video_", "comic_page_")
 GATED_WAVE = "3.2"
 PICTURE_NAMESPACES = ("frame_", "panel_")
 
@@ -137,7 +139,6 @@ _TABLE = (
     _spec("blocking_agent","7","render",(),("frame_","panel_","mov_","loc_","subloc_",SOURCE),fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="position,bearing",chunk_handoff=HANDOFF_BOUNDARY_FRAME),
     _spec("atmosphere_agent","7","render",(),("frame_","panel_","aes_","vis_","chr_"),fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="light,weather"),
     _spec("sfx_agent","7","render",(),("frame_","panel_","mov_","dlg_","dlgx_","aes_"),fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="sound"),
-    _spec("package_agent","8","render",("media_","image_","sound_","video_","comic_page_"),("frame_","panel_","dlg_","dlgx_","mov_","state_","chr_")),
     _spec("clip_planner_agent","9","render",(),_VIDEO_CONTEXT,fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="video_clip_plan_v2"),
     _spec("video_acting_agent","10","render",(),_VIDEO_CONTEXT,fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="video_acting_plan_v2"),
     _spec("video_motion_agent","11","render",(),_VIDEO_CONTEXT,fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="video_motion_plan_v2"),
@@ -148,11 +149,17 @@ PATCH_TARGETS = ("frame_","panel_")
 PATCH_FIELDS = tuple(dict.fromkeys(f for s in _TABLE if s.wave == PATCH_WAVE for f in s.patch_fields))
 WAVE_ORDER = ("1","2","2.2","2.5","2.7","3","3.2","3.4","3.5","4","5","6","7","8","9","10","11")
 SCOPE_BRANCHING_WAVES = tuple(w for w in WAVE_ORDER if any(s.scope_sensitive for s in _TABLE if s.wave == w))
-SCOPE_SHARED_WAVES = tuple(w for w in WAVE_ORDER if w not in SCOPE_BRANCHING_WAVES and any(s.wave == w for s in _TABLE))
+SCOPE_SHARED_WAVES = tuple(
+    w for w in WAVE_ORDER
+    if w not in SCOPE_BRANCHING_WAVES
+    and (w == PACKAGE_WAVE or any(s.wave == w for s in _TABLE))
+)
 
 def owner_of_namespace(prefix):
     for s in _TABLE:
         if prefix in s.namespaces: return s.name
+    if prefix in PACKAGE_NAMESPACES:
+        return PACKAGE_AUTHOR
     raise KeyError(f"no agent mints {prefix!r}")
 
 def _wave4_spec(policy):
@@ -193,7 +200,7 @@ def patch_targets_for(policy): return ("panel_",) if policy.scope.wave5_agent ==
 
 __all__ = [
     "AgentSpec","AGENTS","WAVE_ORDER","SCOPE_BRANCHING_WAVES","SCOPE_SHARED_WAVES","DEEPSEEK_WAVES","IMAGE_WAVES","VIDEO_WAVES","VIDEO_AGENT_NAMES",
-    "FRAME_WAVE","PATCH_WAVE","PACKAGE_WAVE","PATCH_TARGETS","PATCH_FIELDS","GATED_WAVE","NODES","PATCHES","HANDOFF_NONE",
+    "FRAME_WAVE","PATCH_WAVE","PACKAGE_WAVE","PACKAGE_AUTHOR","PACKAGE_NAMESPACES","PATCH_TARGETS","PATCH_FIELDS","GATED_WAVE","NODES","PATCHES","HANDOFF_NONE",
     "HANDOFF_BOUNDARY_FRAME","HANDOFF_EXIT_STATE","CHUNK_HANDOFFS","CHAINED_HANDOFFS","FANOUT_NONE","FANOUT_ROSTER_THEN_EACH",
     "FANOUT_PER_ENTITY","FANOUT_PER_CHUNK","FANOUT_PER_SOURCE_CHUNK","FANOUT_SHAPES","ROSTER_PLAN","ROSTER_SHAPES","SOURCE","SCOPE","PICTURE_NAMESPACES",
     "agents_for","agents_at","fanout_over_for","owner_of_namespace","patch_targets_for","picture_wave_for",

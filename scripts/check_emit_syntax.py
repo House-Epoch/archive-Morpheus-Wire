@@ -198,14 +198,6 @@ def _load_example(agent: str):
 
 
 def check_example(agent: str, spec, names: set[str]) -> list[str]:
-    if spec is not None and spec.name == "package_agent":
-        doc, faults = _load_example(agent)
-        if faults == ["no worked JSON example"]:
-            return []
-        if doc is not None:
-            return ["package_agent is mechanical but carries a worked JSON example"]
-        return faults
-
     doc, faults = _load_example(agent)
     if doc is None:
         return faults

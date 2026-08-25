@@ -436,8 +436,7 @@ class TestCompositionAuthority(unittest.TestCase):
         self.assertTrue(AGENTS["panel_agent"].composes_pictures)
 
     def test_every_agent_handed_pictures_inherits_instead(self) -> None:
-        for name in ("blocking_agent", "atmosphere_agent", "sfx_agent",
-                     "video_prompt_agent", "package_agent"):
+        for name in ("blocking_agent", "atmosphere_agent", "sfx_agent"):
             with self.subTest(agent=name):
                 self.assertFalse(AGENTS[name].composes_pictures)
 

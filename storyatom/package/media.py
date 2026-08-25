@@ -11,7 +11,7 @@ picture (frame_ | panel_)
 ```
 
 `package_picture` builds the tree as a dict (for JSON index / serving).
-`assemble` **writes the nodes into the store** under `package_agent` wave 8.
+`assemble` **writes the nodes into the store** under author `assemble` at wave 8.
 Nothing invents content: fields are routed from the picture (and joins).
 """
 
@@ -36,7 +36,7 @@ __all__ = [
     "attach_media_index",
 ]
 
-PACKAGE_AGENT = "package_agent"
+PACKAGE_AUTHOR = "assemble"
 PACKAGE_WAVE = "8"
 PACKAGE_RUN = "package"
 
@@ -414,14 +414,14 @@ def _write(
         cid=cid,
         type=type,
         wave=PACKAGE_WAVE,
-        authored_by=PACKAGE_AGENT,
+        authored_by=PACKAGE_AUTHOR,
         run=run,
         fields=fields,
         scope=scope,
         tags={
             "wave": PACKAGE_WAVE,
             "kind": "render",
-            "authored_by": PACKAGE_AGENT,
+            "authored_by": PACKAGE_AUTHOR,
         },
     )
     return 1

@@ -507,11 +507,11 @@ class CompilerTests(unittest.TestCase):
                 "movements": ["mov_chr_0001_0001"], "audio_fx": ["knock", "knock"],
             }],
         }
-        self.write("video_frame_scene_0001_0001", "video", "8", "package_agent", {
+        self.write("video_frame_scene_0001_0001", "video", "8", "assemble", {
             "video_prompt_plan": plan, "video_prompt": "t=0.00-4.00s Ren releases the ledger. dlg_0001",
             "video_extension_prompts": [],
         }, scope="short-film")
-        self.write("video_frame_scene_0001_0001", "video", "8", "package_agent", {
+        self.write("video_frame_scene_0001_0001", "video", "8", "assemble", {
             "video_prompt_plan": {"format": "storyatom.clip_plan.v1", "clip_count": 0, "clips": []},
             "video_prompt": "FEATURE WRONG", "video_extension_prompts": [],
         }, scope="full-feature")

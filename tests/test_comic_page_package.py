@@ -247,7 +247,7 @@ class ComicPagePackageTests(unittest.TestCase):
         node = self.store.node("comic_page_page_0001")
         self.assertIsNotNone(node)
         assert node is not None
-        self.assertEqual(node.authored_by, "package_agent")
+        self.assertEqual(node.authored_by, "assemble")
         self.assertEqual(node.wave, "8")
         self.assertEqual((node.fields or {}).get("of"), "page_0001")
         self.assertIn("prompt", node.fields or {})

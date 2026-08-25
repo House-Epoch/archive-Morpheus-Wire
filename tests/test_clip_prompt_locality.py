@@ -53,7 +53,7 @@ class ClipPromptLocalityTests(unittest.TestCase):
             )
             self.store.write_node(
                 cid=f"video_{frame_id}", type="video", wave="8",
-                authored_by="package_agent", run="r", fields={},
+                authored_by="assemble", run="r", fields={},
             )
 
     def _plan(self) -> dict:
