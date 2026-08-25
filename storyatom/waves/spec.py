@@ -37,6 +37,7 @@ VIDEO_WAVES = ("9", "10", "11")
 VIDEO_AGENT_NAMES = ("clip_planner_agent", "video_acting_agent", "video_motion_agent")
 FRAME_WAVE = "6"
 PATCH_WAVE = "7"
+PACKAGE_WAVE = "8"
 GATED_WAVE = "3.2"
 PICTURE_NAMESPACES = ("frame_", "panel_")
 
@@ -110,67 +111,36 @@ _TABLE = (
     _spec("visuals_agent","1","interpret",("vis_",),(SOURCE,)),
     _spec("cultures_agent","1","interpret",("cul_",),(SOURCE,)),
     _spec("species_agent","1","declare",("spc_",),(SOURCE,)),
-
     _spec("cast_agent","2","declare",("cast_","age_"),(SOURCE,"cul_","aes_","spc_")),
-    _spec("location_agent","2","declare",("loc_","subloc_"),(SOURCE,"cul_","aes_","vis_"),
-          fanout=FANOUT_ROSTER_THEN_EACH,fanout_over="loc_",roster_emits=NODES),
+    _spec("location_agent","2","declare",("loc_","subloc_"),(SOURCE,"cul_","aes_","vis_"),fanout=FANOUT_ROSTER_THEN_EACH,fanout_over="loc_",roster_emits=NODES),
     _spec("prop_agent","2","declare",("prop_","mode_"),(SOURCE,"cul_","aes_")),
-    _spec("body_roster_agent","2.2","declare",("xtr_","crd_"),
-          (SOURCE,"cast_","spc_","cul_","aes_")),
-
-    _spec("dialogue_agent","2.5","extract",("dlg_",),(SOURCE,"cast_","xtr_"),
-          fanout=FANOUT_PER_SOURCE_CHUNK,fanout_over=SOURCE),
-    _spec("thematic_agent","2.7","interpret",("nar_","ke_","cfl_","thm_"),
-          (SOURCE,"cast_","loc_","prop_","dlg_")),
-    _spec("choreography_agent","2.7","extract",("cho_",),
-          (SOURCE,"cast_","xtr_","crd_","spc_","loc_","subloc_","prop_","dlg_")),
-
-    _spec("chrono_agent","3","index",("chr_","lane_"),
-          (SOURCE,"cast_","xtr_","crd_","loc_","prop_","dlg_","nar_","ke_","cfl_","thm_","cho_",SCOPE),
-          scope_sensitive=True),
+    _spec("body_roster_agent","2.2","declare",("xtr_","crd_"),(SOURCE,"cast_","spc_","cul_","aes_")),
+    _spec("dialogue_agent","2.5","extract",("dlg_",),(SOURCE,"cast_","xtr_"),fanout=FANOUT_PER_SOURCE_CHUNK,fanout_over=SOURCE),
+    _spec("thematic_agent","2.7","interpret",("nar_","ke_","cfl_","thm_"),(SOURCE,"cast_","loc_","prop_","dlg_")),
+    _spec("choreography_agent","2.7","extract",("cho_",),(SOURCE,"cast_","xtr_","crd_","spc_","loc_","subloc_","prop_","dlg_")),
+    _spec("chrono_agent","3","index",("chr_","lane_"),(SOURCE,"cast_","xtr_","crd_","loc_","prop_","dlg_","nar_","ke_","cfl_","thm_","cho_",SCOPE),scope_sensitive=True),
     _spec("relation_agent","3","extract",("rel_",),(SOURCE,"cast_","dlg_")),
     _spec("faction_agent","3","declare",("fac_",),(SOURCE,"cast_","cul_")),
     _spec("lore_agent","3","interpret",("lore_",),(SOURCE,"loc_","prop_","cul_","dlg_")),
-    _spec("dlgx_agent","3.2","compose",("dlgx_",),("cast_","dlg_","chr_","rel_","cfl_"),
-          fanout=FANOUT_NONE,scope_sensitive=True),
-    _spec("arc_agent","3.4","interpret",("arc_",),("rel_","chr_","cast_","dlg_","dlgx_","fac_"),
-          fanout=FANOUT_PER_ENTITY,fanout_over="cast_",scope_sensitive=True),
-
+    _spec("dlgx_agent","3.2","compose",("dlgx_",),("cast_","dlg_","chr_","rel_","cfl_"),fanout=FANOUT_NONE,scope_sensitive=True),
+    _spec("arc_agent","3.4","interpret",("arc_",),("rel_","chr_","cast_","dlg_","dlgx_","fac_"),fanout=FANOUT_PER_ENTITY,fanout_over="cast_",scope_sensitive=True),
     _spec("viewer_agent","3.5","interpret",("vw_",),("chr_","nar_","dlg_","dlgx_","lore_"),scope_sensitive=True),
-    _spec("movement_action_agent","3.5","compose",("mov_",),
-          ("chr_","arc_","loc_","subloc_","cast_","xtr_","crd_","prop_","rel_","dlg_","dlgx_"),
-          fanout=FANOUT_PER_ENTITY,fanout_over="chr_",scope_sensitive=True),
-    _spec("states_agent","3.5","compose",("state_","state_trigger_"),
-          ("cast_","age_","cul_","fac_","lane_","chr_","prop_",SOURCE),
-          fanout=FANOUT_PER_ENTITY,fanout_over="cast_",scope_sensitive=True),
-    _spec("presence_agent","3.5","compose",(),
-          (SOURCE,"chr_","lane_","cast_","xtr_","crd_","spc_","loc_","subloc_","dlg_"),
-          scope_sensitive=True,patches_field="applies"),
-
+    _spec("movement_action_agent","3.5","compose",("mov_",),("chr_","arc_","loc_","subloc_","cast_","xtr_","crd_","prop_","rel_","dlg_","dlgx_"),fanout=FANOUT_PER_ENTITY,fanout_over="chr_",scope_sensitive=True),
+    _spec("states_agent","3.5","compose",("state_","state_trigger_"),("cast_","age_","cul_","fac_","lane_","chr_","prop_",SOURCE),fanout=FANOUT_PER_ENTITY,fanout_over="cast_",scope_sensitive=True),
+    _spec("presence_agent","3.5","compose",(),(SOURCE,"chr_","lane_","cast_","xtr_","crd_","spc_","loc_","subloc_","dlg_"),scope_sensitive=True,patches_field="applies"),
     _spec("scene_agent","4","compose",("scene_",),("syn_","chr_","nar_","ke_","arc_","vw_",SCOPE),scope_sensitive=True),
     _spec("cuts_agent","4","compose",("cut_",),("syn_","chr_","nar_","ke_","arc_","vw_",SCOPE),scope_sensitive=True),
     _spec("page_agent","4","compose",("page_",),("syn_","chr_","nar_","ke_","arc_","vw_",SCOPE),scope_sensitive=True),
-    _spec("beat_agent","5","compose",("beat_","evt_"),("scene_","chr_","dlg_","dlgx_","mov_","nar_"),
-          fanout=FANOUT_PER_ENTITY,fanout_over="scene_",scope_sensitive=True),
-    _spec("panel_agent","5","compose",("panel_",),("page_","chr_","arc_","dlg_","dlgx_","mov_","xtr_","crd_"),
-          fanout=FANOUT_PER_ENTITY,fanout_over="page_",scope_sensitive=True),
-    _spec("frame_agent","6","render",("frame_",),
-          ("beat_","evt_","panel_","chr_","arc_","mov_","loc_","subloc_","state_","dlg_","dlgx_","xtr_","crd_","vis_"),
-          fanout=FANOUT_PER_CHUNK,scope_sensitive=True),
-    _spec("blocking_agent","7","render",(),("frame_","panel_","mov_","loc_","subloc_",SOURCE),
-          fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="position,bearing",chunk_handoff=HANDOFF_BOUNDARY_FRAME),
-    _spec("atmosphere_agent","7","render",(),("frame_","panel_","aes_","vis_","chr_"),
-          fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="light,weather"),
-    _spec("sfx_agent","7","render",(),("frame_","panel_","mov_","dlg_","dlgx_","aes_"),
-          fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="sound"),
+    _spec("beat_agent","5","compose",("beat_","evt_"),("scene_","chr_","dlg_","dlgx_","mov_","nar_"),fanout=FANOUT_PER_ENTITY,fanout_over="scene_",scope_sensitive=True),
+    _spec("panel_agent","5","compose",("panel_",),("page_","chr_","arc_","dlg_","dlgx_","mov_","xtr_","crd_"),fanout=FANOUT_PER_ENTITY,fanout_over="page_",scope_sensitive=True),
+    _spec("frame_agent","6","render",("frame_",),("beat_","evt_","panel_","chr_","arc_","mov_","loc_","subloc_","state_","dlg_","dlgx_","xtr_","crd_","vis_"),fanout=FANOUT_PER_CHUNK,scope_sensitive=True),
+    _spec("blocking_agent","7","render",(),("frame_","panel_","mov_","loc_","subloc_",SOURCE),fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="position,bearing",chunk_handoff=HANDOFF_BOUNDARY_FRAME),
+    _spec("atmosphere_agent","7","render",(),("frame_","panel_","aes_","vis_","chr_"),fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="light,weather"),
+    _spec("sfx_agent","7","render",(),("frame_","panel_","mov_","dlg_","dlgx_","aes_"),fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="sound"),
     _spec("package_agent","8","render",("media_","image_","sound_","video_","comic_page_"),("frame_","panel_","dlg_","dlgx_","mov_","state_","chr_")),
-
-    _spec("clip_planner_agent","9","render",(),_VIDEO_CONTEXT,
-          fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="video_clip_plan_v2"),
-    _spec("video_acting_agent","10","render",(),_VIDEO_CONTEXT,
-          fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="video_acting_plan_v2"),
-    _spec("video_motion_agent","11","render",(),_VIDEO_CONTEXT,
-          fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="video_motion_plan_v2"),
+    _spec("clip_planner_agent","9","render",(),_VIDEO_CONTEXT,fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="video_clip_plan_v2"),
+    _spec("video_acting_agent","10","render",(),_VIDEO_CONTEXT,fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="video_acting_plan_v2"),
+    _spec("video_motion_agent","11","render",(),_VIDEO_CONTEXT,fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="video_motion_plan_v2"),
 )
 
 AGENTS = {s.name:s for s in _TABLE}
@@ -205,6 +175,7 @@ def agents_at(wave): return [s for s in _TABLE if s.wave == wave]
 
 def agents_for(wave, policy):
     if wave not in WAVE_ORDER: raise ValueError(f"{wave!r} is not a wave; pipeline: {' '.join(WAVE_ORDER)}")
+    if wave == PACKAGE_WAVE: return []
     if wave == GATED_WAVE and not policy.runs_freedom_gated(): return []
     if wave == "4": return [_resolved(_wave4_spec(policy),policy)]
     if wave == "5":
@@ -222,7 +193,7 @@ def patch_targets_for(policy): return ("panel_",) if policy.scope.wave5_agent ==
 
 __all__ = [
     "AgentSpec","AGENTS","WAVE_ORDER","SCOPE_BRANCHING_WAVES","SCOPE_SHARED_WAVES","DEEPSEEK_WAVES","IMAGE_WAVES","VIDEO_WAVES","VIDEO_AGENT_NAMES",
-    "FRAME_WAVE","PATCH_WAVE","PATCH_TARGETS","PATCH_FIELDS","GATED_WAVE","NODES","PATCHES","HANDOFF_NONE",
+    "FRAME_WAVE","PATCH_WAVE","PACKAGE_WAVE","PATCH_TARGETS","PATCH_FIELDS","GATED_WAVE","NODES","PATCHES","HANDOFF_NONE",
     "HANDOFF_BOUNDARY_FRAME","HANDOFF_EXIT_STATE","CHUNK_HANDOFFS","CHAINED_HANDOFFS","FANOUT_NONE","FANOUT_ROSTER_THEN_EACH",
     "FANOUT_PER_ENTITY","FANOUT_PER_CHUNK","FANOUT_PER_SOURCE_CHUNK","FANOUT_SHAPES","ROSTER_PLAN","ROSTER_SHAPES","SOURCE","SCOPE","PICTURE_NAMESPACES",
     "agents_for","agents_at","fanout_over_for","owner_of_namespace","patch_targets_for","picture_wave_for",
