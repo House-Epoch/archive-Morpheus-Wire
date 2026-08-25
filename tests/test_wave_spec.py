@@ -48,11 +48,11 @@ class TableShapeTests(unittest.TestCase):
         for wave in WAVE_ORDER:
             self.assertTrue(agents_at(wave), wave)
 
-    def test_package_agent_dispatches_at_wave_eight(self) -> None:
+    def test_package_agent_is_mechanical_wave_eight_authority(self) -> None:
         self.assertEqual([spec.name for spec in agents_at("8")], ["package_agent"])
         for scope in SCOPE_KEYS:
             policy = resolve_policy(None, scope)
-            self.assertEqual([spec.name for spec in agents_for("8", policy)], ["package_agent"])
+            self.assertEqual(agents_for("8", policy), [])
 
 
 class NamespaceOwnershipTests(unittest.TestCase):
