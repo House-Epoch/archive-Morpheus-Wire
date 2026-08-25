@@ -2743,7 +2743,12 @@ async def _repair_approval_frontier_if_needed(project_id: str) -> bool:
             failed_job,
             producer_fact_ready=consumer_producer_fact_ready(PROJECT_DIR, job_name),
         ):
-            return False
+            return await _recover_stale_producer_after_prerequisite_refusal(
+                project_id,
+                job_name,
+                failed_job,
+                approvals=approvals,
+            )
         log(
             "PipelineCatchup",
             "Frontier repair recovering stale prerequisite refusal after the durable producer fact completed",
