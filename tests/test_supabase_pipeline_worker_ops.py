@@ -626,7 +626,7 @@ async def test_video_worker_accepts_a_current_comic_after_both_producers_finish(
 
 
 @pytest.mark.asyncio
-async def test_script_worker_accepts_leftover_reference_error_when_fact_is_true(
+async def test_script_worker_blocks_reference_error_even_when_fact_is_true(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -650,7 +650,7 @@ async def test_script_worker_accepts_leftover_reference_error_when_fact_is_true(
         tmp_path,
     )
 
-    assert issues == []
+    assert issues == ["reference_build status is error"]
 
 
 @pytest.mark.asyncio
@@ -714,14 +714,14 @@ async def test_script_worker_still_blocks_while_references_are_running(
 async def test_cancelled_job_settles_durable_output_and_releases_unused_hold(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls: list[tuple[str, str, str | None]] = []
+    calls: list[dict[str, object]] = []
 
-    async def settle_failed_job(hold_id, pipeline_job_id, *, usage_job_id):
-        calls.append((hold_id, pipeline_job_id, usage_job_id))
+    async def finalize_job_billing(**kwargs):
+        calls.append(kwargs)
 
     from core import economy_settlement
 
-    monkeypatch.setattr(economy_settlement, "settle_failed_job", settle_failed_job)
+    monkeypatch.setattr(economy_settlement, "finalize_job_billing", finalize_job_billing)
 
     await worker._settle_cancelled_job_hold(
         "hold-1",
@@ -730,23 +730,28 @@ async def test_cancelled_job_settles_durable_output_and_releases_unused_hold(
         SimpleNamespace(id="usage-1"),
     )
 
-    assert calls == [
-        ("hold-1", "project-a:video_generation", "usage-1"),
-    ]
+    assert calls == [{
+        "hold_id": "hold-1",
+        "pipeline_job_id": "project-a:video_generation",
+        "usage_job_id": "usage-1",
+        "durable_outputs_only": True,
+        "expected_authoring_revision": None,
+        "project_id": "project-a",
+    }]
 
 
 @pytest.mark.asyncio
 async def test_supervisor_failure_releases_the_exact_queue_hold(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls: list[tuple[str, str, str | None]] = []
+    calls: list[dict[str, object]] = []
 
-    async def settle_failed_job(hold_id, pipeline_job_id, *, usage_job_id):
-        calls.append((hold_id, pipeline_job_id, usage_job_id))
+    async def finalize_job_billing(**kwargs):
+        calls.append(kwargs)
 
     from core import economy_settlement
 
-    monkeypatch.setattr(economy_settlement, "settle_failed_job", settle_failed_job)
+    monkeypatch.setattr(economy_settlement, "finalize_job_billing", finalize_job_billing)
 
     await worker._settle_supervisor_failed_job_hold(
         {
@@ -756,23 +761,30 @@ async def test_supervisor_failure_releases_the_exact_queue_hold(
         }
     )
 
-    assert calls == [("hold-export", "project-a:export", None)]
+    assert calls[0]["hold_id"] == "hold-export"
+    assert calls[0]["pipeline_job_id"] == "project-a:export"
+    assert calls[0]["usage_job_id"] is None
 
 
 @pytest.mark.asyncio
 async def test_supervisor_failure_without_a_hold_is_a_noop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def unexpected(*_args, **_kwargs):
-        raise AssertionError("settlement must not run without a queue hold")
+    calls: list[dict[str, object]] = []
+
+    async def finalize_job_billing(**kwargs):
+        calls.append(kwargs)
 
     from core import economy_settlement
 
-    monkeypatch.setattr(economy_settlement, "settle_failed_job", unexpected)
+    monkeypatch.setattr(economy_settlement, "finalize_job_billing", finalize_job_billing)
 
     await worker._settle_supervisor_failed_job_hold(
         {"project_id": "project-a", "job_key": "export", "payload": {}}
     )
+
+    assert calls[0]["hold_id"] is None
+    assert calls[0]["usage_job_id"] is None
 
 
 @pytest.mark.asyncio
@@ -1361,6 +1373,121 @@ def test_classify_storyatom_package_incomplete() -> None:
         ],
     )
     assert cause == "storyatom_package_incomplete"
+
+
+def test_classify_waiting_for_story_atom_before_xai() -> None:
+    cause = worker._classify_failure_cause(
+        ["xai_client retry on grok-imagine"],
+        1,
+        [
+            "pkg_cast_madame_chou_state_formal (reference): "
+            "waiting_for_story_atom (package is not provider_ready)"
+        ],
+    )
+    assert cause == "waiting_for_story_atom"
+
+
+def test_classify_dialogue_check_failed_before_xai() -> None:
+    cause = worker._classify_failure_cause(
+        ["xai_client"],
+        1,
+        [
+            "clip_scene_0003_0002 (clip): RuntimeError: "
+            "dialogue_check_failed: see transcript audit"
+        ],
+    )
+    assert cause == "dialogue_check_failed"
+
+
+def test_orphaned_generating_row_is_repairable_for_package_wait() -> None:
+    now = datetime.now(timezone.utc)
+    row = {
+        "status": "error",
+        "attempt_count": 1,
+        "updated_at": (now - timedelta(seconds=900)).isoformat(),
+        "payload": {"failure_cause": "waiting_for_story_atom"},
+        "message": "waiting_for_story_atom (package is not provider_ready)",
+    }
+    assert worker._orphaned_generating_row_is_repairable(row, now=now)
+
+
+def test_orphaned_generating_row_skips_user_stop_and_dead_letter() -> None:
+    now = datetime.now(timezone.utc)
+    stale = (now - timedelta(seconds=900)).isoformat()
+    assert not worker._orphaned_generating_row_is_repairable(
+        {
+            "status": "error",
+            "attempt_count": 1,
+            "updated_at": stale,
+            "payload": {"failure_cause": "waiting_for_story_atom"},
+            "message": "Stopped by user",
+        },
+        now=now,
+    )
+    assert not worker._orphaned_generating_row_is_repairable(
+        {
+            "status": "error",
+            "attempt_count": 1,
+            "updated_at": stale,
+            "payload": {
+                "failure_cause": "waiting_for_story_atom",
+                "dead_lettered": True,
+            },
+            "message": "waiting_for_story_atom",
+        },
+        now=now,
+    )
+
+
+@pytest.mark.asyncio
+async def test_repair_orphaned_generating_jobs_requeues_timing_fence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = datetime.now(timezone.utc)
+    row = {
+        "project_id": "the_orchids_gambit",
+        "job_key": "reference_build",
+        "status": "error",
+        "progress": 50,
+        "attempt_count": 1,
+        "updated_at": (now - timedelta(seconds=900)).isoformat(),
+        "payload": {
+            "failure_cause": "waiting_for_story_atom",
+            "worker_origin": "railway-prod",
+        },
+        "message": "waiting_for_story_atom (package is not provider_ready)",
+        "target_phase": 4,
+        "active_phase": 4,
+    }
+
+    class _Persistence:
+        def __init__(self) -> None:
+            self.updates: list[dict] = []
+
+        async def select_rows(self, table, *, columns=None, filters=None):
+            if table == worker.MORPHEUSWIRE_PIPELINE_JOBS_TABLE:
+                if filters and str(filters.get("status") or "").startswith("in."):
+                    return []
+                return [row]
+            if table == "user_projects":
+                return [{"id": "the_orchids_gambit", "status": "generating_references"}]
+            return []
+
+        async def update_pipeline_job(self, **kwargs):
+            self.updates.append(kwargs)
+            return kwargs
+
+        async def append_pipeline_event(self, **kwargs):
+            return None
+
+    persistence = _Persistence()
+    monkeypatch.setattr(worker, "WORKER_ORIGIN", "railway-prod")
+    monkeypatch.setattr(worker, "WORKER_NAME", "worker-test")
+    repaired = await worker.repair_orphaned_generating_jobs(persistence)
+    assert repaired == 1
+    assert persistence.updates[0]["status"] == "queued"
+    assert persistence.updates[0]["job_key"] == "reference_build"
+    assert persistence.updates[0]["payload"]["orphanGeneratingRepairCount"] == 1
     summary = worker._last_stderr_line_summary(
         ["}"],
         [

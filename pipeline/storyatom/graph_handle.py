@@ -32,8 +32,6 @@ from pipeline.storyatom.v15_graph import (
     load_project_graph,
 )
 
-LOGGER = logging.getLogger(__name__)
-
 _VIDEO_EXPORT_SCOPES = frozenset({"film", "short_story", "trailer"})
 
 
@@ -58,6 +56,8 @@ def export_record_is_ready(row: Any, scope: str) -> bool:
     if str(scope or "").strip().lower() not in _VIDEO_EXPORT_SCOPES:
         return False
     return bool(row.get("ordered_clip_ids") or row.get("ordered_clip_artifacts"))
+
+LOGGER = logging.getLogger(__name__)
 
 
 def _text(value: Any) -> str:

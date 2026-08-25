@@ -1843,6 +1843,154 @@ async def _failed_queue_job(project_id: str, job_key: str) -> dict[str, Any] | N
     )
 
 
+# Downstream jobs that refuse to start while a named producer is still
+# error/active. When that producer later completes, the consumer error is
+# stale and catch-up must re-queue it — otherwise the ladder stays on
+# generating_* with no Retry (The Gambit Demo, 2026-08-25).
+_CATCHUP_PRODUCER_KEYS: dict[str, tuple[str, ...]] = {
+    "script_generation": ("reference_build",),
+    "frame_generation": ("script_generation",),
+    "video_generation": ("script_generation", "frame_generation"),
+}
+
+# Package-readiness fences. These fail the job when Story Atom has not
+# finished authoring, then stay ``error`` even after the package lands
+# (Orchids Gambit references, Strangers frames/export, 2026-08-24).
+_CATCHUP_PACKAGE_LANES: dict[str, tuple[str, ...]] = {
+    "reference_build": ("references",),
+    "frame_generation": ("frames", "pages"),
+    "video_generation": ("clips", "pages"),
+    "export": ("exports",),
+}
+_PACKAGE_READINESS_CAUSES = frozenset(
+    {
+        "waiting_for_story_atom",
+        "storyatom_package_incomplete",
+    }
+)
+
+
+def _failure_cause_and_message(failed_job: dict[str, Any]) -> tuple[str, str]:
+    payload = failed_job.get("payload") if isinstance(failed_job.get("payload"), dict) else {}
+    cause = str(payload.get("failure_cause") or "").strip().lower()
+    message = str(failed_job.get("message") or "")
+    return cause, message
+
+
+def _is_package_readiness_failure(cause: str, message: str) -> bool:
+    joined = f"{cause} {message}".lower()
+    return any(token in joined for token in _PACKAGE_READINESS_CAUSES)
+
+
+def _package_readiness_has_recovered(job_key: str) -> bool:
+    """True when the failed package fence now has work that can run.
+
+    A still-blocked authored-invalid package must keep catch-up off: retrying
+    will not change Story Atom. Missing/retryable ids mean the package later
+    became provider-ready, or the lane finished by another path.
+    """
+    lanes = _CATCHUP_PACKAGE_LANES.get(job_key, ())
+    if not lanes:
+        return False
+    try:
+        from pipeline.storyatom.recovery import reconcile_storyatom_production
+
+        recovery = reconcile_storyatom_production(PROJECT_DIR)
+    except Exception as exc:  # noqa: BLE001 - fail closed, keep the skip
+        log_exception_with_context(
+            "PipelineCatchup",
+            "recovered_package_lookup_failed",
+            exc,
+            level=logging.WARNING,
+            job_key=job_key,
+        )
+        return False
+    if not isinstance(recovery, dict):
+        return False
+    for lane in lanes:
+        row = recovery.get(lane)
+        if not isinstance(row, dict):
+            continue
+        if row.get("ready"):
+            return True
+        details = row.get("details") if isinstance(row.get("details"), dict) else {}
+        decisions = (
+            details.get("decisions")
+            if isinstance(details.get("decisions"), list)
+            else []
+        )
+        if any(
+            str(item.get("reasonCode") or "") == "authored_package_contract_invalid"
+            for item in decisions
+            if isinstance(item, dict)
+        ):
+            continue
+        if row.get("retryTargets") or row.get("recoverable"):
+            return True
+    return False
+
+
+async def _failed_job_still_blocks_catchup(
+    project_id: str,
+    job_key: str,
+    failed_job: dict[str, Any],
+) -> bool:
+    """True when an error row must keep catch-up from auto-spawning.
+
+    Ordinary failures stay operator-retry only. Timing fences are different:
+    a ``worker_prerequisite_incomplete`` row, or a package-readiness wait,
+    becomes a permanent stall if catch-up keeps treating it as a hard stop
+    after the producer or package later becomes ready.
+    """
+    cause, message = _failure_cause_and_message(failed_job)
+    if _is_package_readiness_failure(cause, message):
+        return not _package_readiness_has_recovered(job_key)
+    if (
+        cause != "worker_prerequisite_incomplete"
+        and "worker_prerequisite_incomplete" not in message
+    ):
+        return True
+    producers = _CATCHUP_PRODUCER_KEYS.get(job_key, ())
+    if not producers:
+        return True
+    persistence = get_pipeline_jobs_persistence(supabase_http_client)
+    if persistence is None:
+        return True
+    get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
+    if get_pipeline_job is None:
+        return True
+    from web.sidecar_pipeline_jobs import parse_utc_datetime
+
+    failed_at = parse_utc_datetime(failed_job.get("updated_at"))
+    recovered = False
+    for producer_key in producers:
+        try:
+            row = await get_pipeline_job(project_id, producer_key)
+        except Exception as exc:  # noqa: BLE001 - fail closed, keep the skip
+            log_exception_with_context(
+                "PipelineCatchup",
+                "recovered_prerequisite_lookup_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_id,
+                job_key=job_key,
+                producer_key=producer_key,
+            )
+            return True
+        if not isinstance(row, dict):
+            return True
+        status = str(row.get("status") or "").strip().lower()
+        if status != "complete":
+            return True
+        completed_at = parse_utc_datetime(
+            row.get("updated_at") or row.get("completed_at")
+        )
+        if failed_at is None or completed_at is None or completed_at <= failed_at:
+            return True
+        recovered = True
+    return not recovered
+
+
 async def _paused_queue_job(project_id: str, job_key: str) -> dict[str, Any] | None:
     return await _sidecar_queue_jobs.paused_queue_job(
         project_id,
@@ -2598,24 +2746,10 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
             return
         failed_job = await _failed_queue_job(project_id, job_name)
         if failed_job is not None:
-            from web.sidecar_pipeline_jobs import (
-                consumer_producer_fact_ready,
-                failed_job_blocks_automatic_catchup,
+            still_blocks = await _failed_job_still_blocks_catchup(
+                project_id, job_name, failed_job
             )
-
-            producer_ready = consumer_producer_fact_ready(PROJECT_DIR, job_name)
-            if failed_job_blocks_automatic_catchup(
-                failed_job,
-                producer_fact_ready=producer_ready,
-            ):
-                recovered_producer = await _recover_stale_producer_after_prerequisite_refusal(
-                    project_id,
-                    job_name,
-                    failed_job,
-                    approvals=approvals,
-                )
-                if recovered_producer:
-                    return
+            if still_blocks:
                 log(
                     "PipelineCatchup",
                     "Skipped automatic catch-up because the latest queue job failed and requires an explicit retry",
@@ -2625,9 +2759,14 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
                     failure_message=str(failed_job.get("message") or ""),
                 )
                 return
+            recovered_cause, _recovered_message = _failure_cause_and_message(failed_job)
             log(
                 "PipelineCatchup",
-                "Recovering stale prerequisite refusal after the durable producer fact completed",
+                (
+                    "Retrying a package-readiness refusal after the package recovered"
+                    if _is_package_readiness_failure(recovered_cause, _recovered_message)
+                    else "Retrying a prerequisite refusal after its producer completed"
+                ),
                 project_id=project_id,
                 job_name=job_name,
                 target_phase=target_phase,
@@ -2686,79 +2825,6 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
         )
 
 
-async def _recover_stale_producer_after_prerequisite_refusal(
-    project_id: str,
-    job_name: str,
-    failed_job: dict[str, Any],
-    *,
-    approvals: dict[str, Any],
-) -> bool:
-    """Replan the stale producer instead of asking the member to Retry the consumer."""
-    from web.sidecar_pipeline_jobs import (
-        producer_recovery_for_consumer,
-        row_is_prerequisite_refusal,
-        stale_lane_retry_targets,
-    )
-
-    if not row_is_prerequisite_refusal(failed_job):
-        return False
-    spec = producer_recovery_for_consumer(job_name)
-    if spec is None:
-        return False
-    producer_key, producer_phase, lane = spec
-    try:
-        from pipeline.storyatom.graph_handle import open_story_atom_graph
-        from pipeline.storyatom.recovery import reconcile_storyatom_production
-
-        story_atom = open_story_atom_graph(PROJECT_DIR)
-        recovered = reconcile_storyatom_production(
-            PROJECT_DIR,
-            graph=story_atom,
-            approvals=approvals,
-        )
-    except Exception as exc:  # noqa: BLE001 - catchup must stay non-fatal
-        log_exception_with_context(
-            "PipelineCatchup",
-            "prerequisite_producer_recovery_failed",
-            exc,
-            level=logging.WARNING,
-            project_id=project_id,
-            job_name=job_name,
-        )
-        return False
-    targets = stale_lane_retry_targets(recovered, lane)
-    if not targets:
-        return False
-    log(
-        "PipelineCatchup",
-        "Recovering stale producer after a leftover consumer prerequisite refusal",
-        project_id=project_id,
-        job_name=job_name,
-        producer_key=producer_key,
-        retry_targets=targets,
-    )
-    try:
-        await _spawn_pipeline_phase_job(
-            producer_key,
-            producer_phase,
-            retry_targets=targets,
-            **_pipeline_spawn_kwargs(producer_key, producer_phase),
-        )
-    except HTTPException as exc:
-        blocked = _spend_block_reason(exc)
-        if blocked is None:
-            raise
-        log(
-            "PipelineCatchup",
-            f"Producer recovery paused: {blocked}",
-            project_id=project_id,
-            job_name=job_name,
-            producer_key=producer_key,
-        )
-        return False
-    return True
-
-
 async def _repair_approval_frontier_if_needed(project_id: str) -> bool:
     """Enqueue the next job when an approval stamp exists without a queue row.
 
@@ -2792,29 +2858,10 @@ async def _repair_approval_frontier_if_needed(project_id: str) -> bool:
         return False
     job_name, target_phase = next_target
     failed_job = await _failed_queue_job(project_id, job_name)
-    if failed_job is not None:
-        from web.sidecar_pipeline_jobs import (
-            consumer_producer_fact_ready,
-            failed_job_blocks_automatic_catchup,
-        )
-
-        if failed_job_blocks_automatic_catchup(
-            failed_job,
-            producer_fact_ready=consumer_producer_fact_ready(PROJECT_DIR, job_name),
-        ):
-            return await _recover_stale_producer_after_prerequisite_refusal(
-                project_id,
-                job_name,
-                failed_job,
-                approvals=approvals,
-            )
-        log(
-            "PipelineCatchup",
-            "Frontier repair recovering stale prerequisite refusal after the durable producer fact completed",
-            project_id=project_id,
-            job_name=job_name,
-            target_phase=target_phase,
-        )
+    if failed_job is not None and await _failed_job_still_blocks_catchup(
+        project_id, job_name, failed_job
+    ):
+        return False
     log(
         "PipelineCatchup",
         "Repairing approval frontier miss",
@@ -4264,15 +4311,8 @@ async def _spawn_pipeline_phase_job(
     # Queue-state guards run BEFORE the quota and credit gates below, and they
     # have to stay there.
     #
-    # `economy_preflight_gate` debits the wallet and writes a `held` row, and
-    # that hold only becomes settleable once its id is stored on a job payload.
-    # So every short-circuit BETWEEN the hold and that write strands the
-    # credits: nothing sweeps `held` rows by age, and settlement is driven
-    # purely by id, so they never come back. Re-triggering a job that was
-    # already queued was enough to lose a hold — which is how `interknotted`
-    # accumulated 16 holds worth 226 credits (see web/routes/workers.py).
-    # Answering "already queued", "stopping" and "dead-lettered" up here means
-    # no hold is ever placed for a spawn that was never going to create a job.
+    # Queue-state answers belong before the credit doorway. The doorway no
+    # longer moves wallet credits; completed usage rows debit after work lands.
     _queue_persistence: Any = None
     _existing_persisted: dict[str, Any] | None = None
     _existing_payload: dict[str, Any] = {}
@@ -4430,7 +4470,7 @@ async def _spawn_pipeline_phase_job(
             target_media_style=normalized_target_media_style or None,
         )
 
-    # Economy credit gate: estimate cost, check wallet, place hold.
+    # Economy credit gate: solvency doorway only. Completed usage charges later.
     # Legacy v5-only authoring (atom_outline/script_generation/sa_takeover) is
     # unbilled so Story Atom can populate a real graph. Media jobs still pay.
     _economy_hold_id: str | None = None
@@ -4439,32 +4479,21 @@ async def _spawn_pipeline_phase_job(
         _legacy_takeover = is_legacy_takeover_job(project_dir, job_name)
     except Exception:
         _legacy_takeover = False
-    from core.media_item_billing import per_item_media_billing_enabled
-
-    _per_item_media_billing = per_item_media_billing_enabled()
     _prelaunch_only_unbilled = job_name == "media_style_change"
-    if _legacy_takeover or _prelaunch_only_unbilled or _per_item_media_billing:
+    if _legacy_takeover or _prelaunch_only_unbilled:
         log_event(
             logging.getLogger('EconomyGate'),
             logging.INFO,
             (
                 'media_style_change_prelaunch_unbilled'
                 if _prelaunch_only_unbilled
-                else (
-                    'per_item_media_billing_deferred'
-                    if _per_item_media_billing
-                    else 'legacy_takeover_unbilled'
-                )
+                else 'legacy_takeover_unbilled'
             ),
             project_id=project_id,
             job_key=job_name,
             target_phase=target_phase,
         )
-    if (
-        not _legacy_takeover
-        and not _prelaunch_only_unbilled
-        and not _per_item_media_billing
-    ):
+    if not _legacy_takeover and not _prelaunch_only_unbilled:
         try:
             from core.economy import (
                 economy_preflight_gate,
@@ -4621,8 +4650,7 @@ async def _spawn_pipeline_phase_job(
                         # demands, so their next attempt blocked again at the step.
                         _required = int(
                             _econ_detail.get("required_hold_credits")
-                            or _econ_detail.get("estimated_cost_credits")
-                            or 0
+                            or 1
                         )
                         _short_credits = max(
                             0, _required - int(_econ_detail.get("balance_credits") or 0)
@@ -4631,7 +4659,7 @@ async def _spawn_pipeline_phase_job(
                         _event_name = "pipeline_job_blocked_insufficient_credits"
                         _message = (
                             f"{display_name or _default_job_name(job_name, target_phase)} needs "
-                            f"{_required} credits but the wallet holds "
+                            f"{_required} credit to start but the wallet holds "
                             f"{_econ_detail.get('balance_credits')}. "
                             f"Top up {_short_credits} more to continue."
                         )
@@ -4682,13 +4710,9 @@ async def _spawn_pipeline_phase_job(
         except HTTPException:
             raise
         except Exception as _econ_exc:
-            # NOT best-effort. This gate is the only thing that debits the wallet:
-            # `settle_job` is driven entirely by the hold id on the job payload, so
-            # falling through here queues paid work with `economy_hold_id: None`,
-            # and the worker's settlement block skips it. A wallet read that raises
-            # (RLS denial or schema drift after a migration, neither of which is
-            # retried) therefore rendered every job free of charge, for any balance
-            # including zero, leaving one non-persisted log line behind.
+            # NOT best-effort. A wallet read that raises must not queue paid
+            # work as if the doorway passed. Completed usage still charges
+            # later, but a start with an unreadable wallet hides the 402.
             #
             # Refuse instead, and persist the refusal at ERROR so it reaches
             # morpheuswire_pipeline_events and the Studio, the way every other

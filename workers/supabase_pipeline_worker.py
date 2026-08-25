@@ -110,6 +110,7 @@ def log_exception(logger, event, exc, /, *, level=logging.ERROR, **fields):  # t
         **_inject_worker_trace_fields(dict(fields)),
     )
 
+
 PROJECTS_DIR = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT", default_projects_root())).resolve()
 POLL_INTERVAL_SECONDS = float(os.getenv("MORPHEUSWIRE_WORKER_POLL_SECONDS", "2"))
 # Back off after a job raises so the same broken job can't hot-loop the
@@ -218,6 +219,28 @@ CANCEL_REQUESTED_REPAIR_LIMIT = max(
 ORPHANED_PRELAUNCH_REPAIR_SECONDS = max(
     300.0,
     float(os.getenv("MORPHEUSWIRE_ORPHANED_PRELAUNCH_REPAIR_SECONDS") or "900"),
+)
+# generating_* + error, no live claim. Catch-up only runs when Studio opens
+# the project, so these rows stay parked until a human polls. The worker
+# requeues a bounded set of timing-fence failures after a cooldown.
+ORPHANED_GENERATING_REPAIR_SECONDS = max(
+    120.0,
+    float(os.getenv("MORPHEUSWIRE_ORPHANED_GENERATING_REPAIR_SECONDS") or "600"),
+)
+ORPHANED_GENERATING_REPAIR_LIMIT = max(
+    1,
+    int(os.getenv("MORPHEUSWIRE_ORPHANED_GENERATING_REPAIR_LIMIT") or "3"),
+)
+ORPHANED_GENERATING_MAX_REPAIRS = max(
+    0,
+    int(os.getenv("MORPHEUSWIRE_ORPHANED_GENERATING_MAX_REPAIRS") or "2"),
+)
+_ORPHANED_GENERATING_REPAIR_CAUSES = frozenset(
+    {
+        "worker_prerequisite_incomplete",
+        "waiting_for_story_atom",
+        "storyatom_package_incomplete",
+    }
 )
 # Unclaimable-queue diagnostic. dev and prod share one Supabase project and
 # rows are routed purely by `payload.worker_origin` (untagged defaults to
@@ -1444,6 +1467,229 @@ async def repair_orphaned_prelaunch_jobs(persistence: Any) -> int:
         repaired += 1
         if repaired >= STALE_RUNNING_REPAIR_LIMIT:
             break
+    return repaired
+
+
+def _orphaned_generating_repair_cause(row: dict[str, Any]) -> str | None:
+    payload = dict(row.get("payload") or {}) if isinstance(row.get("payload"), dict) else {}
+    cause = str(payload.get("failure_cause") or "").strip().lower()
+    message = str(row.get("message") or "").lower()
+    if cause in _ORPHANED_GENERATING_REPAIR_CAUSES:
+        return cause
+    for token in _ORPHANED_GENERATING_REPAIR_CAUSES:
+        if token in message:
+            return token
+    return None
+
+
+def _orphaned_generating_row_is_repairable(row: dict[str, Any], *, now: datetime) -> bool:
+    """True when an error row is a timing fence that can resume without a human poll."""
+    if str(row.get("status") or "").strip().lower() != "error":
+        return False
+    if bool(row.get("cancel_requested")):
+        return False
+    payload = dict(row.get("payload") or {}) if isinstance(row.get("payload"), dict) else {}
+    if payload.get("dead_lettered") or payload.get("gate_contradiction"):
+        return False
+    message = str(row.get("message") or "")
+    if "stopped by user" in message.lower():
+        return False
+    if _orphaned_generating_repair_cause(row) is None:
+        return False
+    try:
+        repairs = int(payload.get("orphanGeneratingRepairCount") or 0)
+    except (TypeError, ValueError):
+        repairs = 0
+    if repairs >= ORPHANED_GENERATING_MAX_REPAIRS:
+        return False
+    try:
+        attempts = int(row.get("attempt_count") or 0)
+    except (TypeError, ValueError):
+        attempts = 0
+    if attempts >= 4:
+        return False
+    updated_at = _parse_utc_datetime(row.get("updated_at"))
+    if updated_at is None:
+        return False
+    return (now - updated_at).total_seconds() >= ORPHANED_GENERATING_REPAIR_SECONDS
+
+
+async def repair_orphaned_generating_jobs(persistence: Any) -> int:
+    """Requeue timing-fence errors that left a project on generating_*.
+
+    Catch-up only runs when Studio opens the workspace. A ``waiting_for_story_atom``
+    or ``worker_prerequisite_incomplete`` row therefore parks forever if nobody
+    polls. This sweeper requeues a bounded, cooled-down set so the next claim
+    can resume from checkpoints.
+    """
+    if ORPHANED_GENERATING_REPAIR_SECONDS <= 0 or ORPHANED_GENERATING_MAX_REPAIRS <= 0:
+        return 0
+    now = datetime.now(timezone.utc)
+    cutoff = datetime.fromtimestamp(
+        now.timestamp() - ORPHANED_GENERATING_REPAIR_SECONDS,
+        timezone.utc,
+    ).isoformat()
+    try:
+        rows = await persistence.select_rows(
+            MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
+            columns=(
+                "project_id,job_key,status,progress,message,payload,updated_at,"
+                "attempt_count,cancel_requested,target_phase,active_phase,"
+                "owner_user_id,owner_email"
+            ),
+            filters={
+                "status": "eq.error",
+                "updated_at": f"lt.{cutoff}",
+                "order": "updated_at.asc",
+                "limit": str(max(ORPHANED_GENERATING_REPAIR_LIMIT * 8, 24)),
+            },
+        )
+    except Exception as exc:  # pragma: no cover - best-effort queue hygiene
+        log_exception(
+            LOGGER,
+            "orphaned_generating_lookup_failed",
+            exc,
+            level=logging.WARNING,
+            worker_name=WORKER_NAME,
+        )
+        return 0
+
+    candidates = [
+        row
+        for row in rows
+        if isinstance(row, dict)
+        and _job_matches_worker_origin(row)
+        and _orphaned_generating_row_is_repairable(row, now=now)
+    ]
+    if not candidates:
+        return 0
+
+    project_ids = list(
+        dict.fromkeys(
+            str(row.get("project_id") or "").strip()
+            for row in candidates
+            if str(row.get("project_id") or "").strip()
+        )
+    )
+    generating_ids: set[str] = set()
+    if project_ids:
+        try:
+            project_rows = await persistence.select_rows(
+                "user_projects",
+                columns="id,status",
+                filters={
+                    "id": "in.(" + ",".join(project_ids) + ")",
+                    "limit": str(len(project_ids)),
+                },
+            )
+        except Exception as exc:  # pragma: no cover - fail closed this cycle
+            log_exception(
+                LOGGER,
+                "orphaned_generating_project_lookup_failed",
+                exc,
+                level=logging.WARNING,
+                worker_name=WORKER_NAME,
+            )
+            return 0
+        generating_ids = {
+            str(row.get("id") or "").strip()
+            for row in project_rows or []
+            if str(row.get("status") or "").startswith("generating_")
+        }
+
+    repaired = 0
+    now_iso = now.isoformat()
+    for row in candidates:
+        if repaired >= ORPHANED_GENERATING_REPAIR_LIMIT:
+            break
+        project_id = str(row.get("project_id") or "").strip()
+        job_key = str(row.get("job_key") or "").strip()
+        if not project_id or not job_key or project_id not in generating_ids:
+            continue
+        try:
+            live_rows = await persistence.select_rows(
+                MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
+                columns="project_id,job_key,status",
+                filters={
+                    "project_id": f"eq.{project_id}",
+                    "status": "in.(queued,running,idle)",
+                    "limit": "1",
+                },
+            )
+        except Exception:
+            continue
+        if live_rows:
+            continue
+        payload = dict(row.get("payload") or {}) if isinstance(row.get("payload"), dict) else {}
+        try:
+            repair_count = int(payload.get("orphanGeneratingRepairCount") or 0) + 1
+        except (TypeError, ValueError):
+            repair_count = 1
+        repair_payload = _clear_dispatch_revision_metadata(payload)
+        repair_payload.update(
+            {
+                "orphanGeneratingRepairCount": repair_count,
+                "orphan_generating_requeued_at": now_iso,
+                "orphan_generating_requeued_by": WORKER_NAME,
+                "orphan_generating_repair_cause": _orphaned_generating_repair_cause(row),
+                "rehydrate_hint": (
+                    "Next claim will rehydrate saved project state and resume "
+                    "missing checkpoint work."
+                ),
+            }
+        )
+        try:
+            await persistence.update_pipeline_job(
+                project_id=project_id,
+                job_key=job_key,
+                status="queued",
+                progress=int(row.get("progress") or 0),
+                message=(
+                    "Recovered a stalled timing fence; queued to hydrate "
+                    "checkpoints and resume."
+                ),
+                active_phase=int(row.get("active_phase") or row.get("target_phase") or 0)
+                or None,
+                target_phase=int(row.get("target_phase") or 0) or None,
+                cancel_requested=False,
+                payload=repair_payload,
+                owner_user_id=str(row.get("owner_user_id") or "").strip() or None,
+                owner_email=str(row.get("owner_email") or "").strip() or None,
+            )
+        except Exception as exc:  # pragma: no cover - best-effort repair
+            log_exception(
+                LOGGER,
+                "orphaned_generating_requeue_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_id,
+                job_key=job_key,
+                worker_name=WORKER_NAME,
+            )
+            continue
+        with suppress(Exception):
+            await persistence.append_pipeline_event(
+                project_id=project_id,
+                event="worker_job_orphaned_generating_requeued",
+                level="warning",
+                job_key=job_key,
+                message="Requeued a generating_* project whose timing-fence error had no live claim.",
+                details={
+                    "repair_count": repair_count,
+                    "failure_cause": _orphaned_generating_repair_cause(row),
+                },
+            )
+        repaired += 1
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "worker_job_orphaned_generating_requeued",
+            project_id=project_id,
+            job_key=job_key,
+            repair_count=repair_count,
+            failure_cause=_orphaned_generating_repair_cause(row),
+            worker_name=WORKER_NAME,
+        )
     return repaired
 
 
@@ -4641,23 +4887,16 @@ async def _settle_cancelled_job_hold(
     expected_authoring_revision: str = "",
 ) -> None:
     """Charge only durable output and release the rest of a canceled hold."""
-    resolved_hold = str(hold_id or "").strip()
-    if not resolved_hold:
-        return
     try:
-        from core.economy_settlement import settle_failed_job
+        from core.economy_settlement import finalize_job_billing
 
-        settle_kwargs: dict[str, Any] = {
-            "usage_job_id": usage_handle.id if usage_handle is not None else None
-        }
-        if str(expected_authoring_revision or "").strip():
-            settle_kwargs["expected_authoring_revision"] = str(
-                expected_authoring_revision
-            ).strip()
-        await settle_failed_job(
-            resolved_hold,
-            f"{project_id}:{job_key}",
-            **settle_kwargs,
+        await finalize_job_billing(
+            hold_id=str(hold_id or "").strip() or None,
+            pipeline_job_id=f"{project_id}:{job_key}",
+            usage_job_id=usage_handle.id if usage_handle is not None else None,
+            durable_outputs_only=True,
+            expected_authoring_revision=str(expected_authoring_revision or "").strip() or None,
+            project_id=project_id,
         )
     except Exception as exc:  # noqa: BLE001 - cancellation must still terminate
         LOGGER.warning(
@@ -4683,19 +4922,18 @@ async def _settle_supervisor_failed_job_hold(job: dict[str, Any]) -> None:
     job_key = str(job.get("job_key") or job.get("id") or "").strip()
     queue_data = job.get("payload") if isinstance(job.get("payload"), dict) else {}
     hold_id = str(queue_data.get("economy_hold_id") or "").strip()
-    if not (project_id and job_key and hold_id):
+    if not (project_id and job_key):
         return
     try:
-        from core.economy_settlement import settle_failed_job
+        from core.economy_settlement import finalize_job_billing
 
-        settle_kwargs: dict[str, Any] = {"usage_job_id": None}
-        expected_revision = _job_expected_authoring_revision(job)
-        if expected_revision:
-            settle_kwargs["expected_authoring_revision"] = expected_revision
-        await settle_failed_job(
-            hold_id,
-            f"{project_id}:{job_key}",
-            **settle_kwargs,
+        await finalize_job_billing(
+            hold_id=hold_id or None,
+            pipeline_job_id=f"{project_id}:{job_key}",
+            usage_job_id=None,
+            durable_outputs_only=True,
+            expected_authoring_revision=_job_expected_authoring_revision(job) or None,
+            project_id=project_id,
         )
     except Exception as exc:  # noqa: BLE001 - supervisor must still free its slot
         LOGGER.warning(
@@ -5772,7 +6010,12 @@ def _last_stderr_line_summary(
         "asyncio",
     )
     diagnostic_prefixes = ("FAIL:", "ERROR:", "Error:", "Exception:")
-    diagnostic_substrings = ("storyatom_package_incomplete",)
+    diagnostic_substrings = (
+        "storyatom_package_incomplete",
+        "waiting_for_story_atom",
+        "dialogue_check_failed",
+        "dialogue_incomplete",
+    )
 
     def _clean(raw: str) -> str:
         line = _ANSI_ESCAPE_RE.sub("", raw or "").rstrip()
@@ -5906,7 +6149,8 @@ def _classify_failure_cause(
 
     Returns one of ``insufficient_credits`` | ``authoring_revision_mismatch`` |
     ``authoring_revision_replan_required`` |
-    ``storyatom_package_incomplete`` |
+    ``storyatom_package_incomplete`` | ``waiting_for_story_atom`` |
+    ``dialogue_check_failed`` | ``dialogue_incomplete`` |
     ``phase_4_references_blocked`` |
     ``phase_6_video_generation_blocked`` | ``pydantic_validation`` |
     ``project_path_too_long`` | ``project_files_missing`` |
@@ -5954,6 +6198,12 @@ def _classify_failure_cause(
         return "authoring_revision_mismatch"
     if "storyatom_package_incomplete" in joined_all:
         return "storyatom_package_incomplete"
+    if "waiting_for_story_atom" in joined_all:
+        return "waiting_for_story_atom"
+    if "dialogue_check_failed" in joined_all:
+        return "dialogue_check_failed"
+    if "dialogue_incomplete" in joined_all:
+        return "dialogue_incomplete"
     # CPython on Windows can surface the legacy MAX_PATH ceiling as
     # FileNotFoundError rather than WinError 206. Detect the operation's exact
     # path from the unabridged in-memory tail before it is reduced to a UI-safe
@@ -7303,17 +7553,19 @@ async def _storyatom_job_prerequisite_issues(
     job_key: str,
     project_dir: Path,
 ) -> list[str]:
-    """Refuse to overlap an active upstream author, not leftover attempts.
+    """Fail paid/downstream jobs closed while an upstream author is active.
 
-    Approval timestamps can land before that producer reaches terminal sync.
-    Queue concurrency then lets two jobs mutate the same tree.  Check both
-    halves of readiness: the producer row must not still be writing, and the
+    Approval timestamps can be written before the worker started by that
+    approval has reached its terminal sync.  Queue concurrency then lets two
+    jobs mutate and compact the same project tree at once.  Check both halves
+    of readiness: the durable producer row must not be active, and the
     current Story Atom checkpoint must carry the fact that producer owes.
 
-    Durable completion facts outrank leftover queue errors.  A historical
-    ``reference_build`` error after ``references_complete`` must not fail
-    ``script_generation`` — that leftover is observability, not a live
-    blocker.  A genuine incomplete producer (fact still false) still blocks.
+    A terminal producer failure blocks its immediate consumer even if a
+    separately-derived graph fact looks ready.  The producer's own gate
+    contract is the authority for whether that phase completed; allowing a
+    downstream phase to reinterpret the output recreated the exact
+    reference-error -> script-start race this guard exists to prevent.
     Projects retained without historical queue rows are accepted when their
     graph fact is current.
     """
@@ -7355,7 +7607,7 @@ async def _storyatom_job_prerequisite_issues(
             status = str(row.get("status") or "").strip().lower()
             if status in _ACTIVE_UPSTREAM_JOB_STATUSES:
                 issues.append(f"{producer_key} status is {status or 'unknown'}")
-            elif status in _TERMINAL_FAILURE_JOB_STATUSES and not fact_ready:
+            elif status in _TERMINAL_FAILURE_JOB_STATUSES:
                 issues.append(f"{producer_key} status is {status or 'unknown'}")
 
     if not fact_ready:
@@ -9794,26 +10046,20 @@ async def _run_claimed_job_body(
                 except Exception as _exc:
                     LOGGER.debug("Usage tracker complete_job (success) failed: %s", _exc, exc_info=True)
             _econ_hold_id = economy_hold_id
-            if _econ_hold_id:
-                try:
-                    from core.economy_settlement import settle_job as _economy_settle_job
-                    await _economy_settle_job(
-                        _econ_hold_id,
-                        f"{project_id}:{job_key}",
-                        usage_job_id=(usage_handle.id if usage_handle is not None else None),
-                        expected_authoring_revision=expected_authoring_revision or None,
-                    )
-                except Exception as _econ_exc:
-                    # WARNING, not debug: a settlement that never runs leaves the
-                    # hold stuck at 'held' forever -- the user's credits are
-                    # neither charged nor returned, and the wallet silently
-                    # diverges from actual usage. Live audit found holds still
-                    # 'held' on jobs that had succeeded, invisible because this
-                    # was logged below the deployed log level.
-                    LOGGER.warning(
-                        "economy_settle_job_failed hold=%s project=%s job=%s err=%s",
-                        _econ_hold_id, project_id, job_key, _econ_exc, exc_info=True,
-                    )
+            try:
+                from core.economy_settlement import finalize_job_billing as _economy_settle_job
+                await _economy_settle_job(
+                    hold_id=_econ_hold_id or None,
+                    pipeline_job_id=f"{project_id}:{job_key}",
+                    usage_job_id=(usage_handle.id if usage_handle is not None else None),
+                    expected_authoring_revision=expected_authoring_revision or None,
+                    project_id=project_id,
+                )
+            except Exception as _econ_exc:
+                LOGGER.warning(
+                    "economy_settle_job_failed hold=%s project=%s job=%s err=%s",
+                    _econ_hold_id, project_id, job_key, _econ_exc, exc_info=True,
+                )
             log_event(
                 LOGGER,
                 logging.INFO,
@@ -10342,6 +10588,10 @@ async def _run_claimed_job_body(
                 "provider_output_invalid",
                 "insufficient_credits",
                 "storyatom_wrap_incomplete",
+                "waiting_for_story_atom",
+                "storyatom_package_incomplete",
+                "dialogue_check_failed",
+                "dialogue_incomplete",
             }
             if failure_cause in soft_causes:
                 # Pull the actionable diagnostic line, strip the
@@ -10387,6 +10637,21 @@ async def _run_claimed_job_body(
                         "exterior views. Outline asked location_agent to author "
                         "those wraps; retry after it pays the bags. Morpheus "
                         "does not invent missing location views."
+                    )
+                elif failure_cause == "waiting_for_story_atom":
+                    failure_message = (
+                        "This step waited for the current story package. "
+                        "It will retry when that package is ready."
+                    )
+                elif failure_cause == "storyatom_package_incomplete":
+                    failure_message = (
+                        "The story package was not ready for this step. "
+                        "Retry after Story Atom finishes authoring it."
+                    )
+                elif failure_cause in {"dialogue_check_failed", "dialogue_incomplete"}:
+                    failure_message = (
+                        detail
+                        or "A clip stopped because spoken dialogue did not match the script."
                     )
                 else:  # pipeline_fail
                     failure_message = detail
@@ -10457,22 +10722,21 @@ async def _run_claimed_job_body(
                 except Exception as _exc:
                     LOGGER.debug("Usage tracker complete_job (failure) failed: %s", _exc, exc_info=True)
             _econ_hold_id_fail = economy_hold_id
-            if _econ_hold_id_fail:
-                try:
-                    from core.economy_settlement import settle_failed_job as _economy_settle_failed_job
-                    await _economy_settle_failed_job(
-                        _econ_hold_id_fail,
-                        f"{project_id}:{job_key}",
-                        usage_job_id=(usage_handle.id if usage_handle is not None else None),
-                        expected_authoring_revision=expected_authoring_revision or None,
-                    )
-                except Exception as _econ_exc:
-                    # WARNING, not debug: durable outputs from a failed stage
-                    # must be charged and the unused hold returned atomically.
-                    LOGGER.warning(
-                        "economy_failed_job_settlement_failed hold=%s project=%s job=%s err=%s",
-                        _econ_hold_id_fail, project_id, job_key, _econ_exc, exc_info=True,
-                    )
+            try:
+                from core.economy_settlement import finalize_job_billing as _economy_settle_failed_job
+                await _economy_settle_failed_job(
+                    hold_id=_econ_hold_id_fail or None,
+                    pipeline_job_id=f"{project_id}:{job_key}",
+                    usage_job_id=(usage_handle.id if usage_handle is not None else None),
+                    durable_outputs_only=True,
+                    expected_authoring_revision=expected_authoring_revision or None,
+                    project_id=project_id,
+                )
+            except Exception as _econ_exc:
+                LOGGER.warning(
+                    "economy_failed_job_settlement_failed hold=%s project=%s job=%s err=%s",
+                    _econ_hold_id_fail, project_id, job_key, _econ_exc, exc_info=True,
+                )
             log_event(
                 LOGGER,
                 logging.ERROR,
@@ -11165,6 +11429,7 @@ async def main() -> None:
                 await repair_stale_running_jobs(persistence)
                 await repair_wedged_cancel_requested_jobs(persistence)
                 await repair_orphaned_prelaunch_jobs(persistence)
+                await repair_orphaned_generating_jobs(persistence)
                 # Ride the repair cadence rather than adding a poll-rate query.
                 await _report_unclaimable_queue_if_due()
             await slot_sem.acquire()
