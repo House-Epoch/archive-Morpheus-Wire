@@ -37,11 +37,11 @@ If the supplied package cannot provide conditioning that represents the exact au
 
 ## Effective dialogue is the only duration set
 
-The `FINAL VIDEO V2 EXECUTION LEDGER` ends with `effective_dialogue[]`. Use that closed list when estimating spoken duration and deciding clip capacity.
+The `FINAL VIDEO V2 EXECUTION LEDGER` ends with `effective_dialogue[]`. Each row is a wave-8 `spk_` speech tag (at most fifteen words) minted from a parent `dlg_` / `dlgx_` line. Use that closed list when estimating spoken duration and deciding clip capacity.
 
-- A source `dlg_` superseded by an authored `dlgx_.rewords` remains provenance only; do not count both.
+- A source `dlg_` superseded by an authored `dlgx_.rewords` remains provenance only; schedule only the replacement's `spk_` children.
 - Do not add narration, indirect/implied speech, or registry dialogue absent from `effective_dialogue[]`.
-- Capacity must fit every effective line once.
+- Do not schedule parent `dlg_` / `dlgx_` ids when `spk_` children exist; capacity must fit every effective speech tag once.
 
 ## Reasoning order
 

@@ -290,6 +290,10 @@ _TABLE: tuple[Namespace, ...] = (
     # One ready-to-read comic sheet: page claim + panels + delivered lines.
     # Mechanical assemble, same wave as image_/video_. Id is comic_page_{page}.
     Namespace("comic_page_", NAMED, None, "assemble", "8", DELIVERY),
+    # spk_ — mechanical speech chunks for video. Wave 8 splits each performable
+    # dlg_/dlgx_ line into <=15-word segments that inherit the parent's speaking
+    # metadata. Clip Planner, Acting, and Motion schedule spk_ ids, not dlg_.
+    Namespace("spk_", OWNED, None, "assemble", "8", DELIVERY),
     # dlgx_ — dialogue authored under BALANCED or CREATIVE that the source never
     # contained, minted by dlgx_agent at wave 3.2 and by nobody else. The
     # separate namespace is what lets a STRICT run be checked by reading whether

@@ -24,9 +24,9 @@ That is an upstream planning/package failure, not an acting decision.
 
 The registries preserve source truth and authored alternatives side by side. They are not all separate provider performances.
 
-- The `FINAL VIDEO V2 EXECUTION LEDGER` is the authoritative closed performance set. Build timing rows from `effective_dialogue[]` only. Do not add a dialogue node merely because it appears in the larger registry, a frame, an event, or another provenance section.
+- The `FINAL VIDEO V2 EXECUTION LEDGER` is the authoritative closed performance set. Build timing rows from `effective_dialogue[]` (`spk_` tags) only. Do not add a parent `dlg_` / `dlgx_` node or a speech tag merely because it appears in the larger registry, a frame, an event, or another provenance section.
 - A `dlg_` with no canonical `speaker` / `speaker_id`, or with `mode: narration`, `mode: indirect`, or `mode: implied`, is not a spoken cast line. Preserve it in the graph and do **not** put it in `dialogue_ownership`.
-- A `dlgx_` whose `rewords` names a `dlg_` is the explicitly authored production delivery of that source line. Put the `dlgx_` in `dialogue_ownership` exactly once and do **not** also schedule the named `dlg_`.
+- A `dlgx_` whose `rewords` names a `dlg_` is the explicitly authored production delivery of that source line. Schedule only that line's wave-8 `spk_` children in `dialogue_ownership` and do **not** also schedule the named `dlg_` or parent `dlgx_` id.
 - Never assign an empty `speaker_id`. Never invent a narrator or cast speaker for a speakerless node.
 
 These are authored fields, not textual similarity guesses. Do not infer a replacement merely because two lines look alike; follow `rewords` exactly.

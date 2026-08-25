@@ -9,6 +9,7 @@ from storyatom.agents.runner import call_agent
 from storyatom.context.assembly import Payload
 from storyatom.store.db import Store
 from storyatom.waves.spec import AGENTS
+from storyatom.package.speech_tags import assemble_speech_tags
 from storyatom.package.video_contract import video_agent_intake_problems
 
 
@@ -38,8 +39,9 @@ def test_motion_preflight_rejects_acting_that_omits_canonical_dialogue() -> None
             )
             store.write_node(
                 cid="dlg_0001", type="dlg", wave="2.5", authored_by="dialogue_agent", run="r",
-                fields={"speaker": "cast_lyra", "line": "Come with me."},
+                fields={"speaker": "cast_lyra", "line": "Come with me.", "mode": "spoken"},
             )
+            assemble_speech_tags(store)
             store.write_node(
                 cid=frame, type="frame", wave="6", authored_by="frame_agent", run="r",
                 fields={
@@ -88,7 +90,7 @@ def test_motion_preflight_rejects_acting_that_omits_canonical_dialogue() -> None
             assert result.parsed is False
             assert result.usage["finish_reason"] == "preflight_blocked"
             assert result.usage["input_tokens"] == 0
-            assert any("dlg_0001 is missing from the Acting ownership ledger" in problem for problem in result.problems)
+            assert any("spk_dlg_0001_0001 is missing from the Acting ownership ledger" in problem for problem in result.problems)
             assert client.calls == 0
         finally:
             store.close()
@@ -131,6 +133,7 @@ def test_motion_preflight_uses_authored_spoken_projection() -> None:
                     "dialogue": ["dlg_narration", "dlg_source", "dlgx_reword"],
                 },
             )
+            assemble_speech_tags(store)
             store.write_node(
                 cid=opener, type="video", wave="8", authored_by="assemble", run="r",
                 fields={
@@ -151,7 +154,7 @@ def test_motion_preflight_uses_authored_spoken_projection() -> None:
                         "format": "storyatom.video_acting_plan.v2",
                         "container_id": scene,
                         "dialogue_ownership": [{
-                            "dialogue_id": "dlgx_reword",
+                            "dialogue_id": "spk_dlgx_reword_0001",
                             "clip_id": "clip_scene_0001_0001",
                             "segment": "primary",
                             "speaker_id": "cast_a",

@@ -16,7 +16,7 @@ from typing import Any
 from storyatom import canon
 from storyatom.package.contracts import Gap, PackageResult, picture_reference_bindings
 from storyatom.package.surface import surface_for_frame
-from storyatom.package.video_contract import effective_spoken_dialogue
+from storyatom.package.video_contract import effective_speech_tags
 
 VIDEO_SCHEMA = "storyatom.video_generation.v2"
 CLIP_PLAN_FIELD = "video_clip_plan_v2"
@@ -709,7 +709,7 @@ def compile_container_v2(
 
     valid_clip_ids = set(clip_ids)
     canonical_dialogue = list(
-        effective_spoken_dialogue(store, container_id, frames)
+        effective_speech_tags(store, container_id, frames)
     )
     canonical_dialogue_text = {
         cid: _dialogue(store, cid)[0]

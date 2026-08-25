@@ -33,7 +33,7 @@ from storyatom.llm.client import DEFAULT_RETRY, RetryPolicy, chat_json_with_retr
 from storyatom.package.video_contract import (
     VIDEO_LAYER_FORMATS,
     canonical_video_context,
-    effective_spoken_dialogue,
+    effective_speech_tags,
     video_agent_emit_problems,
     video_agent_intake_problems,
 )
@@ -164,7 +164,7 @@ def _video_execution_ledger(
     agent_name: str,
 ) -> list[str]:
     """Build the small, closed Video contract placed immediately before output."""
-    effective = effective_spoken_dialogue(view, subject, pictures)
+    effective = effective_speech_tags(view, subject, pictures)
     dialogue_rows: list[dict[str, Any]] = []
     for dialogue_id, speaker_id in effective.items():
         node = view.node(dialogue_id)
@@ -174,6 +174,9 @@ def _video_execution_ledger(
                 "dialogue_id": dialogue_id,
                 "speaker_id": speaker_id,
                 "text": str(fields.get("text") or fields.get("line") or "").strip(),
+                "parent_dialogue_id": str(fields.get("parent") or fields.get("of") or "").strip(),
+                "chunk_index": fields.get("chunk_index"),
+                "chunk_count": fields.get("chunk_count"),
             }
         )
 

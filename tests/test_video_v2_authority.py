@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from storyatom.package.speech_tags import assemble_speech_tags
 from storyatom.package.handoff import compile_generation_handoff
 from storyatom.package.video_prompt import frames_for_container
 from storyatom.store.db import Store
@@ -243,15 +244,17 @@ def test_cross_container_dialogue_duplication_fails_every_affected_clip(tmp_path
         _write(store, "dlg_0001", "2.5", {
             "speaker": "xtr_flower_buyer",
             "line": "The one canonical line.",
+            "mode": "spoken",
         })
+        assemble_speech_tags(store)
         _seed_v2_container(
             store, container="scene_0001", number=1,
-            clip_id="clip_scene_0001_0001", dialogue_id="dlg_0001",
+            clip_id="clip_scene_0001_0001", dialogue_id="spk_dlg_0001_0001",
             speaker_id="xtr_flower_buyer",
         )
         _seed_v2_container(
             store, container="scene_0002", number=2,
-            clip_id="clip_scene_0002_0001", dialogue_id="dlg_0001",
+            clip_id="clip_scene_0002_0001", dialogue_id="spk_dlg_0001_0001",
             speaker_id="xtr_flower_buyer",
         )
         payload = compile_generation_handoff(store)

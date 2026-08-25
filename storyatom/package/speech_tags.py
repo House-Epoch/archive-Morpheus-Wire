@@ -1,0 +1,134 @@
+"""Wave 8 mechanical speech tags — chunk spoken dialogue for video agents.
+
+Long ``dlg_`` / ``dlgx_`` lines are too large for clip-level video prompting.
+``assemble_speech_tags`` deterministically splits each performable dialogue
+node into ``spk_`` chunks of at most fifteen words. Each chunk inherits the
+parent's speaking metadata (speaker, mode, tone, delivery, …) and carries
+only the chunk text plus provenance back to the parent dialogue id.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from storyatom import canon
+
+__all__ = [
+    "MAX_SPEECH_TAG_WORDS",
+    "assemble_speech_tags",
+    "chunk_spoken_text",
+    "is_performable_dialogue",
+    "speech_tags_for_dialogue",
+]
+
+MAX_SPEECH_TAG_WORDS = 15
+
+_INHERIT_FIELDS = (
+    "speaker",
+    "speaker_id",
+    "mode",
+    "tone",
+    "delivery",
+    "attribution",
+    "addressee",
+    "rewords",
+)
+
+PACKAGE_AUTHOR = "assemble"
+PACKAGE_WAVE = "8"
+
+
+def _speech_tag_cid(parent_id: str, chunk_index: int) -> str:
+    """Mint a deterministic ``spk_`` id for one chunk of *parent_id*."""
+    try:
+        return canon.mint_owned_ordinal("spk_", parent_id, chunk_index)
+    except ValueError:
+        # Fixture/test dlgx ids may not satisfy dlgx_ ownership validation even
+        # though the store row is otherwise usable for mechanical packaging.
+        return f"spk_{parent_id}_{chunk_index:04d}"
+
+
+def chunk_spoken_text(text: str, *, max_words: int = MAX_SPEECH_TAG_WORDS) -> list[str]:
+    """Split *text* into word-bounded chunks of at most *max_words* each."""
+    words = str(text or "").split()
+    if not words:
+        return []
+    if max_words < 1:
+        raise ValueError("max_words must be at least 1")
+    return [" ".join(words[index : index + max_words]) for index in range(0, len(words), max_words)]
+
+
+def is_performable_dialogue(fields: dict[str, Any]) -> bool:
+    """Whether a dialogue node should receive mechanical ``spk_`` children."""
+    speaker = str(fields.get("speaker") or fields.get("speaker_id") or "").strip()
+    mode = str(fields.get("mode") or "").strip().lower()
+    if not speaker or mode in {"narration", "indirect", "implied"}:
+        return False
+    text = str(fields.get("text") or fields.get("line") or "").strip()
+    return bool(text)
+
+
+def speech_tags_for_dialogue(store: Any, parent_id: str) -> list[str]:
+    """Ordered ``spk_`` ids minted for one parent ``dlg_`` / ``dlgx_`` node."""
+    rows: list[tuple[int, str]] = []
+    for node in store.nodes(prefix="spk_"):
+        fields = dict(node.fields or {})
+        if str(fields.get("parent") or fields.get("of") or "").strip() != parent_id:
+            continue
+        chunk_index = fields.get("chunk_index")
+        order = chunk_index if isinstance(chunk_index, int) and not isinstance(chunk_index, bool) else 0
+        rows.append((order, node.cid))
+    rows.sort(key=lambda item: (item[0], item[1]))
+    return [cid for _order, cid in rows]
+
+
+def assemble_speech_tags(store: Any, *, run: str = "package") -> dict[str, Any]:
+    """Mint or supersede ``spk_`` nodes for every performable dialogue line."""
+    run_id = (run or "package").strip() or "package"
+    written = 0
+    parents = 0
+
+    for prefix in ("dlg_", "dlgx_"):
+        for node in store.nodes(prefix=prefix):
+            fields = dict(node.fields or {})
+            if not is_performable_dialogue(fields):
+                continue
+            parents += 1
+            text = str(fields.get("text") or fields.get("line") or "").strip()
+            chunks = chunk_spoken_text(text)
+            chunk_count = len(chunks)
+            for chunk_index, chunk_text in enumerate(chunks, start=1):
+                cid = _speech_tag_cid(node.cid, chunk_index)
+                tag_fields: dict[str, Any] = {
+                    key: fields[key]
+                    for key in _INHERIT_FIELDS
+                    if key in fields and fields[key] not in (None, "", [], {})
+                }
+                tag_fields.update(
+                    {
+                        "parent": node.cid,
+                        "text": chunk_text,
+                        "chunk_index": chunk_index,
+                        "chunk_count": chunk_count,
+                    }
+                )
+                store.write_node(
+                    cid=cid,
+                    type="speech_tag",
+                    wave=PACKAGE_WAVE,
+                    authored_by=PACKAGE_AUTHOR,
+                    run=run_id,
+                    fields=tag_fields,
+                    tags={
+                        "wave": PACKAGE_WAVE,
+                        "kind": "render",
+                        "authored_by": PACKAGE_AUTHOR,
+                    },
+                )
+                written += 1
+
+    return {
+        "format": "storyatom.speech_tags.v1",
+        "wave": PACKAGE_WAVE,
+        "parents_processed": parents,
+        "nodes_written": written,
+    }

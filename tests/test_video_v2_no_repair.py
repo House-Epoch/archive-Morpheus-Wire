@@ -4,6 +4,7 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
+from storyatom.package.speech_tags import assemble_speech_tags
 from storyatom.package.video_v2 import compile_container_v2
 from storyatom.store.db import Store
 
@@ -26,8 +27,9 @@ def test_wrong_acting_speaker_is_reported_but_not_replaced() -> None:
             )
             store.write_node(
                 cid="dlg_0001", type="dlg", wave="2.5", authored_by="dialogue_agent", run="r",
-                fields={"speaker": "cast_lyra", "line": "Exact canonical words."},
+                fields={"speaker": "cast_lyra", "line": "Exact canonical words.", "mode": "spoken"},
             )
+            assemble_speech_tags(store)
             frame_id = "frame_scene_0001_0001"
             store.write_node(
                 cid=frame_id, type="frame", wave="6", authored_by="frame_agent", run="r",
@@ -70,7 +72,7 @@ def test_wrong_acting_speaker_is_reported_but_not_replaced() -> None:
                         "format": "storyatom.video_acting_plan.v2",
                         "container_id": "scene_0001",
                         "dialogue_ownership": [{
-                            "dialogue_id": "dlg_0001",
+                            "dialogue_id": "spk_dlg_0001_0001",
                             "clip_id": "clip_scene_0001_0001",
                             "segment": "primary",
                             "speaker_id": "cast_wrong",

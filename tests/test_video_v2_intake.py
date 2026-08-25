@@ -15,6 +15,7 @@ from storyatom.agents.runner import (
 )
 from storyatom.context.assembly import Payload
 from storyatom.llm.client import LlmResult
+from storyatom.package.speech_tags import assemble_speech_tags
 from storyatom.package.video_contract import video_agent_intake_problems
 from storyatom.store.db import Store
 from storyatom.waves.spec import AGENTS
@@ -191,6 +192,7 @@ class VideoV2IntakeTests(unittest.TestCase):
 
     def test_acting_receives_closed_effective_dialogue_and_budget_ledger(self) -> None:
         self._seed_reworded_dialogue()
+        assemble_speech_tags(self.store)
         opener = f"video_{self.frames[0]}"
         self.store.patch_field(
             opener,
@@ -201,7 +203,7 @@ class VideoV2IntakeTests(unittest.TestCase):
         )
         acting = self._acting_plan()
         acting["dialogue_ownership"] = [{
-            "dialogue_id": "dlgx_scene_0001_0001",
+            "dialogue_id": "spk_dlgx_scene_0001_0001_0001",
             "clip_id": "clip_scene_0001_0001",
             "segment": "primary",
             "speaker_id": "cast_mei",
@@ -231,7 +233,7 @@ class VideoV2IntakeTests(unittest.TestCase):
         ledger = client.user.split(
             "# FINAL VIDEO V2 EXECUTION LEDGER", 1
         )[-1]
-        self.assertIn('"dialogue_id": "dlgx_scene_0001_0001"', ledger)
+        self.assertIn('"dialogue_id": "spk_dlgx_scene_0001_0001_0001"', ledger)
         self.assertNotIn('"dialogue_id": "dlg_source"', ledger)
         self.assertIn('"primary_duration_s": 6', ledger)
         self.assertIn("ids must equal effective_dialogue ids exactly once", ledger)
@@ -250,6 +252,7 @@ class VideoV2IntakeTests(unittest.TestCase):
 
     def test_invalid_acting_emit_is_refused_in_its_own_wave(self) -> None:
         self._seed_reworded_dialogue()
+        assemble_speech_tags(self.store)
         opener = f"video_{self.frames[0]}"
         self.store.patch_field(
             opener,
@@ -270,7 +273,7 @@ class VideoV2IntakeTests(unittest.TestCase):
                 "delivery": "duplicated source",
             },
             {
-                "dialogue_id": "dlgx_scene_0001_0001",
+                "dialogue_id": "spk_dlgx_scene_0001_0001_0001",
                 "clip_id": "clip_scene_0001_0001",
                 "segment": "primary",
                 "speaker_id": "cast_mei",
@@ -299,7 +302,7 @@ class VideoV2IntakeTests(unittest.TestCase):
 
         self.assertFalse(result.parsed)
         self.assertEqual(result.patch_writes, [])
-        self.assertTrue(any("not canonical dialogue" in item for item in result.problems))
+        self.assertTrue(any("not an effective speech tag" in item for item in result.problems))
         self.assertFalse(any("timing does not fit" in item for item in result.problems))
         stored = self.store.node(opener)
         assert stored is not None
@@ -307,6 +310,7 @@ class VideoV2IntakeTests(unittest.TestCase):
 
     def test_overlong_dialogue_timing_does_not_refuse_the_acting_emit(self) -> None:
         self._seed_reworded_dialogue()
+        assemble_speech_tags(self.store)
         opener = f"video_{self.frames[0]}"
         self.store.patch_field(
             opener,
@@ -318,7 +322,7 @@ class VideoV2IntakeTests(unittest.TestCase):
         acting = self._acting_plan()
         acting["dialogue_ownership"] = [
             {
-                "dialogue_id": "dlgx_scene_0001_0001",
+                "dialogue_id": "spk_dlgx_scene_0001_0001_0001",
                 "clip_id": "clip_scene_0001_0001",
                 "segment": "primary",
                 "speaker_id": "cast_mei",

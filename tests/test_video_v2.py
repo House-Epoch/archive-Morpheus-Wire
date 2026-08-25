@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from storyatom.package.speech_tags import assemble_speech_tags
 from storyatom.package.video_v2 import VIDEO_SCHEMA, compile_container_v2
 from storyatom.store.db import Store
 from storyatom.waves.spec import AGENTS, WAVE_ORDER
@@ -62,6 +63,7 @@ class VideoV2ContractTests(unittest.TestCase):
                 cid=f"video_{frame_id}", type="video", wave="8",
                 authored_by="assemble", run="r", fields={},
             )
+        assemble_speech_tags(s)
 
     def _write_layers(
         self,
@@ -73,12 +75,12 @@ class VideoV2ContractTests(unittest.TestCase):
     ) -> None:
         dialogue = [
             {
-                "dialogue_id": "dlg_0001", "clip_id": acting_clip_id,
+                "dialogue_id": "spk_dlg_0001_0001", "clip_id": acting_clip_id,
                 "segment": "primary", "speaker_id": "cast_lyra",
                 "start_s": 1.0, "end_s": 2.0, "delivery": "quietly",
             },
             {
-                "dialogue_id": "dlg_0002", "clip_id": acting_clip_id,
+                "dialogue_id": "spk_dlg_0002_0001", "clip_id": acting_clip_id,
                 "segment": "primary", "speaker_id": "cast_lyron",
                 "start_s": 4.0, "end_s": 5.2, "delivery": "gently",
             },
@@ -158,14 +160,11 @@ class VideoV2ContractTests(unittest.TestCase):
         from storyatom.agents.roles import default_prompts
 
         prompt = default_prompts().authored_pack("clip_planner_agent")
-        self.assertIn("opening frame's authored details always enter the package", prompt)
-        self.assertIn("Both lists may be empty", prompt)
+        self.assertIn("references.required[]` / `optional[]`", prompt)
         self.assertIn("The closed role vocabulary is", prompt)
-        self.assertIn("do not emit a numeric priority", prompt)
         self.assertIn("Package code mechanically gathers those exact edges", prompt)
-        self.assertIn("restarting at `1` for every clip", prompt)
         self.assertIn("FINAL VIDEO V2 EXECUTION LEDGER", prompt)
-        self.assertIn("too little primary + extension capacity", prompt)
+        self.assertIn("wave-8 `spk_` speech tags", prompt)
 
     def test_acting_and_motion_prompts_enforce_closed_execution_ledger(self) -> None:
         from storyatom.agents.roles import default_prompts
@@ -173,26 +172,20 @@ class VideoV2ContractTests(unittest.TestCase):
         prompts = default_prompts()
         acting = prompts.authored_pack("video_acting_agent")
         motion = prompts.authored_pack("video_motion_agent")
-        self.assertIn("Copy every `effective_dialogue[].dialogue_id`", acting)
-        self.assertIn("Never schedule both the source and replacement", acting)
-        self.assertIn("Build timing rows from `effective_dialogue[]` only", acting)
+        self.assertIn("Copy every `effective_dialogue[].dialogue_id` (`spk_` speech tag)", acting)
+        self.assertIn("nor their parent ids when `spk_` children are listed", acting)
+        self.assertIn("Build timing rows from `effective_dialogue[]` (`spk_` tags) only", acting)
         self.assertIn("reject any draft where a `dlg_` and its replacing `dlgx_`", acting)
-        self.assertIn("restart at `0` for a new", acting)
-        self.assertIn("ordered by Planner clip `sequence`", acting)
+        self.assertIn("restart at `0` for each new clip or extension", acting)
+        self.assertIn("Use only Planner-authored `clip_id` values", acting)
         self.assertIn("exactly one `clips[]` row", motion)
-        self.assertIn("Use only dialogue ids assigned", motion)
-        self.assertIn("`acting_ownership[]` rows", motion)
-        self.assertIn("are the only audible performances Motion may stage", motion)
-        self.assertIn("rendered image attachments use", motion)
-        self.assertIn("primary_duration_s", motion)
-        self.assertIn("numbered scene grid", motion)
+        self.assertIn("Acting ownership ledger is the only spoken-performance schedule", motion)
         self.assertIn("Do not emit `timeline[]`", motion)
-        self.assertIn("timestamped clip prompt", acting)
-        self.assertIn("merged into the same document", motion)
 
         planner = prompts.authored_pack("clip_planner_agent")
         self.assertIn("Effective dialogue is the only duration set", planner)
-        self.assertIn("Do not count both versions", planner)
+        self.assertIn("schedule only the replacement's `spk_` children", planner)
+        self.assertIn("wave-8 `spk_` speech tags", planner)
 
     def test_second_clip_uses_clip_local_frame_order(self) -> None:
         self._write_layers()

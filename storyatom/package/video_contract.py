@@ -12,6 +12,7 @@ from typing import Any
 
 from storyatom import canon
 from storyatom.package.scoped import scoped
+from storyatom.package.speech_tags import speech_tags_for_dialogue
 from storyatom.package.video_prompt import frames_for_container
 
 VIDEO_LAYER_FIELDS: dict[str, str] = {
@@ -398,6 +399,19 @@ def effective_spoken_dialogue(view: Any, subject: str, frames: list[Any]) -> dic
     return out
 
 
+def effective_speech_tags(view: Any, subject: str, frames: list[Any]) -> dict[str, str]:
+    """Map each wave-8 ``spk_`` chunk in container order to its speaker id.
+
+    Parent ``dlg_`` / ``dlgx_`` nodes are expanded into their mechanical speech
+    tags. Video agents schedule ``spk_`` ids rather than whole dialogue lines.
+    """
+    out: dict[str, str] = {}
+    for parent_id, speaker_id in effective_spoken_dialogue(view, subject, frames).items():
+        for tag_id in speech_tags_for_dialogue(view, parent_id):
+            out[tag_id] = speaker_id
+    return out
+
+
 def _acting_plan_problems(
     acting: dict[str, Any],
     clip_plan: dict[str, Any],
@@ -418,7 +432,7 @@ def _acting_plan_problems(
     if not isinstance(rows, list):
         return ["video_acting_plan_v2.dialogue_ownership must be an authored JSON list"]
 
-    canonical = effective_spoken_dialogue(view, subject, frames)
+    canonical = effective_speech_tags(view, subject, frames)
     counts: Counter[str] = Counter()
     spans: dict[tuple[str, str], list[tuple[float | int, float | int, str, set[str]]]] = {}
     for index, row in enumerate(rows):
@@ -433,7 +447,7 @@ def _acting_plan_problems(
         if dialogue_id:
             counts[dialogue_id] += 1
         if dialogue_id not in canonical:
-            problems.append(f"acting row {index} targets {dialogue_id or '(no dialogue id)'}, which is not canonical dialogue in {subject}")
+            problems.append(f"acting row {index} targets {dialogue_id or '(no dialogue id)'}, which is not an effective speech tag in {subject}")
         if clip_id not in valid_clips:
             problems.append(f"{dialogue_id or f'acting row {index}'} targets unknown Planner clip {clip_id or '(none)'}")
         canonical_speaker = canonical.get(dialogue_id, "")
@@ -582,6 +596,7 @@ __all__ = [
     "VIDEO_LAYER_REQUIRES",
     "canonical_video_context",
     "effective_spoken_dialogue",
+    "effective_speech_tags",
     "frame_container_id",
     "video_agent_emit_problems",
     "video_agent_intake_problems",

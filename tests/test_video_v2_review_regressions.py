@@ -9,6 +9,7 @@ from storyatom.agents.roles import _patch_mandate
 from storyatom.agents.runner import _rendered_video_context, call_agent
 from storyatom.context.assembly import Payload
 from storyatom.llm.client import LlmResult
+from storyatom.package.speech_tags import assemble_speech_tags
 from storyatom.package.video_contract import canonical_video_context, video_agent_intake_problems
 from storyatom.store.db import Store
 from storyatom.waves.spec import AGENTS
@@ -153,15 +154,16 @@ def _seed_two_dialogue_acting(store: Store, frame_id: str) -> tuple[str, dict]:
         "dlg_0001",
         wave="2.5",
         author="dialogue_agent",
-        fields={"speaker": "cast_a", "line": "A"},
+        fields={"speaker": "cast_a", "line": "A", "mode": "spoken"},
     )
     _write(
         store,
         "dlg_0002",
         wave="2.5",
         author="dialogue_agent",
-        fields={"speaker": "cast_b", "line": "B"},
+        fields={"speaker": "cast_b", "line": "B", "mode": "spoken"},
     )
+    assemble_speech_tags(store)
     frame = store.node(frame_id)
     assert frame is not None
     store.write_node(
@@ -208,17 +210,17 @@ def _seed_two_dialogue_acting(store: Store, frame_id: str) -> tuple[str, dict]:
         "container_id": "scene_0001",
         "dialogue_ownership": [
             {
-                "dialogue_id": "dlg_0001",
+                "dialogue_id": "spk_dlg_0001_0001",
                 "clip_id": "clip_scene_0001_0001",
                 "segment": "primary",
                 "speaker_id": "cast_a",
                 "start_s": 1.0,
                 "end_s": 3.0,
                 "delivery": "",
-                "overlap_with": ["dlg_0002"],
+                "overlap_with": ["spk_dlg_0002_0001"],
             },
             {
-                "dialogue_id": "dlg_0002",
+                "dialogue_id": "spk_dlg_0002_0001",
                 "clip_id": "clip_scene_0001_0001",
                 "segment": "primary",
                 "speaker_id": "cast_b",
