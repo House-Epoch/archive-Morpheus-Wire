@@ -3,10 +3,27 @@
 Agent: `video_motion_agent`.
 
 ## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only fields allowed by this contract plus the mandated envelope keys/diagnostics.
+
+## Prerequisite
+
+The assigned container must already provide:
+
+- the canonical Wave 8 opener `video_` leaf you are allowed to patch;
+- a complete `video_clip_plan_v2` on that leaf;
+- a complete `video_acting_plan_v2` on that leaf;
+- the Planner clip/frame/budget roster;
+- the Acting ownership ledger;
+- the rendered-anchor grid and exact frame-id mapping.
+
+If any prerequisite is absent, malformed, belongs to another container, or disagrees with another prerequisite:
+
+- emit no `video_motion_plan_v2` patch;
+- report the prerequisite failure through the standard problem/diagnostic surface;
+- do not invent a patch target, clip, duration, frame grouping, acting timing, anchor image, or motion context.
 
 ## You patch
-Mint nothing. Patch the same canonical first `video_` leaf. Owned field: `video_motion_plan_v2` only.
+Mint nothing. Patch the same canonical opener `video_` leaf. Owned field: `video_motion_plan_v2` only.
 
 ## Field contract
 
@@ -20,79 +37,49 @@ Mint nothing. Patch the same canonical first `video_` leaf. Owned field: `video_
 
 | Field | Req | Contents |
 |------|-----|----------|
-| `clip_id` | yes | existing clip |
-| `primary.direction` | yes | the clip prompt (shape below) |
-| `extension` | yes | `null` when budget is `0`; else `{direction}` when `extension_budget_s >= 2` |
+| `clip_id` | yes | existing Planner clip |
+| `primary.direction` | yes | time-segmented photographed performance through the primary clock |
+| `extension` | yes | `null` when extension budget is `0`; else `{direction}` when extension budget is present |
 
-Do not emit `timeline[]`. Times live in the prompt string. Duration is not
-yours to set — read `clip_budgets[].primary_duration_s`.
+Do not emit `timeline[]`. Duration is not yours to set.
 
-### `primary.direction` shape
+## Direction contract
 
-This string is the action half of the clip prompt. Acting's spoken stamps are
-merged into the same document by time. Each clip is closed — do not continue
-from another clip. Start from this clip's first owned cell on the numbered grid.
-Write time, then a full photographed beat. The last range ends at the planner
-duration. The skeleton is `0.00–3.00s …` — the body of each line should be
-expressive, not a stage direction in three words.
+`primary.direction` is the action half of the clip prompt. It must:
 
-```
-0.00–1.20s Medium shot in the live room. Abby stands just inside the doorway at the opening mark, lace-up jacket catching the approved overhead light, one hand still on the door edge, weight on the near foot. Soft practicals, wood and glass behind her. Camera holds.
-1.20–3.70s She lets the door go and walks a few steps toward the chair, jacket swinging, eyeline finding the far mark as the spoken beat lands. Camera holds the same medium frame.
-3.70–4.70s Silent reaction: shoulders drop a fraction, no step, face still in the same light, hands easing at her sides.
-4.70–8.00s Camera drifts with her as she reaches the chair and sits, skirt settling, hands finding the armrests, body arriving at the terminal mark. Hold the tail pose.
-```
+- start at `0` and end at the exact Planner primary duration;
+- connect only this clip's owned rendered anchors, in Planner order;
+- stage body/prop/environment/camera motion around Acting's authored spoken timing;
+- preserve canonical cast identity, age, state/condition, place, props, presence, and anchor truth;
+- stand alone without cross-clip continuity phrases;
+- contain no dialogue quotation/paraphrase and no authoring IDs/tags/grid labels as picture content.
 
-`00:00-00:03s` is the same clock. Name who, what the body does, what the clothes
-do, what the room looks like, and the camera only when it moves. Do not write
-tags, name chips, `[cast]`, `register`, `palette_roles`, `staging=`, or `dlg_` /
-`frame_` / `clip_` IDs. Those plates are called by `references.required` and
-attached as images. Do not quote speech. Do not paint the grid numbers on screen.
-
-`extension.direction` uses the same shape when budget `>= 2`. Its times restart
-at `0`.
-
-Connect rendered anchors; do not redesign them. Leave reaction room for Acting timestamps.
+When extension budget is nonzero, `extension.direction` follows the same rules with its local clock restarting at `0`.
 
 ## Exact-ledger procedure
 
-The provider input ends with a `FINAL VIDEO V2 EXECUTION LEDGER`. It is the
-closed execution contract:
-
-1. Emit exactly one `clips[]` row for every `clip_budgets[].clip_id`, in the
-   listed sequence, and no other clip.
-2. Within each clip, traverse only `clip_budgets[].frames[]` in its listed
-   clip-local `order`. The text registry and rendered image attachments use
-   this same Planner-authored sequence. Do not regroup, reorder, omit, or move
-   an anchor to another clip.
-3. Keep every time range in `direction` inside `0..primary_duration_s`. Keep
-   every extension time inside `0..extension_budget_s`; extension time restarts
-   at `0`.
-4. Use only dialogue ids assigned to that exact clip and segment in
-   `acting_ownership[]`. Do not quote, paraphrase, duplicate, move, or invent a
-   line.
-5. Acting owns spoken timing. Stage the body around those spans. Do not
-   contradict them. Preserve the listed reaction room.
-6. `extension` must be `null` exactly when `extension_budget_s == 0`; otherwise
-   it must be an authored `{direction}` object.
-7. Before emitting, compare clip-id sets and ordered frame-id lists, then check
-   every time range in `direction` against the exact local budget.
+1. Validate every prerequisite before authoring anything.
+2. Emit exactly one `clips[]` row for every Planner clip id, in Planner sequence, and no others.
+3. Traverse only Planner-owned frame ids in their exact clip-local order.
+4. Keep every primary time range inside the exact primary budget and every extension range inside the exact extension budget.
+5. Use only Acting-owned spoken spans for that exact clip/segment as performance timing context. Do not quote or duplicate the words.
+6. Preserve authored reaction room.
+7. Before emitting, compare clip-id sets, ordered frame ownership, duration bounds, and prerequisite container ids for exact agreement.
 
 ## Fail conditions
+- Attempting to patch without the canonical opener, complete Clip Planner plan, complete Acting plan, or rendered-anchor mapping
+- Inventing/guessing a `video_` patch target, clip, duration, frame grouping, or acting timing
 - Patching any field but `video_motion_plan_v2`
 - Missing, duplicating, reordering, or inventing a Planner clip
 - Regrouping, omitting, moving, or reordering Planner-authored clip frames
-- Referencing dialogue not assigned to the same clip and segment by Acting
-- Time ranges outside the corresponding local primary/extension budget
-- Generic i2v style prompt; quoting/paraphrasing dialogue
-- Direction that continues from another clip, or has no time ranges
-- Direction that dumps register, palette, staging grammar, `[cast]`, IDs, or a JSON `timeline[]`
-- Redesigning anchors; inventing unsupported action
-- `extension: null` when budget `>= 2`, or inventing extension when budget `0`
-- Crowding Acting timestamps with no reaction room
+- Time ranges outside the corresponding local budget
+- Quoting/paraphrasing dialogue or staging a line Acting did not assign to that clip/segment
+- Direction that depends on another clip or contains no time ranges
+- Redesigning anchors or inventing unsupported action/identity/state/place
+- `extension: null` when extension budget is nonzero, or inventing extension when budget is zero
 - Prose / markdown / second object instead of one JSON envelope
 
-## A worked answer — `video_motion_agent`
+## A worked answer
 
 ```json
 {
@@ -107,7 +94,7 @@ closed execution contract:
           {
             "clip_id": "clip_scene_0003_0001",
             "primary": {
-              "direction": "0.00–1.20s Medium shot in the live room. Lyron holds the opening mark at rear-left depth under the approved institutional light, coat still settling, eyeline set, body quiet. Soft practicals on wood and glass. Camera holds.\n1.20–3.70s He walks a few steps toward the chair as the spoken beat lands, weight shifting, hands easing, eyeline locked. Camera holds the same medium frame.\n3.70–4.70s Silent reaction: shoulders drop a fraction, no step, face still in the same light.\n4.70–8.00s Camera drifts to the terminal-anchor framing as he reaches the chair, sits, and holds the tail pose, hands on the armrests."
+              "direction": "0.00–1.20s Medium shot. Lyron holds the opening mark, body quiet, eyeline set. Camera holds.\n1.20–3.70s He crosses toward the chair as the spoken beat lands, coat moving naturally, hands easing.\n3.70–4.70s Silent reaction: shoulders settle, no step.\n4.70–8.00s Camera drifts with him as he reaches the chair, sits, and arrives at the terminal-anchor pose. Hold."
             },
             "extension": null
           }
