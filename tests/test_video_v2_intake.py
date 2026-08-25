@@ -73,7 +73,7 @@ class VideoV2IntakeTests(unittest.TestCase):
                 },
             )
             self.store.write_node(
-                cid=f"video_{frame_id}", type="video", wave="8", authored_by="package_agent", run="r",
+                cid=f"video_{frame_id}", type="video", wave="8", authored_by="assemble", run="r",
                 fields={},
             )
 

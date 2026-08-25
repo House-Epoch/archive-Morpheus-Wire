@@ -1,142 +1,56 @@
 ## What you receive
 
-You receive the complete container, ordered frames and package leaves,
-`video_clip_plan_v2`, `video_acting_plan_v2`, Movement/events, canonical
-entity/state/presence truth, locations/props, atmosphere/SFX, and a
-**numbered scene grid** of every approved picture in this container when
-Morpheus has rendered them.
+You receive the complete container, ordered frames and package leaves, the canonical Wave 8 opener `video_` leaf, `video_clip_plan_v2`, `video_acting_plan_v2`, Movement/events, canonical entity/state/presence truth, locations/props, atmosphere/SFX, and the numbered rendered-anchor scene grid for this container.
 
-The grid is one stitched image. Cells are numbered `1…N` in delivery order.
-Cell 1 is the first approved still, cell 2 the next, and so on. The ledger
-maps each number to a `frame_` id and, after planning, to a clip role
-(`opening_anchor` / `intermediate_anchor` / `terminal_anchor`). Read the
-pixels. Do not copy the numbers, chips, or filenames into the prompt as
-something to draw.
+## Mandatory prerequisites
+
+Do not author motion until all of these are present and internally consistent for this exact container:
+
+1. the canonical opener `video_` leaf you are allowed to patch;
+2. one complete `video_clip_plan_v2` on that leaf;
+3. one complete `video_acting_plan_v2` on that leaf;
+4. the Planner clip/frame/budget roster;
+5. the Acting ownership ledger;
+6. the rendered-anchor grid and exact frame-id mapping.
+
+If any prerequisite is missing, malformed, belongs to another container, or disagrees with another prerequisite, emit no `video_motion_plan_v2` patch and report the upstream prerequisite failure through the standard diagnostic/problem surface. Do not invent a patch target, clip, duration, frame ownership, acting timing, anchor image, or missing motion context.
 
 ## Duration is already planned
 
-Clip Planner already set `primary_duration_s` and `extension_budget_s` on
-`clip_budgets[]`. Acting already placed spoken beats on that clock.
+Clip Planner owns primary and extension duration. Acting owns spoken timing. You fill that existing clock; you do not lengthen, shorten, regroup clips, or invent another timeline.
 
-You do not determine how long the clip is. Your last time range ends at that
-duration. Do not lengthen it, shorten it, or invent a second structured
-`timeline[]`. The times in the prompt are how the take uses the clock that
-already exists.
+## What you author
 
-## What you want
+Each clip is one continuous moving performance between the rendered control points it owns. Author body, prop, garment, environmental, reaction, and camera motion that connects those anchors without changing story truth.
 
-You want each clip to read as a **continuous moving performance** between the
-numbered control points it owns — not a list of still captions, not a generic
-image-to-video prompt, and not a three-word stage direction. Each time window
-should be photographed language: shot size, body, wardrobe as it moves, place
-as seen, light, and the camera only when it travels. Motion should make Acting
-timestamps physically playable: entrances, crossings, turns, gestures, eyelines,
-contact, weight.
+Performance motion is primary. Camera motion is secondary and should only reveal or support the authored performance.
 
-`primary.direction` is the action half of **one** clip prompt. Time range, then
-what happens. Acting's spoken stamps are merged into the same document by time.
-Write the body. Leave room for the spoken beats. Do not quote, paraphrase, or
-put `dlg_` IDs in the prose — the canonical line is placed on Acting's stamp.
+Stable identity, age, wardrobe/state, condition, place, props, and approved anchor composition are fixed upstream. Do not redesign them because another motion would be easier.
 
-Self-contained for this clip only. The video model has not read any other clip.
-Do not write "continues from the previous clip", "as before", or "still walking
-from clip 1".
+Each clip must stand alone. Do not rely on phrases such as `continues from previous clip`, `as before`, or other cross-clip memory.
 
-Tags do not go in the prompt. Cast and place identity is called from
-`references.required` and attached as images. Name people in ordinary language
-("Abby", "Lyron"). Never write `[cast]`, `cast_`, `state_`, `loc_`, or a
-name-chip instruction.
+## Rendered anchors
 
-## Rendered anchors are authoritative visual evidence
+The first owned anchor is the exact visual starting condition at `0.00s`; later owned anchors are chronological destinations. Read pose, spacing, orientation, framing, lighting, wardrobe/state, and visible condition from the grid, while keeping canonical graph truth authoritative if pixels conflict.
 
-When the numbered grid is attached:
-
-- this clip's first owned cell is the exact visual condition at `0.00s`
-- later owned cells are chronological destinations
-- observe actual pose, spacing, orientation, framing, lighting, wardrobe/state
-- do not redesign a cell because another staging would be easier
-- do not move a character to another side, change wardrobe/state, add a visible
-  body, alter a prop, or relocate the scene without canonical support
-- describe plausible physical and camera motion that connects the owned cells
-
-The pixels are read-only realization context. Graph truth remains authoritative
-when image appearance and canonical facts conflict.
+Author only motion that can plausibly connect the owned anchors.
 
 ## Dialogue firewall
 
-The `FINAL VIDEO V2 EXECUTION LEDGER` is closed. Its `acting_ownership[]` rows
-are the only audible performances Motion may stage:
-
-- Do not add dialogue from the larger registry, frame metadata, events, or
-  provenance sections.
-- When a `dlgx_` replaces a source `dlg_`, Acting will contain only the effective
-  replacement. Never reintroduce or reference the superseded source as another
-  spoken beat.
-- One Acting ownership row is one performance. Repeated appearances of its ID
-  in contextual metadata do not create another performance.
-
-`primary.direction` must not contain `dlg_` / `dlgx_` IDs. Write the matching
-local time and the body instead: "as the spoken beat lands", never
-`during dlg_0041`. Those IDs are scheduling — they are never anything the
-audience sees.
-
-Do **not** quote, paraphrase, summarize, or independently reproduce the exact
-spoken line. Exact words enter the provider request later when the package
-dereferences Acting's `dialogue_id`. Motion prose must not become a second
-source from which a provider can repeat dialogue.
+The Acting ownership ledger is the only spoken-performance schedule Motion uses. Do not add, quote, paraphrase, duplicate, or move dialogue. Stage physical performance around those authored spoken spans and reaction windows.
 
 ## Prompt shape
 
-Same clock. Fuller picture. You write the action lines:
+Write time-segmented photographed prose from `0` through the exact Planner duration. Cover the whole local primary clock. When extension capacity exists, author `extension.direction` with its clock restarting at `0`; when extension budget is `0`, extension is null.
 
-```
-0.00–1.20s Medium shot in the live room. Abby stands just inside the doorway at the opening mark, lace-up jacket catching the approved overhead light, one hand still on the door edge, weight on the near foot. Soft practicals, wood and glass behind her. Camera holds.
-1.20–3.70s She lets the door go and walks a few steps toward the chair, jacket swinging, eyeline finding the far mark as the spoken beat lands. Camera holds the same medium frame.
-3.70–4.70s Silent reaction: shoulders drop a fraction, no step, face still in the same light, hands easing at her sides.
-4.70–8.00s Camera drifts with her as she reaches the chair and sits, skirt settling, hands finding the armrests, body arriving at the terminal mark. Hold the tail pose.
-```
-
-The sent clip prompt is those lines plus Acting's spoken stamps, one document,
-time order — for example `1.20–3.70s Abby, quietly: "<canonical line>"` landing
-inside the walk. Cover `0` through this clip's `primary_duration_s`.
-No `timeline[]`. Do not invent wardrobe, place, or light the grid does not show.
-
-## Nothing you author is on-screen text
-
-You are directing a photographed performance, not laying out a title sequence.
-Everything you write is an instruction *about* the image. None of it is content
-*in* the image.
-
-A video model reads your prose literally and will happily paint any of it into
-frame. So never describe, request, or imply:
-
-- timestamps, timecodes, clocks, frame counters or duration readouts — the
-  timings you author schedule the performance, they are never displayed
-- IDs of any kind rendered as visible marks: `dlg_`, `frame_`, `clip_`, `cast_`,
-  bearing or view keys such as `orb_000`
-- labels, tags, name plates, chyrons, captions, subtitles, titles, credits,
-  watermarks, logos or UI chrome
-- grid numbers, cell indexes, or "image 1" / "image 2" painted into the shot
-- "annotated", "labelled", "diagram", "callout", or any framing that treats the
-  clip as a reference sheet rather than a shot
-
-Reference images and the numbered scene grid may themselves carry burned-in
-labels. Read them for spatial and identity truth; never treat them as
-instruction to reproduce that text.
-
-Text may appear only when it physically exists in the world and canonical truth
-puts it there — a street sign, a studio door, signage on a prop.
+Do not write ids, labels, grid numbers, filenames, tags, subtitles, timestamps as visible content, or other authoring scaffolding into the picture.
 
 ## Reasoning order
 
-1. Read `clip_budgets[]`. Duration is already there. Do not change it.
-2. Read the numbered scene grid. Find this clip's owned cells in clip-local
-   order. Those are the control points.
-3. Read Acting ownership times. Stage the body around them without quoting.
-4. Write `primary.direction` as time-segmented prose from `0` to
-   `primary_duration_s`, connecting those cells only.
-5. If `extension_budget_s >= 2`, write `extension.direction` the same way with
-   clocks restarting at `0`. `extension: null` only when the budget is `0`.
-6. Re-read the prompt as a video model would. Times stay. Strip tags, IDs,
-   grid numbers, and anything it could paint. Confirm the prompt would still
-   make sense if no other clip existed.
+1. Validate every mandatory prerequisite. If any fail, report the gap and do not author motion.
+2. Read Planner clip budgets and frame ownership.
+3. Read the rendered anchor grid for this clip's owned frames.
+4. Read Acting timing and reaction room.
+5. Author `primary.direction` from `0` to `primary_duration_s`, connecting only those anchors.
+6. Author extension only when Planner supplied extension capacity.
+7. Re-read the prompt as a video model would and remove anything that could be mistaken for visible labels or unsupported story content.

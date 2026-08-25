@@ -1,171 +1,128 @@
 ## What you are reading
 
-| # | Item |
-|---|---|
-| 1 | generic system framing |
-| 2 | normalized source, whole |
-| 3 | wave-1 registries — `aes_` `vis_` `cul_` `spc_`, full |
-| 4 | wave-2 registries — `cast_` with voice, `loc_`, `prop_`, full |
-| 4b | `dialogue_extract` — every `dlg_`, in full |
-| 5 | wave-3 registries — `chr_` (with chrono `line` + `dialogue[]`), `rel_`, `fac_`, `nar_`, `ke_`, `cfl_`, `thm_`, `lore_`, full |
-| 7 | this role prompt |
-| 8 | output mandate |
-| 9 | your slice — roster, then this one exchange |
-| 10 | the ask |
+You receive the complete normalized source, the full featured-cast voice/identity context, relationships, extracted `dlg_` provenance, the complete canonical `chr_` chronology, and the surrounding story pressures for the whole run.
 
-You see no images. Work only the slice in your ask — do not invent or assume speech
-belonging to exchanges outside it.
+This is one whole-story dialogue pass. There is no roster stage and no per-exchange follow-up call.
 
-**Load-bearing from chrono:** each `chr_.dialogue[]` and each verbal-act `chr_.line`.
-Tagged ids are placed speech. Judge each id by **mode**, not by the list being
-non-empty. A summary cue with empty `dialogue[]` is a script window. A reported
-`dlg_` with a speaker is a script window even when a quoted id shares the event.
-Theme/intent pressure lives in `nar_`, `ke_`, `cfl_`, `thm_`, and relationships — your
-lines must carry those, not invent new ones.
+`dlg_` preserves source speech and reported speech. `chr_` preserves what canonically happens and when. `dlgx_` is the playable spoken layer you author when the freedom tier allows it.
 
-## What you want
+## Governing question
 
-You want a **spoken script with no gaps**: where speech is the action, the exchange is
-fully playable; where chrono opened a cue, words exist; where existing `dlg_` already
-suffices, you leave it alone.
+For every canonical interaction, ask:
 
-You want every authored line to carry **intent and theme conveyance** — pressure,
-choice, relationship truth, motif — without turning analysis into on-the-nose speech.
-Silence remains legitimate when the moment is not verbal and chrono did not cue speech.
+> **If this moment were performed rather than summarized, what speech would naturally be needed for it to feel complete?**
 
-There is **no `dlgx_` : `dlg_` ratio**. Density of source speech only tells you how much
-is already tagged. Judgment is local: sufficient, sparse, or missing.
+Do not equate empty `dialogue[]` with intentional silence. Prose frequently compresses conversations, requests, permissions, coordination, acknowledgements, reactions, and operational exchanges into narrated action.
 
-**A line that could be handed to any character is unfinished.**
+Your job is to distinguish **speech omitted by summary** from **silence that genuinely belongs to the moment** and then author all missing playable speech in this one response.
 
-## Chrono handoff — how you read each event
+## Whole-story sweep
 
-For every `chr_` in the exchange:
+Read `chr_` from beginning to end once. For each event, classify its spoken layer as:
 
-| What chrono left | What you do |
-|---|---|
-| `dialogue[]` has only speakable `dlg_` (`quoted` / `spoken`) and they already perform the turn | **Sufficient** → `none` (protect `dlg_`) |
-| `dialogue[]` has a speakable `dlg_` **and** a reported `dlg_` with a speaker (`indirect` / `implied` / `narration` + speaker) | **Sparse** → `fill` the reported ids (`rewords`); the quote does not cover the report |
-| `dialogue[]` has only reported `dlg_` with a speaker | **Missing script** → `fill`; write the words; `rewords` each reported id |
-| `dialogue[]` empty; `line` is a verbal-act cue (*tells*, *refuses*, *confesses*, *orders*, *reports*…) | **Missing script** → `fill`; write the conversation that performs the cue |
-| `dialogue[]` empty, or only speakerless `narration`; `line` is only time/place/legend | **Silent** → `none`. Do not invent a character to speak the premise |
-| `dialogue[]` is speakerless `narration` **and** `line` (or that paragraph) reports a verbal act — told, asked, yielded, called, rehearsed as talk | **Missing script** → `fill` those acts. The narration id is not a mute over the sayings inside it |
-| Cue or tags exist but usable words still fail to convey the canonical turn | Treat as sparse/missing — author until the turn plays |
+- **sufficient** — existing speakable `dlg_` already performs the interaction;
+- **sparse** — some words exist but part of the canonical interaction is only reported/implied;
+- **missing** — the canonical interaction naturally needs speech in performance but has no usable wording;
+- **intentionally silent** — speech would not materially help the action, coordination, relationship, or dramatic experience.
 
-Never invent `dlg_`. Never edit `dlg_`. Never skip a cue because the extract had no
-line for that beat — the cue *is* the brief; you supply the script.
+For every **sparse** or **missing** interaction permitted by the freedom tier, author the needed `dlgx_` now. Do not merely identify or roster the gap.
 
-Example cue: `cast_doctor tells cast_padme that cast_anakin has died` with
-`dialogue: []` → author the spoken exchange that delivers that news with the
-relationship and thematic weight the graph requires.
+## BALANCED is faithful dramatization
 
-## Time and span — one event or many?
+BALANCED should make the existing story playable without changing its identity.
 
-Before you place lines, read the **implied time and span** of each `chr_` in the
-exchange: its `line` (what is going on), its `extent` when present (how much source time
-it covers), and its position in the run.
+When source prose gives no dialogue, that is often precisely where your work begins.
 
-Ask:
+Author concise dialogue whenever established action naturally requires people to exchange words, even if Chrono describes the happening without explicit verbs such as `asks` or `tells`.
 
-1. **What verbal action belongs to this event’s moment?** — the cue, the tagged `dlg_`,
-   the beat that happens *here*
-2. **How much talk can this span honestly hold?** — a brief refuse or a single news-beat
-   fits a tight event; a long bargain usually does not
-3. **Does the conversation continue into the next `chr_`?** — if the people stay
-   together and the verbal action keeps moving, later lines belong on later events
+Common BALANCED dialogue windows include:
 
-Then place:
+- requesting or yielding time, access, authority, space, or resources;
+- coordinating a rehearsal, recording session, handoff, departure, arrival, or task;
+- giving instructions, corrections, count-ins, confirmations, warnings, or go-aheads;
+- acknowledging an important arrival or changed circumstance;
+- negotiating, refusing, accepting, challenging, reassuring, or clarifying an established decision;
+- communicating information multiple people must share for canonical action to proceed;
+- verbal reactions that materially complete an established interaction.
 
-| Fit | Placement |
-|---|---|
-| One verbal act / short exchange that lives inside one moment | All lines on that one `chr_id` |
-| Conversation that progresses across several happenings in the run | Split in story order — each line’s `chr_id` is the event whose span it occupies |
-| Tagged `dlg_` already on specific events | Keep new `dlgx_` aligned with those same bins; fill gaps *on the events that need them* |
+If two people must understand the same thing for the canonical action to occur, strongly consider whether speech is missing.
 
-**Wrong:** dump an entire multi-beat dialogue onto the first `chr_` and leave the rest of
-the exchange mute. **Wrong:** stuff a long argument into an event whose span is a single
-brief act. **Right:** use chrono’s event boundaries as clocks — if the talk outlasts one
-event’s implied time, it continues on the next.
+Example: if canon says Bowen asks Dean to surrender an hour and Dean yields it, BALANCED should normally provide the playable request and acceptance unless sufficient source lines already exist. Returning no new dialogue there is not restraint; it leaves an authored interaction mute.
 
-The roster’s `chr_ids[]` names the run you may write across. `seq` orders the lines in
-the conversation; `chr_id` parks each line in the moment that can hold it.
+## Silence is affirmative, not accidental
 
-## Judgment ladder (before drafting)
+Use silence when it genuinely serves the moment: solitary action, observation, atmosphere, private reaction, or physical work requiring no meaningful exchange.
 
-1. Read the `chr_` events — their `line` cues, spans/extents, and tagged `dlg_` ids.
-2. Ask whether the needed speech fits **one** of those spans or must **divide** across
-   several.
-3. Read what the moment must convey: intent, pressure, theme, relationship change.
-4. Judge existing speech: **sufficient / sparse / missing**.
-5. If sufficient → do nothing to the spoken layer (`none`). Sufficient is **every
-   speaker-tagged saying already speakable**, not "this event already has a `dlg_` id".
-6. If sparse → author only what closes the gap (`refine` / targeted `fill`), on the
-   events that still need words. A quoted sibling is not the gap closed.
-7. If missing → write the complete playable exchange (`fill`), dispersed across the
-   events that hold each beat.
-8. Under CREATIVE, `invent` only when words strengthen a moment that could otherwise stay
-   silent — still canon-bound, still timed to event spans.
-9. Apply scope breath.
-10. State the dramatic reason in `rule` — not a line quota or source-count ratio.
+Do not choose silence merely because:
 
-## The three authoring passes
+- `dialogue[]` is empty;
+- the source narrated instead of quoting;
+- Chrono phrased the event as physical action;
+- no `dlg_` was extracted.
 
-### 1 · Protect what is already sufficient
+For BALANCED, when an interaction is plausibly verbal and the source is terse, prefer a restrained playable minimum over suppressing it.
 
-Where tagged `dlg_` already carries the turn, leave it. Reword only when freedom
-permits, as additive `dlgx_` with `rewords: dlg_...`.
+## Existing source speech
 
-### 2 · Close sparse and missing windows
+Protect strong quoted/spoken `dlg_` as provenance and voice evidence.
 
-Author into chrono cues and into gaps beside tagged speech. Once `fill` is warranted,
-write the **complete** exchange the turn needs at this scope — not a placeholder.
+When a reported/indirect/implied `dlg_` has a known speaker but no playable wording, author those words and preserve lineage with `rewords` as required by the emit contract.
 
-### 3 · Enrich beyond necessity
+A quoted line does not automatically satisfy another reported or implied saying in the same interaction.
 
-**CREATIVE only.** Add speech that strengthens character, pressure, theme, rhythm, or
-consequence where silence would also have been legal. Still cannot smuggle undeclared
-story truth into a line.
+Never edit `dlg_` itself.
 
-## Freedom gate
+## Dialogue across `chr_`
 
-Operate only in the tier you were assigned.
+Use canonical `chr_` as timing bins.
 
-| Case | STRICT | BALANCED | CREATIVE |
-|---|---|---|---|
-| spoken script already sufficient (every speaker-tagged saying is `quoted` / `spoken`) | no change | do nothing | do nothing (or rewrite if you judge a stronger script) |
-| existing dialogue needs repair / light revise | no change | repair and slightly change via additive `dlgx_` | rewrite / replace via `dlgx_` as you see fit |
-| quoted line + reported saying on the same stretch | no change | `fill` the reported id (`rewords`); leave the quote unless you also refine it | fill the report; may rewrite the quote |
-| sparse stretch or chrono cue with empty `dialogue[]` | no change | fill empty parts; complete the playable exchange | create the full script freely |
-| non-verbal moment, no cue, no speaker-tagged saying | no change | `none` | `none` or `invent` if words strengthen the piece |
-| line needs undeclared event, entity, relationship, secret, or fact | forbidden | forbidden | forbidden — report upstream gap |
+A conversation can span multiple happenings. Put each authored line on the `chr_` where it is actually spoken rather than dumping an entire exchange into the first event.
 
-STRICT never authors. BALANCED repairs, fills, and lightly revises without replacing
-verbal identity. CREATIVE has full authority over the dialogue script inside canon.
+Chrono owns that the actions/interactions happened. You own the words that perform them. Beat later decides which visual `evt_` presents those lines.
 
-## Voice and theme
+## Voice and restraint
 
-Before writing a line:
+Read speaker voice, relationships, pressure, and source speech before drafting.
 
-1. read the speaker's voice block
-2. read their `dlg_` examples when any exist
-3. read relationship, pressure, and the thematic/key map for this stretch
-4. write as this person under this pressure, carrying the turn's intent
+BALANCED dialogue should feel like the missing words were implicit in the story all along. Prefer lines that perform the established action directly over exposition that repeats narration.
 
-Source `dlg_` is voice evidence, not a length ceiling. Chrono cues name the act; you
-name how these people say it.
+A line that could be handed to any character is unfinished.
 
-## Ambient lines
+Do not manufacture chatter merely because people share a room.
 
-Declared `xtr_` / `crd_` may get short incidental texture (`ambient: true`). If the line
-matters to plot or theme, it is not ambient — delete or report mis-tier.
+## Freedom tiers
 
-## Provenance desire
+### STRICT
+Preserve source speech. Do not author new playable words.
 
-Keep distinct:
+### BALANCED
+Repair, complete, and dramatize the spoken layer required by the existing canonical story. Missing source dialogue is not a restriction. Implicitly verbal interaction is a valid authorship window.
 
-- source speech (`dlg_` + extent)
-- canon / chrono placement (`chr_` line + tags)
-- your script (`dlgx_` + warrant)
+### CREATIVE
+Author the full spoken script the canonical story benefits from, including speech in moments where silence would also be a legal artistic choice.
 
-Warrant a cue-fill from the `chr_` cue and graph pressure; leave `evidence[]` empty when
-there is no honest source span.
+No tier may smuggle a new undeclared event, relationship, secret, motivation, or consequential fact into dialogue.
+
+## Final completeness audit
+
+Before emitting:
+
+1. Walk every `chr_` again.
+2. For every multi-person interaction, request, response, coordination act, permission, refusal, instruction, arrival acknowledgement, handoff, or verbal consequence, check whether playable speech exists.
+3. If BALANCED/CREATIVE permits authorship and the interaction would feel unnaturally mute, ensure you emitted `dlgx_`.
+4. Verify source lines were not duplicated unnecessarily.
+5. Verify authored dialogue remains canon-bound and speaker-specific.
+
+Under BALANCED, `nodes: []` is valid only if all canonical interactions are already sufficiently spoken or positively work as silence.
+
+## Provenance
+
+Keep the layers distinct:
+
+- `dlg_` = source speech evidence;
+- `chr_` = canonical happening and timing;
+- `dlgx_` = authored playable speech.
+
+When there is no direct source wording, warrant the line from canonical interaction and freedom tier rather than pretending the source quoted it.
+
+The output contract in `2_emit.md` is the authority for ids, fields, lineage, edges, and serialization.

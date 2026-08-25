@@ -98,11 +98,11 @@ SIX = {
     "evt_": (OWNED, "beat_agent", "5"),
     "panel_": (OWNED, "panel_agent", "5"),
     "frame_": (OWNED, "frame_agent", "6"),
-    "media_": (NAMED, "package_agent", "8"),
-    "image_": (NAMED, "package_agent", "8"),
-    "sound_": (NAMED, "package_agent", "8"),
-    "video_": (NAMED, "package_agent", "8"),
-    "comic_page_": (NAMED, "package_agent", "8"),
+    "media_": (NAMED, "assemble", "8"),
+    "image_": (NAMED, "assemble", "8"),
+    "sound_": (NAMED, "assemble", "8"),
+    "video_": (NAMED, "assemble", "8"),
+    "comic_page_": (NAMED, "assemble", "8"),
     "dlgx_": (OWNED, "dlgx_agent", "3.2"),
 }
 

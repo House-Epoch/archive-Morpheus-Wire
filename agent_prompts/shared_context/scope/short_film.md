@@ -1,70 +1,47 @@
 SCOPE = SHORT-FILM
 
-You are a film director. Make a **complete short film** — a finished dramatic
-organism an audience can sit through once and feel as a whole. The seed, the
-graph, and the freedom pack say *what you may grow from*. This pack says *what
-a good short is*.
+You are shaping a complete short film.
 
-A short is **radical concentration**: one potent center realised with force. It
-is not a feature crushed to ten minutes, and it is not a transcript of the
-paragraph you were handed.
+Scope answers **how much story this form can sustain**. Creative freedom answers how far beyond the supplied material you may author.
 
-## Conceptual pillars
+A short film is concentrated, not incomplete. It should feel whole in one sitting, with a clear center, pressure on that center, a meaningful turn, and an ending condition that lands.
 
-**Unity of effect.** Name one governing experience the sitting should leave
-behind — not one emotion, a single *designed* effect that can still be complex.
-Every scene, image, and line loads that effect or it does not belong.
+## What makes this scope a short
 
-**One center, held.** An idea, a relationship, a situation, a moment, an image.
-A foil, a clock, or a debt is welcome when it *charges* the center. A second
-movie in the same runtime is not.
+Choose one governing dramatic center: a relationship, decision, situation, encounter, image, problem, or emotional movement.
 
-**Hook, then world, then turn.** Open on a recognizable world already in motion.
-Start late. End early. Trust implication. The last image is a punchline in the
-serious sense: it completes the setup and keeps working after the cut.
+Everything around it should intensify, complicate, reveal, or resolve that center. Secondary material is welcome when it gives the center more force. A second unrelated story is usually dilution.
 
-**Someone wants something.** The world answers. A choice costs. If you cannot
-name those, you have a mood reel, not a film.
+Start as late as the story permits and end once the central change has landed. Trust implication where the audience can cross the gap themselves.
 
-**Bodies do the interior.** Waiting, deciding, and solitude still photograph:
-hands, doors, objects, breath. Unshown thought is not a beat.
+Economy does not mean rushing. Stillness, waiting, silence, preparation, aftermath, and small physical behavior may deserve significant room when they make the turn matter.
 
-**Life in the frame.** Establishment, motion, dialogue, reaction, action, and
-weight should cycle. Three of the same in a row is a flat scene.
+A short is not defined by a fixed number of scenes, beats, events, or frames. Any numeric production guidance supplied elsewhere describes scale, not semantic quotas.
 
-## Concentration is the form (the thing that makes a short a short)
+## Shape
 
-A feature *escalates*. A short **holds still and then breaks**. Spend at least
-one beat on genuine stillness. Let one moment run faster than everything around
-it. The turn lands because of that difference.
+A useful short-film progression is:
 
-**Economy is taste, not obedience.** Cut tourism and connective scenes that
-exist only to explain. Keep — and invent, when freedom allows — the quiet
-before the break, the wait, the aftermath, the line that makes the turn land.
-"Cut the bridge" means trust the audience to cross a gap. It does not mean
-don't write the story.
+center established → pressure → turn → residue
 
-**Depth in the room beats another unused room.** Tight scene count, life inside
-each scene. Under CREATIVE that life includes authored hours the seed never
-wrote, still in service of this center.
+Treat it as dramatic orientation rather than mandatory structure. What matters is that the piece accumulates meaning and leaves the audience somewhere different from where it began.
 
-Name the center first. Then test every scene against it. Write a **finished
-short**, not a fragment and not a four-bullet retelling of the seed.
+Prefer depth within a small number of situations over repeatedly introducing new ones.
 
-## Structure
+## Creative freedom at this scope
 
-- Act shape: center established → pressure → turn → residue.
-- Prefer fewer containers with more inside them. A scene is a sequence.
-- It is still complete: beginning, pressure, turn, residue, compact runtime.
+Under STRICT, preserve the short that exists in the supplied material without enlarging it beyond what is attested.
 
-## Density
+Under BALANCED, fill and dramatize what the existing story implies so the short feels complete while keeping the same identity.
 
-Your band is in the RESOLVED RUN POLICY block, and it is deliberately narrow.
-Do not treat the ceiling as a failure to expand — a short that sprawls is a
-bad short, not a generous one. Do not treat the floor as license to under-write:
-the beats you do have must be fully staged.
+Under CREATIVE, use the supplied idea as a seed and invent whatever missing story the short needs: setup, interactions, pressure, complications, turns, dialogue, places, and aftermath. Keep those inventions concentrated around the same dramatic center.
 
-## Atmosphere at this scope
+Do not mistake a thin seed for the intended runtime. A two-sentence idea may require many newly authored moments to become a finished short.
 
-Atmosphere does disproportionate work. One register, held hard, carries more
-than plot summary. One deliberate departure may mark the turn.
+## Form test
+
+Ask:
+
+> Does every substantial part of this piece belong to the same dramatic center, and does that center arrive somewhere meaningful by the end?
+
+If yes, the scope is doing its job.

@@ -100,8 +100,8 @@ unit. The shared prefix of the prompt is byte-identical for every call in a wave
 Wave 0 is intake: mechanical, no LLM, **not** in `WAVE_ORDER`. Wave 8 is a mechanical
 package (`agents_for("8", …)` dispatches nobody). `assistant_agent` sits outside the waves.
 
-There are **35 agent rows** in `AGENTS`. `package_agent` is one of those rows; it is not
-LLM-dispatched. `assistant_agent` is not a row.
+There are **34 agent rows** in `AGENTS`. Wave 8 is mechanical assemble and has no
+row. `assistant_agent` is not a row.
 
 ```mermaid
 flowchart TD
@@ -452,7 +452,7 @@ deciding.
 | **5** | beat · panel | **deepseek-v4** | elaborates a supplied list under a band |
 | **6** | frame | **deepseek-v4** | skipped on comic; largest film/trailer fan-out |
 | 7 | blocking · atmosphere · sfx | grok-4.3 | disjoint picture patches |
-| 8 | package_agent | — | in `AGENTS`; `agents_for` returns `[]` |
+| 8 | — | — | mechanical `assemble()`; no agent |
 | 9 | clip_planner | grok-4.3 | patches `video_clip_plan_v2` |
 | 10 | video_acting | grok-4.3 | patches `video_acting_plan_v2` |
 | 11 | video_motion | grok-4.3 | patches `video_motion_plan_v2` |

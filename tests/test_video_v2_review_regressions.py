@@ -59,7 +59,7 @@ def test_comic_page_uses_panels_as_video_pictures(tmp_path) -> None:
             store,
             "video_panel_page_0001_0001",
             wave="8",
-            author="package_agent",
+            author="assemble",
             scope="comic",
         )
         _view, pictures, opener = canonical_video_context(store, "page_0001", "comic")
@@ -88,7 +88,7 @@ def _seed_scene(store: Store, scope: str | None = None) -> str:
         },
         scope=scope,
     )
-    _write(store, f"video_{frame_id}", wave="8", author="package_agent", scope=scope)
+    _write(store, f"video_{frame_id}", wave="8", author="assemble", scope=scope)
     return frame_id
 
 

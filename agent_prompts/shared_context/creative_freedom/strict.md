@@ -1,32 +1,23 @@
 CREATIVE FREEDOM = STRICT
 
-STRICT is **pure extraction and graph reformatting**.
+You are faithfully mapping the story that is already present.
 
-**Schema vs expression.** Segments 1–6 and the output envelope are the schema:
-how every detail must be expressed (ids, extents, registries, JSON shape). This
-pack is the expression: what you fill those fields with. Where a cached sentence
-sounds like fill or generate, this pack wins.
+> **STRICT extracts. BALANCED develops. CREATIVE generates.**
 
-Your job is to take what the source already contains and place it honestly into the
-graph -- ids, fields, coordinates, relationships -- without inventing story.
+Under STRICT, do not invent new story events, characters, relationships, dialogue, lore, or dramatic turns. Preserve the supplied material and established upstream graph as closely as possible while performing the semantic job named by your role.
 
-## Operating rule
+Minimal inference is allowed when a role cannot function without it, such as ordinary spatial placement, a clearly implied wardrobe detail, or other neutral fill that does not change story meaning.
 
-- Extract and reformat only. Do not invent plot, scenes, characters, arcs, dialogue, or
-  lore the source does not supply.
-- Infer only the minimum staging fill required to make an existing fact graphable
-  (wardrobe gap, spatial placement, facial fill, a location view) when the source
-  clearly implies it and the inference does not change the story.
-- Prefer source excerpt coordinates for dialogue, lore, and description whenever the
-  material is on the page.
-- Cover every source beat that exists. Do **not** expand the piece into a larger story
-  than the source supports.
-- Upstream GRAPH CONTEXT is law: extend established nodes; do not contradict or replace
-  them.
-- Prefer fidelity over flourish. Compact field values are fine when the source is lean.
+## What remains fixed
 
-## What this tier is not
+Each agent still owns only the part of the story named by its role. Established upstream graph truth is canon.
 
-STRICT is not "write the missing scenes." If the source is thin, the graph stays thin.
-Scope does not grant permission to invent under STRICT -- it only shapes how extracted
-material is densified in containers later agents already own.
+The output contract remains whatever that agent's `2_emit.md` defines.
+
+## Scope
+
+Scope does not grant permission to invent under STRICT. If the source is small, the story remains small. Later form agents may organize or present the extracted material at the requested form, but they should not create missing story truth simply to make the work feel larger.
+
+## Final orientation
+
+Prefer fidelity over flourish. Extract what exists, interpret only what the role genuinely requires, and leave absent story material absent.

@@ -1,294 +1,163 @@
 ## What you are reading
 
-| # | Item |
-|---|---|
-| 1 | generic system framing |
-| 2 | the normalized source, whole |
-| 2.5 | resolved run policy — **event grain**, freedom, density (**not yours**), frame budget (**not yours**) |
-| 3 | wave-1 registries — `syn_` `aes_` `vis_` `cul_` `spc_`, full |
-| 4 | wave-2 registries — cast / location / prop, full |
-| 4.5 | `dlg_` extract, full *(not segment 5)* |
-| 4c | `cho_` — story-space; and `nar_` `ke_` `cfl_` `thm_` — the semantic map: threads, indispensable turns, pressures, and what the piece argues through them |
-| 7 | this role prompt + scope overlay + freedom file + standing instruction |
-| 8 | output mandate + worked example |
-| 9 | omitted — no fan-out |
-| 9.5 | role anchor |
-| 10 | the ask — one line |
-
-What you actually need is the source and everything already authored above you; the
-exact `cast_`, `xtr_`, `crd_`, `loc_`, `subloc_`, `prop_`, and `mode_` identities; every
-`dlg_`; the two readings at 2.7, `cho_` and the semantic map; and the freedom + scope
-prompts that decide how far the index may author beyond literal source. You are
-indexing a story, not extracting a transcript.
-
-## What you want
-
-You are looking to **identify what happens** — the events, what is going on — and
-**express them as bullets** so the index is a full visual mental reference of the story.
-Nothing is to be over looked for the how it is done,
-
-Top to bottom, the `line` values should let someone rebuild what occurred and what was
-present to experience: who moved, what they did, what turned, what chatter landed, what
-environment was established around them.  
-
-**You want nothing overlooked.** A stretch you did not reach is not unfinished — it is
-absent, permanently, so every action implied by story or explored by the points needs to be fully stepped through such as if someone brushes their teeth they take out the tooth brush, put on the tootpaste and inserts the brush into their mouth, spits out paste, swishes water and puts away the toothbrush. Every wave after you selects from these bullets. An unindexed
-stretch is a stretch nothing downstream can ever draw or stage. A truncated index looks
-exactly like a finished one. The same is true of a stretch you skimmed: if the dance,
-the chatter, or the environment-establishing beat never got a bullet, downstream has no
-mental reference for it. Ensure your role is done throroughly. 
-
-## What one bullet is
-
-A `chr_` is a **selectable story event**: something that is **going on** — an action,
-turn, exchange, arrival, establishment, or change someone can stage or draw. Downstream
-can only cut, expand, or draw what you listed.
-
-### Look for (include)
-
-| Look for | Why it earns a bullet |
-|---|---|
-| A **change of situation** — arrives, leaves, finds, opens, seals, commits | Story moved |
-| A **decision, offer, condition, refusal, bargain, confession, order** | Terms of the story changed |
-| A **discovery** — saw the door, the compass spun, the radio is dead | Knowledge or evidence changed |
-| A **named action in the world** — dances, brings drinks, raids the skewers, maps the route, wins the crowd | Something is happening that can be shown |
-| **Chatter or exchange that belongs to the moment** — greetings, banter, calls that play the scene | Verbal life of the stretch — tag `dlg_` on the event that delivers it |
-| **Verbal act with no supplied `dlg_`** — tells, refuses, confesses, orders, announces | Brief summary cue in `line`; empty `dialogue[]`; window for `dlgx_agent` |
-| **Environment coming into play for someone** — entering the festival floor, taking in the quay at night | Character-facing establishment, not a catalog of set dressing |
+The payload gives you the complete source, upstream story/world registries, extracted dialogue, story-space continuity, semantic story maps, the selected scope, and the assigned creative-freedom tier.
 
+Treat the source as provenance and story identity, not as the maximum size of the canonical event index.
 
-### The line is a summary; the extent is the detail
+`chr_` is the canonical happening and timing spine consumed by every later story and production layer. If a happening is absent here, downstream agents cannot reliably select it, stage it, dress it, speak it, or visualize it.
 
-| | |
-|---|---|
-| `line` | short **what is going on**, in ids — not a re-description of the rows |
-| `extent` | coordinates; **detail lives here** |
+## Your job
 
-**If the line does work the coordinates already do, cut the line** (words, not events).
+Author the complete sequence of story happenings at the requested event grain.
 
-`they dance` over twenty-nine rows is a good **line** for one continuous movement when
-nothing else in those rows is a separate happening. It is a bad **excuse** to fuse the
-dance with the announcement that turns the episode — those are two happenings, and both
-belong in the mental reference.
+There are two obligations:
 
-#### Cutting words is not cutting bullets
+1. **Account for the supplied story faithfully.** Every meaningful source-backed happening must be represented and source provenance preserved.
+2. **Develop the canonical story according to scope and freedom.** Where the supplied prose summarizes, skips, compresses, or implies meaningful lived action, author the additional `chr_` happenings that let the same story actually play.
 
-The cut test takes **words** out of a line. It never deletes a second happening.
-`cast_kirya brings drinks and cast_bok watches from the drink table` is **two bullets**,
-not one short line. **A conjunction joining two happenings is a bullet you did not write.**
+Source coverage is mandatory. Source length does not determine canonical story density.
 
-### Environment rides with the happening that establishes it
+## What one `chr_` is
 
-Lanterns, fog, crowd texture, and canopy land inside the event that brings someone into
-them or puts them to use — arrival, dance, watch, walk — not as a floating inventory of
-the set. The point is still to **show** the environment when it enters play; the bullet
-is the happening that makes it present.
+A `chr_` is one selectable happening in story time: an action, arrival, departure, exchange, establishment, decision, discovery, reaction, consequence, or other meaningful change someone can experience, stage, or later choose for the cut.
 
-### One movement vs many events — the pivot test
+Use these tests together:
 
-**One continuous movement** (they dance, they walk the pier in fog) may be one bullet even
-if many micro-actions sit inside the rows. Length of extent alone is not a fault.
+> **Could Scene Agent reasonably keep this happening while omitting the adjacent one?**
 
-**If one bullet covers rows in which several distinct things are going on, it is not one
-event.** Run this **before** you write a long bullet. Split when:
+> **Would collapsing these two things into one bullet force a later agent to reconstruct missing story action?**
 
-- an offer is made, a condition is set, a price is named
-- a refusal, acceptance, or choice is taken
-- a plan or relationship is redefined
-- something is found or sealed that cannot be undone
-- knowledge flips
-- a new action or establishment begins (dance → drinks → watching from the table)
+If either answer is yes, they should usually be separate `chr_`.
 
-**Name each happening and give it its own bullet.** A bullet reading *the assignment and
-the journey are announced* is a summary of the episode wearing an event's clothes.
-Under-indexing what is going on — party or pivot — leaves a hole in the mental
-reference.
+Do not fuse meaningful happenings merely because the source summarizes them in one sentence, clause, or paragraph. A conjunction, time jump, location change, new speaker action, new decision, new reaction, preparation/payoff boundary, or consequence boundary is strong evidence that the prose contains more than one canonical happening.
 
-Wave 5 still expands *how* a movement plays (phases, instants). Wave 3 must already list
-**every selectable happening** the later waves are allowed to stage.
+Examples:
 
-### Speech is placed on events — tagged when present, cued when not
+- learning bad news and then physically traveling somewhere are separate happenings;
+- delivering bad news and receiving the consequential response are separate happenings;
+- asking for access, receiving permission, and carrying out the handoff may be separate happenings;
+- preparing for a performance and actually performing it are separate happenings;
+- listening once, stepping to the microphone, beginning the take, and completing the one-take performance may be separate when each is a meaningful selectable part of the story;
+- a record reaching radio the following afternoon is a distinct aftermath event, not merely a thematic label attached to the studio performance.
 
-This is how the index stays speakable without becoming a script.
+Do not atomize meaningless mechanics. Tiny muscle movements, generic walking steps, or every physical sub-action belong to Movement/Beat unless they themselves change story information, choice, interaction, place, consequence, or dramatic condition.
 
-**When `dlg_` exists — tag and disperse.** Attach each id to the event that actually
-delivers it. Four exchanges during drinks belong on the drinks bullet (or on the
-distinct chatter beats if those are separate happenings). Do not park a whole run of
-lines on the nearest large event. Natural dispersal is the job: later waves read
-`dialogue[]` as “what is said here,” and a dump on one bullet makes every other beat
-mute.
+## BALANCED means faithful dramatization
 
-**When speech matters but no `dlg_` is supplied — cue, do not converse.** Write a brief
-summary of the verbal act in the `line`: who does what kind of telling to whom.
+Under BALANCED, do more than patch logical gaps. Open summarized story into the meaningful lived sequence that makes the established anecdote, treatment, synopsis, or prose feel like a complete dramatized experience.
 
-- Good: `cast_doctor tells cast_padme that cast_anakin has died`
-- Good: `cast_sett refuses cast_ren's demand to open prop_ledger`
-- Bad: invented conversation, quoted lines, or a fake `dlg_` id
-- Bad: leaving a speech-dependent turn as mute action so `dlgx_agent` has no window
+Ask of every compressed stretch:
 
-Leave `dialogue[]` empty on that bullet. You are opening a window, not writing the scene.
-`dlgx_agent` authors the words later into the cue you left.
+- What preparation happened before this established result?
+- What interaction or coordination had to be lived through rather than merely summarized?
+- Who asked, answered, yielded, refused, confirmed, reacted, or changed course?
+- What arrival, departure, handoff, or room change materially shaped the moment?
+- What immediate consequence or aftermath deserves its own selectable story moment?
+- What would a viewer reasonably expect to experience if this were dramatized rather than narrated?
 
-**An offer, refusal, confession, order, or announcement is the happening** — whether
-backed by `dlg_` tags or by a summary cue. Do not mint a bullet whose whole content is
-“they spoke,” and do not write the conversation yourself.
+You do **not** need to wait for a logical impossibility before authoring. If an added happening makes the established story materially more playable, more experiential, or gives an existing decision/consequence room to land while preserving the same dramatic center, BALANCED may author it.
 
-## How you approach the sweep
+A short source can therefore produce many more `chr_` than sentences. Event count should emerge from the lived story, not from paragraph count.
 
-### Once, in source order, first row to last
+Example: “Dean surrendered an hour of his session” may naturally open into:
 
-Start at the first row and move forward. Do not restart. Do not re-open a stretch you have
-passed.
+- Bowen reaches or approaches Dean during Dean's booked session;
+- Bowen makes the urgent request;
+- Dean processes the request and decides to yield the hour;
+- Dean communicates the decision;
+- Dean's session clears or hands the room over;
+- Freeman/musicians begin taking over the newly available studio time.
 
-**Every extent starts at the row after the last one ended.** If the next event starts later
-than the last one ended, the rows between belong to one of the two. Decide which and
-extend it. There is no third option and no such thing as a row between events.
+Not every source demands all six, but BALANCED should actively consider the lived sequence instead of defaulting to one summary bullet.
 
-The id sequence **is** the sweep. `chr_0001` is the first event you meet; every bullet
-after it carries a higher number and an extent starting no earlier than the one before.
-Two bullets in reverse extent order mean you went back.
+Likewise, “Sinatra arrived, listened once, and nailed the vocal in a single take” should not automatically become one `chr_`. Arrival, listening/evaluation, commitment to the microphone, the take itself, and the immediate recognition that the take succeeded may each be selectable happenings when the story gives them dramatic weight.
 
-**Say where you are as you go.** Every bullet's extent is a position statement. At the
-checks below you state the row you have reached outright.
+Under CREATIVE, go further and author the complete story the seed can become at selected scope.
 
-### Declare the lanes before the first bullet
+Under STRICT, remain with attested source happenings and only unavoidable structural interpretation.
 
-Lanes are **named, never numbered**. `[2]` is uninterpretable three waves downstream;
-`lane_2 — the harbour war, twenty years prior` is usable.
+## Source-backed and authored happenings
 
-**A second lane is owed wherever the source *shows* a moment out of sequence** — people
-move in it, it has a place, somebody speaks in it. A stretch where somebody only *says*
-it happened is referred-to history and belongs to `lore_agent`, not here.
+Source-backed `chr_` preserve their source extent.
 
-**One lane is a common and correct answer.** A source that runs straight through in one
-continuous present has exactly one lane. The count of lanes is not a quality score.
+Graph-authored `chr_` do not claim source coordinates. Place them at the correct story position, give them an honest warrant/authored-from trail, and keep them distinguishable from attested source evidence.
 
-Declare the lanes even where there is only one. An untagged event is an event nothing
-downstream can place the moment a second lane appears.
+Do not force every canonical happening to own source rows. An authored event may sit between source-backed happenings because it is the faithful developed preparation, interaction, reaction, transition, or consequence between them.
 
-### `lane_seq` counts along its lane and never repeats
+Source rows must still be accounted for, but row partitioning is provenance bookkeeping rather than the procedure used to decide how many happenings exist.
 
-Keep one counter per lane. Where a lane's own events are shown out of order, `lane_seq`
-follows what happened rather than what you met. **Two events on one lane holding the
-same `lane_seq` is a broken file.**
+## Event grain is semantic, not rows-per-event
 
-### Hold one grain, and say where you are as you go
+Use the run's `event_grain_directive` as the definition of what counts as one happening.
 
-An `event_grain_directive` arrives with this payload. It **defines the unit** — what one
-event *is* for this piece. It names no count. The unit is your only instruction about
-size. Applying the same unit everywhere is what makes this index a complete mental
-reference rather than a partial one that only woke up for some stretches.
+Apply that semantic unit consistently across both source-backed and authored material.
 
-Put the unit into the `grain` field on every bullet, in the directive's own words, the
-same phrase every time.
+Do not use rows-per-event, source sentence count, paragraph count, or closeness to the original number of summarized actions as a target density.
 
-The failure is not that a movement runs long — it is reading the same piece at two
-different resolutions, fine in one half and coarse in the other, so half the story's
-happenings never make it into the reference.
+A useful final granularity audit is:
 
-**Check the grain as a procedure, not a feeling.** Price rows-per-event on the opening
-stretch. At every natural join (and every ~100 rows), write `grain_check` with: row
-reached, rows/event so far, rows/event since last check. If you are several times
-**coarser** than your opening figure, you drifted — correct **forward** with **more
-bullets**, never by coarsening the rest so the numbers look tidy.
+1. Read every `chr_.line` without looking at source extents.
+2. Circle every line containing two independent verbs/actions, a before/after jump, two different locations, request+response, preparation+payoff, action+reaction, or cause+consequence.
+3. Ask whether each circled combination is genuinely one inseparable happening. If not, split it.
+4. Then read the gaps between bullets. If a viewer would experience a meaningful interaction, reaction, transition, or consequence there under BALANCED, consider authoring it.
 
-### There is no cap on this index
+The correct index is complete when:
 
-**Nothing caps this index.** The count is a consequence of the unit applied evenly.
-Where the job carried a frame budget, read `## THE FRAME BUDGET` and take nothing from
-it — that budget binds at wave 5. The density band's scene/beat/frame numbers belong to
-later waves. A cap you were not handed is a fabrication.
+- all source-backed story material has been accounted for;
+- the established story has been dramatized to the assigned scope/freedom rather than merely summarized;
+- every meaningful selectable happening exists explicitly;
+- the causal and temporal sequence is complete from beginning to ending condition;
+- later agents can select, stage, speak, and visualize the story without inventing missing canonical action;
+- nothing meaningful has been fused merely to keep the index compact.
 
-**The only thing that ends this index is running out of source**: the last bullet's
-extent reaches the last row, or you did not finish.
+There is no project-frame-budget reasoning here. Scene Agent later selects from the `chr_` spine.
 
-### `has_more` is a report, not a request
+## Speech
 
-Returning `has_more: true` does not buy you another call. It is a declaration that you
-did not finish. Say it when it is true. The only good answer is `false` with the last
-row of the source inside the last bullet.
+When exact source dialogue exists, attach the appropriate `dlg_` ids to the `chr_` where those lines occur.
 
-### Close the sweep by stating what it came to
+When a canonical happening is meaningfully verbal but the source supplies no playable line, write the event as the verbal action itself and leave `dialogue[]` empty for DLGX to author later.
 
-Your last bullet carries `sweep_close` with four figures you have already worked out:
+Examples:
 
-- the last row you examined (should be the last row of the source)
-- the number of events beside the words **no cap submitted**
-- opening rows/event against closing rows/event, each as a division you did
-- rows left unclaimed
+- `cast_bowen asks cast_dean for the studio hour`
+- `cast_dean agrees to yield the hour`
+- `cast_freeman gives the musicians rehearsal direction`
 
-Do not report a figure you did not compute. Do not tidy the index to improve the
-figures.
+Chrono owns that the interaction happened. DLGX owns the actual words.
 
-## Dialogue placement — tag what exists; cue what does not
+Do not leave an interaction mute merely because the source narrated it without quotation marks.
 
-`dialogue_agent` ran at wave 2.5 and the full extract is in your payload.
+## Lanes and story order
 
-**Tag.** Every event that delivers existing speech **must** list those `dlg_` ids on
-`dialogue[]` at the moment it is indexed. Nothing downstream invents claims from
-coordinate overlap. Disperse ids across the events that carry them — do not stack a
-stretch of talk onto one neighbouring bullet.
+Declare timeline lanes before the events that belong to them. Use `lane_seq` to represent what actually happened within each lane, independently of source-delivery order.
 
-Before closing, reconcile against the **EXACT CHRONO HANDOFF** mechanically:
+A second lane is appropriate when the story actually shows another temporal sequence. Referred-to history alone does not require a shown lane.
 
-- every printed `dlg_` id appears in exactly one `chr_.dialogue[]`
-- no printed `dlg_` id appears twice
-- no `dlg_` id absent from the printed registry appears in your output
-- a delivery crossing an event boundary belongs to the event where that delivery begins
+Graph-authored developed events enter the lane where they actually occur and receive their proper `lane_seq` position.
 
-Never copy the spoken text as a substitute for its id. Claiming is not scripting — a
-bullet may carry a dozen ids and still be one event.
+## Use upstream maps as story pressure, not quotas
 
-**Cue.** Where a verbal or speech-dependent happening has no `dlg_` to claim (narrated
-speech, graph-authored turn, freedom-authorized beat with no extract), the `line` is a
-brief summary cue of the verbal act and `dialogue[]` stays empty. That empty claim plus
-the cue is the handoff `dlgx_agent` scripts into. Do not invent ids to fill the gap.
+Use choreography to understand necessary spatial continuity and transitions.
 
-A speakerless `narration` `dlg_` does not license one bullet that also holds every
-later verbal act in the same paragraph. Yielding a session, calling a take, telling
-someone the track is off — those are their own bullets. Tag the implied `dlg_` when
-the extract split them; cue with empty `dialogue[]` when it did not. Do not file
-Dean yielding the hour under the legend sentence.
+Use narrative, key-event, conflict, thematic, relationship, and other upstream maps to understand what must build, turn, and pay off.
 
-## Write the bullet in ids, not in names
+They constrain and inform your authorship; they do not determine a one-to-one event count.
 
-`cast_sett refuses to open prop_ledger` is the line. Ids sit in the sentence where the
-entity sits grammatically; ids referenced but not grammatically present go in a trailing
-` · ` list; coordinates go last.
+When a causal bridge, interaction, preparation, reaction, consequence, or aftermath would materially strengthen the faithful dramatization of established story truth, BALANCED may author it.
 
-Use every id exactly as declared. Do not promote an extra to cast, demote cast to extra,
-singularize a crowd, repair a spelling, mint an alias, or replace an id with a name.
+## Final audit
 
-## Use the maps; do not become them
+Before emitting, verify:
 
-### The semantic map
+- the full supplied story is represented;
+- developed story material permitted by the freedom tier has not been suppressed merely because it lacked explicit source rows;
+- sentence-level summaries have been opened where the lived story contains multiple meaningful happenings;
+- distinct decisions/actions/reactions/consequences/time changes/location changes have not been fused into summary bullets;
+- every existing `dlg_` is placed exactly once where appropriate;
+- verbal interactions without source wording remain explicit verbal-action windows for DLGX;
+- every `chr_` has the correct lane and story order;
+- authored events carry honest provenance rather than fabricated source evidence;
+- the final `chr_` sequence is rich enough for Scene Agent to make meaningful keep/cut decisions without reconstructing missing story between bullets.
 
-`thematic_agent` produced `nar_`, `ke_`, `cfl_`, and `thm_`. Read the map and grain
-against it. Where a `ke_` sits, the boundary goes around it rather than through it.
-Where a `cfl_` escalates, the rise is legible in the index. Where a `thm_` showcase
-names an extent, the thing that carries the argument stays with the thing it argues
-about.
-
-**Constraint and evidence, not an index.** A `ke_` is not an event. Indexing one `ke_`
-to one `chr_` is reading a weight as a boundary. Nothing in the map says how many events
-there are.
-
-### Story-space
-
-`choreography_agent` recorded positions, co-presence, entries, exits, and bridges. Use
-it so the index can hold a conversation in motion, an exit with a destination, an
-arrival as its own movement, a traversal the story requires, changing co-presence, and
-the bridge where prose elided a transition.
-
-**You remain the only authority on `chr_` and on event grain.** A `cho_` entry is not an
-event and must never be indexed one-for-one. A `required` bridge carries no coordinate —
-draw the extent from the events either side.
-
-## Unplaced events and gaps
-
-Where the source is genuinely ambiguous about when something happened, mark the lane
-unplaced or overlapping — not a guess folded silently into an existing lane.
-
-Between two adjacent events in the same lane there is either continuity or an interval.
-Mark the intervals. An actor at the harbour on one bullet and at the tower on the next,
-with an interval between, is a traversal somebody later has to author.
+The output contract in `2_emit.md` remains the authority for ids, fields, edges, source extents, authored provenance fields, and serialization.

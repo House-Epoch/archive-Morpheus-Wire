@@ -116,7 +116,7 @@ class AgentAuthoredPlanTests(unittest.TestCase):
                 cid=f"video_{frame_id}",
                 type="video",
                 wave="8",
-                authored_by="package_agent",
+                authored_by="assemble",
                 run="r",
                 fields={},
             )
