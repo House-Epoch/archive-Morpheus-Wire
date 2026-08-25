@@ -33,3 +33,7 @@ Walk the slice for every verbal act, not every quotation mark. A block of prose 
 | A social act that only happens in speech (yielded the hour, called the take, argued, agreed, rehearsed as spoken counts) | `implied` | the person who performed it |
 
 A live extract wrote four ids on a studio night and put Dean yielding the hour, the crew rehearsing, and the take being called inside one speakerless `narration` with the legend sentence. Those were sayings. Split them. Do not invent the words — `line` on `indirect`/`implied` stays the source's sentence about the saying. `dlgx_agent` writes what was said.
+
+### Fifteen-word performable segments
+
+On `quoted`/`thought`/`written`/`sung`, treat **fifteen words as the maximum per `dlg_`**. Long source quotations become several consecutive ids, each with a narrow `extent`, so mechanical `spk_` tags minted after this wave and chrono at wave 3 can place speech on separate `chr_` events instead of one fused delivery. Split at natural phrase boundaries when possible; never paraphrase to shorten.

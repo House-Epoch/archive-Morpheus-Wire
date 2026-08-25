@@ -102,8 +102,10 @@ class ContextTestCase(unittest.TestCase):
         write(cid="prop_ledger", type="prop", wave="2", authored_by="prop_agent",
               run="run1", fields={"name": "the ledger"})
         write(cid="dlg_0001", type="dlg", wave="2.5", authored_by="dialogue_agent",
-              run="run1", fields={"speaker": "cast_ren", "text": "Get off my dock.",
-                                  "extent": "(r0003-r0003)"})
+              run="run1", fields={"speaker": "cast_ren", "line": "Get off my dock.",
+                                  "mode": "spoken", "extent": "(r0003-r0003)"})
+        from storyatom.package.speech_tags import assemble_speech_tags
+        assemble_speech_tags(self.store, parent_prefixes=("dlg_",))
         write(cid="chr_0001", type="chr", wave="3", authored_by="chrono_agent",
               run="run1", fields={"summary": "cast_ren watches the lantern gutter out",
                                   "extent": "(r0001-r0001)"})
@@ -609,6 +611,8 @@ class TestWaveRegistries(ContextTestCase):
         at_three = self.segments_at("3")[SEG_DIALOGUE]
         self.assertIn("## dlg_", at_three)
         self.assertIn("dlg_0001", at_three)
+        self.assertIn("## spk_", at_three)
+        self.assertIn("spk_dlg_0001_0001", at_three)
         self.assertNotIn("## dlgx_", at_three)
 
         # And dlgx_agent does not read its own registry at 3.2 either.
@@ -620,9 +624,13 @@ class TestWaveRegistries(ContextTestCase):
         # merged list counts invented lines as source coverage.
         at_three_five = self.segments_at("3.5")[SEG_DIALOGUE]
         self.assertIn("## dlg_", at_three_five)
+        self.assertIn("## spk_", at_three_five)
         self.assertIn("## dlgx_", at_three_five)
         self.assertLess(
-            at_three_five.index("## dlg_"), at_three_five.index("## dlgx_")
+            at_three_five.index("## dlg_"), at_three_five.index("## spk_")
+        )
+        self.assertLess(
+            at_three_five.index("## spk_"), at_three_five.index("## dlgx_")
         )
 
 

@@ -1261,11 +1261,13 @@ class WaveRunner:
         return "\n".join(lines).rstrip()
 
     def _chrono_working_set(self) -> str:
-        """Repeat exact identity and dialogue registries beside Chrono's ask.
+        """Repeat exact identity and speech-tag registries beside Chrono's ask.
 
         This is mechanical proximity only. Every stored field and id is rendered
         unchanged, with no validation, selection, inference, renaming, or repair.
         """
+        from storyatom.package.speech_tags import speech_tags_for_dialogue
+
         scope = self.policy.scope.name
         identities = [
             node
@@ -1274,7 +1276,16 @@ class WaveRunner:
             )
             for node in registry(self.store, prefix, scope=scope)
         ]
-        dialogue = registry(self.store, "dlg_", scope=scope)
+        speech_tags = registry(self.store, "spk_", scope=scope)
+        if not speech_tags:
+            # Tests and legacy graphs may call chrono before mechanical chunking.
+            speech_tags = [
+                tag
+                for parent in registry(self.store, "dlg_", scope=scope)
+                for tag_id in speech_tags_for_dialogue(self.store, parent.cid)
+                if (tag := self.store.node(tag_id, scope=scope) or self.store.node(tag_id))
+                is not None
+            ]
         lines = [
             "## EXACT CHRONO HANDOFF",
             "Stored ids and fields below are immutable authored vocabulary. Copy ids "
@@ -1288,9 +1299,9 @@ class WaveRunner:
                 lines.append("")
         else:
             lines.extend(["(empty)", ""])
-        lines.append(f"Complete source-dialogue registry ({len(dialogue)}):")
-        if dialogue:
-            for node in dialogue:
+        lines.append(f"Complete speech-tag registry ({len(speech_tags)}):")
+        if speech_tags:
+            for node in speech_tags:
                 lines.extend(self._node_lines(node))
                 lines.append("")
         else:
@@ -1298,18 +1309,19 @@ class WaveRunner:
         lines.extend(
             [
                 "",
-                "Required dialogue claim checklist (copy each id exactly once):",
+                "Required speech-tag claim checklist (copy each id exactly once):",
                 *[
-                    f"  {node.cid} @ {node.fields.get('extent')}"
-                    for node in dialogue
+                    f"  {node.cid} parent={node.fields.get('parent')} "
+                    f"chunk={node.fields.get('chunk_index')}/{node.fields.get('chunk_count')}"
+                    for node in speech_tags
                 ],
                 "",
-                "Closure obligation: every dlg_ id printed above must occur exactly "
+                "Closure obligation: every spk_ id printed above must occur exactly "
                 "once across the chrono index's dialogue[] fields, on the chr_ event "
-                "where that delivery happens in source time. Distinct dlg_ records "
-                "remain distinct claims even when their source extents overlap; put "
-                "both ids on the same chr_ when they happen at the same event rather "
-                "than collapsing either authored delivery.",
+                "where that speech segment happens in source time. Distinct spk_ "
+                "records remain distinct claims even when their parent dlg_ extents "
+                "overlap; put both ids on the same chr_ when they happen at the same "
+                "event rather than collapsing either authored segment.",
             ]
         )
         return "\n".join(lines).rstrip()
@@ -1482,7 +1494,7 @@ class WaveRunner:
 
         The gap this closes was verified rather than suspected.
         `frame_agent`'s role prompt tells the agent segment 9 holds "its events
-        in order, and for each one its beat, its `mov_`, its `dlg_` and `dlgx_`
+        in order, and for each one its beat, its `mov_`, its `spk_`
         ids"; the segment held the `scene_` record and its id lists, and the
         objects behind those ids sat a hundred and forty thousand characters
         earlier, in segments 5 and 6. The agent could reach them. It had to
@@ -2035,21 +2047,19 @@ class WaveRunner:
                 + _id_space(spec, target)
             )
         if spec.name == "chrono_agent" and target is None:
-            dialogue_count = len(
-                registry(self.store, "dlg_", scope=self.policy.scope.name)
-            )
+            speech_count = len(registry(self.store, "spk_", scope=self.policy.scope.name))
             return ask_prefix + (
                 "Author the complete chronological event index and then reconcile it "
-                "against the Required dialogue claim checklist beside this ask. Every "
-                "listed dlg_—including narration—must occur exactly once across "
+                "against the Required speech-tag claim checklist beside this ask. Every "
+                "listed spk_ speech tag must occur exactly once across "
                 "chr_.dialogue[] at its source-time event; emit no duplicate, unknown, "
                 f"or omitted claim. The dialogue[] arrays must contain exactly "
-                f"{dialogue_count} total dlg_ entries because the authored registry "
-                "contains that many distinct ids. Overlapping extents do not merge "
-                "records: preserve every distinct dlg_ id, placing both on the same "
-                "chr_ when appropriate. Use every entity id with its exact declared prefix "
-                "and spelling. This is your only call; there is no second one, and no "
-                "code repairs the answer."
+                f"{speech_count} total spk_ entries because the mechanical speech-tag "
+                "registry contains that many distinct ids. Overlapping parent extents do "
+                "not merge records: preserve every distinct spk_ id, placing both on "
+                "the same chr_ when appropriate. Use every entity id with its exact "
+                "declared prefix and spelling. This is your only call; there is no "
+                "second one, and no code repairs the answer."
             )
         if spec.name == "scene_agent" and target is None:
             if self.policy.frame_budget > 0:

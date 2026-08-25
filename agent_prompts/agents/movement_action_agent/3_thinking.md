@@ -6,7 +6,7 @@ Load-bearing context for this call:
 - active `arc_` for featured cast in this stretch — pressure, tendency, contradiction
 - declared cast / extra / crowd identities present on this event
 - established location / sublocation and prop / relation context
-- exact `dlg_` / `dlgx_` ids when speech is physically performed here
+- exact `spk_` speech-tag ids when speech is physically performed here
 
 **Arc finished before you.** Use it as character truth: how this person tends to move
 under this pressure, what they contain or leak, what would contradict their phase.
@@ -72,7 +72,7 @@ For the handed `chr_`, ask in order:
    weight shifts, simultaneous motion.
 4. **What is the energy?** Fast/slow, hard/soft, ceremonial/thrown-away, contained/
    leaking — shown in muscle and timing, not named as theme.
-5. **Is speech here?** If `dlg_` / `dlgx_` sit on this event, how does the body perform
+5. **Is speech here?** If `spk_` speech tags sit on this event, how does the body perform
    around those lines — lean-in on the ask, stillness through the answer, fidget in the
    gap between ids? Reference line ids for timing; do not rewrite words.
 6. **Does omitting this motion make Frame/SFX/Video invent?** If yes, emit it. If no,

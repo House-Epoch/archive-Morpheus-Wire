@@ -18,7 +18,7 @@ Patch envelope row: `{cid, field: "sound", value}`.
 |------|-----|----------|
 | `ambience` | yes | place bed with nothing happening |
 | `effects[]` | yes | load-bearing sounds only (may be empty) |
-| `voice_treatment` | yes | how frame `dlg_`/`dlgx_` is heard -- elaborates delivery, never overrules |
+| `voice_treatment` | yes | how frame `spk_` speech is heard -- elaborates delivery, never overrules |
 | `perspective` | yes | whose ears; note if decided vs source-established |
 | `silence` | yes | deliberate absence, or explicit none |
 | `chunk` | first picture | `{sound_bed, progression, signature}` |
@@ -57,7 +57,7 @@ Do not use `ambience` / `effects` / `silence` / `sound_bed` as the patch `field`
             "weight": "foreground; everything else drops under it"
           }
         ],
-        "voice_treatment": "dlgx_chr_0031_0001 close and quiet.",
+        "voice_treatment": "spk_dlgx_chr_0031_0001_0001 close and quiet.",
         "perspective": "Ren's ears; clasp louder than from behind the counter.",
         "silence": "Two seconds after the clasp; only rain -- so later speech can land.",
         "chunk": {

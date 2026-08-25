@@ -20,7 +20,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `objects[]` | yes | declared `prop_` / environment ids; empty if none |
 | `from` / `to` | yes | start/end place or pose (registry id and/or established phrase) |
 | `means` | yes | how traversal/handling is done, or `null` |
-| `duration` | no | event-local timing (incl. gaps between `dlg_`/`dlgx_`) |
+| `duration` | no | event-local timing (incl. gaps between `spk_` speech tags) |
 | `description` | yes | what the body does -- visible physical facts |
 | `performance` | yes | how -- manner under active Arc; not Arc prose copy |
 | `phases` | no | `{anticipation, execution, aftermath}` when they differ |
@@ -68,7 +68,7 @@ No camera, dialogue text, invented people/props/paths, or decorative biomechanic
       "from": "the near side of the counter, two paces inside the door",
       "to": "the counter itself, hand still on the cover",
       "means": null,
-      "duration": "About four seconds, filling the gap between dlg_0041 and dlg_0042.",
+      "duration": "About four seconds, filling the gap between spk_dlg_0041_0001 and spk_dlg_0042_0001.",
       "description": "Brings the ledger from under the near arm, squares it to the counter edge with both hands, sets it down harder than needed, keeps the right hand on it.",
       "performance": "Deliberate to the point of ceremony; no hurry. Extra force on the set-down is the only uncontrolled part.",
       "phases": {

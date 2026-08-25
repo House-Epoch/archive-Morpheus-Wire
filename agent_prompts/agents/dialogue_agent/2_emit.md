@@ -6,7 +6,14 @@ Agent: `dialogue_agent`.
 Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys `nodes`, `edges`, `has_more`, `coverage`). Never emit JSON `null` — omit the key. Envelope keys only: do not put `coverage` inside a node.
 
 ## You mint
-`dlg_` only -- ordinal, source order, exclusive range printed in your slice. Never mint `cast_`, `xtr_`, `crd_`, `dlgx_`. One `dlg_` = one uninterrupted delivery. Do not reuse ids or close gaps.
+`dlg_` only -- ordinal, source order, exclusive range printed in your slice. Never mint `cast_`, `xtr_`, `crd_`, `dlgx_`. One `dlg_` = one performable speech segment of **at most fifteen words** on `quoted`/`thought`/`written`/`sung` lines. Split longer uninterrupted deliveries into consecutive `dlg_` ids with honest narrow `extent` ranges so chrono can place each segment on the `chr_` where it occurs in source time. Do not reuse ids or close gaps.
+
+## Segment length (performable speech)
+
+- Count words on `quoted`, `thought`, `written`, and `sung` `line` fields only.
+- **Maximum fifteen words per `dlg_` row.** When the source gives more, mint additional consecutive `dlg_` ids in source order, each with its own `extent` covering only that phrase.
+- Prefer more short segments over one long id — downstream mechanical `spk_` tags and chrono disperse speech across events more freely when extraction already arrives in bite-sized units.
+- `indirect`/`implied`/`narration` rows follow source sentence boundaries; do not invent quoted words to shorten them. `dlgx_agent` authors missing playable wording later.
 
 ## Field contract
 
@@ -16,7 +23,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `speaker` | cond | `cast_` / `xtr_` / `crd_` when registry holds them; **omit the key** on unnamed narration — never `"speaker": null` |
 | `speaker_gap` | cond | `{expression, first_seen}` -- source wording + first-use row; only when `speaker` omitted |
 | `addressee[]` | yes | `cast_` / `xtr_` / `crd_` ids when source establishes them (may be empty) |
-| `line` | yes | verbatim: speaker words on `quoted`/`thought`/`written`/`sung`; source sentence about the saying on `indirect`/`implied` |
+| `line` | yes | verbatim segment (≤15 words on performable modes): speaker words on `quoted`/`thought`/`written`/`sung`; source sentence about the saying on `indirect`/`implied` |
 | `extent` | yes | narrowest true coordinate range of the delivery |
 | `mode` | yes | `quoted` · `indirect` · `implied` · `thought` · `written` · `sung` · `narration` |
 | `attribution` | yes | `tagged` · `alternation` · `context` · `inferred` · `unnamed` |
@@ -34,6 +41,7 @@ Envelope also carries `coverage`: `{last_row_examined, source_last_row, silent[]
 
 ## Fail conditions
 - Do not pre-empt that by writing a plausible quotation — `dlgx_agent` authors missing spoken words later
+- A single performable `line` longer than fifteen words (split into additional `dlg_` rows instead)
 - Paraphrasing quoted `line`, or inventing speech into `indirect`/`implied`
 - Dropping a line for uncertain/unnamed/missing speaker
 - Rolling an implied or reported saying into a neighbouring `narration` node

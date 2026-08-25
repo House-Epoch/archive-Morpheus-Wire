@@ -66,7 +66,7 @@ def test_movement_performs_indexed_events_without_raw_choreography() -> None:
     movement = AGENTS["movement_action_agent"]
     assert movement.wave == "3.5"
     assert "cho_" not in movement.load_bearing
-    assert {"chr_", "arc_", "cast_", "xtr_", "crd_", "loc_", "subloc_", "prop_", "dlg_"}.issubset(movement.load_bearing)
+    assert {"chr_", "arc_", "cast_", "xtr_", "crd_", "loc_", "subloc_", "prop_", "spk_"}.issubset(movement.load_bearing)
 
 
 def test_picture_agents_receive_concrete_downstream_truth() -> None:
@@ -78,9 +78,9 @@ def test_picture_agents_receive_concrete_downstream_truth() -> None:
 
 
 def test_video_is_terminal_and_grounded_in_authored_truth() -> None:
-    video = AGENTS["video_prompt_agent"]
+    video = AGENTS["clip_planner_agent"]
     assert video.wave == "9"
-    assert {"frame_", "mov_", "arc_", "dlg_", "cast_", "age_", "xtr_", "crd_"}.issubset(video.load_bearing)
+    assert {"frame_", "mov_", "arc_", "spk_", "cast_", "age_", "xtr_", "crd_"}.issubset(video.load_bearing)
     assert "cho_" not in video.load_bearing and "thm_" not in video.load_bearing
     assert video.namespaces == () and video.emits == PATCHES
 

@@ -94,7 +94,8 @@ STANDING_INSTRUCTION = """\
    namespace with is the expression those packs already stated.
 3. **Read names, write ids.** You are handed registries in full so you understand
    what you are working with. You write in `cid`s. Never reproduce a line of
-   dialogue; cite its `dlg_` id.
+   dialogue; cite its `spk_` id when placing or scheduling speech, or its `dlg_`
+   id only when you are recording source provenance at extraction time.
 4. **You are blind to your siblings.** Other agents in this wave are running now.
    Do not reference, assume or anticipate their output.
 5. **Your slice is at the end.** Everything before it is shared with every other

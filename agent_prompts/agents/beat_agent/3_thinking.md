@@ -30,7 +30,7 @@ Do not invent a new plot event merely to justify another shot. If the story itse
 
 ### Dialogue belongs to the visual event where it plays
 
-You own placement of existing `dlg_` and `dlgx_` ids onto the `evt_` where that speech is delivered or where its dramatically intended visual presentation occurs.
+You own placement of existing `spk_` speech tags onto the `evt_` where that speech is delivered or where its dramatically intended visual presentation occurs.
 
 When a `chr_` becomes multiple `evt_`, decide deliberately which event carries each line. A line may play over the speaker, over the listener's reaction, over an establishing/cutaway image, or across the appropriate visual subdivision when that is the intended storytelling choice. Preserve the canonical words and speaker identity; you are deciding visual placement, not rewriting dialogue.
 

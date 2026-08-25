@@ -6,7 +6,7 @@ Agent: `frame_agent`.
 Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
 
 ## You mint
-`frame_` only -- `frame_<container_cid>_<nnnn>` (scene/page/cut). Never bare `frame_0913`. Never mint `evt_`, `panel_`, `mov_`, `dlg_`, `loc_`, or identity ids.
+`frame_` only -- `frame_<container_cid>_<nnnn>` (scene/page/cut). Never bare `frame_0913`. Never mint `evt_`, `panel_`, `mov_`, `spk_`, `loc_`, or identity ids.
 
 Film: **exactly one `frame_` per supplied `evt_`**. Beat Agent already decided whether one canonical `chr_` needed one or several visual `evt_` subdivisions. Frame Agent never creates additional coverage.
 
@@ -29,7 +29,7 @@ Comic/trailer: exactly one frame per supplied panel/shot.
 | `prop_state[]` | yes | structured `{prop_id, mode_id}` in shot |
 | `motion_phase` | yes | `<mov_id> anticipation|execution|aftermath` |
 | `composition` | yes | **frozen visible arrangement at the sampled instant**; relational placement prose, not motion-through-time and not coordinates |
-| `dialogue[]` | yes | `dlg_` / `dlgx_` ids Beat placed on this event |
+| `dialogue[]` | yes | `spk_` speech-tag ids Beat placed on this event |
 | `focus` | yes | what the eye lands on in this still |
 | `palette_roles[]` | yes | which `vis_` roles appear, and where |
 | `edges[]` | yes | `views` the faced place; `belongs_to` the container; `depicts` `evt_id`; `delivers` each `dialogue[]` id; `cites` the `mov_` in `motion_phase` |
@@ -101,14 +101,14 @@ If the supplied `evt_` requires another distinct visual instant, Beat should alr
       "prop_state": [{"prop_id": "prop_ledger", "mode_id": "mode_ledger_shut"}],
       "motion_phase": "mov_chr_0031_0001 execution",
       "composition": "cast_ren's hand fills the lower half of frame, closed over prop_ledger on the counter; his body is cropped above the wrist.",
-      "dialogue": ["dlgx_chr_0031_0001"],
+      "dialogue": ["spk_dlgx_chr_0031_0001_0001"],
       "focus": "the hand fixed on the closed ledger",
       "palette_roles": ["vis_tarnished_brass on the clasp", "vis_harbour_grey on the boards"],
       "edges": [
         {"to": "subloc_harbour_countinghouse", "type": "views", "view": "rad_180"},
         {"to": "scene_0012", "type": "belongs_to"},
         {"to": "evt_beat_scene_0012_0003_0001", "type": "depicts"},
-        {"to": "dlgx_chr_0031_0001", "type": "delivers"},
+        {"to": "spk_dlgx_chr_0031_0001_0001", "type": "delivers"},
         {"to": "mov_chr_0031_0001", "type": "cites"}
       ]
     }

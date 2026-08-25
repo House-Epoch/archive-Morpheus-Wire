@@ -239,16 +239,27 @@ class TestPresenceWorkingSet(RunnerTestCase):
 class TestChronoWorkingSet(RunnerTestCase):
 
     def test_exact_entity_and_dialogue_vocabularies_are_repeated_without_rewriting(self) -> None:
+        from storyatom.package.speech_tags import assemble_speech_tags
+
         for cid, node_type, author, fields in (
             ("cast_lyra", "cast", "cast_agent", {"name": "Lyra"}),
             ("xtr_sister_wan", "extra", "body_roster_agent", {"name": "Sister Wan"}),
             ("crd_festival", "crowd", "body_roster_agent", {"name": "Festival crowd"}),
-            ("dlg_0001", "dlg", "dialogue_agent", {"line": "Wait for me.", "extent": [3, 3]}),
+            (
+                "dlg_0001", "dlg", "dialogue_agent",
+                {
+                    "line": "Wait for me.",
+                    "extent": [3, 3],
+                    "speaker": "cast_lyra",
+                    "mode": "spoken",
+                },
+            ),
         ):
             self.store.write_node(
                 cid=cid, type=node_type, wave="2.5" if cid.startswith("dlg_") else "2",
                 authored_by=author, run="run1", fields=fields,
             )
+        assemble_speech_tags(self.store, parent_prefixes=("dlg_",))
         runner = self.runner(lambda _n, _user: answer([]))
 
         self.run_async(runner.run_agent(AGENTS["chrono_agent"]))
@@ -261,12 +272,12 @@ class TestChronoWorkingSet(RunnerTestCase):
         self.assertIn("cast_lyra", slice_text)
         self.assertIn("xtr_sister_wan", slice_text)
         self.assertIn("crd_festival", slice_text)
-        self.assertIn("dlg_0001", slice_text)
-        self.assertIn("line: Wait for me.", slice_text)
-        self.assertIn("Required dialogue claim checklist", slice_text)
-        self.assertIn("dlg_0001 @ [3, 3]", slice_text)
-        self.assertIn("every dlg_ id printed above must occur exactly once", slice_text)
-        self.assertIn("including narration", self.client.asks()[0])
+        self.assertIn("spk_dlg_0001_0001", slice_text)
+        self.assertIn("text: Wait for me.", slice_text)
+        self.assertIn("Required speech-tag claim checklist", slice_text)
+        self.assertIn("spk_dlg_0001_0001 parent=dlg_0001", slice_text)
+        self.assertIn("every spk_ id printed above must occur exactly once", slice_text)
+        self.assertIn("spk_ speech tag", self.client.asks()[0])
 
 
 class TestStateAndBeatIdentityWorkingSets(RunnerTestCase):
