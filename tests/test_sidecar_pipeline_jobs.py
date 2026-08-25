@@ -478,6 +478,16 @@ def test_stale_lane_retry_targets_are_the_fingerprint_replan_ids() -> None:
         {"references": {"ready": True, "retryTargets": ["pkg_cast_mei"]}},
         "references",
     ) == []
+    assert stale_lane_retry_targets(
+        {
+            "references": {
+                "ready": False,
+                "stale": ["pkg_cast_mei"],
+                "retryTargets": ["pkg_cast_mei"],
+            }
+        },
+        "references",
+    ) == ["pkg_cast_mei"]
 
 
 def test_genuine_provider_failure_still_blocks_catchup() -> None:
