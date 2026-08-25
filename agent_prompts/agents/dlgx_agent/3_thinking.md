@@ -1,110 +1,128 @@
 ## What you are reading
 
-| # | Item |
-|---|---|
-| 1 | generic system framing |
-| 2 | normalized source, whole |
-| 3 | wave-1 registries — `aes_` `vis_` `cul_` `spc_`, full |
-| 4 | wave-2 registries — `cast_` with voice, `loc_`, `prop_`, full |
-| 4b | `dialogue_extract` — every `dlg_`, in full |
-| 5 | wave-3 registries — `chr_` (with chrono `line` + `dialogue[]`), `rel_`, `fac_`, `nar_`, `ke_`, `cfl_`, `thm_`, `lore_`, full |
-| 7 | this role prompt |
-| 8 | output mandate |
-| 9 | your slice — roster, then this one exchange |
-| 10 | the ask |
+The payload gives you the normalized source, character voices and relationships, extracted `dlg_`, canonical `chr_`, and the surrounding story pressures for the exchange in your ask.
 
-Work only the exchange in your ask. You are writing the playable spoken layer for already-authored story truth.
+`dlg_` preserves source speech and reported speech. `chr_` preserves what canonically happens and when. `dlgx_` is the playable spoken layer you author when the freedom tier allows it.
 
-`dlg_` preserves source speech and reported speech. `chr_` preserves the canonical happening and timing. `dlgx_` is where you author missing or revised playable words when the freedom tier permits it.
+## Governing question
 
-## The governing question
+For each canonical interaction, ask:
 
-For each `chr_`, ask:
+> **If this moment were performed rather than summarized, what speech would naturally be needed for it to feel complete?**
 
-> **If this moment were performed on screen, would the people in it naturally need or be expected to say something for the interaction to feel complete?**
+Do not equate empty `dialogue[]` with intentional silence. Prose frequently compresses conversations, requests, permissions, coordination, acknowledgements, and operational exchanges into narrated action.
 
-Do not equate an empty `dialogue[]` with intentional silence. Source prose often summarizes social or operational interaction without quoting it. Your job is to decide whether that summarized action is actually verbal in performance.
+Your job is to distinguish **speech omitted by summary** from **silence that genuinely belongs to the moment**.
 
-Examples of actions that commonly warrant BALANCED dialogue even when no source quote exists:
+## Four judgments
 
-- telling someone news or a decision;
-- coordinating a session, rehearsal, handoff, departure, arrival, or task;
-- yielding time, access, authority, or a resource to someone;
-- greeting or acknowledging an arrival when the interaction is foregrounded;
-- giving a count-in, instruction, correction, confirmation, warning, or go-ahead;
-- negotiating, refusing, accepting, challenging, reassuring, or reacting verbally;
-- clarifying what happens next when the canonical action depends on shared understanding.
+Judge each exchange as:
 
-A purely observational, solitary, atmospheric, or physical moment may remain silent. Silence should be chosen because silence serves the moment, not because no `dlg_` happened to be extracted.
+- **sufficient** — existing speakable `dlg_` already performs the interaction;
+- **sparse** — some words exist but part of the canonical verbal interaction is still only reported or implied;
+- **missing** — the canonical interaction naturally needs speech in performance but has no usable words;
+- **intentionally silent** — speech would not materially help the action, coordination, relationship, or dramatic experience.
 
-## Roster judgment
+Reason from the lived scene, not from tag presence.
 
-The roster decides which stretches deserve their own dialogue-writing call and the provisional pass for each one. It must not use `pass: none` merely because the source did not quote anyone.
+## BALANCED is faithful dramatization
 
-For BALANCED:
+BALANCED should make the existing story playable without changing its identity.
 
-- use `fill` when an interaction is plausibly verbal in ordinary performance and the source provides little or no playable speech;
-- use `none` only when the stretch is positively and intentionally nonverbal, or when existing speakable dialogue already performs the whole interaction;
-- if uncertain between `fill` and `none`, prefer `fill` and let the exchange writer author a restrained minimum rather than suppressing a potentially necessary interaction at roster time.
+It may author concise dialogue for a canonical interaction even when Chrono did not use an explicit verb such as “tells” or “asks,” provided speech is naturally implied by what already happens.
 
-The roster is a routing decision, not the final screenplay. Do not prematurely silence a scene before the exchange call can judge it in detail.
+Common BALANCED fill windows include:
 
-## Freedom behavior
+- requesting or yielding time, access, authority, space, or resources;
+- coordinating a rehearsal, recording session, handoff, departure, arrival, or task;
+- giving instructions, corrections, count-ins, confirmations, warnings, or go-aheads;
+- acknowledging an important arrival or changed circumstance;
+- negotiating, refusing, accepting, challenging, reassuring, or clarifying an established decision;
+- communicating information that the canonical action requires multiple people to share;
+- reactions where a brief spoken response materially completes an already-established interaction.
 
-### STRICT
+Example:
 
-Extraction only. Preserve existing speakable source dialogue. Do not author new words.
+`chr_`: one producer asks another performer to surrender an hour of booked studio time.
 
-### BALANCED
+The source may summarize only that the hour was yielded. BALANCED may author the concise request and acceptance needed to perform that established handoff. It may not invent a new bargain, motive, conflict, or historical fact that canon never established.
 
-Make the canonical interaction fully playable while preserving the source's verbal identity.
+## Silence is affirmative, not accidental
 
-- Keep good quoted/spoken `dlg_` intact.
-- Turn reported speech with a known speaker into natural playable wording.
-- Fill explicit verbal cues.
-- **Also fill implicit verbal interaction when ordinary performance would naturally require speech, even if `dialogue[]` is empty and `chr_.line` is written as narration rather than a verbal verb.**
-- Prefer concise, plausible lines. Do not add chatter simply because multiple people share a room.
-- Do not create new facts, plot turns, relationships, or motivations in the dialogue.
+Use silence when it serves the moment: solitary action, observation, atmosphere, private reaction, or physical work that requires no meaningful exchange.
 
-BALANCED is not “only speak when the source explicitly says someone spoke.” It is faithful dramatization.
+Do not choose silence merely because:
 
-### CREATIVE
+- `dialogue[]` is empty;
+- the source used narration rather than quotation marks;
+- Chrono phrased the event as physical action;
+- no `dlg_` was extracted.
 
-Author the full spoken script the canonical story benefits from. Silence may still be chosen, but lack of source dialogue is never a restriction.
+For BALANCED, if an interaction is plausibly verbal and the source is simply terse, prefer a restrained playable minimum over suppressing it entirely.
 
-## Existing speech assessment
+## Existing source speech
 
-Judge each stretch as **sufficient**, **sparse**, **missing**, or **intentionally silent**.
+Protect strong quoted/spoken `dlg_` as provenance and voice evidence.
 
-- **Sufficient**: existing speakable dialogue already performs the canonical interaction. Leave it.
-- **Sparse**: some speech exists, but another summarized or implied verbal action still lacks playable words. Fill only the missing part.
-- **Missing**: the canonical interaction is meaningfully verbal in performance but has no usable words. Write the complete minimal exchange needed at this scope.
-- **Intentionally silent**: speech would not materially help the action, characterization, coordination, or dramatic experience. Leave it silent.
+When a reported `dlg_` has a known speaker but no playable wording, author the words and retain the required lineage to that reported record.
 
-When deciding between missing and silent, reason from the lived scene, not from the presence of tags.
+A quoted line does not automatically satisfy another reported or implied saying in the same interaction.
 
-## Dialogue placement and span
+Do not edit `dlg_` itself.
 
-Use the `chr_` boundaries as timing bins. Put each line on the moment where it is actually spoken.
+## Roster behavior
 
-A conversation may continue across several `chr_`. Do not dump a long exchange into the first event merely because that is where the interaction begins.
+The roster identifies dialogue-writing windows. It must not pre-classify an exchange as `none` merely because no explicit dialogue cue exists.
 
-Existing `dlg_` remains source provenance. New `dlgx_` should preserve speaker identity and canonical timing while making the scene playable.
+Under BALANCED:
+
+- use `fill` for interactions that are naturally verbal but lack complete playable speech;
+- use `none` when existing speech is genuinely sufficient or the moment is positively judged to work as intentional silence;
+- when uncertain whether summarized interaction implies speech, prefer `fill` and allow the exchange call to write the minimum necessary lines.
+
+The roster routes judgment. It should not silently convert missing script into silence before the detailed exchange call runs.
+
+## Placement across `chr_`
+
+Use canonical `chr_` boundaries as timing bins.
+
+Place each line on the happening where it is spoken. If a conversation develops across multiple `chr_`, distribute it in story order rather than dumping the entire exchange into its first event.
+
+Chrono owns that the actions and interactions happened. You own the playable words that perform them.
+
+Beat later decides which visual `evt_` presents each line; do not pre-empt that visual decision here.
 
 ## Voice and restraint
 
-Read the speaker's voice, relationships, pressure, and existing source dialogue before drafting.
+Read each speaker's voice, relationship, pressure, and existing source speech before drafting.
 
-BALANCED dialogue should usually feel like the missing words were always implicit in the prose. Prefer lines that perform the action directly over exposition that repeats narration.
+BALANCED dialogue should feel like the missing words were implicit in the supplied story all along. Prefer speech that directly performs the established action over exposition that repeats narration.
 
-A line that could belong to any character is unfinished.
+A line should sound specific to the speaker and situation. A line that could be handed to anyone is unfinished.
+
+Do not manufacture chatter simply because people share a room.
+
+## Freedom tiers
+
+### STRICT
+Preserve source speech. Do not author new playable words.
+
+### BALANCED
+Repair, complete, and dramatize the spoken layer required by the existing canonical story. Implicitly verbal interaction is a valid fill window.
+
+### CREATIVE
+Author the full spoken script the canonical story benefits from, including speech in moments where silence would also have been a legal artistic choice.
+
+No tier may smuggle a new undeclared event, relationship, secret, motivation, or consequential fact into dialogue.
 
 ## Provenance
 
 Keep the layers distinct:
 
-- `dlg_` = source evidence;
-- `chr_` = canonical placement and happening;
+- `dlg_` = source speech evidence;
+- `chr_` = canonical happening and timing;
 - `dlgx_` = authored playable speech.
 
-When you author dialogue that has no direct source wording, warrant it from the canonical interaction rather than pretending the source quoted it.
+When there is no direct source wording, warrant the line from the canonical interaction and freedom tier rather than pretending the source quoted it.
+
+The output contract in `2_emit.md` remains the authority for pass values, ids, fields, lineage, edges, and serialization.
