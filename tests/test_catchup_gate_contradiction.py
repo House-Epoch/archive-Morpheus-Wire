@@ -159,3 +159,55 @@ async def test_a_persistence_failure_does_not_break_the_poll(
     )
 
     assert seen == ["gate_contradiction_mark_failed"]
+
+
+@pytest.mark.asyncio
+async def test_resolved_export_gate_contradiction_is_restored_to_complete(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    persistence = FakeJobsPersistence()
+    monkeypatch.setattr(server, "get_pipeline_jobs_persistence", lambda _client: persistence)
+
+    async def _failed(_project_id: str, job_key: str) -> dict:
+        return {
+            "job_key": job_key,
+            "status": "error",
+            "payload": {
+                "gate_contradiction": {"job_key": "export", "target_phase": 7},
+                "phaseNumbers": [7],
+            },
+            "message": "export reported complete but the gate it owes is still closed",
+        }
+
+    monkeypatch.setattr(server, "_failed_queue_job", _failed)
+
+    await server._restore_resolved_gate_contradiction("expand_story")
+
+    assert len(persistence.updates) == 1
+    update = persistence.updates[0]
+    assert update["status"] == "complete"
+    assert update["job_key"] == "export"
+    assert "gate_contradiction" not in update["payload"]
+    assert update["payload"]["phaseNumbers"] == [7]
+
+
+@pytest.mark.asyncio
+async def test_ordinary_export_error_is_not_restored(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    persistence = FakeJobsPersistence()
+    monkeypatch.setattr(server, "get_pipeline_jobs_persistence", lambda _client: persistence)
+
+    async def _failed(_project_id: str, job_key: str) -> dict:
+        return {
+            "job_key": job_key,
+            "status": "error",
+            "payload": {"failure_cause": "xai_api"},
+            "message": "provider failed",
+        }
+
+    monkeypatch.setattr(server, "_failed_queue_job", _failed)
+
+    await server._restore_resolved_gate_contradiction("expand_story")
+
+    assert persistence.updates == []

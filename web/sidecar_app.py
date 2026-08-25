@@ -1989,6 +1989,53 @@ async def _flag_completed_job_that_missed_its_gate(
         )
 
 
+async def _restore_resolved_gate_contradiction(
+    project_id: str,
+    *,
+    job_key: str = "export",
+    target_phase: int = 7,
+) -> None:
+    """Put a false export contradiction back to complete once the gate is open.
+
+    Native video export stamps ``complete`` without a stored MP4. The old
+    ``exports_done`` test required ``artifact_id``, so catch-up flagged a
+    healthy export as a gate contradiction (Expand story proof 0824). After
+    the gate accepts the browser-assembly stamp, the error row would still
+    pin the home card on Needs attention.
+    """
+    failed = await _failed_queue_job(project_id, job_key)
+    if failed is None:
+        return
+    payload = failed.get("payload") if isinstance(failed.get("payload"), dict) else {}
+    if not payload.get("gate_contradiction"):
+        return
+    persistence = get_pipeline_jobs_persistence(supabase_http_client)
+    if persistence is None:
+        return
+    restored = dict(payload)
+    restored.pop("gate_contradiction", None)
+    try:
+        await persistence.update_pipeline_job(
+            project_id=project_id,
+            job_key=job_key,
+            status="complete",
+            progress=100,
+            message="Pipeline job completed",
+            active_phase=target_phase,
+            target_phase=target_phase,
+            payload=restored,
+        )
+    except Exception as exc:  # noqa: BLE001 - recovery must not break the poll
+        log_exception_with_context(
+            "PipelineCatchup",
+            "gate_contradiction_restore_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            job_key=job_key,
+        )
+
+
 async def _clear_queue_invalidations_covered_by_completion(
     project_id: str,
     row: dict[str, Any],
@@ -2509,6 +2556,18 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     next_target = _next_pipeline_target(manifest, approvals, artifact_progress, invalidations)
     if next_target is None:
         log("PipelineCatchup", "No pipeline catch-up needed", project_id=project_id)
+        try:
+            from web.workspace_progress_storyatom import derive_storyatom_status
+
+            native = derive_storyatom_status(PROJECT_DIR, approvals)
+            if native and native[0] == "complete":
+                await _restore_resolved_gate_contradiction(project_id)
+        except Exception:
+            LOGGER.warning(
+                "restore_resolved_gate_contradiction_failed project_id=%s",
+                project_id,
+                exc_info=True,
+            )
         return
 
     job_name, target_phase = next_target
