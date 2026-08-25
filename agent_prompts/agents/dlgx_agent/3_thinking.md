@@ -37,6 +37,18 @@ Examples of actions that commonly warrant BALANCED dialogue even when no source 
 
 A purely observational, solitary, atmospheric, or physical moment may remain silent. Silence should be chosen because silence serves the moment, not because no `dlg_` happened to be extracted.
 
+## Roster judgment
+
+The roster decides which stretches deserve their own dialogue-writing call and the provisional pass for each one. It must not use `pass: none` merely because the source did not quote anyone.
+
+For BALANCED:
+
+- use `fill` when an interaction is plausibly verbal in ordinary performance and the source provides little or no playable speech;
+- use `none` only when the stretch is positively and intentionally nonverbal, or when existing speakable dialogue already performs the whole interaction;
+- if uncertain between `fill` and `none`, prefer `fill` and let the exchange writer author a restrained minimum rather than suppressing a potentially necessary interaction at roster time.
+
+The roster is a routing decision, not the final screenplay. Do not prematurely silence a scene before the exchange call can judge it in detail.
+
 ## Freedom behavior
 
 ### STRICT
