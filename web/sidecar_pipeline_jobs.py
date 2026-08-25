@@ -85,6 +85,97 @@ def row_is_revision_retrack(row: dict[str, Any] | None) -> bool:
     return "story changes were detected" in message or "revision changed" in message
 
 
+PREREQUISITE_REFUSAL_CAUSE = "worker_prerequisite_incomplete"
+PREREQUISITE_RECOVERY_WAIT_COPY = (
+    "An earlier stage finished. Waiting to continue this step."
+)
+_CONSUMER_REQUIRED_FACTS = {
+    "script_generation": "references_complete",
+    "frame_generation": "beats_compiled",
+}
+
+
+def row_is_prerequisite_refusal(row: dict[str, Any] | None) -> bool:
+    """True when the worker refused to start because an upstream stage looked incomplete.
+
+    That refusal is a supervisor wait, not a creative failure. Once the
+    durable producer fact is true, catchup may re-enqueue the consumer
+    instead of asking the member to Retry.
+    """
+    if not isinstance(row, dict):
+        return False
+    payload = _row_payload_dict(row)
+    execution = row.get("execution") if isinstance(row.get("execution"), dict) else {}
+    haystack = " ".join(
+        str(part or "").strip().lower()
+        for part in (
+            payload.get("failure_cause"),
+            payload.get("failureCause"),
+            payload.get("reason_code"),
+            payload.get("reasonCode"),
+            payload.get("wait_reason"),
+            payload.get("waitReason"),
+            payload.get("exception_message"),
+            row.get("failureCause"),
+            row.get("waitReason"),
+            row.get("reason_code"),
+            execution.get("reasonCode"),
+            row.get("message"),
+            payload.get("message"),
+        )
+        if str(part or "").strip()
+    )
+    return PREREQUISITE_REFUSAL_CAUSE in haystack
+
+
+def consumer_producer_fact_ready(project_dir: Path, job_key: str) -> bool:
+    """Whether the durable producer fact for this consumer job is already true."""
+    required_fact: str | None
+    if job_key == "script_generation":
+        required_fact = _CONSUMER_REQUIRED_FACTS["script_generation"]
+    elif job_key == "frame_generation":
+        required_fact = _CONSUMER_REQUIRED_FACTS["frame_generation"]
+    elif job_key == "video_generation":
+        try:
+            from pipeline.storyatom.adapter import storyatom_authors_pages
+
+            required_fact = (
+                "stage4_packaged"
+                if storyatom_authors_pages(project_dir)
+                else "frames_rendered"
+            )
+        except Exception:
+            required_fact = "frames_rendered"
+    else:
+        return False
+    try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        story_atom = open_story_atom_graph(project_dir)
+        if not story_atom.ready:
+            return False
+        return bool(story_atom.gate_facts().get(required_fact))
+    except Exception:
+        return False
+
+
+def failed_job_blocks_automatic_catchup(
+    row: dict[str, Any] | None,
+    *,
+    producer_fact_ready: bool,
+) -> bool:
+    """Whether an error row should keep catchup from re-enqueueing.
+
+    Genuine provider/credit failures still need an explicit Retry. A stale
+    prerequisite refusal does not, once the producer fact later completed.
+    """
+    if row is None:
+        return False
+    if row_is_prerequisite_refusal(row) and producer_fact_ready:
+        return False
+    return True
+
+
 def producer_job_blocks_approval(
     row: dict[str, Any] | None,
     *,
@@ -92,13 +183,16 @@ def producer_job_blocks_approval(
 ) -> bool:
     """Whether a producer queue row should keep the next review gate closed.
 
-    A leftover running/error row that is only retracing a new authoring
-    revision must not block once the durable gate fact is already true.
+    Durable completion facts outrank leftover attempts. A leftover error,
+    or a running row that is only retracing a new authoring revision, must
+    not block once the durable gate fact is already true.
     """
     if row is None:
         return not fact_true
     status = str(row.get("status") or "").strip().lower()
     if status in {"complete", "completed", "success", "succeeded"}:
+        return False
+    if fact_true and status in {"error", "failed"}:
         return False
     if fact_true and row_is_revision_retrack(row):
         return False

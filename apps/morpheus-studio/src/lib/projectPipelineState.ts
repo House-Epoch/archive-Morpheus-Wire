@@ -40,12 +40,15 @@ export function isHistoricalPipelineFailure(
   execution?: {
     statusClass?: string | null;
     reasonCode?: string | null;
+    action?: string | null;
   } | null,
 ): boolean {
   if (!execution) return false;
   return (
     execution.statusClass === 'failed_nonblocking' ||
-    execution.reasonCode === 'historical_failed_attempt'
+    execution.reasonCode === 'historical_failed_attempt' ||
+    (execution.reasonCode === 'worker_prerequisite_incomplete' &&
+      execution.action === 'wait')
   );
 }
 
@@ -71,6 +74,15 @@ export function projectPipelineAttention(
   }
 
   const execution = job.execution;
+  if (isHistoricalPipelineFailure(execution)) {
+    return {
+      tone: 'waiting',
+      label: executionStateLabel(execution) || 'Waiting',
+      detail:
+        execution?.displayMessage ||
+        'An earlier attempt failed. The durable result later completed.',
+    };
+  }
   if (execution?.state === 'replanning') {
     return {
       tone: 'waiting',

@@ -78,6 +78,16 @@ _JOB_TO_STAGE = {
     "export": "export",
 }
 
+CONSUMER_UPSTREAM_OPERATIONS = {
+    "script_generation": ("reference_build",),
+    "frame_generation": ("script_generation",),
+    "video_generation": ("script_generation", "frame_generation"),
+}
+PREREQUISITE_REFUSAL_CODE = "worker_prerequisite_incomplete"
+PREREQUISITE_RECOVERY_WAIT_COPY = (
+    "An earlier stage finished. Waiting to continue this step."
+)
+
 _STAGE_TO_JOB = {
     "outline": ("atom_outline", 1),
     "entity": ("preproduction_build", 3),
@@ -200,11 +210,31 @@ def _job_codes(job: Mapping[str, Any]) -> str:
         execution.get("reasonCode"),
         payload.get("failureClass"),
         payload.get("failure_class"),
+        payload.get("failure_cause"),
+        payload.get("failureCause"),
         payload.get("error"),
         payload.get("code"),
+        job.get("failureCause"),
         job.get("message"),
     ]
     return " ".join(_text(part).lower() for part in parts if _text(part))
+
+
+def job_is_prerequisite_refusal(job: Mapping[str, Any] | None) -> bool:
+    """True when a consumer row failed only because an upstream stage looked unread."""
+    if not isinstance(job, dict):
+        return False
+    return PREREQUISITE_REFUSAL_CODE in _job_codes(job)
+
+
+def upstream_operations_complete(
+    operation: str,
+    complete_by_operation: Mapping[str, bool],
+) -> bool:
+    upstream = CONSUMER_UPSTREAM_OPERATIONS.get(operation)
+    if not upstream:
+        return False
+    return all(bool(complete_by_operation.get(key)) for key in upstream)
 
 
 def classify_job(
@@ -895,6 +925,25 @@ def apply_classifications_to_workers(
             execution["displayMessage"] = classified.display_message
             execution["action"] = "none"
             worker["message"] = classified.display_message
+        elif (
+            classified.status == STATUS_FAILED_BLOCKING
+            and job_is_prerequisite_refusal(worker)
+            and upstream_operations_complete(operation, complete_by_operation)
+        ):
+            execution["state"] = "blocked"
+            execution["statusClass"] = STATUS_WAITING
+            execution["blocking"] = False
+            execution["retryable"] = False
+            execution["action"] = "wait"
+            execution["reasonCode"] = PREREQUISITE_REFUSAL_CODE
+            execution["displayMessage"] = PREREQUISITE_RECOVERY_WAIT_COPY
+            execution["resolutionAction"] = "wait_producer_ready"
+            worker["message"] = PREREQUISITE_RECOVERY_WAIT_COPY
+            worker["waitReason"] = PREREQUISITE_REFUSAL_CODE
+            worker["statusClass"] = STATUS_WAITING
+            worker["blocking"] = False
+            worker["execution"] = execution
+            continue
         worker["execution"] = execution
         worker["statusClass"] = classified.status
         worker["blocking"] = classified.blocking
@@ -929,6 +978,8 @@ __all__ = [
     "classify_job",
     "evaluate",
     "evaluate_progression",
+    "job_is_prerequisite_refusal",
     "next_pipeline_job",
+    "upstream_operations_complete",
     "uses_legacy_prelaunch",
 ]

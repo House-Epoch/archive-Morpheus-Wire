@@ -211,4 +211,53 @@ describe('Navigation revision recovery precedence', () => {
     });
     expect(API.workers.cancelAll).not.toHaveBeenCalled();
   });
+
+  it('does not show Retry for a leftover prerequisite refusal after the producer finished', () => {
+    const historicalReference: WorkerStatus = {
+      id: 'reference_build',
+      name: 'Reference build',
+      status: 'error',
+      progress: 100,
+      message: 'An earlier attempt failed. The durable result later completed.',
+      execution: {
+        state: 'failed',
+        reasonCode: 'historical_failed_attempt',
+        displayMessage: 'An earlier attempt failed. The durable result later completed.',
+        action: 'none',
+        retryable: false,
+        statusClass: 'failed_nonblocking',
+      },
+    };
+    const waitingScript: WorkerStatus = {
+      id: 'script_generation',
+      name: 'Script',
+      status: 'error',
+      progress: 100,
+      message: 'An earlier stage finished. Waiting to continue this step.',
+      waitReason: 'worker_prerequisite_incomplete',
+      execution: {
+        state: 'blocked',
+        reasonCode: 'worker_prerequisite_incomplete',
+        displayMessage: 'An earlier stage finished. Waiting to continue this step.',
+        action: 'wait',
+        retryable: false,
+        statusClass: 'waiting',
+        resolutionAction: 'wait_producer_ready',
+      },
+    };
+    useMorpheusStore.setState({
+      currentProject: { ...project, status: 'generating_script', progress: 62 },
+      workers: [historicalReference, waitingScript],
+      executionState: waitingScript.execution ?? null,
+    });
+    vi.mocked(API.workers.getStatus).mockResolvedValue([
+      historicalReference,
+      waitingScript,
+    ]);
+    render(<Navigation />);
+
+    const button = screen.getByTestId('workflow-continue-button') as HTMLButtonElement;
+    expect(button.textContent?.toLowerCase()).not.toContain('retry');
+    expect(button.textContent?.toLowerCase()).not.toContain('try again');
+  });
 });

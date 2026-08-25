@@ -4,6 +4,8 @@ import {
   STATUS_UNAVAILABLE_WORKER_ID,
   fallbackWorkers,
   getWorkerDisplayState,
+  isPipelineRecoveryWait,
+  isPrerequisiteRecoveryWait,
   isRetryCurrentRevisionExecution,
   isRevisionRetrackWait,
   isStatusUnavailableWorker,
@@ -65,6 +67,20 @@ describe('workerStatusUnavailable', () => {
       revisionState: 'replanned',
       resolutionAction: 'execute_current_revision',
     };
+    expect(isRetryCurrentRevisionExecution(execution)).toBe(false);
+  });
+
+  it('treats a recovered prerequisite refusal as a wait, not a retry', () => {
+    const execution = {
+      state: 'blocked' as const,
+      reasonCode: 'worker_prerequisite_incomplete',
+      displayMessage: 'An earlier stage finished. Waiting to continue this step.',
+      action: 'wait' as const,
+      retryable: false,
+      resolutionAction: 'wait_producer_ready',
+    };
+    expect(isPrerequisiteRecoveryWait(execution)).toBe(true);
+    expect(isPipelineRecoveryWait(execution)).toBe(true);
     expect(isRetryCurrentRevisionExecution(execution)).toBe(false);
   });
 

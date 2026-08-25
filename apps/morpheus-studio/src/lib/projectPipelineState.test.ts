@@ -111,6 +111,16 @@ describe('isHistoricalPipelineFailure', () => {
       statusClass: 'blocking',
       reasonCode: 'provider_error',
     })).toBe(false);
+    expect(isHistoricalPipelineFailure({
+      statusClass: 'failed_blocking',
+      reasonCode: 'worker_prerequisite_incomplete',
+      action: 'wait',
+    })).toBe(true);
+    expect(isHistoricalPipelineFailure({
+      statusClass: 'failed_blocking',
+      reasonCode: 'worker_prerequisite_incomplete',
+      action: 'retry',
+    })).toBe(false);
     expect(isHistoricalPipelineFailure(null)).toBe(false);
   });
 });
