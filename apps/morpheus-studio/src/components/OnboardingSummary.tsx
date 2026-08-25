@@ -282,6 +282,12 @@ export function OnboardingSummary({ projectId }: OnboardingSummaryProps) {
             <dd>{scopeLabel(concept.creativityLevel)}</dd>
           </div>
         ) : null}
+        {concept?.expandPrompt ? (
+          <div>
+            <dt>Expand story</dt>
+            <dd>On</dd>
+          </div>
+        ) : null}
         {concept?.genre ? (
           <div>
             <dt>Genre</dt>

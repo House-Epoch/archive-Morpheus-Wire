@@ -1674,6 +1674,7 @@ export const CreativeConceptAPI = {
     frameBudget?: number | string;
     /** Legacy: beats × 6 → frameBudget when frameBudget omitted. */
     beatCount?: number | string;
+    expandPrompt?: boolean;
     creativityLevel: CreativityLevel;
     visualReferences?: VisualReferenceSeed[];
   }): Promise<CreativeConcept> =>

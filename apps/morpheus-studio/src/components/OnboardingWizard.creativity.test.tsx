@@ -73,4 +73,19 @@ describe('OnboardingWizard creative freedom', () => {
     expect(screen.getByTestId('onboarding-creativity-balanced').getAttribute('aria-checked')).toBe('false');
     expect(useMorpheusStore.getState().creativityLevel).toBe('creative');
   });
+
+  it('lets Expand story be checked unless Stick to it is selected', () => {
+    render(<OnboardingWizard />);
+    goToCreativityStep();
+
+    const toggle = screen.getByTestId('onboarding-expand-story');
+    const checkbox = toggle.querySelector('input') as HTMLInputElement;
+    expect(checkbox.checked).toBe(false);
+    fireEvent.click(checkbox);
+    expect(checkbox.checked).toBe(true);
+
+    fireEvent.click(screen.getByTestId('onboarding-creativity-strict'));
+    expect((toggle.querySelector('input') as HTMLInputElement).checked).toBe(false);
+    expect((toggle.querySelector('input') as HTMLInputElement).disabled).toBe(true);
+  });
 });

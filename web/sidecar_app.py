@@ -1219,6 +1219,7 @@ def _creative_concept_payload(project_id: str) -> dict[str, Any]:
         "mediaStylePrefix": str(onboarding.get("mediaStylePrefix") or ""),
         "projectScopes": project_scopes,
         "frameBudget": onboarding.get("frameBudget") or "auto",
+        "expandPrompt": bool(onboarding.get("expandPrompt") or onboarding.get("expand_prompt")),
         "creativityLevel": str(onboarding.get("creativeFreedom") or ""),
         "conceptSubmittedAt": str(onboarding.get("conceptSubmittedAt") or ""),
     }

@@ -456,6 +456,17 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
         # client/opt-in value when already present on the onboarding payload.
         if not str(onboarding.get("storyEngine") or onboarding.get("story_engine") or "").strip():
             onboarding["storyEngine"] = STORY_ENGINE_STORYATOM
+        if "expandPrompt" in payload or "expand_prompt" in payload:
+            raw_expand = payload.get("expandPrompt", payload.get("expand_prompt"))
+            if isinstance(raw_expand, bool):
+                onboarding["expandPrompt"] = raw_expand
+            else:
+                onboarding["expandPrompt"] = str(raw_expand or "").strip().lower() in {
+                    "1",
+                    "true",
+                    "yes",
+                    "on",
+                }
         if payload.get("creativityLevel"):
             creativity = str(payload["creativityLevel"]).strip().lower()
             if creativity == "unbounded":

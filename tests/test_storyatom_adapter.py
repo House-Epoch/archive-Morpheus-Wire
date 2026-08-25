@@ -23,9 +23,12 @@ from pipeline.storyatom.adapter import (
     StoryAtomStageError,
     StoryAtomUnavailableError,
     SubprocessStoryAtomEngine,
+    EXPAND_PROMPT_WAVE,
     map_creative_freedom,
     map_scope,
     package_wiki,
+    project_expand_prompt,
+    stage1_waves_for_config,
     run_stage1,
     run_stage3,
     run_stage4,
@@ -122,6 +125,21 @@ def test_scope_and_freedom_vocabulary_mapping() -> None:
     assert map_creative_freedom("") == "balanced"
 
 
+def test_expand_prompt_is_off_until_the_wizard_asks() -> None:
+    assert project_expand_prompt({}) is False
+    assert project_expand_prompt({"expandPrompt": True}) is True
+    assert project_expand_prompt({"expand_prompt": "yes"}) is True
+    assert stage1_waves_for_config("feature-length", {}) == STAGE1_WAVES
+    assert stage1_waves_for_config(
+        "feature-length",
+        {"expandPrompt": True, "creativeFreedom": "balanced"},
+    ) == (EXPAND_PROMPT_WAVE, *STAGE1_WAVES)
+    assert stage1_waves_for_config(
+        "feature-length",
+        {"expandPrompt": True, "creativeFreedom": "strict"},
+    ) == STAGE1_WAVES
+
+
 def test_layered_video_waves_are_produce_only_not_stage4() -> None:
     """MW video phase owns 9->10->11; frame stage 4 must not run them."""
     assert all(wave not in STAGE4_WAVES for wave in ("9", "10", "11"))
@@ -174,6 +192,26 @@ def test_run_stage1_subprocess_contract(tmp_path: Path, monkeypatch: pytest.Monk
         assert env["PYTHONIOENCODING"] == "utf-8"
         assert call["cwd"] == str(vendors_root() / "story_atom")
         assert call["timeout"] == pytest.approx(3600.0)
+
+
+def test_run_stage1_passes_expand_prompt_when_onboarding_asks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path)
+    config_path = project / "source_files" / "onboarding_config.json"
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    config["expandPrompt"] = True
+    config_path.write_text(json.dumps(config, indent=2), encoding="utf-8")
+    recorder = _RunRecorder()
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
+
+    result = run_stage1(project, SubprocessStoryAtomEngine())
+
+    assert result.ok is True
+    intake, run, _package = recorder.calls
+    assert "--expand-prompt" in intake["command"]
+    wave_end = run["command"].index("--gate")
+    assert run["command"][7:wave_end] == [EXPAND_PROMPT_WAVE, *STAGE1_WAVES]
 
 
 def test_run_stage1_skips_intake_when_source_grid_exists(

@@ -50,6 +50,7 @@ logger = logging.getLogger(__name__)
 #
 # Story Atom's roster is untouched by this: wave 4 is still `scene_agent` and
 # still runs before beats. Only how far Morpheus advances per phase changed.
+EXPAND_PROMPT_WAVE = "0.5"
 STAGE1_WAVES: tuple[str, ...] = (
     "1", "2", "2.2", "2.5", "2.7", "3", "3.2", "3.4", "3.5",
 )
@@ -205,6 +206,29 @@ def map_scope(wire_scope: str) -> str:
 
 def map_creative_freedom(wire_freedom: str) -> str:
     return WIRE_FREEDOM_TO_STORYATOM.get(str(wire_freedom or "").strip().lower(), "balanced")
+
+
+def project_expand_prompt(config: dict | None) -> bool:
+    """Whether the wizard asked Story Atom to run expand_prompt_agent."""
+    if not isinstance(config, dict):
+        return False
+    raw = config.get("expandPrompt", config.get("expand_prompt"))
+    if isinstance(raw, bool):
+        return raw
+    return str(raw or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def stage1_waves_for_config(storyatom_scope: str, config: dict | None) -> tuple[str, ...]:
+    """Stage 1 waves, with optional wave 0.5 when expand-prompt is on and not STRICT."""
+    waves = stage_phases(storyatom_scope)[0]
+    if not project_expand_prompt(config):
+        return waves
+    freedom = map_creative_freedom(str((config or {}).get("creativeFreedom") or ""))
+    if freedom == "strict":
+        return waves
+    if EXPAND_PROMPT_WAVE in waves:
+        return waves
+    return (EXPAND_PROMPT_WAVE, *waves)
 
 
 def project_frame_budget_int(project_dir: Path | str, config: dict | None = None) -> int | None:
@@ -446,7 +470,7 @@ def _spawn_streaming(command: Sequence[str], *, cwd: str, env: dict[str, str], t
 
 class StoryAtomEngine(ABC):
     @abstractmethod
-    def intake(self, *, sandbox_root: Path, project_id: str, name: str, files: Sequence[Path], freedom: str = "", scope: str = "", frame_budget: int | None = None) -> StoryAtomRunResult:
+    def intake(self, *, sandbox_root: Path, project_id: str, name: str, files: Sequence[Path], freedom: str = "", scope: str = "", frame_budget: int | None = None, expand_prompt: bool = False) -> StoryAtomRunResult:
         pass
 
     @abstractmethod
@@ -519,7 +543,7 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
             stdout_tail=_tail(out_text), stderr_tail=_tail(err_text),
         )
 
-    def intake(self, *, sandbox_root: Path, project_id: str, name: str, files: Sequence[Path], freedom: str = "", scope: str = "", frame_budget: int | None = None) -> StoryAtomRunResult:
+    def intake(self, *, sandbox_root: Path, project_id: str, name: str, files: Sequence[Path], freedom: str = "", scope: str = "", frame_budget: int | None = None, expand_prompt: bool = False) -> StoryAtomRunResult:
         args: list[str] = ["intake", *[str(Path(item).resolve()) for item in files], "--name", name, "--project-id", project_id]
         if freedom:
             args += ["--freedom", freedom]
@@ -527,6 +551,8 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
             args += ["--scope", scope]
         if frame_budget is not None and int(frame_budget) > 0:
             args += ["--frame-budget", str(int(frame_budget))]
+        if expand_prompt:
+            args += ["--expand-prompt"]
         return self._invoke(args, sandbox_root=sandbox_root, project_id=project_id)
 
     def run_waves(self, *, sandbox_root: Path, project_id: str, waves: Sequence[str], frame_budget: int | None = None) -> StoryAtomRunResult:
@@ -687,11 +713,19 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
         files = select_intake_files(root)
         if not files:
             raise StoryAtomStageError(f"no ingestable source files found under {root / 'source_files'}")
-        intake_result = engine.intake(sandbox_root=sandbox, project_id=project_id, name=str(config.get("projectName") or root.name), files=files,
-                                      freedom=map_creative_freedom(str(config.get("creativeFreedom") or "")), scope=scope, frame_budget=budget)
+        intake_result = engine.intake(
+            sandbox_root=sandbox,
+            project_id=project_id,
+            name=str(config.get("projectName") or root.name),
+            files=files,
+            freedom=map_creative_freedom(str(config.get("creativeFreedom") or "")),
+            scope=scope,
+            frame_budget=budget,
+            expand_prompt=project_expand_prompt(config),
+        )
         if not intake_result.ok:
             return intake_result
-    waves = stage_phases(scope)[0]
+    waves = stage1_waves_for_config(scope, config)
     result = engine.run_waves(sandbox_root=sandbox, project_id=project_id, waves=waves, frame_budget=budget)
     if not result.ok and wrap_bags_unpaid(result):
         # Location_agent declared places and the write layer refused them.
@@ -864,6 +898,7 @@ __all__ = [
     "StoryAtomRevisionError", "current_authoring_revision",
     "StoryAtomUnavailableError", "SubprocessStoryAtomEngine", "WIRE_FREEDOM_TO_STORYATOM", "WIRE_SCOPE_TO_STORYATOM",
     "installed_story_atom_ref", "load_generation_packages", "intake_complete", "map_creative_freedom", "map_scope",
+    "EXPAND_PROMPT_WAVE", "project_expand_prompt", "stage1_waves_for_config",
     "package_wiki", "project_frame_budget_int", "project_scope", "project_wiki_slug", "stage_phases", "stage_waves",
     "stage1_complete", "stage3_complete", "stage4_complete", "stage4_package_complete", "run_stage1", "run_stage3",
     "wrap_bags_unpaid",
