@@ -2549,6 +2549,14 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
                 failed_job,
                 producer_fact_ready=producer_ready,
             ):
+                recovered_producer = await _recover_stale_producer_after_prerequisite_refusal(
+                    project_id,
+                    job_name,
+                    failed_job,
+                    approvals=approvals,
+                )
+                if recovered_producer:
+                    return
                 log(
                     "PipelineCatchup",
                     "Skipped automatic catch-up because the latest queue job failed and requires an explicit retry",
@@ -2617,6 +2625,79 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
             job_name=job_name,
             target_phase=target_phase,
         )
+
+
+async def _recover_stale_producer_after_prerequisite_refusal(
+    project_id: str,
+    job_name: str,
+    failed_job: dict[str, Any],
+    *,
+    approvals: dict[str, Any],
+) -> bool:
+    """Replan the stale producer instead of asking the member to Retry the consumer."""
+    from web.sidecar_pipeline_jobs import (
+        producer_recovery_for_consumer,
+        row_is_prerequisite_refusal,
+        stale_lane_retry_targets,
+    )
+
+    if not row_is_prerequisite_refusal(failed_job):
+        return False
+    spec = producer_recovery_for_consumer(job_name)
+    if spec is None:
+        return False
+    producer_key, producer_phase, lane = spec
+    try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+        from pipeline.storyatom.recovery import reconcile_storyatom_production
+
+        story_atom = open_story_atom_graph(PROJECT_DIR)
+        recovered = reconcile_storyatom_production(
+            PROJECT_DIR,
+            graph=story_atom,
+            approvals=approvals,
+        )
+    except Exception as exc:  # noqa: BLE001 - catchup must stay non-fatal
+        log_exception_with_context(
+            "PipelineCatchup",
+            "prerequisite_producer_recovery_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            job_name=job_name,
+        )
+        return False
+    targets = stale_lane_retry_targets(recovered, lane)
+    if not targets:
+        return False
+    log(
+        "PipelineCatchup",
+        "Recovering stale producer after a leftover consumer prerequisite refusal",
+        project_id=project_id,
+        job_name=job_name,
+        producer_key=producer_key,
+        retry_targets=targets,
+    )
+    try:
+        await _spawn_pipeline_phase_job(
+            producer_key,
+            producer_phase,
+            retry_targets=targets,
+            **_pipeline_spawn_kwargs(producer_key, producer_phase),
+        )
+    except HTTPException as exc:
+        blocked = _spend_block_reason(exc)
+        if blocked is None:
+            raise
+        log(
+            "PipelineCatchup",
+            f"Producer recovery paused: {blocked}",
+            project_id=project_id,
+            job_name=job_name,
+            producer_key=producer_key,
+        )
+        return False
+    return True
 
 
 async def _repair_approval_frontier_if_needed(project_id: str) -> bool:

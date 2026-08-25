@@ -928,7 +928,6 @@ def apply_classifications_to_workers(
         elif (
             classified.status == STATUS_FAILED_BLOCKING
             and job_is_prerequisite_refusal(worker)
-            and upstream_operations_complete(operation, complete_by_operation)
         ):
             execution["state"] = "blocked"
             execution["statusClass"] = STATUS_WAITING

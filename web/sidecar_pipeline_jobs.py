@@ -93,6 +93,19 @@ _CONSUMER_REQUIRED_FACTS = {
     "script_generation": "references_complete",
     "frame_generation": "beats_compiled",
 }
+_CONSUMER_PRODUCER_RECOVERY = {
+    "script_generation": ("reference_build", 4, "references"),
+    "frame_generation": ("script_generation", 5, "script"),
+    "video_generation": ("frame_generation", 5, "frames"),
+}
+_STALE_RECOVERY_ACTIONS = frozenset({"replan", "retry"})
+_STALE_RECOVERY_REASONS = frozenset(
+    {
+        "artifact_fingerprint_changed",
+        "authoring_revision_mismatch",
+        "package_stale",
+    }
+)
 
 
 def row_is_prerequisite_refusal(row: dict[str, Any] | None) -> bool:
@@ -157,6 +170,28 @@ def consumer_producer_fact_ready(project_dir: Path, job_key: str) -> bool:
         return bool(story_atom.gate_facts().get(required_fact))
     except Exception:
         return False
+
+
+def producer_recovery_for_consumer(job_key: str) -> tuple[str, int, str] | None:
+    """Producer job, phase, and recovery lane for a blocked consumer."""
+    return _CONSUMER_PRODUCER_RECOVERY.get(str(job_key or "").strip())
+
+
+def stale_lane_retry_targets(recovery: Any, lane: str) -> list[str]:
+    """Scoped retry targets when a recovery lane is stale/replanning, not hard-failed."""
+    row = recovery.get(lane) if isinstance(recovery, dict) else None
+    if not isinstance(row, dict) or row.get("ready"):
+        return []
+    action = str(row.get("action") or "").strip().lower()
+    reason = str(row.get("reasonCode") or row.get("reason_code") or "").strip().lower()
+    if action not in _STALE_RECOVERY_ACTIONS and reason not in _STALE_RECOVERY_REASONS:
+        return []
+    targets = row.get("retryTargets") or row.get("retry_targets") or []
+    if not isinstance(targets, list):
+        return []
+    return list(
+        dict.fromkeys(str(item).strip() for item in targets if str(item).strip())
+    )
 
 
 def failed_job_blocks_automatic_catchup(

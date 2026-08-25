@@ -522,6 +522,19 @@ def test_prerequisite_refusal_waits_when_upstream_fact_completed() -> None:
             ),
         ],
     )
+    snapshot_incomplete = _snapshot(
+        approvals=_approvals("outline", "entity", "references"),
+        facts=_facts(references_complete=False),
+        jobs=[
+            _job("reference_build", "error"),
+            _job(
+                "script_generation",
+                "error",
+                waitReason="worker_prerequisite_incomplete",
+                execution={"reasonCode": "worker_prerequisite_incomplete"},
+            ),
+        ],
+    )
     workers = apply_classifications_to_workers(
         [
             {
@@ -552,6 +565,24 @@ def test_prerequisite_refusal_waits_when_upstream_fact_completed() -> None:
     assert script["execution"]["action"] == "wait"
     assert script["execution"]["retryable"] is False
     assert script["execution"]["reasonCode"] == "worker_prerequisite_incomplete"
+    waiting = apply_classifications_to_workers(
+        [
+            {
+                "id": "script_generation",
+                "status": "error",
+                "waitReason": "worker_prerequisite_incomplete",
+                "execution": {
+                    "state": "failed",
+                    "reasonCode": "worker_prerequisite_incomplete",
+                    "action": "retry",
+                    "retryable": True,
+                },
+            },
+        ],
+        snapshot_incomplete,
+    )[0]
+    assert waiting["execution"]["action"] == "wait"
+    assert waiting["execution"]["retryable"] is False
 
 
 def test_incomplete_is_not_failed() -> None:
