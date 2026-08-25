@@ -271,18 +271,14 @@ def assemble(
         written += assemble_picture(store, pack, run=run_id)
 
     from storyatom.package.comic_page import assemble_comic_pages
-    from storyatom.package.speech_tags import assemble_speech_tags
 
     page_pack = assemble_comic_pages(store, run=run_id)
     written += int((page_pack.get("counts") or {}).get("nodes_written") or 0)
-    speech_pack = assemble_speech_tags(store, run=run_id)
-    written += int(speech_pack.get("nodes_written") or 0)
 
     return {
         "format": "storyatom.media_package.v1",
         "by_picture": by_picture,
         "by_page": page_pack.get("by_page") or {},
-        "speech_tags": speech_pack,
         "counts": {
             "pictures": len(by_picture),
             "nodes_written": written,

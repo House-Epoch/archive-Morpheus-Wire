@@ -280,10 +280,11 @@ def orphan_parents(store: Store) -> list[OrphanParent]:
 
 
 def dialogue_claimed_ids(store: Store) -> set[str]:
-    """Every `dlg_` id chrono listed on some `chr_.dialogue[]` (mode A claims).
+    """Every speech id chrono listed on some ``chr_.dialogue[]`` (mode A claims).
 
-    Mechanical read of agent-authored claim lists only. Does **not** invent
-    bindings from extent overlap — that path is forbidden by design (mode A only).
+    After wave 2.5 mechanical chunking, chrono cites ``spk_`` children rather
+    than parent ``dlg_`` ids. Legacy graphs that still list ``dlg_`` directly are
+    also honored.
     """
     claimed: set[str] = set()
     for node in store.nodes(prefix="chr_"):
@@ -291,27 +292,38 @@ def dialogue_claimed_ids(store: Store) -> set[str]:
         if not isinstance(raw, (list, tuple)):
             continue
         for item in raw:
-            if isinstance(item, str) and item.startswith("dlg_"):
-                claimed.add(item)
+            if isinstance(item, str):
+                if item.startswith(("spk_", "dlg_")):
+                    claimed.add(item)
             elif isinstance(item, dict):
                 cid = item.get("cid") or item.get("dlg_id") or item.get("id")
-                if isinstance(cid, str) and cid.startswith("dlg_"):
+                if isinstance(cid, str) and cid.startswith(("spk_", "dlg_")):
                     claimed.add(cid)
     return claimed
 
 
 def unclaimed_dialogue_ids(store: Store) -> list[str]:
-    """`dlg_` nodes that appear in no `chr_.dialogue[]` claim list.
+    """``dlg_`` nodes whose performable speech is not fully claimed on ``chr_``.
 
-    Mode A only: if chrono did not list the id, the line is unclaimed for
-    downstream delivery even when its rows sit inside some event's extent.
+    Mode A only: every ``spk_`` child of a performable ``dlg_`` must appear on
+    some ``chr_.dialogue[]`` claim list. Lines without mechanical ``spk_``
+    children fall back to the legacy parent-id claim check.
     """
+    from storyatom.package.speech_tags import is_performable_dialogue, speech_tags_for_dialogue
+
     claimed = dialogue_claimed_ids(store)
-    missing = [
-        node.cid
-        for node in store.nodes(prefix="dlg_")
-        if node.cid not in claimed
-    ]
+    missing: list[str] = []
+    for node in store.nodes(prefix="dlg_"):
+        fields = dict(node.fields or {})
+        spk_children = speech_tags_for_dialogue(store, node.cid)
+        if spk_children:
+            if any(tag_id not in claimed for tag_id in spk_children):
+                missing.append(node.cid)
+            continue
+        if node.cid not in claimed and (
+            is_performable_dialogue(fields) or str(fields.get("line") or fields.get("text") or "").strip()
+        ):
+            missing.append(node.cid)
     return sorted(missing)
 
 

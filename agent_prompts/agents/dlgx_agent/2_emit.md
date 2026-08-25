@@ -20,6 +20,10 @@ Examples of BALANCED dialogue windows include asking for or yielding studio time
 
 Silence is valid only when it is positively appropriate to the moment or existing source speech already fully performs the interaction.
 
+## Segment length
+
+Each `dlgx_` row is one performable speech segment of **at most fifteen words**. When an exchange needs more wording, mint additional `dlgx_<chr_id>_<nnnn>` rows in `seq` order on the same or adjacent `chr_` rather than packing one long line into a single node. Short, direct segments disperse more freely across the chronology and match the mechanical `spk_` chunk size chrono and video consume.
+
 ## Field contract
 
 ### `dlgx_` node
@@ -29,7 +33,7 @@ Silence is valid only when it is positively appropriate to the moment or existin
 | `cid` | yes | `dlgx_chr_0031_0001` |
 | `speaker` | yes | canonical `cast_`; `xtr_`/`crd_` only with `ambient: true` |
 | `addressee[]` | yes | canonical addressee ids, or empty if to room/self |
-| `text` | yes | authored playable line |
+| `text` | yes | authored playable line — **at most fifteen words**; split long exchanges across multiple `dlgx_` rows |
 | `chr_id` | yes | canonical happening where line is spoken |
 | `seq` | yes | line order within that `chr_` / continuing exchange |
 | `mode` | yes | `spoken` · `narration` · `interior` |
@@ -99,6 +103,7 @@ Under BALANCED, returning `nodes: []` while any naturally verbal canonical inter
 - Using `rewords` for genuinely net-new graph-authored dialogue with no source saying
 - Wrong/missing speaker or `chr_id`
 - Authored line without `belongs_to` edge
+- A single `text` field longer than fifteen words (split into additional `dlgx_` rows instead)
 - Minting outside `dlgx_`
 - Prose / markdown / second object instead of one JSON envelope
 

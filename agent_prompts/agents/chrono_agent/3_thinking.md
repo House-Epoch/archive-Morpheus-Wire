@@ -114,7 +114,7 @@ There is no project-frame-budget reasoning here. Scene Agent later selects from 
 
 ## Speech
 
-When exact source dialogue exists, attach the appropriate `dlg_` ids to the `chr_` where those lines occur.
+When exact source dialogue exists, attach the appropriate `spk_` ids (mechanical children of the matching `dlg_` nodes) to the `chr_` where those lines occur.
 
 When a canonical happening is meaningfully verbal but the source supplies no playable line, write the event as the verbal action itself and leave `dialogue[]` empty for DLGX to author later.
 
@@ -124,7 +124,7 @@ Examples:
 - `cast_dean agrees to yield the hour`
 - `cast_freeman gives the musicians rehearsal direction`
 
-Chrono owns that the interaction happened. DLGX owns the actual words.
+Chrono owns that the interaction happened. DLGX owns the actual words — **at most fifteen words per `dlgx_` row**, with longer exchanges split across multiple rows and/or adjacent `chr_` happenings.
 
 Do not leave an interaction mute merely because the source narrated it without quotation marks.
 
@@ -154,7 +154,7 @@ Before emitting, verify:
 - developed story material permitted by the freedom tier has not been suppressed merely because it lacked explicit source rows;
 - sentence-level summaries have been opened where the lived story contains multiple meaningful happenings;
 - distinct decisions/actions/reactions/consequences/time changes/location changes have not been fused into summary bullets;
-- every existing `dlg_` is placed exactly once where appropriate;
+- every existing `dlg_` has been chunked into `spk_` and each speech tag is placed exactly once where appropriate;
 - verbal interactions without source wording remain explicit verbal-action windows for DLGX;
 - every `chr_` has the correct lane and story order;
 - authored events carry honest provenance rather than fabricated source evidence;

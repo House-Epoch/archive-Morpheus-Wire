@@ -71,7 +71,7 @@ Do not wait for a logical impossibility before authoring. Faithful dramatization
 | `grain` | yes | run event-grain directive, identical phrase on every bullet |
 | `extent` | cond | source range for source-backed happening; omit on graph-authored-only happening |
 | `participants[]` | yes | declared `cast_` / `xtr_` / `crd_` / `loc_` / `subloc_` / `prop_` / `mode_` actually participating in this happening |
-| `dialogue[]` | yes | `dlg_` delivered here; empty on verbal cues for later `dlgx_` |
+| `dialogue[]` | yes | `spk_` speech tags delivered here (minted from `dlg_` after wave 2.5); empty on verbal cues for later `dlgx_` |
 | `lane_seq` | yes | position within its lane in story order |
 | `grain_check` | no | semantic consistency note when useful; never rows-per-event arithmetic as a quality target |
 | `sweep_close` | last | source-coverage + canonical-story-completeness attestation |

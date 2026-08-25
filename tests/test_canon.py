@@ -105,6 +105,7 @@ SIX = {
     "sound_": (NAMED, "assemble", "8"),
     "video_": (NAMED, "assemble", "8"),
     "comic_page_": (NAMED, "assemble", "8"),
+    "spk_": (OWNED, "speech_tags", "2.5"),
     "dlgx_": (OWNED, "dlgx_agent", "3.2"),
 }
 
@@ -115,7 +116,7 @@ SIX = {
 OWNER_PREFIXES = {
     "age_": "cast_", "subloc_": "loc_", "mode_": "prop_", "state_": "cast_",
     "state_trigger_": "chr_",
-    "mov_": "chr_", "dlgx_": "chr_", "beat_": "scene_", "evt_": "beat_",
+    "mov_": "chr_", "dlgx_": "chr_", "spk_": None, "beat_": "scene_", "evt_": "beat_",
     "panel_": "page_", "frame_": None,
 }
 

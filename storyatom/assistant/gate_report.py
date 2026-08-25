@@ -506,9 +506,9 @@ def _unclaimed_dialogue(
             cids=tuple(missing),
             spans=(),
             detail=(
-                f"Mode A only: chrono must list each dlg_ on the progress point "
-                f"that delivers it. Unclaimed: {preview}. Beats must not invent "
-                f"bindings by extent overlap."
+                f"Mode A only: chrono must list each performable speech tag on the "
+                f"progress point that delivers it. Unclaimed: {preview}. Beats must "
+                f"not invent bindings by extent overlap."
             ),
         )
     ]

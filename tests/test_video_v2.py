@@ -164,7 +164,7 @@ class VideoV2ContractTests(unittest.TestCase):
         self.assertIn("The closed role vocabulary is", prompt)
         self.assertIn("Package code mechanically gathers those exact edges", prompt)
         self.assertIn("FINAL VIDEO V2 EXECUTION LEDGER", prompt)
-        self.assertIn("wave-8 `spk_` speech tags", prompt)
+        self.assertIn("mechanical `spk_` speech tags", prompt)
 
     def test_acting_and_motion_prompts_enforce_closed_execution_ledger(self) -> None:
         from storyatom.agents.roles import default_prompts
@@ -185,7 +185,7 @@ class VideoV2ContractTests(unittest.TestCase):
         planner = prompts.authored_pack("clip_planner_agent")
         self.assertIn("Effective dialogue is the only duration set", planner)
         self.assertIn("schedule only the replacement's `spk_` children", planner)
-        self.assertIn("wave-8 `spk_` speech tags", planner)
+        self.assertIn("mechanical `spk_` speech tags", planner)
 
     def test_second_clip_uses_clip_local_frame_order(self) -> None:
         self._write_layers()

@@ -27,12 +27,35 @@ class PackagingWaveFailed(RuntimeError):
 
 
 class WaveRunner(_BaseWaveRunner):
-    """Generic wave runner plus the deterministic Wave 8 package boundary."""
+    """Generic wave runner plus deterministic post-wave hooks and Wave 8 packaging."""
 
     async def run_wave(self, wave: str):
-        if wave != "8":
-            return await super().run_wave(wave)
+        if wave == "8":
+            return await self._run_wave_eight()
 
+        report = await super().run_wave(wave)
+        if wave == "2.5":
+            self._assemble_speech_tags(("dlg_",), wave)
+        elif wave == "3.2":
+            self._assemble_speech_tags(("dlgx_",), wave)
+        return report
+
+    def _assemble_speech_tags(self, parent_prefixes: tuple[str, ...], wave: str) -> None:
+        from storyatom.package.speech_tags import assemble_speech_tags
+
+        pack = assemble_speech_tags(
+            self.store, run=self.run_id, parent_prefixes=parent_prefixes
+        )
+        self._emit(
+            "wave.speech_tags",
+            wave=wave,
+            parent_prefixes=list(parent_prefixes),
+            parents=int(pack.get("parents_processed") or 0),
+            nodes_written=int(pack.get("nodes_written") or 0),
+        )
+
+    async def _run_wave_eight(self):
+        wave = "8"
         specs = agents_for(wave, self.policy)
         if specs:
             names = ", ".join(spec.name for spec in specs)

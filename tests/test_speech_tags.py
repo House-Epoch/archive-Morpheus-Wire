@@ -1,4 +1,4 @@
-"""Wave 8 mechanical speech tags — chunk performable dialogue for video."""
+"""Mechanical speech tags — chunk performable dialogue for chrono and video."""
 from __future__ import annotations
 
 import tempfile
@@ -111,6 +111,26 @@ class SpeechTagAssemblyTests(unittest.TestCase):
         self.assertEqual(len(effective), 3)
         self.assertTrue(all(tag_id.startswith("spk_") for tag_id in effective))
         self.assertEqual(effective[speech_tags_for_dialogue(self.store, "dlg_0001")[0]], "cast_a")
+
+    def test_effective_speech_tags_reads_spk_directly_from_chr_dialogue(self) -> None:
+        self.store.write_node(
+            cid="scene_0001", type="scene", wave="4", authored_by="scene_agent", run="r",
+            fields={"events": ["chr_0001"]},
+        )
+        self.store.write_node(
+            cid="dlg_0001", type="dialogue", wave="2.5", authored_by="dialogue_agent", run="r",
+            fields={"speaker": "cast_a", "line": "Hello there.", "mode": "spoken"},
+        )
+        assemble_speech_tags(self.store, parent_prefixes=("dlg_",))
+        spk_id = "spk_dlg_0001_0001"
+        self.store.write_node(
+            cid="chr_0001", type="chrono", wave="3", authored_by="chrono_agent", run="r",
+            fields={"dialogue": [spk_id]},
+        )
+        frame = self._frame("frame_scene_0001_0001", dialogue=[])
+
+        effective = effective_speech_tags(self.store, "scene_0001", [frame])
+        self.assertEqual(effective, {spk_id: "cast_a"})
 
     def test_indirect_dialogue_gets_no_speech_tags(self) -> None:
         self.store.write_node(

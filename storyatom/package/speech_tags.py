@@ -1,10 +1,12 @@
-"""Wave 8 mechanical speech tags — chunk spoken dialogue for video agents.
+"""Mechanical speech tags — chunk spoken dialogue for chrono and video.
 
 Long ``dlg_`` / ``dlgx_`` lines are too large for clip-level video prompting.
 ``assemble_speech_tags`` deterministically splits each performable dialogue
-node into ``spk_`` chunks of at most fifteen words. Each chunk inherits the
-parent's speaking metadata (speaker, mode, tone, delivery, …) and carries
-only the chunk text plus provenance back to the parent dialogue id.
+node into ``spk_`` chunks of at most fifteen words. Tags are minted right
+after wave 2.5 (``dlg_``) and again after wave 3.2 (``dlgx_``) so chrono and
+downstream agents schedule ``spk_`` ids rather than whole dialogue lines.
+Each chunk inherits the parent's speaking metadata and carries only the chunk
+text plus provenance back to the parent dialogue id.
 """
 from __future__ import annotations
 
@@ -33,8 +35,8 @@ _INHERIT_FIELDS = (
     "rewords",
 )
 
-PACKAGE_AUTHOR = "assemble"
-PACKAGE_WAVE = "8"
+PACKAGE_AUTHOR = "speech_tags"
+_PARENT_WAVE = {"dlg_": "2.5", "dlgx_": "3.2"}
 
 
 def _speech_tag_cid(parent_id: str, chunk_index: int) -> str:
@@ -81,13 +83,18 @@ def speech_tags_for_dialogue(store: Any, parent_id: str) -> list[str]:
     return [cid for _order, cid in rows]
 
 
-def assemble_speech_tags(store: Any, *, run: str = "package") -> dict[str, Any]:
-    """Mint or supersede ``spk_`` nodes for every performable dialogue line."""
+def assemble_speech_tags(
+    store: Any,
+    *,
+    run: str = "package",
+    parent_prefixes: tuple[str, ...] = ("dlg_", "dlgx_"),
+) -> dict[str, Any]:
+    """Mint or supersede ``spk_`` nodes for performable dialogue lines."""
     run_id = (run or "package").strip() or "package"
     written = 0
     parents = 0
 
-    for prefix in ("dlg_", "dlgx_"):
+    for prefix in parent_prefixes:
         for node in store.nodes(prefix=prefix):
             fields = dict(node.fields or {})
             if not is_performable_dialogue(fields):
@@ -111,16 +118,17 @@ def assemble_speech_tags(store: Any, *, run: str = "package") -> dict[str, Any]:
                         "chunk_count": chunk_count,
                     }
                 )
+                tag_wave = _PARENT_WAVE.get(prefix, "2.5")
                 store.write_node(
                     cid=cid,
                     type="speech_tag",
-                    wave=PACKAGE_WAVE,
+                    wave=tag_wave,
                     authored_by=PACKAGE_AUTHOR,
                     run=run_id,
                     fields=tag_fields,
                     tags={
-                        "wave": PACKAGE_WAVE,
-                        "kind": "render",
+                        "wave": tag_wave,
+                        "kind": "index",
                         "authored_by": PACKAGE_AUTHOR,
                     },
                 )
@@ -128,7 +136,7 @@ def assemble_speech_tags(store: Any, *, run: str = "package") -> dict[str, Any]:
 
     return {
         "format": "storyatom.speech_tags.v1",
-        "wave": PACKAGE_WAVE,
+        "parent_prefixes": list(parent_prefixes),
         "parents_processed": parents,
         "nodes_written": written,
     }

@@ -399,16 +399,154 @@ def effective_spoken_dialogue(view: Any, subject: str, frames: list[Any]) -> dic
     return out
 
 
-def effective_speech_tags(view: Any, subject: str, frames: list[Any]) -> dict[str, str]:
-    """Map each wave-8 ``spk_`` chunk in container order to its speaker id.
+def _ordered_dialogue_ids(values: list[Any]) -> list[str]:
+    """Flatten dialogue list blobs while preserving first-seen order."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for blob in values:
+        if not isinstance(blob, (list, tuple)):
+            continue
+        for item in blob:
+            cid: str | None = None
+            if isinstance(item, str) and item.strip():
+                cid = item.strip()
+            elif isinstance(item, dict):
+                raw = item.get("cid") or item.get("dlg_id") or item.get("id")
+                if isinstance(raw, str) and raw.strip():
+                    cid = raw.strip()
+            if cid and cid not in seen:
+                seen.add(cid)
+                out.append(cid)
+    return out
 
-    Parent ``dlg_`` / ``dlgx_`` nodes are expanded into their mechanical speech
-    tags. Video agents schedule ``spk_`` ids rather than whole dialogue lines.
+
+def _dialogue_value_lists(view: Any, subject: str, frames: list[Any]) -> list[Any]:
+    values: list[Any] = []
+    container = view.node(subject)
+    if container is not None:
+        fields = dict(container.fields or {})
+        values.extend((fields.get("dialogue"), fields.get("dialogue_ids")))
+        values.extend(_chrono_dialogue_values(view, fields))
+    for frame in frames:
+        fields = dict(frame.fields or {})
+        values.extend((fields.get("dialogue"), fields.get("dialogue_ids")))
+        values.extend(_chrono_dialogue_values(view, fields))
+    return values
+
+
+def _ordered_cited_chrono_ids(view: Any, subject: str, frames: list[Any]) -> list[str]:
+    seen: set[str] = set()
+    ordered: list[str] = []
+    container = view.node(subject)
+    if container is not None:
+        for cid in _cited_chrono_ids(dict(container.fields or {})):
+            if cid not in seen:
+                seen.add(cid)
+                ordered.append(cid)
+    for frame in frames:
+        for cid in _cited_chrono_ids(dict(frame.fields or {})):
+            if cid not in seen:
+                seen.add(cid)
+                ordered.append(cid)
+    return ordered
+
+
+def _speaker_for_speech_tag(view: Any, tag_id: str) -> str:
+    node = view.node(tag_id)
+    if node is None:
+        return ""
+    fields = dict(node.fields or {})
+    return str(fields.get("speaker") or fields.get("speaker_id") or "").strip()
+
+
+def _is_performable_parent_fields(fields: dict[str, Any]) -> bool:
+    speaker = str(fields.get("speaker") or fields.get("speaker_id") or "").strip()
+    mode = str(fields.get("mode") or "").strip().lower()
+    return bool(speaker) and mode not in {"narration", "indirect", "implied"}
+
+
+def effective_speech_tags(view: Any, subject: str, frames: list[Any]) -> dict[str, str]:
+    """Map each ``spk_`` chunk in container order to its speaker id.
+
+    Chrono cites ``spk_`` ids on ``chr_.dialogue[]`` after wave 2.5 mechanical
+    chunking. Parent ``dlg_`` / ``dlgx_`` ids in older graphs expand to their
+    ``spk_`` children. Authored ``dlgx_`` lines also surface via ``chr_id`` on
+  cited events even when chrono left the verbal window empty.
     """
-    out: dict[str, str] = {}
-    for parent_id, speaker_id in effective_spoken_dialogue(view, subject, frames).items():
+    dialogue_ids = _ordered_dialogue_ids(_dialogue_value_lists(view, subject, frames))
+    superseded_dlg: set[str] = set()
+    for cid in dialogue_ids:
+        if not cid.startswith("dlgx_"):
+            continue
+        node = view.node(cid)
+        if node is None:
+            continue
+        superseded_dlg.update(_ids(dict(node.fields or {}).get("rewords"), "dlg_"))
+
+    ordered_tags: list[str] = []
+    seen_tags: set[str] = set()
+
+    def _append_tags_for_parent(parent_id: str) -> None:
+        node = view.node(parent_id)
+        if node is None or not _is_performable_parent_fields(dict(node.fields or {})):
+            return
         for tag_id in speech_tags_for_dialogue(view, parent_id):
-            out[tag_id] = speaker_id
+            if tag_id in seen_tags:
+                continue
+            seen_tags.add(tag_id)
+            ordered_tags.append(tag_id)
+
+    for cid in dialogue_ids:
+        if cid.startswith("spk_"):
+            if cid not in seen_tags:
+                seen_tags.add(cid)
+                ordered_tags.append(cid)
+        elif cid.startswith("dlgx_"):
+            _append_tags_for_parent(cid)
+        elif cid.startswith("dlg_") and cid not in superseded_dlg:
+            _append_tags_for_parent(cid)
+
+    cited_chr_ids = set(_ordered_cited_chrono_ids(view, subject, frames))
+    dlgx_by_chr: dict[str, list[Any]] = {}
+    for node in view.nodes(prefix="dlgx_"):
+        fields = dict(node.fields or {})
+        chr_id = str(fields.get("chr_id") or "").strip()
+        if chr_id in cited_chr_ids:
+            dlgx_by_chr.setdefault(chr_id, []).append(node)
+
+    for chr_id in _ordered_cited_chrono_ids(view, subject, frames):
+        rows = dlgx_by_chr.get(chr_id, [])
+        rows.sort(
+            key=lambda node: (
+                dict(node.fields or {}).get("seq")
+                if isinstance(dict(node.fields or {}).get("seq"), int)
+                else 0,
+                node.cid,
+            )
+        )
+        for node in rows:
+            if node.cid in dialogue_ids:
+                continue
+            _append_tags_for_parent(node.cid)
+
+    out: dict[str, str] = {}
+    for tag_id in ordered_tags:
+        speaker = _speaker_for_speech_tag(view, tag_id)
+        if not speaker:
+            parent_id = ""
+            node = view.node(tag_id)
+            if node is not None:
+                parent_id = str(dict(node.fields or {}).get("parent") or "").strip()
+            if parent_id:
+                parent = view.node(parent_id)
+                if parent is not None:
+                    speaker = str(
+                        dict(parent.fields or {}).get("speaker")
+                        or dict(parent.fields or {}).get("speaker_id")
+                        or ""
+                    ).strip()
+        if speaker:
+            out[tag_id] = speaker
     return out
 
 
