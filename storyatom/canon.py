@@ -208,6 +208,7 @@ _TABLE: tuple[Namespace, ...] = (
     # `diagnose` reading the namespace's rows, not in a form here: `aes_`
     # deliberately PERMITS a second register, so a SINGLETON form would need a
     # per-namespace flag that exactly one row would ever set.
+    Namespace("exp_", NAMED, None, "expand_prompt_agent", "0.5", None),
     Namespace("syn_", NAMED, None, "synopsis_agent", "1", None),
     Namespace("aes_", NAMED, None, "aesthetic_agent", "1", None),
     Namespace("vis_", NAMED, None, "visuals_agent", "1", None),
@@ -320,7 +321,7 @@ _PREFIXES_BY_LENGTH: tuple[str, ...] = tuple(
 
 
 TAG_VOCABULARY: dict[str, tuple[str, ...]] = {
-    "wave":         ("1", "2", "2.5", "2.7", "3", "3.2", "3.5", "4", "5", "6", "7", "8", "9"),
+    "wave":         ("0.5", "1", "2", "2.2", "2.5", "2.7", "3", "3.2", "3.4", "3.5", "4", "5", "6", "7", "8", "9"),
     "kind":         ("declare", "extract", "index", "interpret", "compose", "judge", "render", "edit"),
     "scope":        ("full-feature", "feature-length", "short-film", "comic", "trailer"),
     "attested":     ("stated", "implied", "required"),

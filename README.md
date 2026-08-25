@@ -95,12 +95,14 @@ unit. The shared prefix of the prompt is byte-identical for every call in a wave
 
 `WAVE_ORDER` in `spec.py` is:
 
-`1  2  2.2  2.5  2.7  3  3.2  3.4  3.5  4  5  6  7  8  9  10  11`
+`0.5  1  2  2.2  2.5  2.7  3  3.2  3.4  3.5  4  5  6  7  8  9  10  11`
 
-Wave 0 is intake: mechanical, no LLM, **not** in `WAVE_ORDER`. Wave 8 is a mechanical
+Wave 0 is intake: mechanical, no LLM, **not** in `WAVE_ORDER`. Wave `0.5` is
+optional `expand_prompt_agent` and only dispatches when `--expand-prompt` is
+set and freedom is not STRICT. Wave 8 is a mechanical
 package (`agents_for("8", …)` dispatches nobody). `assistant_agent` sits outside the waves.
 
-There are **34 agent rows** in `AGENTS`. Wave 8 is mechanical assemble and has no
+There are **35 agent rows** in `AGENTS`. Wave 8 is mechanical assemble and has no
 row. `assistant_agent` is not a row.
 
 ```mermaid

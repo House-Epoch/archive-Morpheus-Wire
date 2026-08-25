@@ -91,6 +91,7 @@ class NamespaceOwnershipTests(unittest.TestCase):
         self.assertEqual(NAMESPACES["xtr_"].wave, "2.2")
         self.assertEqual(NAMESPACES["crd_"].wave, "2.2")
         self.assertIn("cast_", body.load_bearing)
+        self.assertLess(WAVE_ORDER.index("0.5"), WAVE_ORDER.index("1"))
         self.assertLess(WAVE_ORDER.index("2"), WAVE_ORDER.index("2.2"))
         self.assertLess(WAVE_ORDER.index("2.2"), WAVE_ORDER.index("2.5"))
 

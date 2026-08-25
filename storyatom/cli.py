@@ -170,6 +170,11 @@ def _parser() -> argparse.ArgumentParser:
         "--frame-budget", type=int, default=None, metavar="N", help=FRAME_BUDGET_HELP
     )
     p_intake.add_argument("--project-id", default=None, help="Reuse a stable id (re-intake)")
+    p_intake.add_argument(
+        "--expand-prompt",
+        action="store_true",
+        help="Run expand_prompt_agent (wave 0.5) before Wave 1. Bypassed under STRICT.",
+    )
 
     p_run = sub.add_parser("run", help="Run waves against an intaken project")
     _project_arg(p_run)
@@ -387,13 +392,20 @@ def cmd_intake(cfg: Config, args: Any) -> int:
             creative_freedom=freedom,
             scope=scope,
             frame_budget=budget,
+            expand_prompt=bool(getattr(args, "expand_prompt", False)),
             project_id=args.project_id,
         )
-    elif args.frame_budget is not None:
+    elif args.frame_budget is not None or getattr(args, "expand_prompt", False):
         # A re-intake that names a budget updates the project's default. One that
         # does not leaves whatever was there: a re-queue after a worker restart
         # must not quietly drop the number the first intake was given.
-        project.update_status(frame_budget=budget)
+        extra: dict[str, object] = {}
+        if args.frame_budget is not None:
+            extra["frame_budget"] = budget
+        if getattr(args, "expand_prompt", False):
+            extra["expand_prompt"] = True
+        if extra:
+            project.update_status(**extra)
 
     result = intake_files(project, list(args.files), max_bytes=cfg.max_upload_bytes)
     manifest = result["manifest"]
@@ -1675,6 +1687,7 @@ def _resolve_policy(
     freedom: str | None = None,
     scope: str | None = None,
     frame_budget: int | None = None,
+    expand_prompt: bool | None = None,
 ) -> tuple[Any, str]:
     """The run's resolved freedom x scope x budget, and the id it writes under.
 
@@ -1713,6 +1726,10 @@ def _resolve_policy(
         resolved_budget = status.get("frame_budget")
     else:
         resolved_budget = cfg.frame_budget
+    if expand_prompt is None:
+        resolved_expand = bool(status.get("expand_prompt"))
+    else:
+        resolved_expand = bool(expand_prompt)
     run_id = canon.new_guid()
     return (
         resolve_policy(
@@ -1721,6 +1738,7 @@ def _resolve_policy(
             project=project.project_id,
             run=run_id,
             frame_budget=resolved_budget,
+            expand_prompt=resolved_expand,
         ),
         run_id,
     )
@@ -1734,6 +1752,7 @@ def _policy(cfg: Config, project: SandboxProject, args: Any) -> tuple[Any, str]:
         freedom=getattr(args, "freedom", None),
         scope=getattr(args, "scope", None),
         frame_budget=getattr(args, "frame_budget", None),
+        expand_prompt=getattr(args, "expand_prompt", None) if hasattr(args, "expand_prompt") and args.expand_prompt else None,
     )
 
 

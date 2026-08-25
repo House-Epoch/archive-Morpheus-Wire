@@ -563,6 +563,16 @@ class RunPolicy:
     # total and already tested. Zero means no budget was submitted, which is the
     # same state as never having had the field.
     frame_budget: int = 0
+    # Optional pre-canonical prose expansion. Off by default. STRICT never
+    # runs it even when the intake flag is set — the original source proceeds.
+    expand_prompt: bool = False
+
+    def runs_expand_prompt(self) -> bool:
+        """Whether wave 0.5 `expand_prompt_agent` is dispatched.
+
+        Requires an explicit intake/run enable and a non-STRICT freedom tier.
+        """
+        return bool(self.expand_prompt) and self.freedom.tier != "strict"
 
     # ---- the budget ----------------------------------------------------
 
@@ -1919,6 +1929,7 @@ def resolve_policy(
     project: str = "",
     run: str = "",
     frame_budget: object = 0,
+    expand_prompt: bool = False,
 ) -> RunPolicy:
     """Resolve one run's freedom x scope, and the budget it was submitted with.
 
@@ -1928,7 +1939,7 @@ def resolve_policy(
     same question.
 
     `frame_budget` defaults to zero, so every existing call site resolves the
-    policy it always resolved.
+    policy it always resolved. `expand_prompt` defaults off.
     """
     return RunPolicy(
         freedom=resolve_freedom(freedom),
@@ -1936,4 +1947,5 @@ def resolve_policy(
         project=project,
         run=run,
         frame_budget=resolve_frame_budget(frame_budget),
+        expand_prompt=bool(expand_prompt),
     )
