@@ -18,9 +18,11 @@ from web.sidecar_pipeline_jobs import (
     pipeline_status_for_phase,
     prelaunch_failure_detail,
     producer_job_blocks_approval,
+    producer_recovery_for_consumer,
     queue_completion_covers_dirty_state,
     row_is_prerequisite_refusal,
     row_is_revision_retrack,
+    stale_lane_retry_targets,
     stop_phase_and_approvals_for_target_phase,
 )
 
@@ -453,6 +455,29 @@ def test_stale_prerequisite_refusal_does_not_block_catchup_when_fact_is_true() -
     assert failed_job_blocks_automatic_catchup(
         leftover, producer_fact_ready=False
     ) is True
+
+
+def test_stale_lane_retry_targets_are_the_fingerprint_replan_ids() -> None:
+    assert producer_recovery_for_consumer("script_generation") == (
+        "reference_build",
+        4,
+        "references",
+    )
+    assert stale_lane_retry_targets(
+        {
+            "references": {
+                "ready": False,
+                "action": "replan",
+                "reasonCode": "artifact_fingerprint_changed",
+                "retryTargets": ["pkg_cast_mei"],
+            }
+        },
+        "references",
+    ) == ["pkg_cast_mei"]
+    assert stale_lane_retry_targets(
+        {"references": {"ready": True, "retryTargets": ["pkg_cast_mei"]}},
+        "references",
+    ) == []
 
 
 def test_genuine_provider_failure_still_blocks_catchup() -> None:
