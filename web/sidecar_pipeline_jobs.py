@@ -178,16 +178,26 @@ def producer_recovery_for_consumer(job_key: str) -> tuple[str, int, str] | None:
 
 
 def stale_lane_retry_targets(recovery: Any, lane: str) -> list[str]:
-    """Scoped retry targets when a recovery lane is stale/replanning, not hard-failed."""
+    """Scoped retry targets when a recovery lane is stale/replanning, not hard-failed.
+
+    ``reconcile_storyatom_production`` emits ``stale`` / ``retryTargets``
+    without the workspace-only ``action`` / ``reasonCode`` overlay. Accept
+    either shape so catchup can replan from the durable set.
+    """
     row = recovery.get(lane) if isinstance(recovery, dict) else None
     if not isinstance(row, dict) or row.get("ready"):
         return []
     action = str(row.get("action") or "").strip().lower()
     reason = str(row.get("reasonCode") or row.get("reason_code") or "").strip().lower()
-    if action not in _STALE_RECOVERY_ACTIONS and reason not in _STALE_RECOVERY_REASONS:
-        return []
-    targets = row.get("retryTargets") or row.get("retry_targets") or []
+    stale = row.get("stale") if isinstance(row.get("stale"), list) else []
+    targets = row.get("retryTargets") or row.get("retry_targets") or stale
     if not isinstance(targets, list):
+        targets = []
+    if (
+        not stale
+        and action not in _STALE_RECOVERY_ACTIONS
+        and reason not in _STALE_RECOVERY_REASONS
+    ):
         return []
     return list(
         dict.fromkeys(str(item).strip() for item in targets if str(item).strip())
