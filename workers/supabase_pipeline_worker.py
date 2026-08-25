@@ -1525,10 +1525,33 @@ async def repair_orphaned_generating_jobs(persistence: Any) -> int:
     if ORPHANED_GENERATING_REPAIR_SECONDS <= 0 or ORPHANED_GENERATING_MAX_REPAIRS <= 0:
         return 0
     now = datetime.now(timezone.utc)
-    cutoff = datetime.fromtimestamp(
-        now.timestamp() - ORPHANED_GENERATING_REPAIR_SECONDS,
-        timezone.utc,
-    ).isoformat()
+    try:
+        project_rows = await persistence.select_rows(
+            "user_projects",
+            columns="id,status,updated_at",
+            filters={
+                "status": "like.generating_*",
+                "order": "updated_at.desc",
+                "limit": str(max(ORPHANED_GENERATING_REPAIR_LIMIT * 12, 36)),
+            },
+        )
+    except Exception as exc:  # pragma: no cover - best-effort queue hygiene
+        log_exception(
+            LOGGER,
+            "orphaned_generating_project_lookup_failed",
+            exc,
+            level=logging.WARNING,
+            worker_name=WORKER_NAME,
+        )
+        return 0
+    generating_ids = {
+        str(row.get("id") or "").strip()
+        for row in project_rows or []
+        if str(row.get("id") or "").strip()
+        and str(row.get("status") or "").startswith("generating_")
+    }
+    if not generating_ids:
+        return 0
     try:
         rows = await persistence.select_rows(
             MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
@@ -1538,10 +1561,10 @@ async def repair_orphaned_generating_jobs(persistence: Any) -> int:
                 "owner_user_id,owner_email"
             ),
             filters={
+                "project_id": "in.(" + ",".join(sorted(generating_ids)) + ")",
                 "status": "eq.error",
-                "updated_at": f"lt.{cutoff}",
-                "order": "updated_at.asc",
-                "limit": str(max(ORPHANED_GENERATING_REPAIR_LIMIT * 8, 24)),
+                "order": "updated_at.desc",
+                "limit": str(max(len(generating_ids) * 4, 24)),
             },
         )
     except Exception as exc:  # pragma: no cover - best-effort queue hygiene
@@ -1554,48 +1577,23 @@ async def repair_orphaned_generating_jobs(persistence: Any) -> int:
         )
         return 0
 
+    latest_by_key: dict[tuple[str, str], dict[str, Any]] = {}
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        project_id = str(row.get("project_id") or "").strip()
+        job_key = str(row.get("job_key") or "").strip()
+        if not project_id or not job_key or (project_id, job_key) in latest_by_key:
+            continue
+        latest_by_key[(project_id, job_key)] = row
     candidates = [
         row
-        for row in rows
-        if isinstance(row, dict)
-        and _job_matches_worker_origin(row)
+        for row in latest_by_key.values()
+        if _job_matches_worker_origin(row)
         and _orphaned_generating_row_is_repairable(row, now=now)
     ]
     if not candidates:
         return 0
-
-    project_ids = list(
-        dict.fromkeys(
-            str(row.get("project_id") or "").strip()
-            for row in candidates
-            if str(row.get("project_id") or "").strip()
-        )
-    )
-    generating_ids: set[str] = set()
-    if project_ids:
-        try:
-            project_rows = await persistence.select_rows(
-                "user_projects",
-                columns="id,status",
-                filters={
-                    "id": "in.(" + ",".join(project_ids) + ")",
-                    "limit": str(len(project_ids)),
-                },
-            )
-        except Exception as exc:  # pragma: no cover - fail closed this cycle
-            log_exception(
-                LOGGER,
-                "orphaned_generating_project_lookup_failed",
-                exc,
-                level=logging.WARNING,
-                worker_name=WORKER_NAME,
-            )
-            return 0
-        generating_ids = {
-            str(row.get("id") or "").strip()
-            for row in project_rows or []
-            if str(row.get("status") or "").startswith("generating_")
-        }
 
     repaired = 0
     now_iso = now.isoformat()

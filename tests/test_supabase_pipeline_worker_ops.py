@@ -1465,12 +1465,12 @@ async def test_repair_orphaned_generating_jobs_requeues_timing_fence(
             self.updates: list[dict] = []
 
         async def select_rows(self, table, *, columns=None, filters=None):
+            if table == "user_projects":
+                return [{"id": "the_orchids_gambit", "status": "generating_references"}]
             if table == worker.MORPHEUSWIRE_PIPELINE_JOBS_TABLE:
                 if filters and str(filters.get("status") or "").startswith("in."):
                     return []
                 return [row]
-            if table == "user_projects":
-                return [{"id": "the_orchids_gambit", "status": "generating_references"}]
             return []
 
         async def update_pipeline_job(self, **kwargs):
