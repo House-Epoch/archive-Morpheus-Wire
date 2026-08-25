@@ -113,7 +113,7 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Tracks **`main`** @ `7d472e14d3a86e9f5b84c40735650ccb75c0fe6b` (keeps the
+- Tracks **`main`** @ `2ed971d0a5ca0f698e2752d2931b0796c8b99527` (keeps the
   `64eba8f` acting contract; restores Python 3.11 import for the outline and
   scripts packet writers, which `SyntaxError`ed on the deploy runtime and took
   every `atom_outline` job down; restores the `7e42b1a` extras/presence
@@ -123,6 +123,14 @@ Rolling back is the same flow with an older `<sha>` in step 2.
   fixes from `64d430e`; and adds the video no-overlay clause, wrap
   contract, wrap-debt re-ask, and the timestamped clip-prompt contract below). Bump via
   `python scripts/bump_story_atom.py` after checking out the vendor sha.
+
+  `2ed971d` (story-atom #88) refactors agent prompts around role / thinking /
+  emit ownership. Wave 8 is mechanical `assemble()` only — no `package_agent`
+  LLM. Chrono treats each `chr_` as one happening; DLGX is one whole-story
+  pass and BALANCED may write playable lines for implicit verbal interactions.
+  Frame stays one stateless still per `evt_`. Clip planner requires the Wave 8
+  `video_` leaf. Morpheus still consumes packaged leaves and does not invent
+  story meaning.
 
   `7d472e1` (story-atom #87) indexes existing `age_` and `mode_` nodes when
   packaging references. A wardrobe that cites an age the cast already wrote,
