@@ -5,6 +5,7 @@ from typing import Any
 
 from web.workspace_graph_v5 import (
     direct_outline_scenes,
+    direct_script_scenes,
     project_graph_v5_for_workspace,
 )
 
@@ -174,6 +175,18 @@ def test_frame_order_follows_scene_and_beat_ordinals_not_id_strings() -> None:
 
 def test_direct_outline_scenes_are_scene_cards_not_beats() -> None:
     graph = _direct_graph()
+    graph["scenes"][0]["event_ids"] = ["evt_chr_0001", "evt_chr_0002"]
+    graph["events"] = [
+        {
+            "event_id": "evt_chr_0001",
+            "summary": "Juno tightens the kite struts.",
+            "dialogue_ids": ["dlg_001"],
+        },
+        {
+            "event_id": "evt_chr_0002",
+            "summary": "Both brace at the edge.",
+        },
+    ]
     graph["frames"] = [
         {
             "frame_id": f"frame_beat_wait_{index:02d}",
@@ -181,6 +194,8 @@ def test_direct_outline_scenes_are_scene_cards_not_beats() -> None:
             "beat_id": "beat_wait",
             "camera_ordinal": index,
             "camera": {"role": f"camera_{index:02d}"},
+            "dialogue_ids": ["dlg_001"] if index == 1 else [],
+            "action_summary": "Juno waits with the kite.",
         }
         for index in range(1, 7)
     ]
@@ -198,23 +213,18 @@ def test_direct_outline_scenes_are_scene_cards_not_beats() -> None:
     assert first["estimatedFrames"] == 6  # authored Story Atom frames only
     assert first["start"] == "Juno tightens the kite struts."
     assert first["end"] == "The kite is aloft."
-    assert first["events"] == ["Juno tightens struts.", "Both brace at the edge."]
+    assert first["events"] == ["Juno tightens the kite struts.", "Both brace at the edge."]
+    assert first["eventItems"][0]["chrId"] == "chr_0001"
+    assert first["eventItems"][0]["dialogue"][0]["text"] == "You brought the storm jars,"
     assert first["dialogueExcerpt"]["speaker"] == "Juno"
     assert first["dialogueExcerpt"]["text"] == "You brought the storm jars,"
     assert first["dialogueExcerpt"]["dialogueId"] == "dlg_001"
-    assert first["dialogueExcerpt"]["performanceDirection"] == ""
-    # One flow entry per beat feeds the Script tab's scene-carded beat list.
-    assert [frame["localFrame"] for frame in first["frames"]] == [1, 2]
-    assert first["frames"][0]["beatId"] == "beat_wait"
-    assert first["frames"][0]["candidateFrameIds"] == [
+    assert first["frames"] == []
+    script = direct_script_scenes(graph)
+    assert [frame["frameId"] for frame in script[0]["frames"]] == [
         f"frame_beat_wait_{index:02d}" for index in range(1, 7)
     ]
-    assert first["frames"][0]["frameCount"] == 6
-    # Same record shape the dialogueExcerpt assertions above already expect --
-    # dedupe_dialogue_records keys on dialogueId, so it rides on every line
-    # (174f0b2). `line` and `text` are both emitted: the Script surface reads
-    # one, the Outline the other.
-    assert first["frames"][0]["dialogueLines"] == [
+    assert script[0]["frames"][0]["dialogueLines"] == [
         {
             "dialogueId": "dlg_001",
             "speaker": "Juno",
@@ -223,7 +233,6 @@ def test_direct_outline_scenes_are_scene_cards_not_beats() -> None:
             "performanceDirection": "",
         }
     ]
-    assert first["frames"][0]["blocking"] == "A @t=0 Juno pose=idle"
 
 
 def test_direct_outline_scenes_empty_for_legacy_graph() -> None:

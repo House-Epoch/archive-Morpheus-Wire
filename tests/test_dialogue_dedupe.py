@@ -83,9 +83,17 @@ def test_outline_and_script_do_not_repeat_shared_beat_dialogue() -> None:
                 "scene_id": "scene_1",
                 "ordinal": 1,
                 "title": "Arrival",
+                "event_ids": ["evt_chr_0001"],
                 "dialogue_ids": ["dlg_shared"],
                 "cast_ids": ["cast_nova"],
                 "location_ids": ["loc_atrium"],
+            }
+        ],
+        "events": [
+            {
+                "event_id": "evt_chr_0001",
+                "summary": "Nova enters.",
+                "dialogue_ids": ["dlg_shared"],
             }
         ],
         "beats": [

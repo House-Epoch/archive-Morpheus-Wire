@@ -1905,9 +1905,10 @@ def _build_skeleton_plan(
     graph_v5 = graph.get("graph_v5") if isinstance(graph.get("graph_v5"), dict) else {}
     if not graph_v5 and int(graph.get("schema_version") or 0) == 5:
         graph_v5 = graph
-    from web.workspace_graph_v5 import direct_outline_scenes
+    from web.workspace_graph_v5 import direct_outline_scenes, direct_script_scenes
 
     direct_items = direct_outline_scenes(graph_v5)
+    script_items = direct_script_scenes(graph_v5)
     if direct_items:
         outline_markdown = _atom_outline_markdown(project_dir)
         bible = _build_outline_bible(project_dir)
@@ -1920,6 +1921,8 @@ def _build_skeleton_plan(
                 _build_outline_sections(outline_markdown, direct_items, bible, graph),
                 project_dir,
             ),
+            "outlineProjection": {"scenes": direct_items},
+            "scriptProjection": {"scenes": script_items},
             "summary": bible.get("summary") or {},
             "bible": bible,
             "scenePacks": [],

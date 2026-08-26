@@ -360,7 +360,7 @@ def _require_plan_authorization(
 
 
 def _dialogue_row_words(row: dict[str, Any]) -> tuple[str, str, str]:
-    """Resolve one ``dlg_`` / ``dlgx_`` node to (speaker_id, speaker_name, text).
+    """Resolve one ``spk_`` / ``dlgx_`` / ``dlg_`` node to (speaker_id, speaker_name, text).
 
     Story Atom authors the panel as an id. The spoken line lives on the
     dialogue node (``line`` on extracted ``dlg_``, ``text`` on authored

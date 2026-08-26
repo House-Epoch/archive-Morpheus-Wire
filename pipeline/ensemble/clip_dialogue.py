@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any, Callable, Sequence
 
 from media.ffmpeg_runner import run_ffmpeg, run_ffprobe
+from pipeline.storyatom.packages.clip_transport import provider_request_seconds
 from pipeline import (
     phase6_video_clips,
     phase6_video_extension,
@@ -177,13 +178,69 @@ def build_dialogue_extension_context(
     )
 
 
+def trim_clip_to_logical_seconds(
+    clip_path: Path,
+    logical_s: float,
+    *,
+    dry_run: bool = False,
+    run_ffmpeg_fn: Callable[..., Any] | None = None,
+    run_ffprobe_fn: Callable[..., Any] | None = None,
+) -> None:
+    """Cut provider-integer overshoot so physical duration matches Story Atom."""
+    if dry_run or logical_s <= 0:
+        return
+    if not clip_path.is_file() or clip_path.stat().st_size <= 0:
+        return
+    probe = run_ffprobe_fn or run_ffprobe
+    encode = run_ffmpeg_fn or run_ffmpeg
+    result = probe(
+        [
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            str(clip_path),
+        ],
+        step_label="logical duration trim probe",
+        timeout=10,
+    )
+    try:
+        physical = float((result.stdout or "").strip() or 0.0)
+    except (TypeError, ValueError):
+        return
+    if physical <= logical_s + 0.05:
+        return
+    staged = clip_path.with_name(f"{clip_path.stem}.logical-trim{clip_path.suffix}")
+    encode(
+        [
+            "-y",
+            "-i",
+            str(clip_path),
+            "-t",
+            f"{logical_s:.3f}",
+            "-c:v",
+            "libx264",
+            "-c:a",
+            "aac",
+            "-movflags",
+            "+faststart",
+            str(staged),
+        ],
+        step_label="logical duration trim",
+    )
+    if staged.is_file() and staged.stat().st_size > 0:
+        shutil.move(str(staged), str(clip_path))
+
+
 def _authored_extension_duration(value: Any) -> int:
-    """Transport one logical continuation window through today's <=10s adapter."""
+    """Integer seconds xAI will accept for one logical continuation window."""
     try:
         seconds = float(value)
     except (TypeError, ValueError):
         seconds = float(whisper_check.VIDEO_EXTENSION_SEGMENT_SECONDS)
-    return max(2, min(10, int(math.ceil(seconds))))
+    return provider_request_seconds(seconds)
 
 
 def _run_authored_extensions(
@@ -195,6 +252,7 @@ def _run_authored_extensions(
     context: DialogueExtensionContext,
     log: Callable[..., None],
     dry_run: bool,
+    logical_base_s: float = 0.0,
 ) -> tuple[int, str]:
     """Execute every required v2 continuation segment regardless of speech state."""
     authored = [str(prompt or "").strip() for prompt in prompts if str(prompt or "").strip()]
@@ -202,13 +260,18 @@ def _run_authored_extensions(
         return 0, ""
     current = clip_path
     segments = 0
+    cursor = float(logical_base_s)
     for index, prompt in enumerate(authored):
         duration_value: Any = (
             durations[index]
             if index < len(durations)
             else whisper_check.VIDEO_EXTENSION_SEGMENT_SECONDS
         )
-        duration = _authored_extension_duration(duration_value)
+        try:
+            logical = float(duration_value)
+        except (TypeError, ValueError):
+            logical = float(whisper_check.VIDEO_EXTENSION_SEGMENT_SECONDS)
+        duration = _authored_extension_duration(logical)
         out_path = clip_path.with_name(
             f"{clip_path.stem}_authored_ext{index + 1:02d}{clip_path.suffix}"
         )
@@ -237,6 +300,8 @@ def _run_authored_extensions(
             return segments, f"authored continuation {index + 1} produced no merged clip"
         current = out_path
         segments += 1
+        cursor += max(logical, 0.0)
+        trim_clip_to_logical_seconds(current, cursor, dry_run=dry_run)
 
     if segments and not dry_run:
         shutil.copy2(current, clip_path)
@@ -333,6 +398,7 @@ def apply_provider_continuations(
     project_dir: Path | None = None,
     log: Callable[..., None] = _default_log,
     dry_run: bool = False,
+    logical_base_s: float = 0.0,
 ) -> ClipDialogueOutcome:
     """Apply Morpheus transport continuations, then leave dialogue QA to its own path.
 
@@ -358,6 +424,7 @@ def apply_provider_continuations(
         context=base,
         log=log,
         dry_run=dry_run,
+        logical_base_s=logical_base_s,
     )
     if error:
         return ClipDialogueOutcome("failed", clip_path, segments=segments, detail=error)
@@ -378,6 +445,8 @@ def complete_clip_dialogue(
     extension_prompts: Sequence[str] = (),
     extension_durations: Sequence[float] = (),
     clip_seconds: float | None = None,
+    logical_base_s: float = 0.0,
+    logical_total_s: float | None = None,
     authored_extensions_required: bool = False,
     context: DialogueExtensionContext | None = None,
     log: Callable[..., None] = _default_log,
@@ -409,11 +478,16 @@ def complete_clip_dialogue(
             context=base,
             log=log,
             dry_run=dry_run,
+            logical_base_s=logical_base_s,
         )
         if error:
             log(f"  {frame_id}: {error} — keeping the last canonical merged clip")
             return ClipDialogueOutcome(
                 "failed", clip_path, segments=segments, detail=error
+            )
+        if logical_total_s is not None:
+            trim_clip_to_logical_seconds(
+                clip_path, float(logical_total_s), dry_run=dry_run
             )
         return _verify_completed_dialogue(
             frame_id,
@@ -544,12 +618,16 @@ def complete_clip_dialogue(
             "failed", clip_path, segments=segments, detail="merged clip missing"
         )
     log(f"  {frame_id}: dialogue completed across {segments} extension segment(s)")
+    if logical_total_s is not None:
+        trim_clip_to_logical_seconds(out_path, float(logical_total_s), dry_run=dry_run)
     return ClipDialogueOutcome("extended", out_path, segments=segments)
 
 
 __all__ = [
     "ClipDialogueOutcome",
     "DialogueExtensionContext",
+    "apply_provider_continuations",
     "build_dialogue_extension_context",
     "complete_clip_dialogue",
+    "trim_clip_to_logical_seconds",
 ]

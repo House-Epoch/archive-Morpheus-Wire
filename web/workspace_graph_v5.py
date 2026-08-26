@@ -747,9 +747,141 @@ def is_atom_outline_graph(graph: dict[str, Any]) -> bool:
     return int(graph.get("schema_version") or 0) == 5
 
 
+def _chr_id_for_event(event: dict[str, Any], event_id: str) -> str:
+    for key in ("chr_id", "chronicle_id", "source_id"):
+        value = str(event.get(key) or "").strip()
+        if value.startswith("chr_"):
+            return value
+    token = str(event_id or event.get("event_id") or event.get("id") or "").strip()
+    if token.startswith("chr_"):
+        return token
+    if token.startswith("evt_chr_"):
+        return f"chr_{token[8:]}"
+    if token.startswith("evt_"):
+        rest = token[4:]
+        return rest if rest.startswith("chr_") else ""
+    return ""
+
+
+def _dialogue_record(
+    line: dict[str, Any],
+    dialogue_id: str,
+    cast_names: dict[str, str],
+) -> dict[str, str] | None:
+    text = str(line.get("text") or line.get("line") or "").strip()
+    if not text:
+        return None
+    return {
+        "dialogueId": dialogue_id or str(line.get("dialogue_id") or ""),
+        "speaker": dialogue_speaker_label(line, cast_names, "Dialogue"),
+        "line": text,
+        "text": text,
+        "performanceDirection": str(
+            line.get("delivery") or line.get("line_delivery") or line.get("tone") or ""
+        ).strip(),
+    }
+
+
+def _collect_event_dialogue_ids(
+    event: dict[str, Any],
+    event_id: str,
+    chr_id: str,
+    dialogue: dict[str, dict[str, Any]],
+) -> list[str]:
+    found: list[str] = []
+    seen: set[str] = set()
+
+    def add(raw: Any) -> None:
+        token = str(raw or "").strip()
+        if not token or token in seen:
+            return
+        if token.startswith(("spk_", "dlgx_", "dlg_")):
+            seen.add(token)
+            found.append(token)
+
+    for key in ("dialogue_ids", "dialogue", "speech_ids"):
+        value = event.get(key)
+        if isinstance(value, list):
+            for item in value:
+                if isinstance(item, dict):
+                    add(item.get("dialogue_id") or item.get("id") or item.get("cid"))
+                else:
+                    add(item)
+    for dialogue_id, line in dialogue.items():
+        if str(line.get("event_id") or "") == event_id or str(line.get("chr_id") or "") == chr_id:
+            add(dialogue_id)
+    return found
+
+
+def _outline_event_items(
+    scene: dict[str, Any],
+    story_events: dict[str, dict[str, Any]],
+    dialogue: dict[str, dict[str, Any]],
+    cast_names: dict[str, str],
+) -> tuple[list[str], list[dict[str, Any]], list[dict[str, str]]]:
+    """Canonical chr_ flow with dialogue attached to the event that speaks it."""
+    texts: list[str] = []
+    items: list[dict[str, Any]] = []
+    rolled: list[dict[str, str]] = []
+    seen_dialogue: set[str] = set()
+    for raw_id in scene.get("event_ids") or []:
+        event_id = str(raw_id or "").strip()
+        if not event_id:
+            continue
+        event = story_events.get(event_id) or {}
+        text = str(
+            event.get("summary")
+            or event.get("text")
+            or event.get("line")
+            or event.get("description")
+            or ""
+        ).strip()
+        chr_id = _chr_id_for_event(event, event_id)
+        event_dialogue: list[dict[str, str]] = []
+        for dialogue_id in _collect_event_dialogue_ids(event, event_id, chr_id, dialogue):
+            line = dialogue.get(dialogue_id)
+            record = _dialogue_record(line, dialogue_id, cast_names) if line else None
+            if record is None:
+                continue
+            event_dialogue.append(record)
+            if record["dialogueId"] not in seen_dialogue:
+                seen_dialogue.add(record["dialogueId"])
+                rolled.append(record)
+        if text:
+            texts.append(text)
+        items.append(
+            {
+                "chrId": chr_id or event_id,
+                "eventId": event_id,
+                "text": text,
+                "dialogue": event_dialogue,
+            }
+        )
+    if not items:
+        # Pre-chronicle snapshots may still author scene.dialogue_ids. Keep
+        # those lines on the scene roll-up; do not invent chr_ events or
+        # substitute Beat flow.
+        for raw in scene.get("dialogue_ids") or []:
+            dialogue_id = (
+                str(raw.get("dialogue_id") or raw.get("id") or "").strip()
+                if isinstance(raw, dict)
+                else str(raw or "").strip()
+            )
+            line = dialogue.get(dialogue_id)
+            record = _dialogue_record(line, dialogue_id, cast_names) if line else None
+            if record is None or record["dialogueId"] in seen_dialogue:
+                continue
+            seen_dialogue.add(record["dialogueId"])
+            rolled.append(record)
+    return texts, items, rolled
+
+
 def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
-    """Atom-outline scene cards: one card per v5 SCENE from Story Atom 1–4
-    (ordinal order), beats folded in as the scene's event flow."""
+    """Outline cards: one scene per Story Atom scene, always the chr_ chronology.
+
+    Beats and frames never replace the chronicle. Dialogue is attached to the
+    specific ``chr_`` / ``evt_`` that speaks it.
+    """
     if not is_atom_outline_graph(graph):
         return []
     cast_names = {
@@ -780,20 +912,18 @@ def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
     }
     # Story Atom chronicle rows (chr_ -> evt_chr_), the outline's own prose.
     story_events = {
-        str(item.get("event_id")): str(item.get("summary") or "")
+        str(item.get("event_id") or item.get("id") or ""): item
         for item in graph.get("events") or []
-        if isinstance(item, dict) and item.get("event_id")
+        if isinstance(item, dict) and (item.get("event_id") or item.get("id"))
     }
     beats_by_scene: dict[str, list[dict[str, Any]]] = {}
     for beat in graph.get("beats") or []:
         if isinstance(beat, dict):
             beats_by_scene.setdefault(str(beat.get("scene_id") or ""), []).append(beat)
-    frames_by_beat: dict[str, list[dict[str, Any]]] = {}
+    frames_by_scene: dict[str, list[dict[str, Any]]] = {}
     for frame in graph.get("frames") or []:
         if isinstance(frame, dict) and frame.get("frame_id"):
-            frames_by_beat.setdefault(str(frame.get("beat_id") or ""), []).append(frame)
-    for candidates in frames_by_beat.values():
-        candidates.sort(key=lambda item: int(item.get("source_ordinal") or item.get("camera_ordinal") or 0))
+            frames_by_scene.setdefault(str(frame.get("scene_id") or ""), []).append(frame)
 
     items: list[dict[str, Any]] = []
     scenes = sorted(
@@ -806,143 +936,13 @@ def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
             beats_by_scene.get(scene_id, []),
             key=lambda item: int(item.get("ordinal") or 0),
         )
-        events = [
-            text
-            for beat in beats
-            for text in [str(beat.get("initial_action") or "").strip()]
-            if text
-        ]
-        if not events:
-            # Outline runs before the script: atom_outline authors scenes and
-            # the chronicle, and beats only arrive at stage 3. Folding the flow
-            # out of beats alone therefore rendered every outline card empty on
-            # a freshly outlined project -- 6 scenes, 0 beats, and 18 chronicle
-            # rows sitting unread in graph.events.
-            #
-            # Story Atom's chr_ rows ARE the outline: scene.event_ids point at
-            # them (evt_chr_0001 ...) and each carries the scene's prose.
-            events = [
-                text
-                for event_id in scene.get("event_ids") or []
-                for text in [str(story_events.get(str(event_id), "")).strip()]
-                if text
-            ]
-        beat_frames = []
-        for beat in beats:
-            beat_dialogue = [
-                dialogue[str(dialogue_id)]
-                for dialogue_id in beat.get("dialogue_ids") or []
-                if str(dialogue_id) in dialogue
-            ]
-            dialogue_lines = dedupe_dialogue_records(
-                [
-                    {
-                        "dialogueId": str(line.get("dialogue_id") or ""),
-                        "speaker": dialogue_speaker_label(line, cast_names),
-                        "line": str(line.get("text") or ""),
-                        "text": str(line.get("text") or ""),
-                        "performanceDirection": str(line.get("delivery") or "").strip(),
-                    }
-                    for line in beat_dialogue
-                    if str(line.get("text") or "").strip()
-                ]
-            )
-            initial = str(beat.get("initial_action") or "").strip()
-            resolving = str(beat.get("resolving_action") or "").strip()
-            beat_frames.append(
-                {
-                    "localFrame": int(beat.get("ordinal") or len(beat_frames) + 1),
-                    "frameId": str(beat.get("beat_id") or ""),
-                    "beatId": str(beat.get("beat_id") or ""),
-                    "beatOrdinal": int(beat.get("ordinal") or len(beat_frames) + 1),
-                    "isBeat": True,
-                    "candidateFrameIds": [
-                        str(frame.get("frame_id"))
-                        for frame in frames_by_beat.get(str(beat.get("beat_id") or ""), [])
-                        if frame.get("frame_id")
-                    ],
-                    "frameCount": len(frames_by_beat.get(str(beat.get("beat_id") or ""), [])),
-                    "description": initial,
-                    "actionSummary": resolving or initial,
-                    "narrativeBeat": initial,
-                    "camera": "",
-                    "shotTypeTag": "",
-                    "shotDescription": "",
-                    "locationId": str(beat.get("location_id") or ""),
-                    "sublocationId": str(beat.get("sublocation_id") or ""),
-                    "narrativeIds": [
-                        str(scene.get("narrative_id") or "")
-                    ] if str(scene.get("narrative_id") or "").strip() else [],
-                    "narratives": [
-                        narrative_titles.get(str(scene.get("narrative_id") or ""), str(scene.get("narrative_id") or ""))
-                    ] if str(scene.get("narrative_id") or "").strip() else [],
-                    "castStates": [
-                        {
-                            "entityId": str(binding.get("entity_id") or ""),
-                            "stateId": str(binding.get("state_id") or ""),
-                        }
-                        for binding in beat.get("cast_states") or []
-                        if str(binding.get("entity_id") or "").strip()
-                    ],
-                    "propStates": [
-                        {
-                            "entityId": str(binding.get("entity_id") or ""),
-                            "stateId": str(binding.get("state_id") or ""),
-                        }
-                        for binding in beat.get("prop_states") or []
-                        if str(binding.get("entity_id") or "").strip()
-                    ],
-                    "cast": [
-                        str(binding.get("entity_id") or "")
-                        for binding in beat.get("cast_states") or []
-                        if str(binding.get("entity_id") or "").strip()
-                    ],
-                    "castVariants": {},
-                    "props": [
-                        str(binding.get("entity_id") or "")
-                        for binding in beat.get("prop_states") or []
-                        if str(binding.get("entity_id") or "").strip()
-                    ],
-                    "hasDialogue": bool(dialogue_lines),
-                    "dialogue": dialogue_lines[0]["line"] if dialogue_lines else "",
-                    "dialogueLines": dialogue_lines,
-                    "blocking": " ; ".join(
-                        str(line) for line in (beat.get("act") or {}).get("lines") or []
-                    ),
-                }
-            )
-        scene_dialogue_ids = []
-        seen_dialogue_ids = set()
-        for dialogue_id in scene.get("dialogue_ids") or []:
-            normalized_id = str(dialogue_id)
-            if normalized_id and normalized_id not in seen_dialogue_ids:
-                seen_dialogue_ids.add(normalized_id)
-                scene_dialogue_ids.append(normalized_id)
-        # Stage 3 may add speaker-block dialogue to beats rather than the
-        # stage-1 scene node. The scene outline still owns all of that
-        # dialogue, so include descendant beat links without duplicating
-        # dialogue already linked directly to the scene.
-        for beat in beats:
-            for dialogue_id in beat.get("dialogue_ids") or []:
-                normalized_id = str(dialogue_id)
-                if normalized_id and normalized_id not in seen_dialogue_ids:
-                    seen_dialogue_ids.add(normalized_id)
-                    scene_dialogue_ids.append(normalized_id)
-
-        scene_dialogue_lines = dedupe_dialogue_records(
-            [
-                {
-                    "dialogueId": str(dialogue_id),
-                    "speaker": dialogue_speaker_label(line, cast_names, "Dialogue"),
-                    "text": str(line.get("text") or ""),
-                    "line": str(line.get("text") or ""),
-                    "performanceDirection": str(line.get("delivery") or "").strip(),
-                }
-                for dialogue_id in scene_dialogue_ids
-                for line in [dialogue.get(str(dialogue_id))]
-                if line and str(line.get("text") or "").strip()
-            ]
+        events, event_items, scene_dialogue_lines = _outline_event_items(
+            scene,
+            story_events,
+            dialogue,
+            cast_names,
         )
+        scene_dialogue_lines = dedupe_dialogue_records(scene_dialogue_lines)
         excerpt = scene_dialogue_lines[0] if scene_dialogue_lines else None
         location_ids = [str(x) for x in scene.get("location_ids") or []]
         cast_ids = [str(x) for x in scene.get("cast_ids") or []]
@@ -975,23 +975,126 @@ def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
                 # Story Atom owns frame cardinality. Stage 3 intentionally has
                 # beats without frames; Stage 4 adds the authored FrameNodes.
                 # Do not synthesize the old six-camera budget here.
-                "estimatedFrames": sum(
-                    len(frames_by_beat.get(str(beat.get("beat_id") or ""), []))
-                    for beat in beats
-                ),
+                "estimatedFrames": len(frames_by_scene.get(scene_id, [])),
                 "timeOfDay": time_of_day or None,
                 "intExt": "",
                 "entryConditions": start or None,
                 "exitConditions": end or None,
                 "continuityNotes": None,
                 "scenePack": None,
-                "frames": beat_frames,
+                "frames": [],
                 "start": start or None,
-                "events": events[:5],
+                "events": events,
+                "eventItems": event_items,
                 "end": end or None,
                 "presentEntityIds": list(dict.fromkeys([*cast_ids, *prop_ids, *location_ids])),
                 "dialogueExcerpt": excerpt,
                 "dialogueLines": scene_dialogue_lines,
+            }
+        )
+    return items
+
+
+def direct_script_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
+    """Script cards: one scene of ordered ``frame_`` rows with authored dialogue."""
+    if not is_atom_outline_graph(graph):
+        return []
+    cast_names = {
+        str(item.get("cast_id")): str(item.get("name") or item.get("cast_id") or "")
+        for item in graph.get("cast") or []
+        if isinstance(item, dict) and item.get("cast_id")
+    }
+    location_names = {
+        str(item.get("location_id")): str(item.get("name") or item.get("location_id") or "")
+        for item in graph.get("locations") or []
+        if isinstance(item, dict) and item.get("location_id")
+    }
+    dialogue = {
+        str(item.get("dialogue_id")): item
+        for item in graph.get("dialogue") or []
+        if isinstance(item, dict) and item.get("dialogue_id")
+    }
+    events = {
+        str(item.get("event_id") or item.get("id") or ""): item
+        for item in graph.get("events") or []
+        if isinstance(item, dict) and (item.get("event_id") or item.get("id"))
+    }
+    frames_by_scene: dict[str, list[dict[str, Any]]] = {}
+    for frame in graph.get("frames") or []:
+        if isinstance(frame, dict) and frame.get("frame_id"):
+            frames_by_scene.setdefault(str(frame.get("scene_id") or ""), []).append(frame)
+
+    items: list[dict[str, Any]] = []
+    scenes = sorted(
+        (item for item in graph.get("scenes") or [] if isinstance(item, dict)),
+        key=lambda item: int(item.get("ordinal") or 0),
+    )
+    for scene in scenes:
+        scene_id = str(scene.get("scene_id") or "")
+        location_ids = [str(x) for x in scene.get("location_ids") or []]
+        location_id = location_ids[0] if location_ids else ""
+        scene_frames: list[dict[str, Any]] = []
+        for index, frame in enumerate(
+            sorted(
+                frames_by_scene.get(scene_id, []),
+                key=lambda item: int(
+                    item.get("delivery_order")
+                    or item.get("source_ordinal")
+                    or item.get("camera_ordinal")
+                    or 0
+                ),
+            ),
+            start=1,
+        ):
+            frame_id = str(frame.get("frame_id") or "")
+            evt_id = str(frame.get("evt_id") or frame.get("event_id") or "").strip()
+            chr_id = str(frame.get("chr_id") or "").strip() or _chr_id_for_event(
+                events.get(evt_id) or {},
+                evt_id,
+            )
+            description = str(
+                frame.get("action_summary")
+                or frame.get("description")
+                or frame.get("composition")
+                or frame.get("narrative_beat")
+                or ""
+            ).strip()
+            frame_dialogue: list[dict[str, str]] = []
+            for raw in frame.get("dialogue_ids") or frame.get("dialogue") or []:
+                dialogue_id = (
+                    str(raw.get("dialogue_id") or raw.get("id") or "").strip()
+                    if isinstance(raw, dict)
+                    else str(raw or "").strip()
+                )
+                line = dialogue.get(dialogue_id)
+                record = _dialogue_record(line, dialogue_id, cast_names) if line else None
+                if record is not None:
+                    frame_dialogue.append(record)
+            scene_frames.append(
+                {
+                    "localFrame": index,
+                    "frameId": frame_id,
+                    "evtId": evt_id,
+                    "chrId": chr_id,
+                    "description": description,
+                    "actionSummary": description,
+                    "isBeat": False,
+                    "locationId": str(frame.get("location_id") or location_id),
+                    "hasDialogue": bool(frame_dialogue),
+                    "dialogue": frame_dialogue[0]["line"] if frame_dialogue else "",
+                    "dialogueLines": frame_dialogue,
+                }
+            )
+        items.append(
+            {
+                "id": scene_id,
+                "sceneId": scene_id,
+                "number": int(scene.get("ordinal") or len(items) + 1),
+                "heading": scene.get("title") or scene_id,
+                "title": scene.get("title") or "",
+                "location": location_names.get(location_id, location_id),
+                "locationId": location_id,
+                "frames": scene_frames,
             }
         )
     return items

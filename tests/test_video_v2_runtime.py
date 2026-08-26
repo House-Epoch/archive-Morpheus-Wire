@@ -52,9 +52,12 @@ def _package() -> dict:
                 {
                     "dialogue_id": "dlg_001",
                     "speaker_id": "cast_lyra",
+                    "speaker_name": "Lyra",
                     "text": "Primary words only.",
                     "start_s": 1.0,
                     "end_s": 2.5,
+                    "tone": "soft",
+                    "line_delivery": "under breath",
                     "delivery": "quietly",
                 }
             ]
@@ -70,9 +73,12 @@ def _package() -> dict:
                 {
                     "dialogue_id": "dlg_002",
                     "speaker_id": "cast_lyron",
+                    "speaker_name": "Lyron",
                     "text": "Extension words only.",
                     "start_s": 11.0,
                     "end_s": 12.5,
+                    "tone": "steady",
+                    "line_delivery": "measured",
                     "delivery": "gently",
                 }
             ],
@@ -95,6 +101,12 @@ def test_video_stage_is_three_ordered_authoring_waves() -> None:
     assert STAGE_VIDEO_WAVES == ("9", "10", "11")
 
 
+_PRIMARY_SPOKEN_LINE = (
+    '1.00–2.50s: Lyra (cast_lyra; pitch=mid; timbre=clear; tone=warm; delivery=measured; '
+    'line_tone=soft; line_delivery=under breath; performance=quietly): "Primary words only."'
+)
+
+
 def test_v2_primary_request_contains_primary_dialogue_only() -> None:
     package = _package()
     spec = clip_runtime_spec(package)
@@ -107,7 +119,7 @@ def test_v2_primary_request_contains_primary_dialogue_only() -> None:
 
     motion = clip_owned_prompt(package)
     assert "Begin from OPENING_ANCHOR. During dlg_001 hold, then travel toward TERMINAL_ANCHOR." in motion
-    assert '1.00–2.50s: Lyra, quietly: "Primary words only."' in motion
+    assert _PRIMARY_SPOKEN_LINE in motion
     assert "[MOTION TIMELINE — STORY ATOM PRIMARY]" not in motion
     assert '"kind": "frame_hold"' not in motion
     spoken = next(line for line in motion.splitlines() if line.startswith("1.00–2.50s:"))
@@ -197,7 +209,7 @@ def test_v2_provider_prompt_is_timestamped_performance_and_light() -> None:
     assert "[MOTION TIMELINE — STORY ATOM PRIMARY]" not in prompt
     assert '"kind": "frame_hold"' not in prompt
     assert '"start_s": 0.0' not in prompt
-    assert '1.00–2.50s: Lyra, quietly: "Primary words only."' in prompt
+    assert _PRIMARY_SPOKEN_LINE in prompt
     assert "Light: Hard side light from the booth window." in prompt
     assert "hour=night" not in prompt
     assert "shadow=" not in prompt
@@ -244,7 +256,7 @@ def test_v2_timestamped_direction_is_sent_as_the_prompt_body() -> None:
     assert "Overall style: Continuous live-action" in prompt
     assert "0.00–2.00s: frame hold" not in prompt
     assert "Overall: Begin from OPENING_ANCHOR" not in prompt
-    assert '1.00–2.50s: Lyra, quietly: "Primary words only."' in prompt
+    assert _PRIMARY_SPOKEN_LINE in prompt
     assert prompt.index("0.00–2.00s:") < prompt.index("1.00–2.50s:") < prompt.index("2.00–5.50s:")
     assert "dlg_001" not in prompt
 

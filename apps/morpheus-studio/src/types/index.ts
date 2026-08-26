@@ -320,12 +320,52 @@ export interface ScenePack {
   artifactPaths?: Record<string, string>;
 }
 
+export interface OutlineSpokenLine {
+  dialogueId?: string;
+  speaker: string;
+  text: string;
+  line?: string;
+  performanceDirection?: string;
+}
+
+export interface OutlineEventItem {
+  chrId: string;
+  eventId?: string;
+  text: string;
+  dialogue?: OutlineSpokenLine[];
+}
+
+export interface ScriptFrameItem {
+  frameId: string;
+  localFrame?: number;
+  description?: string;
+  actionSummary?: string;
+  dialogue?: string;
+  dialogueLines?: OutlineSpokenLine[];
+  evtId?: string;
+  chrId?: string;
+  locationId?: string;
+}
+
+export interface ScriptProjectionScene {
+  id?: string;
+  sceneId: string;
+  number: number;
+  heading?: string;
+  title?: string;
+  location?: string;
+  locationId?: string;
+  frames: ScriptFrameItem[];
+}
+
 export interface SkeletonPlan {
   scenes: Scene[];
   totalScenes: number;
   estimatedDuration: number;
   markdown?: string;
   outlineSections?: OutlineSection[];
+  outlineProjection?: { scenes: Scene[] };
+  scriptProjection?: { scenes: ScriptProjectionScene[] };
   summary?: CreativeOutlineSummary;
   bible?: CreativeOutlineBible;
   scenePacks?: ScenePack[];
@@ -397,6 +437,7 @@ export interface Scene {
    * from the existing scene description/conditions without mutating source. */
   start?: string | null;
   events?: string[];
+  eventItems?: OutlineEventItem[];
   end?: string | null;
   presentEntityIds?: string[];
   dialogueLines?: Array<{

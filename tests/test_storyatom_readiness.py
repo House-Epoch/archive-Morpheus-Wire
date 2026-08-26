@@ -82,6 +82,25 @@ def test_field_routes_inventory_image_and_video_without_inventing() -> None:
     assert report.pictures.complete is True
 
 
+def test_missing_wave8_video_leaf_does_not_make_pictures_incomplete() -> None:
+    """Current Story Atom mints video_{first frame} as a mailbox, not a prerequisite."""
+    assert pictures_shape(["frame_0001", "image_frame_0001"], "film").complete is True
+    report = inspect_graph(
+        {
+            "nodes": [
+                {"cid": "frame_0001", "fields": {"shot_description": "A still."}},
+                {"cid": "image_frame_0001", "fields": {"prompt": "Draw the still."}},
+            ]
+        },
+        scope="film",
+    )
+    assert report.pictures.complete is True
+    assert report.pictures.missing == ()
+    video_routes = [route for route in report.routes if route.use == "video"]
+    assert video_routes
+    assert all(route.present is False for route in video_routes)
+
+
 def test_inspect_project_and_worker_issues_agree(tmp_path: Path) -> None:
     project = tmp_path / "project"
     graph = project / "story_atom" / "sw_test" / "graph"

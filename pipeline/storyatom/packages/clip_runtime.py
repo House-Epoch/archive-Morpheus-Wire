@@ -206,29 +206,64 @@ def _record_text(row: dict[str, Any], *, v2: bool = False) -> str:
     return _legacy_text(row.get("text") or row.get("line"))
 
 
-def _format_records(records: list[dict[str, Any]], *, v2: bool) -> str:
+def _format_records(
+    records: list[dict[str, Any]],
+    *,
+    v2: bool,
+    voices_by_cast: dict[str, dict[str, str]] | None = None,
+    include_performance: bool = False,
+) -> str:
     lines: list[str] = []
-    for row in records:
+    voices = voices_by_cast or {}
+    for index, row in enumerate(records):
         text = _record_text(row, v2=v2)
+        if not text:
+            continue
+        if v2:
+            label = _dialogue_prompt_label(
+                row,
+                index=index,
+                voices_by_cast=voices,
+                include_performance=include_performance,
+            )
+            quote = text if text.startswith('"') else f'"{text}"'
+            lines.append(f"{label}: {quote}" if label else quote)
+            continue
         speaker = _record_speaker(row, v2=v2)
-        if text:
-            lines.append(f"{speaker}: {text}" if speaker else text)
+        lines.append(f"{speaker}: {text}" if speaker else text)
     return "\n".join(lines)
 
 
 def owned_dialogue_from_package(package: dict[str, Any]) -> str:
-    return _format_records(_dialogue_records(package), v2=is_video_v2(package))
+    is_v2 = is_video_v2(package)
+    return _format_records(
+        _dialogue_records(package),
+        v2=is_v2,
+        voices_by_cast=_voices_by_cast(package) if is_v2 else None,
+        include_performance=True,
+    )
 
 
 def primary_dialogue_from_package(package: dict[str, Any]) -> str:
-    records = _v2_records(package, "primary") if is_video_v2(package) else _dialogue_records(package)
-    return _format_records(records, v2=is_video_v2(package))
+    is_v2 = is_video_v2(package)
+    records = _v2_records(package, "primary") if is_v2 else _dialogue_records(package)
+    return _format_records(
+        records,
+        v2=is_v2,
+        voices_by_cast=_voices_by_cast(package) if is_v2 else None,
+        include_performance=True,
+    )
 
 
 def extension_dialogue_from_package(package: dict[str, Any]) -> str:
     if not is_video_v2(package):
         return ""
-    return _format_records(_v2_records(package, "extension"), v2=True)
+    return _format_records(
+        _v2_records(package, "extension"),
+        v2=True,
+        voices_by_cast=_voices_by_cast(package),
+        include_performance=True,
+    )
 
 
 def acting_timeline_block(package: dict[str, Any], *, segment: str = "primary") -> str:
@@ -655,24 +690,88 @@ def _prompt_speaker_name(speaker_id: str) -> str:
     return name[:1].upper() + name[1:] if name else ""
 
 
+def _voices_by_cast(package: dict[str, Any]) -> dict[str, dict[str, str]]:
+    cards: dict[str, dict[str, str]] = {}
+    for card in _voice_cards(package):
+        cast_id = card.get("cast_id") or ""
+        if cast_id:
+            cards[cast_id] = dict(card)
+    return cards
+
+
+def _dialogue_row_voice(
+    row: dict[str, Any],
+    voices_by_cast: dict[str, dict[str, str]],
+) -> dict[str, str]:
+    embedded = row.get("voice")
+    if isinstance(embedded, dict) and embedded:
+        return {
+            key: str(value)
+            for key, value in embedded.items()
+            if key in _VOICE_FIELDS and value not in (None, "", [], {})
+        }
+    speaker_id = str(row.get("speaker_id") or "").strip()
+    card = voices_by_cast.get(speaker_id, {})
+    return {
+        key: str(card[key])
+        for key in _VOICE_FIELDS
+        if card.get(key) not in (None, "", [], {})
+    }
+
+
+def _dialogue_prompt_label(
+    row: dict[str, Any],
+    *,
+    index: int,
+    voices_by_cast: dict[str, dict[str, str]],
+    include_performance: bool,
+) -> str:
+    speaker_id = _v2_text(
+        row.get("speaker_id"),
+        f"dialogue[{index}].speaker_id",
+        allow_empty=True,
+    )
+    speaker_name = str(row.get("speaker_name") or "").strip() or _prompt_speaker_name(speaker_id)
+    meta: list[str] = []
+    if speaker_id:
+        meta.append(speaker_id)
+    voice = _dialogue_row_voice(row, voices_by_cast)
+    meta.extend(f"{key}={voice[key]}" for key in _VOICE_FIELDS if voice.get(key))
+    tone = row.get("tone")
+    if tone not in (None, "", [], {}):
+        meta.append(f"line_tone={tone}")
+    line_delivery = row.get("line_delivery")
+    if line_delivery not in (None, "", [], {}):
+        meta.append(f"line_delivery={line_delivery}")
+    if include_performance:
+        performance = row.get("delivery")
+        if performance not in (None, "", [], {}):
+            meta.append(f"performance={performance}")
+    if not speaker_name and not meta:
+        return ""
+    if meta:
+        return f"{speaker_name} ({'; '.join(meta)})" if speaker_name else f"({'; '.join(meta)})"
+    return speaker_name
+
+
 def _acting_prompt_chunk(
     row: dict[str, Any],
     *,
     index: int,
     include_spoken: bool,
+    voices_by_cast: dict[str, dict[str, str]] | None = None,
 ) -> str:
-    speaker = _prompt_speaker_name(
-        _v2_text(row.get("speaker_id"), f"dialogue[{index}].speaker_id", allow_empty=True)
-    )
-    delivery = _v2_text(
-        row.get("delivery"), f"dialogue[{index}].delivery", allow_empty=True
+    head = _dialogue_prompt_label(
+        row,
+        index=index,
+        voices_by_cast=voices_by_cast or {},
+        include_performance=True,
     )
     spoken = (
         _v2_text(row.get("text"), f"dialogue[{index}].text", allow_empty=True)
         if include_spoken
         else ""
     )
-    head = ", ".join(part for part in (speaker, delivery) if part)
     if spoken:
         quote = spoken if spoken.startswith('"') else f'"{spoken}"'
         return f"{head}: {quote}" if head else quote
@@ -692,6 +791,7 @@ def format_v2_provider_prose(
     window_note: str = "",
     include_direction: bool = True,
     include_spoken: bool = False,
+    voices_by_cast: dict[str, dict[str, str]] | None = None,
 ) -> str:
     """Serialize one clip window from authored Motion direction.
 
@@ -727,7 +827,12 @@ def format_v2_provider_prose(
                 continue
             start = start - origin
             end = end - origin
-        text = _acting_prompt_chunk(row, index=index, include_spoken=include_spoken)
+        text = _acting_prompt_chunk(
+            row,
+            index=index,
+            include_spoken=include_spoken,
+            voices_by_cast=voices_by_cast,
+        )
         if text:
             acting_chunks.append((start, end, text))
 
@@ -771,6 +876,7 @@ def _v2_motion_prompt(package: dict[str, Any]) -> str:
         if duration is not None
         else None
     )
+    voices = _voices_by_cast(package)
     return format_v2_provider_prose(
         direction=direction,
         motion_timeline=motion.get("timeline"),
@@ -779,6 +885,7 @@ def _v2_motion_prompt(package: dict[str, Any]) -> str:
         light=_v2_light_from_opening(package),
         clip_duration_s=clip_duration,
         include_spoken=True,
+        voices_by_cast=voices,
     )
 
 
@@ -802,6 +909,7 @@ def _v2_extension_prompt(package: dict[str, Any]) -> str:
         light=_v2_light_from_opening(package),
         clip_duration_s=float(budget),
         include_spoken=True,
+        voices_by_cast=_voices_by_cast(package),
     )
 
 

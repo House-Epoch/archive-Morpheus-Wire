@@ -905,7 +905,7 @@ def _harvest_chronicle(
                 sublocations.append(pref)
         for did in chr_node.get("dialogue") or []:
             text = str(did)
-            if text.startswith(("dlg_", "dlgx_")) and text not in dialogue_ids:
+            if text.startswith(("spk_", "dlgx_", "dlg_")) and text not in dialogue_ids:
                 dialogue_ids.append(text)
     return location
 
@@ -1384,7 +1384,7 @@ def project_story(graph: dict[str, Any]) -> dict[str, Any]:
     # was a silent translate loss (balloons never lettered).
     dialogue = []
     seen_dlg: set[str] = set()
-    for item in [*dlg_rows, *_nodes_by_prefix(graph, "dlgx_")]:
+    for item in [*dlg_rows, *_nodes_by_prefix(graph, "dlgx_"), *_nodes_by_prefix(graph, "spk_")]:
         cid = str(item.get("cid") or item.get("id") or "").strip()
         if not cid or cid in seen_dlg:
             continue
