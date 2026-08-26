@@ -53,8 +53,21 @@ def test_materialize_and_outline_plan_from_graph_v5(tmp_path: Path) -> None:
                 "cast_ids": ["cast_mara"],
                 "location_ids": ["loc_pier_9"],
                 "prop_ids": ["prop_brass_lantern"],
+                "event_ids": ["evt_chr_0001", "evt_chr_0002"],
                 "dialogue_ids": ["dlg_001", "dlg_002"],
             }
+        ],
+        "events": [
+            {
+                "event_id": "evt_chr_0001",
+                "summary": "Mara clocks out at Pier 9.",
+                "dialogue_ids": ["dlg_001"],
+            },
+            {
+                "event_id": "evt_chr_0002",
+                "summary": "She asks the lantern what it heard.",
+                "dialogue_ids": ["dlg_002"],
+            },
         ],
         "beats": [
             {
@@ -108,6 +121,14 @@ def test_materialize_and_outline_plan_from_graph_v5(tmp_path: Path) -> None:
         "The lantern is listening.",
         "Tell me what it knows.",
     ]
+    assert [item["chrId"] for item in plan["scenes"][0]["eventItems"]] == [
+        "chr_0001",
+        "chr_0002",
+    ]
+    assert plan["scenes"][0]["eventItems"][0]["dialogue"][0]["text"] == (
+        "The lantern is listening."
+    )
+    assert plan["scriptProjection"]["scenes"][0]["frames"] == []
 
 
 def test_materialize_accepts_story_synopsis_and_narratives(tmp_path: Path) -> None:

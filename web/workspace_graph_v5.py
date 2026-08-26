@@ -857,6 +857,22 @@ def _outline_event_items(
                 "dialogue": event_dialogue,
             }
         )
+    if not items:
+        # Pre-chronicle snapshots may still author scene.dialogue_ids. Keep
+        # those lines on the scene roll-up; do not invent chr_ events or
+        # substitute Beat flow.
+        for raw in scene.get("dialogue_ids") or []:
+            dialogue_id = (
+                str(raw.get("dialogue_id") or raw.get("id") or "").strip()
+                if isinstance(raw, dict)
+                else str(raw or "").strip()
+            )
+            line = dialogue.get(dialogue_id)
+            record = _dialogue_record(line, dialogue_id, cast_names) if line else None
+            if record is None or record["dialogueId"] in seen_dialogue:
+                continue
+            seen_dialogue.add(record["dialogueId"])
+            rolled.append(record)
     return texts, items, rolled
 
 
