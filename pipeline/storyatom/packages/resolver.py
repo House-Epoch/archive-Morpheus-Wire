@@ -562,7 +562,7 @@ def _apply_v2_capacity_guard(package: dict[str, Any], resolved: ResolvedBindings
         "role": "provider_capacity",
         "keys": {
             "provider": capabilities.provider,
-            "model": capabilities.model,
+            "model": capabilities.primary_model,
             "required_reference_count": str(transport_count),
             "authored_reference_count": str(authored_count),
             "cast_sheet_plates": str(len(cast_paths)),
@@ -572,7 +572,7 @@ def _apply_v2_capacity_guard(package: dict[str, Any], resolved: ResolvedBindings
             f"Story Atom requires {authored_count} distinct video references "
             f"({transport_count} provider slots after stitching "
             f"{len(cast_paths) or 0} cast plates into one sheet), but "
-            f"{capabilities.provider}/{capabilities.model} accepts at most "
+            f"{capabilities.provider}/{capabilities.primary_model} accepts at most "
             f"{capabilities.max_reference_images}; Morpheus refuses to drop required Story Atom data"
         ),
     })

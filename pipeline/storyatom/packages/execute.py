@@ -45,6 +45,9 @@ from pipeline.storyatom.graph_operations import execute_graph_reference_operatio
 from pipeline.storyatom.packages.clip_runtime import (
     VIDEO_V2_PROVIDER_PRESET,
     _direction_is_timestamped_prose,
+    _format_records,
+    _v2_light_from_opening,
+    _voices_by_cast,
     clip_owned_prompt,
     clip_runtime_spec,
     format_v2_provider_prose,
@@ -71,7 +74,11 @@ from pipeline.storyatom.packages.registry import (
     LANE_VIDEO_V2_PACKAGE,
     PackageRegistry,
 )
-from pipeline.storyatom.packages.clip_transport import provider_primary_duration_s
+from pipeline.storyatom.packages.clip_transport import (
+    authored_transport_boundaries,
+    plan_provider_windows,
+    provider_request_seconds,
+)
 from pipeline.storyatom.packages.video_capabilities import default_video_capabilities
 from pipeline.storyatom.production_state import (
     ensure_production_style,
@@ -88,7 +95,6 @@ _REFERENCE_KINDS = frozenset({
     "location_base", "location_variant",
 })
 _XAI_R2V_MAX_IMAGES = default_video_capabilities().max_reference_images
-_MIN_CONTINUATION_S = 2.0
 
 
 @dataclass
@@ -1300,10 +1306,10 @@ def _acting_dialogue_rows(package: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
-def _format_v2_primary_overflow_segment(
+def _format_v2_primary_window(
     package: dict[str, Any], start_s: float, end_s: float
 ) -> str:
-    """Serialize the authored primary Motion/Acting that falls after one Grok request."""
+    """Serialize one authored primary window, including the first request."""
     motion = package.get("motion")
     if not isinstance(motion, dict):
         raise RuntimeError("v2 motion must be the authored Story Atom object")
@@ -1315,27 +1321,44 @@ def _format_v2_primary_overflow_segment(
         motion_timeline=motion.get("timeline"),
         motion_label="motion.timeline",
         acting_rows=_acting_dialogue_rows(package),
+        light=_v2_light_from_opening(package) if start_s == 0.0 else "",
         window_start=start_s,
         window_end=end_s,
         window_note=(
             "Continue the same clip from "
             f"{start_s:.2f}s through {end_s:.2f}s. Do not replay earlier action."
+            if start_s > 0
+            else ""
         ),
         include_spoken=True,
+        voices_by_cast=_voices_by_cast(package),
     )
 
 
 def _v2_primary_overflow_transport(
     package: dict[str, Any], duration_s: int
-) -> tuple[int, tuple[str, ...], tuple[float, ...]]:
-    """Keep the first Grok call inside 10s and continue the same authored primary."""
-    primary_s, overflow_s = provider_primary_duration_s(duration_s)
-    if overflow_s <= 0:
+) -> tuple[float, tuple[str, ...], tuple[float, ...]]:
+    """Partition one authored primary with the shared speech/motion-aware planner."""
+    dialogue, motion, other = authored_transport_boundaries(package, segment="primary")
+    windows = plan_provider_windows(
+        float(duration_s),
+        dialogue=dialogue,
+        motion=motion,
+        other=other,
+        label="v2 primary",
+    )
+    if not windows:
+        return 0.0, (), ()
+    primary_s = windows[0][1] - windows[0][0]
+    overflow = windows[1:]
+    if not overflow:
         return primary_s, (), ()
-    start_s = float(primary_s)
-    end_s = float(primary_s + overflow_s)
-    prompt = _format_v2_primary_overflow_segment(package, start_s, end_s)
-    return primary_s, (prompt,), (float(overflow_s),)
+    prompts = tuple(
+        _format_v2_primary_window(package, start_s, end_s)
+        for start_s, end_s in overflow
+    )
+    durations = tuple(end_s - start_s for start_s, end_s in overflow)
+    return primary_s, prompts, durations
 
 
 def _format_v2_extension_segment(package: dict[str, Any], start_s: float, end_s: float) -> str:
@@ -1369,13 +1392,14 @@ def _format_v2_extension_segment(package: dict[str, Any], start_s: float, end_s:
         ),
         include_direction=start_s == 0.0 or not motion_rows,
         include_spoken=True,
+        voices_by_cast=_voices_by_cast(package),
     )
 
 
 def _v2_extension_transport(
     package: dict[str, Any], duration_s: int
 ) -> tuple[tuple[str, ...], tuple[float, ...]]:
-    """Partition one logical extension exactly into provider-safe authored windows."""
+    """Partition one logical extension with the same planner as primary overflow."""
     if duration_s <= 0:
         return (), ()
     extension = package.get("extension")
@@ -1383,79 +1407,25 @@ def _v2_extension_transport(
         raise RuntimeError("v2 extension must be the authored Story Atom object")
     capabilities = default_video_capabilities()
     max_window = float(capabilities.max_continuation_duration_s)
-    total = float(duration_s)
-    if total < _MIN_CONTINUATION_S:
-        raise RuntimeError(f"v2 logical extension {total:g}s is below the provider-safe 2s minimum")
-
-    dialogue = _dialogue_rows(extension)
-    for index, row in enumerate(dialogue):
-        start = _number(row.get("start_s"), f"extension.dialogue[{index}].start_s")
-        end = _number(row.get("end_s"), f"extension.dialogue[{index}].end_s")
-        if end > total:
-            raise RuntimeError(
-                f"v2 extension dialogue {row.get('dialogue_id') or index} exceeds authored {total:g}s budget"
-            )
-        if end - start > max_window:
-            raise RuntimeError(
-                f"v2 extension dialogue {row.get('dialogue_id') or index} is longer than one provider continuation window"
-            )
-
-    motion_rows = _timeline_rows(extension.get("timeline"), "extension.timeline")
-    for index, row in enumerate(motion_rows):
-        _start, end = _timeline_interval(row, f"extension.timeline[{index}]")
-        if end > total:
-            raise RuntimeError(f"v2 extension.timeline[{index}] exceeds authored {total:g}s budget")
-    if total > max_window and not motion_rows:
+    dialogue, motion_rows, other = authored_transport_boundaries(package, segment="extension")
+    if float(duration_s) > max_window and not motion_rows:
         extension_direction = str(extension.get("motion_direction") or "")
         if not _direction_is_timestamped_prose(extension_direction):
             raise RuntimeError(
                 "v2 logical extension requires multiple provider calls but carries no authored extension.timeline; "
                 "Morpheus refuses to duplicate or invent Motion across transport windows"
             )
-
-    windows: list[tuple[float, float]] = []
-    cursor = 0.0
-    while total - cursor > max_window:
-        end = cursor + max_window
-        remainder = total - end
-        if 0 < remainder < _MIN_CONTINUATION_S:
-            end -= _MIN_CONTINUATION_S - remainder
-
-        crossing: list[tuple[float, float]] = []
-        for index, row in enumerate(dialogue):
-            start = _number(row.get("start_s"), f"extension.dialogue[{index}].start_s")
-            stop = _number(row.get("end_s"), f"extension.dialogue[{index}].end_s")
-            if start < end < stop:
-                crossing.append((start, stop))
-        if crossing:
-            candidate = min(start for start, _stop in crossing)
-            current_len = candidate - cursor
-            remaining = total - candidate
-            if current_len >= _MIN_CONTINUATION_S and remaining >= _MIN_CONTINUATION_S:
-                end = candidate
-        if end - cursor < _MIN_CONTINUATION_S or end - cursor > max_window:
-            raise RuntimeError(
-                f"cannot transport Story Atom extension window {cursor:g}-{end:g}s without changing authored timing"
-            )
-        windows.append((cursor, end))
-        cursor = end
-
-    final = total - cursor
-    if final > 0:
-        if final < _MIN_CONTINUATION_S or final > max_window:
-            raise RuntimeError(
-                f"cannot transport final Story Atom extension window {cursor:g}-{total:g}s without changing authored timing"
-            )
-        windows.append((cursor, total))
-
-    durations = tuple(end - start for start, end in windows)
-    if abs(sum(durations) - total) > 1e-6:
-        raise RuntimeError(
-            "provider continuation partition drifted from Story Atom authored extension budget"
-        )
+    windows = plan_provider_windows(
+        float(duration_s),
+        dialogue=dialogue,
+        motion=motion_rows,
+        other=other,
+        label="v2 extension",
+    )
     prompts = tuple(
         _format_v2_extension_segment(package, start, end) for start, end in windows
     )
+    durations = tuple(end - start for start, end in windows)
     return prompts, durations
 
 
@@ -1978,15 +1948,35 @@ async def execute_planned_item(
             provider_primary_s, overflow_prompts, overflow_durations = (
                 _v2_primary_overflow_transport(package, spec.duration_s)
             )
+            if overflow_prompts:
+                windowed = _format_v2_primary_window(package, 0.0, float(provider_primary_s))
+                sanitized["prompt"] = windowed
+                prompt = lead_with_video_clip_prefix(
+                    enveloped_instruction(sanitized, style=style_prefix or style)
+                )
+        primary_dialogue = spec.primary_dialogue if spec.is_v2 else spec.owned_dialogue
+        if spec.is_v2 and overflow_prompts:
+            in_window = [
+                row
+                for row in _acting_dialogue_rows(package)
+                if float(row.get("end_s") or 0) <= float(provider_primary_s) + 1e-9
+                and float(row.get("start_s") or 0) >= -1e-9
+            ]
+            primary_dialogue = _format_records(
+                in_window,
+                v2=True,
+                voices_by_cast=_voices_by_cast(package),
+                include_performance=True,
+            )
         payload = VideoClipInput(
             frame_id=spec.primary_frame_id,
-            dialogue_text=spec.primary_dialogue if spec.is_v2 else spec.owned_dialogue,
+            dialogue_text=primary_dialogue,
             motion_prompt=prompt,
             frame_image_path=opening_image,
             reference_images=refs,
             owned_frame_images=owned_later,
             authoritative_reference_plan=spec.is_v2,
-            suggested_duration=provider_primary_s,
+            suggested_duration=provider_request_seconds(float(provider_primary_s)),
             output_dir=root,
         )
         output = await generate("video_clip", payload)
@@ -2004,6 +1994,9 @@ async def execute_planned_item(
             # "clip provider returned no usable artifact".
             raise RuntimeError(_provider_failure_message(kind, output))
         _copy_verified_output(root, video_path, rel, kind=kind)
+        from pipeline.ensemble.clip_dialogue import trim_clip_to_logical_seconds
+
+        trim_clip_to_logical_seconds(dest, float(provider_primary_s))
 
         extension_prompts: tuple[str, ...] = ()
         extension_durations: tuple[float, ...] = ()
@@ -2074,6 +2067,7 @@ async def execute_planned_item(
                 transport_prompts,
                 overflow_durations,
                 project_dir=root,
+                logical_base_s=float(provider_primary_s),
             )
             if transport.status == "failed":
                 raise RuntimeError(
@@ -2099,6 +2093,8 @@ async def execute_planned_item(
                 extension_prompts=extension_prompts,
                 extension_durations=extension_durations,
                 clip_seconds=float(provider_primary_s + sum(overflow_durations)),
+                logical_base_s=float(provider_primary_s + sum(overflow_durations)),
+                logical_total_s=float(spec.duration_s + spec.extension_duration_s),
             )
             if outcome.extended:
                 dest.write_bytes(outcome.video_path.read_bytes())

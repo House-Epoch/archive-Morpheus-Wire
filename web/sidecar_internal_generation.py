@@ -34,6 +34,7 @@ from pipeline.handlers import (
     get_handler,
 )
 from pipeline.llm.xai_client import XAI_BASE_URL
+from pipeline.storyatom.packages.video_capabilities import default_video_capabilities
 from pipeline.video_api_audit import (
     file_metadata,
     request_model_to_dict,
@@ -110,7 +111,7 @@ ASPECT_RATIO_BY_SIZE = {
 # `duration` is the length of the EXTENSION only (2-10s, default 6) — the
 # returned clip is input + extension. aspect_ratio and resolution are not
 # accepted: the output matches the input, capped at 720p.
-VIDEO_EXTENSION_MODEL = "grok-imagine-video"
+VIDEO_EXTENSION_MODEL = default_video_capabilities().continuation_model
 XAI_VIDEO_EXTENSIONS_PATH = "/videos/extensions"
 # The extension output inherits the input clip's resolution, and this lane's
 # inputs are the 480p clips VideoClipHandler renders.

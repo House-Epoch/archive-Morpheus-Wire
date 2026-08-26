@@ -7,7 +7,9 @@ import pytest
 from pipeline.ensemble.spend import _clip_second_price, finalize_spend_plan
 from pipeline.storyatom.packages.clip_transport import (
     billed_clip_seconds,
+    plan_provider_windows,
     provider_primary_duration_s,
+    provider_request_seconds,
 )
 
 
@@ -25,6 +27,16 @@ def test_provider_windows_split_long_primaries_without_dropping_seconds() -> Non
     assert sum(provider_primary_duration_s(12)) == 12
     assert sum(provider_primary_duration_s(14)) == 14
     assert sum(provider_primary_duration_s(11)) == 11
+
+
+def test_provider_windows_prefer_speech_then_motion_over_fixed_ten() -> None:
+    assert plan_provider_windows(14.0, dialogue=((9.1, 11.0),)) == ((0.0, 9.1), (9.1, 14.0))
+    assert plan_provider_windows(14.0, motion=((0.0, 8.5), (8.5, 14.0))) == (
+        (0.0, 8.5),
+        (8.5, 14.0),
+    )
+    assert plan_provider_windows(6.0) == ((0.0, 6.0),)
+    assert provider_request_seconds(6.3) == 7
 
 
 def test_clip_spend_plan_prices_the_seconds_morpheus_will_request() -> None:
