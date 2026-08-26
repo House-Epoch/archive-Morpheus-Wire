@@ -441,6 +441,25 @@ function StudioRuntime({
   }, []);
 
   useEffect(() => {
+    const url = new URL(window.location.href);
+    const billing = url.searchParams.get('billing');
+    if (billing !== 'success' && billing !== 'cancelled') return;
+    window.sessionStorage.setItem(
+      'mw_billing_return',
+      JSON.stringify({
+        billing,
+        orderId: url.searchParams.get('order_id'),
+      }),
+    );
+    useMorpheusStore.getState().openBilling('credits');
+    url.searchParams.delete('billing');
+    url.searchParams.delete('order_id');
+    url.searchParams.delete('session_id');
+    const next = `${url.pathname}${url.search}${url.hash}`;
+    window.history.replaceState({}, '', next || '/');
+  }, []);
+
+  useEffect(() => {
     if (!bridgeService.isAvailable()) {
       return;
     }

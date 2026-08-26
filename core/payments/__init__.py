@@ -31,6 +31,11 @@ PUBLISHABLE_KEY_ENV = "STRIPE_PUBLISHABLE_KEY"
 LEGACY_SECRET_KEY_ENV = "STRIPE_TEST_SANDBOX_SECRET"
 LEGACY_PUBLISHABLE_KEY_ENV = "STRIPE_TEST_SANDBOX_PUBLISHABLE"
 WEBHOOK_SECRET_ENV = "STRIPE_WEBHOOK_SECRET"
+PUBLIC_APP_URL_ENVS = (
+    "MORPHEUSWIRE_PUBLIC_APP_URL",
+    "PUBLIC_APP_URL",
+    "RAILWAY_PUBLIC_DOMAIN",
+)
 
 
 def payment_provider() -> str:
@@ -55,6 +60,18 @@ def stripe_publishable_key() -> str:
 
 def stripe_webhook_secret() -> str:
     return (os.getenv(WEBHOOK_SECRET_ENV) or "").strip()
+
+
+def public_app_url() -> str:
+    """Canonical browser origin used for hosted Stripe return URLs."""
+    raw = ""
+    for key in PUBLIC_APP_URL_ENVS:
+        raw = (os.getenv(key) or "").strip()
+        if raw:
+            break
+    if raw and not raw.startswith(("http://", "https://")):
+        raw = f"https://{raw}"
+    return raw.rstrip("/")
 
 
 def payments_enabled() -> bool:
@@ -118,5 +135,6 @@ __all__ = [
     "reset_payment_gateway",
     "payments_enabled",
     "payment_provider",
+    "public_app_url",
     "stripe_publishable_key",
 ]

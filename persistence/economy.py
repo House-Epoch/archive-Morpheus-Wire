@@ -23,6 +23,45 @@ MEDIA_EXECUTION_AUTHORIZATIONS_TABLE = "morpheuswire_media_execution_authorizati
 MEDIA_ITEM_CHARGES_TABLE = "morpheuswire_media_item_charges"
 PAYMENT_ORDERS_TABLE = "morpheuswire_payment_orders"
 
+
+def durable_output_path_aliases(
+    output_path: str,
+    *,
+    request_kind: str = "",
+    frame_id: str = "",
+) -> set[str]:
+    """Storage paths that prove one usage row produced a durable asset.
+
+    Video handlers stamp the first-frame scratch file
+    (``video/clips/frame_scene_0001_0001.mp4``). The package then publishes the
+    clip CID (``video/clips/clip_scene_0001_0001.mp4``). Failed-job settlement
+    must recognize that promotion or three paid clips look like platform loss.
+    Comic pages keep the existing ``page_*_page`` → ``comic/pages/*.png`` map.
+    """
+    path = str(output_path or "").strip().replace("\\", "/").lstrip("./").lower()
+    if not path:
+        return set()
+    aliases = {path}
+    kind = str(request_kind or "").strip().lower()
+    name = path.rsplit("/", 1)[-1]
+    directory = path.rsplit("/", 1)[0] if "/" in path else ""
+
+    def _join(filename: str) -> str:
+        return f"{directory}/{filename}" if directory else filename
+
+    if name.startswith("frame_") and name.endswith(".mp4"):
+        aliases.add(_join("clip_" + name[len("frame_") :]))
+    if name.startswith("clip_") and name.endswith(".mp4"):
+        aliases.add(_join("frame_" + name[len("clip_") :]))
+    frame = str(frame_id or "").strip().replace("\\", "/").lstrip("./").lower()
+    if kind == "image" and frame.endswith("_page"):
+        page_id = frame.removesuffix("_page")
+        if page_id.startswith("page_"):
+            aliases.add(f"comic/pages/{page_id}.png")
+    if kind == "video" and frame.startswith("frame_"):
+        aliases.add(f"video/clips/clip_{frame[len('frame_'):]}.mp4")
+    return aliases
+
 PAYMENT_ORDER_COLUMNS = (
     "id,user_id,order_type,target_id,provider,provider_session_id,"
     "provider_payment_id,provider_customer_id,idempotency_key,amount_usd,"
@@ -855,7 +894,7 @@ class Economy(Usage):
             columns=(
                 "provider,model,canonical_cost_usd,canonical_cost_source,"
                 "provider_reported_cost_usd,estimated_cost_usd,"
-                "request_kind,metadata,project_id"
+                "request_kind,metadata,project_id,billing_item_id"
             ),
         )
         units: list[dict[str, Any]] = []
@@ -890,6 +929,7 @@ class Economy(Usage):
                     "request_kind": str(row.get("request_kind") or "").strip().lower(),
                     "metadata": row.get("metadata") if isinstance(row.get("metadata"), dict) else {},
                     "project_id": str(row.get("project_id") or "").strip(),
+                    "billing_item_id": str(row.get("billing_item_id") or "").strip(),
                 }
             )
         return units
@@ -906,7 +946,9 @@ class Economy(Usage):
         and their provider charges must settle; calls with no Storage-backed
         output remain platform loss.
         """
-        units = await self._token_costs_for_usage_jobs([usage_job_id])
+        units = await self._without_settled_media_items(
+            await self._token_costs_for_usage_jobs([usage_job_id])
+        )
         if not units:
             return []
         # The concrete Supabase runtime implements Assets as a subclass of
@@ -932,18 +974,11 @@ class Economy(Usage):
             output_path = normalized(metadata.get("output_asset_path"))
             if not output_path:
                 continue
-            candidate_paths = {output_path}
-            # Page providers first write a handler scratch file named
-            # ``page_0001_page_gen.png``; the workflow then promotes it to the
-            # authored page CID at ``comic/pages/page_0001.png``. Preserve
-            # that exact CID mapping so cancel/failure settlement recognizes
-            # the durable final page without treating arbitrary images as
-            # billable output.
-            frame_id = normalized(metadata.get("frame_id"))
-            if unit.get("request_kind") == "image" and frame_id.endswith("_page"):
-                page_id = frame_id.removesuffix("_page")
-                if page_id.startswith("page_"):
-                    candidate_paths.add(f"comic/pages/{page_id}.png")
+            candidate_paths = durable_output_path_aliases(
+                output_path,
+                request_kind=str(unit.get("request_kind") or ""),
+                frame_id=normalized(metadata.get("frame_id")),
+            )
             if candidate_paths & durable_paths or any(
                 candidate.endswith(f"/{path}") or path.endswith(f"/{candidate}")
                 for candidate in candidate_paths
@@ -952,15 +987,58 @@ class Economy(Usage):
                 out.append(unit)
         return out
 
+    async def _without_settled_media_items(
+        self,
+        units: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        settled = await self._settled_media_item_ids(
+            [
+                str(unit.get("billing_item_id") or "").strip()
+                for unit in units
+                if str(unit.get("billing_item_id") or "").strip()
+            ]
+        )
+        if not settled:
+            return units
+        return [
+            unit
+            for unit in units
+            if str(unit.get("billing_item_id") or "").strip() not in settled
+        ]
+
+    async def _settled_media_item_ids(self, item_ids: list[str]) -> set[str]:
+        ids = [item_id for item_id in item_ids if item_id]
+        if not ids:
+            return set()
+        try:
+            rows = await self.select_rows(
+                MEDIA_ITEM_CHARGES_TABLE,
+                filters={
+                    "id": f"in.({','.join(ids)})",
+                    "status": "eq.settled",
+                },
+                columns="id",
+            )
+        except Exception:
+            return set()
+        return {
+            str(row.get("id") or "").strip()
+            for row in (rows or [])
+            if str(row.get("id") or "").strip()
+        }
+
     async def list_usage_unit_costs(self, usage_job_id: str) -> list[dict[str, Any]]:
         """Provider-cost rows for one worker-confirmed successful attempt.
 
         This exact-id reader deliberately does not re-check usage_jobs.status:
         the terminal worker is the authority calling settlement, and a failed
         best-effort status PATCH must not turn real provider spend into a full
-        wallet refund.
+        wallet refund. Rows already settled by per-item media billing are
+        omitted so the job meter does not charge them a second time.
         """
-        return await self._token_costs_for_usage_jobs([usage_job_id])
+        return await self._without_settled_media_items(
+            await self._token_costs_for_usage_jobs([usage_job_id])
+        )
 
     async def list_job_unit_costs(
         self,
@@ -974,7 +1052,9 @@ class Economy(Usage):
         usage_jobs count; error-recovery redos are platform loss.
         """
         usage_job_ids = await self._resolve_billable_usage_job_ids(pipeline_job_id, since=since)
-        return await self._token_costs_for_usage_jobs(usage_job_ids)
+        return await self._without_settled_media_items(
+            await self._token_costs_for_usage_jobs(usage_job_ids)
+        )
 
     async def _resolve_billable_usage_job_ids(
         self,

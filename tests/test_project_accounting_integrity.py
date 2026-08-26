@@ -290,3 +290,131 @@ def test_failed_attempt_recognizes_promoted_story_atom_comic_page() -> None:
 
     assert len(units) == 1
     assert units[0]["cost_usd"] == pytest.approx(0.25)
+
+
+def test_failed_attempt_recognizes_promoted_clip_cid() -> None:
+    """Video handlers stamp the first-frame path; Storage keeps the clip CID."""
+
+    class StubEconomy(Economy):
+        def __init__(self):
+            pass
+
+        async def select_rows(self, table, *, filters=None, columns=None):
+            if table == "morpheuswire_media_item_charges":
+                return []
+            assert table == "morpheuswire_token_usage"
+            return [
+                {
+                    "project_id": "project-a",
+                    "provider": "xai",
+                    "model": "grok-imagine-video-1.5",
+                    "request_kind": "video",
+                    "canonical_cost_usd": 0.80,
+                    "canonical_cost_source": "rate_card_estimate",
+                    "estimated_cost_usd": 0.80,
+                    "billing_item_id": "item-pending",
+                    "metadata": {
+                        "frame_id": "frame_scene_0001_0001",
+                        "output_asset_path": "video/clips/frame_scene_0001_0001.mp4",
+                    },
+                }
+            ]
+
+        async def list_project_assets(self, project_id):
+            assert project_id == "project-a"
+            return [{"logical_path": "video/clips/clip_scene_0001_0001.mp4"}]
+
+    units = asyncio.run(
+        StubEconomy().list_durable_usage_unit_costs("usage-1", "project-a")
+    )
+
+    assert len(units) == 1
+    assert units[0]["cost_usd"] == pytest.approx(0.80)
+
+
+def test_failed_attempt_skips_already_settled_media_item() -> None:
+    """Per-item billing already charged this clip; do not settle it again."""
+
+    class StubEconomy(Economy):
+        def __init__(self):
+            pass
+
+        async def select_rows(self, table, *, filters=None, columns=None):
+            if table == "morpheuswire_media_item_charges":
+                return [{"id": "item-settled"}]
+            return [
+                {
+                    "project_id": "project-a",
+                    "provider": "xai",
+                    "model": "grok-imagine-video-1.5",
+                    "request_kind": "video",
+                    "canonical_cost_usd": 0.80,
+                    "canonical_cost_source": "rate_card_estimate",
+                    "estimated_cost_usd": 0.80,
+                    "billing_item_id": "item-settled",
+                    "metadata": {
+                        "frame_id": "frame_scene_0002_0001",
+                        "output_asset_path": "video/clips/frame_scene_0002_0001.mp4",
+                    },
+                },
+                {
+                    "project_id": "project-a",
+                    "provider": "xai",
+                    "model": "grok-imagine-video-1.5",
+                    "request_kind": "video",
+                    "canonical_cost_usd": 0.80,
+                    "canonical_cost_source": "rate_card_estimate",
+                    "estimated_cost_usd": 0.80,
+                    "billing_item_id": "item-pending",
+                    "metadata": {
+                        "frame_id": "frame_scene_0001_0001",
+                        "output_asset_path": "video/clips/frame_scene_0001_0001.mp4",
+                    },
+                },
+            ]
+
+        async def list_project_assets(self, project_id):
+            return [
+                {"logical_path": "video/clips/clip_scene_0001_0001.mp4"},
+                {"logical_path": "video/clips/clip_scene_0002_0001.mp4"},
+            ]
+
+    units = asyncio.run(
+        StubEconomy().list_durable_usage_unit_costs("usage-1", "project-a")
+    )
+
+    assert len(units) == 1
+    assert units[0]["billing_item_id"] == "item-pending"
+
+
+def test_successful_job_reader_also_skips_settled_media_items() -> None:
+    class StubEconomy(Economy):
+        def __init__(self):
+            pass
+
+        async def select_rows(self, table, *, filters=None, columns=None):
+            if table == "morpheuswire_media_item_charges":
+                return [{"id": "item-settled"}]
+            return [
+                {
+                    "project_id": "project-a",
+                    "canonical_cost_usd": 0.80,
+                    "estimated_cost_usd": 0.80,
+                    "request_kind": "video",
+                    "billing_item_id": "item-settled",
+                    "metadata": {},
+                },
+                {
+                    "project_id": "project-a",
+                    "canonical_cost_usd": 0.03,
+                    "estimated_cost_usd": 0.03,
+                    "request_kind": "chat",
+                    "billing_item_id": "",
+                    "metadata": {},
+                },
+            ]
+
+    units = asyncio.run(StubEconomy().list_usage_unit_costs("usage-1"))
+
+    assert len(units) == 1
+    assert units[0]["request_kind"] == "chat"

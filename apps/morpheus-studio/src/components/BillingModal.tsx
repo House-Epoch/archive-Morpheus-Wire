@@ -263,6 +263,57 @@ export default function BillingModal() {
       .catch(() => undefined);
   }, [accessToken, opts]);
 
+  useEffect(() => {
+    if (!open || !accessToken) return;
+    let billingState = '';
+    let orderId = '';
+    try {
+      const raw = window.sessionStorage.getItem('mw_billing_return');
+      if (raw) {
+        const parsed = JSON.parse(raw) as { billing?: string; orderId?: string };
+        billingState = String(parsed.billing || '');
+        orderId = String(parsed.orderId || '');
+        window.sessionStorage.removeItem('mw_billing_return');
+      }
+    } catch {
+      window.sessionStorage.removeItem('mw_billing_return');
+    }
+    if (billingState === 'cancelled') {
+      setError('Checkout was cancelled. Your card was not charged.');
+      return;
+    }
+    if (billingState !== 'success' || !orderId) return;
+    let attempts = 0;
+    const poll = () => {
+      attempts += 1;
+      getOrder(orderId, { accessToken })
+        .then((order) => {
+          if (unmountedRef.current) return;
+          if (order.status === 'succeeded') {
+            setPhase('done');
+            refreshBalance();
+          } else if (order.status === 'failed' || order.status === 'cancelled') {
+            setError(order.failure_reason || 'That payment did not go through.');
+          } else if (attempts < 20) {
+            pollRef.current = window.setTimeout(poll, 1200);
+          } else {
+            setError('Still processing — your balance will update shortly.');
+          }
+        })
+        .catch(() => {
+          if (unmountedRef.current) return;
+          if (attempts < 20) {
+            pollRef.current = window.setTimeout(poll, 1500);
+          } else {
+            setError(
+              'Payment received. Confirming is taking a moment — your balance will update on its own, so please do not pay again.',
+            );
+          }
+        });
+    };
+    poll();
+  }, [open, accessToken, refreshBalance]);
+
   const loadMore = useCallback(() => {
     if (!accessToken || loadingMore || !hasMore) return;
     setLoadingMore(true);
@@ -306,6 +357,10 @@ export default function BillingModal() {
         const session = kind === 'pack'
           ? await createPackCheckout(id, opts)
           : await createSubscriptionCheckout(id, opts);
+        if (session.checkout_url) {
+          window.location.assign(session.checkout_url);
+          return;
+        }
         if (!session.client_secret || !session.publishable_key) {
           throw new Error("We couldn't open checkout. Try again.");
         }

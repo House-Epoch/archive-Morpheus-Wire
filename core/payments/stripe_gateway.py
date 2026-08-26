@@ -116,21 +116,7 @@ class StripePaymentGateway(PaymentGateway):
         if request.recurring:
             price_data["recurring"] = {"interval": "month"}
 
-        params: dict[str, Any] = {
-            # 'embedded' is the value the default Stripe API version accepts and
-            # that @stripe/react-stripe-js EmbeddedCheckout expects. 'embedded_page'
-            # is only valid under API version 2026-03-25.dahlia (which we do not
-            # pin), where the live API rejects it — verified against the sandbox.
-            "ui_mode": "embedded",
-            "mode": "subscription" if request.recurring else "payment",
-            "line_items": [{"price_data": price_data, "quantity": 1}],
-            "redirect_on_completion": "never",
-            "metadata": {
-                "order_id": request.order_id,
-                "order_type": request.order_type,
-                "target_id": str(request.metadata.get("target_id") or ""),
-            },
-        }
+        params = checkout_session_params(request, price_data)
 
         try:
             session = await self._client.checkout.sessions.create_async(params=params)
@@ -209,4 +195,44 @@ class StripePaymentGateway(PaymentGateway):
         )
 
 
-__all__ = ["StripePaymentGateway"]
+def checkout_session_params(
+    request: CheckoutRequest,
+    price_data: dict[str, Any],
+) -> dict[str, Any]:
+    """Build Stripe Checkout session params for one order.
+
+    Hosted Checkout is the live path: Embedded Checkout creates a session
+    but the iframe never completes on app.morpheuswire.io (four live
+    orders on 2026-08-26 stayed ``processing`` with a ``cs_live_*`` id
+    and no PaymentIntent). Hosted checkout does not need a registered
+    embedded domain. Local/dev without a public origin keeps the
+    in-studio embedded form.
+    """
+    from core.payments import public_app_url
+
+    metadata = {
+        "order_id": request.order_id,
+        "order_type": request.order_type,
+        "target_id": str(request.metadata.get("target_id") or ""),
+    }
+    params: dict[str, Any] = {
+        "mode": "subscription" if request.recurring else "payment",
+        "line_items": [{"price_data": price_data, "quantity": 1}],
+        "metadata": metadata,
+        "client_reference_id": request.order_id,
+    }
+    return_base = public_app_url()
+    if return_base:
+        params["success_url"] = (
+            f"{return_base}/?billing=success"
+            f"&order_id={request.order_id}"
+            "&session_id={CHECKOUT_SESSION_ID}"
+        )
+        params["cancel_url"] = f"{return_base}/?billing=cancelled"
+    else:
+        params["ui_mode"] = "embedded"
+        params["redirect_on_completion"] = "never"
+    return params
+
+
+__all__ = ["StripePaymentGateway", "checkout_session_params"]
