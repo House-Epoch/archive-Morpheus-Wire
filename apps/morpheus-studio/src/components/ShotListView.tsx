@@ -206,11 +206,7 @@ function shotCardText(item: Record<string, unknown>): ShotCardText {
 
 function sceneLabel(item: Record<string, unknown>, names?: Record<string, string>): string {
   const number = textValue(item.sceneNumber);
-  const base = item.isPanel
-    ? (number ? `Page ${number}` : textValue(item.sceneId) || 'Page')
-    : number
-      ? `Scene ${number}`
-      : textValue(item.sceneId) || 'Scene';
+  const base = number ? `Scene ${number}` : textValue(item.sceneId) || 'Scene';
   const timeOfDay = textValue(item.beatTimeOfDay);
   const location =
     textValue(item.beatPrimaryLocation) || displayName(textValue(item.locationId), names);
@@ -238,7 +234,6 @@ export function ShotListView({
       actionSummary: frame.actionSummary || frame.description,
       dialogue: frame.dialogue,
       dialogueLines: frame.dialogueLines,
-      isBeat: false,
       evtId: frame.evtId,
       chrId: frame.chrId,
     }))
@@ -306,16 +301,10 @@ export function ShotListView({
     );
   }
 
-  const unit = beatItems.some((item) => Boolean(item.isPanel))
-    ? 'panel'
-    : beatItems.some((item) => Boolean(item.isBeat))
-      ? 'beat'
-      : 'frame';
-
   return (
     <div className="shot-list-view">
       <div className="shot-list-toolbar">
-        <span>{beatItems.length} {unit}{beatItems.length === 1 ? '' : 's'}</span>
+        <span>{beatItems.length} frame{beatItems.length === 1 ? '' : 's'}</span>
       </div>
       {grouped.map((group) => {
         // Within a scene, each speaker+line paints once. Later beats that
@@ -355,7 +344,7 @@ export function ShotListView({
               return (
                 <article key={`${group.key}-${localFrame}-${index}`} className="shot-list-card">
                   <div className="shot-list-card-topline">
-                    <span>{item.isPanel ? `Panel ${localFrame}` : item.isBeat ? `Beat ${localFrame}` : `F${localFrame}`}</span>
+                    <span>{`F${localFrame}`}</span>
                     {location ? <em>{location}</em> : null}
                   </div>
                   <p className="shot-list-card-action">{action}</p>
