@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,8 @@ from web.workspace_media import (
 from web.workspace_graph_data import load_workspace_graph_data as _load_graph_data
 from web.workspace_state import load_json, load_timeline_overrides
 from web.workspace_utils import _graph_registry, _safe_float
+
+logger = logging.getLogger(__name__)
 
 
 def _surface_rows(
@@ -254,7 +257,210 @@ def _materialized_socket_frames(
                 ),
             }
         )
-    return materialized
+    return _merge_story_atom_pictures(project_dir, materialized, media_surface, script_surface)
+
+
+def _merge_story_atom_pictures(
+    project_dir: Path,
+    materialized: list[dict[str, Any]],
+    media_surface: dict[str, Any],
+    script_surface: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    """Add Story Atom pictures the media.frames/panels sockets omitted.
+
+    ``sa.pictures()`` falls back to ``evt_`` when a film authored events and
+    no ``frame_`` nodes. The socket list only reads ``frame_`` / ``panel_``,
+    so those event stills never reached the timeline. If any ``frame_`` rows
+    already exist, ``pictures()`` stays on them and this merge is a no-op.
+    """
+    try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        sa = open_story_atom_graph(project_dir)
+        if not sa.ready:
+            return materialized
+        pictures = sa.pictures()
+    except Exception:  # noqa: BLE001 - sockets must still render
+        logger.warning("story_atom_picture_merge_failed dir=%s", project_dir, exc_info=True)
+        return materialized
+
+    known = {
+        str(item.get("frameId") or "").strip()
+        for item in materialized
+        if str(item.get("frameId") or "").strip()
+    }
+    if not pictures or all(unit.cid in known for unit in pictures):
+        return materialized
+
+    production = load_production_state(project_dir)
+    images = {
+        str(item.get("of") or "").strip() or (
+            str(item.get("id") or "")[len("image_") :]
+            if str(item.get("id") or "").startswith("image_")
+            else ""
+        ): item
+        for item in _surface_rows(media_surface, "media.images")
+        if isinstance(item, dict)
+    }
+    videos = {
+        str(item.get("of") or "").strip() or (
+            str(item.get("id") or "")[len("video_") :]
+            if str(item.get("id") or "").startswith("video_")
+            else ""
+        ): item
+        for item in _surface_rows(media_surface, "media.videos")
+        if isinstance(item, dict)
+    }
+    scenes = {
+        str(item.get("id") or ""): item
+        for item in _surface_rows(script_surface, "script.scenes")
+    }
+    beats = {
+        str(item.get("id") or ""): item
+        for item in _surface_rows(script_surface, "script.beats")
+    }
+    merged = list(materialized)
+    for index, unit in enumerate(pictures, start=len(merged) + 1):
+        frame_id = str(unit.cid or "").strip()
+        if not frame_id or frame_id in known:
+            continue
+        known.add(frame_id)
+        image_row = get_artifact(production, frame_id)
+        video_row = get_artifact(production, f"video_{frame_id}")
+        if not video_row.get("video_artifact_id"):
+            candidate = get_artifact(production, frame_id)
+            if candidate.get("video_artifact_id"):
+                video_row = candidate
+        image_leaf = images.get(frame_id) or {}
+        video_leaf = videos.get(frame_id) or {}
+        beat_id = str(unit.beat_id or "").strip()
+        beat = beats.get(beat_id) or {}
+        scene_id = str(unit.scene_id or beat.get("scene_id") or "").strip()
+        scene = scenes.get(scene_id) or {}
+        fields = unit.fields if isinstance(unit.fields, dict) else {}
+        camera = fields.get("camera") if isinstance(fields.get("camera"), dict) else {}
+        subjects = list(unit.subjects)
+        dialogue_ids = list(unit.dialogue_ids)
+        location_ids = _socket_ids(fields.get("location"), "location_id", "id", "cid")
+        if unit.location_id and unit.location_id not in location_ids:
+            location_ids.append(unit.location_id)
+        sequence = unit.delivery_order if unit.delivery_order is not None else index
+        merged.append(
+            {
+                "frameId": frame_id,
+                "sceneId": scene_id,
+                "beatId": beat_id,
+                "sceneOrdinal": scene.get("number") or scene.get("ordinal") or 0,
+                "beatOrdinal": beat.get("ordinal") or beat.get("number") or 0,
+                "cameraOrdinal": index,
+                "cameraRole": fields.get("camera_role") or camera.get("role") or "",
+                "cameraAngle": fields.get("camera_angle") or camera.get("angle") or "",
+                "cameraFocus": fields.get("camera_focus") or camera.get("focus") or "",
+                "sequenceIndex": sequence,
+                "castIds": [
+                    value
+                    for value in subjects
+                    if value.startswith(("cast_", "crd_", "xtr_"))
+                ],
+                "propIds": [
+                    value
+                    for value in subjects
+                    if value.startswith("prop_")
+                ],
+                "locationId": next(
+                    (value for value in location_ids if value.startswith("loc_")),
+                    unit.location_id,
+                ),
+                "sublocationId": next(
+                    (value for value in location_ids if value.startswith("subloc_")),
+                    "",
+                ),
+                "narrativeBeat": fields.get("composition") or unit.image_prompt or "",
+                "suggestedDuration": fields.get("suggested_duration") or 5,
+                "dialogueIds": dialogue_ids,
+                "dialogueRef": dialogue_ids[0] if dialogue_ids else None,
+                "shotDescription": (
+                    image_leaf.get("prompt")
+                    or fields.get("shot_description")
+                    or fields.get("composition")
+                    or unit.image_prompt
+                    or ""
+                ),
+                "generatedImagePath": image_row.get("image_artifact_id") or "",
+                "videoPath": video_row.get("video_artifact_id") or "",
+                "storage_object_path": image_row.get("storage_object_path") or "",
+                "storage_bucket": image_row.get("storage_bucket") or "",
+                "video_storage_object_path": video_row.get("storage_object_path") or "",
+                "video_storage_bucket": video_row.get("storage_bucket") or "",
+                "castBlocking": fields.get("cast_blocking") or [],
+                "propBlocking": fields.get("prop_blocking") or [],
+                "timeOfDay": fields.get("time_of_day") or "",
+                "videoPrompt": (
+                    video_leaf.get("video_prompt")
+                    or video_leaf.get("prompt")
+                    or unit.video_prompt
+                    or ""
+                ),
+            }
+        )
+    return merged
+
+
+def _apply_consumed_clip_videos(project_dir: Path, timeline: list[dict[str, Any]]) -> None:
+    """Stamp the clip artifact onto every frame that clip consumed.
+
+    Native execute aliases the mp4 onto each ``frames_consumed`` id, but older
+    hero-frame overlays and v5 clip nodes only attached video to the opening
+    still. Video view then skipped the owned later frames, so a 3-frame clip
+    showed as one cell.
+    """
+    try:
+        from pipeline.storyatom.consumption import consume_handoff
+
+        consumed = consume_handoff(project_dir)
+    except Exception:  # noqa: BLE001 - timeline still renders without clips
+        logger.warning("consumed_clip_video_join_failed dir=%s", project_dir, exc_info=True)
+        return
+    if not consumed.clips:
+        return
+    production = load_production_state(project_dir)
+    by_id = {
+        str(frame.get("id") or "").strip(): frame
+        for frame in timeline
+        if str(frame.get("id") or "").strip()
+    }
+    for clip in consumed.clips:
+        video_rel = ""
+        storage_hint = ""
+        lookup_keys = [
+            clip.clip_id,
+            clip.package_id,
+            *(f"video_{frame_id}" for frame_id in clip.frame_ids),
+            *clip.frame_ids,
+        ]
+        for key in dict.fromkeys(key for key in lookup_keys if key):
+            row = get_artifact(production, key)
+            rel = str(row.get("video_artifact_id") or "").strip()
+            if rel:
+                video_rel = rel
+                storage_hint = str(row.get("storage_object_path") or "").strip()
+                break
+        if not video_rel:
+            continue
+        for frame_id in clip.frame_ids:
+            frame = by_id.get(frame_id)
+            if frame is None:
+                continue
+            resolved = _resolve_frame_video_rel(
+                project_dir,
+                frame_id,
+                video_rel,
+                storage_object_path=storage_hint or None,
+            )
+            if not resolved:
+                continue
+            frame["videoPath"] = resolved
+            frame["videoUrl"] = _project_file_url(project_dir, resolved)
 
 
 def _sequence_for_frame(frame: dict[str, Any], fallback: int) -> int:
@@ -720,7 +926,7 @@ def _build_timeline_frames(
             # between, and beat-ordered display numbering could not group.
             beat_id = _beat_id_from_event(
                 (frame.get("storyAtom") or {}).get("evt_id")
-            )
+            ) or _beat_id_from_event(frame.get("id"))
         if not beat_id:
             scene_key = str(frame.get("sceneId") or "unknown").strip() or "unknown"
             scene_index = legacy_counts.get(scene_key, 0)
@@ -738,8 +944,8 @@ def _build_timeline_frames(
         for item in beat_frames:
             item["isHero"] = item.get("id") == selected_id
 
-    _assign_display_numbers(timeline, grouped)
-
+    _assign_display_numbers(timeline, grouped, preserve_order=sockets_ready)
+    _apply_consumed_clip_videos(project_dir, timeline)
     _annotate_timeline_video_pushes(timeline)
 
     return timeline
@@ -761,7 +967,10 @@ def _beat_id_from_event(evt_id: Any) -> str:
 
 
 def _assign_display_numbers(
-    timeline: list[dict[str, Any]], grouped: dict[str, list[dict[str, Any]]]
+    timeline: list[dict[str, Any]],
+    grouped: dict[str, list[dict[str, Any]]],
+    *,
+    preserve_order: bool = False,
 ) -> None:
     """Friendly, linear frame numbers — a display translation, nothing more.
 
@@ -785,6 +994,27 @@ def _assign_display_numbers(
     # sorts after `beat_scene_0001_0001` and before `beat_scene_0002_0001`, which
     # is the order the story is read in.
     seen_beats = sorted({str(frame.get("beatId") or "") for frame in timeline if frame.get("beatId")})
+    beat_number_by_id = {beat_id: index for index, beat_id in enumerate(seen_beats, start=1)}
+
+    if preserve_order:
+        # Story Atom delivery_order is already story playback order. The old
+        # six-camera-per-beat interleave needed a regroup; applying that here
+        # hid later stills behind one hero and broke multi-frame clip spans.
+        in_beat: dict[str, int] = {}
+        for index, frame in enumerate(timeline, start=1):
+            beat_id = str(frame.get("beatId") or "")
+            in_beat[beat_id] = in_beat.get(beat_id, 0) + 1
+            beat_number = beat_number_by_id.get(beat_id, 0)
+            frame["displayNumber"] = index
+            frame["displayLabel"] = f"Frame {index}"
+            frame["beatNumber"] = beat_number
+            frame["beatLabel"] = f"Beat {beat_number}" if beat_number else ""
+            frame["frameInBeat"] = in_beat[beat_id]
+            frame["frameInBeatLabel"] = (
+                f"Beat {beat_number} · Frame {in_beat[beat_id]}" if beat_number else f"Frame {index}"
+            )
+            frame["sequence"] = index
+        return
 
     ordered: list[dict[str, Any]] = []
     number = 0
@@ -802,7 +1032,7 @@ def _assign_display_numbers(
     # Reorder the timeline itself to match, and renumber `sequence` with it, so
     # the list a reader scrolls is the order the story plays. Frames the beat
     # pass could not place (no beat id at all) keep their original position at
-    # the end rather than being dropped.
+    # the end rather than being dropped. Legacy six-camera beats only.
     if ordered:
         placed = {id(frame) for frame in ordered}
         ordered.extend(frame for frame in timeline if id(frame) not in placed)

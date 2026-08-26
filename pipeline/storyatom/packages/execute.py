@@ -1105,19 +1105,24 @@ def _clip_reference_images(root: Path, item: PlannedItem) -> list[Path]:
 
 def _v2_ordered_frame_paths(root: Path, item: PlannedItem) -> list[Path]:
     wanted = [
-        str(row.get("frame_id") or "")
+        str(row.get("frame_id") or "").strip()
         for row in item.package.get("frames") or []
-        if isinstance(row, dict)
+        if isinstance(row, dict) and str(row.get("frame_id") or "").strip()
     ]
     by_id: dict[str, Path] = {}
     for row in item.bindings.items:
         if str(row.get("role") or "") != "frame":
             continue
-        frame_id = str(row.get("frame_id") or row.get("cid") or "")
+        frame_id = str(row.get("frame_id") or row.get("cid") or "").strip()
         path = _binding_path(root, row)
         if frame_id and path is not None:
             by_id[frame_id] = path
-    return [by_id[frame_id] for frame_id in wanted if frame_id in by_id]
+    missing = [frame_id for frame_id in wanted if frame_id not in by_id]
+    if missing:
+        raise RuntimeError(
+            f"{item.identity} declares frames {wanted} but missing resolved stills: {missing}"
+        )
+    return [by_id[frame_id] for frame_id in wanted]
 
 
 def _v2_ordered_reference_paths(root: Path, item: PlannedItem) -> list[Path]:

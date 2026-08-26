@@ -530,3 +530,190 @@ def test_comic_pages_fall_back_to_durable_production_when_graph_is_unreadable(tm
     assert pages[0]["imageUrl"].endswith("/file/comic/pages/page_002.png")
     assert "w=240" in pages[0]["thumbnailUrl"]
     assert "h=320" in pages[0]["thumbnailUrl"]
+
+
+def test_story_atom_event_pictures_appear_when_frame_nodes_are_absent(tmp_path):
+    """Film graphs that authored evt_ stills must still fill the timeline.
+
+    media.frames only reads frame_ sockets. Live Orchids-style projects
+    packaged events and zero frame_ nodes, so the strip showed nothing.
+    """
+    from pipeline.storyatom.packages.reader import HANDOFF_FORMAT
+
+    _write_json(
+        tmp_path / "story_atom/sw/graph/project_graph.json",
+        {
+            "schema": "storyatom.graph/v1.5",
+            "nodes": [
+                {
+                    "cid": "evt_beat_scene_0001_0001_0001",
+                    "fields": {
+                        "delivery_order": 1,
+                        "composition": "door opens",
+                        "evt_id": "evt_beat_scene_0001_0001_0001",
+                    },
+                },
+                {
+                    "cid": "evt_beat_scene_0001_0001_0002",
+                    "fields": {
+                        "delivery_order": 2,
+                        "composition": "she steps in",
+                        "evt_id": "evt_beat_scene_0001_0001_0002",
+                    },
+                },
+                {
+                    "cid": "image_evt_beat_scene_0001_0001_0001",
+                    "fields": {"of": "evt_beat_scene_0001_0001_0001", "prompt": "door"},
+                },
+                {
+                    "cid": "image_evt_beat_scene_0001_0001_0002",
+                    "fields": {"of": "evt_beat_scene_0001_0001_0002", "prompt": "step"},
+                },
+            ],
+        },
+    )
+    first = "frames/composed/evt_beat_scene_0001_0001_0001_gen.png"
+    second = "frames/composed/evt_beat_scene_0001_0001_0002_gen.png"
+    _touch(tmp_path / first)
+    _touch(tmp_path / second)
+    state = empty_state()
+    state["artifacts"] = {
+        "evt_beat_scene_0001_0001_0001": {
+            "kind": "image",
+            "status": "complete",
+            "image_artifact_id": first,
+        },
+        "evt_beat_scene_0001_0001_0002": {
+            "kind": "image",
+            "status": "complete",
+            "image_artifact_id": second,
+        },
+    }
+    save_production_state(tmp_path, state)
+    _write_json(
+        tmp_path / "story_atom/sw/graph/generation_packages.json",
+        {
+            "format": HANDOFF_FORMAT,
+            "authoring_revision": "rev-evt",
+            "families": [],
+            "package_count": 0,
+            "packages": [],
+            "gaps": [],
+        },
+    )
+
+    media_surface = surface_for_project(tmp_path, "media")
+    frames = workspace_timeline._build_timeline_frames(
+        tmp_path,
+        {},
+        media_surface=media_surface,
+        script_surface=surface_for_project(tmp_path, "script"),
+    )
+
+    assert [frame["id"] for frame in frames] == [
+        "evt_beat_scene_0001_0001_0001",
+        "evt_beat_scene_0001_0001_0002",
+    ]
+    assert first in (frames[0]["imageUrl"] or "")
+    assert second in (frames[1]["imageUrl"] or "")
+
+
+def test_consumed_clip_video_paints_every_owned_frame(tmp_path):
+    """A clip that owns three stills must show on all three timeline cells.
+
+    Hero-only overlays used to attach the mp4 to the opening frame. Video
+    view then skipped the later owned stills.
+    """
+    from pipeline.storyatom.packages.reader import HANDOFF_FORMAT
+
+    nodes = []
+    for index in range(1, 4):
+        frame_id = f"frame_scene_0001_000{index}"
+        nodes.append(
+            {
+                "cid": frame_id,
+                "fields": {"delivery_order": index, "composition": f"shot {index}"},
+            }
+        )
+        nodes.append(
+            {
+                "cid": f"image_{frame_id}",
+                "fields": {"of": frame_id, "prompt": f"shot {index}"},
+            }
+        )
+    _write_json(
+        tmp_path / "story_atom/sw/graph/project_graph.json",
+        {"schema": "storyatom.graph/v1.5", "nodes": nodes},
+    )
+    clip_rel = "video/clips/clip_scene_0001_0001.mp4"
+    _touch(tmp_path / clip_rel)
+    for index in range(1, 4):
+        _touch(tmp_path / f"frames/composed/frame_scene_0001_000{index}_gen.png")
+    state = empty_state()
+    state["artifacts"] = {
+        "clip_scene_0001_0001": {
+            "kind": "video",
+            "status": "complete",
+            "video_artifact_id": clip_rel,
+        }
+    }
+    for index in range(1, 4):
+        frame_id = f"frame_scene_0001_000{index}"
+        state["artifacts"][frame_id] = {
+            "kind": "image",
+            "status": "complete",
+            "image_artifact_id": f"frames/composed/{frame_id}_gen.png",
+        }
+    save_production_state(tmp_path, state)
+    _write_json(
+        tmp_path / "story_atom/sw/graph/generation_packages.json",
+        {
+            "format": HANDOFF_FORMAT,
+            "authoring_revision": "rev-clip",
+            "families": ["clip"],
+            "package_count": 1,
+            "packages": [
+                {
+                    "schema": "storyatom.video_generation.v2",
+                    "package_kind": "clip",
+                    "package_id": "clip_scene_0001_0001",
+                    "clip_id": "clip_scene_0001_0001",
+                    "sequence": 1,
+                    "provider_ready": True,
+                    "frames": [
+                        {"frame_id": "frame_scene_0001_0001", "role": "opening_anchor", "order": 1},
+                        {"frame_id": "frame_scene_0001_0002", "role": "intermediate_anchor", "order": 2},
+                        {"frame_id": "frame_scene_0001_0003", "role": "terminal_anchor", "order": 3},
+                    ],
+                    "frames_consumed": [
+                        "frame_scene_0001_0001",
+                        "frame_scene_0001_0002",
+                        "frame_scene_0001_0003",
+                    ],
+                    "references": {"required": [], "optional": []},
+                }
+            ],
+            "gaps": [],
+        },
+    )
+
+    media_surface = surface_for_project(tmp_path, "media")
+    frames = workspace_timeline._build_timeline_frames(
+        tmp_path,
+        {},
+        media_surface=media_surface,
+        script_surface=surface_for_project(tmp_path, "script"),
+    )
+
+    assert [frame["id"] for frame in frames] == [
+        "frame_scene_0001_0001",
+        "frame_scene_0001_0002",
+        "frame_scene_0001_0003",
+    ]
+    assert all(clip_rel in (frame["videoUrl"] or "") for frame in frames)
+    assert frames[0]["videoPushFrameIds"] == [
+        "frame_scene_0001_0001",
+        "frame_scene_0001_0002",
+        "frame_scene_0001_0003",
+    ]
+    assert frames[0]["videoPushSpan"] == 3

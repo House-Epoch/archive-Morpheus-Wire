@@ -184,3 +184,58 @@ async def test_required_authored_refs_displace_generated_prompt_sheet(
     assert normalized_sources == references
     assert len(submitted) == 1
     assert len(submitted[0]) == 7  # opening + all six authored references
+
+
+@pytest.mark.asyncio
+async def test_owned_later_frame_stills_reach_xai_reference_payload(tmp_path: Path) -> None:
+    opening = _image(tmp_path / "frames" / "composed" / "frame_001.png", (128, 72))
+    mid = _image(tmp_path / "frames" / "composed" / "frame_002.png", (128, 72))
+    close = _image(tmp_path / "frames" / "composed" / "frame_003.png", (128, 72))
+    handler = VideoClipHandler(replicate_token="unused", xai_key="xai-key")
+    normalized_sources: list[Path] = []
+    submitted: list[dict[str, Any]] = []
+
+    def normalize(source: Path, _output_dir: Path, _frame_id: str, slot: str) -> Path:
+        del slot
+        normalized_sources.append(source)
+        return source
+
+    async def upload_many(paths: list[Path]) -> list[str]:
+        return [f"data:image/jpeg;base64,{index}" for index, _path in enumerate(paths)]
+
+    async def xai_video_generate(**kwargs: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+        submitted.append(kwargs)
+        return (
+            {"model": kwargs["model"], "reference_images": kwargs["reference_uris"]},
+            {"status": "done", "video": {"url": "https://example.test/clip.mp4", "duration": 6}},
+        )
+
+    async def download_output(_url: str, output_path: Path) -> Path:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(b"video")
+        return output_path
+
+    handler._normalize_reference_to_16x9 = normalize  # type: ignore[method-assign]
+    handler.upload_many = upload_many  # type: ignore[method-assign]
+    handler._xai_video_generate = xai_video_generate  # type: ignore[method-assign]
+    handler.download_output = download_output  # type: ignore[method-assign]
+
+    result = await handler.generate(
+        VideoClipInput(
+            frame_id="frame_001",
+            dialogue_text="",
+            motion_prompt="Hold the authored blocking through the three stills.",
+            frame_image_path=opening,
+            reference_images=[mid, close],
+            owned_frame_images=[mid, close],
+            authoritative_reference_plan=True,
+            suggested_duration=6,
+            output_dir=tmp_path,
+        )
+    )
+
+    assert result.success is True
+    assert mid in normalized_sources
+    assert close in normalized_sources
+    assert len(submitted) == 1
+    assert len(submitted[0]["reference_uris"]) == 3

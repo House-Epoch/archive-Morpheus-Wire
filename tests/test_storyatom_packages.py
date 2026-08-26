@@ -1954,6 +1954,35 @@ async def test_video_v2_requires_the_opening_frame_as_image1(
     assert "frames[0] -> image1" not in str(seen["prompt"])
 
 
+def test_v2_ordered_frame_paths_refuse_a_missing_declared_still(tmp_path: Path) -> None:
+    from pipeline.storyatom.packages.execute import _v2_ordered_frame_paths
+
+    opening = tmp_path / "frames" / "composed" / "frame_001.png"
+    opening.parent.mkdir(parents=True)
+    opening.write_bytes(b"open")
+    item = SimpleNamespace(
+        identity="clip_0001",
+        package={
+            "frames": [
+                {"frame_id": "frame_001", "role": "opening_anchor"},
+                {"frame_id": "frame_002", "role": "terminal_anchor"},
+            ]
+        },
+        bindings=SimpleNamespace(
+            items=[
+                {
+                    "role": "frame",
+                    "frame_id": "frame_001",
+                    "path": opening.relative_to(tmp_path).as_posix(),
+                }
+            ]
+        ),
+    )
+
+    with pytest.raises(RuntimeError, match="missing resolved stills: \\['frame_002'\\]"):
+        _v2_ordered_frame_paths(tmp_path, item)
+
+
 def test_stale_when_package_hash_changes(tmp_path: Path) -> None:
     project = _project_with_handoff(tmp_path, _manifest(CAST_BASE))
     still = project / "cast" / "composites" / "cast_ren_ref.png"

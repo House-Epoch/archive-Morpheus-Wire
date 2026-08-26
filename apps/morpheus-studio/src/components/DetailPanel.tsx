@@ -2715,7 +2715,7 @@ export function DetailPanel() {
                         <Check size={14} style={{ color: 'var(--bg-primary)' }} />
                       </div>
                     )}
-                    {isHero ? <span className="storyboard-panel-hero-mark">On the timeline</span> : null}
+                    {isHero ? <span className="storyboard-panel-hero-mark">Beat hero</span> : null}
                   </div>
                 );
               })}

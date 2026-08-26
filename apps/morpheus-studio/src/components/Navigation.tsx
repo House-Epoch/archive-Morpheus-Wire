@@ -826,7 +826,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                             : continueGate
                               ? finalFramesReady
                                 ? continueTitleForGate(continueGate)
-                                : `Pick a main image for every beat first — ${beatFrameSets.filter((beatSet) => beatSet.ready).length} of ${beatFrameSets.length} done`
+                                : `Every beat still needs its frames ready — ${beatFrameSets.filter((beatSet) => beatSet.ready).length} of ${beatFrameSets.length} done`
                               : undefined
                   }
                   onClick={handleProgressButtonClick}
