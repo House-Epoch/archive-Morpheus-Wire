@@ -364,6 +364,9 @@ def test_video_agents_refuse_on_screen_text() -> None:
     assert "Nothing you author is on-screen text" in planner
     assert "cast_state" in planner
     assert "location_reference" in planner
+    assert "at most 3 frames" in planner
+    emit = (prompts / "clip_planner_agent" / "2_emit.md").read_text(encoding="utf-8")
+    assert "at most 3 frames" in emit
     acting_role = (prompts / "video_acting_agent" / "1_role.md").read_text(encoding="utf-8")
     assert "never on-screen content" in acting_role.lower()
     motion = (prompts / "video_motion_agent" / "3_thinking.md").read_text(encoding="utf-8")

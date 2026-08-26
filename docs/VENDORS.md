@@ -113,13 +113,18 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Tracks **`main`** @ `3dfd617ffcce4f13745f2b2e8d035de58233dd4b`. Bump via
+- Tracks **`main`** @ `c176516d3bd0ca9b20d77b9af58818cf55bd5018`. Bump via
   `python scripts/bump_story_atom.py` after checking out the vendor sha.
 
-  `3dfd617` (current story-atom main) retires `video_prompt_agent` and
-  rewrites Acting / Motion prompts for clip-local generation prose. The live
-  video path is the v2 trio: Clip Planner, Acting, Motion. Morpheus still
+  `c176516` (current story-atom main) caps clip planner at 3 frames per clip
+  in thinking and emit. Scene-length takes overflow xAI's 7-image transport;
+  leftover frames open the next clip instead of dropping. Morpheus still
   consumes packaged leaves and does not invent story meaning.
+
+  `3dfd617` retires `video_prompt_agent` and rewrites Acting / Motion prompts
+  for clip-local generation prose. The live video path is the v2 trio: Clip
+  Planner, Acting, Motion. Morpheus still consumes packaged leaves and does
+  not invent story meaning.
 
   `23513e1` keeps the SPK/DLGX speech model and removes the old Wave-8
   video-leaf blocker. Source `dlg_` is chunked into mechanical `spk_` tags
