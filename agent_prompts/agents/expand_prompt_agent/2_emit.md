@@ -30,14 +30,20 @@ When expansion is active, `body` must:
 
 - be continuous literary prose;
 - materially expand the supplied prompt into a fuller story rather than paraphrasing it;
+- treat every meaningful supplied detail as a narrative anchor to be preserved and elaborated;
+- show **how** the supplied actions, decisions, interactions, discoveries, transitions, and outcomes actually happen;
+- prefer deep scene development around the given ideas before introducing unrelated new material;
 - dramatize important interactions instead of merely saying they occurred;
 - include substantial natural dialogue where characters would reasonably speak;
-- include action, reactions, setting, physical behavior, emotional progression, connective causality, obstacles, consequences, and aftermath as the story requires;
+- include action, reactions, setting, physical behavior, emotional progression, connective causality, obstacles, consequences, and aftermath as the supplied story requires;
+- use invented connective material primarily to bridge, complicate, explain, or pay off supplied ideas;
 - preserve established story identity under BALANCED;
-- remain recognizably descended from the supplied premise under CREATIVE;
+- remain recognizably descended from the supplied premise under CREATIVE, with the given details still serving as the story spine;
 - carry the story through a meaningful beginning, development, major payoff or climax, and ending condition when the premise supports that span;
 - feel complete on its own rather than like notes another writer still has to finish;
 - avoid explicit decomposition or processing language.
+
+A central supplied detail should not survive only as a sentence that repeats the prompt. If the detail matters, give it enough scene space for its setup, unfolding, dialogue or behavior, reaction, and immediate consequence to become legible.
 
 Dialogue in `body` is ordinary story dialogue. Write it naturally at whatever literary length the scene needs.
 
@@ -54,9 +60,23 @@ Dialogue in `body` is ordinary story dialogue. Write it naturally at whatever li
 - invented source coordinates;
 - commentary about systems, agents, extraction, segmentation, canonicalization, or later handling.
 
+## Detail-faithfulness audit
+
+Before returning, compare `body` against the supplied material detail by detail.
+
+It is incomplete if:
+
+- an important supplied action or interaction is merely repeated rather than dramatized;
+- the prose jumps directly to a stated result without showing the meaningful way it happens;
+- a supplied conversation, request, argument, confession, agreement, refusal, warning, or decision is summarized when the scene would naturally benefit from being played;
+- the transition between two supplied ideas remains unexplained even though meaningful causal material belongs between them;
+- invented side material receives more attention than the central details the prompt actually supplied;
+- a major given location, relationship, condition, decision, or outcome is displaced by a more novel alternative;
+- the story technically contains the supplied details but they still feel like outline points embedded inside unrelated prose.
+
 ## Completion audit
 
-Before returning, judge `body` as if it were the story itself.
+Then judge `body` as if it were the story itself.
 
 It is incomplete if:
 
@@ -74,6 +94,8 @@ It is incomplete if:
 - Returning a synopsis or compact treatment instead of the expanded story
 - One sentence per implied event as a disguised chronology
 - Numbered or bulleted story beats
+- Repeating supplied details without showing how they unfold
+- Expanding mostly sideways into unrelated subplots while leaving the given moments thin
 - Avoiding dialogue by merely reporting conversations that should be dramatized
 - Artificially chopping dialogue for an external format
 - Emitting anything except the one expansion node
