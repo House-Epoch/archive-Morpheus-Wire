@@ -113,16 +113,17 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Tracks **`main`** @ `ae812c0b3f560be8c4d009bf25b0a2b2ee424e19` (keeps the
-  `64eba8f` acting contract; restores Python 3.11 import for the outline and
-  scripts packet writers, which `SyntaxError`ed on the deploy runtime and took
-  every `atom_outline` job down; restores the `7e42b1a` extras/presence
-  classification, which `64eba8f` dropped despite claiming to keep it —
-  `xtr_`/`crd_` named in `cast_age_state[]` stay in presence instead of
-  becoming featured cast with no age binding; keeps the two frame-package
-  fixes from `64d430e`; and adds the video no-overlay clause, wrap
-  contract, wrap-debt re-ask, and the timestamped clip-prompt contract below). Bump via
+- Tracks **`main`** @ `23513e1996652db1c85b2d0f8a90507359c9577a`. Bump via
   `python scripts/bump_story_atom.py` after checking out the vendor sha.
+
+  `23513e1` (current story-atom main) keeps the SPK/DLGX speech model and
+  removes the old Wave-8 video-leaf blocker. Source `dlg_` is chunked into
+  mechanical `spk_` tags (<=15 words); native `dlgx_` stays `dlgx_`. Chrono
+  spaces each tag as its own happening. Clip Planner / Acting / Motion patch
+  `video_{first approved frame}` as a mailbox and no longer refuse when a
+  pre-existing Wave-8 opener leaf is missing. Expand writes one `exp_main`
+  prose node. Morpheus consumes packaged leaves and does not invent story
+  meaning.
 
   `ae812c0` (story-atom #89) adds optional `expand_prompt_agent` at wave 0.5.
   Intake `--expand-prompt` writes one `exp_` prose treatment before Wave 1.
@@ -133,8 +134,9 @@ Rolling back is the same flow with an older `<sha>` in step 2.
   emit ownership. Wave 8 is mechanical `assemble()` only — no `package_agent`
   LLM. Chrono treats each `chr_` as one happening; DLGX is one whole-story
   pass and BALANCED may write playable lines for implicit verbal interactions.
-  Frame stays one stateless still per `evt_`. Clip planner requires the Wave 8
-  `video_` leaf. Morpheus still consumes packaged leaves and does not invent
+  Frame stays one stateless still per `evt_`. The clip-plan mailbox is
+  `video_{first approved frame}`; a missing older Wave-8 opener leaf is not a
+  packaging fault. Morpheus still consumes packaged leaves and does not invent
   story meaning.
 
   `7d472e1` (story-atom #87) indexes existing `age_` and `mode_` nodes when
