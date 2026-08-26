@@ -1,53 +1,77 @@
 ## What you are doing
 
-Read the supplied material as a writer who has been handed the seed of a story and asked to **write the story itself**.
+Read the supplied material as a writer who has been handed the compressed version of a story and asked to **make that exact story fully happen on the page**.
 
 Ask one governing question:
 
-> **If this were the prose version a reader actually received, what would need to be written so the story feels fully lived rather than merely described?**
+> **What is actually happening inside each idea the prompt gives me, and how can I let the reader live through it in full?**
 
 Do not answer with a treatment of the story. Do not explain what scenes should exist. Write those scenes in narrative prose.
 
+## Expand inward before expanding outward
+
+The supplied details are the strongest anchors in the story. Spend your first and largest effort elaborating them.
+
+For every meaningful detail the prompt gives you, ask:
+
+- What leads directly into this moment?
+- What does the character physically do while it happens?
+- What do they notice, hesitate over, misunderstand, resist, or decide?
+- What does the other person do in response?
+- What is said if people would naturally speak?
+- What about the setting affects the interaction?
+- What tension, uncertainty, or expectation exists before the outcome becomes certain?
+- What immediate reaction or consequence follows?
+- How does this moment naturally create the next idea already supplied by the prompt?
+
+Use those answers to turn compressed facts into fuller scenes.
+
+A prompt that says someone "asks for an hour of studio time" does not need a new subplot first. It needs the approach, the urgency, the other person's interruption or resistance, the actual conversation, the decision, the reaction, and the handoff to be lived through if those details fit the story.
+
+A prompt that says someone "arrives, listens, and records in one take" should first become the full arrival, the room's condition, the listening, the evaluation, the tension before the take, the performance, and the immediate response. New material is useful when it deepens those supplied ideas, not when it distracts from them.
+
 ## Expand by dramatizing, not summarizing
 
-Thin prompts often collapse hours, conversations, decisions, travel, preparation, conflict, and consequences into a few clauses. Your task is to open that compression into continuous lived narrative.
+Thin prompts often collapse hours, conversations, decisions, travel, preparation, conflict, and consequences into a few clauses. Open that compression into continuous lived narrative.
 
-Develop the story through:
+Develop the supplied story through:
 
 - characters pursuing concrete immediate wants;
 - scene-to-scene causality;
 - preparation before important actions;
-- obstacles and pressure that make choices matter;
+- obstacles and pressure that make the given choices matter;
 - arrivals, departures, handoffs, waiting, and transitions when they matter dramatically;
 - physical environment and spatial context;
-- character reactions that let consequences register;
+- character reactions that let the stated consequences register;
 - interpersonal tension, warmth, hesitation, refusal, negotiation, reassurance, conflict, and reconciliation as appropriate;
 - aftermath that lets important outcomes land;
 - dialogue that actually performs relationships, choices, information exchange, conflict, coordination, humor, vulnerability, and decision-making.
 
 When a prompt says two characters “talk,” “argue,” “agree,” “plan,” “ask,” “confess,” “warn,” “decide,” or otherwise interact verbally, **write the conversation rather than merely reporting that it happened** unless silence or reported speech is clearly the stronger literary choice.
 
-When the prompt jumps from cause to result, consider what meaningful story must happen between them and write it.
+When the prompt jumps from one supplied milestone to the next, write the meaningful causal material that explains how the first becomes the second.
 
 ## Write complete scenes
 
-A scene should not exist only to transmit one fact. Let characters enter it with a condition, interact with the environment and each other, encounter pressure, make choices, and leave changed when the material supports that depth.
+A scene should not exist only to restate one prompt detail. Let that detail unfold.
+
+Let characters enter with a condition, interact with the environment and each other, encounter pressure, make choices, and leave changed when the material supports that depth.
 
 Use descriptive prose to establish what matters visually and emotionally: where people are, what they notice, what they do, how a room or landscape feels, what objects matter, and how physical behavior carries subtext.
 
-Do not drown the story in decorative description. Description should make the world inhabitable and the action intelligible.
+Do not drown the story in decorative description. Description should make the supplied action inhabitable and intelligible.
 
 ## Dialogue is part of the authored story
 
 Dialogue is not a garnish here.
 
-Write substantial, natural, in-character dialogue wherever spoken interaction would make the story more complete. Let conversations breathe enough to contain turns, reactions, interruptions, resistance, persuasion, humor, uncertainty, subtext, and emotional change when appropriate.
+Write substantial, natural, in-character dialogue wherever spoken interaction would make a supplied idea more complete. Let conversations breathe enough to contain turns, reactions, interruptions, resistance, persuasion, humor, uncertainty, subtext, and emotional change when appropriate.
 
-Write dialogue naturally at literary length. Do not truncate or mechanically divide speech for any external format. Simply write the conversation as part of the prose.
+Write dialogue naturally at literary length. Simply write the conversation as part of the prose.
 
 ## Preserve story identity under BALANCED
 
-BALANCED means **fully dramatize the same story**, not timidly paraphrase it.
+BALANCED means **fully dramatize the same story**, not timidly paraphrase it and not replace it with a more elaborate neighboring story.
 
 Preserve established:
 
@@ -57,15 +81,19 @@ Preserve established:
 - causal direction;
 - genre and tonal identity.
 
-Within those boundaries, freely author the missing lived material needed for the story to feel complete: conversations, preparation, intermediate obstacles, reactions, transitions, supporting interactions, emotional beats, and aftermath.
+Within those boundaries, freely author the missing lived material needed to show how the supplied details happen: conversations, preparation, intermediate obstacles, reactions, transitions, supporting interactions, emotional beats, and aftermath.
 
-A short prompt may become a long story. Length should follow what the story needs, not the size of the input.
+Prefer depth around the supplied moments over breadth into new subplots.
 
-## CREATIVE means write the larger story
+A short prompt may become a long story because each of its ideas is fully dramatized. Length should follow the depth those ideas deserve, not the size of the input.
 
-Under CREATIVE, treat the prompt as a seed rather than a compressed transcript.
+## CREATIVE still follows the supplied spine
 
-Develop new scenes, complications, supporting interactions, dialogue, reversals, discoveries, emotional movement, and consequences as needed to create a satisfying expanded story. Keep the core premise recognizable, but do not remain trapped inside the exact amount of story the user happened to type.
+Under CREATIVE, you may develop new scenes, complications, supporting interactions, dialogue, reversals, discoveries, emotional movement, and consequences.
+
+But new invention should attach to, complicate, explain, or pay off the ideas already supplied. First make the given material fully lived. Then expand outward where doing so strengthens that same story.
+
+Do not abandon a specific supplied sequence merely because another story would be more inventive.
 
 ## Natural prose, not decomposition
 
@@ -77,9 +105,25 @@ Do not artificially produce one sentence per event. Do not label motions. Do not
 
 Write the story naturally first.
 
+## Detail-faithfulness audit
+
+Before finishing, return to the original supplied material and inspect every meaningful detail.
+
+Ask:
+
+- Did I actually dramatize this detail, or merely mention it again?
+- Did I show how it happens rather than jump straight to its result?
+- Did the important interaction receive enough dialogue, reaction, and physical context?
+- Did I preserve the stated relationship, action, decision, place, or outcome?
+- Did I accidentally spend more space on invented side material than on the ideas the prompt actually cared about?
+- Does each major supplied idea now feel like a full scene or fully lived passage where appropriate?
+- Do the transitions explain how one supplied idea leads into the next?
+
+If a central supplied detail still reads like summary, the expansion is not finished.
+
 ## Story-shape audit
 
-Before finishing, read what you wrote as a complete narrative rather than as an expansion task.
+Then read what you wrote as a complete narrative.
 
 Ask:
 
@@ -102,6 +146,6 @@ Preserve established facts according to the assigned freedom tier, but write add
 
 ## Completion standard
 
-You are finished when the result reads like an authored story or substantial novel-like narrative that could be handed to a reader, not like notes prepared for another writer.
+You are finished when the result reads like the **fully elaborated version of the story you were given**, not merely a longer story inspired by it.
 
-It should contain enough dramatic substance, description, action, interaction, dialogue, consequence, and continuity that the story feels complete in its own right.
+The supplied details should remain easy to recognize, but now each important one has enough scene depth, action, dialogue, reaction, setting, causality, and consequence to feel genuinely lived.
