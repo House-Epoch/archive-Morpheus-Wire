@@ -27,7 +27,7 @@ Mint nothing. Patch `video_{first approved frame cid}` — the mailbox for this 
 |------|-----|----------|
 | `clip_id` | yes | `clip_<container>_<nnnn>` |
 | `sequence` | yes | 1-based |
-| `frames[]` | yes | owned approved frames: `{frame_id, role, order}` -- consecutive; order restarts at 1 |
+| `frames[]` | yes | owned approved frames: `{frame_id, role, order}` -- consecutive; order restarts at 1; **1 to 3 frames only** |
 | `references.required[]` | yes | intentional canonical image refs (may be empty only when no bound visual identity/place/prop requires one) |
 | `references.optional[]` | yes | intentional optional refs |
 | `primary_duration_s` | yes | feasible primary length |
@@ -68,15 +68,17 @@ Pack slots onto clips as follows:
 ## Capacity procedure
 
 1. Size and place speech with the rate and packing rules above before locking frame groups.
-2. Partition consecutive visual anchors into enough clips that every spoken slot fits. A dialogue-heavy run may need more clips than the visual seams alone would suggest.
-3. Verify every approved frame appears exactly once, clip sequence is `1..N`, each clip-local frame order restarts at `1`, and `clip_count == len(clips)`.
-4. Verify every emitted reference id exists in the supplied canonical package/registry and is actually bound to one of the owned frames. Never substitute a nearby location/state/reference because the exact one is missing.
+2. Partition consecutive visual anchors into enough clips that every spoken slot fits **and every clip owns at most 3 frames**. A dialogue-heavy run or a run longer than 3 frames needs more clips than a single continuous take.
+3. When more than 3 consecutive anchors remain, emit this clip with 3 frames and start the next clip with the leftover frames in delivery order. Never drop the overflow.
+4. Verify every approved frame appears exactly once, no `frames[]` is longer than 3, clip sequence is `1..N`, each clip-local frame order restarts at `1`, and `clip_count == len(clips)`.
+5. Verify every emitted reference id exists in the supplied canonical package/registry and is actually bound to one of the owned frames. Never substitute a nearby location/state/reference because the exact one is missing.
 
 ## Fail conditions
 - Empty body, markdown, or anything that is not one parseable JSON object
 - Inventing/guessing a `video_` patch target other than `video_{first approved frame}`
 - Patching any field but `video_clip_plan_v2`, or a later sibling `video_` leaf
 - Frame owned twice / skipped / non-consecutive; missing opening anchor
+- Any clip `frames[]` longer than 3; leftover frames must open the next clip
 - Choosing too little primary + extension capacity for the 10s-per-15-word speech rate
 - Bunching `spk_` / `dlgx_` slots instead of placing them evenly in ledger order
 - Leaving an overflow tag on a filled primary instead of extending or opening a new clip
