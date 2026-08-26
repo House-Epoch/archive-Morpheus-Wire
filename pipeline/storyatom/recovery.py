@@ -860,10 +860,15 @@ def reference_package_status(sa: StoryAtomGraph) -> ProductionSetStatus | None:
         elif readiness == "failed":
             failed.append(identity)
         elif readiness == "stale":
-            if rendered and _export_sealed(sa):
+            if rendered and (
+                _export_sealed(sa)
+                or _text(getattr(item, "reason", ""))
+                == "authoring_revision_changed"
+            ):
                 # Live 0824: the exported film's refs went stale on a later
-                # authoring_revision fence. Durable stills after EXPORTED are
-                # complete, not a 57-still regenerate.
+                # authoring_revision fence. Live 0826: video packaging
+                # restamped the whole-handoff fingerprint. Durable stills
+                # stay complete either way.
                 complete.append(identity)
                 decisions.append(
                     {

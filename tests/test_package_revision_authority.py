@@ -307,9 +307,8 @@ def test_video_consume_allows_clip_local_reference_gaps(
     )
     assert authority.registry is not None
 
-    with pytest.raises(PackageIncompleteError) as caught:
-        resolve_package_authority(project)
-    assert "video_v2_reference_outside_clip@clip_scene_0003_0001" in str(caught.value)
+    leftover_authority = resolve_package_authority(project)
+    assert leftover_authority.registry is not None
 
     observed: dict[str, object] = {}
 
@@ -356,11 +355,12 @@ def test_video_consume_allows_leftover_video_v2_handoff_gaps(
     ]
     _write(graph, payload)
 
-    authority = resolve_package_authority(
+    authority = resolve_package_authority(project)
+    assert authority.registry is not None
+    assert resolve_package_authority(
         project,
         allowed_gap_kinds=VIDEO_CONSUME_ALLOWED_GAP_KINDS,
-    )
-    assert authority.registry is not None
+    ).registry is not None
 
     observed: dict[str, object] = {}
 
@@ -383,6 +383,121 @@ def test_video_consume_allows_leftover_video_v2_handoff_gaps(
     assert report.stage == "clips"
     assert not report.failed
     assert observed["kind"] == "clip"
+
+
+def test_leftover_video_v2_clip_waits_while_ready_sibling_is_payable(
+    tmp_path: Path,
+) -> None:
+    leftover = _v2_clip()
+    leftover["package_id"] = "clip_scene_0002_0002"
+    leftover["clip_id"] = "clip_scene_0002_0002"
+    leftover["sequence"] = 2
+    leftover["provider_ready"] = False
+    leftover["frames_consumed"] = ["frame_0002"]
+    leftover["frames"] = [
+        {"frame_id": "frame_0002", "role": "opening_anchor", "order": 1}
+    ]
+    leftover["references"]["required"][0]["reference_id"] = "frame_0002"
+
+    project, graph = _project(tmp_path)
+    payload = _manifest(_v2_clip(), leftover, revision=REV_A)
+    payload["gaps"] = [
+        {
+            "kind": "video_v2_dialogue_cross_clip_duplicate",
+            "where": "clip_scene_0002_0002",
+            "detail": "dialogue already claimed by another clip",
+        }
+    ]
+    _write(graph, payload)
+    registry = PackageRegistry.load(
+        project,
+        scope="short-film",
+        current_authoring_revision=REV_A,
+    )
+    planned = {item.identity: item for item in plan_packages(project, registry, kinds=["clip"])}
+    assert planned["clip_0001"].reason.startswith("leftover_video_v2_gap:") is False
+    assert planned["clip_scene_0002_0002"].readiness == "waiting_for_story_atom"
+    assert planned["clip_scene_0002_0002"].reason.startswith("leftover_video_v2_gap:")
+
+
+def test_clip_family_leftover_errors_after_ready_siblings_render(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pipeline.media import workflow as media_workflow
+    from pipeline.storyatom.packages import execute as execute_mod
+    from pipeline.storyatom.packages import planner as planner_mod
+    from pipeline.storyatom.packages import clip_runtime as clip_runtime_mod
+
+    leftover = _v2_clip()
+    leftover["package_id"] = "clip_scene_0002_0002"
+    leftover["clip_id"] = "clip_scene_0002_0002"
+    leftover["sequence"] = 2
+    leftover["provider_ready"] = False
+    leftover["frames_consumed"] = ["frame_0002"]
+    leftover["frames"] = [
+        {"frame_id": "frame_0002", "role": "opening_anchor", "order": 1}
+    ]
+    leftover["references"]["required"][0]["reference_id"] = "frame_0002"
+    project, graph = _project(tmp_path)
+    payload = _manifest(_v2_clip(), leftover, revision=REV_A)
+    payload["gaps"] = [
+        {
+            "kind": "video_v2_dialogue_cross_clip_duplicate",
+            "where": "clip_scene_0002_0002",
+            "detail": "dialogue already claimed by another clip",
+        }
+    ]
+    _write(graph, payload)
+
+    real_plan = planner_mod.plan_packages
+
+    def fake_plan(project_dir, registry, **kwargs):
+        planned = real_plan(project_dir, registry, **kwargs)
+        for item in planned:
+            if item.identity == "clip_0001":
+                item.readiness = planner_mod.READY_FOR_GENERATION
+                item.reason = "package valid, bindings resolved, no current artifact"
+        return planned
+
+    async def fake_execute(project_dir, **kwargs):
+        return SimpleNamespace(
+            rendered=["clip_0001"],
+            skipped=[],
+            failed=[],
+            planned=[],
+            blocked_ids=[],
+            blocked=[],
+            notes=[],
+            item_errors={},
+            completed=["clip_0001"],
+        )
+
+    monkeypatch.setattr(planner_mod, "plan_packages", fake_plan)
+    monkeypatch.setattr(
+        clip_runtime_mod,
+        "clip_runtime_spec",
+        lambda package, **kwargs: SimpleNamespace(clip_id=str(package.get("clip_id") or "clip_0001")),
+    )
+    monkeypatch.setattr(execute_mod, "execute_packages", fake_execute)
+    monkeypatch.setattr(
+        media_workflow,
+        "_authorized_plan",
+        lambda *args, **kwargs: SimpleNamespace(plan_hash="p", estimated_max_usd=0),
+    )
+    import asyncio
+
+    report = asyncio.run(
+        media_workflow.run_clip_generation(
+            project,
+            handler=object(),
+            require_spend=False,
+            expected_authoring_revision=REV_A,
+        )
+    )
+    assert report.rendered == ["clip_0001"]
+    assert report.leftover == ["clip_scene_0002_0002"]
+    assert report.to_dict()["failure_cause"] == "waiting_for_story_atom"
+    assert any("VIDEO_PRODUCE" in note for note in report.notes)
 
 
 def test_unversioned_handoff_consume_uses_derived_fingerprint(tmp_path: Path) -> None:
@@ -712,9 +827,9 @@ def test_current_completion_requires_all_exact_fingerprints_and_durable_artifact
     assert missing.reason == "artifact_missing"
     artifact.write_bytes(b"frame")
     state["artifacts"][seed.identity]["input_authoring_revision"] = REV_B
-    stale = plan_packages(project, registry, kinds=["frame"], state=state)[0]
-    assert stale.readiness == "stale"
-    assert stale.reason == "authoring_revision_changed"
+    kept = plan_packages(project, registry, kinds=["frame"], state=state)[0]
+    assert kept.readiness == COMPLETE
+    assert kept.reason == "durable_artifact_outranks_later_authoring_revision"
 
 
 def test_in_flight_row_from_another_revision_is_not_treated_as_settled(

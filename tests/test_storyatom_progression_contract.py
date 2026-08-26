@@ -322,6 +322,68 @@ def test_cancellation_is_not_blocking() -> None:
     assert classified.blocking is False
 
 
+def test_leftover_video_clips_wait_and_keep_the_video_gate_closed() -> None:
+    classified = classify_job(
+        _job(
+            "video_generation",
+            "error",
+            payload={
+                "failure_cause": "waiting_for_story_atom",
+                "failedItemIds": ["clip_scene_0002_0002", "clip_scene_0003_0001"],
+                "retryTargets": [],
+            },
+        ),
+        completion_true=False,
+    )
+    assert classified.status == STATUS_WAITING
+    assert classified.blocking is True
+    assert classified.retryable is False
+    assert classified.reason_code == "waiting_for_story_atom"
+
+    snapshot = _snapshot(
+        approvals=_approvals("outline", "entity", "references", "script", "timeline"),
+        facts=_facts(
+            references_complete=True,
+            beats_compiled=True,
+            frames_rendered=True,
+            clips_complete=False,
+        ),
+        jobs=[
+            _job(
+                "video_generation",
+                "error",
+                payload={
+                    "failure_cause": "waiting_for_story_atom",
+                    "failedItemIds": ["clip_scene_0002_0002"],
+                    "retryTargets": [],
+                },
+            )
+        ],
+    )
+    video = next(item for item in snapshot.stages if item.stage == "video")
+    assert video.completion_true is False
+    assert video.status == STATUS_WAITING
+    assert snapshot.workspace_status == "generating_video"
+    assert snapshot.machine_state == "VIDEO_RUNNING"
+
+
+def test_payable_leftover_clips_keep_try_again() -> None:
+    classified = classify_job(
+        _job(
+            "video_generation",
+            "error",
+            payload={
+                "failure_cause": "waiting_for_story_atom",
+                "failedItemIds": ["clip_scene_0004_0001"],
+                "retryTargets": ["clip_scene_0004_0001"],
+            },
+        ),
+        completion_true=False,
+    )
+    assert classified.status == STATUS_WAITING
+    assert classified.retryable is True
+
+
 def test_storage_only_artifact_exists_without_local_file(tmp_path: Path) -> None:
     record = {
         "image_artifact_id": "frames/frame_001.png",

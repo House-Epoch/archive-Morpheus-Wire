@@ -113,13 +113,18 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Tracks **`main`** @ `23513e1996652db1c85b2d0f8a90507359c9577a`. Bump via
+- Tracks **`main`** @ `3dfd617ffcce4f13745f2b2e8d035de58233dd4b`. Bump via
   `python scripts/bump_story_atom.py` after checking out the vendor sha.
 
-  `23513e1` (current story-atom main) keeps the SPK/DLGX speech model and
-  removes the old Wave-8 video-leaf blocker. Source `dlg_` is chunked into
-  mechanical `spk_` tags (<=15 words); native `dlgx_` stays `dlgx_`. Chrono
-  spaces each tag as its own happening. Clip Planner / Acting / Motion patch
+  `3dfd617` (current story-atom main) retires `video_prompt_agent` and
+  rewrites Acting / Motion prompts for clip-local generation prose. The live
+  video path is the v2 trio: Clip Planner, Acting, Motion. Morpheus still
+  consumes packaged leaves and does not invent story meaning.
+
+  `23513e1` keeps the SPK/DLGX speech model and removes the old Wave-8
+  video-leaf blocker. Source `dlg_` is chunked into mechanical `spk_` tags
+  (<=15 words); native `dlgx_` stays `dlgx_`. Chrono spaces each tag as its
+  own happening. Clip Planner / Acting / Motion patch
   `video_{first approved frame}` as a mailbox and no longer refuse when a
   pre-existing Wave-8 opener leaf is missing. Expand writes one `exp_main`
   prose node. Morpheus consumes packaged leaves and does not invent story

@@ -1366,10 +1366,23 @@ def test_classify_storyatom_package_incomplete() -> None:
         [
             "storyatom_package_incomplete: Story Atom package revision "
             "sha256:abc declares 1 unresolved handoff gap(s); "
-            "first gaps: video_v2_reference_outside_clip@clip_scene_0003_0001"
+            "first gaps: clip_plan_missing@frame_0001"
         ],
     )
     assert cause == "storyatom_package_incomplete"
+
+
+def test_classify_leftover_video_v2_gap_as_waiting() -> None:
+    cause = worker._classify_failure_cause(
+        [],
+        1,
+        [
+            "LEFTOVER_CLIPS waiting=2 rendered=8",
+            "VIDEO_PRODUCE agents=done clips=8/10 waiting=2",
+            "waiting_for_story_atom (leftover_video_v2_gap: video_v2_dialogue_cross_clip_duplicate)",
+        ],
+    )
+    assert cause == "waiting_for_story_atom"
 
 
 def test_classify_waiting_for_story_atom_before_xai() -> None:

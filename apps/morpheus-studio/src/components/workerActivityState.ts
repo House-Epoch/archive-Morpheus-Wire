@@ -50,7 +50,7 @@ export function fallbackWorkers(status: string | undefined, progress: number): W
       name: PIPELINE_WORKER_NAMES.videoGeneration,
       status: 'running',
       progress,
-      message: 'Rendering film clips from approved timeline frames...',
+      message: 'Produce: video agents done, rendering ready clips...',
     },
     generating_export: {
       id: 'phase-export',
@@ -165,13 +165,28 @@ export function isProviderRetryWait(
   );
 }
 
+/** Leftover Story Atom clips are waiting; Try again only if payable leftovers exist. */
+export function isStoryAtomLeftoverWait(
+  execution: ExecutionState | null | undefined,
+): boolean {
+  if (!execution) return false;
+  if (execution.reasonCode !== 'waiting_for_story_atom') return false;
+  if (execution.retryable) return false;
+  return (
+    execution.action === 'wait' ||
+    execution.resolutionAction === 'wait_story_atom' ||
+    execution.state === 'blocked'
+  );
+}
+
 export function isPipelineRecoveryWait(
   execution: ExecutionState | null | undefined,
 ): boolean {
   return (
     isRevisionRetrackWait(execution) ||
     isPrerequisiteRecoveryWait(execution) ||
-    isProviderRetryWait(execution)
+    isProviderRetryWait(execution) ||
+    isStoryAtomLeftoverWait(execution)
   );
 }
 
