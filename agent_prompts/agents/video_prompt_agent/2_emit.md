@@ -55,7 +55,7 @@ Mint nothing. On each clip-opening `video_` leaf, patch exactly: `video_prompt`,
 | `start` | yes | local seconds from `0.0` |
 | `end` | yes | local seconds, `>= start` |
 | `frame_ids[]` | cond | frames this entry holds, moves between, or reaches |
-| `dialogue_id` | cond | canonical `dlg_` / `dlgx_` when `kind` is dialogue |
+| `dialogue_id` | cond | canonical `spk_` / `dlgx_` when `kind` is dialogue |
 | `speaker` | cond | speaking `cast_` when `kind` is dialogue |
 | `text` | cond | exact authored line when `kind` is dialogue |
 
@@ -77,7 +77,7 @@ Extension uses `source: primary_tail`, `tail_visibility_window_s: 3`.
     {
       "cid": "video_frame_scene_0003_0001",
       "field": "video_prompt",
-      "value": "clip=clip_scene_0003_0001 frames=frame_scene_0003_0001,frame_scene_0003_0002 primary_duration_s=8\n0.00-2.50: Lyra turns the page.\n0.90-4.20 dialogue dlg_0042 cast_lyra: Three crates short on the manifest.\n5.00-8.00: hold frame_scene_0003_0002."
+      "value": "clip=clip_scene_0003_0001 frames=frame_scene_0003_0001,frame_scene_0003_0002 primary_duration_s=8\n0.00-2.50: Lyra turns the page.\n0.90-4.20 dialogue spk_dlg_0042_0001 cast_lyra: Three crates short on the manifest.\n5.00-8.00: hold frame_scene_0003_0002."
     },
     {
       "cid": "video_frame_scene_0003_0001",
@@ -102,7 +102,7 @@ Extension uses `source: primary_tail`, `tail_visibility_window_s: 3`.
             "duration_s": 8,
             "timeline": [
               {"kind": "action", "start": 0.0, "end": 2.5, "frame_ids": ["frame_scene_0003_0001"]},
-              {"kind": "dialogue", "start": 0.9, "end": 4.2, "frame_ids": ["frame_scene_0003_0001"], "dialogue_id": "dlg_0042", "speaker": "cast_lyra", "text": "Three crates short on the manifest."},
+              {"kind": "dialogue", "start": 0.9, "end": 4.2, "frame_ids": ["frame_scene_0003_0001"], "dialogue_id": "spk_dlg_0042_0001", "speaker": "cast_lyra", "text": "Three crates short on the manifest."},
               {"kind": "frame_reached", "start": 5.0, "end": 8.0, "frame_ids": ["frame_scene_0003_0002"]}
             ],
             "tail_visible_cast": ["cast_lyra"],

@@ -214,9 +214,13 @@ def _dialogue(
             if cid.startswith("dlgx_")
             and str((other.fields or {}).get("chr_id") or "") == node.cid
         ]
-    dlg_ids = [e.to_cid for e in outgoing if e.type == "delivers" and e.to_cid.startswith("dlg_")]
+    dlg_ids = [
+        e.to_cid
+        for e in outgoing
+        if e.type == "delivers" and e.to_cid.startswith(("spk_", "dlg_"))
+    ]
     if not dlg_ids:
-        dlg_ids = [cid for cid in tagged if cid.startswith("dlg_")]
+        dlg_ids = [cid for cid in tagged if cid.startswith(("spk_", "dlg_"))]
 
     dlgx_ids = _stable(dlgx_ids, key=lambda cid: _dlgx_order(cid, index))
     replaced: set[str] = set()
@@ -227,7 +231,7 @@ def _dialogue(
         if other is not None:
             value = (other.fields or {}).get("rewords")
             rewords = value if isinstance(value, str) else ""
-            if rewords.startswith("dlg_"):
+            if rewords.startswith(("spk_", "dlg_")):
                 replaced.add(rewords)
         row = _lookup(cid, index, _DLGX_KEYS, gaps, "dlgx")
         if rewords:
@@ -237,7 +241,8 @@ def _dialogue(
     for cid in _stable(dlg_ids):
         if cid in replaced:
             continue
-        rows.append(_lookup(cid, index, _DLG_KEYS, gaps, "dlg"))
+        kind = "spk" if cid.startswith("spk_") else "dlg"
+        rows.append(_lookup(cid, index, _DLG_KEYS, gaps, kind))
     return rows
 
 

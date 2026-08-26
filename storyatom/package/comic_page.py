@@ -1,6 +1,6 @@
 """Wave-8 comic page leaf — one ready-to-read sheet, like `image_` for a still.
 
-`page_agent` claims `dlg_` / `dlgx_` ids (cap 200 characters). `panel_agent`
+`page_agent` claims `spk_` / `dlgx_` ids (cap 200 characters). `panel_agent`
 places those ids. This module **assembles** `comic_page_{page}`:
 
 - collects the page claim and every panel on it
@@ -239,7 +239,7 @@ def _dialogue_claim_ids(value: Any) -> list[str]:
     return list(dict.fromkeys(
         item.strip()
         for item in items
-        if isinstance(item, str) and item.strip().startswith(("dlg_", "dlgx_"))
+        if isinstance(item, str) and item.strip().startswith(("spk_", "dlg_", "dlgx_"))
     ))
 
 
@@ -252,7 +252,7 @@ def _dialogue_replacements(store: Store) -> dict[str, str]:
         sources = value if isinstance(value, list) else [value]
         for source in sources:
             source_id = str(source or "").strip()
-            if source_id.startswith("dlg_") and source_id not in replacements:
+            if source_id.startswith(("spk_", "dlg_")) and source_id not in replacements:
                 replacements[source_id] = node.cid
     return replacements
 
@@ -315,7 +315,7 @@ def _dialogue_placements(
         style = item.get("lettering") if isinstance(item.get("lettering"), str) else ""
         did = did.strip()
         style = style.strip()
-        if not (did.startswith("dlg_") or did.startswith("dlgx_")):
+        if not (did.startswith("spk_") or did.startswith("dlg_") or did.startswith("dlgx_")):
             findings.append({
                 "kind": "comic_dialogue_id_missing",
                 "where": panel_id,

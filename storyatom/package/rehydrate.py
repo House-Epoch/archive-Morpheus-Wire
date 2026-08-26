@@ -73,7 +73,7 @@ LINE_FIELDS: tuple[str, ...] = ("line", "text")
 # rides with `dlg_` because an authored line is still a line; keeping it a
 # separate namespace is what lets a STRICT run be checked by reading whether a
 # namespace that should be empty is empty.
-DELIVERED_PREFIXES: tuple[str, ...] = ("dlg_", "dlgx_")
+DELIVERED_PREFIXES: tuple[str, ...] = ("spk_", "dlgx_")
 
 # The subset of those that were **authored** rather than extracted. The package
 # layer may not flatten `dlgx_` into `dlg_`: collapse them and a STRICT run can

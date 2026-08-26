@@ -316,15 +316,15 @@ def _dialogue(
     tagged = _dialogue_ids(node.fields.get("dialogue"))
     delivered = [
         e.to_cid for e in outgoing
-        if e.type == "delivers" and e.to_cid.startswith(("dlg_", "dlgx_"))
+        if e.type == "delivers" and e.to_cid.startswith(("spk_", "dlg_", "dlgx_"))
     ]
     ids = _stable(delivered or tagged)
     dlgx_ids = [cid for cid in ids if cid.startswith("dlgx_")]
-    dlg_ids = [cid for cid in ids if cid.startswith("dlg_")]
+    speech_ids = [cid for cid in ids if cid.startswith(("spk_", "dlg_"))]
     if not dlgx_ids:
         dlgx_ids = [cid for cid in tagged if cid.startswith("dlgx_")]
-    if not dlg_ids:
-        dlg_ids = [cid for cid in tagged if cid.startswith("dlg_")]
+    if not speech_ids:
+        speech_ids = [cid for cid in tagged if cid.startswith(("spk_", "dlg_"))]
 
     replaced: set[str] = set()
     rows: list[dict[str, Any]] = []
@@ -334,16 +334,17 @@ def _dialogue(
         if other is not None:
             value = (other.fields or {}).get("rewords")
             rewords = value if isinstance(value, str) else ""
-            if rewords.startswith("dlg_"):
+            if rewords.startswith(("spk_", "dlg_")):
                 replaced.add(rewords)
         row = _lookup(cid, index, _DLGX_KEYS, gaps, "dlgx")
         if rewords:
             row["replaces"] = rewords
         rows.append(row)
-    for cid in _stable(dlg_ids):
+    for cid in _stable(speech_ids):
         if cid in replaced:
             continue
-        rows.append(_lookup(cid, index, _DLG_KEYS, gaps, "dlg"))
+        kind = "spk" if cid.startswith("spk_") else "dlg"
+        rows.append(_lookup(cid, index, _DLG_KEYS, gaps, kind))
     return rows
 
 
@@ -539,7 +540,7 @@ def _as_cids(value: Any) -> list[str]:
 def _dialogue_ids(value: Any) -> list[str]:
     return [
         cid for cid in _as_cids(value)
-        if cid.startswith(("dlg_", "dlgx_"))
+        if cid.startswith(("spk_", "dlg_", "dlgx_"))
     ]
 
 

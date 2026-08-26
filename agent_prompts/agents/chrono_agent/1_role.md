@@ -70,7 +70,9 @@ Likewise, `Dean surrendered an hour of his session` may involve Bowen approachin
 
 ## Speech handoff
 
-When exact source dialogue exists, attach the correct `dlg_` ids to the `chr_` where it is spoken.
+Each `spk_` is a candidate for its own `chr_`. Prefer one speech tag per happening. Write `line` as the parallel happening — what is occurring in the room, body, or dramatic condition while those words are spoken — not as the spoken text.
+
+Two tags share a `chr_` only when the parallel happening is one inseparable motion at the same instant. Consecutive turns, a request then an answer, or a changed stance or attention are separate happenings.
 
 When a happening is meaningfully verbal but no exact source wording exists, make the verbal act explicit in `line` and leave `dialogue[]` empty for DLGX.
 
@@ -80,7 +82,7 @@ Examples:
 - `cast_dean agrees to yield the hour`
 - `cast_freeman gives the musicians rehearsal direction`
 
-Chrono owns that the interaction happened. DLGX owns the words.
+Chrono owns that the interaction happened and which `spk_` it holds. DLGX owns later authored words.
 
 ## Authority boundary
 

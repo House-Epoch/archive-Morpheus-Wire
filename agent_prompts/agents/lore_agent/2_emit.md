@@ -19,7 +19,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `residue` | yes | present leftover a reader can see (not a one-off mention) |
 | `era` | yes | source's own terms -- never a calendar you invent |
 | `constraints[]` | yes | what is not possible here (world limits) |
-| `evidence[]` | yes | coordinate ranges and/or `dlg_` ids (evidence, not extent) |
+| `evidence[]` | yes | coordinate ranges and/or `spk_` ids (evidence, not extent) |
 | `kind` | yes | `stated` · `implied` |
 | `contested` | no | when source gives conflicting accounts; record both, do not resolve |
 
@@ -49,7 +49,7 @@ No residue => do not emit. Spoken residue only when the account is staged as an 
         "no vessel comes through the channel without a Company pilot",
         "the town cannot raise the money to rebuild"
       ],
-      "evidence": ["dlg_0088", "dlg_0089", "r1204-r1219", "r0891-r0902"],
+      "evidence": ["spk_dlg_0088_0001", "spk_dlg_0089_0001", "r1204-r1219", "r0891-r0902"],
       "kind": "stated",
       "contested": "Two spoken accounts from interested parties; audience holds a dispute, not a fact."
     }

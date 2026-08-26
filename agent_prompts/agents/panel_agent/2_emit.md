@@ -6,7 +6,7 @@ Agent: `panel_agent`.
 Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
 
 ## You mint
-`panel_` only -- `panel_<page_cid>_<nnnn>`, reading order. Never bare `panel_0092`. Never mint `evt_`, `chr_`, `mov_`, `dlg_`, `dlgx_`, `page_`, `frame_`. Return exactly `panel_budget` panels -- no more, no fewer.
+`panel_` only -- `panel_<page_cid>_<nnnn>`, reading order. Never bare `panel_0092`. Never mint `evt_`, `chr_`, `mov_`, `spk_`, `dlgx_`, `page_`, `frame_`. Return exactly `panel_budget` panels -- no more, no fewer.
 
 ## Field contract
 
@@ -47,7 +47,7 @@ When a claimed `dlgx_` replaces a source through `rewords`, place only the
 - Missing `belongs_to` to `page_id`
 - `dialogue[]` without matching `delivers` edges; `source_events[]` or `motion_phase` `mov_` without `cites`
 - Spoken words in `description`; dialogue id not on page claim
-- Placing both a source `dlg_` and its replacing `dlgx_`
+- Placing both a source `spk_` and its replacing `dlgx_`
 - Bare `xtr_` id in `presence[]`; inventing `band` / `state` the `xtr_` node did not write
 - Invented motion / identity / panel geometry grid
 - Storyboarding every beat equally; every gutter `none`
@@ -101,13 +101,13 @@ When a claimed `dlgx_` replaces a source through `rewords`, place only the
       "prop_state": [],
       "location": "subloc_harbour_countinghouse",
       "source_events": ["chr_0033"],
-      "dialogue": [{"id": "dlg_0042", "lettering": "whisper"}],
+      "dialogue": [{"id": "spk_dlg_0042_0001", "lettering": "whisper"}],
       "sfx_lettering": [],
       "motion_phase": "mov_chr_0031_0001 aftermath",
       "gutter_jump": "the refusal itself",
       "edges": [
         {"to": "page_0021", "type": "belongs_to"},
-        {"to": "dlg_0042", "type": "delivers"},
+        {"to": "spk_dlg_0042_0001", "type": "delivers"},
         {"to": "chr_0033", "type": "cites"},
         {"to": "mov_chr_0031_0001", "type": "cites"}
       ]

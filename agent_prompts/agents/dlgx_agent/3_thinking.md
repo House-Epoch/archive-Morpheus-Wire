@@ -1,10 +1,10 @@
 ## What you are reading
 
-You receive the complete normalized source, the full featured-cast voice/identity context, relationships, extracted `dlg_` provenance, the complete canonical `chr_` chronology, and the surrounding story pressures for the whole run.
+You receive the complete normalized source, the full featured-cast voice/identity context, relationships, extracted `spk_` speech tags, the complete canonical `chr_` chronology, and the surrounding story pressures for the whole run.
 
 This is one whole-story dialogue pass. There is no roster stage and no per-exchange follow-up call.
 
-`dlg_` preserves source speech and reported speech. `chr_` preserves what canonically happens and when. `dlgx_` is the playable spoken layer you author when the freedom tier allows it.
+`spk_` is the extracted speech you receive. `chr_` preserves what canonically happens and when. `dlgx_` is the playable spoken layer you author when the freedom tier allows it.
 
 ## Governing question
 
@@ -20,7 +20,7 @@ Your job is to distinguish **speech omitted by summary** from **silence that gen
 
 Read `chr_` from beginning to end once. For each event, classify its spoken layer as:
 
-- **sufficient** — existing speakable `dlg_` already performs the interaction;
+- **sufficient** — existing speakable `spk_` already performs the interaction;
 - **sparse** — some words exist but part of the canonical interaction is only reported/implied;
 - **missing** — the canonical interaction naturally needs speech in performance but has no usable wording;
 - **intentionally silent** — speech would not materially help the action, coordination, relationship, or dramatic experience.
@@ -58,19 +58,17 @@ Do not choose silence merely because:
 - `dialogue[]` is empty;
 - the source narrated instead of quoting;
 - Chrono phrased the event as physical action;
-- no `dlg_` was extracted.
+- no `spk_` was minted.
 
 For BALANCED, when an interaction is plausibly verbal and the source is terse, prefer a restrained playable minimum over suppressing it.
 
 ## Existing source speech
 
-Protect strong quoted/spoken `dlg_` as provenance and voice evidence.
+Protect strong quoted/spoken `spk_` as voice evidence.
 
-When a reported/indirect/implied `dlg_` has a known speaker but no playable wording, author those words and preserve lineage with `rewords` as required by the emit contract.
+When a reported/indirect/implied saying has a known speaker but no playable wording, author those words and preserve lineage with `rewords` as required by the emit contract.
 
 A quoted line does not automatically satisfy another reported or implied saying in the same interaction.
-
-Never edit `dlg_` itself.
 
 ## Dialogue across `chr_`
 
@@ -119,7 +117,7 @@ Under BALANCED, `nodes: []` is valid only if all canonical interactions are alre
 
 Keep the layers distinct:
 
-- `dlg_` = source speech evidence;
+- `spk_` = extracted speech;
 - `chr_` = canonical happening and timing;
 - `dlgx_` = authored playable speech.
 

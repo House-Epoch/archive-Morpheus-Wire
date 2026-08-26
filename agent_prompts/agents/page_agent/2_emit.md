@@ -22,20 +22,20 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `panel_budget` | yes | exact panel count the tiling supplies (<=7) |
 | `balloon_budget` | yes | always integer `200` |
 | `lettering_chars` | yes | sum of claimed line/text lengths; must be <= 200 |
-| `dialogue[]` | yes | `dlg_` / `dlgx_` ids claimed with the bagged `chr_` |
+| `dialogue[]` | yes | `spk_` / `dlgx_` ids claimed with the bagged `chr_` |
 | `movements[]` | yes | `mov_` ids on this page |
 | `disclosure` | yes | `vw_` reference |
 | `spread` | yes | boolean -- half of a double-page spread |
 | `edges[]` | no | `cites` to bagged `chr_` with evidence/span |
 
 `dialogue[]` is the effective lettering set. If `dlgx_.rewords` names a source
-`dlg_`, include only the `dlgx_`; never claim or count both as separate balloons.
+`spk_`, include only the `dlgx_`; never claim or count both as separate balloons.
 
 ## Fail conditions
 - Hole in page numbers (except spread-consumed recto); inventing `chr_`
 - `balloon_budget` not `200`; `lettering_chars` > 200; dropping speech to fit layout
 - Empty `dialogue[]` when bagged `chr_` deliver speech
-- Claiming both a source `dlg_` and the `dlgx_` that replaces it
+- Claiming both a source `spk_` and the `dlgx_` that replaces it
 - Authoring panels/geometry/motion/lines; emitting scenes or trailer cuts
 - Hook on verso treated as concealed turn
 - Page count treated as a target to pad toward
@@ -63,7 +63,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
       "panel_budget": 3,
       "balloon_budget": 200,
       "lettering_chars": 86,
-      "dialogue": ["dlg_0041", "dlgx_chr_0031_0001", "dlg_0042"],
+      "dialogue": ["spk_dlg_0041_0001", "dlgx_chr_0031_0001", "spk_dlg_0042_0001"],
       "movements": ["mov_chr_0031_0001"],
       "disclosure": "vw_0031",
       "spread": false,

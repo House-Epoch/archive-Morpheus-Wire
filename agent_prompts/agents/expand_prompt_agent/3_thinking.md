@@ -54,7 +54,7 @@ Write the story naturally first.
 
 ## Dialogue inside prose
 
-You may include brief natural dialogue when it materially improves the treatment, but you do not extract or mint dialogue records. Do not assign `dlg_` or `dlgx_` identities.
+You may include brief natural dialogue when it materially improves the treatment, but you do not extract or mint dialogue records. Do not assign `spk_` or `dlgx_` identities.
 
 Reported interaction is also acceptable. This stage is literary development, not the dialogue registry.
 

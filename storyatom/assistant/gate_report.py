@@ -118,7 +118,7 @@ CHOREOGRAPHY_BROKEN = "choreography_broken"
 GATED = "gated"
 
 # Order is the note's list, not a priority. `unclaimed_dialogue` is mode A only:
-# dlg_ missing from every chr_.dialogue[] — never invented by extent overlap.
+# spk_ missing from every chr_.dialogue[] — never invented by extent overlap.
 HUNTS: tuple[str, ...] = (
     DANGLING_REFERENCE,
     COORDINATE_COLLISION,
@@ -476,7 +476,7 @@ def _collisions(sdk: AssistantSDK, events: Sequence[_Event], not_run: list[str])
 def _unclaimed_dialogue(
     store: Store, events: Sequence[_Event], not_run: list[str]
 ) -> list[Finding]:
-    """Every `dlg_` must appear on some `chr_.dialogue[]` — agent claim only.
+    """Every `spk_` must appear on some `chr_.dialogue[]` — agent claim only.
 
     Does not invent bindings from extent overlap. Empty chrono means the hunt
     cannot run (no claim lists to disagree with).
@@ -499,7 +499,7 @@ def _unclaimed_dialogue(
         Finding(
             kind=UNCLAIMED_DIALOGUE,
             summary=(
-                f"{len(missing)} spoken line(s) never claimed on any "
+                f"{len(missing)} speech tag(s) never claimed on any "
                 f"chr_.dialogue[]"
             ),
             directive=DIRECTIVES[UNCLAIMED_DIALOGUE],

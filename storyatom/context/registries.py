@@ -30,7 +30,9 @@ def _minted_at(wave:str)->tuple[str,...]:
 
 WAVE_1_PREFIXES=_minted_at("1")
 WAVE_2_PREFIXES=_minted_at("2")
-DIALOGUE_PREFIXES=_minted_at("2.5")+("spk_",)+("dlgx_",)
+# Downstream of wave 2.5 consumes mechanical `spk_` tags (and later `dlgx_`).
+# Parent `dlg_` stays store provenance and is not dumped into later payloads.
+DIALOGUE_PREFIXES=("spk_",)+("dlgx_",)
 # Both independent 2.7 readings live here. _available keeps each invisible to
 # itself while making both available to Chrono at 3.
 PRE_INDEX_PREFIXES=_minted_at("2.7")

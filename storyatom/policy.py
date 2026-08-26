@@ -1523,10 +1523,11 @@ SCOPES: dict[str, ScopePolicy] = {
         ),
         dialogue_directive=(
             "Every spoken line is placed, by speaker, on the container that delivers it. "
-            "Cite both `dlg_` (source extract) and `dlgx_` (authored at wave 3.2 where "
-            "the freedom tier allows) as ids only — never merge the two lists into one "
-            "coverage claim, and never reproduce the line text. Under STRICT, wave 3.2 "
-            "is not called and `dlgx_` is empty, so place only `dlg_`."
+            "Cite `spk_` (mechanical speech tags from the source extract) and `dlgx_` "
+            "(authored at wave 3.2 where the freedom tier allows) as ids only — never "
+            "schedule parent `dlg_`, never merge the two lists into one coverage claim, "
+            "and never reproduce the line text. Under STRICT, wave 3.2 is not called and "
+            "`dlgx_` is empty, so place only `spk_`."
         ),
         pacing_rule=(
             "Pace varies within every scene and across acts. A run of beats that all "
@@ -1587,10 +1588,11 @@ SCOPES: dict[str, ScopePolicy] = {
         ),
         dialogue_directive=(
             "Every spoken line is placed, by speaker, on the container that delivers it. "
-            "Cite both `dlg_` (source extract) and `dlgx_` (authored at wave 3.2 where "
-            "the freedom tier allows) as ids only — never merge the two lists into one "
-            "coverage claim, and never reproduce the line text. Under STRICT, wave 3.2 "
-            "is not called and `dlgx_` is empty, so place only `dlg_`."
+            "Cite `spk_` (mechanical speech tags from the source extract) and `dlgx_` "
+            "(authored at wave 3.2 where the freedom tier allows) as ids only — never "
+            "schedule parent `dlg_`, never merge the two lists into one coverage claim, "
+            "and never reproduce the line text. Under STRICT, wave 3.2 is not called and "
+            "`dlgx_` is empty, so place only `spk_`."
         ),
         pacing_rule=(
             "Contrast is what makes a feature readable: quiet before the set-piece, "
@@ -1643,10 +1645,11 @@ SCOPES: dict[str, ScopePolicy] = {
         ),
         dialogue_directive=(
             "Every spoken line is placed, by speaker, on the container that delivers it. "
-            "Cite both `dlg_` (source extract) and `dlgx_` (authored at wave 3.2 where "
-            "the freedom tier allows) as ids only — never merge the two lists into one "
-            "coverage claim, and never reproduce the line text. Under STRICT, wave 3.2 "
-            "is not called and `dlgx_` is empty, so place only `dlg_`."
+            "Cite `spk_` (mechanical speech tags from the source extract) and `dlgx_` "
+            "(authored at wave 3.2 where the freedom tier allows) as ids only — never "
+            "schedule parent `dlg_`, never merge the two lists into one coverage claim, "
+            "and never reproduce the line text. Under STRICT, wave 3.2 is not called and "
+            "`dlgx_` is empty, so place only `spk_`."
         ),
         pacing_rule=(
             "A short earns its turn by holding still and then breaking. Spend at least one "
@@ -1714,13 +1717,14 @@ SCOPES: dict[str, ScopePolicy] = {
             "Place every spoken line by speaker, with a lettering style on each "
             "(balloon | caption | thought | whisper | burst | off_panel). Cite dialogue "
             "as ids only and never reproduce line text in the page record. When a "
-            "`dlgx_.rewords` names a source `dlg_`, the `dlgx_` is the effective "
+            "`dlgx_.rewords` names a source `spk_`, the `dlgx_` is the effective "
             "lettering line: claim it once and retain the source only as provenance. "
             "A net-new `dlgx_` with no `rewords` remains an additional line. page_agent "
             "reads the line text only to count characters. Under STRICT, wave 3.2 is not "
-            "called and `dlgx_` is empty, so place only `dlg_`. Each page claims the "
-            "`dlg_` / `dlgx_` ids it delivers (with its `chr_`) and stays at or under "
-            "200 characters of spoken text; overflow is another page."
+            "called and `dlgx_` is empty, so place only `spk_`. Parent `dlg_` stays "
+            "provenance only. Each page claims the `spk_` / `dlgx_` ids it delivers "
+            "(with its `chr_`) and stays at or under 200 characters of spoken text; "
+            "overflow is another page."
         ),
         pacing_rule=(
             "Vary panels per page deliberately: a splash is one, a grid is nine. Pages of "
@@ -1805,9 +1809,9 @@ SCOPES: dict[str, ScopePolicy] = {
         dialogue_directive=(
             "Dialogue is a stinger, not coverage. Most shots carry no spoken line at all; "
             "at most one line per shot, and more only when the exchange itself is the hook. "
-            "Cite both `dlg_` and `dlgx_` as ids only for whatever lines you do use — "
-            "never merge the two lists, never reproduce the text. Under STRICT, only "
-            "`dlg_` exists."
+            "Cite `spk_` and `dlgx_` as ids only for whatever lines you do use — "
+            "never schedule parent `dlg_`, never merge the two lists, never reproduce "
+            "the text. Under STRICT, only `spk_` exists."
         ),
         pacing_rule=(
             "RHYTHM IS THE STRUCTURE HERE. The cut must measurably accelerate: later "

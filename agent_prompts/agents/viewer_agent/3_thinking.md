@@ -6,14 +6,14 @@
 | 2 | the normalized source — in the shared prefix; you do not read it |
 | 3 | wave-1 registries — `aes_` `vis_` `cul_` `spc_` |
 | 4 | wave-2 registries — `cast_`, `loc_`, `prop_` |
-| 4b | `dialogue_extract` — every `dlg_`; `authored_dialogue` — every `dlgx_` from wave 3.2, empty under STRICT |
+| 4b | `spk_` speech tags from the source extract; `authored_dialogue` — every `dlgx_` from wave 3.2, empty under STRICT |
 | 5 | wave-3 registries — `chrono_index` with lanes, `nar_`, `lore_`, `rel_`, `thm_` |
 | 7 | this role prompt |
 | 8 | the output mandate |
 | 9 | your slice — a run of `chr_` events, with the `holds[]` carried in from the previous run |
 | 10 | the ask — one line |
 
-**What you actually need is `chr_` with its lanes** — the trace is a walk over that list. `nar_` tells you which thread a disclosure belongs to. `dlg_` tells you what is said aloud as against what is merely known, and `dlgx_` tells you the same for the lines `dlgx_agent` authored at wave 3.2. **An authored line discloses.** A thing the audience is handed because somebody said it out loud at `chr_0052` is disclosed there whether the source quoted the line or `dlgx_agent` wrote it, so trace both namespaces identically and never treat a `dlgx_` as a weaker disclosure than a `dlg_`. `lore_` gives you **contested accounts**, which is where knowledge and truth come apart. `rel_` tells you who could plausibly know what. `thm_` tells you what a withheld thing is withheld *for*.
+**What you actually need is `chr_` with its lanes** — the trace is a walk over that list. `nar_` tells you which thread a disclosure belongs to. `spk_` tells you what is said aloud as against what is merely known, and `dlgx_` tells you the same for the lines `dlgx_agent` authored at wave 3.2. **An authored line discloses.** A thing the audience is handed because somebody said it out loud at `chr_0052` is disclosed there whether the source quoted the line or `dlgx_agent` wrote it, so trace both namespaces identically and never treat a `dlgx_` as a weaker disclosure than a `spk_`. `lore_` gives you **contested accounts**, which is where knowledge and truth come apart. `rel_` tells you who could plausibly know what. `thm_` tells you what a withheld thing is withheld *for*.
 
 You read **no source**. The trace is over the event set, not over the prose.
 

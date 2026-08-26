@@ -37,23 +37,27 @@ If the supplied package cannot provide conditioning that represents the exact au
 
 ## Effective dialogue is the only duration set
 
-The `FINAL VIDEO V2 EXECUTION LEDGER` ends with `effective_dialogue[]`. Each row is either a mechanical `spk_` speech tag (at most fifteen words) minted from performable `dlg_` after wave 2.5, or a native `dlgx_` row (also at most fifteen words) authored in wave 3.2. Every row carries the speaker's canonical `speaker_id`, display `speaker_name`, the exact `text`, the line's authored `tone` and `delivery`, and the cast `voice` baseline (`pitch`, `timbre`, `tone`, `delivery`). Use that closed list when estimating spoken duration and deciding clip capacity.
+The `FINAL VIDEO V2 EXECUTION LEDGER` ends with `effective_dialogue[]`. Each row is either a mechanical `spk_` speech tag (at most fifteen words), or a native `dlgx_` row (also at most fifteen words) authored in wave 3.2. Every row carries the speaker's canonical `speaker_id`, display `speaker_name`, the exact `text`, the line's authored `tone` and `delivery`, and the cast `voice` baseline (`pitch`, `timbre`, `tone`, `delivery`). Use that closed list when sizing spoken duration and placing tags.
 
-- A source `dlg_` superseded by an authored `dlgx_.rewords` remains provenance only; schedule the replacement `dlgx_` id, not the source `dlg_` or its `spk_` children.
+**Fifteen words occupy ten seconds.** A tag's spoken slot is `10 × word_count ÷ 15`. Place `spk_` and `dlgx_` ids evenly in ledger order as consecutive non-overlapping slots.
+
+- A source `spk_` superseded by an authored `dlgx_.rewords` is replaced by that `dlgx_` id.
 - Do not add narration, indirect/implied speech, or registry dialogue absent from `effective_dialogue[]`.
-- Do not schedule parent `dlg_` ids when their `spk_` children are already listed; capacity must fit every effective speech id once.
+- Fill the current clip primary first. When the next tag would overflow 15 seconds, extend the same clip and place that tag on the extension. When the extension is also full, open a new clip and place the remaining tags there.
+- Concatenated `speech[]` must equal `effective_dialogue[]` exactly once.
 
 ## Reasoning order
 
 1. Read the complete scene and all anchors before making a boundary.
 2. Identify the continuous physical/story performance already authored by events and `mov_`.
 3. For every adjacent anchor pair, decide whether one continuous generated take can plausibly travel between them without contradicting time, place, cast identity, age body, state/condition, blocking, camera axis/framing, presence, or authored action.
-4. Read the complete `effective_dialogue[]` ledger before finalizing duration.
-5. Group consecutive anchors into the smallest cinematically rational set of clips. Fewer is not automatically better; a true editorial/camera/state/identity discontinuity deserves a seam.
-6. Assign frame roles: first=`opening_anchor`, last=`terminal_anchor` when there is more than one, intermediate=`intermediate_anchor`. A single-frame clip uses `opening_anchor` only. Clip-local `order` restarts at 1.
-7. Declare primary duration and any logical extension budget. Provider limits never justify dropping anchors or compressing speech.
-8. Audit exhaustive, non-overlapping, delivery-order-preserving frame ownership.
-9. Author `references.required[]` and `references.optional[]` in exact transport order. Morpheus transports owned frames as anchors automatically; reference planning separately supplies identity, appearance, place, and prop conditioning needed for continuity.
+4. Read the complete `effective_dialogue[]` ledger and size each `spk_` / `dlgx_` slot at fifteen words = ten seconds.
+5. Place tags evenly in ledger order: fill primary, extend and place overflow tags on the extension, then open a new clip for anything still over.
+6. Group consecutive anchors into the smallest cinematically rational set of clips that can hold those slots. Fewer is not automatically better; a true editorial/camera/state/identity discontinuity or a filled 15+15 speech envelope deserves a seam.
+7. Assign frame roles: first=`opening_anchor`, last=`terminal_anchor` when there is more than one, intermediate=`intermediate_anchor`. A single-frame clip uses `opening_anchor` only. Clip-local `order` restarts at 1.
+8. Declare `primary_duration_s`, `extension_budget_s`, and `speech[]`. Provider limits never justify dropping anchors or compressing speech below the 10s/15-word rate.
+9. Audit exhaustive, non-overlapping, delivery-order-preserving frame ownership, and that concatenated `speech[]` matches `effective_dialogue[]` exactly once.
+10. Author `references.required[]` and `references.optional[]` in exact transport order. Morpheus transports owned frames as anchors automatically; reference planning separately supplies identity, appearance, place, and prop conditioning needed for continuity.
 
 For references:
 
@@ -83,11 +87,12 @@ You may decide:
 - clip ID and sequence;
 - consecutive frame membership and anchor roles;
 - primary and extension duration;
+- which `spk_` / `dlgx_` tag sits on each clip primary or extension;
 - continuation/tail-state intent;
 - which already-authored canonical image assets are required/optional conditioning references and their exact transport order.
 
 You may not decide:
-- dialogue ownership/timestamps/delivery/text;
+- spoken timestamps, delivery, or dialogue text;
 - acting direction;
 - cinematic blocking or motion prose;
 - canonical cast identity, age, state, condition, presence, event, or Movement truth;
@@ -98,4 +103,4 @@ You may not decide:
 
 Primary logical duration is an integer `2..15` seconds. Logical extension budget is `0` or an integer `2..15` seconds and belongs to the same continuous performance.
 
-A non-zero `extension_budget_s` requires Video Motion to author an extension for that same logical clip. Set `0` unless continuation is genuinely needed.
+Size both from the 10s-per-15-word slots you placed. A non-zero `extension_budget_s` is required when any `speech[]` row uses `segment: "extension"`, and Video Motion must then author that extension. Set `0` only when no tag overflows the primary.

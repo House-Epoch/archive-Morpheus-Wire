@@ -18,7 +18,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `type` | yes | family: address · hierarchy · kinship · intimacy · obligation · ownership · membership · residence · allegiance / enmity |
 | `from` / `to` | yes | existing entity ids (any namespace); kinship requires singular persons both ends |
 | `statement` | yes | free prose -- what the relation is in the story's terms |
-| `evidence[]` | cond | prefer `dlg_` when spoken and attested; empty on graph-authored |
+| `evidence[]` | cond | prefer `spk_` when spoken and attested; empty on graph-authored |
 | `span` | cond | coordinate range where it holds when source-backed; omit on graph-authored |
 | `warrant` / `authored_from` | graph | graph-authored relations only -- omit forged `span` / evidence |
 | `asymmetric` | yes | boolean -- whether it runs the same both ways |
@@ -39,7 +39,7 @@ Do not point at or invent `fac_` (faction runs beside you) -- name the group in 
 
 ## Fail conditions
 - Plausible genre graph with neither citation nor an honest warrant; empty `evidence[]` on a source-backed claim
-- Citing ranges when a `dlg_` exists; collapsing asymmetry
+- Citing ranges when a `spk_` exists; collapsing asymmetry
 - Resolving contested relations; resolving `span` to `chr_`
 - Declaring nodes; inferring arcs; writing per-line tone transcripts
 - Prose / markdown / second object instead of one JSON envelope
@@ -56,7 +56,7 @@ Do not point at or invent `fac_` (faction runs beside you) -- name the group in 
       "from": "cast_sett",
       "to": "cast_ren",
       "statement": "Sett owes against the quay account for eleven years. Both know the size; neither says it aloud in company.",
-      "evidence": ["dlg_0041", "dlg_0042", "r0412-r0437"],
+      "evidence": ["spk_dlg_0041_0001", "spk_dlg_0042_0001", "r0412-r0437"],
       "span": [412, 1780],
       "asymmetric": true,
       "contested": false,
@@ -72,7 +72,7 @@ Do not point at or invent `fac_` (faction runs beside you) -- name the group in 
       "from": "cast_ren",
       "to": "cast_sett",
       "statement": "Ren uses no name alone and the full name before clerks. The switch is the relation.",
-      "evidence": ["dlg_0041", "r0421-r0424"],
+      "evidence": ["spk_dlg_0041_0001", "r0421-r0424"],
       "span": [412, 437],
       "asymmetric": true,
       "contested": false
@@ -120,7 +120,7 @@ Do not point at or invent `fac_` (faction runs beside you) -- name the group in 
       "type": "kinship",
       "from": "cast_sett",
       "statement": "Sett is spoken of as somebody's son by the second clerk; father never declared.",
-      "evidence": ["dlg_0044", "r0501-r0504"],
+      "evidence": ["spk_dlg_0044_0001", "r0501-r0504"],
       "missing_endpoint": "the father, \"the old man at the yard\", never given a scene"
     }
   ],

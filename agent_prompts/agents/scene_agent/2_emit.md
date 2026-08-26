@@ -6,7 +6,7 @@ Agent: `scene_agent`.
 Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
 
 ## You mint
-`scene_` only -- ordinal, delivery order, zero-padded four. Never mint `chr_`, `beat_`, `evt_`, `dlg_`, `mov_`.
+`scene_` only -- ordinal, delivery order, zero-padded four. Never mint `chr_`, `beat_`, `evt_`, `spk_`, `mov_`.
 
 Under **auto**, every scoped `chr_` appears in exactly one scene's `events[]`.
 Under a **numeric frame budget**, disperse only that many `chr_` in total among

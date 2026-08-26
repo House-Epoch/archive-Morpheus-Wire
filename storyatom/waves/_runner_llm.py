@@ -1317,11 +1317,11 @@ class WaveRunner:
                 ],
                 "",
                 "Closure obligation: every spk_ id printed above must occur exactly "
-                "once across the chrono index's dialogue[] fields, on the chr_ event "
-                "where that speech segment happens in source time. Distinct spk_ "
-                "records remain distinct claims even when their parent dlg_ extents "
-                "overlap; put both ids on the same chr_ when they happen at the same "
-                "event rather than collapsing either authored segment.",
+                "once across the chrono index's dialogue[] fields. Treat each spk_ as "
+                "a candidate for its own chr_ whose line describes the parallel "
+                "happening while those words are spoken. Distinct spk_ records remain "
+                "distinct claims even when their parent dlg_ extents overlap; share "
+                "one chr_ only when the parallel happening is one inseparable motion.",
             ]
         )
         return "\n".join(lines).rstrip()
@@ -2056,8 +2056,8 @@ class WaveRunner:
                 f"or omitted claim. The dialogue[] arrays must contain exactly "
                 f"{speech_count} total spk_ entries because the mechanical speech-tag "
                 "registry contains that many distinct ids. Overlapping parent extents do "
-                "not merge records: preserve every distinct spk_ id, placing both on "
-                "the same chr_ when appropriate. Use every entity id with its exact "
+                "not merge records: preserve every distinct spk_ id and treat each as a "
+                "candidate chr_ with a parallel-happening line. Use every entity id with its exact "
                 "declared prefix and spelling. This is your only call; there is no "
                 "second one, and no code repairs the answer."
             )

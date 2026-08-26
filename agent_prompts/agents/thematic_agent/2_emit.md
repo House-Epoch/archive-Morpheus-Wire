@@ -6,7 +6,7 @@ Agent: `thematic_agent`.
 Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
 
 ## You mint
-`nar_`, `ke_`, `cfl_`, `thm_` only -- named slugs. Never mint `chr_`, `dlg_`, or collapse the four families into one. Cross-links between families use ids minted in this same call.
+`nar_`, `ke_`, `cfl_`, `thm_` only -- named slugs. Never mint `chr_`, `spk_`, or collapse the four families into one. Cross-links between families use ids minted in this same call.
 
 ## Field contract
 
@@ -18,7 +18,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `title` | yes | short thread name |
 | `spine` | yes | causal/attention line through the piece -- citation-heavy, not a synopsis |
 | `events[]` | cond | source coordinate ranges the thread occupies; empty on graph-authored threads |
-| `dialogue[]` | yes | supporting `dlg_` ids; empty when none exist yet |
+| `dialogue[]` | yes | supporting `spk_` ids; empty when none exist yet |
 | `principals[]` | yes | primary `cast_` / related ids |
 | `themes[]` | yes | related `thm_` ids |
 | `resolution` | yes | open / resolved / suspended (story state) |
@@ -30,7 +30,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 |------|-----|----------|
 | `cid` | yes | `ke_<slug>` |
 | `extent` | cond | precise coordinate range when source-backed; omit on graph-authored |
-| `dialogue[]` | yes | load-bearing `dlg_` ids; empty when none exist yet |
+| `dialogue[]` | yes | load-bearing `spk_` ids; empty when none exist yet |
 | `weight` | yes | why the piece cannot lose this moment |
 | `narratives[]` | yes | `nar_` ids it belongs to |
 | `why` | yes | why it is indispensable (not an event-boundary order) |
@@ -47,7 +47,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `kind` | yes | interpersonal · internal · institutional · environmental · circumstantial |
 | `over` | no | contested object / stake locus (`prop_`, etc.) |
 | `stakes` | yes | per-side map of what is at risk |
-| `escalations[]` | cond | coordinate ranges and/or `dlg_` ids when attested; empty on graph-authored |
+| `escalations[]` | cond | coordinate ranges and/or `spk_` ids when attested; empty on graph-authored |
 | `resolution` | yes | how it ends (or that it does not) |
 | `warrant` / `authored_from` | graph | graph-authored conflicts only |
 | `edges[]` | no | `belongs_to` related `nar_` |
@@ -67,7 +67,7 @@ Envelope is `nodes` / `edges` / `has_more` only -- no top-level synopsis keys.
 
 ## Fail conditions
 - Creating `chr_` or event boundaries; flattening families
-- Reproducing dialogue text instead of citing `dlg_`
+- Reproducing dialogue text instead of citing `spk_`
 - Inventing conflicts/themes with neither source support nor an honest warrant; ranking themes
 - Prescribing shots, panels, blocking, movement, arcs, or audience knowledge
 - Top-level keys outside the mandated envelope
@@ -84,7 +84,7 @@ Envelope is `nodes` / `edges` / `has_more` only -- no top-level synopsis keys.
       "title": "the ledger",
       "spine": "The book starts as an object one man keeps, becomes a threat on a counter, and ends shut and walked away from. The thread is what it costs to be the only person keeping count.",
       "events": [[412, 437], [891, 940], [1204, 1219], [1655, 1702]],
-      "dialogue": ["dlg_0041", "dlg_0042", "dlg_0088"],
+      "dialogue": ["spk_dlg_0041_0001", "spk_dlg_0042_0001", "spk_dlg_0088_0001"],
       "principals": ["cast_ren", "cast_sett"],
       "themes": ["thm_ledger_debt"],
       "resolution": "resolved"
@@ -93,7 +93,7 @@ Envelope is `nodes` / `edges` / `has_more` only -- no top-level synopsis keys.
       "cid": "ke_ledger_refused",
       "tags": {"wave": "2.7", "kind": "interpret", "scope": "full-feature", "authored_by": "thematic_agent"},
       "extent": [412, 437],
-      "dialogue": ["dlg_0041", "dlg_0042"],
+      "dialogue": ["spk_dlg_0041_0001", "spk_dlg_0042_0001"],
       "weight": "Hinge of the piece: everything before is deciding to call the debt; everything after is living with not calling it.",
       "narratives": ["nar_the_ledger"],
       "why": "Offer and refusal land in nine rows without naming what is offered; compress past this and the piece becomes different.",
@@ -110,7 +110,7 @@ Envelope is `nodes` / `edges` / `has_more` only -- no top-level synopsis keys.
         "cast_ren": "Calling it makes him the man who called it; not calling wastes eleven years of record.",
         "cast_sett": "The seat, held for life and lost for cause."
       },
-      "escalations": [[412, 437], "dlg_0088", [1204, 1219], [1655, 1702]],
+      "escalations": [[412, 437], "spk_dlg_0088_0001", [1204, 1219], [1655, 1702]],
       "resolution": "Ends without being called. Ren leaves the book shut on the counter.",
       "edges": [{"to": "nar_the_ledger", "type": "belongs_to"}]
     },
@@ -123,13 +123,13 @@ Envelope is `nodes` / `edges` / `has_more` only -- no top-level synopsis keys.
         {
           "extent": [412, 428],
           "how": "States it -- book on the counter, hand on it, doing nothing but being present.",
-          "carriers": ["cast_ren", "cast_sett", "prop_ledger", "dlg_0041"],
+          "carriers": ["cast_ren", "cast_sett", "prop_ledger", "spk_dlg_0041_0001"],
           "narratives": ["nar_the_ledger"]
         },
         {
           "extent": [429, 437],
           "how": "Tests it -- Sett says leave it; Ren does, and it costs him the scene.",
-          "carriers": ["cast_sett", "prop_ledger", "dlg_0042"],
+          "carriers": ["cast_sett", "prop_ledger", "spk_dlg_0042_0001"],
           "narratives": ["nar_the_ledger"]
         },
         {

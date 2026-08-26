@@ -26,7 +26,7 @@ Under trailer scope the bed is the thing that makes the juxtaposition read as on
 
 That is the shape of the job rather than a gap in it. `silence` is defined against what came before it, and everything it is defined against is **inside your chunk** — the yard is quiet relative to the hall you just left, and if the hall is not in your frames then the drop is not yours to author. A bed you claim to have carried in from a chunk you were never shown is a guess wearing a pointer.
 
-Where the source itself states the sound of the moment before — in the rows, in a `mov_`, in a `dlg_` — that is evidence and you may read it. A neighbouring call's answer is not.
+Where the source itself states the sound of the moment before — in the rows, in a `mov_`, in a `spk_` — that is evidence and you may read it. A neighbouring call's answer is not.
 
 ### One lens owns one field
 

@@ -6,16 +6,16 @@
 | 2 | the normalized source, whole |
 | 3 | wave-1 registries — `aes_` `vis_` `cul_` `spc_`, full |
 | 4 | wave-2 registries — `cast_registry`, `location_registry`, `prop_registry`, full |
-| 5 | wave-2.5 — `dialogue_extract`, full |
+| 5 | wave-2.5 — `spk_` speech tags, full |
 | 7 | this role prompt |
 | 8 | output mandate |
 | 10 | the ask — one line |
 
 What you actually need is the source, the `cast_registry`, and — load-bearing, not
-incidental — the `dialogue_extract`. An edge cannot be drawn until both endpoints have
-ids, and most of the families below run person to person. `dlg_` is a second
+incidental — the `spk_` speech tags. An edge cannot be drawn until both endpoints have
+ids, and most of the families below run person to person. `spk_` is a second
 requirement rather than a convenience: you read address, address is speech, and speech
-arrives already extracted and already attributed.
+arrives already chunked and already attributed.
 
 The culture registry earns its place for membership — deference and taboo are where an
 idiom shows in an edge. `loc_` and `prop_` carry residence and ownership. Everything

@@ -6,7 +6,7 @@
 | 2 | the normalized source — stated dress and surface only |
 | 3 | wave-1 — `cul_` registers, `aes_`, `vis_`, `spc_` |
 | 4 | wave-2 — `cast_` / `age_` / `prop_` |
-| 4b | `dlg_` / `dlgx_` — only where appearance is spoken |
+| 4b | `spk_` / `dlgx_` — only where appearance is spoken |
 | 5 | wave-3 — `lane_` + canonical `chr_` timing, faction attire, and other registries |
 | 7 | this role prompt |
 | 8 | the output mandate |

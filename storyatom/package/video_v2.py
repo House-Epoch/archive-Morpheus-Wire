@@ -221,7 +221,7 @@ def _container_dialogue_ids(store: Any, container_id: str, frames: list[Any]) ->
     values: list[Any] = []
     for fields in [_fields(store, container_id), *(dict(frame.fields or {}) for frame in frames)]:
         values.extend((fields.get("dialogue"), fields.get("dialogue_ids")))
-    return _ids(values, "dlg_", "dlgx_")
+    return _ids(values, "spk_", "dlg_", "dlgx_")
 
 
 def _frame_bindings(store: Any, frame: Any) -> dict[str, Any]:

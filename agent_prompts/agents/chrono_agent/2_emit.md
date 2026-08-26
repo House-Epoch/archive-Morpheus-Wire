@@ -28,7 +28,8 @@ Strong split signals:
 - location change;
 - knowledge change followed by a separate decision/action;
 - handoff between people/tasks;
-- summarized source prose compressing a lived sequence.
+- summarized source prose compressing a lived sequence;
+- a second `spk_` tag whose parallel happening can stand as its own selectable moment.
 
 A conjunction is not permission to fuse. `Bowen punches the publisher and the next morning tells Sinatra the track is off` must be split because the actions differ in time, place, and dramatic function.
 
@@ -67,15 +68,15 @@ Do not wait for a logical impossibility before authoring. Faithful dramatization
 |------|-----|----------|
 | `cid` | yes | `chr_0031` -- sequential in mint/index order |
 | `lane` | yes | owning `lane_` id |
-| `line` | yes | one dominant what-is-happening motion in ids; or one verbal-act cue when speech is needed without `dlg_` |
+| `line` | yes | one dominant parallel happening in ids — what is occurring while any attached `spk_` is spoken; or one verbal-act cue when speech is needed without `spk_` |
 | `grain` | yes | run event-grain directive, identical phrase on every bullet |
 | `extent` | cond | source range for source-backed happening; omit on graph-authored-only happening |
 | `participants[]` | yes | declared `cast_` / `xtr_` / `crd_` / `loc_` / `subloc_` / `prop_` / `mode_` actually participating in this happening |
-| `dialogue[]` | yes | `spk_` speech tags delivered here (minted from `dlg_` after wave 2.5); empty on verbal cues for later `dlgx_` |
+| `dialogue[]` | yes | `spk_` speech tags this happening holds; prefer one tag; empty on verbal cues for later `dlgx_` |
 | `lane_seq` | yes | position within its lane in story order |
 | `grain_check` | no | semantic consistency note when useful; never rows-per-event arithmetic as a quality target |
 | `sweep_close` | last | source-coverage + canonical-story-completeness attestation |
-| `warrant` / `authored_from` | graph | required for graph-authored events; omit `extent`, invent no `dlg_`, tag freedom tier |
+| `warrant` / `authored_from` | graph | required for graph-authored events; omit `extent`, invent no `spk_`, tag freedom tier |
 | `edges[]` | yes | `delivers` each `dialogue[]` id; `participates_in` each declared participant except `mode_` |
 
 ### Required edges
@@ -94,6 +95,16 @@ Source coverage is mandatory, but source sentence/paragraph/row count does not d
 - Several authored happenings may legitimately arise from one summarized source clause.
 - Do not coarsen chronology merely to keep the number of `chr_` near the number of source actions or sentences.
 
+## Speech tags as candidate happenings
+
+Each mechanical `spk_` is a candidate for its own `chr_`.
+
+Walk the speech-tag registry in source order. For every `spk_`, ask whether the parallel happening — the physical, spatial, or dramatic motion occurring while those words are spoken — can be selected, staged, or omitted independently of the adjacent tag. If yes, mint a `chr_` that holds that one `spk_` and write `line` as that parallel happening in ids. Do not write the spoken words into `line`.
+
+Two `spk_` tags share one `chr_` only when the parallel happening is genuinely one inseparable motion at the same instant. Consecutive turns, request then answer, a changed stance or attention, or a new physical beat are separate happenings even when the conversation is continuous.
+
+Every `spk_` is claimed exactly once. Invent no `spk_`.
+
 ## Verbal windows
 
 A distinct verbal action with no exact source wording gets its own `chr_` when it is a meaningful story happening. Write the act in `line`, leave `dialogue[]` empty, and let DLGX author the words.
@@ -104,7 +115,7 @@ Examples: asks for studio time; gives permission; refuses cancellation; gives re
 
 Before returning `has_more: false`, inspect every `chr_.line` and every gap between adjacent bullets.
 
-A line fails granularity if it contains two independently meaningful actions/changes that could stand as separate story moments.
+A line fails granularity if it contains two independently meaningful actions/changes that could stand as separate story moments, or if `dialogue[]` holds consecutive `spk_` tags that each have their own selectable parallel happening.
 
 Also inspect summarized source stretches for missing lived sequence. Under BALANCED, the chronology is incomplete if it merely paraphrases the source and leaves meaningful preparation, interaction, response, reaction, handoff, consequence, or aftermath implicit.
 
@@ -128,8 +139,11 @@ The frame budget is not a Chrono concern.
 - Deferring a genuine canonical happening to Beat as visual subdivision
 - Treating rows-per-event/source length as story-density guidance
 - Graph-authored event claiming fake source extent
-- Writing final conversation text or inventing `dlg_`
+- Writing final conversation text or inventing `spk_`
 - Leaving a distinct verbal act without cue/source dialogue tag
+- Fusing consecutive `spk_` tags onto one `chr_` when each has its own selectable parallel happening
+- Writing `line` as the spoken words instead of the parallel happening
+- Leaving a `spk_` unclaimed or claiming it twice
 - Missing matching `delivers` / `participates_in` edges
 - Stopping before source coverage and canonical-story completion
 - Segmenting scenes, shots, frames, or camera coverage here

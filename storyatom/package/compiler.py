@@ -559,7 +559,7 @@ def _compile_clips(store: Any, out: PackageResult) -> None:
             if len(extension_rows)>1:
                 out.gaps.append(Gap("extension_prompt_count",clip_id,f"{len(extension_rows)} authored extension prompts cannot be consumed by one declared extension"))
             extension=str(extension_rows[0]) if extension_rows else ""
-            dialogue_ids=_ids([authored,extension,row.get("timeline"),row.get("extension")],"dlg_","dlgx_")
+            dialogue_ids=_ids([authored,extension,row.get("timeline"),row.get("extension")],"spk_","dlg_","dlgx_")
             dialogue: dict[str,str]={}; dialogue_speakers: dict[str,str]={}
             for cid in dialogue_ids:
                 text,speaker=_dialogue(store,cid); dialogue[cid]=text; dialogue_speakers[cid]=speaker

@@ -191,7 +191,7 @@ def _authored_dialogue(store: Store, frames: list[Node]) -> dict[str, str]:
     for frame in frames:
         for key in ("dialogue", "dialogue_ids"):
             for cid in _ids_from_value((frame.fields or {}).get(key)):
-                if cid.startswith(("dlg_", "dlgx_")) and cid not in ids: ids.append(cid)
+                if cid.startswith(("spk_", "dlg_", "dlgx_")) and cid not in ids: ids.append(cid)
     out: dict[str, str] = {}
     for cid in ids:
         node = store.node(cid)

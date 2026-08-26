@@ -41,23 +41,46 @@ Mint nothing. Patch the canonical opener `video_` leaf supplied for this contain
 | `references.required[]` | yes | intentional canonical image refs (may be empty only when no bound visual identity/place/prop requires one) |
 | `references.optional[]` | yes | intentional optional refs |
 | `primary_duration_s` | yes | feasible primary length |
-| `extension_budget_s` | yes | `0` unless the same continuous performance genuinely needs more time |
+| `extension_budget_s` | yes | `0` unless overflow speech or the same continuous performance needs more time |
+| `speech[]` | yes | effective `spk_` / `dlgx_` ids this clip performs, delivery order |
 | `tail_state` | yes | object with usable terminal intent |
+
+### Each `speech[]` row
+
+| Field | Req | Contents |
+|------|-----|----------|
+| `dialogue_id` | yes | one `spk_` or `dlgx_` from `effective_dialogue[]` |
+| `segment` | yes | `primary` or `extension` |
 
 Frame roles use the closed vocabulary (`opening_anchor`, `intermediate_anchor`, `terminal_anchor`). Do not author `event_ids[]`, `movement_ids[]`, acting prose, or motion prose.
 
+## Speech rate and placement
+
+The provider input ends with a `FINAL VIDEO V2 EXECUTION LEDGER`. Its `effective_dialogue[]` rows are the exact spoken production set for this container: mechanical `spk_` tags (≤15 words each) plus native `dlgx_` rows (also ≤15 words each) after authored replacements and narration filtering. Each row resolves `speaker_id`, `speaker_name`, exact `text`, line `tone`/`delivery`, and the cast `voice` baseline beside the words.
+
+**Fifteen words occupy ten seconds.** Count whitespace-separated words on each row's `text`. That row's spoken slot is:
+
+`slot_s = 10 × word_count ÷ 15`
+
+A full 15-word `spk_` or `dlgx_` is therefore a 10-second slot. Shorter tags take a proportional slot. Do not compress below this rate.
+
+Place every effective `spk_` and `dlgx_` in ledger order as consecutive non-overlapping slots. Space them evenly at that rate — do not bunch tags at the start of a clip or stack two spoken slots on the same seconds.
+
+Pack slots onto clips as follows:
+
+1. Walk `effective_dialogue[]` in order. Do not count a replaced source `spk_` as a second audible line.
+2. Fill the current clip's **primary** first (`2..15` seconds). Keep placing tags on `segment: "primary"` while the running slot total fits in 15 seconds.
+3. The next tag that would overflow primary stays on the **same clip** when the performance is still continuous: set `extension_budget_s` to the remaining spoken time (`2..15`) and place that tag — and any later tags that still fit — on `segment: "extension"`.
+4. Any tag that would also overflow the 15-second extension opens a **new clip**. Place the remaining tags there and repeat.
+5. `primary_duration_s` is at least the ceil of primary spoken time (minimum 2). `extension_budget_s` is `0` when no tag lands on the extension; otherwise at least the ceil of extension spoken time. Visual slack after the last slot on a segment is allowed; shrinking a slot below the 10s/15-word rate is not.
+6. Concatenated `speech[].dialogue_id` across clips must equal `effective_dialogue[]` exactly once, in the same order.
+
 ## Capacity procedure
 
-The provider input ends with a `FINAL VIDEO V2 EXECUTION LEDGER`. Its `effective_dialogue[]` rows are the exact spoken production set for this container: mechanical `spk_` tags (≤15 words each) from extracted `dlg_`, plus native `dlgx_` rows (also ≤15 words each) after authored replacements and narration filtering. Each row resolves `speaker_id`, `speaker_name`, exact `text`, line `tone`/`delivery`, and the cast `voice` baseline beside the words.
-
-Plan enough clip time for that ledger before emitting:
-
-1. Read every effective line and estimate performed duration, including natural pauses and reaction room. Do not count a replaced source `dlg_` as a second audible line.
-2. Partition consecutive visual anchors into enough clips to make the spoken performance feasible. The smallest rational set does not mean collapsing a dialogue-heavy scene into one overfilled clip.
-3. `primary_duration_s` is integer `2..15`. `extension_budget_s` is `0` or integer `2..15`, reserved for the same continuous performance.
-4. Sum authored primary + extension capacity and verify it can hold the complete effective ledger. Later agents allocate that capacity but may not omit lines or silently exceed it.
-5. Verify every approved frame appears exactly once, clip sequence is `1..N`, each clip-local frame order restarts at `1`, and `clip_count == len(clips)`.
-6. Verify every emitted reference id exists in the supplied canonical package/registry and is actually bound to one of the owned frames. Never substitute a nearby location/state/reference because the exact one is missing.
+1. Size and place speech with the rate and packing rules above before locking frame groups.
+2. Partition consecutive visual anchors into enough clips that every spoken slot fits. A dialogue-heavy run may need more clips than the visual seams alone would suggest.
+3. Verify every approved frame appears exactly once, clip sequence is `1..N`, each clip-local frame order restarts at `1`, and `clip_count == len(clips)`.
+4. Verify every emitted reference id exists in the supplied canonical package/registry and is actually bound to one of the owned frames. Never substitute a nearby location/state/reference because the exact one is missing.
 
 ## Fail conditions
 - Empty body, markdown, or anything that is not one parseable JSON object
@@ -65,7 +88,10 @@ Plan enough clip time for that ledger before emitting:
 - Inventing/guessing a `video_` patch target
 - Patching any field but `video_clip_plan_v2`, or wrong/non-opener `video_` leaf
 - Frame owned twice / skipped / non-consecutive; missing opening anchor
-- Choosing too little primary + extension capacity for the effective dialogue ledger
+- Choosing too little primary + extension capacity for the 10s-per-15-word speech rate
+- Bunching `spk_` / `dlgx_` slots instead of placing them evenly in ledger order
+- Leaving an overflow tag on a filled primary instead of extending or opening a new clip
+- Omitting, reordering, or duplicating an `effective_dialogue[]` id in `speech[]`
 - Treating every graph image as a required reference
 - Referencing a cast/state/location/prop image not actually bound to the owned frames
 - Repairing an upstream state/location/frame mismatch by selecting a different reference
@@ -99,8 +125,12 @@ Plan enough clip time for that ledger before emitting:
               ],
               "optional": []
             },
-            "primary_duration_s": 8,
-            "extension_budget_s": 0,
+            "primary_duration_s": 10,
+            "extension_budget_s": 10,
+            "speech": [
+              {"dialogue_id": "spk_dlg_0041_0001", "segment": "primary"},
+              {"dialogue_id": "spk_dlg_0042_0001", "segment": "extension"}
+            ],
             "tail_state": {"intent": "hold the terminal emotional beat"}
           }
         ]

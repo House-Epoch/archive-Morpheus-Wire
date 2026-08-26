@@ -212,6 +212,11 @@ def _video_execution_ledger(
             ],
             "primary_duration_s": row.get("primary_duration_s"),
             "extension_budget_s": row.get("extension_budget_s"),
+            **(
+                {"speech": row.get("speech")}
+                if isinstance(row.get("speech"), list)
+                else {}
+            ),
         }
         for row in clip_rows
     ]
@@ -265,8 +270,9 @@ def _video_execution_ledger(
         )
     if agent_name == "clip_planner_agent":
         lines.append(
-            "Planner invariant: author enough primary/extension capacity for every "
-            "effective_dialogue row while owning each approved frame exactly once."
+            "Planner invariant: size each effective_dialogue row at 15 words = 10 "
+            "seconds, place spk_/dlgx_ tags evenly in speech[], extend or open a "
+            "new clip for overflow, and own each approved frame exactly once."
         )
     elif agent_name == "video_acting_agent":
         lines.append(

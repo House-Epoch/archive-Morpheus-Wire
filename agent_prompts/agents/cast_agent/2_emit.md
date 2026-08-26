@@ -6,7 +6,7 @@ Agent: `cast_agent`.
 Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
 
 ## You mint
-`cast_` (named) and owned `age_` (`age_<cast_slug>_<band>`). Copy owner slug from the parent `cast_` cid exactly. Bands closed: `infant` · `child` · `adolescent` · `adult` · `elder`. Never mint `xtr_`, `crd_`, `state_`, `spc_`, `loc_`, `prop_`, `fac_`, `dlg_`.
+`cast_` (named) and owned `age_` (`age_<cast_slug>_<band>`). Copy owner slug from the parent `cast_` cid exactly. Bands closed: `infant` · `child` · `adolescent` · `adult` · `elder`. Never mint `xtr_`, `crd_`, `state_`, `spc_`, `loc_`, `prop_`, `fac_`, `spk_`.
 
 ## Field contract
 

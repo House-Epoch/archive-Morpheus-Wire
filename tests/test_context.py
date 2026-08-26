@@ -609,8 +609,7 @@ class TestWaveRegistries(ContextTestCase):
         # been called yet, so printing "## dlgx_" here would tell wave 3 the
         # authored set is empty rather than that it does not exist.
         at_three = self.segments_at("3")[SEG_DIALOGUE]
-        self.assertIn("## dlg_", at_three)
-        self.assertIn("dlg_0001", at_three)
+        self.assertNotIn("## dlg_", at_three)
         self.assertIn("## spk_", at_three)
         self.assertIn("spk_dlg_0001_0001", at_three)
         self.assertNotIn("## dlgx_", at_three)
@@ -623,12 +622,9 @@ class TestWaveRegistries(ContextTestCase):
         # all — and never folded into one list, because a coverage read over a
         # merged list counts invented lines as source coverage.
         at_three_five = self.segments_at("3.5")[SEG_DIALOGUE]
-        self.assertIn("## dlg_", at_three_five)
+        self.assertNotIn("## dlg_", at_three_five)
         self.assertIn("## spk_", at_three_five)
         self.assertIn("## dlgx_", at_three_five)
-        self.assertLess(
-            at_three_five.index("## dlg_"), at_three_five.index("## spk_")
-        )
         self.assertLess(
             at_three_five.index("## spk_"), at_three_five.index("## dlgx_")
         )

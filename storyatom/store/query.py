@@ -282,49 +282,42 @@ def orphan_parents(store: Store) -> list[OrphanParent]:
 def dialogue_claimed_ids(store: Store) -> set[str]:
     """Every speech id chrono listed on some ``chr_.dialogue[]`` (mode A claims).
 
-    After wave 2.5 mechanical chunking, chrono cites ``spk_`` children rather
-    than parent ``dlg_`` ids. Legacy graphs that still list ``dlg_`` directly are
-    also honored.
+    Chrono cites mechanical ``spk_`` tags. A leftover graph that still lists a
+    parent ``dlg_`` is treated as claiming every ``spk_`` child of that parent.
     """
+    from storyatom.package.speech_tags import speech_tags_for_dialogue
+
     claimed: set[str] = set()
     for node in store.nodes(prefix="chr_"):
         raw = node.fields.get("dialogue")
         if not isinstance(raw, (list, tuple)):
             continue
         for item in raw:
+            cid = ""
             if isinstance(item, str):
-                if item.startswith(("spk_", "dlg_")):
-                    claimed.add(item)
+                cid = item
             elif isinstance(item, dict):
-                cid = item.get("cid") or item.get("dlg_id") or item.get("id")
-                if isinstance(cid, str) and cid.startswith(("spk_", "dlg_")):
-                    claimed.add(cid)
+                raw_cid = item.get("cid") or item.get("dlg_id") or item.get("id")
+                if isinstance(raw_cid, str):
+                    cid = raw_cid
+            if cid.startswith("spk_"):
+                claimed.add(cid)
+            elif cid.startswith("dlg_"):
+                children = speech_tags_for_dialogue(store, cid)
+                claimed.update(children or [cid])
     return claimed
 
 
 def unclaimed_dialogue_ids(store: Store) -> list[str]:
-    """``dlg_`` nodes whose performable speech is not fully claimed on ``chr_``.
+    """``spk_`` tags not listed on any ``chr_.dialogue[]``.
 
-    Mode A only: every ``spk_`` child of a performable ``dlg_`` must appear on
-    some ``chr_.dialogue[]`` claim list. Lines without mechanical ``spk_``
-    children fall back to the legacy parent-id claim check.
+    Mode A only: the consumable delivery unit is the speech tag. Parent ``dlg_``
+    rows stay provenance and are not themselves the claim target.
     """
-    from storyatom.package.speech_tags import is_performable_dialogue, speech_tags_for_dialogue
-
     claimed = dialogue_claimed_ids(store)
-    missing: list[str] = []
-    for node in store.nodes(prefix="dlg_"):
-        fields = dict(node.fields or {})
-        spk_children = speech_tags_for_dialogue(store, node.cid)
-        if spk_children:
-            if any(tag_id not in claimed for tag_id in spk_children):
-                missing.append(node.cid)
-            continue
-        if node.cid not in claimed and (
-            is_performable_dialogue(fields) or str(fields.get("line") or fields.get("text") or "").strip()
-        ):
-            missing.append(node.cid)
-    return sorted(missing)
+    return sorted(
+        node.cid for node in store.nodes(prefix="spk_") if node.cid not in claimed
+    )
 
 
 def chr_ids_in_applies(fields: dict) -> list[str]:

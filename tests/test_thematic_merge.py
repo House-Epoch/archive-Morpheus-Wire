@@ -21,7 +21,8 @@ class ThematicMergeTests(unittest.TestCase):
     def test_the_pass_is_after_dialogue_before_chrono(self):
         self.assertLess(assembly.wave_number("2.5"),assembly.wave_number("2.7"))
         self.assertLess(assembly.wave_number("2.7"),assembly.wave_number("3"))
-        self.assertIn("dlg_",AGENTS["thematic_agent"].load_bearing)
+        self.assertIn("spk_",AGENTS["thematic_agent"].load_bearing)
+        self.assertNotIn("dlg_",AGENTS["thematic_agent"].load_bearing)
         self.assertNotIn("chr_",AGENTS["thematic_agent"].load_bearing)
     def test_chrono_consumes_entire_semantic_map(self):
         for p in SEMANTIC:self.assertIn(p,AGENTS["chrono_agent"].load_bearing)

@@ -37,7 +37,8 @@ def test_presence_maps_existing_bodies_and_mints_nothing() -> None:
 def test_choreography_is_prechrono_and_can_see_established_bodies() -> None:
     choreography = AGENTS["choreography_agent"]
     assert choreography.wave == "2.7"
-    assert {"cast_", "xtr_", "crd_", "loc_", "subloc_", "dlg_"}.issubset(choreography.load_bearing)
+    assert {"cast_", "xtr_", "crd_", "loc_", "subloc_", "spk_"}.issubset(choreography.load_bearing)
+    assert "dlg_" not in choreography.load_bearing
     assert "chr_" not in choreography.load_bearing
 
 

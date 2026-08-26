@@ -1,8 +1,8 @@
 ## Evidence and references
 
-Use source coordinates as the pre-Chrono join substrate **when a claim is source-backed**. Cite canonical `dlg_` ids instead of reproducing dialogue. Refer to already-declared `cast_`, `loc_`, `subloc_`, `prop_`, and `mode_` ids where they materially carry the semantic reading.
+Use source coordinates as the pre-Chrono join substrate **when a claim is source-backed**. Cite canonical `spk_` ids instead of reproducing dialogue. Refer to already-declared `cast_`, `loc_`, `subloc_`, `prop_`, and `mode_` ids where they materially carry the semantic reading.
 
-Two honest kinds of architecture: source-backed claims carry exact coordinates (or `dlg_` ids). Graph-authored architecture — throughlines, turns, and conflicts the freedom tier authorizes that have no honest source span — omits forged coordinates, leaves `events[]` / `extent` / `evidence[]` empty, and carries `warrant` plus `authored_from`. Chrono will mint `chr_` from both kinds.
+Two honest kinds of architecture: source-backed claims carry exact coordinates (or `spk_` ids). Graph-authored architecture — throughlines, turns, and conflicts the freedom tier authorizes that have no honest source span — omits forged coordinates, leaves `events[]` / `extent` / `evidence[]` empty, and carries `warrant` plus `authored_from`. Chrono will mint `chr_` from both kinds.
 
 A single source span may simultaneously advance multiple `nar_` threads, escalate a `cfl_`, constitute a `ke_`, and serve as a `thm_` showcase. Preserve that convergence rather than tidying the moment into one bucket.
 
@@ -38,7 +38,7 @@ Record moments the piece cannot lose without becoming a materially different sto
 
 ## `cfl_` requirements
 
-Conflicts may be interpersonal, internal, institutional, environmental, or circumstantial. Do not invent an antagonist when the pressure is structural or internal. Record stakes for the relevant sides and concrete escalations. If an escalation is spoken, cite the `dlg_` id.
+Conflicts may be interpersonal, internal, institutional, environmental, or circumstantial. Do not invent an antagonist when the pressure is structural or internal. Record stakes for the relevant sides and concrete escalations. If an escalation is spoken, cite the `spk_` id.
 
 ## `thm_` requirements
 

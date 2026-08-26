@@ -5,7 +5,7 @@ You receive the complete container and its final authored downstream context, in
 - all ordered `frame_` anchors and their edges;
 - direct `mov_` event-local physical performance;
 - active `arc_` character-continuity context for participating cast;
-- exact canonical `dlg_` / `dlgx_` lines and speakers;
+- exact canonical `spk_` / `dlgx_` lines and speakers;
 - canonical cast voice baseline: `pitch`, `timbre`, `tone`, `delivery`;
 - legitimate age-stage voice variation when already authored;
 - cast age/state assignments and final frame subjects;
@@ -96,7 +96,7 @@ Each timeline entry has:
   "start": 0.0,
   "end": 2.5,
   "frame_ids": ["frame_..."],
-  "dialogue_id": "dlg_...",
+  "dialogue_id": "spk_...",
   "speaker": "cast_...",
   "text": "exact authored dialogue when kind=dialogue"
 }
@@ -122,7 +122,7 @@ Every frame you maintain, move toward, reach, or cut to must be explicitly tagge
       "duration_s": 8,
       "timeline": [
         {"kind": "frame_hold", "start": 0.0, "end": 1.5, "frame_ids": ["frame_scene_0003_0001"]},
-        {"kind": "dialogue", "start": 0.8, "end": 3.8, "frame_ids": ["frame_scene_0003_0001"], "dialogue_id": "dlg_0042", "speaker": "cast_lyra", "text": "Exact authored line."},
+        {"kind": "dialogue", "start": 0.8, "end": 3.8, "frame_ids": ["frame_scene_0003_0001"], "dialogue_id": "spk_dlg_0042_0001", "speaker": "cast_lyra", "text": "Exact authored line."},
         {"kind": "frame_transition", "start": 3.0, "end": 5.0, "frame_ids": ["frame_scene_0003_0001", "frame_scene_0003_0002"]},
         {"kind": "frame_reached", "start": 5.0, "end": 8.0, "frame_ids": ["frame_scene_0003_0002"]}
       ],

@@ -54,7 +54,7 @@ The node may carry the standard tags required by the shared OUTPUT mandate.
 
 ## Non-ownership
 
-Never mint, patch, or rename any other namespace, including `chr_`, `dlg_`, `dlgx_`, `cast_`, `age_`, `loc_`, `subloc_`, `prop_`, `mode_`, `state_`, `evt_`, `frame_`, `scene_`, `page_`, `panel_`, or `video_`.
+Never mint, patch, or rename any other namespace, including `chr_`, `spk_`, `dlgx_`, `cast_`, `age_`, `loc_`, `subloc_`, `prop_`, `mode_`, `state_`, `evt_`, `frame_`, `scene_`, `page_`, `panel_`, or `video_`.
 
 Chrono later decomposes the prose. Dialogue extraction later identifies source speech. Cast/location/prop agents later declare production truth. Do not pre-empt them.
 

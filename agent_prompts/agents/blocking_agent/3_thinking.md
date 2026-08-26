@@ -6,7 +6,7 @@
 | 2 | the normalized source |
 | 3 | wave-1 registries |
 | 4 | wave-2 registries — `cast_`, `xtr_`, `crd_`, `prop_`, and `loc_` **and `subloc_` with their wraps** |
-| 5 | wave-3 and 3.5 registries — `chrono_index`, `dialogue_extract` **with the `dlgx_` lines authored at 3.2**, and the `mov_` set your placements accommodate |
+| 5 | wave-3 and 3.5 registries — `chrono_index`, `spk_` speech tags **with the `dlgx_` lines authored at 3.2**, and the `mov_` set your placements accommodate |
 | 6 | the cut so far — the containers your chunk is one of (`scene_` under film, `page_` under comic, `cut_` under trailer) and the `beat_`s beneath them. **Not the frames.** A frame registry in a shared segment would be the largest object in the system repeated on every call, and one patch onto it would move the prefix under every chunk still in flight |
 | 7 | **this role prompt** — the staging, the bearing, the failure modes |
 | 8 | the output mandate — a patch shape, not a node shape |

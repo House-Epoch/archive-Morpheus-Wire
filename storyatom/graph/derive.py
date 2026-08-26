@@ -118,7 +118,7 @@ class Pointer:
 # `blast_radius` wrong.
 _CAST = ("cast_", "xtr_", "crd_")
 _PLACE = ("loc_", "subloc_")
-_LINE = ("dlg_", "dlgx_")
+_LINE = ("spk_", "dlgx_")
 
 POINTERS: tuple[Pointer, ...] = (
     # ---- the spine -------------------------------------------------------
@@ -169,7 +169,7 @@ POINTERS: tuple[Pointer, ...] = (
     Pointer("page_", "events", "cites", ("chr_",)),
     Pointer("cut_", "events", "cites", ("chr_",)),
     Pointer("beat_", "source_events", "cites", ("chr_",)),
-    Pointer("chr_", "dialogue", "delivers", ("dlg_",)),
+    Pointer("chr_", "dialogue", "delivers", ("spk_", "dlg_")),
     # ---- who says what ---------------------------------------------------
     Pointer(
         "dlg_", "speaker", "belongs_to", _CAST,
@@ -185,13 +185,14 @@ POINTERS: tuple[Pointer, ...] = (
     ),
     Pointer("dlgx_", "addressee", "participates_in", _CAST, reverse=True),
     Pointer(
-        "dlgx_", "rewords", "cites", ("dlg_",),
-        note="an authored line pointing at the source line it rewrites. The `dlg_` "
-             "survives beside it, unedited, so the two can be read against each other",
+        "dlgx_", "rewords", "cites", ("spk_", "dlg_"),
+        note="an authored line pointing at the speech tag (or leftover parent dlg_) "
+             "it rewrites. The source survives beside it, unedited, so the two can "
+             "be read against each other",
     ),
     # ---- what a unit delivers -------------------------------------------
     # Wave-4 hubs (scene/page/cut) do **not** re-claim speech. Mode A: chrono
-    # lists dlg_ on chr_.dialogue[]; beat/evt/panel/frame place those claims.
+    # lists spk_ on chr_.dialogue[]; beat/evt/panel/frame place those claims.
     # Legacy scene.dialogue fields on old sandboxes are ignored by derive.
     Pointer("beat_", "dialogue", "delivers", _LINE),
     Pointer("evt_", "dialogue", "delivers", _LINE),

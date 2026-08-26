@@ -29,7 +29,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `mov_id` | yes | existing `mov_` |
 | `phase` | yes | `anticipation` / `execution` / `aftermath` |
 | `cast_present[]` | yes | `cast_` / `xtr_` / `crd_` ids (may be empty) |
-| `dlg_id` | no | rare stinger -- `dlg_` or `dlgx_` |
+| `dlg_id` | no | rare stinger -- `spk_` or `dlgx_` |
 | `duration_feel` | yes | `hold` / `breath` / `pulse` / `clip` / `flash` / `blink` |
 | `montage_run` | yes | `true` groups neighbors; duration change closes the run |
 | `withholds` | yes | what the shot deliberately does not show |

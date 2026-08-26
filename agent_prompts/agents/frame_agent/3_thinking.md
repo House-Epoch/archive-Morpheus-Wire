@@ -9,7 +9,7 @@ The payload above this prompt, in order:
 | 2.5 | resolved run policy (frame band / budget expectations) |
 | 3 | wave-1 registries — `syn_` `aes_` **`vis_`** `cul_` `spc_` |
 | 4 | wave-2 registries — `cast_` with `age_`, `loc_` with its wrap, `prop_` with modes |
-| 4.5 | `spk_` (from `dlg_`) and `dlgx_` — separate blocks; authored lines stay `dlgx_` |
+| 4.5 | `spk_` and `dlgx_` — separate blocks; authored lines stay `dlgx_` |
 | 5 | wave-3 and 3.5 registries — `chr_` … **`mov_`** **`state_`** **`xtr_`** **`crd_`** **`arc_`** (dialogue is **not** here) |
 | 6 | the cut so far — containers + beats + evt + panels; **never** `frame_` |
 | 7 | this role prompt |

@@ -8,7 +8,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 There is no roster call and no exchange fan-out. This one response is the full dialogue-authorship pass.
 
 ## You mint
-`dlgx_` only -- form `dlgx_<chr_id>_<nnnn>` (`dlgx_chr_0031_0001`). Restart `0001` per owning `chr_`. Never mint bare `dlgx_0004`. Never mint or edit `dlg_`.
+`dlgx_` only -- form `dlgx_<chr_id>_<nnnn>` (`dlgx_chr_0031_0001`). Restart `0001` per owning `chr_`. Never mint bare `dlgx_0004`. Never mint or edit `spk_`.
 
 ## Whole-story obligation
 
@@ -39,7 +39,7 @@ Each `dlgx_` row is one performable speech segment of **at most fifteen words**.
 | `mode` | yes | `spoken` · `narration` · `interior` |
 | `delivery` | yes | performance manner specific to the moment |
 | `ambient` | no | true only for incidental extra/crowd texture |
-| `rewords` | no | exact `dlg_` id when this line provides/revises words for an existing extracted saying |
+| `rewords` | no | exact `spk_` id when this line provides/revises words for an existing extracted speech tag |
 | `freedom` | yes | `balanced` · `creative` |
 | `evidence[]` | yes | honest supporting source coords; may be empty for graph-authored wording |
 | `warrant` | yes | canonical authority for this line |
@@ -53,12 +53,11 @@ Each `dlgx_` row is one performable speech segment of **at most fifteen words**.
 
 ## Source dialogue and lineage
 
-`dlg_` is immutable source provenance.
+`spk_` is the extracted speech you receive.
 
-- If quoted/spoken `dlg_` already performs the interaction well, preserve it; no `dlgx_` is required merely to duplicate it.
-- If reported/indirect/implied `dlg_` records that someone spoke but does not contain playable wording, author the words and set `rewords` to that exact `dlg_` id.
-- If you revise/replace an existing source saying, use `rewords`.
-- For genuinely new dialogue filling a canonical interaction with no source saying, omit `rewords` and warrant the line from `chr_`/graph truth.
+- If an existing `spk_` already performs the interaction well, preserve it; no `dlgx_` is required merely to duplicate it.
+- If you revise/replace an extracted speech tag, set `rewords` to that exact `spk_` id.
+- For genuinely new dialogue filling a canonical interaction with no source speech tag, omit `rewords` and warrant the line from `chr_`/graph truth.
 
 Do not author a second audible version of a source line already fully replaced by another `dlgx_`.
 
@@ -98,9 +97,9 @@ Under BALANCED, returning `nodes: []` while any naturally verbal canonical inter
 - Treating empty `dialogue[]` as automatic silence
 - Writing chatter solely because people share a room
 - Inventing undeclared consequential story truth in dialogue
-- Editing/removing `dlg_`
+- Editing/removing `spk_`
 - Missing required `rewords` lineage for source-derived/reported speech
-- Using `rewords` for genuinely net-new graph-authored dialogue with no source saying
+- Using `rewords` for genuinely net-new graph-authored dialogue with no source `spk_`
 - Wrong/missing speaker or `chr_id`
 - Authored line without `belongs_to` edge
 - A single `text` field longer than fifteen words (split into additional `dlgx_` rows instead)

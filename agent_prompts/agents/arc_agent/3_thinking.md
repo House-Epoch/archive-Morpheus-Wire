@@ -5,7 +5,7 @@ You receive the already-authored graph context needed to understand one featured
 - the target `cast_`;
 - canonical `chr_` timeline;
 - `rel_` relationships and their movement;
-- canonical and authored dialogue (`dlg_` / `dlgx_`);
+- canonical and authored dialogue (`spk_` / `dlgx_`);
 - faction/standing context where relevant;
 - upstream semantic story truth where the existing payload exposes it.
 

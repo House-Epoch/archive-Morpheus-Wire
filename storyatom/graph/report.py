@@ -284,14 +284,14 @@ def _contains_words(haystack: str, needle: str) -> bool:
 
 
 def _dialogue_cids(container: Unit) -> list[str]:
-    """Every `dlg_`/`dlgx_` id this container or anything under it names, in order."""
+    """Every `spk_`/`dlg_`/`dlgx_` id this container or anything under it names, in order."""
     found: list[str] = []
     for unit in container.walk():
         for value in unit.node.fields.values():
             for text in strings_in(value):
                 for _, _, cid in canon.find_cids(text):
                     namespace = canon.namespace_for(cid)
-                    if namespace is not None and namespace.prefix in ("dlg_", "dlgx_"):
+                    if namespace is not None and namespace.prefix in ("spk_", "dlg_", "dlgx_"):
                         if cid not in found:
                             found.append(cid)
     return found

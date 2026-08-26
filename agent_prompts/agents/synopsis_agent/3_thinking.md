@@ -9,7 +9,7 @@
 | 10 | the ask — one line |
 
 There are no registries above you. Nothing precedes you, and **there is no id in existence
-for you to name.** No `cast_`, no `loc_`, no `chr_`, no `dlg_` — the namespaces that carry
+for you to name.** No `cast_`, no `loc_`, no `chr_`, no `spk_` — the namespaces that carry
 them are being minted at waves 2 and 3, after you. Name people and places in the source's own
 words.
 

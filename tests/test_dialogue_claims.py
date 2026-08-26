@@ -73,12 +73,13 @@ class DialogueClaimsTest(unittest.TestCase):
             "dlg_0003",
             "dlg",
             "2.5",
-            {"extent": [3, 3], "line": "unclaimed by chrono"},
+            {"extent": [3, 3], "line": "unclaimed by chrono", "speaker": "cast_c", "mode": "spoken"},
             authored_by="dialogue_agent",
         )
         assemble_speech_tags(self.store, parent_prefixes=("dlg_",))
         spk_1 = "spk_dlg_0001_0001"
         spk_2 = "spk_dlg_0002_0001"
+        spk_3 = "spk_dlg_0003_0001"
         self._node(
             "chr_0001",
             "chr",
@@ -96,7 +97,7 @@ class DialogueClaimsTest(unittest.TestCase):
         # Extent would cover speech; mode A ignores that for claims.
         claimed = dialogue_claimed_ids(self.store)
         self.assertEqual(claimed, {spk_1, spk_2})
-        self.assertEqual(unclaimed_dialogue_ids(self.store), ["dlg_0003"])
+        self.assertEqual(unclaimed_dialogue_ids(self.store), [spk_3])
 
     def test_gate_reports_unclaimed_dialogue_without_extent_join(self) -> None:
         self._node(
@@ -132,8 +133,9 @@ class DialogueClaimsTest(unittest.TestCase):
         kinds = {f.kind for f in report.findings}
         self.assertIn(UNCLAIMED_DIALOGUE, kinds)
         unclaimed = next(f for f in report.findings if f.kind == UNCLAIMED_DIALOGUE)
-        self.assertIn("dlg_0002", unclaimed.cids)
-        self.assertNotIn("dlg_0001", unclaimed.cids)
+        self.assertIn("spk_dlg_0002_0001", unclaimed.cids)
+        self.assertNotIn("spk_dlg_0001_0001", unclaimed.cids)
+        self.assertNotIn("dlg_0002", unclaimed.cids)
         self.assertIn("Mode A", unclaimed.detail)
 
     def test_no_unclaimed_dialogue_when_all_claimed(self) -> None:

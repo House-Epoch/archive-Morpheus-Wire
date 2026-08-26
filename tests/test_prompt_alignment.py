@@ -95,6 +95,7 @@ class DialogueDirectiveAlignmentTests(unittest.TestCase):
         for key in SCOPE_KEYS:
             with self.subTest(scope=key):
                 text = resolve_policy("balanced", key).scope.dialogue_directive
+                self.assertIn("`spk_`", text)
                 self.assertIn("`dlg_`", text)
                 self.assertIn("`dlgx_`", text)
                 self.assertNotRegex(

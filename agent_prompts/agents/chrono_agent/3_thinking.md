@@ -114,7 +114,11 @@ There is no project-frame-budget reasoning here. Scene Agent later selects from 
 
 ## Speech
 
-When exact source dialogue exists, attach the appropriate `spk_` ids (mechanical children of the matching `dlg_` nodes) to the `chr_` where those lines occur.
+Each `spk_` is a candidate for its own `chr_`.
+
+Read the speech-tag registry in source order. For every tag, identify the parallel happening — the action, stance, attention, reaction, or spatial motion occurring while those words are spoken. If that happening can stand independently of the adjacent tag, give it its own `chr_`, put that one `spk_` on `dialogue[]`, and write `line` as the parallel happening in ids. Do not copy or paraphrase the spoken words into `line`.
+
+Attach more than one `spk_` to the same `chr_` only when the parallel happening is one inseparable motion at the same instant. Consecutive spoken turns are usually separate happenings even inside one conversation.
 
 When a canonical happening is meaningfully verbal but the source supplies no playable line, write the event as the verbal action itself and leave `dialogue[]` empty for DLGX to author later.
 
@@ -154,7 +158,7 @@ Before emitting, verify:
 - developed story material permitted by the freedom tier has not been suppressed merely because it lacked explicit source rows;
 - sentence-level summaries have been opened where the lived story contains multiple meaningful happenings;
 - distinct decisions/actions/reactions/consequences/time changes/location changes have not been fused into summary bullets;
-- every existing `dlg_` has been chunked into `spk_` and each speech tag is placed exactly once where appropriate;
+- every existing `spk_` is placed exactly once, each treated as a candidate for its own `chr_` whose `line` names the parallel happening;
 - verbal interactions without source wording remain explicit verbal-action windows for DLGX;
 - every `chr_` has the correct lane and story order;
 - authored events carry honest provenance rather than fabricated source evidence;

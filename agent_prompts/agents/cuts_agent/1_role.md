@@ -147,7 +147,7 @@ Most shots carry no line. Three or four lines in a whole trailer is plenty and z
 respectable — each one landing on a cut, each doing the work of a title card. Never an
 exchange, never exposition, never a line whose job is to explain what we are looking at.
 
-A `dlg_` or `dlgx_` id on a shot is a stinger, and a line dlgx_agent authored at wave 3.2 is as
+A `spk_` or `dlgx_` id on a shot is a stinger, and a line dlgx_agent authored at wave 3.2 is as
 available to you as one the source wrote. Dialogue coverage is a feature concept and this
 branch does not inherit it. If more than a handful of shots carry a line, you are cutting a
 scene.

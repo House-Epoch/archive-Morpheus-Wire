@@ -134,6 +134,24 @@ def _ids(value: Any, *prefixes: str) -> list[str]:
     return found
 
 
+def _reworded_speech_ids(view: Any, value: Any) -> set[str]:
+    """Speech units a ``dlgx_.rewords`` pointer replaces.
+
+    Preferred target is a ``spk_`` tag. A leftover parent ``dlg_`` still expands
+    to every mechanical child so old graphs keep a closed production set.
+    """
+    from storyatom.package.speech_tags import speech_tags_for_dialogue
+
+    out: set[str] = set()
+    for cid in _ids(value, "spk_", "dlg_"):
+        if cid.startswith("spk_"):
+            out.add(cid)
+            continue
+        out.add(cid)
+        out.update(speech_tags_for_dialogue(view, cid))
+    return out
+
+
 def _clip_plan_problems(plan: dict[str, Any], frames: list[Any]) -> list[str]:
     problems: list[str] = []
     rows = plan.get("clips")
@@ -174,6 +192,7 @@ def _clip_plan_problems(plan: dict[str, Any], frames: list[Any]) -> list[str]:
     sequences: list[int] = []
     owned: list[str] = []
     ordered_rows: list[tuple[int, list[str]]] = []
+    speech_ids: list[str] = []
 
     for index, row in enumerate(rows):
         if not isinstance(row, dict):
@@ -294,9 +313,41 @@ def _clip_plan_problems(plan: dict[str, Any], frames: list[Any]) -> list[str]:
         if not isinstance(extension, int) or isinstance(extension, bool) or (extension != 0 and not 2 <= extension <= 15):
             problems.append(f"{clip_id}: extension_budget_s must be authored 0 or integer 2..15")
 
+        speech_rows = row.get("speech")
+        if speech_rows is not None:
+            if not isinstance(speech_rows, list):
+                problems.append(f"{clip_id}: speech[] must be an authored list")
+            else:
+                for speech_index, item in enumerate(speech_rows):
+                    if not isinstance(item, dict):
+                        problems.append(f"{clip_id}: speech[{speech_index}] is not an object")
+                        continue
+                    dialogue_id = _text(item.get("dialogue_id"))
+                    segment = _text(item.get("segment"))
+                    if not dialogue_id.startswith(("spk_", "dlgx_")):
+                        problems.append(
+                            f"{clip_id}: speech[{speech_index}] dialogue_id must be a spk_ or dlgx_ id"
+                        )
+                    elif dialogue_id:
+                        speech_ids.append(dialogue_id)
+                    if segment not in {"primary", "extension"}:
+                        problems.append(
+                            f"{clip_id}: speech[{speech_index}] segment must be primary or extension"
+                        )
+                    elif segment == "extension" and (
+                        not isinstance(extension, int)
+                        or isinstance(extension, bool)
+                        or extension == 0
+                    ):
+                        problems.append(
+                            f"{clip_id}: speech[{speech_index}] uses extension without extension_budget_s"
+                        )
+
         if valid_sequence:
             ordered_rows.append((sequence, frame_ids))
 
+    if len(speech_ids) != len(set(speech_ids)):
+        problems.append("video_clip_plan_v2 speech[] dialogue_id values are duplicated")
     if len(ids) != len(set(ids)):
         problems.append("video_clip_plan_v2 clip_id values are duplicated")
     if len(sequences) != len(set(sequences)):
@@ -352,7 +403,7 @@ def _chrono_dialogue_values(view: Any, fields: dict[str, Any]) -> list[Any]:
 
 def effective_spoken_dialogue(view: Any, subject: str, frames: list[Any]) -> dict[str, str]:
     # Speech is tagged on the chronology, not on the scene: `chrono_agent` writes
-    # `dlg_` ids into `chr_.dialogue`, and a wave-4 container cites those events
+    # `spk_` ids into `chr_.dialogue`, and a wave-4 container cites those events
     # through `events` / `showcase_chr_ids` without ever copying the ids down. A
     # container therefore commonly carries no `dialogue` field at all, and only a
     # minority of pictures carry one. Reading the two of them alone answered
@@ -369,7 +420,7 @@ def effective_spoken_dialogue(view: Any, subject: str, frames: list[Any]) -> dic
         fields = dict(frame.fields or {})
         values.extend((fields.get("dialogue"), fields.get("dialogue_ids")))
         values.extend(_chrono_dialogue_values(view, fields))
-    candidates = _ids(values, "dlg_", "dlgx_")
+    candidates = _ids(values, "spk_", "dlg_", "dlgx_")
     fields_by_id: dict[str, dict[str, Any]] = {}
     superseded: set[str] = set()
     for cid in candidates:
@@ -379,13 +430,13 @@ def effective_spoken_dialogue(view: Any, subject: str, frames: list[Any]) -> dic
         fields = dict(node.fields or {})
         fields_by_id[cid] = fields
         if cid.startswith("dlgx_"):
-            superseded.update(_ids(fields.get("rewords"), "dlg_"))
+            superseded.update(_reworded_speech_ids(view, fields.get("rewords")))
 
     # This is a mechanical projection of authored dialogue semantics, not a
     # rewrite. Speakerless narration/indirect report remains graph truth but
     # is not a spoken provider line. Likewise a dlgx_ `rewords` edge explicitly
     # makes that authored line the production delivery while retaining the
-    # immutable dlg_ source beside it for provenance.
+    # immutable dlg_ / spk_ source beside it for provenance.
     out: dict[str, str] = {}
     for cid in candidates:
         fields = fields_by_id.get(cid)
@@ -524,11 +575,13 @@ def effective_dialogue_row(
     """One schedulable speech row with words, line delivery, and cast voice baseline."""
     node = view.node(dialogue_id)
     fields = dict(node.fields or {}) if node is not None else {}
+    text = str(fields.get("text") or fields.get("line") or "").strip()
     row: dict[str, Any] = {
         "dialogue_id": dialogue_id,
         "speaker_id": speaker_id,
         "speaker_name": _cast_display_name(view, speaker_id),
-        "text": str(fields.get("text") or fields.get("line") or "").strip(),
+        "text": text,
+        "word_count": len([part for part in text.split() if part]),
     }
     for key in ("tone", "delivery"):
         value = fields.get(key)
@@ -567,14 +620,14 @@ def effective_speech_tags(view: Any, subject: str, frames: list[Any]) -> dict[st
     are cited and scheduled directly — they do not receive ``spk_`` children.
     """
     dialogue_ids = _ordered_dialogue_ids(_dialogue_value_lists(view, subject, frames))
-    superseded_dlg: set[str] = set()
+    superseded: set[str] = set()
     for cid in dialogue_ids:
         if not cid.startswith("dlgx_"):
             continue
         node = view.node(cid)
         if node is None:
             continue
-        superseded_dlg.update(_ids(dict(node.fields or {}).get("rewords"), "dlg_"))
+        superseded.update(_reworded_speech_ids(view, dict(node.fields or {}).get("rewords")))
 
     ordered_tags: list[str] = []
     seen_tags: set[str] = set()
@@ -599,13 +652,15 @@ def effective_speech_tags(view: Any, subject: str, frames: list[Any]) -> dict[st
         ordered_tags.append(dlgx_id)
 
     for cid in dialogue_ids:
+        if cid in superseded:
+            continue
         if cid.startswith("spk_"):
             if cid not in seen_tags:
                 seen_tags.add(cid)
                 ordered_tags.append(cid)
         elif cid.startswith("dlgx_"):
             _append_dlgx(cid)
-        elif cid.startswith("dlg_") and cid not in superseded_dlg:
+        elif cid.startswith("dlg_"):
             _append_spk_for_parent(cid)
 
     cited_chr_ids = set(_ordered_cited_chrono_ids(view, subject, frames))

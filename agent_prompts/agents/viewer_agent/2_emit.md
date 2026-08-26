@@ -22,7 +22,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `delivery` | yes | reveal · confirmation · escalation · relief · restatement · misdirection |
 | `retrace_of` | no | prior `vw_` id on post-cut re-trace only |
 
-One entry per chrono event in story order. Carry `holds[]` forward; restatement is not disclosure. Cite `dlg_` / `dlgx_` / `nar_` / `lore_` ids for evidence -- no extent.
+One entry per chrono event in story order. Carry `holds[]` forward; restatement is not disclosure. Cite `spk_` / `dlgx_` / `nar_` / `lore_` ids for evidence -- no extent.
 
 ## Fail conditions
 - Treating most events as reveals; listing trivia in `withheld[]`

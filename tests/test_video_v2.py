@@ -176,6 +176,8 @@ class VideoV2ContractTests(unittest.TestCase):
         self.assertIn("Package code mechanically gathers those exact edges", prompt)
         self.assertIn("FINAL VIDEO V2 EXECUTION LEDGER", prompt)
         self.assertIn("mechanical `spk_`", prompt)
+        self.assertIn("Fifteen words occupy ten seconds", prompt)
+        self.assertIn("speech[]", prompt)
 
     def test_acting_and_motion_prompts_enforce_closed_execution_ledger(self) -> None:
         from storyatom.agents.roles import default_prompts
@@ -184,9 +186,9 @@ class VideoV2ContractTests(unittest.TestCase):
         acting = prompts.authored_pack("video_acting_agent")
         motion = prompts.authored_pack("video_motion_agent")
         self.assertIn("Copy every `effective_dialogue[].dialogue_id` (`spk_` or `dlgx_`)", acting)
-        self.assertIn("nor parent `dlg_` ids when `spk_` children", acting)
+        self.assertIn("Never schedule both a source `spk_` and a `dlgx_`", acting)
         self.assertIn("Build timing rows from `effective_dialogue[]` (`spk_` tags and native `dlgx_` ids)", acting)
-        self.assertIn("reject any draft where a `dlg_` and its replacing `dlgx_`", acting)
+        self.assertIn("reject any draft where a `spk_` and its replacing `dlgx_`", acting)
         self.assertIn("restart at `0` for each new clip or extension", acting)
         self.assertIn("Use only Planner-authored `clip_id` values", acting)
         self.assertIn("exactly one `clips[]` row", motion)
@@ -195,8 +197,47 @@ class VideoV2ContractTests(unittest.TestCase):
 
         planner = prompts.authored_pack("clip_planner_agent")
         self.assertIn("Effective dialogue is the only duration set", planner)
-        self.assertIn("schedule the replacement `dlgx_` id", planner)
+        self.assertIn("A source `spk_` superseded by an authored `dlgx_.rewords`", planner)
         self.assertIn("mechanical `spk_`", planner)
+        self.assertIn("Fifteen words occupy ten seconds", planner)
+        self.assertIn("open a new clip", planner)
+        self.assertIn("copy each tag's `clip_id` and `segment`", acting)
+        self.assertIn("fifteen words = ten seconds", acting)
+
+    def test_planner_speech_on_extension_requires_budget(self) -> None:
+        from storyatom.package.video_contract import video_agent_intake_problems
+
+        self._write_layers()
+
+        def overflow_without_budget(clip) -> None:
+            clip["speech"] = [
+                {"dialogue_id": "spk_dlg_0001_0001", "segment": "primary"},
+                {"dialogue_id": "spk_dlg_0002_0001", "segment": "extension"},
+            ]
+
+        self._mutate_clip_plan(overflow_without_budget)
+        problems = video_agent_intake_problems(
+            self.store, "video_acting_agent", "scene_0001"
+        )
+        self.assertTrue(
+            any("uses extension without extension_budget_s" in item for item in problems)
+        )
+
+        def overflow_with_budget(clip) -> None:
+            clip["extension_budget_s"] = 10
+            clip["speech"] = [
+                {"dialogue_id": "spk_dlg_0001_0001", "segment": "primary"},
+                {"dialogue_id": "spk_dlg_0002_0001", "segment": "extension"},
+            ]
+
+        self._write_layers()
+        self._mutate_clip_plan(overflow_with_budget)
+        problems = video_agent_intake_problems(
+            self.store, "video_acting_agent", "scene_0001"
+        )
+        self.assertFalse(
+            any("uses extension without extension_budget_s" in item for item in problems)
+        )
 
     def test_second_clip_uses_clip_local_frame_order(self) -> None:
         self._write_layers()
@@ -243,6 +284,7 @@ class VideoV2ContractTests(unittest.TestCase):
         self.assertEqual(first["speaker_name"], "Lyra")
         self.assertEqual(first["tone"], "guarded")
         self.assertEqual(first["delivery"], "quiet, close")
+        self.assertEqual(first["word_count"], 2)
         self.assertEqual(first["voice"]["pitch"], "mid")
         self.assertEqual(first["voice"]["timbre"], "clear")
 

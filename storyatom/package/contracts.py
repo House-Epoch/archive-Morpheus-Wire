@@ -631,7 +631,7 @@ def clip_package(
     frames = [str(value) for value in _as_list(clip.get("frame_ids") or clip.get("frames_consumed")) if isinstance(value, str)]
     blocking = not bool(frames)
     if not frames: out.gaps.append(Gap("clip_consumes_no_frame", clip_id, "authored clip consumes no frame"))
-    prompt_ids = _ids([authored_prompt, extension_prompt], "dlg_", "dlgx_"); speakers: list[str] = []
+    prompt_ids = _ids([authored_prompt, extension_prompt], "spk_", "dlg_", "dlgx_"); speakers: list[str] = []
     for cid in prompt_ids:
         if not dialogue.get(cid):
             blocking = True; out.gaps.append(Gap("dialogue_text_missing", clip_id, f"{cid} resolves to no exact canonical text"))

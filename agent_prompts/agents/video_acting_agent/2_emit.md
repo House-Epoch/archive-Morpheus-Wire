@@ -51,10 +51,10 @@ The canonical `spk_` / `dlgx_` node remains the only source of exact words for e
 
 1. Validate the prerequisite opener and Clip Planner plan before authoring anything.
 2. Copy every `effective_dialogue[].dialogue_id` (`spk_` or `dlgx_`) into `dialogue_ownership[]` exactly once. Copy no other dialogue id.
-3. Never schedule both a source `dlg_` and a `dlgx_` that explicitly `rewords` it, nor parent `dlg_` ids when `spk_` children or the replacing `dlgx_` is listed in the ledger.
-4. Use only Planner-authored `clip_id` values and fixed frame grouping/order.
-5. Times are local to each `(clip_id, segment)` and restart at `0` for each new clip or extension.
-6. Preserve natural speech timing; if a line outruns planner duration, keep the honest span and record the mismatch in `findings[]`.
+3. Never schedule both a source `spk_` and a `dlgx_` that explicitly `rewords` it.
+4. Use only Planner-authored `clip_id` values, frame grouping/order, and `speech[]` placement. If the plan lists `speech[]`, copy each tag's `clip_id` and `segment` from that list.
+5. Times are local to each `(clip_id, segment)` and restart at `0` for each new clip or extension. Space owned tags evenly at **fifteen words = ten seconds** (`slot_s = 10 × word_count ÷ 15`) as consecutive non-overlapping slots.
+6. If a line still outruns the planner duration after that rate, keep the honest span and record the mismatch in `findings[]`.
 7. Before emitting, compare the closed effective-dialogue id set with your ownership id set. They must match exactly.
 
 ## Fail conditions
@@ -62,7 +62,7 @@ The canonical `spk_` / `dlgx_` node remains the only source of exact words for e
 - Inventing/guessing a `video_` patch target, `clip_id`, duration, or frame grouping
 - Patching any field but `video_acting_plan_v2`
 - Duplicate ownership; line in both primary and extension
-- Scheduling both a source `dlg_` and its authored replacement
+- Scheduling both a source `spk_` and its authored replacement
 - Omitting any id from the final effective-dialogue ledger, or adding an id not in it
 - Unknown `clip_id`; rewriting dialogue text
 - Regrouping/reordering Planner-authored clip frames
@@ -82,7 +82,7 @@ The canonical `spk_` / `dlgx_` node remains the only source of exact words for e
         "container_id": "scene_0003",
         "dialogue_ownership": [
           {
-            "dialogue_id": "dlg_0041",
+            "dialogue_id": "spk_dlg_0041_0001",
             "clip_id": "clip_scene_0003_0001",
             "segment": "primary",
             "speaker_id": "cast_lyron",

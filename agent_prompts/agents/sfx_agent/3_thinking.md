@@ -6,7 +6,7 @@
 | 2 | the normalized source |
 | 3 | wave-1 registries — `aes_` with its `restraint` |
 | 4 | wave-2 registries — `loc_` with its wrap, `prop_` with its `mode_`, `cast_` |
-| 5 | wave-3 registries — mechanical `spk_` tags from `dlg_`, native `dlgx_` rows **with `delivery`**, and narration entries with their `distance`, `tense` and `access` |
+| 5 | wave-3 registries — mechanical `spk_` tags, native `dlgx_` rows **with `delivery`**, and narration entries with their `distance`, `tense` and `access` |
 | 6 | the cut so far — the `scene_`s and `beat_`s your chunk sits among, and the `mov_` set its sound follows. **Not the frames.** A frame registry in a shared segment would be the largest object in the system repeated on every call, and one patch onto it would move the prefix under every chunk still in flight |
 | 7 | **this role prompt** — sourcing, silence, the failure modes |
 | 8 | the output mandate — a patch shape, not a node shape |

@@ -23,7 +23,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `in_motion` | yes | true when speech continues while people move |
 | `attested` | yes | `stated` · `implied` · `required` |
 | `extent` | cond | row pair for stated/implied; **omit** on `required` bridges |
-| `evidence[]` | yes | `dlg_` ids and/or row coords (and flanking `cho_` for required bridges) |
+| `evidence[]` | yes | `spk_` ids and/or row coords (and flanking `cho_` for required bridges) |
 
 Order nodes in source order. A `required` bridge is the thinnest claim: crossing happened, nothing else invented.
 
@@ -51,7 +51,7 @@ Order nodes in source order. A `required` bridge is the thinnest claim: crossing
       "in_motion": false,
       "attested": "stated",
       "extent": [1402, 1431],
-      "evidence": ["dlg_0088", "dlg_0089", "r1402-r1431"]
+      "evidence": ["spk_dlg_0088_0001", "spk_dlg_0089_0001", "r1402-r1431"]
     },
     {
       "cid": "cho_0042",
@@ -65,7 +65,7 @@ Order nodes in source order. A `required` bridge is the thinnest claim: crossing
       "in_motion": true,
       "attested": "implied",
       "extent": [1432, 1447],
-      "evidence": ["dlg_0090", "dlg_0091", "r1432-r1447"]
+      "evidence": ["spk_dlg_0090_0001", "spk_dlg_0091_0001", "r1432-r1447"]
     },
     {
       "cid": "cho_0043",
