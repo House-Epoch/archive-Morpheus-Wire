@@ -490,6 +490,51 @@ def test_stale_lane_retry_targets_are_the_fingerprint_replan_ids() -> None:
     ) == ["pkg_cast_mei"]
 
 
+def test_provider_transient_window_does_not_block_catchup() -> None:
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    leftover = {
+        "job_key": "reference_build",
+        "status": "error",
+        "updated_at": (now - timedelta(seconds=80)).isoformat(),
+        "payload": {
+            "failure_cause": "provider_transient",
+            "replicateRetryWindowStartedAt": (now - timedelta(seconds=120)).isoformat(),
+            "replicateRetryAttempt": 1,
+            "failedItemIds": ["pkg_xtr_ernie_freeman"],
+        },
+        "message": "Things are busy right now. Retrying leftover references shortly.",
+    }
+    assert failed_job_blocks_automatic_catchup(
+        leftover, producer_fact_ready=False
+    ) is False
+
+
+def test_provider_transient_waiting_projects_as_blocked_wait() -> None:
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    row = {
+        "job_key": "reference_build",
+        "status": "error",
+        "updated_at": (now - timedelta(seconds=80)).isoformat(),
+        "payload": {
+            "failure_cause": "provider_transient",
+            "replicateRetryWindowStartedAt": (now - timedelta(seconds=120)).isoformat(),
+            "replicateRetryAttempt": 1,
+            "resolutionAction": "wait_provider_retry",
+        },
+        "message": "Things are busy right now. Retrying leftover references shortly.",
+    }
+    execution = pipeline_job_status_from_row(row)["execution"]
+    assert execution["state"] == "blocked"
+    assert execution["reasonCode"] == "provider_transient"
+    assert execution["action"] == "wait"
+    assert execution["resolutionAction"] == "wait_provider_retry"
+    assert execution["retryable"] is True
+
+
 def test_genuine_provider_failure_still_blocks_catchup() -> None:
     failed = {
         "job_key": "script_generation",

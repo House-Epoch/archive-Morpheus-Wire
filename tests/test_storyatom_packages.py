@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from pipeline.storyatom.packages import execute as execute_module
 
 from core.vendor_pins import STORY_ATOM_PINNED_REF
 from pipeline.media_style import MEDIA_STYLE_PREFIX
@@ -646,7 +647,12 @@ def test_cast_base_instruction_serializes_only_story_atom_packaged_identity_fiel
 @pytest.mark.asyncio
 async def test_package_native_base_retries_one_empty_provider_result(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    async def _no_sleep(_delay: float) -> None:
+        return None
+
+    monkeypatch.setattr(execute_module.asyncio, "sleep", _no_sleep)
     project = _project_with_handoff(tmp_path, _manifest(CAST_BASE))
     calls = 0
 
@@ -680,7 +686,12 @@ async def test_package_native_base_retries_one_empty_provider_result(
 @pytest.mark.asyncio
 async def test_package_native_base_preserves_provider_failure_detail(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    async def _no_sleep(_delay: float) -> None:
+        return None
+
+    monkeypatch.setattr(execute_module.asyncio, "sleep", _no_sleep)
     project = _project_with_handoff(tmp_path, _manifest(CAST_BASE))
     calls = 0
 
@@ -700,7 +711,7 @@ async def test_package_native_base_preserves_provider_failure_detail(
         scope="short-film",
     )
 
-    assert calls == 2
+    assert calls == 3
     assert report.failed == ["pkg_cast_ren"]
     error = report.item_errors["pkg_cast_ren"]
     assert "No output URL in prediction response" in error
@@ -711,7 +722,12 @@ async def test_package_native_base_preserves_provider_failure_detail(
 @pytest.mark.asyncio
 async def test_package_reference_retries_a_classified_provider_exception(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    async def _no_sleep(_delay: float) -> None:
+        return None
+
+    monkeypatch.setattr(execute_module.asyncio, "sleep", _no_sleep)
     project = _project_with_handoff(tmp_path, _manifest(CAST_BASE))
     calls = 0
 
@@ -743,7 +759,12 @@ async def test_package_reference_retries_a_classified_provider_exception(
 @pytest.mark.asyncio
 async def test_failed_reference_retains_exact_pre_spend_inputs(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    async def _no_sleep(_delay: float) -> None:
+        return None
+
+    monkeypatch.setattr(execute_module.asyncio, "sleep", _no_sleep)
     project = _project_with_handoff(tmp_path, _manifest(CAST_BASE))
 
     async def generate(_name: str, _payload: object) -> object:
@@ -766,6 +787,124 @@ async def test_failed_reference_retains_exact_pre_spend_inputs(
     assert row["exact_provider_prompt"]
     assert row["authoring_revision"] == row["input_authoring_revision"]
     assert "UPSTREAM_TRANSIENT" in row["error"]
+
+
+@pytest.mark.asyncio
+async def test_retryable_leftover_uses_short_in_claim_backoff(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    delays: list[float] = []
+
+    async def _record_sleep(delay: float) -> None:
+        delays.append(delay)
+
+    monkeypatch.setattr(execute_module.asyncio, "sleep", _record_sleep)
+    project = _project_with_handoff(tmp_path, _manifest(CAST_BASE))
+    calls = 0
+
+    async def generate(_name: str, _payload: object) -> object:
+        nonlocal calls
+        calls += 1
+        raise RuntimeError(
+            "ModelRateLimitError: Service is currently unavailable due to "
+            "high demand. Please try again later."
+        )
+
+    report = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["cast_base"],
+        scope="short-film",
+    )
+
+    assert calls == 3
+    assert delays == [2.0, 8.0]
+    assert report.failed == ["pkg_cast_ren"]
+
+
+@pytest.mark.asyncio
+async def test_non_retryable_empty_reference_raises_after_two_fast_tries(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    delays: list[float] = []
+
+    async def _record_sleep(delay: float) -> None:
+        delays.append(delay)
+
+    monkeypatch.setattr(execute_module.asyncio, "sleep", _record_sleep)
+    project = _project_with_handoff(tmp_path, _manifest(CAST_BASE))
+    calls = 0
+
+    async def generate(_name: str, _payload: object) -> object:
+        nonlocal calls
+        calls += 1
+        return SimpleNamespace(
+            image_path=None,
+            error="prompt rejected",
+            error_detail={"failure_type": "validation", "retryable": False},
+        )
+
+    report = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["cast_base"],
+        scope="short-film",
+    )
+
+    assert calls == 2
+    assert delays == []
+    assert report.failed == ["pkg_cast_ren"]
+
+
+@pytest.mark.asyncio
+async def test_transient_leftover_keeps_sibling_durables_and_replans_only_leftover(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _no_sleep(_delay: float) -> None:
+        return None
+
+    monkeypatch.setattr(execute_module.asyncio, "sleep", _no_sleep)
+    ernie = {
+        **CAST_BASE,
+        "package_id": "pkg_xtr_ernie_freeman",
+        "cast_id": "cast_ernie_freeman",
+        "name": "Ernie Freeman",
+        "age_variant_ids": [],
+        "primary_age_id": None,
+    }
+    project = _project_with_handoff(tmp_path, _manifest(CAST_BASE, ernie))
+
+    async def generate(_name: str, payload: object) -> object:
+        cast_id = str(getattr(payload, "cast_id", "") or "")
+        out = project / "provider-stage" / f"{cast_id or 'item'}.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        if "ernie" in cast_id:
+            raise RuntimeError(
+                "ModelRateLimitError: Service is currently unavailable due to "
+                "high demand. Please try again later."
+            )
+        out.write_bytes(b"image")
+        return SimpleNamespace(image_path=out, error=None, error_detail=None)
+
+    report = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["cast_base"],
+        scope="short-film",
+    )
+
+    assert report.completed == ["pkg_cast_ren"]
+    assert report.failed == ["pkg_xtr_ernie_freeman"]
+    state = load_production_state(project)
+    assert state["artifacts"]["pkg_cast_ren"]["status"] == "complete"
+    assert state["artifacts"]["pkg_xtr_ernie_freeman"]["status"] == "failed"
+    registry = PackageRegistry.load(project, scope="short-film")
+    planned = plan_packages(project, registry, kinds={"cast_base"}, state=state)
+    leftover = [item.identity for item in planned if item.readiness != "complete"]
+    assert leftover == ["pkg_xtr_ernie_freeman"]
 
 
 @pytest.mark.asyncio

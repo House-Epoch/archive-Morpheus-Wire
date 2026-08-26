@@ -218,6 +218,13 @@ def failed_job_blocks_automatic_catchup(
         return False
     if row_is_prerequisite_refusal(row) and producer_fact_ready:
         return False
+    from core.replicate_retry_window import (
+        replicate_retry_window_allows_requeue,
+        row_is_provider_transient,
+    )
+
+    if row_is_provider_transient(row) and replicate_retry_window_allows_requeue(row):
+        return False
     return True
 
 
@@ -639,6 +646,9 @@ _REASON_COPY = {
     "already_queued": "Waiting in the generation queue.",
     "already_generating": "Generation is in progress.",
     "complete": "This generation pass completed.",
+    "provider_transient": (
+        "Things are busy right now. Retrying leftover references shortly."
+    ),
 }
 
 
@@ -740,6 +750,13 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
         # attempt row is terminal `error`. Calling this a provider failure
         # gives Studio the wrong affordance (Retry instead of refresh/replan).
         state, reason_code = "replanning", "authoring_revision_mismatch"
+    elif reason_code == "provider_transient":
+        from core.replicate_retry_window import replicate_retry_window_is_waiting
+
+        if replicate_retry_window_is_waiting(row):
+            state, reason_code = "blocked", "provider_transient"
+        else:
+            state, reason_code = "failed", "provider_transient"
     elif explicit_state in _EXECUTION_STATES:
         state = explicit_state
     elif status in {"error", "failed"}:
@@ -791,6 +808,15 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
         retryable = False
         if resolution_action in {"", "retry_current_revision", "replan_retry"}:
             resolution_action = "wait_current_revision"
+    if reason_code == "provider_transient":
+        from core.replicate_retry_window import WAIT_PROVIDER_RETRY
+
+        retryable = True
+        if state == "blocked":
+            if resolution_action in {"", "retry"}:
+                resolution_action = WAIT_PROVIDER_RETRY
+        else:
+            resolution_action = "retry"
     action = {
         "awaiting_user_gate": "review_gate",
         "replanning": "wait",

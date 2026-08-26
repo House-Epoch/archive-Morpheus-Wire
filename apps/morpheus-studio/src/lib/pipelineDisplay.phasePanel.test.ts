@@ -25,6 +25,17 @@ describe('humanizeWorkerFailure', () => {
     expect(copy).toMatch(/one of your files couldn't be read/i);
   });
 
+  it('maps Replicate high-demand leftovers to the rate-limit sentence', () => {
+    expect(
+      humanizeWorkerFailure(
+        'replicate.exceptions.ModelRateLimitError: Service is currently unavailable due to high demand. Please try again later.',
+      ),
+    ).toBe('Things are busy right now. Try again in a minute.');
+    expect(humanizeWorkerFailure('provider_transient leftover packages pkg_xtr_ernie_freeman')).toBe(
+      'Things are busy right now. Try again in a minute.',
+    );
+  });
+
   it('maps the new phase-0 guard message', () => {
     expect(
       humanizeWorkerFailure('ValueError: onboarding sourceFiles declares no readable narrative source (1 entry)'),

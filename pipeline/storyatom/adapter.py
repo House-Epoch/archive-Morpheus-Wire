@@ -28,7 +28,7 @@ from abc import ABC, abstractmethod
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import IO, Sequence
+from typing import IO, Any, Sequence
 
 from core.vendor_pins import (
     STORY_SUBMODULE,
@@ -336,36 +336,89 @@ def stage4_complete(sandbox_dir: Path | str, storyatom_scope: str = "") -> bool:
     return inspect_sandbox(sandbox_dir, storyatom_scope).pictures.complete
 
 
+def _current_video_v2_clips(
+    project_dir: Path | str,
+    engine: "StoryAtomEngine | None" = None,
+    *,
+    allow_incomplete: bool = False,
+) -> tuple[Any, ...]:
+    """Current Video v2 clip records, or empty when the handoff is not that lane."""
+    from pipeline.storyatom.packages import (
+        FRESHNESS_CURRENT,
+        LANE_VIDEO_V2_PACKAGE,
+        resolve_package_authority,
+    )
+
+    current = current_authoring_revision(project_dir, engine=engine)
+    authority = resolve_package_authority(
+        project_dir,
+        current_authoring_revision=current,
+        allow_incomplete=allow_incomplete,
+    )
+    if authority.registry is None:
+        return ()
+    if authority.lane != LANE_VIDEO_V2_PACKAGE:
+        return ()
+    if authority.registry.freshness != FRESHNESS_CURRENT:
+        return ()
+    return authority.registry.of_kind("clip")
+
+
+def _is_video_v2_clip(record: Any) -> bool:
+    package = record.package if hasattr(record, "package") else {}
+    return str(package.get("schema") or "") == "storyatom.video_generation.v2"
+
+
+def stage_video_authored(
+    project_dir: Path | str,
+    engine: "StoryAtomEngine | None" = None,
+) -> bool:
+    """True when video agents packaged current Video v2 clips.
+
+    ``video_generation`` is one gate with two sets: waves 9-11 finish here,
+    then clip production renders the ready siblings. A leftover
+    ``provider_ready=false`` clip must not hide that the agents already
+    finished.
+    """
+    try:
+        clips = _current_video_v2_clips(
+            project_dir, engine=engine, allow_incomplete=True
+        )
+    except Exception:
+        return False
+    return bool(clips) and all(_is_video_v2_clip(record) for record in clips)
+
+
 def stage_video_complete(
     project_dir: Path | str,
     engine: "StoryAtomEngine | None" = None,
 ) -> bool:
     """True only when every current clip is provider-ready Video v2."""
     try:
-        from pipeline.storyatom.packages import (
-            FRESHNESS_CURRENT,
-            LANE_VIDEO_V2_PACKAGE,
-            resolve_package_authority,
-        )
-
-        current = current_authoring_revision(project_dir, engine=engine)
-        authority = resolve_package_authority(
-            project_dir,
-            current_authoring_revision=current,
-        )
-        if authority.registry is None:
-            return False
-        if authority.lane != LANE_VIDEO_V2_PACKAGE:
-            return False
-        if authority.registry.freshness != FRESHNESS_CURRENT:
-            return False
-        clips = authority.registry.of_kind("clip")
+        clips = _current_video_v2_clips(project_dir, engine=engine)
     except Exception:
         return False
     return bool(clips) and all(
-        str(record.package.get("schema") or "") == "storyatom.video_generation.v2"
-        and record.provider_ready
+        _is_video_v2_clip(record) and record.provider_ready
         for record in clips
+    )
+
+
+def _video_agents_complete_line(
+    project_dir: Path | str,
+    engine: "StoryAtomEngine | None" = None,
+) -> str:
+    try:
+        clips = _current_video_v2_clips(
+            project_dir, engine=engine, allow_incomplete=True
+        )
+    except Exception:
+        clips = ()
+    v2 = [record for record in clips if _is_video_v2_clip(record)]
+    ready = sum(1 for record in v2 if record.provider_ready)
+    return (
+        f"VIDEO_AGENTS_COMPLETE clips={len(v2)} ready={ready} "
+        f"waiting={len(v2) - ready}"
     )
 
 
@@ -855,10 +908,33 @@ def run_stage_video(project_dir: Path | str, engine: StoryAtomEngine | None = No
     except Exception:
         logger.warning("storyatom video rendered-frame context failed; continuing graph-only", exc_info=True)
 
-    if stage_video_complete(root, engine=engine):
-        logger.info("storyatom video v2 clip packages already provider-ready; skipping waves 9-11 so clip render can run")
-        return StoryAtomRunResult(ok=True, returncode=0, phases=(), sandbox_dir=sandbox_dir, project_id=project_id,
-            stdout_tail="stage video already complete: provider-ready storyatom.video_generation.v2 clips exist; skipped waves 9-11")
+    # One gate, two sets: video agents (waves 9-11 + package), then clip
+    # production. If the agents already stamped current v2 clips, skip the
+    # authoring child so Native_media_render_clips can run the ready
+    # siblings. Leftover not-ready clips stay waiting_for_story_atom.
+    if stage_video_authored(root, engine=engine):
+        agents_line = _video_agents_complete_line(root, engine)
+        if stage_video_complete(root, engine=engine):
+            logger.info("storyatom video v2 clip packages already provider-ready; skipping waves 9-11 so clip production can run")
+            reason = (
+                "stage video already complete: provider-ready "
+                "storyatom.video_generation.v2 clips exist"
+            )
+        else:
+            logger.info("storyatom video agents already finished; skipping waves 9-11 so clip production can run")
+            reason = (
+                "video agents already finished: storyatom.video_generation.v2 "
+                "clip packages exist"
+            )
+        print(agents_line, flush=True)
+        return StoryAtomRunResult(
+            ok=True,
+            returncode=0,
+            phases=(),
+            sandbox_dir=sandbox_dir,
+            project_id=project_id,
+            stdout_tail=f"{reason}; skipped waves 9-11 so clip production can run",
+        )
 
     result = engine.run_waves(sandbox_root=sandbox, project_id=project_id, waves=waves, frame_budget=project_frame_budget_int(root, config))
     # Package exactly once after all three semantic layers. This makes first run
@@ -873,8 +949,14 @@ def run_stage_video(project_dir: Path | str, engine: StoryAtomEngine | None = No
             raise
         except Exception as exc:
             raise StoryAtomStageError(f"story-atom canonical package after video v2 raised: {exc}") from exc
-        if not stage_video_complete(root, engine=engine):
-            raise StoryAtomStageError("Story Atom video waves completed but provider-ready storyatom.video_generation.v2 clip packages were not produced")
+        if not stage_video_authored(root, engine=engine):
+            raise StoryAtomStageError(
+                "Story Atom video waves completed but no "
+                "storyatom.video_generation.v2 clip packages were produced"
+            )
+        agents_line = _video_agents_complete_line(root, engine)
+        print(agents_line, flush=True)
+        return replace(result, stdout_tail=agents_line)
     return result
 
 
@@ -904,5 +986,5 @@ __all__ = [
     "wrap_bags_unpaid",
     "run_stage4", "STAGE4_PHASES", "STAGE4_WAVES", "STAGE_VIDEO_WAVES", "sandbox_root", "select_intake_files",
     "scope_authors_film_frames", "scope_authors_pages", "stage1_authors_scenes", "stage_video_waves",
-    "stage_video_complete", "run_stage_video", "storyatom_authors_pages", "storyatom_project_id",
+    "stage_video_authored", "stage_video_complete", "run_stage_video", "storyatom_authors_pages", "storyatom_project_id",
 ]

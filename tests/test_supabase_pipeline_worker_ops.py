@@ -716,12 +716,12 @@ async def test_cancelled_job_settles_durable_output_and_releases_unused_hold(
 ) -> None:
     calls: list[dict[str, object]] = []
 
-    async def finalize_job_billing(**kwargs):
-        calls.append(kwargs)
+    async def settle_failed_job(hold_id, pipeline_job_id, **kwargs):
+        calls.append({"hold_id": hold_id, "pipeline_job_id": pipeline_job_id, **kwargs})
 
     from core import economy_settlement
 
-    monkeypatch.setattr(economy_settlement, "finalize_job_billing", finalize_job_billing)
+    monkeypatch.setattr(economy_settlement, "settle_failed_job", settle_failed_job)
 
     await worker._settle_cancelled_job_hold(
         "hold-1",
@@ -734,9 +734,7 @@ async def test_cancelled_job_settles_durable_output_and_releases_unused_hold(
         "hold_id": "hold-1",
         "pipeline_job_id": "project-a:video_generation",
         "usage_job_id": "usage-1",
-        "durable_outputs_only": True,
         "expected_authoring_revision": None,
-        "project_id": "project-a",
     }]
 
 
@@ -746,12 +744,12 @@ async def test_supervisor_failure_releases_the_exact_queue_hold(
 ) -> None:
     calls: list[dict[str, object]] = []
 
-    async def finalize_job_billing(**kwargs):
-        calls.append(kwargs)
+    async def settle_failed_job(hold_id, pipeline_job_id, **kwargs):
+        calls.append({"hold_id": hold_id, "pipeline_job_id": pipeline_job_id, **kwargs})
 
     from core import economy_settlement
 
-    monkeypatch.setattr(economy_settlement, "finalize_job_billing", finalize_job_billing)
+    monkeypatch.setattr(economy_settlement, "settle_failed_job", settle_failed_job)
 
     await worker._settle_supervisor_failed_job_hold(
         {
@@ -772,19 +770,18 @@ async def test_supervisor_failure_without_a_hold_is_a_noop(
 ) -> None:
     calls: list[dict[str, object]] = []
 
-    async def finalize_job_billing(**kwargs):
-        calls.append(kwargs)
+    async def settle_failed_job(hold_id, pipeline_job_id, **kwargs):
+        calls.append({"hold_id": hold_id, "pipeline_job_id": pipeline_job_id, **kwargs})
 
     from core import economy_settlement
 
-    monkeypatch.setattr(economy_settlement, "finalize_job_billing", finalize_job_billing)
+    monkeypatch.setattr(economy_settlement, "settle_failed_job", settle_failed_job)
 
     await worker._settle_supervisor_failed_job_hold(
         {"project_id": "project-a", "job_key": "export", "payload": {}}
     )
 
-    assert calls[0]["hold_id"] is None
-    assert calls[0]["usage_job_id"] is None
+    assert calls == []
 
 
 @pytest.mark.asyncio
@@ -1387,6 +1384,32 @@ def test_classify_waiting_for_story_atom_before_xai() -> None:
     assert cause == "waiting_for_story_atom"
 
 
+def test_classify_ernie_freeman_high_demand_as_provider_transient() -> None:
+    cause = worker._classify_failure_cause(
+        [
+            "replicate.exceptions.ModelRateLimitError: Service is currently "
+            "unavailable due to high demand. Please try again later.",
+            "RuntimeError: cast_base provider returned no usable artifact",
+        ],
+        1,
+        [
+            "pkg_xtr_ernie_freeman (reference): ModelRateLimitError: "
+            "Service is currently unavailable due to high demand. "
+            "Please try again later.",
+        ],
+    )
+    assert cause == "provider_transient"
+
+
+def test_classify_generic_replicate_error_is_not_provider_transient() -> None:
+    cause = worker._classify_failure_cause(
+        ["replicate.exceptions.ReplicateError: prediction failed: content flagged"],
+        1,
+        [],
+    )
+    assert cause == "replicate_api"
+
+
 def test_classify_dialogue_check_failed_before_xai() -> None:
     cause = worker._classify_failure_cause(
         ["xai_client"],
@@ -1488,6 +1511,91 @@ async def test_repair_orphaned_generating_jobs_requeues_timing_fence(
     assert persistence.updates[0]["status"] == "queued"
     assert persistence.updates[0]["job_key"] == "reference_build"
     assert persistence.updates[0]["payload"]["orphanGeneratingRepairCount"] == 1
+    assert "timing fence" in persistence.updates[0]["message"]
+
+
+@pytest.mark.asyncio
+async def test_repair_orphaned_generating_jobs_requeues_provider_transient_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = datetime.now(timezone.utc)
+    started = (now - timedelta(seconds=120)).isoformat()
+    row = {
+        "project_id": "strangers_night",
+        "job_key": "reference_build",
+        "status": "error",
+        "progress": 92,
+        "attempt_count": 1,
+        "updated_at": (now - timedelta(seconds=80)).isoformat(),
+        "payload": {
+            "failure_cause": "provider_transient",
+            "replicateRetryWindowStartedAt": started,
+            "replicateRetryAttempt": 1,
+            "failedItemIds": ["pkg_xtr_ernie_freeman"],
+            "worker_origin": "railway-prod",
+        },
+        "message": "Things are busy right now. Retrying leftover references shortly.",
+        "target_phase": 4,
+        "active_phase": 4,
+    }
+
+    class _Persistence:
+        def __init__(self) -> None:
+            self.updates: list[dict] = []
+
+        async def select_rows(self, table, *, columns=None, filters=None):
+            if table == "user_projects":
+                return [{"id": "strangers_night", "status": "generating_references"}]
+            if table == worker.MORPHEUSWIRE_PIPELINE_JOBS_TABLE:
+                if filters and str(filters.get("status") or "").startswith("in."):
+                    return []
+                return [row]
+            return []
+
+        async def update_pipeline_job(self, **kwargs):
+            self.updates.append(kwargs)
+            return kwargs
+
+        async def append_pipeline_event(self, **kwargs):
+            return None
+
+    persistence = _Persistence()
+    monkeypatch.setattr(worker, "WORKER_ORIGIN", "railway-prod")
+    monkeypatch.setattr(worker, "WORKER_NAME", "worker-test")
+    repaired = await worker.repair_orphaned_generating_jobs(persistence)
+    assert repaired == 1
+    assert persistence.updates[0]["status"] == "queued"
+    assert "leftover" in persistence.updates[0]["message"].lower()
+    assert persistence.updates[0]["payload"]["failedItemIds"] == ["pkg_xtr_ernie_freeman"]
+    assert "orphanGeneratingRepairCount" not in persistence.updates[0]["payload"]
+
+
+def test_orphaned_generating_skips_capped_provider_transient_window() -> None:
+    now = datetime.now(timezone.utc)
+    row = {
+        "status": "error",
+        "attempt_count": 1,
+        "updated_at": (now - timedelta(seconds=80)).isoformat(),
+        "payload": {
+            "failure_cause": "provider_transient",
+            "replicateRetryWindowStartedAt": (now - timedelta(seconds=120)).isoformat(),
+            "replicateRetryAttempt": 6,
+        },
+        "message": "Things are busy right now. Try again in a minute.",
+    }
+    assert not worker._orphaned_generating_row_is_repairable(row, now=now)
+
+
+def test_orphaned_generating_skips_generic_replicate_api() -> None:
+    now = datetime.now(timezone.utc)
+    row = {
+        "status": "error",
+        "attempt_count": 1,
+        "updated_at": (now - timedelta(seconds=900)).isoformat(),
+        "payload": {"failure_cause": "replicate_api"},
+        "message": "replicate.exceptions.ReplicateError: prediction failed",
+    }
+    assert not worker._orphaned_generating_row_is_repairable(row, now=now)
     summary = worker._last_stderr_line_summary(
         ["}"],
         [

@@ -6,6 +6,7 @@ import {
   getWorkerDisplayState,
   isPipelineRecoveryWait,
   isPrerequisiteRecoveryWait,
+  isProviderRetryWait,
   isRetryCurrentRevisionExecution,
   isRevisionRetrackWait,
   isStatusUnavailableWorker,
@@ -80,6 +81,20 @@ describe('workerStatusUnavailable', () => {
       resolutionAction: 'wait_producer_ready',
     };
     expect(isPrerequisiteRecoveryWait(execution)).toBe(true);
+    expect(isPipelineRecoveryWait(execution)).toBe(true);
+    expect(isRetryCurrentRevisionExecution(execution)).toBe(false);
+  });
+
+  it('treats an open Replicate leftover window as a wait, not a red retry', () => {
+    const execution = {
+      state: 'blocked' as const,
+      reasonCode: 'provider_transient',
+      displayMessage: 'Things are busy right now. Retrying leftover references shortly.',
+      action: 'wait' as const,
+      retryable: true,
+      resolutionAction: 'wait_provider_retry',
+    };
+    expect(isProviderRetryWait(execution)).toBe(true);
     expect(isPipelineRecoveryWait(execution)).toBe(true);
     expect(isRetryCurrentRevisionExecution(execution)).toBe(false);
   });
