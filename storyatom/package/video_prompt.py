@@ -1,8 +1,10 @@
-"""Wave-9 clip-plan intake and structural validation.
+"""Legacy v1 clip-plan intake and structural validation.
 
-Video planning is authored by ``video_prompt_agent``. This module only reads and
-validates that authored structure. Callers may pass already-read frames/plan so a
-container is not rescanned simply to validate the same facts twice.
+Reads ``video_prompt`` / ``video_extension_prompts`` / ``video_prompt_plan`` when
+those fields are already on a container. Live Wave 9–11 authorship is the v2
+trio (``clip_planner_agent``, ``video_acting_agent``, ``video_motion_agent``).
+Callers may pass already-read frames/plan so a container is not rescanned
+simply to validate the same facts twice.
 """
 from __future__ import annotations
 
@@ -77,7 +79,7 @@ def agent_clip_plan(
     candidates = _plan_candidates(store, container_id, frames=frames)
     if not candidates:
         return None, [Finding("clip_plan_missing", container_id,
-                              "video_prompt_agent has not authored video_prompt_plan for this container")]
+                              "no authored video_prompt_plan for this container")]
     canonical = json.dumps(candidates[0][1], ensure_ascii=False, sort_keys=True)
     conflicts = [cid for cid, plan in candidates[1:]
                  if json.dumps(plan, ensure_ascii=False, sort_keys=True) != canonical]

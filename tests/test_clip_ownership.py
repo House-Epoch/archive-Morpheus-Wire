@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -20,8 +19,6 @@ from storyatom.package.video_prompt import (
     clip_for_frame,
     validate_agent_clip_plan,
 )
-from storyatom.agents.roles import default_prompts, example_document
-from tests.test_mandates import emit_names
 from storyatom.store.db import Store
 
 
@@ -264,106 +261,6 @@ class AgentAuthoredPlanTests(unittest.TestCase):
         plan2, found2 = agent_clip_plan(self.store, "scene_0001")
         self.assertIsNone(plan2)
         self.assertIn("clip_plan_conflict", kinds(found2))
-
-
-ROOT = Path(__file__).resolve().parents[1]
-
-
-class WorkedExampleTests(unittest.TestCase):
-    """The example is the only part of the prompt an agent copies verbatim.
-
-    It has now been left behind by the model twice: once on the move to clip
-    ownership, and once on the move to agent-authored plans. Both times the role
-    prompt, the schema and the code moved together and the example did not, which
-    an agent cannot detect — handed a contract and a worked example that
-    disagree, imitating the example is the cheaper of the two.
-
-    The runtime checks validate a plan built in code, which passes happily while
-    the shipped example does not parse. These read the file instead.
-    """
-
-    def plan(self) -> dict:
-        raw = example_document("video_prompt_agent")
-        for patch in json.loads(raw or "{}")["patches"]:
-            if patch["field"] == "video_prompt_plan":
-                return patch["value"]
-        self.fail("the example emits no video_prompt_plan")
-
-    def test_the_example_plan_validates_against_the_schema(self) -> None:
-        try:
-            import jsonschema
-        except ImportError:
-            self.skipTest("jsonschema is not installed")
-        schema = json.loads(
-            (ROOT / "schemas" / "clip_plan.schema.json").read_text(encoding="utf-8")
-        )
-        jsonschema.validate(self.plan(), schema)
-
-    def test_the_example_declares_the_clip_plan_format(self) -> None:
-        self.assertEqual(self.plan()["format"], "storyatom.clip_plan.v1")
-
-    def test_the_example_owns_more_than_one_frame(self) -> None:
-        """A one-frame example teaches the per-picture model by omission — the
-        agent never sees the case the whole model exists for."""
-        self.assertGreater(max(len(c["frame_ids"]) for c in self.plan()["clips"]), 1)
-
-    def test_the_example_durations_are_whole_seconds(self) -> None:
-        for clip in self.plan()["clips"]:
-            with self.subTest(clip=clip["clip_id"]):
-                self.assertIsInstance(clip["duration_s"], int)
-                if clip.get("extension") is not None:
-                    self.assertIsInstance(clip["extension"]["duration_s"], int)
-
-    def test_the_example_carries_a_structured_timeline(self) -> None:
-        """The timing the validator cannot see in prose. An example whose clip
-        has no `timeline[]` teaches the shape the schema now rejects."""
-        for clip in self.plan()["clips"]:
-            with self.subTest(clip=clip["clip_id"]):
-                self.assertTrue(clip["timeline"])
-                extension = clip.get("extension")
-                if extension is not None:
-                    self.assertTrue(extension["timeline"])
-
-
-class RolePromptShapeTests(unittest.TestCase):
-    """The headings the mandate checks slice on, and the keys under them.
-
-    `emit_section` reads `## What you emit` through `## A worked answer` and
-    drops fenced blocks, so a rewrite that replaces the table with a worked
-    JSON block leaves every mandate check reading an empty string — the agent's
-    own three patch fields included. That is how the section went missing while
-    the prompt got longer. Heading-to-heading is the wrong slice: emit files
-    put `## Only output` immediately after `## What you emit`.
-    """
-
-    def role(self) -> str:
-        return default_prompts().authored_pack("video_prompt_agent")
-
-    def test_the_role_keeps_the_headings_the_mandates_slice_on(self) -> None:
-        for heading in ("## Your job", "## What you emit", "## Fail conditions"):
-            with self.subTest(heading=heading):
-                self.assertIn(heading, self.role())
-
-    def test_every_key_the_example_uses_is_named_in_the_emit_table(self) -> None:
-        """Nested keys too. The mandate check reads only the patch value's top
-        level, so `timeline`, `speaker` and the extension's fields can go
-        unnamed while the table still reads as the whole contract.
-
-        Tables write `clips[]` for the field `clips`; looking for the bare
-        `` `clips` `` token misses the row the contract already named.
-        """
-        names = emit_names("video_prompt_agent")
-        plan = WorkedExampleTests.plan(self)
-        keys = set(plan)
-        for clip in plan["clips"]:
-            keys |= set(clip)
-            for entry in clip["timeline"]:
-                keys |= set(entry)
-            if clip.get("extension") is not None:
-                keys |= set(clip["extension"])
-        for key in sorted(keys):
-            with self.subTest(key=key):
-                self.assertIn(key, names)
 
 
 if __name__ == "__main__":

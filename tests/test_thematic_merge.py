@@ -44,7 +44,7 @@ class ThematicMergeTests(unittest.TestCase):
     def test_theme_does_not_become_picture_or_video_authority(self):
         readers={s.name for s in AGENTS.values() if "thm_" in s.load_bearing}
         self.assertEqual(readers,{"chrono_agent"})
-        for n in ("panel_agent","frame_agent","video_prompt_agent"):
+        for n in ("panel_agent","frame_agent","clip_planner_agent"):
             self.assertNotIn("thm_",AGENTS[n].load_bearing)
     def test_no_choreography_scope_leaked_into_this_pr(self):
         self.assertNotIn("choreography_agent",AGENTS)

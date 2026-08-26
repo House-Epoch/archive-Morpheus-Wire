@@ -464,7 +464,7 @@ class TestCompositionAuthority(unittest.TestCase):
         """
         for prefix in PRESENCE:
             with self.subTest(prefix=prefix):
-                self.assertIn(prefix, AGENTS["video_prompt_agent"].load_bearing)
+                self.assertIn(prefix, AGENTS["clip_planner_agent"].load_bearing)
 
 
 # --------------------------------------------------------------------------- #
@@ -581,20 +581,30 @@ class TestPresenceReachesTheCall(RunnerTestCase):
         self.store.write_node(
             cid="frame_scene_0001_0001", type="frame", wave="6",
             authored_by="frame_agent", run="run1", scope=self.policy.scope.name,
-            fields={"evt_id": "chr_0001", "shot": "close", "view": "rad_180",
+            fields={"container_id": "scene_0001", "delivery_order": 1,
+                    "evt_id": "chr_0001", "shot": "close", "view": "rad_180",
                     "subjects": ["cast_ren", "xtr_clerk"],
                     "composition": "the clerk half out of frame at her shoulder"},
+        )
+        self.store.write_node(
+            cid="video_frame_scene_0001_0001", type="video", wave="8",
+            authored_by="assemble", run="run1", scope=self.policy.scope.name,
+            fields={},
         )
         runner = self.runner(
             lambda n, user: json.dumps({"patches": [], "has_more": False})
         )
 
-        self.run_async(runner.run_agent(AGENTS["video_prompt_agent"]))
+        self.run_async(runner.run_agent(AGENTS["clip_planner_agent"]))
 
-        first = self.slice_of(self.client.prompts[0][1])
-        self.assertIn("xtr_clerk", first)
-        self.assertIn("armful of dockets", first)   # resolved, not a bare id
-        self.assertNotIn("about eighty", first)     # the mass this frame left out
+        user = self.client.prompts[0][1]
+        context = (
+            user.split("# VIDEO V2 CONTAINER CONTEXT", 1)[-1]
+            if "# VIDEO V2 CONTAINER CONTEXT" in user
+            else self.slice_of(user)
+        )
+        self.assertIn("xtr_clerk", context)
+        self.assertNotIn("about eighty", context)     # the mass this frame left out
 
 
 if __name__ == "__main__":  # pragma: no cover

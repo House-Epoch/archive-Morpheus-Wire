@@ -91,8 +91,9 @@ A field marked ⚠️ is one where the note contradicts itself, leaves the shape
        ● video_  per-frame motion leaf                                        │
        ● comic_page_  one ready comic sheet  ◀── THE PAGE PROMPT              │
                                                                              │
-  W9   ◐ video_prompt_agent → patches video_ ──────────── THE VIDEO PROMPT ───┘
-       video_prompt · video_extension_prompts · video_prompt_plan
+  W9   ◐ clip_planner_agent → video_clip_plan_v2
+  W10  ◐ video_acting_agent → video_acting_plan_v2
+  W11  ◐ video_motion_agent → video_motion_plan_v2 ──── THE VIDEO PLAN ────────┘
 ```
 
 **Scope branches.** Waves 4, 5, 6 and 7 fan out over the *same* container — the scope's wave-4 one.
@@ -140,7 +141,9 @@ A field marked ⚠️ is one where the note contradicts itself, leaves the shape
 | 7 | `atmosphere_agent` | render | ◐ `light` `weather` | grok-4.3 | per chunk | container | `frame_` `panel_` `aes_` `vis_` `chr_` |
 | 7 | `sfx_agent` | render | ◐ `sound` | grok-4.3 | per chunk | container | `frame_` `panel_` `mov_` `dlg_` `dlgx_` `aes_` |
 | 8 | `package_agent` | render | `media_` `image_` `sound_` `video_` | — mechanical | none | — | `frame_` `panel_` `dlg_` `dlgx_` `mov_` `state_` `chr_` |
-| 9 | `video_prompt_agent` | render | ◐ `video_prompt` … | grok-4.3 | per chunk | container | `video_` `media_` `image_` `sound_` `frame_` `panel_` `scene_` `page_` `cut_` `mov_` `dlg_` `dlgx_` `aes_` `cast_` |
+| 9 | `clip_planner_agent` | render | ◐ `video_clip_plan_v2` | grok-4.3 | per chunk | container | `video_` `media_` `image_` `sound_` `frame_` `panel_` `scene_` `page_` `cut_` `mov_` `spk_` `dlgx_` `aes_` `cast_` |
+| 10 | `video_acting_agent` | render | ◐ `video_acting_plan_v2` | grok-4.3 | per chunk | container | same as clip planner |
+| 11 | `video_motion_agent` | render | ◐ `video_motion_plan_v2` | grok-4.3 | per chunk | container | same as clip planner |
 
 ⛨ = freedom-gated. Under STRICT, `agents_for("3.2")` returns an empty list — no call is made at all, and the emptiness of `dlgx_` is how a STRICT run is verified.
 
@@ -1088,22 +1091,17 @@ Its historical field set, for reference: `subject_states[]` (`.cast_id` `.age_id
 
 ---
 
-### Wave 9 — the video prompt ◐
+### Waves 9–11 — layered video directing ◐
 
-#### ◐ `video_prompt_agent` → patches `video_`
-*wave `9` · kind `render` · model `grok-4.3` · fan-out per wave-4 container*
+`video_prompt_agent` is retired. The live path is three sequential patchers on the container mailbox `video_{first approved frame}`:
 
-Runs **after** media assemble. One call per container. Reads the full container + every picture/edge + complete image/video/sound leaves + `mov_` movement/action/performance output.
-
-| Field | Type / values | Meaning |
+| Wave | Agent | Field |
 |---|---|---|
-| `video_prompt` | prompt text with **local** timestamps | initial image-to-video clip, ≤ 10s |
-| `video_extension_prompts` | array, **ordered** | tail-frame continuation clips, each local and ≤ 10s |
-| `video_prompt_plan` ⚠️ | object | total duration, per-clip durations, source handoffs — **no key names given** |
-| `action_t` ⚠️ | clip-local beat | what `mov_` output becomes inside the prompt: description, performance, actors/objects, from/to, means, duration, phases. **No field on `video_` is named as its container** |
-| `dialogue_t` ⚠️ | clip-local beat | what exact authored dialogue becomes. Same problem |
+| 9 | `clip_planner_agent` | `video_clip_plan_v2` |
+| 10 | `video_acting_agent` | `video_acting_plan_v2` |
+| 11 | `video_motion_agent` | `video_motion_plan_v2` |
 
-> ⚠️ **Two write paths for the same three fields.** `package.video_prompt.attach_container_video_prompts` writes a deterministic baseline on every package export; this agent "may improve prompt language while preserving fields, timing, and grounding." Which one wins on a re-run is not stated.
+Legacy `video_prompt` / `video_extension_prompts` / `video_prompt_plan` fields may still be validated by `package.video_prompt` when present. They are not authored by a live agent.
 
 ---
 

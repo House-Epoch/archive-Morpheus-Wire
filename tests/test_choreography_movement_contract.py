@@ -25,19 +25,19 @@ class ChoreographyMovementContractTests(unittest.TestCase):
         self.assertIn("arc_",AGENTS["movement_action_agent"].load_bearing)
 
     def test_movement_is_direct_grounding_for_render_consumers(self):
-        for name in ("frame_agent","panel_agent","sfx_agent","video_prompt_agent"):
+        for name in ("frame_agent","panel_agent","sfx_agent","clip_planner_agent"):
             self.assertIn("mov_",AGENTS[name].load_bearing,name)
 
     def test_choreography_is_not_direct_picture_blocking_authority(self):
-        for name in ("frame_agent","panel_agent","video_prompt_agent"):
+        for name in ("frame_agent","panel_agent","clip_planner_agent"):
             self.assertNotIn("cho_",AGENTS[name].load_bearing,name)
 
     def test_picture_and_video_character_context_remains_available(self):
-        for name in ("frame_agent","panel_agent","video_prompt_agent"):
+        for name in ("frame_agent","panel_agent","clip_planner_agent"):
             self.assertIn("arc_",AGENTS[name].load_bearing,name)
 
     def test_video_preserves_prior_contracts(self):
-        load=AGENTS["video_prompt_agent"].load_bearing
+        load=AGENTS["clip_planner_agent"].load_bearing
         for prefix in ("age_","arc_","mov_","xtr_","crd_"):
             self.assertIn(prefix,load)
 

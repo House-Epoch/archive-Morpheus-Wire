@@ -988,7 +988,7 @@ def _write_edges(
 def _patch_targets(spec: AgentSpec) -> tuple[str, ...]:
     if spec.name == "presence_agent":
         return "xtr_", "crd_"
-    if spec.name == "video_prompt_agent" or spec.name in VIDEO_AGENT_NAMES:
+    if spec.name in VIDEO_AGENT_NAMES:
         return ("video_",)
     return PATCH_TARGETS
 
@@ -1104,7 +1104,6 @@ def _write_patches(
     owned = spec.patch_fields
     allowed = _patch_targets(spec)
     written: list[str] = []
-    video_primary_targets: set[str] = set()
     v2_expected_field = _VIDEO_PATCH_FIELDS.get(spec.name)
     v2_batch_valid = True
     if v2_expected_field:
@@ -1164,34 +1163,6 @@ def _write_patches(
             problems.append(f"{spec.name}: {cid}.{name} — {exc}")
             continue
         written.append(f"{cid}.{name}")
-        if (
-            spec.name == "video_prompt_agent"
-            and name == "video_prompt"
-            and isinstance(item["value"], str)
-            and item["value"].strip()
-        ):
-            video_primary_targets.add(cid)
-
-    if spec.name == "video_prompt_agent" and subject:
-        from storyatom.package.video_prompt import frames_for_container
-
-        try:
-            expected = {
-                f"video_{frame.cid}"
-                for frame in frames_for_container(store, subject)
-                if store.node(f"video_{frame.cid}", scope=scope) is not None
-                or store.node(f"video_{frame.cid}") is not None
-            }
-        except Exception as exc:
-            problems.append(
-                f"video_prompt_agent: could not list video leaves under {subject}: {exc}"
-            )
-        else:
-            missing = sorted(expected - video_primary_targets)
-            if missing:
-                problems.append(
-                    "video_prompt_agent: no distinct video_prompt for " + ", ".join(missing)
-                )
     return written
 
 

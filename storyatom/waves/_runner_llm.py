@@ -184,7 +184,7 @@ FRAME_UNIT_FIELD = "evt_id"
 #: **container** and compose inside it, so their subject is a record full of ids
 #: that point at the objects the work is actually about — a `scene_` naming
 #: `chr_`, `dlg_`, `mov_` and `cast_` ids, none of which the slice resolved.
-#: Wave 9 (`video_prompt_agent`) fans out over each complete container and needs
+#: Wave 9 (`clip_planner_agent`) fans out over each complete container and needs
 #: frames + package leaves + `mov_` resolved beside the scene.
 #: Waves 2 through 3.5 fan out over an entity that *is* the subject, and their
 #: role prompts promise segment 9 exactly what it already holds: `arc_agent`'s
@@ -1177,18 +1177,6 @@ class WaveRunner:
             # to the chunk before this one, and resolving its ids would pull a
             # neighbouring chunk's working set in behind it.
             roots.extend(frames)
-        elif spec.name == "video_prompt_agent":
-            # Wave 9: scene container of frames + package leaves (image/sound/video)
-            # + mov_ via working set. Frames keep light/weather/sound (wave 7 done).
-            frames = self._chunk_frames(node)
-            lines.append("")
-            lines.extend(self._video_prompt_frame_lines(frames))
-            leaves = self._package_leaves_for_pictures(frames)
-            if leaves:
-                lines.append("")
-                lines.extend(self._package_leaf_lines(leaves))
-            roots.extend(frames)
-            roots.extend(leaves)
         allowance = self._beat_allowance_lines(spec)
         if allowance:
             lines.append("")
@@ -1518,9 +1506,6 @@ class WaveRunner:
         # light/weather/sound on frames (atmosphere + sfx already landed).
         exclude = patch_targets_for(self.policy)
         withhold: tuple[str, ...] = PATCH_FIELDS
-        if spec.name == "video_prompt_agent":
-            exclude = ()  # frames already in roots; keep media prefixes
-            withhold = ()
         prefixes = working_set.prefixes_for(
             spec.load_bearing, exclude=exclude
         )
@@ -1783,77 +1768,6 @@ class WaveRunner:
         if not prose:
             return ""
         return f"{family} {degrees} — {prose}"
-
-    def _video_prompt_frame_lines(self, frames: list[Any]) -> list[str]:
-        """Wave 9: container frames with atmosphere/sound still on them.
-
-        Unlike wave 7, light / weather / sound have already landed. Wave 9 must
-        see every field and edge on every picture before it authors distinct
-        clip-local prompts — do not withhold or rank them.
-        """
-        targets = patch_targets_for(self.policy)
-        kind = "panels" if targets == ("panel_",) else "frames"
-        if not frames:
-            return [
-                f"## THIS CHUNK'S {kind.upper()} — none",
-                "  (no pictures under this container. Patch nothing.)",
-            ]
-        lines = [
-            f"## THIS CHUNK'S {kind.upper()} — {len(frames)}, in delivery order",
-            "This is the complete ordered scene container, not a relevance sample. "
-            "Read every field and edge: composition, camera, place, light, weather, "
-            "sound, motion_phase, dialogue ids, and neighbour continuity. You do "
-            "**not** patch these nodes; author a distinct clip-local plan on each "
-            "matching `video_{picture}`.",
-            "",
-        ]
-        for frame in frames:
-            lines.extend(self._node_lines(frame, withhold=()))
-            lines.append("")
-        return lines
-
-    def _package_leaves_for_pictures(self, pictures: list[Any]) -> list[Any]:
-        """All authored media leaves per picture, including the full image leaf."""
-        scope = self.policy.scope.name
-        leaves: list[Any] = []
-        seen: set[str] = set()
-        for pic in pictures:
-            for prefix in ("image_", "video_", "sound_"):
-                cid = f"{prefix}{pic.cid}"
-                if cid in seen:
-                    continue
-                node = self.store.node(cid, scope=scope)
-                if node is None:
-                    node = self.store.node(cid)
-                if node is not None:
-                    seen.add(cid)
-                    leaves.append(node)
-        return leaves
-
-    def _package_leaf_lines(self, leaves: list[Any]) -> list[str]:
-        """Full package media leaves for wave 9, excluding prior prompt answers."""
-        lines = [
-            f"## PACKAGE LEAVES — {len(leaves)} image_/video_/sound_ nodes",
-            "Assembled at wave 8 and complete for this container. Read image prompt "
-            "grounding, `video_.movements`, `video_.sound`, and every `sound_` "
-            "ambience/effect/speaker/dialogue field. Prior Wave-9 answer fields are "
-            "withheld so you derive timing from authored inputs, not from a stale plan.",
-            "For every `video_*`, patch its own `video_prompt`, ordered "
-            "`video_extension_prompts`, and `video_prompt_plan`.",
-            "",
-        ]
-        for leaf in leaves:
-            withhold = ()
-            if leaf.cid.startswith("video_"):
-                withhold = (
-                    "video_prompt",
-                    "video_extension_prompts",
-                    "video_prompt_plan",
-                    "prompt",
-                )
-            lines.extend(self._node_lines(leaf, withhold=withhold))
-            lines.append("")
-        return lines
 
     def _handoff_lines(self, spec: AgentSpec, chunk: Any) -> list[str]:
         """What the chunk before this one hands this call — segment 9, per spec.

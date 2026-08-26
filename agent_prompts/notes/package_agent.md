@@ -21,9 +21,9 @@ Wave **8**, mechanical (never LLM-dispatched). Owns the media package tree minte
 | `media_` | hub per picture → image / sound / video cids |
 | `image_` | gen-ready still prompt (composition → focus → staging first) |
 | `sound_` | ambience, perspective, effects, silence, voice, dialogue, speakers |
-| `video_` | per-frame motion leaf; wave 9 adds its clip-local primary prompt, ordered extension prompts, and timing plan |
+| `video_` | per-frame motion leaf; waves 9–11 patch clip / acting / motion plans on the opening mailbox |
 | `comic_page_` | one ready comic sheet: page-claimed dialogue delivered onto panel slots + draw `prompt` |
 
 ## Links
 
-[[video_prompt_agent]] · [[Serving Pack Spec]] · code `storyatom/package/media.py`
+[[clip_planner_agent]] · [[Serving Pack Spec]] · code `storyatom/package/media.py`

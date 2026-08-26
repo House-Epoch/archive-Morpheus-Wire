@@ -363,12 +363,6 @@ def _namespace_clause(agent: str) -> str:
     if spec.emits == PATCHES:
         fields = ", ".join(f"`{name}`" for name in spec.patch_fields)
         targets = _patch_target_labels(spec)
-        if spec.name == "video_prompt_agent":
-            return (
-                f"You mint nothing and you have no prefix. You patch {fields} on every "
-                "`video_` leaf under your container, with a distinct frame-local plan "
-                "on each, and no other field or node."
-            )
         return (
             f"You mint nothing and you have no prefix. You patch {fields} on the "
             f"{targets} nodes listed in your slice, and no other field and no other node."
@@ -541,7 +535,7 @@ recorded for fan-out planning and never stored as graph truth.
 
 
 def _patch_target_prefixes(spec: AgentSpec) -> tuple[str, ...]:
-    if spec.name == "video_prompt_agent" or spec.name in _LAYERED_VIDEO_PATCHERS:
+    if spec.name in _LAYERED_VIDEO_PATCHERS:
         return ("video_",)
     return PATCH_TARGETS
 
@@ -605,34 +599,6 @@ def _patch_mandate(spec: AgentSpec) -> str:
 
     fields = ", ".join(f"`{name}`" for name in spec.patch_fields) or "your own field"
     targets = _patch_target_labels(spec)
-    if spec.name == "video_prompt_agent":
-        return f"""# OUTPUT — your emit contract
-
-This segment is the **contract for this call**. It is special to you. The
-shared prefix is source, prior-agent registries, and job labels — not a
-contract.
-
-You patch fields on existing `video_` leaves and mint nothing.
-
-```json
-{{
-  "{PATCHES_KEY}": [
-    {{"{CID_KEY}": "video_frame_scene_0003_0001", "field": "video_prompt", "value": "<clip-local prompt>"}},
-    {{"{CID_KEY}": "video_frame_scene_0003_0001", "field": "video_extension_prompts", "value": []}},
-    {{"{CID_KEY}": "video_frame_scene_0003_0001", "field": "video_prompt_plan", "value": {{"format": "storyatom.video_prompt_plan.v2", "clip_count": 1, "clips": []}}}}
-  ],
-  "{HAS_MORE_KEY}": false
-}}
-```
-
-{_VERBATIM}
-
-{_EXISTING_IDENTITY}
-
-`field` is one of {fields}; every target is a {targets} leaf already declared by
-wave 8. This compatibility agent is legacy authority only.
-"""
-
     return f"""# OUTPUT — your emit contract
 
 This segment is the **contract for this call**. It is special to you. The

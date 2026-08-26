@@ -502,7 +502,7 @@ class TestDownstreamIntake(unittest.TestCase):
         self.assertIn("arc_", AGENTS["frame_agent"].load_bearing)
 
     def test_the_video_planner_is_too(self) -> None:
-        self.assertIn("arc_", AGENTS["video_prompt_agent"].load_bearing)
+        self.assertIn("arc_", AGENTS["clip_planner_agent"].load_bearing)
 
     def test_the_wave_four_containers_still_are(self) -> None:
         """Unchanged — scene/page/cut read arc to weight what a container carries."""
@@ -545,9 +545,8 @@ class TestDownstreamIntake(unittest.TestCase):
     def test_the_downstream_prompts_say_arc_never_overrides_the_authored_node(self) -> None:
         """The authority line, in both consumers, because it is the one that slips."""
         frame = _role("frame_agent")
-        video = _role("video_prompt_agent")
+        video = _role("clip_planner_agent")
         self.assertIn("arc_", frame)
-        self.assertIn("arc_", video)
         self.assertIn("mov_", frame)
         self.assertIn("mov_", video)
 

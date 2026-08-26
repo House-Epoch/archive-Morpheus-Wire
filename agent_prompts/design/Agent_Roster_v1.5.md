@@ -134,13 +134,13 @@ Generation handoff compilation is deterministic and separate from semantic waves
 - cast checkpoint: `cast_base` + age/state variants when entity/state truth is ready;
 - final manifest: Frame, Cast, Clip and Comic package families.
 
-## Wave 9 — terminal Video planning
+## Waves 9–11 — layered Video directing
 
-`video_prompt_agent` patches authored Video plan/prompt fields on `video_` leaves.
+`clip_planner_agent` (9), `video_acting_agent` (10), and `video_motion_agent` (11) each patch one field on the container's opening `video_` mailbox: `video_clip_plan_v2`, `video_acting_plan_v2`, `video_motion_plan_v2`.
 
-Direct grounding includes ordered Frame anchors, `mov_`, active `arc_`, exact dialogue, canonical cast/age voice, state/reference bindings, frame-manifested `xtr_/crd_`, atmosphere and sound. It does **not** consume raw `cho_` or raw Theme.
+Direct grounding includes ordered Frame anchors, `mov_`, active `arc_`, exact dialogue, canonical cast/age voice, state/reference bindings, frame-manifested `xtr_/crd_`, atmosphere and sound. They do **not** consume raw `cho_` or raw Theme.
 
-Video owns semantic clip partitioning/timing/performance planning. Runtime validates the authored plan only.
+Clip Planner owns generation-unit partitioning, duration envelopes, speech placement, and references. Acting owns spoken timing and delivery. Motion owns visible performance and camera between approved anchors. Runtime validates the authored plans only.
 
 ## Deterministic handoff to Morpheuse Wire
 

@@ -22,7 +22,7 @@ python scripts/vault/build_notes.py
 python scripts/vault/build_notes_dlgx_35.py
 python scripts/vault/build_wave45_notes.py
 python scripts/vault/build_w7_notes.py
-python scripts/vault/build_wave89_notes.py   # package_agent, video_prompt_agent, presence_agent
+python scripts/vault/build_wave89_notes.py   # package_agent, presence_agent
 python scripts/vault/build_graph_note.py
 python scripts/vault/link_notes_to_prompts.py
 ```
@@ -38,7 +38,7 @@ python scripts/vault/link_notes_to_prompts.py
 | `build_notes_dlgx_35.py` | waves 3.2 and 3.5 (arc / viewer / mov / states; not presence) |
 | `build_wave45_notes.py` | waves 4, 5 and 6 — the cut. Includes `beat_agent` and `frame_agent` |
 | `build_w7_notes.py` | wave 7 and `assistant_agent` |
-| `build_wave89_notes.py` | `package_agent` (8), `video_prompt_agent` (9), `presence_agent` (3.5) |
+| `build_wave89_notes.py` | `package_agent` (8), `presence_agent` (3.5) |
 | `build_graph_note.py` | `Graph.md` — namespaces, edges, agent ownership from code |
 
 `link_notes_to_prompts.py` is run **last** and separately: it is the only script here that

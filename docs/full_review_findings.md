@@ -96,7 +96,6 @@ No `sandboxes/` directory in repo — `scripts/doctor.py` and `check_scope_colli
 |---|---|---|
 | All 35 spec agents | Yes | Yes |
 | `assistant_agent` | No (by design) | Yes |
-| `video_prompt_agent` | **No — retired** | Yes (orphan) |
 
 ### Patch-only agents (empty namespaces in spec)
 
@@ -181,18 +180,8 @@ Import-time patch fixes 3 namespace rows. Tests and wiki see aligned canon; **ca
 |---|---|---|---|
 | `storyatom/graph/cut.py` (839 lines) | **0** | Dead | Safe delete + update docs |
 | `storyatom/package/video_prompt.py` | 4 (mixed) | Partially live | Keep `frames_for_container`; retire legacy clip-plan path after v2-only confirmation |
-| `agent_prompts/agents/video_prompt_agent/` | N/A | Orphan | Delete after removing runner branches |
 | `schemas/*.json` (9 files) | **0 in storyatom/** | Dead in prod | Archive; 3 tests still read some |
-| Retired agent refs in `storyatom/` | Comments/branches only | Doc residue | Cleanup `narrative_agent`, `state_tracker_agent`, `contradiction_agent`, `video_prompt_agent` branches |
-
-### video_prompt_agent unreachable branches
-
-Still present in:
-- `storyatom/agents/runner.py` (5 refs)
-- `storyatom/agents/roles.py` (3 refs)
-- `storyatom/waves/runner.py` (3 refs)
-
-Agent is **not** in `waves/spec.py` — branches are dead code.
+| Retired agent refs in `storyatom/` | Comments/branches only | Doc residue | Cleanup `narrative_agent`, `state_tracker_agent`, `contradiction_agent` branches |
 
 ---
 
@@ -292,7 +281,7 @@ flowchart TD
 
 - README: ~29 agents; code has **35**
 - Missing waves 2.2, 2.7, 3.4, 9–11 in README diagram
-- `Story Atom Graph.md`: lists retired `video_prompt_agent`, old wave map
+- `Story Atom Graph.md`: wave 9–11 now names the v2 trio; other sections may still be stale
 - `schemas/README.md` vs code: `species_enum.json` claimed live but **zero Python readers**
 
 ### Incomplete migrations
@@ -300,7 +289,7 @@ flowchart TD
 | Migration | Status |
 |---|---|
 | `narrative_agent` → `thematic_agent` | Code migrated; comments/docs stale |
-| `video_prompt_agent` → Video v2 trio | Roster migrated; runner/tests/prompts orphaned |
+| `video_prompt_agent` → Video v2 trio | Removed; waves 9–11 are the live path |
 | `xtr_`/`crd_` → `body_roster_agent` | Spec migrated; canon patched at import |
 | `state_trigger_` namespace | In roster; **no field contract** |
 | Wave 8 package namespaces | Mechanical assembly works; **no field-level schemas in notes** |
@@ -338,7 +327,7 @@ flowchart TD
 | # | Issue | Impact |
 |---|---|---|
 | P2-1 | `graph/cut.py` dead (839 lines) | Confusion; docs cite v1 shape |
-| P2-2 | `video_prompt_agent` orphan tree + dead branches | Maintenance burden |
+| P2-2 | ~~`video_prompt_agent` orphan tree + dead branches~~ | Removed |
 | P2-3 | Retired schemas (9 JSON files) | Cognitive load |
 | P2-4 | README / Story Atom Graph stale | Onboarding hazard |
 | P2-5 | No `pyproject.toml`, pytest not in requirements | Informal tooling |
@@ -364,7 +353,7 @@ flowchart TD
 
 ### Epic 4: Dead code removal (~1 day)
 - Delete `graph/cut.py`
-- Remove `video_prompt_agent` branches from runners/roles
+- ~~Remove `video_prompt_agent` branches from runners/roles~~
 - Extract live helpers from `video_prompt.py`; retire legacy clip path
 - Archive `schemas/*.json` (update 3 tests)
 

@@ -36,7 +36,7 @@ NS_W35 = nslist(RG.WAVE_3_5_PREFIXES)
 # regenerations.
 N_SPEC = len(AGENTS)                       # agents with a row in waves/spec.py
 N_NOTES = N_SPEC + 1                       # + assistant_agent, which has no row
-# presence_agent (3.5) + package_agent (8) + video_prompt_agent (9) → 32 roster rows;
+# spec roster is 35 agents; notes also cover assistant_agent (off-roster).
 # design notes also cover assistant_agent (off-roster) → 33 notes.
 _EXPECT = {"spec": 32, "notes": 33, "wave1": 5}
 _ACTUAL = {"spec": N_SPEC, "notes": N_NOTES, "wave1": len(RG.WAVE_1_PREFIXES)}
