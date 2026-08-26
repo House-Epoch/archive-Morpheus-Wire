@@ -345,20 +345,26 @@ def test_video_agents_refuse_on_screen_text() -> None:
         "video_motion_agent",
     ):
         thinking = (prompts / agent / "3_thinking.md").read_text(encoding="utf-8")
-        assert "timestamp" in thinking.lower(), agent
-        # #88 rewrote Motion's heading; the no-overlay rule stayed. Planner and
-        # Acting still use the original section title.
+        role = (prompts / agent / "1_role.md").read_text(encoding="utf-8")
+        combined = f"{role}\n{thinking}".lower()
+        assert "timestamp" in combined, agent
+        # Planner kept the original heading. Motion and Acting #3dfd617
+        # moved the no-overlay rule into role text or a labels rewrite.
         has_heading = "Nothing you author is on-screen text" in thinking
         has_motion_rewrite = (
             "timestamps as visible content" in thinking
             or "mistaken for visible labels" in thinking
         )
-        assert has_heading or has_motion_rewrite, agent
+        has_role_firewall = (
+            "never on-screen content" in role.lower()
+            or "scheduling metadata is never on-screen" in role.lower()
+        )
+        assert has_heading or has_motion_rewrite or has_role_firewall, agent
     planner = (prompts / "clip_planner_agent" / "3_thinking.md").read_text(encoding="utf-8")
     assert "Nothing you author is on-screen text" in planner
     assert "cast_state" in planner
     assert "location_reference" in planner
-    acting = (prompts / "video_acting_agent" / "3_thinking.md").read_text(encoding="utf-8")
-    assert "Nothing you author is on-screen text" in acting
+    acting_role = (prompts / "video_acting_agent" / "1_role.md").read_text(encoding="utf-8")
+    assert "never on-screen content" in acting_role.lower()
     motion = (prompts / "video_motion_agent" / "3_thinking.md").read_text(encoding="utf-8")
-    assert "timestamps as visible content" in motion
+    assert "mistaken for visible labels" in motion
