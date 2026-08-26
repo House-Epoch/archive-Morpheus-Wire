@@ -4,7 +4,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, c
 
 ## Output shape
 
-Emit exactly one expansion node: `exp_0001`.
+Mint exactly one node: `exp_main`. That node is the expansion. There is no second node, no numbered option, and no roster of alternatives.
 
 The authored substance is the **full expanded story** in continuous prose stored in `body`.
 
@@ -16,13 +16,10 @@ This is not a synopsis field. This is not a compact treatment field. `body` cont
 
 | Field | Req | Contents |
 |---|---|---|
-| `cid` | yes | `exp_0001` |
+| `cid` | yes | always `exp_main` |
 | `body` | yes | complete expanded novel-like story prose |
-| `source_basis` | yes | literal marker identifying the supplied material as the story basis |
-| `freedom` | yes | `strict`, `balanced`, or `creative` |
-| `edges[]` | yes | empty unless the shared envelope structurally requires otherwise |
 
-The node may carry standard envelope tags required by the OUTPUT mandate.
+The node may carry standard envelope tags required by the OUTPUT mandate. Do not add `source_basis`, option lists, or any second expansion node.
 
 ## Body requirements
 
@@ -98,7 +95,8 @@ It is incomplete if:
 - Expanding mostly sideways into unrelated subplots while leaving the given moments thin
 - Avoiding dialogue by merely reporting conversations that should be dramatized
 - Artificially chopping dialogue for an external format
-- Emitting anything except the one expansion node
+- Emitting anything except the one `exp_main` node
+- Using `exp_0001` or any other cid
 - Fake source extents or evidence
 - BALANCED changing established major outcomes, central relationships, or story identity
 - Prose so thin that it merely paraphrases the original prompt without materially developing it

@@ -208,6 +208,9 @@ _TABLE: tuple[Namespace, ...] = (
     # `diagnose` reading the namespace's rows, not in a form here: `aes_`
     # deliberately PERMITS a second register, so a SINGLETON form would need a
     # per-namespace flag that exactly one row would ever set.
+    # Exactly one node, `exp_main` — the expanded user prompt as free prose.
+    # NAMED, not ordinal: a bare `exp_0001` is a sequence slot, not the single
+    # expansion this optional wave exists to write.
     Namespace("exp_", NAMED, None, "expand_prompt_agent", "0.5", None),
     Namespace("syn_", NAMED, None, "synopsis_agent", "1", None),
     Namespace("aes_", NAMED, None, "aesthetic_agent", "1", None),

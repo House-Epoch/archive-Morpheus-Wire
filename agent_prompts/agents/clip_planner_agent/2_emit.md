@@ -5,22 +5,12 @@ Agent: `clip_planner_agent`.
 ## Only output
 Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only fields allowed by this contract plus the mandated envelope keys/diagnostics.
 
-## Prerequisite
+## Input
 
-The assigned container must already include its canonical Wave 8 video package and the exact opener `video_` leaf you are allowed to patch.
-
-You do not mint `video_` leaves and you do not derive their ids from frames, scenes, pages, cuts, or naming convention guesses.
-
-If the canonical opener leaf is absent, malformed, or belongs to a different container:
-
-- emit no `video_clip_plan_v2` patch;
-- report the missing prerequisite through the standard problem/diagnostic surface allowed by the global output mandate;
-- do not fabricate a patch target or partial plan.
-
-That condition is an upstream packaging failure, not a creative planning task.
+This call is one container (`scene_` / `page_` / `cut_`) and its ordered approved frames. Plan clips from that frame sequence. A missing Wave 8 `video_` leaf is not a reason to stop.
 
 ## You patch
-Mint nothing. Patch the canonical opener `video_` leaf supplied for this container. Owned field: `video_clip_plan_v2` only.
+Mint nothing. Patch `video_{first approved frame cid}` — the mailbox for this container's clip plan. Owned field: `video_clip_plan_v2` only.
 
 ## Field contract
 
@@ -84,9 +74,8 @@ Pack slots onto clips as follows:
 
 ## Fail conditions
 - Empty body, markdown, or anything that is not one parseable JSON object
-- Attempting to patch when the canonical Wave 8 opener `video_` leaf is absent
-- Inventing/guessing a `video_` patch target
-- Patching any field but `video_clip_plan_v2`, or wrong/non-opener `video_` leaf
+- Inventing/guessing a `video_` patch target other than `video_{first approved frame}`
+- Patching any field but `video_clip_plan_v2`, or a later sibling `video_` leaf
 - Frame owned twice / skipped / non-consecutive; missing opening anchor
 - Choosing too little primary + extension capacity for the 10s-per-15-word speech rate
 - Bunching `spk_` / `dlgx_` slots instead of placing them evenly in ledger order

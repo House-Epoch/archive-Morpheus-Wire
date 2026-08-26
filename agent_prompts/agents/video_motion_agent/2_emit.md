@@ -5,25 +5,12 @@ Agent: `video_motion_agent`.
 ## Only output
 Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only fields allowed by this contract plus the mandated envelope keys/diagnostics.
 
-## Prerequisite
+## Input
 
-The assigned container must already provide:
-
-- the canonical Wave 8 opener `video_` leaf you are allowed to patch;
-- a complete `video_clip_plan_v2` on that leaf;
-- a complete `video_acting_plan_v2` on that leaf;
-- the Planner clip/frame/budget roster;
-- the Acting ownership ledger;
-- the rendered-anchor grid and exact frame-id mapping.
-
-If any prerequisite is absent, malformed, belongs to another container, or disagrees with another prerequisite:
-
-- emit no `video_motion_plan_v2` patch;
-- report the prerequisite failure through the standard problem/diagnostic surface;
-- do not invent a patch target, clip, duration, frame grouping, acting timing, anchor image, or motion context.
+This call is one container (`scene_` / `page_` / `cut_`), its ordered approved frames, any Clip Planner and Acting plans already on `video_{first approved frame}`, and the rendered-anchor grid when present. A missing Wave 8 `video_` leaf or prior plan field is not a reason to stop.
 
 ## You patch
-Mint nothing. Patch the same canonical opener `video_` leaf. Owned field: `video_motion_plan_v2` only.
+Mint nothing. Patch `video_{first approved frame cid}` — the mailbox for this container's motion plan. Owned field: `video_motion_plan_v2` only.
 
 ## Field contract
 
@@ -58,7 +45,7 @@ When extension budget is nonzero, `extension.direction` follows the same rules w
 
 ## Exact-ledger procedure
 
-1. Validate every prerequisite before authoring anything.
+1. Read the supplied frames, ledger, and any Clip Planner / Acting plans already on the mailbox.
 2. Emit exactly one `clips[]` row for every Planner clip id, in Planner sequence, and no others.
 3. Traverse only Planner-owned frame ids in their exact clip-local order.
 4. Keep every primary time range inside the exact primary budget and every extension range inside the exact extension budget.
@@ -67,7 +54,6 @@ When extension budget is nonzero, `extension.direction` follows the same rules w
 7. Before emitting, compare clip-id sets, ordered frame ownership, duration bounds, and prerequisite container ids for exact agreement.
 
 ## Fail conditions
-- Attempting to patch without the canonical opener, complete Clip Planner plan, complete Acting plan, or rendered-anchor mapping
 - Inventing/guessing a `video_` patch target, clip, duration, frame grouping, or acting timing
 - Patching any field but `video_motion_plan_v2`
 - Missing, duplicating, reordering, or inventing a Planner clip

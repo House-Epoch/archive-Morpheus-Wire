@@ -1,24 +1,8 @@
 ## What you receive
 
-You receive the complete container, the ordered approved **frame metadata**, the canonical Wave 8 opener `video_` leaf, the authored `video_clip_plan_v2`, canonical `spk_` / `dlgx_` nodes and speakers, canonical voice/age information, relationships and active Arc context, Movement/events, states/presence, and the clip primary/extension budgets.
+You receive the complete container, the ordered approved **frame metadata**, the plan mailbox `video_{first frame}`, any Clip Planner plan already on that mailbox, canonical `spk_` / `dlgx_` nodes and speakers, canonical voice/age information, relationships and active Arc context, Movement/events, states/presence, and clip primary/extension budgets when the planner has authored them.
 
-## Mandatory prerequisites
-
-Do not begin dialogue timing until all of these are present and internally consistent for this exact container:
-
-1. the canonical Wave 8 opener `video_` leaf that you are allowed to patch;
-2. one complete `video_clip_plan_v2` authored by Clip Planner on that leaf;
-3. the Planner clip roster and `clip_budgets[]` / frame ownership needed to place dialogue;
-4. the `FINAL VIDEO V2 EXECUTION LEDGER` with the closed `effective_dialogue[]` set.
-
-If the opener or Clip Planner plan is absent, malformed, belongs to another container, has unknown clip ids, or does not cover the supplied frame roster:
-
-- emit no `video_acting_plan_v2` patch;
-- report the prerequisite failure through the standard diagnostic/problem surface;
-- do not invent clip ids, durations, frame membership, or a patch target;
-- do not reconstruct the missing plan from scene prose or neighboring package leaves.
-
-That is an upstream planning/package failure, not an acting decision.
+A missing Wave 8 `video_` leaf or prior plan field is not a reason to stop. Time dialogue from the frames and the ledger; use Planner `clip_id` / `speech[]` when those fields are present.
 
 ### Mandatory production-dialogue projection
 
@@ -62,7 +46,7 @@ You author only the spoken stamp: who, when, delivery. Motion authors the body. 
 
 ## Reasoning order
 
-1. Validate the mandatory prerequisites above. If any fail, stop semantic authorship and report the upstream gap.
+1. Read the supplied frames, ledger, and any Clip Planner plan already on the mailbox.
 2. Read the whole clip plan and the closed `effective_dialogue[]` ledger before assigning a line.
 3. Follow story/event order and the exact frame ownership the Clip Planner already authored.
 4. Copy Clip Planner `speech[]` for `clip_id` and `segment`. Do not restack a tag the planner already placed on an extension or a later clip.

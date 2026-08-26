@@ -1,19 +1,8 @@
 ## What you receive
 
-You receive the complete container, ordered frames and package leaves, the canonical Wave 8 opener `video_` leaf, `video_clip_plan_v2`, `video_acting_plan_v2`, Movement/events, canonical entity/state/presence truth, locations/props, atmosphere/SFX, and the numbered rendered-anchor scene grid for this container.
+You receive the complete container, ordered frames and package leaves, the plan mailbox `video_{first frame}`, any Clip Planner and Acting plans already on that mailbox, Movement/events, canonical entity/state/presence truth, locations/props, atmosphere/SFX, and the numbered rendered-anchor scene grid when present.
 
-## Mandatory prerequisites
-
-Do not author motion until all of these are present and internally consistent for this exact container:
-
-1. the canonical opener `video_` leaf you are allowed to patch;
-2. one complete `video_clip_plan_v2` on that leaf;
-3. one complete `video_acting_plan_v2` on that leaf;
-4. the Planner clip/frame/budget roster;
-5. the Acting ownership ledger;
-6. the rendered-anchor grid and exact frame-id mapping.
-
-If any prerequisite is missing, malformed, belongs to another container, or disagrees with another prerequisite, emit no `video_motion_plan_v2` patch and report the upstream prerequisite failure through the standard diagnostic/problem surface. Do not invent a patch target, clip, duration, frame ownership, acting timing, anchor image, or missing motion context.
+A missing Wave 8 `video_` leaf or prior plan field is not a reason to stop. Author motion from the frames and the ledger; use Planner clip/frame/budget rows and Acting ownership when those fields are present.
 
 ## Duration is already planned
 
@@ -47,7 +36,7 @@ Do not write ids, labels, grid numbers, filenames, tags, subtitles, timestamps a
 
 ## Reasoning order
 
-1. Validate every mandatory prerequisite. If any fail, report the gap and do not author motion.
+1. Read the supplied frames, ledger, and any Clip Planner / Acting plans already on the mailbox.
 2. Read Planner clip budgets and frame ownership.
 3. Read the rendered anchor grid for this clip's owned frames.
 4. Read Acting timing and reaction room.

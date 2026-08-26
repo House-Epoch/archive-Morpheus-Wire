@@ -1,28 +1,40 @@
-"""Motion must not spend a call on an incomplete Acting ledger."""
+"""Motion still receives a packed payload when Acting's ledger is incomplete."""
 from __future__ import annotations
 
 import asyncio
+import json
 import tempfile
 from pathlib import Path
 
 from storyatom.agents.runner import call_agent
 from storyatom.context.assembly import Payload
+from storyatom.llm.client import LlmResult
 from storyatom.store.db import Store
 from storyatom.waves.spec import AGENTS
 from storyatom.package.speech_tags import assemble_speech_tags
 from storyatom.package.video_contract import video_agent_intake_problems
 
 
-class _NeverCalledClient:
+class _CapturingClient:
     def __init__(self) -> None:
         self.calls = 0
+        self.user = ""
 
-    async def chat_json(self, *_args, **_kwargs):  # pragma: no cover - guard only
+    async def chat_json(self, _system, _user, **_kwargs):
         self.calls += 1
-        raise AssertionError("invalid Acting intake must block before provider spend")
+        self.user = _user
+        return LlmResult(
+            content=json.dumps({"patches": [], "has_more": False}),
+            model="grok-test",
+            finish_reason="stop",
+            input_tokens=1,
+            output_tokens=1,
+            provider="xai",
+            usage_raw={},
+        )
 
 
-def test_motion_preflight_rejects_acting_that_omits_canonical_dialogue() -> None:
+def test_motion_is_called_when_acting_omits_canonical_dialogue() -> None:
     with tempfile.TemporaryDirectory() as temp:
         store = Store(Path(temp) / "store.sqlite", "video-v2-preflight")
         try:
@@ -81,17 +93,16 @@ def test_motion_preflight_rejects_acting_that_omits_canonical_dialogue() -> None
                     },
                 },
             )
-            client = _NeverCalledClient()
+            client = _CapturingClient()
             payload = Payload(system="system", user="user", segments=[], prefix_hash="hash", images=[])
             result = asyncio.run(call_agent(
                 spec=AGENTS["video_motion_agent"], payload=payload, client=client,
                 store=store, run="r", subject=scene,
             ))
-            assert result.parsed is False
-            assert result.usage["finish_reason"] == "preflight_blocked"
-            assert result.usage["input_tokens"] == 0
-            assert any("spk_dlg_0001_0001 is missing from the Acting ownership ledger" in problem for problem in result.problems)
-            assert client.calls == 0
+            assert client.calls == 1
+            assert "VIDEO V2 CONTAINER CONTEXT" in client.user
+            assert "spk_dlg_0001_0001" in client.user
+            assert result.usage.get("finish_reason") != "preflight_blocked"
         finally:
             store.close()
 

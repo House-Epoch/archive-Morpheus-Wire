@@ -21,15 +21,6 @@ from storyatom.store.db import Store
 from storyatom.waves.spec import AGENTS
 
 
-class _NeverCalledClient:
-    def __init__(self) -> None:
-        self.calls = 0
-
-    async def chat_json(self, *_args, **_kwargs):  # pragma: no cover - guard only
-        self.calls += 1
-        raise AssertionError("video preflight failure must not reach the provider")
-
-
 class _CapturingClient:
     def __init__(self, response: dict) -> None:
         self.response = response
@@ -199,17 +190,47 @@ class VideoV2IntakeTests(unittest.TestCase):
         }), encoding="utf-8")
         return first, second
 
-    def test_acting_never_calls_provider_without_clip_planner_emit(self) -> None:
-        client = _NeverCalledClient()
+    def test_clip_planner_intake_uses_scene_frames_without_wave8_video_leaf(self) -> None:
+        self.store.write_node(
+            cid="scene_0002", type="scene", wave="4", authored_by="scene_agent", run="r",
+            fields={"delivery_order": 2},
+        )
+        frame_id = "frame_scene_0002_0001"
+        self.store.write_node(
+            cid=frame_id, type="frame", wave="6", authored_by="frame_agent", run="r",
+            fields={
+                "container_id": "scene_0002",
+                "delivery_order": 1,
+                "evt_id": "evt_0009",
+            },
+        )
+        self.assertIsNone(self.store.node(f"video_{frame_id}"))
+        packed = _video_graph_context(
+            self.store, "scene_0002", None, "user", "clip_planner_agent"
+        )
+        mailbox = self.store.node(f"video_{frame_id}")
+        self.assertIsNotNone(mailbox)
+        self.assertEqual((mailbox.fields or {}).get("picture"), frame_id)
+        self.assertIn(frame_id, packed)
+
+    def test_acting_is_called_without_clip_planner_emit(self) -> None:
+        opener = f"video_{self.frames[0]}"
+        client = _CapturingClient({
+            "patches": [{
+                "cid": opener,
+                "field": "video_acting_plan_v2",
+                "value": self._acting_plan(),
+            }],
+            "has_more": False,
+        })
         result = asyncio.run(call_agent(
             spec=AGENTS["video_acting_agent"], payload=self._payload(), client=client,
             store=self.store, run="r", subject="scene_0001",
         ))
-        self.assertFalse(result.parsed)
-        self.assertEqual(result.usage["input_tokens"], 0)
-        self.assertEqual(result.usage["finish_reason"], "preflight_blocked")
-        self.assertTrue(any("video_clip_plan_v2 is missing" in item for item in result.problems))
-        self.assertEqual(client.calls, 0)
+        self.assertEqual(client.calls, 1)
+        self.assertIn("VIDEO V2 CONTAINER CONTEXT", client.user)
+        self.assertIn(self.frames[0], client.user)
+        self.assertNotEqual(result.usage.get("finish_reason"), "preflight_blocked")
 
     def test_acting_receives_closed_effective_dialogue_and_budget_ledger(self) -> None:
         self._seed_reworded_dialogue()
@@ -382,16 +403,25 @@ class VideoV2IntakeTests(unittest.TestCase):
             acting,
         )
 
-    def test_motion_never_calls_provider_until_acting_emit_exists(self) -> None:
+    def test_motion_is_called_without_acting_emit(self) -> None:
         opener = f"video_{self.frames[0]}"
         self.store.patch_field(opener, "video_clip_plan_v2", self._clip_plan(), author="clip_planner_agent", run="r")
-        client = _NeverCalledClient()
+        client = _CapturingClient({
+            "patches": [{
+                "cid": opener,
+                "field": "video_motion_plan_v2",
+                "value": self._motion_plan(),
+            }],
+            "has_more": False,
+        })
         result = asyncio.run(call_agent(
             spec=AGENTS["video_motion_agent"], payload=self._payload(), client=client,
             store=self.store, run="r", subject="scene_0001",
         ))
-        self.assertTrue(any("video_acting_plan_v2 is missing" in item for item in result.problems))
-        self.assertEqual(client.calls, 0)
+        self.assertEqual(client.calls, 1)
+        self.assertIn("VIDEO V2 CONTAINER CONTEXT", client.user)
+        self.assertIn("video_clip_plan_v2", client.user)
+        self.assertNotEqual(result.usage.get("finish_reason"), "preflight_blocked")
 
     def test_redundant_planner_event_hints_do_not_block_acting(self) -> None:
         opener = f"video_{self.frames[0]}"
@@ -574,18 +604,27 @@ class VideoV2IntakeTests(unittest.TestCase):
         self.assertIn(f"cell 1: frame `{self.frames[0]}`", motion_client.user)
         self.assertEqual(first.is_file() and second.is_file(), True)
 
-    def test_predecessor_container_mismatch_blocks_paid_call(self) -> None:
+    def test_predecessor_container_mismatch_still_calls_acting(self) -> None:
         opener = f"video_{self.frames[0]}"
         wrong = self._clip_plan()
         wrong["container_id"] = "scene_0002"
         self.store.patch_field(opener, "video_clip_plan_v2", wrong, author="clip_planner_agent", run="r")
-        client = _NeverCalledClient()
+        client = _CapturingClient({
+            "patches": [{
+                "cid": opener,
+                "field": "video_acting_plan_v2",
+                "value": self._acting_plan(),
+            }],
+            "has_more": False,
+        })
         result = asyncio.run(call_agent(
             spec=AGENTS["video_acting_agent"], payload=self._payload(), client=client,
             store=self.store, run="r", subject="scene_0001",
         ))
-        self.assertTrue(any("belongs to scene_0002" in item for item in result.problems))
-        self.assertEqual(client.calls, 0)
+        self.assertEqual(client.calls, 1)
+        self.assertIn("VIDEO V2 CONTAINER CONTEXT", client.user)
+        self.assertIn("scene_0002", client.user)
+        self.assertNotEqual(result.usage.get("finish_reason"), "preflight_blocked")
 
 
 if __name__ == "__main__":

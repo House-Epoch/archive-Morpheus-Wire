@@ -2,7 +2,8 @@
 
 This module validates whether prior agent emits are usable by the next layer.
 It never repairs or coerces agent output. A malformed authored value remains a
-problem and blocks the next paid call rather than being rewritten into shape.
+problem on emit rather than being rewritten into shape. Intake helpers inspect
+prior-layer shape; they do not block packing or the provider call.
 """
 from __future__ import annotations
 
@@ -113,6 +114,43 @@ def canonical_video_context(
     pictures = _pictures_for_container(view, subject)
     opener = view.node(f"video_{pictures[0].cid}") if pictures else None
     return view, pictures, opener
+
+
+def ensure_video_plan_mailbox(
+    store: Any,
+    subject: str | None,
+    scope: str | None = None,
+    *,
+    run: str = "mailbox",
+) -> Any | None:
+    """Guarantee a ``video_{first picture}`` mailbox for this container's clip plan.
+
+    Clip Planner authors from the scene's approved frames. The ``video_`` leaf is
+    only the patch target those later Video layers share. If wave-8 assemble did
+    not write it, mint the same mechanical mailbox so planning can proceed.
+    """
+    view, pictures, opener = canonical_video_context(store, subject, scope)
+    if opener is not None or not pictures or not subject:
+        return opener
+    picture = pictures[0]
+    cid = f"video_{picture.cid}"
+    writer = getattr(store, "base", store)
+    writer.write_node(
+        cid=cid,
+        type="video",
+        wave="8",
+        authored_by="assemble",
+        run=run,
+        scope=getattr(picture, "scope", None),
+        fields={
+            "of": f"media_{picture.cid}",
+            "picture": picture.cid,
+            "kind": "video",
+            "container_id": subject,
+        },
+        tags={"wave": "8", "kind": "render", "authored_by": "assemble"},
+    )
+    return view.node(cid) or writer.node(cid)
 
 
 def _ids(value: Any, *prefixes: str) -> list[str]:
@@ -790,7 +828,7 @@ def video_agent_intake_problems(
     subject: str | None,
     scope: str | None = None,
 ) -> list[str]:
-    """Find structural reasons a layered Video agent must not be called yet."""
+    """Inspect prior Video-layer shape for diagnostics. Never a call blocker."""
     if agent_name not in VIDEO_LAYER_FIELDS:
         return []
     if not subject:
@@ -800,9 +838,11 @@ def video_agent_intake_problems(
     except Exception as exc:
         return [f"{agent_name}: could not resolve canonical video intake for {subject}: {type(exc).__name__}: {exc}"]
     if not frames:
-        return [f"{agent_name}: {subject} has no approved pictures; no video agent call is valid"]
+        return []
     if opener is None:
-        return [f"{agent_name}: canonical opener video_{frames[0].cid} is missing; wave 8 package leaves must exist before layered Video"]
+        opener = ensure_video_plan_mailbox(store, subject, scope)
+        if opener is None:
+            return []
 
     fields = dict(opener.fields or {})
     problems: list[str] = []
@@ -877,6 +917,7 @@ __all__ = [
     "VIDEO_LAYER_FORMATS",
     "VIDEO_LAYER_REQUIRES",
     "canonical_video_context",
+    "ensure_video_plan_mailbox",
     "effective_dialogue_row",
     "effective_dialogue_rows",
     "effective_spoken_dialogue",

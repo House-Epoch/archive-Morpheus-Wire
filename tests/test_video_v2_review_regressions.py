@@ -37,8 +37,7 @@ def _write(
 
 def test_layered_video_patch_mandate_targets_only_canonical_video_opener() -> None:
     mandate = _patch_mandate(AGENTS["clip_planner_agent"])
-    assert "canonical" in mandate
-    assert "opening `video_`" in mandate or "opener" in mandate
+    assert "mailbox" in mandate
     assert "video_{first approved picture cid}" in mandate
     assert "frame_scene_0012_0003" not in mandate
     assert "position" not in mandate

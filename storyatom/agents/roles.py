@@ -563,10 +563,11 @@ patch on the canonical opening `video_` leaf.
 **This is the only allowed output.** Return **one** JSON object and nothing else:
 no markdown fence, no commentary, no preface, no trailer, no second object.
 
-You mint nothing. You patch **exactly one existing `video_` node**: the canonical
-opener for the complete container, `video_{{first approved picture cid}}`.
-Do not patch a `frame_`, `panel_`, scene/page/cut container, or later sibling
-`video_` leaf.
+You mint nothing. You patch **exactly one `video_` node**: the plan mailbox
+for this container, `video_{{first approved picture cid}}`. Clip Planner
+authors from the container's frames; that leaf is only where the plan is
+stored. Do not patch a `frame_`, `panel_`, scene/page/cut container, or later
+sibling `video_` leaf.
 
 ```json
 {{

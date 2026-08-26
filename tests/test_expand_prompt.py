@@ -33,6 +33,14 @@ class ExpandPromptDispatchTests(unittest.TestCase):
         self.assertFalse(policy.runs_expand_prompt())
         self.assertEqual(agents_for("0.5", policy), [])
 
+    def test_emit_is_one_named_prose_node(self) -> None:
+        from storyatom.agents.roles import default_prompts
+
+        pack = default_prompts().authored_pack("expand_prompt_agent")
+        self.assertIn("always `exp_main`", pack)
+        self.assertIn("There is no second node, no numbered option", pack)
+        self.assertIn("Using `exp_0001`", pack)
+
 
 if __name__ == "__main__":
     unittest.main()

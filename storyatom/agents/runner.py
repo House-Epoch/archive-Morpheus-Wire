@@ -13,6 +13,7 @@ and must resolve inside the owning project. Acting remains graph-only.
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -35,8 +36,8 @@ from storyatom.package.video_contract import (
     canonical_video_context,
     effective_dialogue_rows,
     effective_speech_tags,
+    ensure_video_plan_mailbox,
     video_agent_emit_problems,
-    video_agent_intake_problems,
 )
 from storyatom.store.db import LockedFieldError, Store
 from storyatom.waves.spec import PATCH_TARGETS, PATCHES, ROSTER_PLAN, VIDEO_AGENT_NAMES, AgentSpec
@@ -53,6 +54,20 @@ __all__ = [
 TRUNCATED_FINISH_REASON = "length"
 TEMPERATURE = 0.65
 MAX_TOKENS = 32_768
+
+
+def _sampling_temperature(requested: float) -> float:
+    """Use ``STORYATOM_TEMPERATURE`` when set; otherwise the caller's value."""
+    raw = os.environ.get("STORYATOM_TEMPERATURE", "").strip()
+    if not raw:
+        return requested
+    try:
+        value = float(raw)
+    except ValueError:
+        return requested
+    if value < 0 or value > 2:
+        return requested
+    return value
 _WAVE_TAG = "wave"
 _KIND_TAG = "kind"
 _AUTHOR_TAG = "authored_by"
@@ -300,6 +315,7 @@ def _video_graph_context(
     if not subject:
         return user_text
     try:
+        ensure_video_plan_mailbox(store, subject, scope)
         view, pictures, opener = canonical_video_context(store, subject, scope)
     except Exception as exc:
         return user_text + (
@@ -628,21 +644,6 @@ def _rendered_video_context(
     return user_text + "\n\n" + "\n".join(lines), parts
 
 
-def _preflight_usage(spec: AgentSpec, payload: Payload) -> dict[str, Any]:
-    return {
-        "agent": spec.name,
-        "wave": spec.wave,
-        "tier": spec.model,
-        "model": "",
-        "provider": "",
-        "finish_reason": "preflight_blocked",
-        "input_tokens": 0,
-        "output_tokens": 0,
-        "prefix_hash": payload.prefix_hash,
-        "raw": {},
-    }
-
-
 async def call_agent(
     *,
     spec: AgentSpec,
@@ -660,20 +661,10 @@ async def call_agent(
     subject: str | None = None,
 ) -> AgentResult:
     """Send one call and persist only structurally valid authored writes."""
+    temperature = _sampling_temperature(temperature)
     user_text = payload.user
     images = payload.images or None
     if spec.name in VIDEO_AGENT_NAMES:
-        intake_problems = video_agent_intake_problems(store, spec.name, subject, scope)
-        if intake_problems:
-            return AgentResult(
-                [],
-                {},
-                _preflight_usage(spec, payload),
-                payload.prefix_hash,
-                False,
-                parsed=False,
-                problems=intake_problems,
-            )
         user_text = _video_graph_context(
             store, subject, scope, user_text, spec.name
         )
