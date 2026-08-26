@@ -112,13 +112,35 @@ The correct index is complete when:
 
 There is no project-frame-budget reasoning here. Scene Agent later selects from the `chr_` spine.
 
-## Speech
+## Speech is a hard temporal boundary
 
-Each `spk_` is a candidate for its own `chr_`.
+Every existing `spk_` must receive **exactly one dedicated `chr_`**.
 
-Read the speech-tag registry in source order. For every tag, identify the parallel happening — the action, stance, attention, reaction, or spatial motion occurring while those words are spoken. If that happening can stand independently of the adjacent tag, give it its own `chr_`, put that one `spk_` on `dialogue[]`, and write `line` as the parallel happening in ids. Do not copy or paraphrase the spoken words into `line`.
+This is not a preference and not a candidate split. `spk_` already represents a mechanically bounded temporal speech unit, capped upstream so dialogue does not become too dense for the story-time spaces that consume it. Chrono must preserve that temporal grain instead of recombining adjacent speech chunks into a larger conversation event.
 
-Attach more than one `spk_` to the same `chr_` only when the parallel happening is one inseparable motion at the same instant. Consecutive spoken turns are usually separate happenings even inside one conversation.
+Therefore:
+
+- one `spk_` -> exactly one speech-bearing `chr_`;
+- one speech-bearing `chr_` -> exactly one `spk_` in `dialogue[]`;
+- never place two or more `spk_` ids on the same `chr_`;
+- never leave an existing `spk_` unclaimed;
+- never claim one `spk_` on more than one `chr_`;
+- non-speech `chr_` happenings may appear before, between, or after speech-bearing `chr_` as the lived story requires.
+
+Read the `spk_` registry in source order. For each tag, author the dedicated canonical happening that occupies the same temporal slot. `line` must describe the **parallel happening** while that speech unit is delivered: what the speaker or room is doing, what attention or stance changes, what response pressure lands, or what dramatic condition exists during those words. Do not copy or paraphrase the spoken words into `line`.
+
+The speech tag itself defines a temporal boundary even when the surrounding physical action is continuous. Two adjacent `spk_` chunks spoken by the same person without a large physical change are still two canonical speech-time happenings because downstream timing, acting, reaction, and video duration need those bounded intervals separately.
+
+A speaker change is an especially strong boundary, but the one-`spk_` rule applies even without one. If a longer utterance was mechanically divided into two `spk_`, Chrono preserves both temporal units as two adjacent `chr_` rather than deciding they are spiritually one speech.
+
+Example:
+
+- `spk_0041` -> `chr_0078`: `cast_bowen confronts cast_publisher across the table as the accusation lands`
+- `spk_0042` -> `chr_0079`: `cast_bowen holds the confrontation and presses the point without yielding`
+- a physical reaction may then become `chr_0080` with `dialogue[]: []`
+- `spk_0043` -> `chr_0081`: `cast_publisher answers defensively as attention shifts back to him`
+
+The exact prose of the lines above is illustrative. The invariant is not.
 
 When a canonical happening is meaningfully verbal but the source supplies no playable line, write the event as the verbal action itself and leave `dialogue[]` empty for DLGX to author later.
 
@@ -128,7 +150,7 @@ Examples:
 - `cast_dean agrees to yield the hour`
 - `cast_freeman gives the musicians rehearsal direction`
 
-Chrono owns that the interaction happened. DLGX owns the actual words — **at most fifteen words per `dlgx_` row**, with longer exchanges split across multiple rows and/or adjacent `chr_` happenings.
+Chrono owns that the interaction happened and the dedicated temporal slot for every existing `spk_`. DLGX owns authored words for verbal windows that have no source speech.
 
 Do not leave an interaction mute merely because the source narrated it without quotation marks.
 
@@ -158,7 +180,11 @@ Before emitting, verify:
 - developed story material permitted by the freedom tier has not been suppressed merely because it lacked explicit source rows;
 - sentence-level summaries have been opened where the lived story contains multiple meaningful happenings;
 - distinct decisions/actions/reactions/consequences/time changes/location changes have not been fused into summary bullets;
-- every existing `spk_` is placed exactly once, each treated as a candidate for its own `chr_` whose `line` names the parallel happening;
+- every existing `spk_` appears exactly once across the chronology;
+- every speech-bearing `chr_` contains exactly one `spk_` and never a list of multiple speech tags;
+- the number of speech-bearing `chr_` is exactly the number of existing `spk_` tags;
+- non-speech canonical happenings are inserted wherever story motion requires them rather than being suppressed to maintain a speech-only rhythm;
+- each speech-bearing `chr_.line` describes the parallel happening rather than the spoken text;
 - verbal interactions without source wording remain explicit verbal-action windows for DLGX;
 - every `chr_` has the correct lane and story order;
 - authored events carry honest provenance rather than fabricated source evidence;
