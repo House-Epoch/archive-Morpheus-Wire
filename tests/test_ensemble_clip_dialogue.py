@@ -74,7 +74,7 @@ def _fake_context(
         log_ok=lambda *_args: None,
         log_warn=lambda *_args: None,
         transcribe_video_audio=transcribe,
-        dialogue_transcription_can_track=lambda **_kwargs: True,
+        dialogue_transcription_can_track=whisper_check.dialogue_transcription_can_track,
         dialogue_completion_after_transcript=whisper_check.dialogue_completion_after_transcript,
         extend_video_clip_from_tail=extend,
         project_relative_path=lambda project_dir, path: str(path),
