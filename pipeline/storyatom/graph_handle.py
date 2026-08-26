@@ -68,15 +68,19 @@ def _text(value: Any) -> str:
     return str(value).strip()
 
 
+SPOKEN_LINE_PREFIXES = ("spk_", "dlgx_", "dlg_")
+
+
 def _is_spoken_line_id(value: Any) -> bool:
-    """True for extracted ``dlg_`` *and* authored ``dlgx_`` line ids.
+    """True for mechanical ``spk_``, native ``dlgx_``, and source ``dlg_`` ids.
 
     ``dlgx_…`` does **not** start with ``dlg_`` — the fourth character is
     ``x``, not ``_`` — so a ``startswith("dlg_")`` check silently drops every
-    extra line panel_agent placed as a balloon.
+    extra line panel_agent placed as a balloon. Downstream video can cite
+    both ``spk_`` chunks and native ``dlgx_``.
     """
     token = _text(value)
-    return token.startswith(("dlg_", "dlgx_"))
+    return token.startswith(SPOKEN_LINE_PREFIXES)
 
 
 def _authored_payload(node: dict[str, Any]) -> dict[str, Any]:
@@ -340,7 +344,7 @@ class StoryAtomGraph:
         return rows
 
     def dialogue(self) -> list[dict[str, Any]]:
-        return self.nodes("dlg_") + self.nodes("dlgx_")
+        return self.nodes("spk_") + self.nodes("dlgx_") + self.nodes("dlg_")
 
     def movements(self) -> list[dict[str, Any]]:
         return self.nodes("mov_")
@@ -1671,6 +1675,7 @@ def open_story_atom_graph(project_dir: Path | str) -> StoryAtomGraph:
 
 __all__ = [
     "PictureUnit",
+    "SPOKEN_LINE_PREFIXES",
     "StoryAtomGraph",
     "export_record_is_ready",
     "open_story_atom_graph",

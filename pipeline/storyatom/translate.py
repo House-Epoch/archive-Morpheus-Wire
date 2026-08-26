@@ -570,7 +570,7 @@ def _dialogue_ranges(story: dict[str, Any]) -> list[tuple[str, tuple[int, int] |
         if not isinstance(item, dict):
             continue
         raw_id = str(item.get("id") or item.get("cid") or item.get("dialogue_id") or "").strip()
-        if raw_id.startswith(("dlg_", "dlgx_")):
+        if raw_id.startswith(("spk_", "dlgx_", "dlg_")):
             # Keep SA machine ids verbatim (only normalize charset).
             dialogue_id = re.sub(r"[^a-z0-9_]+", "_", raw_id.lower()).strip("_")
         elif raw_id:
@@ -1884,7 +1884,7 @@ def _panel_dialogue(
     for raw in container.get("dialogue") or []:
         dialogue_id = ""
         lettering = "balloon"
-        if isinstance(raw, str) and raw.strip().startswith(("dlg_", "dlgx_")):
+        if isinstance(raw, str) and raw.strip().startswith(("spk_", "dlgx_", "dlg_")):
             dialogue_id = raw.strip()
         elif isinstance(raw, dict):
             dialogue_id = str(raw.get("id") or raw.get("dialogue_id") or "").strip()
@@ -1893,7 +1893,7 @@ def _panel_dialogue(
             ).strip() or "balloon"
         else:
             continue
-        if not dialogue_id.startswith(("dlg_", "dlgx_")):
+        if not dialogue_id.startswith(("spk_", "dlgx_", "dlg_")):
             continue
         # Skip if dialogue_block already claimed this id (avoid double balloons).
         if any(r.get("dialogue_id") == dialogue_id for r in rows):
