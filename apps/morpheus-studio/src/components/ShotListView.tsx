@@ -1,4 +1,4 @@
-import type { DialogueBlock, SkeletonPlan, StoryboardFrame, TimelineFrame } from '../types';
+import type { DialogueBlock, ScriptProjectionScene, SkeletonPlan, StoryboardFrame, TimelineFrame } from '../types';
 import {
   dialogueCaptionEntriesForOutlineItem,
   hasDialogueLinkForOutlineItem,
@@ -209,8 +209,8 @@ function sceneLabel(item: Record<string, unknown>, names?: Record<string, string
   const base = item.isPanel
     ? (number ? `Page ${number}` : textValue(item.sceneId) || 'Page')
     : number
-      ? (item.isBeat ? `Scene ${number}` : `Beat ${number}`)
-      : textValue(item.sceneId) || (item.isBeat ? 'Scene' : 'Beat');
+      ? (item.isBeat || item.frameId ? `Scene ${number}` : `Beat ${number}`)
+      : textValue(item.sceneId) || (item.isBeat || item.frameId ? 'Scene' : 'Beat');
   const timeOfDay = textValue(item.beatTimeOfDay);
   const location =
     textValue(item.beatPrimaryLocation) || displayName(textValue(item.locationId), names);
@@ -225,8 +225,27 @@ export function ShotListView({
   timelineFrames = [],
   entityNames,
 }: ShotListViewProps) {
-  const beatItems =
-    skeletonPlan?.outlineSections
+  const scriptScenes = skeletonPlan?.scriptProjection?.scenes ?? [];
+  const scriptFrameItems = scriptScenes.flatMap((scene: ScriptProjectionScene) => (
+    (scene.frames ?? []).map((frame) => ({
+      sceneId: scene.sceneId,
+      sceneNumber: scene.number,
+      beatPrimaryLocation: scene.location,
+      locationId: frame.locationId || scene.locationId,
+      localFrame: frame.localFrame,
+      frameId: frame.frameId,
+      description: frame.description,
+      actionSummary: frame.actionSummary || frame.description,
+      dialogue: frame.dialogue,
+      dialogueLines: frame.dialogueLines,
+      isBeat: false,
+      evtId: frame.evtId,
+      chrId: frame.chrId,
+    }))
+  ));
+  const beatItems = scriptFrameItems.length > 0
+    ? scriptFrameItems
+    : skeletonPlan?.outlineSections
       ?.find((section) => section.kind === 'beats')
       ?.items
       ?.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object')) ?? [];

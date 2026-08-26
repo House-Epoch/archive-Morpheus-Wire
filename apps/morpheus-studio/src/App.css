@@ -22943,6 +22943,26 @@ button.outline-section-item {
   line-height: 1.45;
 }
 
+.scene-chronicle {
+  display: grid;
+  gap: 14px;
+}
+
+.scene-chronicle-event {
+  display: grid;
+  gap: 10px;
+  padding: 14px 18px;
+  border-radius: 8px;
+  background: rgba(4, 8, 14, 0.82);
+}
+
+.scene-chronicle-text {
+  margin: 0;
+  color: rgba(238, 242, 249, 0.78);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
 .scene-dialogue-block {
   display: grid;
   grid-template-columns: 30% minmax(0, 1fr);

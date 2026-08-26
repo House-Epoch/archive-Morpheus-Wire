@@ -175,9 +175,16 @@ def test_outline_cards_read_the_chronicle_before_beats_exist() -> None:
         "the two bidders are named",
     ]
 
-    # Once beats exist they remain the source of the flow.
+    # Beats must never replace the chronicle once they exist.
     graph["beats"] = [
         {"beat_id": "beat_1", "scene_id": "scene_0001", "ordinal": 1,
          "initial_action": "Madame Chou raises her fan."}
     ]
-    assert direct_outline_scenes(graph)[0]["events"] == ["Madame Chou raises her fan."]
+    assert direct_outline_scenes(graph)[0]["events"] == [
+        "the pavilion is introduced",
+        "the two bidders are named",
+    ]
+    assert [item["chrId"] for item in direct_outline_scenes(graph)[0]["eventItems"]] == [
+        "chr_0001",
+        "chr_0002",
+    ]

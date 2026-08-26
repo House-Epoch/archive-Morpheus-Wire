@@ -46,50 +46,27 @@ function dedupeOutlineDialogue(lines: OutlineDialogueLine[]): OutlineDialogueLin
   return out;
 }
 
-function dialogueLines(scene: Scene): OutlineDialogueLine[] {
-  // Scene-level lines already roll up beat dialogue. Prefer them exclusively
-  // so we do not also paint the same lines from nested beat frames.
-  const graphLines = (scene.dialogueLines ?? [])
-    .map((line) => ({
-      dialogueId: textValue(line.dialogueId) || textValue((line as { dialogue_id?: string }).dialogue_id) || undefined,
-      speaker: textValue(line.speaker) || textValue((line as { speaker_id?: string }).speaker_id) || 'Dialogue',
-      text:
-        textValue(line.text) ||
-        textValue((line as { line?: string }).line) ||
-        textValue((line as { dialogue?: string }).dialogue),
-      performanceDirection:
-        textValue(line.performanceDirection) ||
-        textValue((line as { performanceNote?: string }).performanceNote) ||
-        undefined,
-    }))
-    .filter((line) => line.text);
-  if (graphLines.length > 0) return dedupeOutlineDialogue(graphLines);
-
-  if (scene.dialogueExcerpt?.text?.trim()) {
-    return dedupeOutlineDialogue([{
-      speaker: scene.dialogueExcerpt.speaker?.trim() || 'Dialogue',
-      text: scene.dialogueExcerpt.text.trim(),
-    }]);
-  }
-  const fallback: OutlineDialogueLine[] = [];
-  for (const beat of scene.frames ?? []) {
-    for (const line of beat.dialogueLines ?? []) {
-      const text = textValue(line.text) || textValue(line.dialogue) || textValue(line.line);
-      if (!text) continue;
-      fallback.push({
-        dialogueId: textValue(line.dialogueId) || undefined,
-        speaker: textValue(line.speaker) || textValue(line.speaker_id) || textValue(line.character) || 'Dialogue',
-        text,
-        performanceDirection: textValue(line.performanceDirection) || undefined,
-      });
-    }
-    // Skip free-text beat.dialogue when structured lines already contributed —
-    // it is often a collapsed copy of the first structured line.
-    if (!beat.dialogueLines?.length && beat.dialogue?.trim()) {
-      fallback.push({ speaker: 'Dialogue', text: beat.dialogue.trim() });
-    }
-  }
-  return dedupeOutlineDialogue(fallback);
+function asDialogueLine(line: Record<string, unknown> | OutlineDialogueLine): OutlineDialogueLine | null {
+  const text =
+    textValue((line as OutlineDialogueLine).text) ||
+    textValue((line as { line?: string }).line) ||
+    textValue((line as { dialogue?: string }).dialogue);
+  if (!text) return null;
+  return {
+    dialogueId:
+      textValue((line as OutlineDialogueLine).dialogueId) ||
+      textValue((line as { dialogue_id?: string }).dialogue_id) ||
+      undefined,
+    speaker:
+      textValue((line as OutlineDialogueLine).speaker) ||
+      textValue((line as { speaker_id?: string }).speaker_id) ||
+      'Dialogue',
+    text,
+    performanceDirection:
+      textValue((line as OutlineDialogueLine).performanceDirection) ||
+      textValue((line as { performanceNote?: string }).performanceNote) ||
+      undefined,
+  };
 }
 
 interface SceneOutlineCardProps {
@@ -109,7 +86,24 @@ export function SceneOutlineCard({ scene, entities = [] }: SceneOutlineCardProps
   ].filter(Boolean)));
   const title = textValue(scene.title) || textValue(scene.heading) || `Scene ${scene.number}`;
   const synopsis = textValue(scene.summary) || textValue(scene.synopsis) || textValue(scene.description) || textValue(scene.start);
-  const dialogue = dialogueLines(scene);
+  const eventItems = (scene.eventItems ?? []).map((event) => ({
+    chrId: textValue(event.chrId),
+    eventId: textValue(event.eventId),
+    text: textValue(event.text),
+    dialogue: dedupeOutlineDialogue(
+      (event.dialogue ?? [])
+        .map((line) => asDialogueLine(line as OutlineDialogueLine))
+        .filter((line): line is OutlineDialogueLine => Boolean(line)),
+    ),
+  }));
+  const chronicle = eventItems.length > 0
+    ? eventItems
+    : (scene.events ?? []).map((text) => ({
+      chrId: '',
+      eventId: '',
+      text: textValue(text),
+      dialogue: [] as OutlineDialogueLine[],
+    }));
 
   return (
     <article className="scene-outline-card" data-testid={`scene-outline-card-${scene.id}`}>
@@ -131,19 +125,26 @@ export function SceneOutlineCard({ scene, entities = [] }: SceneOutlineCardProps
         ) : null}
       </div>
 
-      {dialogue.length > 0 ? (
-        <div className="scene-dialogue-block" data-testid={`scene-dialogue-${scene.id}`}>
-          <div className="scene-dialogue-lines">
-            {dialogue.map((line, index) => (
-              <div className="scene-dialogue-line" key={line.dialogueId || `${line.speaker}-${index}`}>
-                <span>{displayName(line.speaker, names)}</span>
-                <p>
-                  {line.text}
-                  {line.performanceDirection ? <em>{line.performanceDirection}</em> : null}
-                </p>
-              </div>
-            ))}
-          </div>
+      {chronicle.length > 0 ? (
+        <div className="scene-chronicle" data-testid={`scene-chronicle-${scene.id}`}>
+          {chronicle.map((event, index) => (
+            <div
+              className="scene-chronicle-event"
+              key={event.eventId || event.chrId || `${scene.id}-event-${index}`}
+              data-testid="outline-chr-event"
+            >
+              {event.text ? <p className="scene-chronicle-text">{event.text}</p> : null}
+              {event.dialogue.map((line, lineIndex) => (
+                <div className="scene-dialogue-line" key={line.dialogueId || `${line.speaker}-${lineIndex}`}>
+                  <span>{displayName(line.speaker, names)}</span>
+                  <p>
+                    {line.text}
+                    {line.performanceDirection ? <em>{line.performanceDirection}</em> : null}
+                  </p>
+                </div>
+              ))}
+            </div>
+          ))}
         </div>
       ) : null}
     </article>
