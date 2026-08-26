@@ -403,5 +403,18 @@ describe('typed execution/readiness semantics', () => {
     };
     expect(isStoryAtomLeftoverWait(execution)).toBe(true);
     expect(isPipelineRecoveryWait(execution)).toBe(true);
+
+    const worker: WorkerStatus = {
+      id: 'video_generation',
+      name: 'Video render',
+      status: 'error',
+      progress: 85,
+      message: 'Some clips are waiting for Story Atom. Ready clips already rendered.',
+      execution,
+    };
+    const state = getWorkerDisplayState(project('generating_video'), [worker]);
+    expect(state.errorWorkers).toEqual([]);
+    expect(state.statusLabel).not.toBe('Needs attention');
+    expect(state.statusLabel).not.toBe('Issue');
   });
 });

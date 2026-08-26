@@ -322,18 +322,12 @@ def classify_job(
                 ),
             )
         if "waiting_for_story_atom" in codes:
-            payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
-            retry_targets = [
-                _text(item)
-                for item in (payload.get("retryTargets") or ())
-                if _text(item)
-            ]
             return JobClassification(
                 operation=operation,
                 stage=stage,
                 status=STATUS_WAITING,
-                blocking=True,
-                retryable=bool(retry_targets),
+                blocking=False,
+                retryable=False,
                 active=False,
                 reason_code="waiting_for_story_atom",
                 display_message=(
@@ -543,6 +537,14 @@ def _stage_completion(
         ready = _lane_ready(recovery, "references") or bool(facts.get("references_complete"))
         return ready, "references_complete"
     if stage == "script":
+        # script_generation occupies Story Atom waves 3 and 4. Beats alone
+        # must not open the script gate while picture leaves are still
+        # authoring — Studio reviews frames, not beats.
+        if "pictures_packaged" in facts or "stage4_packaged" in facts:
+            ready = bool(
+                facts.get("pictures_packaged") or facts.get("stage4_packaged")
+            )
+            return ready, "pictures_packaged"
         ready = _lane_ready(recovery, "script") or bool(facts.get("beats_compiled"))
         return ready, "beats_compiled"
     if stage == "frames":
@@ -582,6 +584,21 @@ def _workspace_status(
         return "complete"
     if _approved(approvals, "video"):
         return "generating_export"
+    # An in-flight job occupies its wave until the child exits. Beats landing
+    # mid-script, or leftover clip waits mid-produce, must not open a gate or
+    # flip the ProgressButton to retry.
+    if stages.get("video") and stages["video"].active_job_ids and _approved(
+        approvals, "timeline"
+    ):
+        return "generating_video"
+    if stages.get("frames") and stages["frames"].active_job_ids and _approved(
+        approvals, "script"
+    ):
+        return "generating_frames"
+    if stages.get("script") and stages["script"].active_job_ids and _approved(
+        approvals, "references"
+    ):
+        return "generating_script"
     video_ready = bool(stages.get("video") and stages["video"].completion_true)
     pages_ready = _lane_ready(recovery, "pages")
     if (renders_video and video_ready) or (renders_comic and pages_ready):
@@ -680,8 +697,11 @@ def evaluate(
             retryable = False
         elif waiting:
             status = STATUS_WAITING
-            blocking = True
-            retryable = waiting[0].retryable
+            leftover_wait = all(
+                item.reason_code == "waiting_for_story_atom" for item in waiting
+            )
+            blocking = not leftover_wait
+            retryable = False if leftover_wait else waiting[0].retryable
         elif blocking_failed:
             status = blocking_failed[0].status
             blocking = True

@@ -554,7 +554,7 @@ def test_leftover_story_atom_clips_wait_without_try_again() -> None:
     assert execution["retryable"] is False
 
 
-def test_payable_leftover_clips_keep_retry() -> None:
+def test_payable_leftover_clips_wait_without_retry() -> None:
     row = {
         "job_key": "video_generation",
         "status": "error",
@@ -566,9 +566,10 @@ def test_payable_leftover_clips_keep_retry() -> None:
         "message": "Some clips are waiting for Story Atom. Ready clips already rendered.",
     }
     execution = pipeline_job_status_from_row(row)["execution"]
-    assert execution["state"] == "failed"
-    assert execution["retryable"] is True
-    assert execution["action"] == "retry"
+    assert execution["state"] == "blocked"
+    assert execution["retryable"] is False
+    assert execution["action"] == "wait"
+    assert execution["resolutionAction"] == "wait_story_atom"
 
 
 def test_genuine_provider_failure_still_blocks_catchup() -> None:

@@ -36,7 +36,7 @@ export function fallbackWorkers(status: string | undefined, progress: number): W
       name: PIPELINE_WORKER_NAMES.scriptAuthoring,
       status: 'running',
       progress,
-      message: 'Writing beats and spatial action...',
+      message: 'Writing each scene frame by frame...',
     },
     generating_frames: {
       id: 'phase-frames',
@@ -165,7 +165,7 @@ export function isProviderRetryWait(
   );
 }
 
-/** Leftover Story Atom clips are waiting; Try again only if payable leftovers exist. */
+/** Leftover Story Atom clips are waiting; Produce stays on the wave, not Retry. */
 export function isStoryAtomLeftoverWait(
   execution: ExecutionState | null | undefined,
 ): boolean {
@@ -458,7 +458,10 @@ export function getWorkerDisplayState(
   // an id the backend has never seen).
   const statusUnavailable = displayWorkers.some((worker) => isStatusUnavailableWorker(worker));
   const errorWorkers = displayWorkers.filter(
-    (worker) => worker.status === 'error' && !isStatusUnavailableWorker(worker),
+    (worker) =>
+      worker.status === 'error' &&
+      !isStatusUnavailableWorker(worker) &&
+      !isPipelineRecoveryWait(worker.execution),
   );
   // Paused workers keep the strip rendered (so the user sees "Paused" +
   // Resume) but are not "active" forward-progress workers.

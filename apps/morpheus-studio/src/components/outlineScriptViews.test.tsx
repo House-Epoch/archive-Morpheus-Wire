@@ -111,4 +111,33 @@ describe('Outline and Script stay different views', () => {
     expect(screen.queryByText('Bowen arrives at the studio early the next morning.')).toBeNull();
     expect(screen.queryByText('This beat must not appear in Outline.')).toBeNull();
   });
+
+  it('does not fall back to beat cards when no frames have been pictured yet', () => {
+    render(
+      <ShotListView
+        skeletonPlan={{
+          ...skeletonPlan,
+          scriptProjection: { scenes: [{ sceneId: 'scene_0003', number: 3, frames: [] }] },
+          outlineSections: [
+            {
+              kind: 'beats',
+              title: 'Beats',
+              items: [
+                {
+                  sceneId: 'scene_0003',
+                  sceneNumber: 3,
+                  isBeat: true,
+                  description: 'This beat must not appear in Script.',
+                },
+              ],
+            },
+          ],
+        }}
+      />,
+    );
+    expect(screen.getByText('1 scene')).toBeTruthy();
+    expect(screen.getByText('Emergency session.')).toBeTruthy();
+    expect(screen.queryByText('This beat must not appear in Script.')).toBeNull();
+    expect(screen.queryByText('Beat 1')).toBeNull();
+  });
 });
