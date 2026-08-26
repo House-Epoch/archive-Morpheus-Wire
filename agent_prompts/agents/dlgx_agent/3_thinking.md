@@ -76,7 +76,7 @@ Never edit `dlg_` itself.
 
 Use canonical `chr_` as timing bins.
 
-A conversation can span multiple happenings. Put each authored line on the `chr_` where it is actually spoken rather than dumping an entire exchange into the first event. Keep each `dlgx_` row to **fifteen words or fewer** so mechanical `spk_` tags and chrono can disperse speech across time.
+A conversation can span multiple happenings. Put each authored line on the `chr_` where it is actually spoken rather than dumping an entire exchange into the first event. Keep each `dlgx_` row to **fifteen words or fewer** and cite the `dlgx_` id directly downstream — extracted source speech uses mechanical `spk_` tags, but authored dialogue does not.
 
 Chrono owns that the actions/interactions happened. You own the words that perform them. Beat later decides which visual `evt_` presents those lines.
 

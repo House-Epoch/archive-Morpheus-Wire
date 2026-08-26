@@ -36,7 +36,7 @@ Mint nothing. Patch the same canonical opener `video_` leaf as Clip Planner. Own
 
 | Field | Req | Contents |
 |------|-----|----------|
-| `dialogue_id` | yes | `spk_` speech tag scheduled once |
+| `dialogue_id` | yes | `spk_` speech tag or `dlgx_` line scheduled once |
 | `clip_id` | yes | existing Clip Planner clip |
 | `segment` | yes | `primary` / `extension` |
 | `speaker_id` | yes | canonical speaker |
@@ -45,13 +45,13 @@ Mint nothing. Patch the same canonical opener `video_` leaf as Clip Planner. Own
 | `delivery` | yes | performance manner |
 | `reaction_after_s` | no | silent reaction room after the line |
 
-The canonical `spk_` speech-tag node remains the only source of exact words for each chunk. You do not copy or rewrite the text.
+The canonical `spk_` / `dlgx_` node remains the only source of exact words for each scheduled line. You do not copy or rewrite the text.
 
 ## Exact-ledger procedure
 
 1. Validate the prerequisite opener and Clip Planner plan before authoring anything.
-2. Copy every `effective_dialogue[].dialogue_id` (`spk_` speech tag) into `dialogue_ownership[]` exactly once. Copy no other dialogue or speech-tag id.
-3. Never schedule both a source `dlg_` and a `dlgx_` that explicitly `rewords` it, nor their parent ids when `spk_` children are listed in the ledger.
+2. Copy every `effective_dialogue[].dialogue_id` (`spk_` or `dlgx_`) into `dialogue_ownership[]` exactly once. Copy no other dialogue id.
+3. Never schedule both a source `dlg_` and a `dlgx_` that explicitly `rewords` it, nor parent `dlg_` ids when `spk_` children or the replacing `dlgx_` is listed in the ledger.
 4. Use only Planner-authored `clip_id` values and fixed frame grouping/order.
 5. Times are local to each `(clip_id, segment)` and restart at `0` for each new clip or extension.
 6. Preserve natural speech timing; if a line outruns planner duration, keep the honest span and record the mismatch in `findings[]`.

@@ -256,11 +256,9 @@ class SpeechTagPipelineProofTests(unittest.TestCase):
             wave="3",
             authored_by="chrono_agent",
             run="r",
-            fields={"dialogue": [], "extent": [5, 5]},
+            fields={"dialogue": ["dlgx_chr_0002_0001"], "extent": [5, 5]},
         )
-        assemble_speech_tags(self.store, parent_prefixes=("dlgx_",))
-        spk_authored = speech_tags_for_dialogue(self.store, "dlgx_chr_0002_0001")
-        self.assertEqual(len(spk_authored), 1)
+        dlgx_authored = "dlgx_chr_0002_0001"
 
         self.store.write_node(
             cid="scene_0001",
@@ -282,9 +280,9 @@ class SpeechTagPipelineProofTests(unittest.TestCase):
         assert frame_node is not None
 
         effective = effective_speech_tags(self.store, "scene_0001", [frame_node])
-        self.assertEqual(list(effective.keys()), spk_source + spk_authored)
+        self.assertEqual(list(effective.keys()), spk_source + [dlgx_authored])
         self.assertEqual(effective[spk_source[0]], "cast_nadia")
-        self.assertEqual(effective[spk_authored[0]], "cast_emil")
+        self.assertEqual(effective[dlgx_authored], "cast_emil")
 
         tag = self.store.node(spk_source[0])
         assert tag is not None
@@ -294,7 +292,7 @@ class SpeechTagPipelineProofTests(unittest.TestCase):
         )
 
     def test_dlgx_reword_supersedes_source_spk_in_effective_set(self) -> None:
-        """Authored dlgx + rewords keeps only replacement spk_ in the clip set."""
+        """Authored dlgx + rewords keeps only the native dlgx_ in the clip set."""
         self._write_dlg(
             "dlg_0001",
             speaker="cast_nadia",
@@ -310,8 +308,9 @@ class SpeechTagPipelineProofTests(unittest.TestCase):
         assemble_speech_tags(self.store, parent_prefixes=("dlg_",))
         self.assertEqual(speech_tags_for_dialogue(self.store, "dlg_0001"), [])
 
+        dlgx_reword = "dlgx_chr_0001_0001"
         self.store.write_node(
-            cid="dlgx_chr_0001_0001",
+            cid=dlgx_reword,
             type="dialogue",
             wave="3.2",
             authored_by="dlgx_agent",
@@ -325,7 +324,6 @@ class SpeechTagPipelineProofTests(unittest.TestCase):
                 "seq": 1,
             },
         )
-        assemble_speech_tags(self.store, parent_prefixes=("dlgx_",))
 
         self.store.write_node(
             cid="chr_0001",
@@ -335,7 +333,7 @@ class SpeechTagPipelineProofTests(unittest.TestCase):
             run="r",
             fields={
                 "dialogue": [
-                    *speech_tags_for_dialogue(self.store, "dlgx_chr_0001_0001"),
+                    dlgx_reword,
                     *speech_tags_for_dialogue(self.store, "dlg_0002"),
                 ],
             },
@@ -361,14 +359,13 @@ class SpeechTagPipelineProofTests(unittest.TestCase):
 
         effective = effective_speech_tags(self.store, "scene_0001", [frame_node])
         self.assertEqual(len(effective), 2)
-        self.assertTrue(all(cid.startswith("spk_") for cid in effective))
-        parent_ids = {
-            str((self.store.node(cid) or {}).fields.get("parent") or "")
-            for cid in effective
-        }
-        self.assertIn("dlgx_chr_0001_0001", parent_ids)
-        self.assertIn("dlg_0002", parent_ids)
-        self.assertNotIn("dlg_0001", parent_ids)
+        self.assertIn(dlgx_reword, effective)
+        spk_ids = [cid for cid in effective if cid.startswith("spk_")]
+        self.assertEqual(len(spk_ids), 1)
+        parent_id = str((self.store.node(spk_ids[0]) or {}).fields.get("parent") or "")
+        self.assertEqual(parent_id, "dlg_0002")
+        self.assertNotIn("dlg_0001", effective)
+        self.assertNotIn("dlg_0001", parent_id)
 
 
 if __name__ == "__main__":

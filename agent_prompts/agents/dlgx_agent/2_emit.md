@@ -22,7 +22,7 @@ Silence is valid only when it is positively appropriate to the moment or existin
 
 ## Segment length
 
-Each `dlgx_` row is one performable speech segment of **at most fifteen words**. When an exchange needs more wording, mint additional `dlgx_<chr_id>_<nnnn>` rows in `seq` order on the same or adjacent `chr_` rather than packing one long line into a single node. Short, direct segments disperse more freely across the chronology and match the mechanical `spk_` chunk size chrono and video consume.
+Each `dlgx_` row is one performable speech segment of **at most fifteen words**. When an exchange needs more wording, mint additional `dlgx_<chr_id>_<nnnn>` rows in `seq` order on the same or adjacent `chr_` rather than packing one long line into a single node. Short, direct segments disperse more freely across the chronology; schedule each `dlgx_` id directly on beats and frames — there is no mechanical `spk_` pass for authored dialogue.
 
 ## Field contract
 

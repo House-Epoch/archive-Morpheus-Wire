@@ -290,10 +290,8 @@ _TABLE: tuple[Namespace, ...] = (
     # One ready-to-read comic sheet: page claim + panels + delivered lines.
     # Mechanical assemble, same wave as image_/video_. Id is comic_page_{page}.
     Namespace("comic_page_", NAMED, None, "assemble", "8", DELIVERY),
-    # spk_ — mechanical speech chunks minted after wave 2.5 (dlg_) and 3.2
-    # (dlgx_). Each performable line becomes <=15-word segments inheriting the
-    # parent's speaking metadata. Chrono cites spk_ on chr_.dialogue[]; video
-    # agents schedule spk_ ids, not dlg_ / dlgx_ parents.
+    # spk_ — mechanical speech chunks minted after wave 2.5 for performable dlg_.
+    # Authored dlgx_ lines stay native (≤15 words each) and are not spk_-chunked.
     Namespace("spk_", OWNED, None, "speech_tags", "2.5", None),
     # dlgx_ — dialogue authored under BALANCED or CREATIVE that the source never
     # contained, minted by dlgx_agent at wave 3.2 and by nobody else. The

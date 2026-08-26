@@ -1,10 +1,11 @@
 """Mechanical speech tags — chunk spoken dialogue for chrono and video.
 
 Long ``dlg_`` / ``dlgx_`` lines are too large for clip-level video prompting.
-``assemble_speech_tags`` deterministically splits each performable dialogue
+``assemble_speech_tags`` deterministically splits each performable ``dlg_``
 node into ``spk_`` chunks of at most fifteen words. Tags are minted right
-after wave 2.5 (``dlg_``) and again after wave 3.2 (``dlgx_``) so chrono and
-downstream agents schedule ``spk_`` ids rather than whole dialogue lines.
+after wave 2.5 so chrono and downstream agents schedule ``spk_`` ids for
+extracted source speech. Authored ``dlgx_`` lines are already capped at
+fifteen words by ``dlgx_agent`` and are scheduled as ``dlgx_`` ids directly.
 Each chunk inherits the parent's speaking metadata and carries only the chunk
 text plus provenance back to the parent dialogue id.
 """
@@ -36,7 +37,7 @@ _INHERIT_FIELDS = (
 )
 
 PACKAGE_AUTHOR = "speech_tags"
-_PARENT_WAVE = {"dlg_": "2.5", "dlgx_": "3.2"}
+_PARENT_WAVE = {"dlg_": "2.5"}
 
 
 def _speech_tag_cid(parent_id: str, chunk_index: int) -> str:
@@ -87,9 +88,9 @@ def assemble_speech_tags(
     store: Any,
     *,
     run: str = "package",
-    parent_prefixes: tuple[str, ...] = ("dlg_", "dlgx_"),
+    parent_prefixes: tuple[str, ...] = ("dlg_",),
 ) -> dict[str, Any]:
-    """Mint or supersede ``spk_`` nodes for performable dialogue lines."""
+    """Mint or supersede ``spk_`` nodes for performable ``dlg_`` lines only."""
     run_id = (run or "package").strip() or "package"
     written = 0
     parents = 0

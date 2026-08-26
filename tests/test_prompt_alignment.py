@@ -164,8 +164,8 @@ class BeatLoadBearingTests(unittest.TestCase):
         self.assertIn("scene_", row.load_bearing)
         self.assertIn("chr_", row.load_bearing)
         self.assertIn("spk_", row.load_bearing)
+        self.assertIn("dlgx_", row.load_bearing)
         self.assertNotIn("dlg_", row.load_bearing)
-        self.assertNotIn("dlgx_", row.load_bearing)
         self.assertIn("mov_", row.load_bearing)
 
 

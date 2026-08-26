@@ -203,7 +203,7 @@ class VideoV2IntakeTests(unittest.TestCase):
         )
         acting = self._acting_plan()
         acting["dialogue_ownership"] = [{
-            "dialogue_id": "spk_dlgx_scene_0001_0001_0001",
+            "dialogue_id": "dlgx_scene_0001_0001",
             "clip_id": "clip_scene_0001_0001",
             "segment": "primary",
             "speaker_id": "cast_mei",
@@ -233,7 +233,7 @@ class VideoV2IntakeTests(unittest.TestCase):
         ledger = client.user.split(
             "# FINAL VIDEO V2 EXECUTION LEDGER", 1
         )[-1]
-        self.assertIn('"dialogue_id": "spk_dlgx_scene_0001_0001_0001"', ledger)
+        self.assertIn('"dialogue_id": "dlgx_scene_0001_0001"', ledger)
         self.assertNotIn('"dialogue_id": "dlg_source"', ledger)
         self.assertIn('"primary_duration_s": 6', ledger)
         self.assertIn("ids must equal effective_dialogue ids exactly once", ledger)
@@ -273,7 +273,7 @@ class VideoV2IntakeTests(unittest.TestCase):
                 "delivery": "duplicated source",
             },
             {
-                "dialogue_id": "spk_dlgx_scene_0001_0001_0001",
+                "dialogue_id": "dlgx_scene_0001_0001",
                 "clip_id": "clip_scene_0001_0001",
                 "segment": "primary",
                 "speaker_id": "cast_mei",
@@ -322,7 +322,7 @@ class VideoV2IntakeTests(unittest.TestCase):
         acting = self._acting_plan()
         acting["dialogue_ownership"] = [
             {
-                "dialogue_id": "spk_dlgx_scene_0001_0001_0001",
+                "dialogue_id": "dlgx_scene_0001_0001",
                 "clip_id": "clip_scene_0001_0001",
                 "segment": "primary",
                 "speaker_id": "cast_mei",

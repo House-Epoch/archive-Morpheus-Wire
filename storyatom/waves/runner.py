@@ -36,8 +36,6 @@ class WaveRunner(_BaseWaveRunner):
         report = await super().run_wave(wave)
         if wave == "2.5":
             self._assemble_speech_tags(("dlg_",), wave)
-        elif wave == "3.2":
-            self._assemble_speech_tags(("dlgx_",), wave)
         return report
 
     def _assemble_speech_tags(self, parent_prefixes: tuple[str, ...], wave: str) -> None:

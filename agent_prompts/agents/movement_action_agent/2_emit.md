@@ -20,7 +20,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `objects[]` | yes | declared `prop_` / environment ids; empty if none |
 | `from` / `to` | yes | start/end place or pose (registry id and/or established phrase) |
 | `means` | yes | how traversal/handling is done, or `null` |
-| `duration` | no | event-local timing (incl. gaps between `spk_` speech tags) |
+| `duration` | no | event-local timing (incl. gaps between `spk_` / `dlgx_` speech) |
 | `description` | yes | what the body does -- visible physical facts |
 | `performance` | yes | how -- manner under active Arc; not Arc prose copy |
 | `phases` | no | `{anticipation, execution, aftermath}` when they differ |

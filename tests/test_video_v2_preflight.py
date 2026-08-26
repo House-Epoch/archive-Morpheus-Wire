@@ -154,7 +154,7 @@ def test_motion_preflight_uses_authored_spoken_projection() -> None:
                         "format": "storyatom.video_acting_plan.v2",
                         "container_id": scene,
                         "dialogue_ownership": [{
-                            "dialogue_id": "spk_dlgx_reword_0001",
+                            "dialogue_id": "dlgx_reword",
                             "clip_id": "clip_scene_0001_0001",
                             "segment": "primary",
                             "speaker_id": "cast_a",

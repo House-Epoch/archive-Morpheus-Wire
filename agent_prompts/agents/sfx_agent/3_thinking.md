@@ -6,7 +6,7 @@
 | 2 | the normalized source |
 | 3 | wave-1 registries — `aes_` with its `restraint` |
 | 4 | wave-2 registries — `loc_` with its wrap, `prop_` with its `mode_`, `cast_` |
-| 5 | wave-3 registries — `dialogue_extract` **with `delivery`**, mechanical `spk_` speech tags **with inherited `delivery`**, and narration entries with their `distance`, `tense` and `access` |
+| 5 | wave-3 registries — mechanical `spk_` tags from `dlg_`, native `dlgx_` rows **with `delivery`**, and narration entries with their `distance`, `tense` and `access` |
 | 6 | the cut so far — the `scene_`s and `beat_`s your chunk sits among, and the `mov_` set its sound follows. **Not the frames.** A frame registry in a shared segment would be the largest object in the system repeated on every call, and one patch onto it would move the prefix under every chunk still in flight |
 | 7 | **this role prompt** — sourcing, silence, the failure modes |
 | 8 | the output mandate — a patch shape, not a node shape |
@@ -14,6 +14,6 @@
 | 9.5 | your role restated in a paragraph — a summary of 7, never a new instruction |
 | 10 | the ask — one line |
 
-What you actually need out of that: the chunk's frames, `mov_`, `spk_`, and `aes_`. The frames are what you patch. `mov_` is where nearly every effect comes from. `spk_` speech tags say what is being said and how, which decides how it is heard — each tag is at most fifteen words and inherits delivery from its parent line. `aes_` says what the piece refuses.
+What you actually need out of that: the chunk's frames, `mov_`, `spk_`, `dlgx_`, and `aes_`. The frames are what you patch. `mov_` is where nearly every effect comes from. `spk_` and `dlgx_` say what is being said and how, which decides how it is heard. `aes_` says what the piece refuses.
 
-Under `## YOUR WORKING SET` your chunk's `mov_` entries and the `spk_` speech tags it delivers arrive **resolved**, joined on the ids your chunk and its frames already name. Nothing there is new, nothing was ranked or shortened, and every one of those objects is also above in the registries at segments 4b and 5, unchanged. It is duplicated so you hear the motion off its phases rather than off the memory of having read them, and so the payload above your slice stays byte-identical for every chunk in this fan-out.
+Under `## YOUR WORKING SET` your chunk's `mov_` entries and the `spk_` / `dlgx_` speech ids it delivers arrive **resolved**, joined on the ids your chunk and its frames already name. Nothing there is new, nothing was ranked or shortened, and every one of those objects is also above in the registries at segments 4b and 5, unchanged. It is duplicated so you hear the motion off its phases rather than off the memory of having read them, and so the payload above your slice stays byte-identical for every chunk in this fan-out.

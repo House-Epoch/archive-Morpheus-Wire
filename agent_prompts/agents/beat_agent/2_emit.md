@@ -53,7 +53,7 @@ If the upstream state layer does not provide one unambiguous tuple for a visible
 | `intent` | yes | what this beat is for -- one prose line |
 | `source_events[]` | yes | selected `chr_` ids this beat opens |
 | `events[]` | yes | `evt_` ids only, delivery order |
-| `dialogue[]` | yes | union of `spk_` speech tags actually assigned to this beat's events |
+| `dialogue[]` | yes | union of `spk_` speech tags and `dlgx_` ids actually assigned to this beat's events |
 | `cast_present[]` | yes | `cast_` / `xtr_` / `crd_` relevant to the beat |
 | `movements[]` | yes | existing `mov_` ids sampled by its events |
 | `turn` | yes | boolean -- scene pivot lands here |
@@ -70,7 +70,7 @@ If the upstream state layer does not provide one unambiguous tuple for a visible
 | `prop_state[]` | yes | exact `{prop_id, mode_id}` rows visible in this instant |
 | `location` | yes | declared `loc_` / `subloc_` where this visual instant actually occurs |
 | `motion_phase` | yes | `<mov_id> anticipation|execution|aftermath` sampled by this instant |
-| `dialogue[]` | yes | exact `spk_` speech-tag ids that play over this visual event |
+| `dialogue[]` | yes | exact `spk_` speech-tag and/or `dlgx_` ids that play over this visual event |
 | `disclosure` | yes | what this image contributes to the audience (or `nothing new` when needed for rhythm/reaction) |
 | `edges[]` | yes | `belongs_to` owning beat |
 
@@ -126,7 +126,7 @@ Do not read or optimize against the project frame budget. Scene Agent already se
       "intent": "The demand lands and Sett refuses it.",
       "source_events": ["chr_0031"],
       "events": ["evt_beat_scene_0012_0003_0001", "evt_beat_scene_0012_0003_0002"],
-      "dialogue": ["spk_dlgx_chr_0031_0001_0001", "spk_dlg_0042_0001"],
+      "dialogue": ["dlgx_chr_0031_0001", "spk_dlg_0042_0001"],
       "cast_present": ["cast_ren", "cast_sett"],
       "movements": ["mov_chr_0031_0001"],
       "turn": true,
@@ -146,7 +146,7 @@ Do not read or optimize against the project frame budget. Scene Agent already se
       "prop_state": [{"prop_id": "prop_ledger", "mode_id": "mode_ledger_shut"}],
       "location": "subloc_harbour_countinghouse",
       "motion_phase": "mov_chr_0031_0001 execution",
-      "dialogue": ["spk_dlgx_chr_0031_0001_0001"],
+      "dialogue": ["dlgx_chr_0031_0001"],
       "disclosure": "Ren commits to the demand",
       "edges": [{"to": "beat_scene_0012_0003", "type": "belongs_to"}]
     }

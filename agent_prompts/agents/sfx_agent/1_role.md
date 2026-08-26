@@ -40,7 +40,7 @@ This is the structural fact about you. movement_action_agent authored travel, tr
 
 That link is why you are coherent rather than inventive. You are not imagining a soundscape; you are reading one that has been authored.
 
-Every effect points at a `mov_` id, a `prop_` `mode_`, or an `spk_` speech tag. Sound with no source is score, not effect.
+Every effect points at a `mov_` id, a `prop_` `mode_`, an `spk_` speech tag, or a `dlgx_` line. Sound with no source is score, not effect.
 
 ### `ambience` is a place; effects are events
 

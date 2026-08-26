@@ -465,13 +465,38 @@ def _is_performable_parent_fields(fields: dict[str, Any]) -> bool:
     return bool(speaker) and mode not in {"narration", "indirect", "implied"}
 
 
-def effective_speech_tags(view: Any, subject: str, frames: list[Any]) -> dict[str, str]:
-    """Map each ``spk_`` chunk in container order to its speaker id.
+def _speaker_for_performance_id(view: Any, performance_id: str) -> str:
+    """Speaker id for one schedulable speech unit (`spk_` or `dlgx_`)."""
+    if performance_id.startswith("spk_"):
+        speaker = _speaker_for_speech_tag(view, performance_id)
+        if speaker:
+            return speaker
+        node = view.node(performance_id)
+        if node is None:
+            return ""
+        parent_id = str(dict(node.fields or {}).get("parent") or "").strip()
+        if not parent_id:
+            return ""
+        parent = view.node(parent_id)
+        if parent is None:
+            return ""
+        fields = dict(parent.fields or {})
+        return str(fields.get("speaker") or fields.get("speaker_id") or "").strip()
+    if performance_id.startswith("dlgx_"):
+        node = view.node(performance_id)
+        if node is None:
+            return ""
+        fields = dict(node.fields or {})
+        return str(fields.get("speaker") or fields.get("speaker_id") or "").strip()
+    return ""
 
-    Chrono cites ``spk_`` ids on ``chr_.dialogue[]`` after wave 2.5 mechanical
-    chunking. Parent ``dlg_`` / ``dlgx_`` ids in older graphs expand to their
-    ``spk_`` children. Authored ``dlgx_`` lines also surface via ``chr_id`` on
-  cited events even when chrono left the verbal window empty.
+
+def effective_speech_tags(view: Any, subject: str, frames: list[Any]) -> dict[str, str]:
+    """Map each schedulable speech id in container order to its speaker.
+
+    Extracted performable ``dlg_`` speech is cited as mechanical ``spk_``
+    chunks after wave 2.5. Authored ``dlgx_`` lines (already ≤15 words each)
+    are cited and scheduled directly — they do not receive ``spk_`` children.
     """
     dialogue_ids = _ordered_dialogue_ids(_dialogue_value_lists(view, subject, frames))
     superseded_dlg: set[str] = set()
@@ -486,7 +511,7 @@ def effective_speech_tags(view: Any, subject: str, frames: list[Any]) -> dict[st
     ordered_tags: list[str] = []
     seen_tags: set[str] = set()
 
-    def _append_tags_for_parent(parent_id: str) -> None:
+    def _append_spk_for_parent(parent_id: str) -> None:
         node = view.node(parent_id)
         if node is None or not _is_performable_parent_fields(dict(node.fields or {})):
             return
@@ -496,15 +521,24 @@ def effective_speech_tags(view: Any, subject: str, frames: list[Any]) -> dict[st
             seen_tags.add(tag_id)
             ordered_tags.append(tag_id)
 
+    def _append_dlgx(dlgx_id: str) -> None:
+        node = view.node(dlgx_id)
+        if node is None or not _is_performable_parent_fields(dict(node.fields or {})):
+            return
+        if dlgx_id in seen_tags:
+            return
+        seen_tags.add(dlgx_id)
+        ordered_tags.append(dlgx_id)
+
     for cid in dialogue_ids:
         if cid.startswith("spk_"):
             if cid not in seen_tags:
                 seen_tags.add(cid)
                 ordered_tags.append(cid)
         elif cid.startswith("dlgx_"):
-            _append_tags_for_parent(cid)
+            _append_dlgx(cid)
         elif cid.startswith("dlg_") and cid not in superseded_dlg:
-            _append_tags_for_parent(cid)
+            _append_spk_for_parent(cid)
 
     cited_chr_ids = set(_ordered_cited_chrono_ids(view, subject, frames))
     dlgx_by_chr: dict[str, list[Any]] = {}
@@ -527,26 +561,13 @@ def effective_speech_tags(view: Any, subject: str, frames: list[Any]) -> dict[st
         for node in rows:
             if node.cid in dialogue_ids:
                 continue
-            _append_tags_for_parent(node.cid)
+            _append_dlgx(node.cid)
 
     out: dict[str, str] = {}
-    for tag_id in ordered_tags:
-        speaker = _speaker_for_speech_tag(view, tag_id)
-        if not speaker:
-            parent_id = ""
-            node = view.node(tag_id)
-            if node is not None:
-                parent_id = str(dict(node.fields or {}).get("parent") or "").strip()
-            if parent_id:
-                parent = view.node(parent_id)
-                if parent is not None:
-                    speaker = str(
-                        dict(parent.fields or {}).get("speaker")
-                        or dict(parent.fields or {}).get("speaker_id")
-                        or ""
-                    ).strip()
+    for performance_id in ordered_tags:
+        speaker = _speaker_for_performance_id(view, performance_id)
         if speaker:
-            out[tag_id] = speaker
+            out[performance_id] = speaker
     return out
 
 
