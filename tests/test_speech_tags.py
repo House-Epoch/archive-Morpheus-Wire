@@ -150,5 +150,226 @@ class SpeechTagAssemblyTests(unittest.TestCase):
         self.assertEqual(speech_tags_for_dialogue(self.store, "dlg_0001"), [])
 
 
+class SpeechTagPipelineProofTests(unittest.TestCase):
+    """End-to-end proof that spk_ extraction is lossless, ordered, and reachable."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.store = Store(Path(self.tmp.name) / "store.sqlite", "spk-pipeline-proof")
+        self.addCleanup(self.store.close)
+
+    def _write_dlg(
+        self,
+        cid: str,
+        *,
+        speaker: str,
+        line: str,
+        mode: str = "quoted",
+        extent: list[int] | None = None,
+    ) -> None:
+        self.store.write_node(
+            cid=cid,
+            type="dialogue",
+            wave="2.5",
+            authored_by="dialogue_agent",
+            run="r",
+            fields={
+                "speaker": speaker,
+                "line": line,
+                "mode": mode,
+                "extent": extent or [1, 1],
+            },
+        )
+
+    def test_post_dlg_assembly_reconstructs_parent_text_without_word_loss(self) -> None:
+        """Simulates wave 2.5: three performable dlg_ rows, two chunked, one short."""
+        lines = {
+            "dlg_0001": (
+                "Open the hatch and tell them we are coming through whether they like it or not "
+                "because the tide will not wait for permission."
+            ),
+            "dlg_0002": "Copy.",
+            "dlg_0003": (
+                " ".join(f"beat{i}" for i in range(1, 31))
+            ),
+        }
+        for cid, line in lines.items():
+            self._write_dlg(cid, speaker="cast_ren", line=line)
+
+        pack = assemble_speech_tags(self.store, parent_prefixes=("dlg_",))
+        self.assertEqual(pack["parents_processed"], 3)
+        self.assertEqual(pack["nodes_written"], 5)  # 2 + 1 + 2 chunks
+
+        for parent_id, original in lines.items():
+            tag_ids = speech_tags_for_dialogue(self.store, parent_id)
+            self.assertTrue(tag_ids, msg=parent_id)
+            chunks: list[str] = []
+            for tag_id in tag_ids:
+                node = self.store.node(tag_id)
+                assert node is not None
+                fields = dict(node.fields or {})
+                self.assertEqual(fields.get("parent"), parent_id)
+                self.assertEqual(fields.get("speaker"), "cast_ren")
+                self.assertLessEqual(len(str(fields.get("text") or "").split()), 15)
+                chunks.append(str(fields.get("text") or ""))
+            reconstructed = " ".join(chunks)
+            self.assertEqual(reconstructed.split(), original.split())
+
+    def test_chrono_spk_claims_flow_through_to_video_effective_dialogue(self) -> None:
+        """Simulates waves 2.5 → 3 → 3.2 → scene citation → video ledger."""
+        self._write_dlg(
+            "dlg_0001",
+            speaker="cast_nadia",
+            line="Walk out to the mast and read the dial yourself.",
+            extent=[4, 4],
+        )
+        assemble_speech_tags(self.store, parent_prefixes=("dlg_",))
+        spk_source = speech_tags_for_dialogue(self.store, "dlg_0001")
+        self.assertEqual(len(spk_source), 1)
+
+        self.store.write_node(
+            cid="chr_0001",
+            type="chrono",
+            wave="3",
+            authored_by="chrono_agent",
+            run="r",
+            fields={"dialogue": spk_source, "extent": [4, 4]},
+        )
+        self.store.write_node(
+            cid="dlgx_chr_0002_0001",
+            type="dialogue",
+            wave="3.2",
+            authored_by="dlgx_agent",
+            run="r",
+            fields={
+                "speaker": "cast_emil",
+                "text": "The gauge is frozen.",
+                "mode": "spoken",
+                "chr_id": "chr_0002",
+                "seq": 1,
+            },
+        )
+        self.store.write_node(
+            cid="chr_0002",
+            type="chrono",
+            wave="3",
+            authored_by="chrono_agent",
+            run="r",
+            fields={"dialogue": [], "extent": [5, 5]},
+        )
+        assemble_speech_tags(self.store, parent_prefixes=("dlgx_",))
+        spk_authored = speech_tags_for_dialogue(self.store, "dlgx_chr_0002_0001")
+        self.assertEqual(len(spk_authored), 1)
+
+        self.store.write_node(
+            cid="scene_0001",
+            type="scene",
+            wave="4",
+            authored_by="scene_agent",
+            run="r",
+            fields={"events": ["chr_0001", "chr_0002"]},
+        )
+        self.store.write_node(
+            cid="frame_scene_0001_0001",
+            type="frame",
+            wave="6",
+            authored_by="frame_agent",
+            run="r",
+            fields={"container_id": "scene_0001", "delivery_order": 1, "dialogue": []},
+        )
+        frame_node = self.store.node("frame_scene_0001_0001")
+        assert frame_node is not None
+
+        effective = effective_speech_tags(self.store, "scene_0001", [frame_node])
+        self.assertEqual(list(effective.keys()), spk_source + spk_authored)
+        self.assertEqual(effective[spk_source[0]], "cast_nadia")
+        self.assertEqual(effective[spk_authored[0]], "cast_emil")
+
+        tag = self.store.node(spk_source[0])
+        assert tag is not None
+        self.assertEqual(
+            str(tag.fields.get("text") or ""),
+            "Walk out to the mast and read the dial yourself.",
+        )
+
+    def test_dlgx_reword_supersedes_source_spk_in_effective_set(self) -> None:
+        """Authored dlgx + rewords keeps only replacement spk_ in the clip set."""
+        self._write_dlg(
+            "dlg_0001",
+            speaker="cast_nadia",
+            line="She asks him to check the dish.",
+            mode="indirect",
+        )
+        self._write_dlg(
+            "dlg_0002",
+            speaker="cast_nadia",
+            line="Stay inside.",
+            mode="quoted",
+        )
+        assemble_speech_tags(self.store, parent_prefixes=("dlg_",))
+        self.assertEqual(speech_tags_for_dialogue(self.store, "dlg_0001"), [])
+
+        self.store.write_node(
+            cid="dlgx_chr_0001_0001",
+            type="dialogue",
+            wave="3.2",
+            authored_by="dlgx_agent",
+            run="r",
+            fields={
+                "speaker": "cast_nadia",
+                "text": "Walk out and read the dial.",
+                "mode": "spoken",
+                "rewords": "dlg_0001",
+                "chr_id": "chr_0001",
+                "seq": 1,
+            },
+        )
+        assemble_speech_tags(self.store, parent_prefixes=("dlgx_",))
+
+        self.store.write_node(
+            cid="chr_0001",
+            type="chrono",
+            wave="3",
+            authored_by="chrono_agent",
+            run="r",
+            fields={
+                "dialogue": [
+                    *speech_tags_for_dialogue(self.store, "dlgx_chr_0001_0001"),
+                    *speech_tags_for_dialogue(self.store, "dlg_0002"),
+                ],
+            },
+        )
+        self.store.write_node(
+            cid="scene_0001",
+            type="scene",
+            wave="4",
+            authored_by="scene_agent",
+            run="r",
+            fields={"events": ["chr_0001"]},
+        )
+        self.store.write_node(
+            cid="frame_scene_0001_0001",
+            type="frame",
+            wave="6",
+            authored_by="frame_agent",
+            run="r",
+            fields={"container_id": "scene_0001", "delivery_order": 1},
+        )
+        frame_node = self.store.node("frame_scene_0001_0001")
+        assert frame_node is not None
+
+        effective = effective_speech_tags(self.store, "scene_0001", [frame_node])
+        self.assertEqual(len(effective), 2)
+        self.assertTrue(all(cid.startswith("spk_") for cid in effective))
+        parent_ids = {
+            str((self.store.node(cid) or {}).fields.get("parent") or "")
+            for cid in effective
+        }
+        self.assertIn("dlgx_chr_0001_0001", parent_ids)
+        self.assertIn("dlg_0002", parent_ids)
+        self.assertNotIn("dlg_0001", parent_ids)
+
+
 if __name__ == "__main__":
     unittest.main()
