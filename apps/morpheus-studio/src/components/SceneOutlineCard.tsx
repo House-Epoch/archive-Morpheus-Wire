@@ -104,6 +104,13 @@ export function SceneOutlineCard({ scene, entities = [] }: SceneOutlineCardProps
       text: textValue(text),
       dialogue: [] as OutlineDialogueLine[],
     }));
+  const leftoverDialogue = chronicle.length === 0
+    ? dedupeOutlineDialogue(
+      (scene.dialogueLines ?? [])
+        .map((line) => asDialogueLine(line as OutlineDialogueLine))
+        .filter((line): line is OutlineDialogueLine => Boolean(line)),
+    )
+    : [];
 
   return (
     <article className="scene-outline-card" data-testid={`scene-outline-card-${scene.id}`}>
@@ -143,6 +150,18 @@ export function SceneOutlineCard({ scene, entities = [] }: SceneOutlineCardProps
                   </p>
                 </div>
               ))}
+            </div>
+          ))}
+        </div>
+      ) : leftoverDialogue.length > 0 ? (
+        <div className="scene-chronicle" data-testid={`scene-chronicle-${scene.id}`}>
+          {leftoverDialogue.map((line, lineIndex) => (
+            <div className="scene-dialogue-line" key={line.dialogueId || `${line.speaker}-${lineIndex}`}>
+              <span>{displayName(line.speaker, names)}</span>
+              <p>
+                {line.text}
+                {line.performanceDirection ? <em>{line.performanceDirection}</em> : null}
+              </p>
             </div>
           ))}
         </div>
