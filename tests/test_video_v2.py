@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from storyatom.package.speech_tags import assemble_speech_tags
+from storyatom.package.video_contract import effective_dialogue_rows
 from storyatom.package.video_v2 import VIDEO_SCHEMA, compile_container_v2
 from storyatom.store.db import Store
 from storyatom.waves.spec import AGENTS, WAVE_ORDER
@@ -33,8 +34,8 @@ class VideoV2ContractTests(unittest.TestCase):
             fields={"number": 1, "events": ["evt_0001", "evt_0002"]},
         )
         for cast_id, voice in (
-            ("cast_lyra", {"pitch": "mid", "timbre": "clear", "tone": "warm", "delivery": "measured"}),
-            ("cast_lyron", {"pitch": "low", "timbre": "dry", "tone": "steady", "delivery": "restrained"}),
+            ("cast_lyra", {"name": "Lyra", "pitch": "mid", "timbre": "clear", "tone": "warm", "delivery": "measured"}),
+            ("cast_lyron", {"name": "Lyron", "pitch": "low", "timbre": "dry", "tone": "steady", "delivery": "restrained"}),
         ):
             s.write_node(
                 cid=cast_id, type="cast", wave="2", authored_by="cast_agent", run="r",
@@ -42,11 +43,21 @@ class VideoV2ContractTests(unittest.TestCase):
             )
         s.write_node(
             cid="dlg_0001", type="dlg", wave="2.5", authored_by="dialogue_agent", run="r",
-            fields={"speaker": "cast_lyra", "line": "First line."},
+            fields={
+                "speaker": "cast_lyra",
+                "line": "First line.",
+                "tone": "guarded",
+                "delivery": "quiet, close",
+            },
         )
         s.write_node(
             cid="dlg_0002", type="dlg", wave="2.5", authored_by="dialogue_agent", run="r",
-            fields={"speaker": "cast_lyron", "line": "Second line."},
+            fields={
+                "speaker": "cast_lyron",
+                "line": "Second line.",
+                "tone": "steady",
+                "delivery": "measured",
+            },
         )
         for index, (frame_id, dialogue_id) in enumerate(zip(FRAMES, ("dlg_0001", "dlg_0002")), start=1):
             s.write_node(
@@ -164,7 +175,7 @@ class VideoV2ContractTests(unittest.TestCase):
         self.assertIn("The closed role vocabulary is", prompt)
         self.assertIn("Package code mechanically gathers those exact edges", prompt)
         self.assertIn("FINAL VIDEO V2 EXECUTION LEDGER", prompt)
-        self.assertIn("mechanical `spk_` speech tags", prompt)
+        self.assertIn("mechanical `spk_`", prompt)
 
     def test_acting_and_motion_prompts_enforce_closed_execution_ledger(self) -> None:
         from storyatom.agents.roles import default_prompts
@@ -172,9 +183,9 @@ class VideoV2ContractTests(unittest.TestCase):
         prompts = default_prompts()
         acting = prompts.authored_pack("video_acting_agent")
         motion = prompts.authored_pack("video_motion_agent")
-        self.assertIn("Copy every `effective_dialogue[].dialogue_id` (`spk_` speech tag)", acting)
-        self.assertIn("nor their parent ids when `spk_` children are listed", acting)
-        self.assertIn("Build timing rows from `effective_dialogue[]` (`spk_` tags) only", acting)
+        self.assertIn("Copy every `effective_dialogue[].dialogue_id` (`spk_` or `dlgx_`)", acting)
+        self.assertIn("nor parent `dlg_` ids when `spk_` children", acting)
+        self.assertIn("Build timing rows from `effective_dialogue[]` (`spk_` tags and native `dlgx_` ids)", acting)
         self.assertIn("reject any draft where a `dlg_` and its replacing `dlgx_`", acting)
         self.assertIn("restart at `0` for each new clip or extension", acting)
         self.assertIn("Use only Planner-authored `clip_id` values", acting)
@@ -184,8 +195,8 @@ class VideoV2ContractTests(unittest.TestCase):
 
         planner = prompts.authored_pack("clip_planner_agent")
         self.assertIn("Effective dialogue is the only duration set", planner)
-        self.assertIn("schedule only the replacement's `spk_` children", planner)
-        self.assertIn("mechanical `spk_` speech tags", planner)
+        self.assertIn("schedule the replacement `dlgx_` id", planner)
+        self.assertIn("mechanical `spk_`", planner)
 
     def test_second_clip_uses_clip_local_frame_order(self) -> None:
         self._write_layers()
@@ -222,6 +233,19 @@ class VideoV2ContractTests(unittest.TestCase):
         )
         self.assertFalse(any("clip-local order" in problem for problem in problems))
 
+    def test_effective_dialogue_rows_carry_line_and_cast_voice(self) -> None:
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        rows = effective_dialogue_rows(self.store, "scene_0001", frames)
+        self.assertEqual(len(rows), 2)
+        first = rows[0]
+        self.assertEqual(first["dialogue_id"], "spk_dlg_0001_0001")
+        self.assertEqual(first["speaker_id"], "cast_lyra")
+        self.assertEqual(first["speaker_name"], "Lyra")
+        self.assertEqual(first["tone"], "guarded")
+        self.assertEqual(first["delivery"], "quiet, close")
+        self.assertEqual(first["voice"]["pitch"], "mid")
+        self.assertEqual(first["voice"]["timbre"], "clear")
+
     def test_v2_package_is_self_contained_and_exact_dialogue_is_compiled_once(self) -> None:
         self._write_layers()
         frames = [self.store.node(frame_id) for frame_id in FRAMES]
@@ -243,6 +267,10 @@ class VideoV2ContractTests(unittest.TestCase):
         )
         self.assertEqual([row["text"] for row in package["acting"]["dialogue"]], ["First line.", "Second line."])
         self.assertEqual([row["speaker_id"] for row in package["acting"]["dialogue"]], ["cast_lyra", "cast_lyron"])
+        self.assertEqual([row["speaker_name"] for row in package["acting"]["dialogue"]], ["Lyra", "Lyron"])
+        self.assertEqual([row["tone"] for row in package["acting"]["dialogue"]], ["guarded", "steady"])
+        self.assertEqual([row["line_delivery"] for row in package["acting"]["dialogue"]], ["quiet, close", "measured"])
+        self.assertTrue(all(row.get("voice") for row in package["acting"]["dialogue"]))
         self.assertEqual({row["cast_id"] for row in package["voices"]}, {"cast_lyra", "cast_lyron"})
         self.assertTrue(all(all(row.get(field) for field in ("pitch", "timbre", "tone", "delivery")) for row in package["voices"]))
         self.assertIn("dlg_0001", package["motion"]["direction"])

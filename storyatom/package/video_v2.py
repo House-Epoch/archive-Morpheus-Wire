@@ -16,7 +16,7 @@ from typing import Any
 from storyatom import canon
 from storyatom.package.contracts import Gap, PackageResult, picture_reference_bindings
 from storyatom.package.surface import surface_for_frame
-from storyatom.package.video_contract import effective_speech_tags
+from storyatom.package.video_contract import effective_dialogue_row, effective_speech_tags
 
 VIDEO_SCHEMA = "storyatom.video_generation.v2"
 CLIP_PLAN_FIELD = "video_clip_plan_v2"
@@ -835,6 +835,11 @@ def compile_container_v2(
                 local_gaps.append(Gap("video_v2_dialogue_text_missing", clip_id, f"{cid} has no canonical text"))
             if canonical_speaker and planned_speaker != canonical_speaker:
                 local_gaps.append(Gap("video_v2_dialogue_speaker", clip_id, f"{cid} canonical speaker {canonical_speaker} != planned {planned_speaker}"))
+            line_row = effective_dialogue_row(
+                store,
+                cid,
+                planned_speaker or canonical_speaker,
+            )
             start_s = _strict_number(assignment.get("start_s"))
             end_s = _strict_number(assignment.get("end_s"))
             if start_s is None or end_s is None or start_s < 0 or end_s <= start_s:
@@ -845,7 +850,11 @@ def compile_container_v2(
             owned_acting.append({
                 "dialogue_id": cid,
                 "speaker_id": planned_speaker,
+                "speaker_name": line_row.get("speaker_name"),
                 "text": text,
+                "tone": line_row.get("tone"),
+                "line_delivery": line_row.get("delivery"),
+                "voice": line_row.get("voice"),
                 "start_s": assignment.get("start_s"),
                 "end_s": assignment.get("end_s"),
                 "delivery": assignment.get("delivery"),

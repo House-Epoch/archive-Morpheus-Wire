@@ -48,7 +48,7 @@ Frame roles use the closed vocabulary (`opening_anchor`, `intermediate_anchor`, 
 
 ## Capacity procedure
 
-The provider input ends with a `FINAL VIDEO V2 EXECUTION LEDGER`. Its `effective_dialogue[]` rows are the exact spoken production set for this container: mechanical `spk_` tags (≤15 words each) from extracted `dlg_`, plus native `dlgx_` rows (also ≤15 words each) after authored replacements and narration filtering.
+The provider input ends with a `FINAL VIDEO V2 EXECUTION LEDGER`. Its `effective_dialogue[]` rows are the exact spoken production set for this container: mechanical `spk_` tags (≤15 words each) from extracted `dlg_`, plus native `dlgx_` rows (also ≤15 words each) after authored replacements and narration filtering. Each row resolves `speaker_id`, `speaker_name`, exact `text`, line `tone`/`delivery`, and the cast `voice` baseline beside the words.
 
 Plan enough clip time for that ledger before emitting:
 

@@ -1,6 +1,6 @@
 """Mechanical speech tags — chunk spoken dialogue for chrono and video.
 
-Long ``dlg_`` / ``dlgx_`` lines are too large for clip-level video prompting.
+Long ``dlg_`` lines are too large for clip-level video prompting.
 ``assemble_speech_tags`` deterministically splits each performable ``dlg_``
 node into ``spk_`` chunks of at most fifteen words. Tags are minted right
 after wave 2.5 so chrono and downstream agents schedule ``spk_`` ids for

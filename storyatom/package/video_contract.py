@@ -491,6 +491,74 @@ def _speaker_for_performance_id(view: Any, performance_id: str) -> str:
     return ""
 
 
+def _cast_display_name(view: Any, cast_id: str) -> str:
+    node = view.node(cast_id)
+    if node is None:
+        return cast_id
+    fields = dict(node.fields or {})
+    for key in ("name", "label", "display_name"):
+        value = str(fields.get(key) or "").strip()
+        if value:
+            return value
+    return cast_id
+
+
+def _cast_voice_baseline(view: Any, cast_id: str) -> dict[str, str]:
+    node = view.node(cast_id)
+    if node is None:
+        return {}
+    fields = dict(node.fields or {})
+    out: dict[str, str] = {}
+    for key in ("pitch", "timbre", "tone", "delivery"):
+        value = fields.get(key)
+        if value not in (None, "", [], {}):
+            out[key] = str(value)
+    return out
+
+
+def effective_dialogue_row(
+    view: Any,
+    dialogue_id: str,
+    speaker_id: str,
+) -> dict[str, Any]:
+    """One schedulable speech row with words, line delivery, and cast voice baseline."""
+    node = view.node(dialogue_id)
+    fields = dict(node.fields or {}) if node is not None else {}
+    row: dict[str, Any] = {
+        "dialogue_id": dialogue_id,
+        "speaker_id": speaker_id,
+        "speaker_name": _cast_display_name(view, speaker_id),
+        "text": str(fields.get("text") or fields.get("line") or "").strip(),
+    }
+    for key in ("tone", "delivery"):
+        value = fields.get(key)
+        if value not in (None, "", [], {}):
+            row[key] = str(value)
+    voice = _cast_voice_baseline(view, speaker_id)
+    if voice:
+        row["voice"] = voice
+    parent = str(fields.get("parent") or fields.get("of") or "").strip()
+    if parent:
+        row["parent_dialogue_id"] = parent
+    if fields.get("chunk_index") is not None:
+        row["chunk_index"] = fields.get("chunk_index")
+    if fields.get("chunk_count") is not None:
+        row["chunk_count"] = fields.get("chunk_count")
+    return row
+
+
+def effective_dialogue_rows(
+    view: Any,
+    subject: str,
+    frames: list[Any],
+) -> list[dict[str, Any]]:
+    """Closed effective dialogue set for Video v2 agent prompts."""
+    return [
+        effective_dialogue_row(view, dialogue_id, speaker_id)
+        for dialogue_id, speaker_id in effective_speech_tags(view, subject, frames).items()
+    ]
+
+
 def effective_speech_tags(view: Any, subject: str, frames: list[Any]) -> dict[str, str]:
     """Map each schedulable speech id in container order to its speaker.
 
@@ -754,6 +822,8 @@ __all__ = [
     "VIDEO_LAYER_FORMATS",
     "VIDEO_LAYER_REQUIRES",
     "canonical_video_context",
+    "effective_dialogue_row",
+    "effective_dialogue_rows",
     "effective_spoken_dialogue",
     "effective_speech_tags",
     "frame_container_id",

@@ -37,7 +37,7 @@ If the supplied package cannot provide conditioning that represents the exact au
 
 ## Effective dialogue is the only duration set
 
-The `FINAL VIDEO V2 EXECUTION LEDGER` ends with `effective_dialogue[]`. Each row is either a mechanical `spk_` speech tag (at most fifteen words) minted from performable `dlg_` after wave 2.5, or a native `dlgx_` row (also at most fifteen words) authored in wave 3.2. Use that closed list when estimating spoken duration and deciding clip capacity.
+The `FINAL VIDEO V2 EXECUTION LEDGER` ends with `effective_dialogue[]`. Each row is either a mechanical `spk_` speech tag (at most fifteen words) minted from performable `dlg_` after wave 2.5, or a native `dlgx_` row (also at most fifteen words) authored in wave 3.2. Every row carries the speaker's canonical `speaker_id`, display `speaker_name`, the exact `text`, the line's authored `tone` and `delivery`, and the cast `voice` baseline (`pitch`, `timbre`, `tone`, `delivery`). Use that closed list when estimating spoken duration and deciding clip capacity.
 
 - A source `dlg_` superseded by an authored `dlgx_.rewords` remains provenance only; schedule the replacement `dlgx_` id, not the source `dlg_` or its `spk_` children.
 - Do not add narration, indirect/implied speech, or registry dialogue absent from `effective_dialogue[]`.

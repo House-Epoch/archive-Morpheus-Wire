@@ -117,12 +117,32 @@ class VideoV2IntakeTests(unittest.TestCase):
 
     def _seed_reworded_dialogue(self) -> None:
         self.store.write_node(
+            cid="cast_mei",
+            type="cast",
+            wave="2",
+            authored_by="cast_agent",
+            run="r",
+            fields={
+                "name": "Mei",
+                "pitch": "mid-high",
+                "timbre": "bright",
+                "tone": "warm",
+                "delivery": "direct",
+            },
+        )
+        self.store.write_node(
             cid="dlg_source",
             type="dialogue",
             wave="3",
             authored_by="dialogue_agent",
             run="r",
-            fields={"speaker": "cast_mei", "text": "Source line.", "mode": "spoken"},
+            fields={
+                "speaker": "cast_mei",
+                "text": "Source line.",
+                "mode": "spoken",
+                "tone": "tense",
+                "delivery": "low, controlled",
+            },
         )
         self.store.write_node(
             cid="dlgx_scene_0001_0001",
@@ -135,6 +155,7 @@ class VideoV2IntakeTests(unittest.TestCase):
                 "text": "Production line.",
                 "mode": "spoken",
                 "rewords": "dlg_source",
+                "delivery": "quiet, deliberate",
             },
         )
         frame = self.store.node(self.frames[0])
@@ -234,6 +255,9 @@ class VideoV2IntakeTests(unittest.TestCase):
             "# FINAL VIDEO V2 EXECUTION LEDGER", 1
         )[-1]
         self.assertIn('"dialogue_id": "dlgx_scene_0001_0001"', ledger)
+        self.assertIn('"speaker_name": "Mei"', ledger)
+        self.assertIn('"delivery": "quiet, deliberate"', ledger)
+        self.assertIn('"pitch": "mid-high"', ledger)
         self.assertNotIn('"dialogue_id": "dlg_source"', ledger)
         self.assertIn('"primary_duration_s": 6', ledger)
         self.assertIn("ids must equal effective_dialogue ids exactly once", ledger)
