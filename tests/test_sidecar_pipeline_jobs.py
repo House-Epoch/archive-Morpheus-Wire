@@ -535,6 +535,42 @@ def test_provider_transient_waiting_projects_as_blocked_wait() -> None:
     assert execution["retryable"] is True
 
 
+def test_leftover_story_atom_clips_wait_without_try_again() -> None:
+    row = {
+        "job_key": "video_generation",
+        "status": "error",
+        "payload": {
+            "failure_cause": "waiting_for_story_atom",
+            "failedItemIds": ["clip_scene_0002_0002", "clip_scene_0003_0001"],
+            "retryTargets": [],
+        },
+        "message": "Some clips are waiting for Story Atom. Ready clips already rendered.",
+    }
+    execution = pipeline_job_status_from_row(row)["execution"]
+    assert execution["state"] == "blocked"
+    assert execution["reasonCode"] == "waiting_for_story_atom"
+    assert execution["action"] == "wait"
+    assert execution["resolutionAction"] == "wait_story_atom"
+    assert execution["retryable"] is False
+
+
+def test_payable_leftover_clips_keep_retry() -> None:
+    row = {
+        "job_key": "video_generation",
+        "status": "error",
+        "payload": {
+            "failure_cause": "waiting_for_story_atom",
+            "failedItemIds": ["clip_scene_0004_0001"],
+            "retryTargets": ["clip_scene_0004_0001"],
+        },
+        "message": "Some clips are waiting for Story Atom. Ready clips already rendered.",
+    }
+    execution = pipeline_job_status_from_row(row)["execution"]
+    assert execution["state"] == "failed"
+    assert execution["retryable"] is True
+    assert execution["action"] == "retry"
+
+
 def test_genuine_provider_failure_still_blocks_catchup() -> None:
     failed = {
         "job_key": "script_generation",

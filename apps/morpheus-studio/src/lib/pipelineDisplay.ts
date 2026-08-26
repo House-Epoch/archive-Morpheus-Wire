@@ -391,6 +391,12 @@ export function humanizeWorkerFailure(message?: string | null): string {
   if (/provider_transient|modelratelimiterror|high demand|please try again later|quota|rate limit|429/i.test(raw)) {
     return 'Things are busy right now. Try again in a minute.';
   }
+  if (/waiting_for_story_atom|leftover_video_v2|leftover clips|video_produce/i.test(raw)) {
+    return 'Some clips are waiting for Story Atom. Ready clips already rendered.';
+  }
+  if (/storyatom_package_incomplete|retry after story atom finishes authoring/i.test(raw)) {
+    return 'The story package was not ready for this step.';
+  }
   if (/insufficient credit|balance/i.test(raw)) return 'You ran out of credits. Add more to keep going.';
   if (/EntityTooLarge|Payload too large|\b413\b/i.test(raw)) {
     return 'This project is too big to package in one file. Download it in parts from the Output tab.';

@@ -6238,10 +6238,16 @@ def _classify_failure_cause(
         return "authoring_revision_replan_required"
     if "authoring_revision_mismatch" in joined_all:
         return "authoring_revision_mismatch"
-    if "storyatom_package_incomplete" in joined_all:
-        return "storyatom_package_incomplete"
+    if (
+        "leftover_clips" in joined_all
+        or "leftover_video_v2_gap" in joined_all
+        or "video_produce" in joined_all
+    ):
+        return "waiting_for_story_atom"
     if "waiting_for_story_atom" in joined_all:
         return "waiting_for_story_atom"
+    if "storyatom_package_incomplete" in joined_all:
+        return "storyatom_package_incomplete"
     if "dialogue_check_failed" in joined_all:
         return "dialogue_check_failed"
     if "dialogue_incomplete" in joined_all:
@@ -10721,10 +10727,24 @@ async def _run_claimed_job_body(
                         "does not invent missing location views."
                     )
                 elif failure_cause == "waiting_for_story_atom":
-                    failure_message = (
-                        "This step waited for the current story package. "
-                        "It will retry when that package is ready."
-                    )
+                    leftover_ids = [
+                        str(item.get("id") or "").strip()
+                        for item in progress_state.failed_items
+                        if "waiting_for_story_atom" in str(item.get("error") or "")
+                        and str(item.get("id") or "").strip()
+                    ]
+                    if leftover_ids:
+                        failure_payload["failedItemIds"] = leftover_ids
+                        failure_payload["retryTargets"] = []
+                        failure_message = (
+                            "Some clips are waiting for Story Atom. "
+                            "Ready clips already rendered."
+                        )
+                    else:
+                        failure_message = (
+                            "This step waited for the current story package. "
+                            "Ask Morpheus to finish the leftover clips."
+                        )
                 elif failure_cause == "storyatom_package_incomplete":
                     failure_message = (
                         "The story package was not ready for this step. "

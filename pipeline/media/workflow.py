@@ -218,6 +218,7 @@ class WorkflowReport:
     planned: list[str] = field(default_factory=list)
     rendered: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
+    leftover: list[str] = field(default_factory=list)
     failed: list[dict[str, str]] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     plan_hash: str = ""
@@ -225,23 +226,29 @@ class WorkflowReport:
 
     @property
     def complete(self) -> bool:
-        return not self.failed
+        return not self.failed and not self.leftover
 
     def fail(self, item_id: str, error: str) -> None:
         self.failed.append({"id": item_id, "error": error})
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "kind": self.kind,
             "stage": self.stage,
             "planned": list(self.planned),
             "rendered": list(self.rendered),
             "skipped": list(self.skipped),
+            "leftover": list(self.leftover),
             "failed": list(self.failed),
             "notes": list(self.notes),
             "planHash": self.plan_hash,
             "estimatedMaxUsd": self.estimated_max_usd,
         }
+        if self.leftover:
+            payload["failedItemIds"] = list(self.leftover)
+            payload["retryTargets"] = []
+            payload["failure_cause"] = "waiting_for_story_atom"
+        return payload
 
 
 def _rel(project_dir: Path, path: Path) -> str:
@@ -1223,11 +1230,24 @@ async def _run_package_family(
             report.fail(item.identity, item.why())
     if payable:
         for item in waiting_items:
+            if kind == "clip":
+                report.leftover.append(item.identity)
+                report.fail(item.identity, f"waiting_for_story_atom ({item.reason})")
+                continue
             report.skipped.append(item.identity)
             report.notes.append(item.why())
     else:
         for item in waiting_items:
+            if kind == "clip":
+                report.leftover.append(item.identity)
+                report.fail(item.identity, f"waiting_for_story_atom ({item.reason})")
+                continue
             report.fail(item.identity, item.why())
+        if kind == "clip" and waiting_items:
+            report.notes.append(
+                f"LEFTOVER_CLIPS waiting={len(waiting_items)} rendered=0"
+            )
+            return report
         report.notes.append(
             "nothing chargeable to render; requested packages are complete, "
             "in flight, or blocked before authorization"
@@ -1313,6 +1333,16 @@ async def _run_package_family(
     report.notes.extend(family.notes)
     report.notes.extend(family.blocked)
     report.notes.append(f"package_native_{kind}")
+    if kind == "clip" and report.leftover:
+        owed = len(planned)
+        waiting = len(report.leftover)
+        done = max(0, owed - waiting)
+        report.notes.append(
+            f"VIDEO_PRODUCE agents=done clips={done}/{owed} waiting={waiting}"
+        )
+        report.notes.append(
+            f"LEFTOVER_CLIPS waiting={waiting} rendered={len(report.rendered)}"
+        )
     if publish is not None:
         for rel in family.rendered:
             publish(rel)

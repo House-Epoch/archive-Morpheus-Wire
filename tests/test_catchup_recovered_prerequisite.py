@@ -259,3 +259,28 @@ def test_package_readiness_stays_blocked_for_authored_invalid_contract(
         },
     )
     assert not server._package_readiness_has_recovered("reference_build")
+
+
+@pytest.mark.asyncio
+async def test_leftover_video_waiting_does_not_auto_requeue(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        server,
+        "_package_readiness_has_recovered",
+        lambda _job_key: False,
+    )
+    failed = {
+        "job_key": "video_generation",
+        "status": "error",
+        "updated_at": _iso(30),
+        "payload": {
+            "failure_cause": "waiting_for_story_atom",
+            "failedItemIds": ["clip_scene_0002_0002", "clip_scene_0003_0001"],
+            "retryTargets": [],
+        },
+        "message": "Some clips are waiting for Story Atom. Ready clips already rendered.",
+    }
+    assert await server._failed_job_still_blocks_catchup(
+        "strangers", "video_generation", failed
+    )

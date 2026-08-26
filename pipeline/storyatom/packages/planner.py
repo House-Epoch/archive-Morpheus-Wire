@@ -16,6 +16,7 @@ from pipeline.storyatom.packages.instruction import (
     cast_age_should_alter,
     reference_provider_preset_hash,
 )
+from pipeline.storyatom.packages.authority import is_leftover_video_v2_gap
 from pipeline.storyatom.packages.registry import PackageRecord, PackageRegistry
 from pipeline.storyatom.packages.resolver import ResolvedBindings, resolve_bindings
 from pipeline.storyatom.production_state import (
@@ -42,6 +43,22 @@ SIBLING_SAFE_WAITING = frozenset(
         WAITING_FOR_STORY_ATOM,
         WAITING_FOR_REFERENCE,
         AWAITING_USER_GATE,
+    }
+)
+
+# Later video packaging restamps the whole-handoff fingerprint. Finished
+# stills keep their package hash and bindings; that is not permission to
+# regenerate them.
+_DURABLE_STILL_KINDS = frozenset(
+    {
+        "cast_base",
+        "cast_variant",
+        "prop_base",
+        "prop_variant",
+        "location_base",
+        "location_variant",
+        "frame",
+        "comic_page",
     }
 )
 
@@ -255,6 +272,11 @@ def plan_packages(
                 str(record.package.get("cast_id") or ""),
             }
         ]
+        leftover_gap_kinds = tuple(
+            str(gap.get("kind") or "").strip()
+            for gap in item_gaps
+            if is_leftover_video_v2_gap(gap.get("kind"))
+        )
         readiness, reason = _readiness(
             record,
             bindings,
@@ -262,6 +284,7 @@ def plan_packages(
             root=root,
             registry=registry,
             gate_required=gate_required,
+            leftover_gap_kinds=leftover_gap_kinds,
         )
         planned.append(
             PlannedItem(
@@ -451,6 +474,7 @@ def _readiness(
     root: Path,
     registry: PackageRegistry,
     gate_required: bool,
+    leftover_gap_kinds: tuple[str, ...] = (),
 ) -> tuple[str, str]:
     status = str(existing.get("status") or "").strip().lower()
     prior_pkg = str(existing.get("input_package_hash") or "")
@@ -500,6 +524,9 @@ def _readiness(
             bindings
         )
         if not recovered:
+            leftover = next((kind for kind in leftover_gap_kinds if kind), "")
+            if leftover:
+                return WAITING_FOR_STORY_ATOM, f"leftover_video_v2_gap: {leftover}"
             return WAITING_FOR_STORY_ATOM, "package is not provider_ready"
     if revisioned:
         contract_error = _current_renderer_contract_error(
@@ -563,8 +590,17 @@ def _readiness(
                 return STALE, "in_flight_provider_operation_preset_changed"
         return status, "already in flight with exact production fingerprints"
     successful = status in {COMPLETE, "succeeded", "success"}
+    aggregate_revision_only = (
+        revisioned
+        and successful
+        and durable
+        and prior_pkg == record.package_hash
+        and prior_ref == bindings.digest
+        and prior_revision != registry.authoring_revision
+        and record.kind in _DURABLE_STILL_KINDS
+    )
     if revisioned and successful:
-        if prior_revision != registry.authoring_revision:
+        if prior_revision != registry.authoring_revision and not aggregate_revision_only:
             return STALE, "authoring_revision_changed"
         if prior_pkg != record.package_hash:
             return STALE, "package_hash_changed"
@@ -586,9 +622,15 @@ def _readiness(
             not expected_provider_preset
             or prior_provider_preset == expected_provider_preset
         )
-        and (not revisioned or prior_revision == registry.authoring_revision)
+        and (
+            not revisioned
+            or prior_revision == registry.authoring_revision
+            or aggregate_revision_only
+        )
     )
     if current:
+        if aggregate_revision_only:
+            return COMPLETE, "durable_artifact_outranks_later_authoring_revision"
         return COMPLETE, "current_revision_package_bindings_and_artifact_match"
     if artifact:
         return STALE, "production_fingerprints_incomplete_or_changed"

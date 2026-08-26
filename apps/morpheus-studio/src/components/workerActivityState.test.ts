@@ -7,6 +7,7 @@ import {
   isPipelineRecoveryWait,
   isPrerequisiteRecoveryWait,
   isProviderRetryWait,
+  isStoryAtomLeftoverWait,
   isRetryCurrentRevisionExecution,
   isRevisionRetrackWait,
   isStatusUnavailableWorker,
@@ -389,5 +390,18 @@ describe('typed execution/readiness semantics', () => {
     expect(state.statusLabel).toBe('Needs attention');
     expect(state.supportingMessage).toBe('This step stopped before it finished.');
     expect(state.supportingMessage).not.toContain('storage');
+  });
+
+  it('treats leftover Story Atom clips as a wait, not Try again', () => {
+    const execution = {
+      state: 'blocked' as const,
+      reasonCode: 'waiting_for_story_atom',
+      displayMessage: 'Some clips are waiting for Story Atom. Ready clips already rendered.',
+      action: 'wait' as const,
+      retryable: false,
+      resolutionAction: 'wait_story_atom',
+    };
+    expect(isStoryAtomLeftoverWait(execution)).toBe(true);
+    expect(isPipelineRecoveryWait(execution)).toBe(true);
   });
 });

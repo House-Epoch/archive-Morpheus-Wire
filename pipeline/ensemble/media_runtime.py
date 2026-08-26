@@ -525,15 +525,30 @@ class EnsembleMediaRuntime:
         if chargeable:
             for item in waiting_items:
                 # Live 0824: four clips bound orb_* as location_reference.
-                # Story Atom correctly left them not provider_ready. Failing
-                # those rows used to abort the seven ready siblings.
+                # Story Atom correctly left them not provider_ready. Ready
+                # siblings still render. Produce leftover-errors after the
+                # payable set so the video gate stays closed.
                 preflight.skipped.append(item.identity)
                 preflight.deferred.append(item.identity)
                 preflight.notes.append(item.why())
+                if operation == "video_generation":
+                    preflight.fail(
+                        item.identity,
+                        f"waiting_for_story_atom ({item.reason})",
+                    )
         else:
             for item in waiting_items:
-                preflight.fail(item.identity, item.why())
+                preflight.fail(
+                    item.identity,
+                    (
+                        f"waiting_for_story_atom ({item.reason})"
+                        if operation == "video_generation"
+                        else item.why()
+                    ),
+                )
                 preflight.expected.append(item.identity)
+                if operation == "video_generation":
+                    preflight.deferred.append(item.identity)
             preflight.notes.append(
                 "package preflight found no chargeable provider work"
             )

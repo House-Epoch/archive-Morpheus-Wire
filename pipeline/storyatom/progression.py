@@ -321,6 +321,26 @@ def classify_job(
                     "An earlier attempt failed. The durable result later completed."
                 ),
             )
+        if "waiting_for_story_atom" in codes:
+            payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+            retry_targets = [
+                _text(item)
+                for item in (payload.get("retryTargets") or ())
+                if _text(item)
+            ]
+            return JobClassification(
+                operation=operation,
+                stage=stage,
+                status=STATUS_WAITING,
+                blocking=True,
+                retryable=bool(retry_targets),
+                active=False,
+                reason_code="waiting_for_story_atom",
+                display_message=(
+                    "Some clips are waiting for Story Atom. "
+                    "Ready clips already rendered."
+                ),
+            )
         return JobClassification(
             operation=operation,
             stage=stage,
@@ -646,6 +666,7 @@ def evaluate(
             for item in classifications
             if item.status in {STATUS_FAILED_BLOCKING, STATUS_CREDIT_STOP}
         ]
+        waiting = [item for item in classifications if item.status == STATUS_WAITING]
         cancelled = [item for item in classifications if item.status == STATUS_CANCELLED]
         if complete:
             status = (
@@ -657,6 +678,10 @@ def evaluate(
             status = active[0].status
             blocking = True
             retryable = False
+        elif waiting:
+            status = STATUS_WAITING
+            blocking = True
+            retryable = waiting[0].retryable
         elif blocking_failed:
             status = blocking_failed[0].status
             blocking = True

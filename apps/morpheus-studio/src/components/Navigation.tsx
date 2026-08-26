@@ -127,6 +127,8 @@ function formatBlockedReason(reason: string): string {
     phase_6_video_generation_blocked: 'Video is unavailable right now. Try again in a few minutes.',
     unknown: 'This step stopped early. Check the activity feed for details.',
     provider_transient: 'Things are busy right now. Try again in a minute.',
+    waiting_for_story_atom: 'Some clips are waiting for Story Atom. Ready clips already rendered.',
+    storyatom_package_incomplete: 'The story package was not ready for this step.',
   };
   if (mapping[reason]) {
     return mapping[reason];

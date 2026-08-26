@@ -36,6 +36,12 @@ describe('humanizeWorkerFailure', () => {
     );
   });
 
+  it('maps leftover Story Atom clips to the wait sentence', () => {
+    expect(
+      humanizeWorkerFailure('waiting_for_story_atom leftover clips clip_scene_0002_0002'),
+    ).toBe('Some clips are waiting for Story Atom. Ready clips already rendered.');
+  });
+
   it('maps the new phase-0 guard message', () => {
     expect(
       humanizeWorkerFailure('ValueError: onboarding sourceFiles declares no readable narrative source (1 entry)'),

@@ -12,6 +12,7 @@ from pipeline.storyatom.packages.authority import (
     FRAME_CONSUME_ALLOWED_GAP_KINDS,
     PackageAuthority,
     VIDEO_CONSUME_ALLOWED_GAP_KINDS,
+    is_leftover_video_v2_gap,
     resolve_package_authority,
 )
 from pipeline.storyatom.packages.planner import PlannedItem, plan_packages
@@ -85,4 +86,5 @@ __all__ = [
     "resolve_package_authority",
     "FRAME_CONSUME_ALLOWED_GAP_KINDS",
     "VIDEO_CONSUME_ALLOWED_GAP_KINDS",
+    "is_leftover_video_v2_gap",
 ]

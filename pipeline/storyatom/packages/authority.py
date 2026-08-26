@@ -50,6 +50,11 @@ VIDEO_CONSUME_ALLOWED_GAP_KINDS = (
 )
 
 
+def is_leftover_video_v2_gap(kind: object) -> bool:
+    """True when a handoff finding is a leftover Video v2 clip wait."""
+    return str(kind or "").strip().startswith("video_v2_")
+
+
 @dataclass(frozen=True)
 class PackageAuthority:
     lane: str
@@ -212,6 +217,7 @@ def _require_complete_handoff(
         for gap in registry.gaps()
         if (
             (kind := str(gap.get("kind") or "").strip())
+            and not is_leftover_video_v2_gap(kind)
             and kind not in exact
             and not any(kind.startswith(prefix) for prefix in prefixes)
         )
@@ -233,5 +239,6 @@ __all__ = [
     "FRAME_CONSUME_ALLOWED_GAP_KINDS",
     "PackageAuthority",
     "VIDEO_CONSUME_ALLOWED_GAP_KINDS",
+    "is_leftover_video_v2_gap",
     "resolve_package_authority",
 ]

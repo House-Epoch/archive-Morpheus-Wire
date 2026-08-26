@@ -649,6 +649,9 @@ _REASON_COPY = {
     "provider_transient": (
         "Things are busy right now. Retrying leftover references shortly."
     ),
+    "waiting_for_story_atom": (
+        "Some clips are waiting for Story Atom. Ready clips already rendered."
+    ),
 }
 
 
@@ -757,6 +760,16 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
             state, reason_code = "blocked", "provider_transient"
         else:
             state, reason_code = "failed", "provider_transient"
+    elif reason_code == "waiting_for_story_atom":
+        retry_targets = payload.get("retryTargets")
+        payable = bool(
+            isinstance(retry_targets, list)
+            and any(str(item).strip() for item in retry_targets)
+        )
+        if payable:
+            state, reason_code = "failed", "waiting_for_story_atom"
+        else:
+            state, reason_code = "blocked", "waiting_for_story_atom"
     elif explicit_state in _EXECUTION_STATES:
         state = explicit_state
     elif status in {"error", "failed"}:
@@ -817,6 +830,17 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
                 resolution_action = WAIT_PROVIDER_RETRY
         else:
             resolution_action = "retry"
+    if reason_code == "waiting_for_story_atom":
+        retry_targets = payload.get("retryTargets")
+        payable = bool(
+            isinstance(retry_targets, list)
+            and any(str(item).strip() for item in retry_targets)
+        )
+        retryable = payable
+        if payable:
+            resolution_action = "retry"
+        else:
+            resolution_action = "wait_story_atom"
     action = {
         "awaiting_user_gate": "review_gate",
         "replanning": "wait",
