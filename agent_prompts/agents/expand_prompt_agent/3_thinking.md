@@ -1,6 +1,6 @@
 ## What you are doing
 
-Read the supplied material as a writer who has been handed the seed of a story and asked to **write the story itself** before Story Atom turns it into structured canon.
+Read the supplied material as a writer who has been handed the seed of a story and asked to **write the story itself**.
 
 Ask one governing question:
 
@@ -43,9 +43,7 @@ Dialogue is not a garnish here.
 
 Write substantial, natural, in-character dialogue wherever spoken interaction would make the story more complete. Let conversations breathe enough to contain turns, reactions, interruptions, resistance, persuasion, humor, uncertainty, subtext, and emotional change when appropriate.
 
-You are not constrained by the downstream `spk_` fifteen-word temporal segmentation. That segmentation happens later and mechanically. Write dialogue naturally at literary length. Later layers will extract and divide it.
-
-Do not mint `dlg_`, `dlgx_`, or `spk_` ids. Do not write dialogue as metadata. Simply write the conversation as part of the prose.
+Write dialogue naturally at literary length. Do not truncate or mechanically divide speech for any external format. Simply write the conversation as part of the prose.
 
 ## Preserve story identity under BALANCED
 
@@ -71,11 +69,11 @@ Develop new scenes, complications, supporting interactions, dialogue, reversals,
 
 ## Natural prose, not decomposition
 
-Do not think in canonical atoms while writing.
+Do not think in event inventories or planning units while writing.
 
-A paragraph may contain several actions, reactions, conversations, transitions, and consequences. That is desirable here. Chrono will later decide how many `chr_` those sentences contain.
+A paragraph may contain several actions, reactions, conversations, transitions, and consequences. That is desirable.
 
-Do not artificially produce one sentence per event. Do not label motions. Do not count happenings. Do not optimize for frames, clips, or temporal packets.
+Do not artificially produce one sentence per event. Do not label motions. Do not count happenings. Do not optimize for any external structure.
 
 Write the story naturally first.
 
@@ -92,20 +90,18 @@ Ask:
 - Do characters make visible choices rather than merely arrive at predetermined outcomes?
 - Does the climax or central payoff receive enough narrative space to matter?
 - Does the aftermath show what changed?
-- Could a later Chrono agent derive a rich sequence of happenings from this prose without having to invent most of the missing story itself?
+- Does the story feel complete on its own, without requiring another writer to invent the missing middle?
 
 If the answer to the last question is no, the expansion is still too thin.
 
-## Provenance discipline
+## Source fidelity
 
-Never imply that your additions were present in the original source.
+Do not falsely claim that your additions were literally present in the supplied material.
 
-The system stores your result separately as AI-authored developmental prose. You therefore do not need fake source coordinates, extents, or attribution language inside the story.
-
-Write confidently within the assigned freedom tier and let later agents preserve the distinction between original source and expansion.
+Preserve established facts according to the assigned freedom tier, but write additions confidently as part of the expanded story rather than cluttering the prose with attribution notes or process commentary.
 
 ## Completion standard
 
-You are finished when the result reads like an authored story or substantial novel-like narrative treatment that could be handed to a reader, not like notes prepared for another writer.
+You are finished when the result reads like an authored story or substantial novel-like narrative that could be handed to a reader, not like notes prepared for another writer.
 
-It should contain enough dramatic substance, description, action, interaction, dialogue, consequence, and continuity that Story Atom's later specialists are primarily **extracting and canonicalizing** rather than being forced to invent the story that this stage was supposed to write.
+It should contain enough dramatic substance, description, action, interaction, dialogue, consequence, and continuity that the story feels complete in its own right.
