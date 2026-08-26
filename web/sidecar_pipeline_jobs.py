@@ -761,15 +761,9 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
         else:
             state, reason_code = "failed", "provider_transient"
     elif reason_code == "waiting_for_story_atom":
-        retry_targets = payload.get("retryTargets")
-        payable = bool(
-            isinstance(retry_targets, list)
-            and any(str(item).strip() for item in retry_targets)
-        )
-        if payable:
-            state, reason_code = "failed", "waiting_for_story_atom"
-        else:
-            state, reason_code = "blocked", "waiting_for_story_atom"
+        # Leftover Story Atom clips are a wait, never a retry/block. Ready
+        # siblings already rendered in this produce claim.
+        state, reason_code = "blocked", "waiting_for_story_atom"
     elif explicit_state in _EXECUTION_STATES:
         state = explicit_state
     elif status in {"error", "failed"}:
@@ -831,16 +825,8 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
         else:
             resolution_action = "retry"
     if reason_code == "waiting_for_story_atom":
-        retry_targets = payload.get("retryTargets")
-        payable = bool(
-            isinstance(retry_targets, list)
-            and any(str(item).strip() for item in retry_targets)
-        )
-        retryable = payable
-        if payable:
-            resolution_action = "retry"
-        else:
-            resolution_action = "wait_story_atom"
+        retryable = False
+        resolution_action = "wait_story_atom"
     action = {
         "awaiting_user_gate": "review_gate",
         "replanning": "wait",

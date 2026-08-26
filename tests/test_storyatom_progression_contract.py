@@ -336,7 +336,7 @@ def test_leftover_video_clips_wait_and_keep_the_video_gate_closed() -> None:
         completion_true=False,
     )
     assert classified.status == STATUS_WAITING
-    assert classified.blocking is True
+    assert classified.blocking is False
     assert classified.retryable is False
     assert classified.reason_code == "waiting_for_story_atom"
 
@@ -363,11 +363,13 @@ def test_leftover_video_clips_wait_and_keep_the_video_gate_closed() -> None:
     video = next(item for item in snapshot.stages if item.stage == "video")
     assert video.completion_true is False
     assert video.status == STATUS_WAITING
+    assert video.blocking is False
+    assert video.retryable is False
     assert snapshot.workspace_status == "generating_video"
     assert snapshot.machine_state == "VIDEO_RUNNING"
 
 
-def test_payable_leftover_clips_keep_try_again() -> None:
+def test_payable_leftover_clips_do_not_force_retry() -> None:
     classified = classify_job(
         _job(
             "video_generation",
@@ -381,7 +383,53 @@ def test_payable_leftover_clips_keep_try_again() -> None:
         completion_true=False,
     )
     assert classified.status == STATUS_WAITING
-    assert classified.retryable is True
+    assert classified.blocking is False
+    assert classified.retryable is False
+
+
+def test_script_wave_stays_open_until_pictures_are_packaged() -> None:
+    snapshot = _snapshot(
+        approvals=_approvals("outline", "entity", "references"),
+        facts=_facts(
+            references_complete=True,
+            beats_compiled=True,
+            pictures_packaged=False,
+        ),
+    )
+    script = next(item for item in snapshot.stages if item.stage == "script")
+    assert script.completion_true is False
+    assert script.completion_fact == "pictures_packaged"
+    assert snapshot.workspace_status == "generating_script"
+    assert snapshot.next_operation == "script_generation"
+
+
+def test_script_review_opens_after_pictures_not_beats() -> None:
+    snapshot = _snapshot(
+        approvals=_approvals("outline", "entity", "references"),
+        facts=_facts(
+            references_complete=True,
+            beats_compiled=True,
+            pictures_packaged=True,
+        ),
+    )
+    script = next(item for item in snapshot.stages if item.stage == "script")
+    assert script.completion_true is True
+    assert snapshot.workspace_status == "script_review"
+    assert snapshot.next_operation is None
+
+
+def test_active_script_job_occupies_the_wave_after_pictures_land() -> None:
+    snapshot = _snapshot(
+        approvals=_approvals("outline", "entity", "references"),
+        facts=_facts(
+            references_complete=True,
+            beats_compiled=True,
+            pictures_packaged=True,
+        ),
+        jobs=[_job("script_generation", "running")],
+    )
+    assert snapshot.workspace_status == "generating_script"
+    assert snapshot.next_operation == "script_generation"
 
 
 def test_storage_only_artifact_exists_without_local_file(tmp_path: Path) -> None:

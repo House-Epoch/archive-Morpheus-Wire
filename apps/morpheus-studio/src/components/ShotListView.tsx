@@ -209,8 +209,8 @@ function sceneLabel(item: Record<string, unknown>, names?: Record<string, string
   const base = item.isPanel
     ? (number ? `Page ${number}` : textValue(item.sceneId) || 'Page')
     : number
-      ? (item.isBeat || item.frameId ? `Scene ${number}` : `Beat ${number}`)
-      : textValue(item.sceneId) || (item.isBeat || item.frameId ? 'Scene' : 'Beat');
+      ? `Scene ${number}`
+      : textValue(item.sceneId) || 'Scene';
   const timeOfDay = textValue(item.beatTimeOfDay);
   const location =
     textValue(item.beatPrimaryLocation) || displayName(textValue(item.locationId), names);
@@ -243,12 +243,7 @@ export function ShotListView({
       chrId: frame.chrId,
     }))
   ));
-  const beatItems = scriptFrameItems.length > 0
-    ? scriptFrameItems
-    : skeletonPlan?.outlineSections
-      ?.find((section) => section.kind === 'beats')
-      ?.items
-      ?.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object')) ?? [];
+  const beatItems = scriptFrameItems;
 
   const grouped = beatItems.reduce<Array<{ key: string; label: string; items: Record<string, unknown>[] }>>((acc, item) => {
     const key = sceneKey(item);
@@ -300,12 +295,12 @@ export function ShotListView({
     return (
       <div className="shot-list-view">
         <div className="shot-list-toolbar">
-          <span>0 beats</span>
+          <span>0 frames</span>
         </div>
         <div className="shot-list-empty">
           {scriptText
-            ? 'Script structure is being prepared.'
-            : 'Script cards appear here once scenes and beats are authored.'}
+            ? 'Script frames are being authored.'
+            : 'Script cards appear here frame by frame once each scene is pictured.'}
         </div>
       </div>
     );
