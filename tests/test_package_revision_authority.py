@@ -334,6 +334,57 @@ def test_video_consume_allows_clip_local_reference_gaps(
     assert observed["kind"] == "clip"
 
 
+def test_video_consume_allows_leftover_video_v2_handoff_gaps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Live 0826: leftover dialogue/order findings must not skip ready clips."""
+    from pipeline.media import workflow as media_workflow
+
+    project, graph = _project(tmp_path)
+    payload = _manifest(_v2_clip(), revision=REV_A)
+    payload["gaps"] = [
+        {
+            "kind": "video_v2_dialogue_cross_clip_duplicate",
+            "where": "dlg_0003",
+            "detail": "dlg_0003 would be sent by multiple clips",
+        },
+        {
+            "kind": "video_v2_container_order_missing",
+            "where": "scene_0002",
+            "detail": "container order was not authored",
+        },
+    ]
+    _write(graph, payload)
+
+    authority = resolve_package_authority(
+        project,
+        allowed_gap_kinds=VIDEO_CONSUME_ALLOWED_GAP_KINDS,
+    )
+    assert authority.registry is not None
+
+    observed: dict[str, object] = {}
+
+    async def fake_run_package_family(project_dir, **kwargs):
+        observed.update(kwargs)
+        return media_workflow.WorkflowReport(kind="clip_generation", stage="clips")
+
+    monkeypatch.setattr(media_workflow, "_run_package_family", fake_run_package_family)
+    import asyncio
+
+    report = asyncio.run(
+        media_workflow.run_clip_generation(
+            project,
+            handler=object(),
+            require_spend=False,
+            expected_authoring_revision=REV_A,
+        )
+    )
+
+    assert report.stage == "clips"
+    assert not report.failed
+    assert observed["kind"] == "clip"
+
+
 def test_unversioned_handoff_consume_uses_derived_fingerprint(tmp_path: Path) -> None:
     from pipeline.storyatom.consumption import (
         REVISION_SOURCE_PACKAGE_FINGERPRINT,

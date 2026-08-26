@@ -31,9 +31,13 @@ from pipeline.storyatom.packages.registry import (
 # Future clip-plan gaps. Frames may render before waves 9–11 shape the cut.
 FRAME_CONSUME_ALLOWED_GAP_KINDS = ("clip_plan_missing",)
 
-# Clip-local plate errors. Story Atom already marks those clips
-# provider_ready=false. They must not refuse ready siblings.
+# Clip-local Video v2 findings. Story Atom already marks those clips
+# provider_ready=false. They must not refuse ready siblings. The produce
+# gate has two sets: agents finish, then clip production renders the
+# ready set. A leftover ``video_v2_*`` gap is waiting_for_story_atom, not
+# a reason to skip Native_media_render_clips.
 VIDEO_CONSUME_ALLOWED_GAP_KINDS = (
+    "video_v2_*",
     "video_v2_reference_outside_clip",
     "video_v2_reference_duplicate",
     "video_v2_reference_role_missing",
@@ -201,10 +205,16 @@ def _require_complete_handoff(
 ) -> None:
     """Reject current authored gaps without interpreting or repairing them."""
     allowed = {str(kind).strip() for kind in allowed_gap_kinds if str(kind).strip()}
+    prefixes = tuple(item[:-1] for item in allowed if item.endswith("*"))
+    exact = {item for item in allowed if not item.endswith("*")}
     gaps = tuple(
         gap
         for gap in registry.gaps()
-        if str(gap.get("kind") or "").strip() not in allowed
+        if (
+            (kind := str(gap.get("kind") or "").strip())
+            and kind not in exact
+            and not any(kind.startswith(prefix) for prefix in prefixes)
+        )
     )
     if allow_incomplete or not registry.file_authoring_revision or not gaps:
         return
