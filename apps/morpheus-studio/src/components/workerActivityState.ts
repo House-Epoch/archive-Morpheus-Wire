@@ -153,10 +153,26 @@ export function isPrerequisiteRecoveryWait(
   );
 }
 
+/** Replicate high-demand leftover is still inside the auto-retry window. */
+export function isProviderRetryWait(
+  execution: ExecutionState | null | undefined,
+): boolean {
+  if (!execution) return false;
+  return (
+    execution.reasonCode === 'provider_transient' &&
+    (execution.action === 'wait' ||
+      execution.resolutionAction === 'wait_provider_retry')
+  );
+}
+
 export function isPipelineRecoveryWait(
   execution: ExecutionState | null | undefined,
 ): boolean {
-  return isRevisionRetrackWait(execution) || isPrerequisiteRecoveryWait(execution);
+  return (
+    isRevisionRetrackWait(execution) ||
+    isPrerequisiteRecoveryWait(execution) ||
+    isProviderRetryWait(execution)
+  );
 }
 
 /** Fold runtime-added fence/revision evidence back into the typed DTO.

@@ -113,6 +113,8 @@ class ExecutionReport:
 
 
 _REFERENCE_RENDER_ATTEMPTS = 2
+_PROVIDER_TRANSIENT_RENDER_ATTEMPTS = 3
+_PROVIDER_TRANSIENT_BACKOFF_SECONDS = (2.0, 8.0)
 
 
 def _provider_failure_retryable(value: Any) -> bool:
@@ -132,6 +134,22 @@ def _provider_failure_retryable(value: Any) -> bool:
             "please try again later",
         )
     )
+
+
+def _provider_failure_cause(value: Any) -> str:
+    from core.replicate_retry_window import is_provider_transient_text
+
+    message = str(value or getattr(value, "error", "") or "")
+    if is_provider_transient_text(message):
+        return "provider_transient"
+    return "retryable"
+
+
+async def _sleep_provider_retry(attempt: int) -> None:
+    index = max(0, attempt - 1)
+    if index >= len(_PROVIDER_TRANSIENT_BACKOFF_SECONDS):
+        return
+    await asyncio.sleep(_PROVIDER_TRANSIENT_BACKOFF_SECONDS[index])
 
 
 def _provider_failure_message(kind: str, output: Any) -> str:
@@ -1748,37 +1766,51 @@ async def execute_planned_item(
 
         attempts = _REFERENCE_RENDER_ATTEMPTS
         output = None
-        for attempt in range(1, attempts + 1):
+        for attempt in range(1, _PROVIDER_TRANSIENT_RENDER_ATTEMPTS + 1):
             try:
                 output = await generate("cast_image", payload)
             except Exception as exc:
-                if attempt >= attempts or not _provider_failure_retryable(exc):
+                retryable = _provider_failure_retryable(exc)
+                if retryable:
+                    attempts = _PROVIDER_TRANSIENT_RENDER_ATTEMPTS
+                if attempt >= attempts or not retryable:
                     raise
+                cause = _provider_failure_cause(exc)
                 LOGGER.warning(
-                    "package_reference_provider_retry id=%s kind=%s attempt=%s/%s error=%s",
+                    "package_reference_provider_retry id=%s kind=%s attempt=%s/%s cause=%s error=%s",
                     item.identity,
                     kind,
                     attempt,
                     attempts,
+                    cause,
                     exc,
                 )
+                await _sleep_provider_retry(attempt)
                 continue
             source = Path(getattr(output, "image_path", None) or "")
             if source.is_file() and source.stat().st_size > 0:
                 break
-            if attempt < attempts and _provider_failure_retryable(output):
-                if source.is_file() and source.stat().st_size <= 0:
-                    source.unlink(missing_ok=True)
-                LOGGER.warning(
-                    "package_reference_empty_retry id=%s kind=%s attempt=%s/%s error=%s",
-                    item.identity,
-                    kind,
-                    attempt,
-                    attempts,
-                    _provider_failure_message(kind, output),
-                )
-                continue
-            break
+            retryable = _provider_failure_retryable(output)
+            if retryable:
+                attempts = _PROVIDER_TRANSIENT_RENDER_ATTEMPTS
+            if attempt >= attempts:
+                break
+            if not retryable and attempt >= _REFERENCE_RENDER_ATTEMPTS:
+                break
+            if source.is_file() and source.stat().st_size <= 0:
+                source.unlink(missing_ok=True)
+            LOGGER.warning(
+                "package_reference_empty_retry id=%s kind=%s attempt=%s/%s cause=%s error=%s",
+                item.identity,
+                kind,
+                attempt,
+                attempts,
+                _provider_failure_cause(output) if retryable else "empty",
+                _provider_failure_message(kind, output),
+            )
+            if retryable:
+                await _sleep_provider_retry(attempt)
+            continue
         source = getattr(output, "image_path", None)
         if not source or not Path(source).is_file() or Path(source).stat().st_size <= 0:
             raise RuntimeError(_provider_failure_message(kind, output))
@@ -2508,4 +2540,14 @@ async def execute_packages(
             report.blocked.append(
                 f"graph_reference_operations: {type(exc).__name__}: {exc}"
             )
+    leftover_transient = [
+        package_id
+        for package_id, error in report.item_errors.items()
+        if _provider_failure_cause(error) == "provider_transient"
+    ]
+    if leftover_transient:
+        print(
+            "provider_transient: leftover packages " + ",".join(leftover_transient),
+            flush=True,
+        )
     return report

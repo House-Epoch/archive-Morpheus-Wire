@@ -240,6 +240,7 @@ _ORPHANED_GENERATING_REPAIR_CAUSES = frozenset(
         "worker_prerequisite_incomplete",
         "waiting_for_story_atom",
         "storyatom_package_incomplete",
+        "provider_transient",
     }
 )
 # Unclaimable-queue diagnostic. dev and prod share one Supabase project and
@@ -1483,7 +1484,7 @@ def _orphaned_generating_repair_cause(row: dict[str, Any]) -> str | None:
 
 
 def _orphaned_generating_row_is_repairable(row: dict[str, Any], *, now: datetime) -> bool:
-    """True when an error row is a timing fence that can resume without a human poll."""
+    """True when an error row can resume without a human poll."""
     if str(row.get("status") or "").strip().lower() != "error":
         return False
     if bool(row.get("cancel_requested")):
@@ -1494,8 +1495,13 @@ def _orphaned_generating_row_is_repairable(row: dict[str, Any], *, now: datetime
     message = str(row.get("message") or "")
     if "stopped by user" in message.lower():
         return False
-    if _orphaned_generating_repair_cause(row) is None:
+    cause = _orphaned_generating_repair_cause(row)
+    if cause is None:
         return False
+    if cause == "provider_transient":
+        from core.replicate_retry_window import replicate_retry_window_allows_requeue
+
+        return replicate_retry_window_allows_requeue(row, now=now)
     try:
         repairs = int(payload.get("orphanGeneratingRepairCount") or 0)
     except (TypeError, ValueError):
@@ -1619,33 +1625,58 @@ async def repair_orphaned_generating_jobs(persistence: Any) -> int:
         if live_rows:
             continue
         payload = dict(row.get("payload") or {}) if isinstance(row.get("payload"), dict) else {}
+        repair_cause = _orphaned_generating_repair_cause(row)
         try:
             repair_count = int(payload.get("orphanGeneratingRepairCount") or 0) + 1
         except (TypeError, ValueError):
             repair_count = 1
         repair_payload = _clear_dispatch_revision_metadata(payload)
-        repair_payload.update(
-            {
-                "orphanGeneratingRepairCount": repair_count,
-                "orphan_generating_requeued_at": now_iso,
-                "orphan_generating_requeued_by": WORKER_NAME,
-                "orphan_generating_repair_cause": _orphaned_generating_repair_cause(row),
-                "rehydrate_hint": (
-                    "Next claim will rehydrate saved project state and resume "
-                    "missing checkpoint work."
-                ),
-            }
-        )
+        if repair_cause == "provider_transient":
+            repair_payload.update(
+                {
+                    "orphan_generating_requeued_at": now_iso,
+                    "orphan_generating_requeued_by": WORKER_NAME,
+                    "orphan_generating_repair_cause": repair_cause,
+                    "rehydrate_hint": (
+                        "Next claim will resume leftover reference packages "
+                        "from checkpoints after a provider high-demand pause."
+                    ),
+                }
+            )
+            requeue_message = (
+                "Retrying leftover references after a provider high-demand pause."
+            )
+            requeue_event_message = (
+                "Requeued leftover reference packages after a Replicate "
+                "high-demand pause."
+            )
+        else:
+            repair_payload.update(
+                {
+                    "orphanGeneratingRepairCount": repair_count,
+                    "orphan_generating_requeued_at": now_iso,
+                    "orphan_generating_requeued_by": WORKER_NAME,
+                    "orphan_generating_repair_cause": repair_cause,
+                    "rehydrate_hint": (
+                        "Next claim will rehydrate saved project state and resume "
+                        "missing checkpoint work."
+                    ),
+                }
+            )
+            requeue_message = (
+                "Recovered a stalled timing fence; queued to hydrate "
+                "checkpoints and resume."
+            )
+            requeue_event_message = (
+                "Requeued a generating_* project whose timing-fence error had no live claim."
+            )
         try:
             await persistence.update_pipeline_job(
                 project_id=project_id,
                 job_key=job_key,
                 status="queued",
                 progress=int(row.get("progress") or 0),
-                message=(
-                    "Recovered a stalled timing fence; queued to hydrate "
-                    "checkpoints and resume."
-                ),
+                message=requeue_message,
                 active_phase=int(row.get("active_phase") or row.get("target_phase") or 0)
                 or None,
                 target_phase=int(row.get("target_phase") or 0) or None,
@@ -1671,10 +1702,10 @@ async def repair_orphaned_generating_jobs(persistence: Any) -> int:
                 event="worker_job_orphaned_generating_requeued",
                 level="warning",
                 job_key=job_key,
-                message="Requeued a generating_* project whose timing-fence error had no live claim.",
+                message=requeue_event_message,
                 details={
                     "repair_count": repair_count,
-                    "failure_cause": _orphaned_generating_repair_cause(row),
+                    "failure_cause": repair_cause,
                 },
             )
         repaired += 1
@@ -4886,20 +4917,21 @@ async def _settle_cancelled_job_hold(
 ) -> None:
     """Charge only durable output and release the rest of a canceled hold."""
     try:
-        from core.economy_settlement import finalize_job_billing
+        from core.economy_settlement import settle_failed_job
 
-        await finalize_job_billing(
-            hold_id=str(hold_id or "").strip() or None,
-            pipeline_job_id=f"{project_id}:{job_key}",
+        resolved_hold = str(hold_id or "").strip()
+        if not resolved_hold:
+            return
+        await settle_failed_job(
+            resolved_hold,
+            f"{project_id}:{job_key}",
             usage_job_id=usage_handle.id if usage_handle is not None else None,
-            durable_outputs_only=True,
             expected_authoring_revision=str(expected_authoring_revision or "").strip() or None,
-            project_id=project_id,
         )
     except Exception as exc:  # noqa: BLE001 - cancellation must still terminate
         LOGGER.warning(
             "economy_cancelled_job_settlement_failed hold=%s project=%s job=%s err=%s",
-            resolved_hold,
+            hold_id,
             project_id,
             job_key,
             exc,
@@ -4923,15 +4955,15 @@ async def _settle_supervisor_failed_job_hold(job: dict[str, Any]) -> None:
     if not (project_id and job_key):
         return
     try:
-        from core.economy_settlement import finalize_job_billing
+        from core.economy_settlement import settle_failed_job
 
-        await finalize_job_billing(
-            hold_id=hold_id or None,
-            pipeline_job_id=f"{project_id}:{job_key}",
+        if not hold_id:
+            return
+        await settle_failed_job(
+            hold_id,
+            f"{project_id}:{job_key}",
             usage_job_id=None,
-            durable_outputs_only=True,
             expected_authoring_revision=_job_expected_authoring_revision(job) or None,
-            project_id=project_id,
         )
     except Exception as exc:  # noqa: BLE001 - supervisor must still free its slot
         LOGGER.warning(
@@ -5289,6 +5321,7 @@ class JobProgressState:
         self.started_at = _utc_iso()
         self.sync_requested = False
         self.dirty = True
+        self.carry_payload: dict[str, Any] = {}
 
     def _key(self, fields: dict[str, str]) -> str:
         return f"{fields.get('kind','')}::{fields.get('id','')}"
@@ -5373,7 +5406,7 @@ class JobProgressState:
 
     def snapshot_payload(self, *, target_phase: int, cancel_requested: bool = False) -> dict[str, Any]:
         self.dirty = False
-        return {
+        snapshot = {
             "phaseNumbers": [target_phase],
             "cancelRequested": cancel_requested,
             "workerName": WORKER_NAME,
@@ -5387,6 +5420,9 @@ class JobProgressState:
             "failedCount": len(self.failed_items),
             "phaseStartedAt": self.started_at,
         }
+        if self.carry_payload:
+            snapshot.update(self.carry_payload)
+        return snapshot
 
 
 class StuckProgressWatchdog:
@@ -5657,6 +5693,14 @@ _FAILURE_PYDANTIC_MARKERS: tuple[str, ...] = (
     "pydantic.validationerror",
     "pydantic_core._pydantic_core.validationerror",
     "graph contract validation failed",
+)
+_FAILURE_PROVIDER_TRANSIENT_MARKERS: tuple[str, ...] = (
+    "modelratelimiterror",
+    "service is currently unavailable due to high demand",
+    "please try again later",
+    "rate limit",
+    " 429",
+    "\n429",
 )
 _FAILURE_REPLICATE_MARKERS: tuple[str, ...] = (
     "replicate.exceptions.replicateerror",
@@ -6152,9 +6196,9 @@ def _classify_failure_cause(
     ``phase_4_references_blocked`` |
     ``phase_6_video_generation_blocked`` | ``pydantic_validation`` |
     ``project_path_too_long`` | ``project_files_missing`` |
-    ``media_path_validation`` | ``replicate_api`` | ``xai_api`` |
-    ``oom`` | ``disk_full`` | ``supabase_timeout`` | ``graph_validation`` |
-    ``pipeline_fail`` | ``provider_output_invalid`` |
+    ``media_path_validation`` | ``provider_transient`` | ``replicate_api`` |
+    ``xai_api`` | ``oom`` | ``disk_full`` | ``supabase_timeout`` |
+    ``graph_validation`` | ``pipeline_fail`` | ``provider_output_invalid`` |
     ``storyatom_wrap_incomplete`` | ``unknown``.
 
     ``stderr_tail`` and ``stdout_tail`` are the last N lines from each
@@ -6218,6 +6262,11 @@ def _classify_failure_cause(
         return "pydantic_validation"
     if any(marker in joined_all for marker in _FAILURE_MEDIA_PATH_MARKERS):
         return "media_path_validation"
+    # Rate-limit / high-demand leftovers are retryable. Classify before the
+    # generic Replicate bucket so a leftover plate does not look like a
+    # terminal API crash.
+    if any(marker in joined_all for marker in _FAILURE_PROVIDER_TRANSIENT_MARKERS):
+        return "provider_transient"
     if any(marker in joined_all for marker in _FAILURE_REPLICATE_MARKERS):
         return "replicate_api"
     if any(marker in joined_all for marker in _FAILURE_XAI_MARKERS):
@@ -8073,6 +8122,13 @@ async def _run_claimed_job_body(
     # holds placed, jobs succeeded, and every hold stayed 'held' forever with
     # the user's credits neither charged nor returned.
     economy_hold_id = str(payload.get("economy_hold_id") or "").strip()
+    from core.replicate_retry_window import (
+        extract_replicate_retry_stamps,
+        maybe_increment_replicate_retry_on_claim,
+    )
+
+    maybe_increment_replicate_retry_on_claim(payload)
+    retry_window_carry = extract_replicate_retry_stamps(payload)
     expected_authoring_revision = _job_expected_authoring_revision(job)
     story_atom_active = False
     try:
@@ -8811,6 +8867,8 @@ async def _run_claimed_job_body(
     )
 
     progress_state = JobProgressState(target_phase=target_phase)
+    if retry_window_carry:
+        progress_state.carry_payload.update(retry_window_carry)
     # Script/beat authoring (phase 5) may sit on one message for 10–30+ minutes.
     stuck_threshold = (
         STUCK_PROGRESS_REQUEUE_SECONDS_PHASE5
@@ -9636,7 +9694,11 @@ async def _run_claimed_job_body(
                 include_story_atom_store=True,
                 heartbeat=_sync_heartbeat,
             )
+            from core.replicate_retry_window import clear_replicate_retry_window
+
+            progress_state.carry_payload = {}
             final_payload = progress_state.snapshot_payload(target_phase=target_phase)
+            clear_replicate_retry_window(final_payload)
             # Success resets the breaker. If we left a stale count, the NEXT
             # queued run would trip quarantine on a job that's now healthy.
             final_payload["circuit_breaker"] = {
@@ -10045,14 +10107,14 @@ async def _run_claimed_job_body(
                     LOGGER.debug("Usage tracker complete_job (success) failed: %s", _exc, exc_info=True)
             _econ_hold_id = economy_hold_id
             try:
-                from core.economy_settlement import finalize_job_billing as _economy_settle_job
-                await _economy_settle_job(
-                    hold_id=_econ_hold_id or None,
-                    pipeline_job_id=f"{project_id}:{job_key}",
-                    usage_job_id=(usage_handle.id if usage_handle is not None else None),
-                    expected_authoring_revision=expected_authoring_revision or None,
-                    project_id=project_id,
-                )
+                from core.economy_settlement import settle_job as _economy_settle_job
+                if _econ_hold_id:
+                    await _economy_settle_job(
+                        _econ_hold_id,
+                        f"{project_id}:{job_key}",
+                        usage_job_id=(usage_handle.id if usage_handle is not None else None),
+                        expected_authoring_revision=expected_authoring_revision or None,
+                    )
             except Exception as _econ_exc:
                 LOGGER.warning(
                     "economy_settle_job_failed hold=%s project=%s job=%s err=%s",
@@ -10459,6 +10521,27 @@ async def _run_claimed_job_body(
             if failure_cause == "pydantic_validation":
                 failure_detail = _extract_pydantic_failure_detail(stderr_tail)
             failure_payload["failure_cause"] = failure_cause
+            if failure_cause == "provider_transient":
+                from core.replicate_retry_window import (
+                    leftover_ids_from_payload,
+                    stamp_replicate_retry_failure,
+                )
+
+                leftover_ids = leftover_ids_from_payload(failure_payload)
+                if not leftover_ids:
+                    leftover_ids = [
+                        str(item.get("id") or "").strip()
+                        for item in progress_state.failed_items
+                        if str(item.get("id") or "").strip()
+                    ]
+                stamp_replicate_retry_failure(
+                    failure_payload,
+                    prior=payload,
+                    leftover_ids=leftover_ids,
+                )
+                progress_state.carry_payload.update(
+                    extract_replicate_retry_stamps(failure_payload)
+                )
             if failure_cause == "insufficient_credits":
                 credit_match = re.search(
                     r"insufficient_credits:\s*item=(?P<item>\S+)\s+"
@@ -10590,6 +10673,7 @@ async def _run_claimed_job_body(
                 "storyatom_package_incomplete",
                 "dialogue_check_failed",
                 "dialogue_incomplete",
+                "provider_transient",
             }
             if failure_cause in soft_causes:
                 # Pull the actionable diagnostic line, strip the
@@ -10650,6 +10734,18 @@ async def _run_claimed_job_body(
                     failure_message = (
                         detail
                         or "A clip stopped because spoken dialogue did not match the script."
+                    )
+                elif failure_cause == "provider_transient":
+                    from core.replicate_retry_window import (
+                        PROVIDER_TRANSIENT_RETRY_COPY,
+                        PROVIDER_TRANSIENT_WAIT_COPY,
+                        replicate_retry_window_is_waiting,
+                    )
+
+                    failure_message = (
+                        PROVIDER_TRANSIENT_WAIT_COPY
+                        if replicate_retry_window_is_waiting(failure_payload)
+                        else PROVIDER_TRANSIENT_RETRY_COPY
                     )
                 else:  # pipeline_fail
                     failure_message = detail
@@ -10721,15 +10817,14 @@ async def _run_claimed_job_body(
                     LOGGER.debug("Usage tracker complete_job (failure) failed: %s", _exc, exc_info=True)
             _econ_hold_id_fail = economy_hold_id
             try:
-                from core.economy_settlement import finalize_job_billing as _economy_settle_failed_job
-                await _economy_settle_failed_job(
-                    hold_id=_econ_hold_id_fail or None,
-                    pipeline_job_id=f"{project_id}:{job_key}",
-                    usage_job_id=(usage_handle.id if usage_handle is not None else None),
-                    durable_outputs_only=True,
-                    expected_authoring_revision=expected_authoring_revision or None,
-                    project_id=project_id,
-                )
+                from core.economy_settlement import settle_failed_job as _economy_settle_failed_job
+                if _econ_hold_id_fail:
+                    await _economy_settle_failed_job(
+                        _econ_hold_id_fail,
+                        f"{project_id}:{job_key}",
+                        usage_job_id=(usage_handle.id if usage_handle is not None else None),
+                        expected_authoring_revision=expected_authoring_revision or None,
+                    )
             except Exception as _econ_exc:
                 LOGGER.warning(
                     "economy_failed_job_settlement_failed hold=%s project=%s job=%s err=%s",
@@ -10932,6 +11027,8 @@ async def main() -> None:
     last_rep_health_publish = 0.0
     last_worker_heartbeat = 0.0
     last_stale_running_repair = 0.0
+    last_leftover_repair = 0.0
+    from core.replicate_retry_window import REPLICATE_RETRY_GAP_SECONDS as leftover_repair_gap
     last_privacy_purge = 0.0
     last_unclaimable_queue_report = 0.0
     last_claim_prerequisite_report = 0.0
@@ -11422,12 +11519,14 @@ async def main() -> None:
                 await asyncio.sleep(max(POLL_INTERVAL_SECONDS, 5.0))
                 continue
             now = time.monotonic()
+            if now - last_leftover_repair >= leftover_repair_gap:
+                last_leftover_repair = now
+                await repair_orphaned_generating_jobs(persistence)
             if now - last_stale_running_repair >= STALE_RUNNING_REPAIR_INTERVAL_SECONDS:
                 last_stale_running_repair = now
                 await repair_stale_running_jobs(persistence)
                 await repair_wedged_cancel_requested_jobs(persistence)
                 await repair_orphaned_prelaunch_jobs(persistence)
-                await repair_orphaned_generating_jobs(persistence)
                 # Ride the repair cadence rather than adding a poll-rate query.
                 await _report_unclaimable_queue_if_due()
             await slot_sem.acquire()

@@ -88,8 +88,9 @@ async def _run(args: argparse.Namespace) -> dict[str, object]:
     # Story Atom stage-5 child, but direct/local CLI calls historically skipped
     # that child, checked packages too early, then fell through to Morpheus's
     # legacy semantic clip packer. Make the boundary idempotent here as well:
-    # provider-ready v2 packages are an immediate no-op; otherwise run the full
-    # 9 -> 10 -> 11 directing bundle and package once before any clip plan read.
+    # finished video agents (current v2 clip packages) are an immediate no-op
+    # so clip production can run; otherwise run the 9 -> 10 -> 11 directing
+    # bundle and package once before any clip plan read.
     if args.render == "clips" and not args.expected_authoring_revision:
         from pipeline.storyatom.adapter import run_stage_video
 

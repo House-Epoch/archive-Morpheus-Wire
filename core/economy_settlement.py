@@ -567,3 +567,37 @@ async def settle_failed_job(
         durable_outputs_only=True,
         expected_authoring_revision=expected_authoring_revision,
     )
+
+
+async def finalize_job_billing(
+    hold_id: str | None = None,
+    pipeline_job_id: str = "",
+    *,
+    usage_job_id: str | None = None,
+    durable_outputs_only: bool = False,
+    expected_authoring_revision: str | None = None,
+    project_id: str | None = None,
+    **_ignored: Any,
+) -> dict[str, Any] | None:
+    """Compatibility alias for settle_job / settle_failed_job.
+
+    Older worker call sites imported this name. Extra kwargs such as
+    ``project_id`` are accepted and ignored.
+    """
+    del project_id, _ignored
+    resolved = str(hold_id or "").strip()
+    if not resolved:
+        return None
+    if durable_outputs_only:
+        return await settle_failed_job(
+            resolved,
+            pipeline_job_id,
+            usage_job_id=usage_job_id,
+            expected_authoring_revision=expected_authoring_revision,
+        )
+    return await settle_job(
+        resolved,
+        pipeline_job_id,
+        usage_job_id=usage_job_id,
+        expected_authoring_revision=expected_authoring_revision,
+    )

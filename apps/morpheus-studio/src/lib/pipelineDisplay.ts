@@ -388,7 +388,9 @@ export function humanizeWorkerFailure(message?: string | null): string {
     return 'No readable story file was found. Upload a .md, .txt, .pdf, or .docx.';
   }
   if (/timed out|timeout/i.test(raw)) return 'This took too long and stopped. Try again.';
-  if (/quota|rate limit|429/i.test(raw)) return 'Things are busy right now. Try again in a minute.';
+  if (/provider_transient|modelratelimiterror|high demand|please try again later|quota|rate limit|429/i.test(raw)) {
+    return 'Things are busy right now. Try again in a minute.';
+  }
   if (/insufficient credit|balance/i.test(raw)) return 'You ran out of credits. Add more to keep going.';
   if (/EntityTooLarge|Payload too large|\b413\b/i.test(raw)) {
     return 'This project is too big to package in one file. Download it in parts from the Output tab.';

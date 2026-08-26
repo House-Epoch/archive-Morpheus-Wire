@@ -178,6 +178,45 @@ async def test_package_incomplete_unblocks_when_lane_has_retry_targets(
     )
 
 
+@pytest.mark.asyncio
+async def test_provider_transient_unblocks_catchup_inside_retry_window() -> None:
+    now = datetime.now(timezone.utc)
+    failed = {
+        "job_key": "reference_build",
+        "status": "error",
+        "updated_at": (now - timedelta(seconds=80)).isoformat(),
+        "payload": {
+            "failure_cause": "provider_transient",
+            "replicateRetryWindowStartedAt": (now - timedelta(seconds=120)).isoformat(),
+            "replicateRetryAttempt": 2,
+            "failedItemIds": ["pkg_xtr_ernie_freeman"],
+        },
+        "message": "Things are busy right now. Retrying leftover references shortly.",
+    }
+    assert not await server._failed_job_still_blocks_catchup(
+        "strangers", "reference_build", failed
+    )
+
+
+@pytest.mark.asyncio
+async def test_provider_transient_blocks_catchup_after_window_expires() -> None:
+    now = datetime.now(timezone.utc)
+    failed = {
+        "job_key": "reference_build",
+        "status": "error",
+        "updated_at": (now - timedelta(seconds=80)).isoformat(),
+        "payload": {
+            "failure_cause": "provider_transient",
+            "replicateRetryWindowStartedAt": (now - timedelta(seconds=1000)).isoformat(),
+            "replicateRetryAttempt": 2,
+        },
+        "message": "Things are busy right now. Try again in a minute.",
+    }
+    assert await server._failed_job_still_blocks_catchup(
+        "strangers", "reference_build", failed
+    )
+
+
 def test_package_readiness_recovers_when_lane_has_retry_targets(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

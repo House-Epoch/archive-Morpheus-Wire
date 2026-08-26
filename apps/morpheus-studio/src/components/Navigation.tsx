@@ -126,6 +126,7 @@ function formatBlockedReason(reason: string): string {
     phase_4_references_blocked: 'The reference images stopped early. Retry, or ask Morpheus to remake them.',
     phase_6_video_generation_blocked: 'Video is unavailable right now. Try again in a few minutes.',
     unknown: 'This step stopped early. Check the activity feed for details.',
+    provider_transient: 'Things are busy right now. Try again in a minute.',
   };
   if (mapping[reason]) {
     return mapping[reason];

@@ -73,11 +73,14 @@ def test_terminal_handlers_do_not_read_the_hold_from_payload():
     """Both the success and failure paths must use the captured value."""
     assert "_econ_hold_id = economy_hold_id" in SOURCE
     assert "_econ_hold_id_fail = economy_hold_id" in SOURCE
-    # Exactly one read off payload: the single capture next to the queue row.
-    # Any second occurrence is a handler reading the rebound progress snapshot.
-    assert SOURCE.count('payload.get("economy_hold_id")') == 1, (
-        "economy_hold_id should be read from payload exactly once (the capture); "
-        "a terminal handler is reading it off the rebound payload again"
+    # Exactly one read off payload inside the claimed-job body: the capture
+    # next to the queue row. A second occurrence there is a handler reading
+    # the rebound progress snapshot.
+    claimed = ast.get_source_segment(SOURCE, _function_node("_run_claimed_job_body")) or ""
+    assert claimed.count('payload.get("economy_hold_id")') == 1, (
+        "economy_hold_id should be read from the claimed-job payload exactly "
+        "once (the capture); a terminal handler is reading it off the rebound "
+        "payload again"
     )
 
 

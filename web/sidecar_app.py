@@ -1945,6 +1945,14 @@ async def _failed_job_still_blocks_catchup(
     cause, message = _failure_cause_and_message(failed_job)
     if _is_package_readiness_failure(cause, message):
         return not _package_readiness_has_recovered(job_key)
+    from core.replicate_retry_window import (
+        is_provider_transient_text,
+        replicate_retry_window_allows_requeue,
+        row_is_provider_transient,
+    )
+
+    if cause == "provider_transient" or row_is_provider_transient(failed_job) or is_provider_transient_text(message):
+        return not replicate_retry_window_allows_requeue(failed_job)
     if (
         cause != "worker_prerequisite_incomplete"
         and "worker_prerequisite_incomplete" not in message
@@ -2763,7 +2771,9 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
             log(
                 "PipelineCatchup",
                 (
-                    "Retrying a package-readiness refusal after the package recovered"
+                    "Retrying leftover references after a provider high-demand pause"
+                    if recovered_cause == "provider_transient"
+                    else "Retrying a package-readiness refusal after the package recovered"
                     if _is_package_readiness_failure(recovered_cause, _recovered_message)
                     else "Retrying a prerequisite refusal after its producer completed"
                 ),

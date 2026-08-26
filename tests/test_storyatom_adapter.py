@@ -35,6 +35,8 @@ from pipeline.storyatom.adapter import (
     run_stage_video,
     sandbox_root,
     select_intake_files,
+    stage_video_authored,
+    stage_video_complete,
     stage_video_waves,
     wrap_bags_unpaid,
 )
@@ -496,14 +498,14 @@ def test_run_stage_video_invokes_all_layered_video_waves(
         '{"nodes": [{"cid": "video_frame_scene_0001_0001", "type": "video"}]}',
         encoding="utf-8",
     )
-    # This subprocess-contract test does not execute Story Atom. Model the two
-    # readiness checks surrounding the mocked wave/package invocations: not ready
-    # before authoring, provider-ready after packaging.
-    readiness = iter((False, True))
+    # This subprocess-contract test does not execute Story Atom. The produce
+    # gate has two sets: agents finish (authored clips exist) then clip
+    # production. Model not-authored before waves, authored after packaging.
+    authored = iter((False, True))
     monkeypatch.setattr(
         sa_adapter,
-        "stage_video_complete",
-        lambda _root, **_kwargs: next(readiness, True),
+        "stage_video_authored",
+        lambda _root, **_kwargs: next(authored, True),
     )
 
     result = run_stage_video(project, SubprocessStoryAtomEngine())
@@ -833,6 +835,144 @@ def test_run_stage_video_skips_when_v2_clip_packages_are_ready(
     assert result.phases == ()
     assert "already complete" in result.stdout_tail
     assert recorder.calls == [], "a complete video stage must not spawn the vendor"
+
+
+def _write_video_v2_handoff(
+    sandbox: Path,
+    *,
+    revision: str,
+    clips: list[dict[str, object]],
+) -> None:
+    from pipeline.storyatom.packages.reader import HANDOFF_FORMAT
+
+    (sandbox / "graph" / "generation_packages.feature-length.json").write_text(
+        json.dumps(
+            {
+                "format": HANDOFF_FORMAT,
+                "scope": "feature-length",
+                "authoring_revision": revision,
+                "families": ["clip"],
+                "package_count": len(clips),
+                "gaps": [],
+                "packages": clips,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def _video_v2_clip(clip_id: str, *, provider_ready: bool) -> dict[str, object]:
+    return {
+        "schema": "storyatom.video_generation.v2",
+        "package_kind": "clip",
+        "package_id": clip_id,
+        "clip_id": clip_id,
+        "frames_consumed": ["frame_0001"],
+        "duration_s": 4,
+        "provider_ready": provider_ready,
+    }
+
+
+def test_stage_video_authored_is_true_when_waiting_clips_remain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path)
+    sandbox = _stage4_ready_sandbox(project)
+    revision = "sha256:video-agents-done"
+    _write_video_v2_handoff(
+        sandbox,
+        revision=revision,
+        clips=[
+            _video_v2_clip("clip_scene_0001_0001", provider_ready=True),
+            _video_v2_clip("clip_scene_0002_0002", provider_ready=False),
+        ],
+    )
+    monkeypatch.setattr(
+        SubprocessStoryAtomEngine,
+        "current_authoring_revision",
+        lambda self, **kwargs: revision,
+    )
+    engine = SubprocessStoryAtomEngine()
+
+    assert stage_video_authored(project, engine) is True
+    assert stage_video_complete(project, engine) is False
+
+
+def test_run_stage_video_skips_waves_when_agents_already_finished(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path)
+    sandbox = _stage4_ready_sandbox(project)
+    revision = "sha256:video-agents-done"
+    _write_video_v2_handoff(
+        sandbox,
+        revision=revision,
+        clips=[
+            _video_v2_clip("clip_scene_0001_0001", provider_ready=True),
+            _video_v2_clip("clip_scene_0002_0002", provider_ready=False),
+        ],
+    )
+    recorder = _RunRecorder()
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
+    monkeypatch.setattr(
+        SubprocessStoryAtomEngine,
+        "current_authoring_revision",
+        lambda self, **kwargs: revision,
+    )
+
+    result = run_stage_video(project, SubprocessStoryAtomEngine())
+
+    assert result.ok is True
+    assert result.phases == ()
+    assert "agents already finished" in result.stdout_tail
+    assert "clip production" in result.stdout_tail
+    assert recorder.calls == [], "finished video agents must not rerun waves 9-11"
+
+
+def test_run_stage_video_continues_after_agents_when_some_clips_wait(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path)
+    sandbox = _stage4_ready_sandbox(project)
+    _write_graph_nodes(
+        sandbox,
+        ["beat_0001", "frame_0001", "image_frame_0001", "video_frame_0001"],
+    )
+    authored = iter((False, True))
+    monkeypatch.setattr(
+        sa_adapter,
+        "stage_video_authored",
+        lambda _root, **_kwargs: next(authored, True),
+    )
+    monkeypatch.setattr(sa_adapter, "stage_video_complete", lambda *_a, **_k: False)
+    recorder = _RunRecorder()
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
+
+    result = run_stage_video(project, SubprocessStoryAtomEngine())
+
+    assert result.ok is True
+    assert result.phases == STAGE_VIDEO_WAVES
+    assert any(call["command"][3] == "package" for call in recorder.calls)
+
+
+def test_run_stage_video_fails_when_agents_produce_no_clip_packages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path)
+    sandbox = _stage4_ready_sandbox(project)
+    _write_graph_nodes(
+        sandbox,
+        ["beat_0001", "frame_0001", "image_frame_0001", "video_frame_0001"],
+    )
+    monkeypatch.setattr(sa_adapter, "stage_video_authored", lambda *_a, **_k: False)
+    monkeypatch.setattr(sa_adapter, "stage_video_complete", lambda *_a, **_k: False)
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", _RunRecorder())
+
+    with pytest.raises(
+        StoryAtomStageError,
+        match="no storyatom.video_generation.v2 clip packages were produced",
+    ):
+        run_stage_video(project, SubprocessStoryAtomEngine())
 
 
 def test_current_authoring_revision_uses_vendor_revision_contract(
