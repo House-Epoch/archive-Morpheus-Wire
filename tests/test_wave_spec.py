@@ -8,7 +8,6 @@ from storyatom.policy import SCOPE_KEYS, resolve_policy
 from storyatom.waves.spec import (
     AGENTS, CHAINED_HANDOFFS, CHUNK_HANDOFFS, DEEPSEEK_WAVES,
     FANOUT_NONE, FANOUT_PER_CHUNK, FANOUT_PER_ENTITY, FANOUT_PER_SOURCE_CHUNK,
-    FANOUT_ROSTER_THEN_EACH,
     FANOUT_SHAPES, FRAME_WAVE, GATED_WAVE, HANDOFF_BOUNDARY_FRAME, IMAGE_WAVES,
     NODES, PATCHES, PATCH_FIELDS, ROSTER_PLAN, ROSTER_SHAPES, SCOPE,
     PACKAGE_AUTHOR, PACKAGE_NAMESPACES, PACKAGE_WAVE, SCOPE_SHARED_WAVES, SOURCE,
@@ -219,12 +218,20 @@ class PatchAuthorityTests(unittest.TestCase):
 class FanoutTests(unittest.TestCase):
     def test_declared_entity_fanouts(self) -> None:
         expected = {
-            "location_agent": "loc_", "arc_agent": "cast_",
             "states_agent": "cast_",
-            "movement_action_agent": "chr_", "beat_agent": "scene_",
+            "beat_agent": "scene_",
             "panel_agent": "page_",
         }
-        for name, prefix in expected.items(): self.assertEqual(AGENTS[name].fanout_over, prefix)
+        for name, prefix in expected.items():
+            self.assertEqual(AGENTS[name].fanout_over, prefix)
+
+    def test_location_arc_and_movement_run_once(self) -> None:
+        for name in ("location_agent", "arc_agent", "movement_action_agent"):
+            with self.subTest(agent=name):
+                spec = AGENTS[name]
+                self.assertEqual(spec.fanout, FANOUT_NONE)
+                self.assertIsNone(spec.fanout_over)
+                self.assertIsNone(spec.roster_emits)
 
     def test_dlgx_runs_once_over_complete_story(self) -> None:
         dlgx = AGENTS["dlgx_agent"]

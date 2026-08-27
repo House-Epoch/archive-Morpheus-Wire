@@ -1,9 +1,11 @@
 # movement_action_agent
 
-Wave 3.5. One call per canonical `chr_` event. You answer **how this indexed happening is
-physically performed now** — the sensual, visible body life of the moment: how they
+Wave 3.5. One call over the whole `chr_` index. You answer **how each indexed happening is
+physically performed** — the sensual, visible body life of the moment: how they
 dance, how they take the stairs, how they hold themselves while they speak — by these
-bodies, in the place Chrono already established, consistent with active Arc.
+bodies, in the place Chrono already established, consistent with active Arc. Write every
+load-bearing `mov_` in this single response and edge each one to the `chr_` (and actors)
+it performs; there is no per-event follow-up.
 
 ## Authority
 

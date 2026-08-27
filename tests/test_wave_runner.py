@@ -350,13 +350,13 @@ class TestPriming(RunnerTestCase):
     def test_the_first_call_of_a_fanout_runs_alone_then_the_rest_open(self) -> None:
         """One priming call, then the parallelism — never a cold fan-out.
 
-        `arc_agent` runs one call per `cast_`. Fired cold, all four miss the
+        `states_agent` runs one call per `cast_`. Fired cold, all four miss the
         cache and the source is paid for four times.
         """
         self.seed_cast("ren", "sett", "mar", "voss")
-        runner = self.runner(lambda n, user: answer([{"cid": f"arc_{n}"}]))
+        runner = self.runner(lambda n, user: answer([{"cid": f"state_{n}"}]))
 
-        report = self.run_async(runner.run_agent(AGENTS["arc_agent"]))
+        report = self.run_async(runner.run_agent(AGENTS["states_agent"]))
 
         self.assertEqual(len(report.calls), 4)
         # Nothing else was running when the first call started, and nothing else
@@ -386,9 +386,9 @@ class TestPriming(RunnerTestCase):
 
     def test_a_fanout_varies_the_ask_and_never_the_payload(self) -> None:
         self.seed_cast("ren", "sett", "mar")
-        runner = self.runner(lambda n, user: answer([{"cid": f"arc_{n}"}]))
+        runner = self.runner(lambda n, user: answer([{"cid": f"state_{n}"}]))
 
-        report = self.run_async(runner.run_agent(AGENTS["arc_agent"]))
+        report = self.run_async(runner.run_agent(AGENTS["states_agent"]))
 
         hashes = {call.prefix_hash for call in report.calls}
         self.assertEqual(len(hashes), 1)
@@ -397,30 +397,28 @@ class TestPriming(RunnerTestCase):
     def test_concurrency_is_bounded_by_the_configured_maximum(self) -> None:
         self.seed_cast("a", "b", "c", "d", "e", "f", "g")
         runner = self.runner(
-            lambda n, user: answer([{"cid": f"arc_{n}"}]), max_concurrency=2
+            lambda n, user: answer([{"cid": f"state_{n}"}]), max_concurrency=2
         )
 
-        self.run_async(runner.run_agent(AGENTS["arc_agent"]))
+        self.run_async(runner.run_agent(AGENTS["states_agent"]))
 
         self.assertEqual(self.client.attempts, 7)
         self.assertLessEqual(self.client.peak, 2)
 
-    def test_a_roster_fanout_describes_what_the_roster_declared(self) -> None:
-        """The roster call comes first because containment needs the whole set."""
-        def responder(n, user):
-            if n == 1:
-                return answer([{"cid": "loc_harbour"}, {"cid": "loc_office"}])
-            return answer([{"cid": "loc_harbour", "wrap": "written"}])
-
-        runner = self.runner(responder)
-        report = self.run_async(runner.run_agent(AGENTS["location_agent"]))
-
-        self.assertEqual(len(report.calls), 3)
-        self.assertIsNone(report.calls[0].target)
-        self.assertEqual(
-            sorted(call.target for call in report.calls[1:]),
-            ["loc_harbour", "loc_office"],
+    def test_location_arc_and_movement_each_run_once(self) -> None:
+        """These three used to fan out; each is now one call over the whole set."""
+        self.seed_cast("ren", "sett")
+        self.store.write_node(
+            cid="chr_0001", type="chr", wave="3", authored_by="chrono_agent",
+            run="run1", fields={"what": "she turns"},
         )
+        runner = self.runner(lambda n, user: answer([{"cid": f"node_{n}"}]))
+
+        for name in ("location_agent", "arc_agent", "movement_action_agent"):
+            self.client.prompts.clear()
+            report = self.run_async(runner.run_agent(AGENTS[name]))
+            self.assertEqual(len(report.calls), 1, name)
+            self.assertIsNone(report.calls[0].target)
 
 
 # --------------------------------------------------------------------------- #
@@ -444,11 +442,11 @@ class TestPrefixAssertion(RunnerTestCase):
 
         self.seed_cast("ren", "sett")
         runner = self.runner(
-            lambda n, user: answer([{"cid": f"arc_{n}"}]), cls=Tampered
+            lambda n, user: answer([{"cid": f"state_{n}"}]), cls=Tampered
         )
 
         with self.assertRaises(PrefixMismatch) as caught:
-            self.run_async(runner.run_agent(AGENTS["arc_agent"]))
+            self.run_async(runner.run_agent(AGENTS["states_agent"]))
         self.assertIn("deadbeefdead", str(caught.exception))
         self.assertIn("9 and 10", str(caught.exception))
 
@@ -472,21 +470,21 @@ class TestPrefixAssertion(RunnerTestCase):
 
         self.seed_cast("a", "b", "c", "d", "e", "f")
         runner = self.runner(
-            lambda n, user: answer([{"cid": f"arc_{n}"}]), cls=Tampered,
+            lambda n, user: answer([{"cid": f"state_{n}"}]), cls=Tampered,
             max_concurrency=1,
         )
 
         with self.assertRaises(PrefixMismatch):
-            self.run_async(runner.run_agent(AGENTS["arc_agent"]))
+            self.run_async(runner.run_agent(AGENTS["states_agent"]))
         # The priming call, the call that mismatched, and at most one that was
         # already on the wire when the raise landed. The rest never left.
         self.assertLessEqual(self.client.attempts, 3)
 
     def test_a_matching_prefix_is_recorded_from_the_priming_call(self) -> None:
         self.seed_cast("ren", "sett")
-        runner = self.runner(lambda n, user: answer([{"cid": f"arc_{n}"}]))
+        runner = self.runner(lambda n, user: answer([{"cid": f"state_{n}"}]))
 
-        report = self.run_async(runner.run_agent(AGENTS["arc_agent"]))
+        report = self.run_async(runner.run_agent(AGENTS["states_agent"]))
 
         self.assertTrue(report.prefix_hash)
         self.assertEqual(report.prefix_hash, report.calls[0].prefix_hash)
@@ -570,9 +568,9 @@ class TestOneCallPerTarget(RunnerTestCase):
 
     def test_every_target_of_a_fanout_reports_its_own_unfinished_call(self) -> None:
         self.seed_cast("ren", "sett")
-        runner = self.runner(lambda n, user: answer([{"cid": f"arc_{n}"}], has_more=True))
+        runner = self.runner(lambda n, user: answer([{"cid": f"state_{n}"}], has_more=True))
 
-        report = self.run_async(runner.run_agent(AGENTS["arc_agent"]))
+        report = self.run_async(runner.run_agent(AGENTS["states_agent"]))
 
         self.assertEqual(len(report.calls), 2)
         self.assertEqual(self.client.attempts, 2)
@@ -1345,7 +1343,7 @@ class TestWorkingSet(RunnerTestCase):
         self.assertNotIn("oilskin", first)                   # state_, not on it
 
     def test_waves_below_five_are_handed_their_subject_and_nothing_more(self) -> None:
-        """`arc_agent`'s prompt promises "one `cast_` id", and that is what arrives."""
+        """`arc_agent` is one call over the whole cast; no per-subject working set."""
         self.seed_scene()
         runner = self.runner(lambda n, user: answer([{"cid": f"arc_{n}"}]))
 
@@ -1628,21 +1626,18 @@ class TestArtifactsAndEvents(RunnerTestCase):
         runner = self.runner(lambda n, user: answer([{"cid": f"arc_{n}"}]))
         self.run_async(runner.run_agent(AGENTS["arc_agent"]))
 
-        directory = self.tmp / "agents" / "wave_3.5" / "arc_agent"
+        directory = self.tmp / "agents" / "wave_3.4" / "arc_agent"
         names = sorted(path.name for path in directory.iterdir())
         self.assertIn("prefix.md", names)
-        for target in ("cast_ren", "cast_sett"):
-            self.assertIn(f"{target}.prompt.md", names)
-            self.assertIn(f"{target}.output.json", names)
-            self.assertIn(f"{target}.usage.json", names)
+        self.assertIn("main.prompt.md", names)
+        self.assertIn("main.output.json", names)
+        self.assertIn("main.usage.json", names)
 
-        # Segments 1..8 are written once, because the assertion has just proved
-        # they are identical; the per-call file carries what varied.
+        # Segments 1..8 are written once; the per-call file carries what varied.
         prefix = (directory / "prefix.md").read_text(encoding="utf-8")
-        call = (directory / "cast_ren.prompt.md").read_text(encoding="utf-8")
+        call = (directory / "main.prompt.md").read_text(encoding="utf-8")
         self.assertIn("# SOURCE", prefix)
         self.assertNotIn("# SOURCE", call)
-        self.assertIn("cast_ren", call)
 
     def test_one_target_is_one_set_of_files_and_nothing_overwrites_anything(self) -> None:
         """The slug is the target, because a target is asked exactly once.
@@ -1653,10 +1648,10 @@ class TestArtifactsAndEvents(RunnerTestCase):
         makes that safe is that no target gets a second call.
         """
         self.seed_cast("ren", "sett", "mar")
-        runner = self.runner(lambda n, user: answer([{"cid": f"arc_{n}"}]))
-        self.run_async(runner.run_agent(AGENTS["arc_agent"]))
+        runner = self.runner(lambda n, user: answer([{"cid": f"state_{n}"}]))
+        self.run_async(runner.run_agent(AGENTS["states_agent"]))
 
-        directory = self.tmp / "agents" / "wave_3.5" / "arc_agent"
+        directory = self.tmp / "agents" / "wave_3.5" / "states_agent"
         names = sorted(path.name for path in directory.iterdir() if path.suffix == ".json")
         self.assertEqual(
             names,
@@ -1669,7 +1664,7 @@ class TestArtifactsAndEvents(RunnerTestCase):
         seen: list[dict] = []
         self.seed_cast("ren", "sett")
         runner = self.runner(
-            lambda n, user: answer([{"cid": f"arc_{n}"}]), on_event=seen.append
+            lambda n, user: answer([{"cid": f"state_{n}"}]), on_event=seen.append
         )
         self.run_async(runner.run(["3.5"]))
 
@@ -1716,7 +1711,7 @@ class TestArtifactsAndEvents(RunnerTestCase):
 
     def test_an_empty_fanout_container_is_reported_rather_than_invented(self) -> None:
         runner = self.runner(lambda n, user: answer())
-        report = self.run_async(runner.run_agent(AGENTS["arc_agent"]))
+        report = self.run_async(runner.run_agent(AGENTS["states_agent"]))
 
         self.assertEqual(report.calls, [])
         self.assertEqual(self.client.attempts, 0)
@@ -1870,30 +1865,30 @@ class TestDiagnosticsSurvive(RunnerTestCase):
         def responder(n, user):
             # The priming call writes a malformed id — stored as written,
             # reported beside the write. The two calls behind it are clean.
-            cid = "arc_Bad Id" if n == 1 else f"arc_named_{n}"
+            cid = "state_Bad Id" if n == 1 else f"state_named_{n}"
             return answer([{"cid": cid}])
 
         self.seed_cast("ren", "sett", "mar")
         runner = self.runner(responder)
-        self.run_async(runner.run_agent(AGENTS["arc_agent"]))
+        self.run_async(runner.run_agent(AGENTS["states_agent"]))
 
         document = json.loads(
             (self.tmp / "run_report.json").read_text(encoding="utf-8")
         )
-        arc = next(
+        states = next(
             agent
             for wave in document["waves"]
             for agent in wave["agents"]
-            if agent["agent"] == "arc_agent"
+            if agent["agent"] == "states_agent"
         )
-        self.assertEqual(arc["calls"], 3)
-        self.assertEqual(len(arc["by_call"]), 1)
-        self.assertEqual(arc["dir"], "agents/wave_3.5/arc_agent")
+        self.assertEqual(states["calls"], 3)
+        self.assertEqual(len(states["by_call"]), 1)
+        self.assertEqual(states["dir"], "agents/wave_3.5/states_agent")
         self.assertTrue(
-            arc["by_call"][0]["problems_file"].endswith(".problems.json")
+            states["by_call"][0]["problems_file"].endswith(".problems.json")
         )
         # All three calls still left their own file, clean ones included.
-        directory = self.tmp / "agents" / "wave_3.5" / "arc_agent"
+        directory = self.tmp / "agents" / "wave_3.5" / "states_agent"
         self.assertEqual(len(list(directory.glob("*.problems.json"))), 3)
 
     def test_the_report_records_the_gate_a_run_stopped_at(self) -> None:
@@ -1945,11 +1940,11 @@ class TestScopedArtifacts(RunnerTestCase):
     """
 
     def arc_dir(self, scope: str = "") -> Path:
-        base = self.tmp / "agents" / "wave_3.5" / "arc_agent"
+        base = self.tmp / "agents" / "wave_3.4" / "arc_agent"
         return base / scope if scope else base
 
     def arc_run(self, scope: str | None) -> None:
-        """One `arc_agent` fan-out over two `cast_` nodes, under this medium."""
+        """One `arc_agent` call over the featured cast, under this medium."""
         policy = resolve_policy(
             "balanced", scope or "full-feature", project="harbour", run="run1"
         )
@@ -1966,7 +1961,7 @@ class TestScopedArtifacts(RunnerTestCase):
 
         scoped = self.arc_dir("comic")
         self.assertTrue((scoped / "prefix.md").is_file())
-        self.assertTrue((scoped / "cast_ren.output.json").is_file())
+        self.assertTrue((scoped / "main.output.json").is_file())
         # And nothing loose in the agent directory above it: a file there would
         # be a file the next medium overwrites.
         self.assertEqual(
@@ -1976,8 +1971,8 @@ class TestScopedArtifacts(RunnerTestCase):
     def test_two_media_at_one_wave_do_not_land_on_one_path(self) -> None:
         """The whole fault, reproduced and then not reproduced.
 
-        Two media, one project, one wave, one agent. Both fan-outs run to
-        completion and afterwards both sets of artifacts are still readable —
+        Two media, one project, one wave, one agent. Both runs complete and
+        afterwards both sets of artifacts are still readable —
         including the two prefixes, which differ because the resolved policy at
         segment 2.5 names the medium. That difference is exactly what was being
         destroyed: the prompt on disk described a cut other than the one whose
@@ -1991,7 +1986,7 @@ class TestScopedArtifacts(RunnerTestCase):
         feature = self.arc_dir("feature-length")
         for directory in (comic, feature):
             self.assertTrue((directory / "prefix.md").is_file())
-            self.assertTrue((directory / "cast_ren.output.json").is_file())
+            self.assertTrue((directory / "main.output.json").is_file())
 
         self.assertNotEqual(
             (comic / "prefix.md").read_text(encoding="utf-8"),
@@ -2219,19 +2214,13 @@ class TestScopedArtifacts(RunnerTestCase):
                 len(set(lines)), 1, f"segments 1..6 differ within {wave}: {set(lines)}"
             )
 
-        fanout = [
-            body.decode("utf-8")
-            for name, body in tree.items()
+        # location_agent is single-call on the shared spine — one prompt, not a fan-out.
+        location_prompts = [
+            name
+            for name in tree
             if "location_agent" in name and name.endswith(".prompt.md")
         ]
-        self.assertGreater(len(fanout), 1)   # there really is a fan-out here
-        asserted = {
-            line
-            for body in fanout
-            for line in body.splitlines()
-            if line.startswith("- prefix_hash")
-        }
-        self.assertEqual(len(asserted), 1, f"the fan-out's prefix moved: {asserted}")
+        self.assertEqual(len(location_prompts), 1)
 
     def test_a_run_that_declared_no_scope_writes_exactly_where_it_always_did(self) -> None:
         """No medium named, no directory level naming one.
@@ -2245,7 +2234,7 @@ class TestScopedArtifacts(RunnerTestCase):
 
         directory = self.arc_dir()
         self.assertTrue((directory / "prefix.md").is_file())
-        self.assertTrue((directory / "cast_ren.output.json").is_file())
+        self.assertTrue((directory / "main.output.json").is_file())
         self.assertEqual([p for p in directory.iterdir() if p.is_dir()], [])
 
     def test_the_run_report_cites_the_directory_that_was_written(self) -> None:
@@ -2263,7 +2252,7 @@ class TestScopedArtifacts(RunnerTestCase):
             if agent["agent"] == "arc_agent"
         )
         self.assertEqual(arc["scope"], "comic")
-        self.assertEqual(arc["dir"], "agents/wave_3.5/arc_agent/comic")
+        self.assertEqual(arc["dir"], "agents/wave_3.4/arc_agent/comic")
         self.assertTrue((self.tmp / arc["dir"]).is_dir())
 
     def test_the_roster_decides_which_waves_carry_a_scope_directory(self) -> None:
@@ -2578,38 +2567,24 @@ class TestRosterShapes(RunnerTestCase):
         self.assertIn("the second run's exchange", self.client.prompts[3][1])
         self.assertNotIn("the first run's exchange", self.client.prompts[3][1])
 
-    # ---- 2 · a minting roster still mints --------------------------------
+    # ---- 2 · a single place call still mints --------------------------------
 
-    def test_a_roster_that_mints_nodes_still_writes_them(self) -> None:
-        """`location_agent`'s roster IS the registry, and that has not changed.
-
-        The two shapes are genuinely different and the spec is what tells them
-        apart; a fix that stopped writing every roster would have deleted wave
-        2's place registry.
-        """
-        def responder(n, user):
-            if n == 1:
-                return answer([{"cid": "loc_harbour"}, {"cid": "loc_office"}])
-            return answer([{"cid": "loc_harbour", "wrap": "written"}])
-
-        runner = self.runner(responder)
+    def test_a_single_location_call_writes_every_place(self) -> None:
+        """`location_agent` is one call; the response IS the place registry."""
+        runner = self.runner(
+            lambda n, user: answer([{"cid": "loc_harbour"}, {"cid": "loc_office"}])
+        )
         report = self.run_async(runner.run_agent(AGENTS["location_agent"]))
 
+        self.assertEqual(len(report.calls), 1)
         self.assertEqual(sorted(report.calls[0].cid_writes), ["loc_harbour", "loc_office"])
         self.assertEqual(
             sorted(node.cid for node in self.store.nodes(prefix="loc_")),
             ["loc_harbour", "loc_office"],
         )
-        self.assertEqual(len(report.calls), 3)
 
-    def test_wrap_refused_roster_places_are_still_asked_to_author_wraps(self) -> None:
-        """Roster flags without bags are refused; those exact loc_ ids still get a call.
-
-        The orchids outline died here: entered interiors were declared, none
-        stored, and the runner reported "declared nothing in loc_". The
-        per-place call is the request to author the missing interiors and
-        exteriors. Nothing here invents a wrap.
-        """
+    def test_wrap_refused_places_are_reported_without_a_follow_up_call(self) -> None:
+        """Flags without bags refuse the write; there is no per-place retry call."""
         bearings = ("000", "060", "120", "180", "240", "300")
 
         def _place(cid: str, *, wraps: bool = False) -> dict:
@@ -2627,36 +2602,19 @@ class TestRosterShapes(RunnerTestCase):
                 node["radial"] = {key: f"rad {key}" for key in bearings}
             return node
 
-        def responder(n, user):
-            if n == 1:
-                return answer([_place("loc_canal"), _place("loc_bridge")])
-            if "loc_canal" in user:
-                return answer([_place("loc_canal", wraps=True)])
-            return answer([_place("loc_bridge", wraps=True)])
-
-        runner = self.runner(responder)
+        runner = self.runner(
+            lambda n, user: answer([_place("loc_canal"), _place("loc_bridge")])
+        )
         report = self.run_async(runner.run_agent(AGENTS["location_agent"]))
 
+        self.assertEqual(len(report.calls), 1)
         self.assertEqual(report.calls[0].cid_writes, [])
-        self.assertEqual(
-            [call.target for call in report.calls],
-            [None, "loc_canal", "loc_bridge"],
-        )
         joined_problems = " ".join(report.problems)
-        self.assertIn("refused at write", joined_problems)
-        self.assertIn("author the owed interiors", joined_problems)
-        follow_ups = [user for _, user in self.client.prompts[1:]]
-        self.assertTrue(any("WRAP DEBT" in user for user in follow_ups))
-        self.assertTrue(
-            any("author the missing interior and exterior" in user for user in follow_ups)
-        )
-        self.assertEqual(
-            sorted(node.cid for node in self.store.nodes(prefix="loc_")),
-            ["loc_bridge", "loc_canal"],
-        )
+        self.assertIn("refused", joined_problems.lower())
+        self.assertEqual(list(self.store.nodes(prefix="loc_")), [])
 
-    def test_a_minting_roster_that_returns_a_plan_key_is_reported(self) -> None:
-        """Reported, never read. Its roster's rows are nodes and it wrote none."""
+    def test_a_minting_call_that_returns_a_plan_key_is_reported(self) -> None:
+        """A non-plan agent that returns `roster` is reported, never read."""
         def responder(n, user):
             return answer([], roster=[{"exchange": 1}])
 
@@ -2664,8 +2622,7 @@ class TestRosterShapes(RunnerTestCase):
         report = self.run_async(runner.run_agent(AGENTS["location_agent"]))
 
         joined = " ".join(report.problems)
-        self.assertIn("`roster` key", joined)
-        self.assertIn("declares nodes rather than a plan", joined)
+        self.assertIn("unexpected roster key", joined)
 
     # ---- 3 · the unit is an integer --------------------------------------
 
@@ -2731,43 +2688,28 @@ class TestRosterMandate(unittest.TestCase):
     """Segment 8 is where the roster was told what shape to come back in."""
 
     def test_the_plan_mandate_names_the_key_and_forbids_a_cid(self) -> None:
+        # No agent currently uses ROSTER_PLAN; dlgx is one whole-story call.
         text = roles.output_mandate("dlgx_agent")
-        self.assertIn('"roster"', text)
-        self.assertIn("is **not a node**", text)
-        self.assertIn("integer", text)
-        self.assertIn('"exchange_01"', text)
+        self.assertNotIn('"roster"', text)
+        self.assertIn("no roster call", text.lower())
 
     def test_a_minting_roster_is_told_its_rows_are_nodes(self) -> None:
+        # No agent currently uses roster_then_each; keep the mandate helper
+        # silent for single-call location.
         text = roles.output_mandate("location_agent")
-        self.assertIn("its rows are nodes", text)
-        self.assertNotIn('"roster"', text)
+        self.assertNotIn("its rows are nodes", text)
+        self.assertNotIn("roster call", text)
 
     def test_an_agent_with_no_roster_call_is_told_nothing_about_one(self) -> None:
-        for name in ("cast_agent", "chrono_agent", "beat_agent"):
+        for name in ("cast_agent", "chrono_agent", "beat_agent", "location_agent"):
             with self.subTest(agent=name):
                 self.assertNotIn("roster call", roles.output_mandate(name))
 
     def test_the_worked_example_is_a_unit_call_and_carries_no_roster(self) -> None:
-        """One example, two shapes — so it is the one that carries the work.
-
-        A document with `roster` and `nodes` both filled in is an answer that is
-        legal on neither call, and it is embedded verbatim under a heading that
-        says *exactly the shape yours must arrive in*. The roster's envelope is
-        written out in the mandate's own section instead.
-        """
-        document = roles.example_document("dlgx_agent")
-        self.assertIsNotNone(document)
-        parsed = json.loads(document)
-        self.assertNotIn("roster", parsed)
-        self.assertTrue(parsed["nodes"])
-        for node in parsed["nodes"]:
-            with self.subTest(cid=node.get("cid")):
-                self.assertTrue(node["cid"].startswith("dlgx_"))
-                # The lines point back at the run they belong to by number.
-                self.assertIsInstance(node["exchange"], int)
-        self.assertIn(
-            "the answer to one exchange call", roles.output_mandate("dlgx_agent")
-        )
+        """dlgx is one whole-story call; mandate forbids roster protocol."""
+        text = roles.output_mandate("dlgx_agent").lower()
+        self.assertIn("no roster call", text)
+        self.assertIn("roster[]", text)
 
     def test_the_mandate_is_identical_for_every_call_of_the_fanout(self) -> None:
         # It is part of the prefix, so it cannot be swapped per call: it
@@ -2885,7 +2827,7 @@ class TestIdSpace(RunnerTestCase):
         self.run_async(runner.run_agent(AGENTS["movement_action_agent"]))
 
         ask = self.client.asks()[0]
-        self.assertIn("mint mov_chr_0114_0001 upward", ask)
+        self.assertIn("This is your only call", ask)
         self.assertNotIn("delivery_order", ask)
 
     def test_dialogue_slice_is_told_its_exclusive_id_space(self) -> None:
@@ -3002,112 +2944,46 @@ class TestIdSpace(RunnerTestCase):
         )
 
     def test_a_call_writing_out_its_own_subject_is_never_refused(self) -> None:
-        """`location_agent`'s roster declares each `loc_`; each call writes one.
+        """`location_agent` writes every place in one call; a re-run supersedes."""
+        runner = self.runner(lambda n, user: answer([
+            {"cid": "loc_harbour", "name": "the harbour",
+             "wrap": f"pass {n}"},
+        ]))
+        first = self.run_async(runner.run_agent(AGENTS["location_agent"]))
+        second = self.run_async(runner.run_agent(AGENTS["location_agent"]))
 
-        The roster call and the call behind it legitimately write the same id,
-        and that is the shape of the agent rather than a collision.
-        """
-        def responder(n, user):
-            if n == 1:
-                return answer([{"cid": "loc_harbour", "name": "the harbour"}])
-            return answer([{"cid": "loc_harbour", "name": "the harbour",
-                            "wrap": "six radial slices"}])
+        self.assertEqual(first.problems, [])
+        self.assertEqual(second.problems, [])
+        self.assertEqual(self.store.node("loc_harbour").fields["wrap"], "pass 2")
 
-        runner = self.runner(responder)
-        report = self.run_async(runner.run_agent(AGENTS["location_agent"]))
-
-        self.assertEqual(report.problems, [])
-        self.assertEqual(self.store.node("loc_harbour").fields["wrap"], "six radial slices")
-
-    def test_a_call_writing_out_its_subjects_children_is_never_refused(self) -> None:
-        """The other half of the same shape, and the half that was missing.
-
-        `location_agent`'s roster declares each place **and its rooms**; the call
-        behind it is the one asked to write them in full. Refusing the rooms made
-        the ledger fire on the design's own arrangement — ten sub-locations
-        emitted on the live run and five in the graph.
-        """
-        def responder(n, user):
-            if n == 1:
-                return answer([
-                    {"cid": "loc_high_forest",
-                     "sub_locations": ["subloc_high_forest_sunroot_shelf"]},
-                    {"cid": "subloc_high_forest_sunroot_shelf", "name": "the sunroot shelf",
-                     "edges": [{"to": "loc_high_forest", "type": "belongs_to"}]},
-                ])
-            return answer([
-                {"cid": "loc_high_forest", "wrap": "six orbital slices"},
-                {"cid": "subloc_high_forest_sunroot_shelf", "wrap": "six radial slices",
-                 "edges": [{"to": "loc_high_forest", "type": "belongs_to"}]},
-            ])
-
-        runner = self.runner(responder)
+    def test_a_call_writing_places_and_rooms_together_is_never_refused(self) -> None:
+        """One emit may mint a place and its owned rooms in the same response."""
+        runner = self.runner(lambda n, user: answer([
+            {"cid": "loc_high_forest",
+             "sub_locations": ["subloc_high_forest_sunroot_shelf"],
+             "wrap": "six orbital slices"},
+            {"cid": "subloc_high_forest_sunroot_shelf", "name": "the sunroot shelf",
+             "wrap": "six radial slices",
+             "edges": [{"to": "loc_high_forest", "type": "belongs_to"}]},
+        ]))
         report = self.run_async(runner.run_agent(AGENTS["location_agent"]))
 
         self.assertEqual(report.problems, [])
         room = self.store.node("subloc_high_forest_sunroot_shelf")
         self.assertEqual(room.fields["wrap"], "six radial slices")
-        self.assertEqual(room.version, 2, "the per-place call superseded the roster")
 
-    def test_another_places_rooms_are_still_refused(self) -> None:
-        """The exemption is the subject's own children, not every child there is."""
-        def responder(n, user):
-            if n == 1:
-                return answer([
-                    {"cid": "loc_forest_trail"},
-                    {"cid": "loc_high_forest"},
-                    {"cid": "subloc_high_forest_sunroot_shelf", "name": "the sunroot shelf",
-                     "edges": [{"to": "loc_high_forest", "type": "belongs_to"}]},
-                ])
-            ask = user.split("# THE ASK\n", 1)[-1]
-            if "loc_forest_trail" in ask:
-                # A call reaching into a unit it was not handed and cannot see.
-                return answer([
-                    {"cid": "loc_forest_trail"},
-                    {"cid": "subloc_high_forest_sunroot_shelf", "wrap": "from the trail",
-                     "edges": [{"to": "loc_high_forest", "type": "belongs_to"}]},
-                ])
-            return answer([{"cid": "loc_high_forest"}])
-
-        runner = self.runner(responder)
+    def test_a_room_that_dropped_its_place_is_still_writable_in_one_call(self) -> None:
+        """Single-call location may emit a malformed parent edge; diagnose owns that."""
+        runner = self.runner(lambda n, user: answer([
+            {"cid": "loc_high_forest"},
+            {"cid": "subloc_sunroot_shelf", "name": "the sunroot shelf",
+             "wrap": "six radial slices",
+             "edges": [{"to": "loc_sunroot", "type": "belongs_to"}]},
+        ]))
         report = self.run_async(runner.run_agent(AGENTS["location_agent"]))
 
-        refusals = [p for p in report.problems if "already wrote that id" in p]
-        self.assertEqual(len(refusals), 1)
-        self.assertIn("subloc_high_forest_sunroot_shelf", refusals[0])
-        self.assertIn("location_agent for loc_forest_trail", refusals[0])
-        # The roster's node is what the graph holds; nothing was renamed or merged.
-        self.assertEqual(
-            self.store.node("subloc_high_forest_sunroot_shelf").fields["name"],
-            "the sunroot shelf",
-        )
-
-    def test_a_room_that_dropped_its_place_is_refused_and_that_is_the_report(self) -> None:
-        """`subloc_sunroot_shelf` claims `loc_sunroot`, which is nobody's subject.
-
-        Two faults land on one id and the exemption cannot rescue it: nothing
-        here can know an id that names a place no call was handed was *meant* to
-        be this call's child, and guessing would be the mechanical layer judging.
-        """
-        def responder(n, user):
-            if n == 1:
-                return answer([
-                    {"cid": "loc_high_forest"},
-                    {"cid": "subloc_sunroot_shelf", "name": "the sunroot shelf",
-                     "edges": [{"to": "loc_sunroot", "type": "belongs_to"}]},
-                ])
-            return answer([
-                {"cid": "loc_high_forest"},
-                {"cid": "subloc_sunroot_shelf", "wrap": "six radial slices",
-                 "edges": [{"to": "loc_sunroot", "type": "belongs_to"}]},
-            ])
-
-        runner = self.runner(responder)
-        report = self.run_async(runner.run_agent(AGENTS["location_agent"]))
-
-        refusals = [p for p in report.problems if "already wrote that id" in p]
-        self.assertEqual(len(refusals), 1)
-        self.assertIn("subloc_sunroot_shelf", refusals[0])
+        self.assertEqual(report.problems, [])
+        self.assertIsNotNone(self.store.node("subloc_sunroot_shelf"))
 
 
 # --------------------------------------------------------------------------- #

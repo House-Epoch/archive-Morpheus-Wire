@@ -578,9 +578,9 @@ class TestWaveRegistries(ContextTestCase):
     def test_an_agent_never_reads_the_namespace_it_is_writing(self) -> None:
         """Which is also what keeps a fan-out's prefix from moving under it.
 
-        `arc_agent` fans out per character at 3.5. If segment 5 carried `arc_` at
-        3.5, every call after the first would read the arcs the earlier calls had
-        just written, and the prefix would differ on every one of them.
+        `arc_agent` writes every featured `arc_` in one call at 3.4. Segment 5
+        must not carry `arc_` while that call is writing, or the agent would
+        read its own unfinished registry mid-emit.
         """
         at_three_five = self.segments_at("3.5")[SEG_LENSES]
         self.assertIn("## chr_", at_three_five)

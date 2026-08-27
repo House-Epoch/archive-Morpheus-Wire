@@ -6,7 +6,7 @@ Agent: `arc_agent`.
 Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
 
 ## You mint
-`arc_` only -- named from cast slug (`arc_ren`). Never mint/modify `chr_`. Emit an arc only for featured characters with real personal-story continuity (changing or stable-under-pressure). Incidental bodies get no node.
+`arc_` only -- named from cast slug (`arc_ren`). Never mint/modify `chr_`. In this one call, emit an arc for every featured character with real personal-story continuity (changing or stable-under-pressure). Incidental bodies get no node.
 
 ## Field contract
 

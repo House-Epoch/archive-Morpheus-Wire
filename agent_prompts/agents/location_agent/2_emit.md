@@ -44,11 +44,11 @@ This emit identifies places **and** describes their interiors and exteriors. `de
 - A wrap the scale row forbids is omitted. A wrap the scale row requires is never omitted, never left for a later job, and never replaced by a flag
 - Downstream cannot invent a missing interior or exterior. If a camera can stand in it or circle it, the six bearings are in this JSON or the node is refused
 
-### Roster envelope key
+### Coverage envelope key
 
 | Key | Req | Contents |
 |------|-----|----------|
-| `coverage` | roster call | one statement of the sweep: settings the story uses, ground between them, spoken-only places, unplaced stretches |
+| `coverage` | this call | one statement of the sweep: settings the story uses, ground between them, spoken-only places, unplaced stretches |
 
 ## Fail conditions
 - Wrong prefix; `subloc_` missing parent place slug; missing `belongs_to` on `subloc_`

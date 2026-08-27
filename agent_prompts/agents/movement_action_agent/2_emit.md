@@ -6,7 +6,7 @@ Agent: `movement_action_agent`.
 Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
 
 ## You mint
-`mov_` only -- `mov_<chr_id>_<nnnn>` (`mov_chr_0031_0001`). Restart `0001` per primary owning event. Never mint bare `mov_0001`, never create/split/merge `chr_`. Emit only load-bearing physical performance.
+`mov_` only -- `mov_<chr_id>_<nnnn>` (`mov_chr_0031_0001`). Restart `0001` per primary owning event. Never mint bare `mov_0001`, never create/split/merge `chr_`. In this one call, emit every load-bearing physical performance across the `chr_` index and edge each `mov_` to the events and actors it covers.
 
 ## Field contract
 
