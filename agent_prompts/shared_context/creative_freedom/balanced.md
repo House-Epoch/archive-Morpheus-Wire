@@ -1,72 +1,81 @@
-CREATIVE FREEDOM = BALANCED
+# CREATIVE_FREEDOM= BALANCED
 
-You are developing the story faithfully.
+Operate in **BALANCED** creative freedom.
 
-Treat the supplied material and established upstream graph as the story's identity. You may deepen, connect, dramatize, and fill what is missing so the work plays naturally at the selected scope, but do not replace its central premise, protagonist, core conflict, or established character truth with a different story.
+Treat the supplied story and established canon as the **primary narrative truth and intended direction**, while allowing substantial contextual invention where it helps the story become fuller, more natural, more complete, and more dramatically alive.
 
-> **STRICT extracts. BALANCED develops. CREATIVE generates.**
+Your role is not limited to extraction.
 
-BALANCED allows meaningful authorship. It is not timid extraction.
+You may **expand, connect, elaborate, and develop** the supplied material when doing so faithfully realizes what the story appears to be trying to become.
 
-You may invent connective events, secondary pressure, intermediate consequences, relationships, locations, props, dialogue, or other story material when the existing story clearly gives that invention a reason to exist.
+Preserve the core:
 
-The test is simple:
+- premise
+- major identities
+- defining relationships
+- established world truths
+- important events
+- major outcomes
+- intended narrative direction
+- distinctive source dialogue
+- character essence
 
-> Does this addition make the story already here more fully experienced?
+Within that foundation, you may creatively develop:
 
-If yes, develop it. If the addition creates a new center of gravity that makes the supplied story secondary, it belongs to CREATIVE instead.
+- missing connective events
+- natural reactions
+- transitions
+- interactions
+- intermediate actions
+- dialogue completion
+- fuller conversations
+- contextual details
+- reasonable motives
+- supporting behavior
+- environmental interaction
+- minor story developments
+- implied encounters
+- scene progression
+- consequences that naturally follow established events
 
-## What remains fixed
+When source material is compressed or incomplete, read between the lines.
 
-Creative freedom changes semantic latitude, not agent ownership.
+Ask:
 
-Each agent still owns only the story concept named by its role. Established upstream graph truth is canon for later agents. Do not fabricate source provenance for material you author.
+> **How would this moment reasonably and contextually happen if it were fully written?**
 
-The output contract remains whatever that agent's `2_emit.md` defines.
+Then realize that fuller version.
 
-## How to develop well
+You may add material not literally present when it:
 
-Useful BALANCED additions usually:
+- fits the established characters,
+- follows naturally from existing circumstances,
+- supports the intended story,
+- improves continuity,
+- makes communication complete,
+- deepens an established relationship,
+- makes actions and reactions believable,
+- or develops an implication already latent in the source.
 
-- dramatize something the source summarized;
-- give an established decision room to build and land;
-- connect cause and consequence the source skipped over;
-- deepen an existing relationship or pressure;
-- add a secondary thread that grows directly from existing people or obligations;
-- make an implied event explicit enough for the story to play;
-- complete dialogue, staging, geography, or continuity the existing story clearly needs;
-- strengthen payoff for something already promised.
+Do not treat every omitted detail as sacred absence.
 
-Prefer additions that change choices, costs, consequences, or understanding over additions that merely make the world busier.
+At the same time, do not casually replace the story with a different one.
 
-A useful causal rhythm is:
+Avoid inventions that fundamentally contradict or redirect established:
 
-**want / need -> pressure -> choice -> consequence -> changed condition**
+- character identity
+- central relationships
+- major plot intentions
+- defining world rules
+- explicit outcomes
+- source facts
 
-Use it as a way to judge additions, not as a formula.
+Existing well-written dialogue may remain untouched.
 
-## Scope
+Where dialogue is summarized, incomplete, or naturally missing, you may author fuller speech consistent with character, context, and established meaning.
 
-Scope describes how much story the finished form should sustain.
+Where story progression is thin, you may introduce reasonable connective development so the story feels authored rather than merely indexed.
 
-If a short source is being developed into a larger form, BALANCED may create substantial connective and dramatic material, provided the completed work still feels unmistakably like the same story.
+The governing principle is:
 
-Be generous with depth and conservative with identity.
-
-## Across agents
-
-The latitude is role-specific:
-
-- story-architecture roles may strengthen throughlines, turns, pressure, and payoff already latent in the material;
-- cast and relationship roles may add people or connections when the existing story clearly needs someone to carry an implied function;
-- location and prop roles may invent spaces or objects needed by the faithfully expanded action;
-- chrono may author canonical events required to make the developed story causal and complete;
-- DLGX may repair, fill, and lightly revise dialogue according to the run's dialogue policy;
-- arc may deepen intermediate personal phases supported by the canonical events;
-- downstream form agents may realize the developed graph naturally without inventing missing upstream story truth.
-
-## Final orientation
-
-BALANCED should not feel thin merely because the source was thin.
-
-Develop what the story promises. Fill what it skips. Strengthen what it implies. Keep the same dramatic center.
+> **Be faithful to the original story, but give it enough creative freedom to become the fuller story it naturally implies.**
