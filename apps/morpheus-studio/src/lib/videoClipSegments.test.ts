@@ -4,7 +4,9 @@ import type { TimelineFrame } from '../types';
 import {
   buildVideoClipSegments,
   isolateClipAnchors,
+  playableVideoClipSegments,
   queueIndexForFrame,
+  videoClipProgressLabel,
   videoClipKeyForFrame,
   videoClipSegmentLabel,
 } from './videoClipSegments';
@@ -129,6 +131,26 @@ describe('videoClipSegments', () => {
     ]);
     expect(queueIndexForFrame(playthrough, segments, 'frame_scene_0001_0003')).toBe(0);
     expect(queueIndexForFrame(playthrough, segments, 'frame_scene_0002_0002')).toBe(1);
+  });
+
+  it('keeps pending clips visible while excluding them from playback', () => {
+    const segments = buildVideoClipSegments([
+      live1753Frames[0],
+      frame({
+        id: 'frame_scene_0001_0004',
+        sequence: 4,
+        videoPushId: 'planned_clip',
+        videoGenerationStatus: 'rendering',
+      }),
+      live1753Frames[3],
+    ]);
+
+    expect(segments.map((segment) => segment.status)).toEqual(['ready', 'generating', 'ready']);
+    expect(playableVideoClipSegments(segments).map((segment) => segment.anchor.id)).toEqual([
+      'frame_scene_0001_0001',
+      'frame_scene_0002_0001',
+    ]);
+    expect(videoClipProgressLabel(segments, 15)).toBe('3 clips · 2 ready · 1 generating · 15.0s');
   });
 
   it('collapses frame-row aliases onto the same clip as clip_scene paths', () => {
