@@ -301,7 +301,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const [isTransportBusy, setIsTransportBusy] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   // Wallet snapshot shown at the top of the profile menu. null means the
-  // economy endpoint is unavailable; the menu displays the empty balance state.
+  // economy endpoint is unavailable; keep that distinct from a real zero.
   const [menuBalance, setMenuBalance] = useState<EconomyBalance | null>(null);
   const [menuBalanceLoading, setMenuBalanceLoading] = useState(false);
   const profileRef = useRef<HTMLDivElement | null>(null);
@@ -674,9 +674,9 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   };
 
   const menuCreditCount = menuBalance?.credits ?? null;
-  const menuCreditsEmpty = menuCreditCount == null || menuCreditCount <= 0;
-  const menuCreditsLabel = menuCreditsEmpty
-    ? '000'
+  const menuCreditsEmpty = menuCreditCount != null && menuCreditCount <= 0;
+  const menuCreditsLabel = menuCreditCount == null
+    ? '—'
     : menuCreditCount.toLocaleString('en-US', { maximumFractionDigits: 2 });
 
   return (
@@ -887,7 +887,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                       >
                         {menuBalanceLoading && !menuBalance ? <Loader2 size={15} className="btn-spinner" /> : <Wallet size={15} />}
                         <strong>{menuCreditsLabel}</strong>
-                        <span>credits</span>
+                        <span>{menuCreditCount == null && !menuBalanceLoading ? 'unavailable' : 'credits'}</span>
                       </div>
                       <button
                         type="button"

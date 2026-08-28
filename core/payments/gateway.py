@@ -66,6 +66,10 @@ class PaymentError(RuntimeError):
     """Raised when a provider call fails in a way the caller should surface."""
 
 
+class CheckoutNotFound(PaymentError):
+    """The provider no longer has the checkout session for an open order."""
+
+
 class PaymentGateway(ABC):
     """Provider-agnostic payment operations."""
 
@@ -98,6 +102,7 @@ __all__ = [
     "CheckoutSession",
     "CheckoutStatus",
     "WebhookEvent",
+    "CheckoutNotFound",
     "PaymentError",
     "PaymentGateway",
 ]

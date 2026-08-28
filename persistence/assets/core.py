@@ -846,6 +846,76 @@ def should_persist_rel_path(rel_path: str | Path) -> bool:
 
 
 class Assets(Economy):
+    _IMAGE_TRANSFORM_RETRY_SECONDS = 300.0
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._image_transform_available: bool | None = None
+        self._image_transform_retry_at = 0.0
+        self._image_transform_probe_lock = asyncio.Lock()
+
+    async def _create_transformed_signed_url(
+        self,
+        *,
+        bucket: str,
+        encoded_path: str,
+        object_path: str,
+        ttl: int,
+        transform: dict[str, Any],
+    ) -> str | None:
+        """Probe transform support once, then circuit-break repeated failures."""
+
+        async def request_transform() -> str:
+            response = await self._request(
+                "POST",
+                f"/storage/v1/render/image/sign/{bucket}/{encoded_path}",
+                headers=self._headers({"content-type": "application/json"}),
+                json={"expiresIn": ttl, "transform": transform},
+                suppress_error_log=True,
+            )
+            data = response.json()
+            signed = (
+                data.get("signedURL")
+                or data.get("signedUrl")
+                or data.get("signed_url")
+                or (data.get("data") or {}).get("signedURL")
+                or (data.get("data") or {}).get("signedUrl")
+            )
+            if not signed:
+                raise RuntimeError("Supabase transform response missing signed URL")
+            return self._signed_response_url(str(signed), None)
+
+        now = time.monotonic()
+        if self._image_transform_available is False and now < self._image_transform_retry_at:
+            return None
+
+        try:
+            if self._image_transform_available is True:
+                return await request_transform()
+
+            async with self._image_transform_probe_lock:
+                now = time.monotonic()
+                if self._image_transform_available is False and now < self._image_transform_retry_at:
+                    return None
+                transformed_url = await request_transform()
+                self._image_transform_available = True
+                self._image_transform_retry_at = 0.0
+                return transformed_url
+        except Exception as exc:
+            self._image_transform_available = False
+            self._image_transform_retry_at = time.monotonic() + self._IMAGE_TRANSFORM_RETRY_SECONDS
+            log_event(
+                LOGGER,
+                logging.WARNING,
+                "persistence_image_transform_unavailable_fallback_to_original",
+                bucket=bucket,
+                object_path=object_path,
+                transform=transform,
+                retry_after_seconds=self._IMAGE_TRANSFORM_RETRY_SECONDS,
+                error=str(exc)[:300],
+            )
+            return None
+
     async def get_asset_by_rel_path(self, project_id: str, rel_path: str) -> dict[str, Any] | None:
         rows = await self.select_rows(
             MORPHEUSWIRE_PROJECT_ASSETS_TABLE,
@@ -1303,44 +1373,15 @@ class Assets(Economy):
             output_format=output_format,
         )
         if transform and _supports_image_transform(object_path):
-            try:
-                response = await self._request(
-                    "POST",
-                    f"/storage/v1/render/image/sign/{bucket}/{encoded}",
-                    headers=self._headers({"content-type": "application/json"}),
-                    json={"expiresIn": ttl, "transform": transform},
-                    suppress_error_log=True,
-                )
-                data = response.json()
-                signed = (
-                    data.get("signedURL")
-                    or data.get("signedUrl")
-                    or data.get("signed_url")
-                    or (data.get("data") or {}).get("signedURL")
-                    or (data.get("data") or {}).get("signedUrl")
-                )
-                if signed:
-                    return self._signed_response_url(str(signed), None)
-            except Exception as _exc:
-                # This is the code path actually used for cast/locations/props/
-                # frames/covers/clips/exports (the "DB-first" branch in
-                # gateway_bridge_media.py) -- i.e. nearly every thumbnail/
-                # preview request in the app. It was DEBUG-only, which never
-                # reaches the persistent log sink (WARNING+ only, see
-                # core/logging.py), so this fallback was invisible even
-                # though it fires for effectively every transformed-image
-                # request when Supabase's image-transform endpoint isn't
-                # available. media/mirror.py's create_signed_url has the
-                # same pattern logged at WARNING for the same reason.
-                log_event(
-                    LOGGER,
-                    logging.WARNING,
-                    "persistence_image_transform_unavailable_fallback_to_original",
-                    bucket=bucket,
-                    object_path=object_path,
-                    transform=transform,
-                    error=str(_exc)[:300],
-                )
+            transformed_url = await self._create_transformed_signed_url(
+                bucket=bucket,
+                encoded_path=encoded,
+                object_path=object_path,
+                ttl=ttl,
+                transform=transform,
+            )
+            if transformed_url:
+                return transformed_url
 
         response = await self._request(
             "POST",

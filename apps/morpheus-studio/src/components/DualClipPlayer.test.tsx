@@ -1,8 +1,9 @@
 /** @vitest-environment jsdom */
-import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { createRef } from 'react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { DualClipPlayer } from './DualClipPlayer';
+import { DualClipPlayer, type DualClipPlayerHandle } from './DualClipPlayer';
 
 afterEach(() => {
   cleanup();
@@ -30,6 +31,29 @@ beforeEach(() => {
 });
 
 describe('DualClipPlayer', () => {
+  it('treats a superseded play request as expected cancellation', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValueOnce(
+      new DOMException('The play() request was interrupted by a new load request.', 'AbortError'),
+    );
+    const playerRef = createRef<DualClipPlayerHandle>();
+
+    const { container } = render(
+      <DualClipPlayer
+        ref={playerRef}
+        current={{ src: 'https://cdn.example/a.mp4' }}
+        clipKey="clip-a"
+      />,
+    );
+
+    await waitFor(() => expect(container.querySelector('video.is-active')?.getAttribute('src')).toBe('https://cdn.example/a.mp4'));
+    act(() => playerRef.current?.play());
+    await waitFor(() => expect(HTMLMediaElement.prototype.play).toHaveBeenCalled());
+    await act(async () => Promise.resolve());
+    expect(consoleError).not.toHaveBeenCalledWith('Failed to start clip playback:', expect.anything());
+    consoleError.mockRestore();
+  });
+
   it('keeps the preloaded slot muted and continues after ended without treating pause as a stop', () => {
     const onEnded = vi.fn();
     const onPause = vi.fn();

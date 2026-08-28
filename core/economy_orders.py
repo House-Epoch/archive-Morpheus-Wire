@@ -17,9 +17,9 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
-from core import economy_subscriptions, email_notifications
+from core import email_notifications
 from core.financials import SUBSCRIBER_TIERS, credit_pack_quote
-from core.payments import CheckoutRequest, PaymentError, get_payment_gateway
+from core.payments import CheckoutNotFound, CheckoutRequest, PaymentError, get_payment_gateway
 from persistence import get_economy_persistence
 
 logger = logging.getLogger("core.economy_orders")
@@ -230,7 +230,7 @@ async def create_checkout_order(user_id: str, order_type: str, target_id: str) -
 
 
 async def fulfill_order(order_id: str) -> dict[str, Any]:
-    """Grant what the order paid for. Safe to call more than once."""
+    """Grant what the order paid for in one database transaction."""
     persistence = get_economy_persistence()
     if persistence is None:
         raise OrderError("Payments are not configured")
@@ -241,55 +241,21 @@ async def fulfill_order(order_id: str) -> dict[str, Any]:
     if order.get("status") == "succeeded":
         return order  # already fulfilled — idempotent no-op
 
-    user_id = str(order["user_id"])
-    order_type = str(order["order_type"])
-    target_id = str(order["target_id"])
-    credits = float(order.get("credits") or 0)
-    fulfillment_txn_id: str | None = None
+    if str(order.get("order_type") or "") not in {"pack", "subscription"}:
+        raise OrderError(f"Unknown order type: {order.get('order_type')}")
 
-    if order_type == "pack":
-        order_metadata = order.get("metadata") or {}
-        pricing_tier_id = str(order_metadata.get("pricing_tier_id") or "payg")
-        txn = await persistence.credit_credits(
+    result = await persistence.fulfill_payment_order(order_id)
+    updated = result["order"]
+    if bool(result.get("fulfilled")):
+        user_id = str(updated["user_id"])
+        credits = float(updated.get("credits_granted") or updated.get("credits") or 0)
+        logger.info(
+            "payment_order_fulfilled order=%s user=%s credits=%.2f",
+            order_id,
             user_id,
             credits,
-            "pack_purchase",
-            reference_id=order_id,
-            reference_kind="payment_order",
-            tier_id=pricing_tier_id,
-            description=str(order_metadata.get("description") or "Credit pack purchase"),
-            metadata={
-                "pricing_tier_id": pricing_tier_id,
-                "base_credits": order_metadata.get("base_credits"),
-                "awarded_credits": credits,
-                "subscriber_discount_pct": order_metadata.get(
-                    "subscriber_discount_pct"
-                ),
-            },
         )
-        fulfillment_txn_id = str(txn.get("id") or "") or None
-    elif order_type == "subscription":
-        sub = await economy_subscriptions.subscribe(
-            user_id,
-            target_id,
-            stripe_subscription_id=order.get("provider_payment_id"),
-            stripe_customer_id=order.get("provider_customer_id"),
-        )
-        fulfillment_txn_id = str(sub.get("id") or "") if sub else None
-    else:
-        raise OrderError(f"Unknown order type: {order_type}")
-
-    updated = await persistence.update_payment_order(
-        order_id,
-        {
-            "status": "succeeded",
-            "credits_granted": credits,
-            "fulfillment_txn_id": fulfillment_txn_id,
-            "completed_at": _utc_now(),
-        },
-    )
-    logger.info("payment_order_fulfilled order=%s user=%s credits=%.2f", order_id, user_id, credits)
-    _schedule_receipt_email(order_id, user_id, updated or order)
+        _schedule_receipt_email(order_id, user_id, updated)
     return updated
 
 
@@ -325,8 +291,37 @@ async def get_order_status(user_id: str, order_id: str, *, sync: bool = True) ->
     if not (sync and gateway and session_id):
         return order
 
-    status = await gateway.retrieve_checkout(str(session_id))
+    try:
+        status = await gateway.retrieve_checkout(str(session_id))
+    except CheckoutNotFound:
+        return await persistence.update_payment_order(
+            order_id,
+            {
+                "status": "failed",
+                "failure_reason": "Checkout session is no longer available at the payment provider.",
+                "completed_at": _utc_now(),
+            },
+        )
     if not status.paid:
+        provider_status = str(status.status or "").strip().lower()
+        if provider_status in {"expired", "cancelled", "canceled"}:
+            return await persistence.update_payment_order(
+                order_id,
+                {
+                    "status": "cancelled",
+                    "failure_reason": "Checkout expired before payment completed.",
+                    "completed_at": _utc_now(),
+                },
+            )
+        if provider_status in {"failed", "incomplete_expired", "missing"}:
+            return await persistence.update_payment_order(
+                order_id,
+                {
+                    "status": "failed",
+                    "failure_reason": "Payment provider reported that checkout cannot complete.",
+                    "completed_at": _utc_now(),
+                },
+            )
         return order
 
     await persistence.update_payment_order(

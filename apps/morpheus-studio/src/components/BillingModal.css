@@ -452,6 +452,10 @@
 .billing-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 
 .billing-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 12px;
   padding: 10px 12px;
   border-radius: 10px;
@@ -460,6 +464,8 @@
   color: var(--error);
   font-size: 13px;
 }
+
+.billing-error > span { flex: 1 1 220px; }
 
 /* ---- Checkout + success ---- */
 

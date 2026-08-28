@@ -13,6 +13,26 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 PUBLIC_WEBSOCKET_PROTOCOL = "morpheuswire-v1"
 
 
+async def relay_until_either_side_closes(*relays: Callable[[], Awaitable[None]]) -> None:
+    """Run both websocket directions and cancel the survivor on disconnect."""
+    tasks = {asyncio.create_task(relay()) for relay in relays}
+    pending: set[asyncio.Task[None]] = set()
+    try:
+        done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+        for task in done:
+            exception = task.exception()
+            if exception is not None:
+                raise exception
+    finally:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
 def negotiated_websocket_protocol(websocket: WebSocket) -> str | None:
     """Return the stable protocol when the browser offered it.
 
@@ -101,7 +121,7 @@ async def proxy_runtime_ws(
                         else:
                             await websocket.send_text(message)
 
-                await asyncio.gather(client_to_upstream(), upstream_to_client())
+                await relay_until_either_side_closes(client_to_upstream, upstream_to_client)
         except HTTPException as exc:
             correlation_id = context.current_correlation_id()
             base_reason = str(exc.detail) if exc.detail else "Authentication required."

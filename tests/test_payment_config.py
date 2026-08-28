@@ -23,6 +23,17 @@ def test_legacy_test_sandbox_keys_remain_supported(monkeypatch) -> None:
     assert payments.payments_enabled() is True
 
 
+def test_central_access_library_aliases_are_supported(monkeypatch) -> None:
+    monkeypatch.delenv("STRIPE_SECRET_KEY", raising=False)
+    monkeypatch.delenv("STRIPE_PUBLISHABLE_KEY", raising=False)
+    monkeypatch.setenv("STRIPE_SECRET", "sk_test_central")
+    monkeypatch.setenv("STRIPE_PUBLISHABLE", "pk_test_central")
+
+    assert payments.stripe_secret_key() == "sk_test_central"
+    assert payments.stripe_publishable_key() == "pk_test_central"
+    assert payments.payments_enabled() is True
+
+
 def test_stripe_key_mode_mismatch_disables_payments(monkeypatch) -> None:
     monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_live_example")
     monkeypatch.setenv("STRIPE_PUBLISHABLE_KEY", "pk_test_example")

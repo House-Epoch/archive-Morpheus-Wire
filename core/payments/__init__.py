@@ -7,8 +7,9 @@ deployment mode:
     STRIPE_PUBLISHABLE_KEY  (pk_test_... / pk_live_...) — browser safe
     STRIPE_WEBHOOK_SECRET   (whsec_...)                  — production webhooks
 
-The former ``STRIPE_TEST_SANDBOX_*`` names remain fallback aliases so existing
-test and development environments do not break during migration.
+The former ``STRIPE_TEST_SANDBOX_*`` names and central-access-library
+``STRIPE_SECRET`` / ``STRIPE_PUBLISHABLE`` labels remain fallback aliases so
+existing test and development environments do not break during migration.
 
 ``MORPHEUS_PAYMENTS_PROVIDER`` selects the provider (default ``stripe``).
 """
@@ -17,6 +18,7 @@ from __future__ import annotations
 import os
 
 from core.payments.gateway import (
+    CheckoutNotFound,
     CheckoutRequest,
     CheckoutSession,
     CheckoutStatus,
@@ -30,6 +32,8 @@ SECRET_KEY_ENV = "STRIPE_SECRET_KEY"
 PUBLISHABLE_KEY_ENV = "STRIPE_PUBLISHABLE_KEY"
 LEGACY_SECRET_KEY_ENV = "STRIPE_TEST_SANDBOX_SECRET"
 LEGACY_PUBLISHABLE_KEY_ENV = "STRIPE_TEST_SANDBOX_PUBLISHABLE"
+CENTRAL_SECRET_KEY_ENV = "STRIPE_SECRET"
+CENTRAL_PUBLISHABLE_KEY_ENV = "STRIPE_PUBLISHABLE"
 WEBHOOK_SECRET_ENV = "STRIPE_WEBHOOK_SECRET"
 
 
@@ -40,6 +44,7 @@ def payment_provider() -> str:
 def stripe_secret_key() -> str:
     return (
         os.getenv(SECRET_KEY_ENV)
+        or os.getenv(CENTRAL_SECRET_KEY_ENV)
         or os.getenv(LEGACY_SECRET_KEY_ENV)
         or ""
     ).strip()
@@ -48,6 +53,7 @@ def stripe_secret_key() -> str:
 def stripe_publishable_key() -> str:
     return (
         os.getenv(PUBLISHABLE_KEY_ENV)
+        or os.getenv(CENTRAL_PUBLISHABLE_KEY_ENV)
         or os.getenv(LEGACY_PUBLISHABLE_KEY_ENV)
         or ""
     ).strip()
@@ -109,6 +115,7 @@ def reset_payment_gateway() -> None:
 
 __all__ = [
     "CheckoutRequest",
+    "CheckoutNotFound",
     "CheckoutSession",
     "CheckoutStatus",
     "WebhookEvent",

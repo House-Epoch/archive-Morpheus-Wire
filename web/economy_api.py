@@ -19,7 +19,6 @@ from core.economy import (
     project_open_minimum_credits,
     resolve_user_tier,
     stage_label_from_job_ref,
-    FALLBACK_MARKUP_RATES,
     PAYG_OPEN_FEES,
 )
 from core.financials import (
@@ -34,6 +33,16 @@ from core.payments import payments_enabled, stripe_publishable_key
 logger = logging.getLogger("web.economy_api")
 
 router = APIRouter(prefix="/api/economy", tags=["economy"])
+
+
+def _require_persistence(*, resource: str = "Billing") -> Any:
+    persistence = get_economy_persistence()
+    if persistence is None:
+        raise HTTPException(
+            status_code=503,
+            detail=f"{resource} data is temporarily unavailable",
+        )
+    return persistence
 
 
 async def _require_user(request: Request) -> str:
@@ -58,9 +67,7 @@ async def _require_user(request: Request) -> str:
 @router.get("/tiers")
 async def list_tiers() -> JSONResponse:
     """List subscription tiers (public, no auth required)."""
-    persistence = get_economy_persistence()
-    if persistence is None:
-        return JSONResponse(content=[])
+    persistence = _require_persistence(resource="Subscription plan")
     tiers = await persistence.list_subscription_tiers(active_only=True)
     return JSONResponse(content=tiers)
 
@@ -68,9 +75,7 @@ async def list_tiers() -> JSONResponse:
 @router.get("/packs")
 async def list_packs(request: Request) -> JSONResponse:
     """List PAYG packs or authenticated subscriber-adjusted pack quotes."""
-    persistence = get_economy_persistence()
-    if persistence is None:
-        return JSONResponse(content=[])
+    persistence = _require_persistence(resource="Credit pack")
     packs = await persistence.list_credit_packs(active_only=True)
     user_id = (
         await _require_user(request)
@@ -91,13 +96,7 @@ async def list_packs(request: Request) -> JSONResponse:
 async def get_balance(request: Request) -> JSONResponse:
     """Get the viewer's wallet balance and current tier."""
     user_id = await _require_user(request)
-    persistence = get_economy_persistence()
-    if persistence is None:
-        return JSONResponse(content={
-            "balance_credits": 0,
-            "tier_id": "payg",
-            "markup_rate": FALLBACK_MARKUP_RATES["payg"],
-        })
+    persistence = _require_persistence(resource="Wallet")
 
     wallet = await persistence.get_wallet(user_id)
     tier_id, markup_rate = await resolve_user_tier(user_id)
@@ -118,9 +117,7 @@ async def get_balance(request: Request) -> JSONResponse:
 async def get_subscription(request: Request) -> JSONResponse:
     """Return the viewer's active subscription (if any)."""
     user_id = await _require_user(request)
-    persistence = get_economy_persistence()
-    if persistence is None:
-        return JSONResponse(content=None)
+    persistence = _require_persistence(resource="Subscription")
     sub = await persistence.get_active_subscription(user_id)
     if not sub:
         return JSONResponse(content=None)
@@ -150,9 +147,7 @@ async def list_transactions(
     preserved for auditing.
     """
     user_id = await _require_user(request)
-    persistence = get_economy_persistence()
-    if persistence is None:
-        return JSONResponse(content=[])
+    persistence = _require_persistence(resource="Transaction history")
     rows = await persistence.list_transactions(user_id, limit=limit, offset=offset, kind=kind)
 
     # Resolve project names for job/project references in one lookup.
@@ -296,20 +291,14 @@ async def usage_history(
     the same join settlement uses.
     """
     user_id = await _require_user(request)
+    persistence = _require_persistence(resource="Usage")
     tier_id, markup_rate = await resolve_user_tier(user_id)
-    persistence = get_economy_persistence()
     empty_summary = {
         "month_jobs": 0,
         "month_credits": 0.0,
         "month_cost_usd": 0.0,
         "pending_credits": 0.0,
     }
-    if persistence is None:
-        return JSONResponse(content={
-            "jobs": [], "summary": empty_summary,
-            "tier_id": tier_id, "markup_rate": markup_rate, "has_more": False,
-        })
-
     jobs = await persistence.list_usage_jobs_for_user(user_id, limit=limit, offset=offset)
     job_ids = [str(job.get("id")) for job in jobs if job.get("id")]
     totals = await persistence.sum_token_usage_by_job(job_ids)

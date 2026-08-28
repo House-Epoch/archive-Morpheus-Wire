@@ -749,6 +749,24 @@ class Economy(Usage):
         )
         return rows[0]
 
+    async def fulfill_payment_order(
+        self,
+        order_id: str,
+        *,
+        subscription_period_end: str | None = None,
+    ) -> dict[str, Any]:
+        """Atomically apply a paid order and return its fulfillment outcome."""
+        result = await self.rpc(
+            "economy_fulfill_payment_order",
+            payload={
+                "p_order_id": order_id,
+                "p_subscription_period_end": subscription_period_end,
+            },
+        )
+        if not isinstance(result, dict) or not isinstance(result.get("order"), dict):
+            raise RuntimeError(f"Invalid payment fulfillment response for order {order_id}")
+        return result
+
     # -- Sum job cost for settlement -------------------------------------------
 
     # Only the successful attempt is charged to the user. Prior failed /

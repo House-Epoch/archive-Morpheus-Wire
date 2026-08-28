@@ -14,6 +14,7 @@ import pytest
 
 from core import economy_orders, economy_subscriptions
 from core.payments.gateway import (
+    CheckoutNotFound,
     CheckoutSession,
     CheckoutStatus,
     PaymentError,
@@ -26,6 +27,8 @@ class FakeGateway:
 
     def __init__(self, *, paid: bool = False) -> None:
         self.paid = paid
+        self.status = "open"
+        self.missing = False
         self.created: list[str] = []
 
     @property
@@ -41,12 +44,14 @@ class FakeGateway:
         )
 
     async def retrieve_checkout(self, session_id):
+        if self.missing:
+            raise CheckoutNotFound("gone")
         return CheckoutStatus(
             session_id=session_id,
             paid=self.paid,
             payment_id="pi_test_1" if self.paid else None,
             customer_id="cus_test_1" if self.paid else None,
-            status="paid" if self.paid else "unpaid",
+            status="complete" if self.paid else self.status,
             provider_fee_usd=1.02 if self.paid else None,
             net_revenue_usd=23.97 if self.paid else None,
             balance_transaction_id="txn_test_1" if self.paid else None,
@@ -83,6 +88,7 @@ class FakePersistence:
         self.wallet = {"balance_credits": 0.0, "lifetime_purchased": 0.0, "lifetime_granted": 0.0}
         self.subs: list[dict] = []
         self.credit_calls = 0
+        self.fulfillment_lock = asyncio.Lock()
 
     async def get_credit_pack(self, pack_id):
         return self.packs.get(pack_id)
@@ -120,6 +126,44 @@ class FakePersistence:
     async def update_payment_order(self, order_id, fields):
         self.orders[order_id].update(fields)
         return dict(self.orders[order_id])
+
+    async def fulfill_payment_order(self, order_id, *, subscription_period_end=None):
+        async with self.fulfillment_lock:
+            order = self.orders[order_id]
+            if order["status"] == "succeeded":
+                return {"fulfilled": False, "order": dict(order)}
+            if order["order_type"] == "pack":
+                txn = await self.credit_credits(
+                    order["user_id"],
+                    order["credits"],
+                    "pack_purchase",
+                    reference_id=order_id,
+                    reference_kind="payment_order",
+                )
+            else:
+                sub = await self.create_subscription(
+                    order["user_id"],
+                    order["target_id"],
+                    period_end=subscription_period_end or "2099-01-01T00:00:00+00:00",
+                    stripe_subscription_id=order.get("provider_payment_id"),
+                    stripe_customer_id=order.get("provider_customer_id"),
+                )
+                txn = await self.credit_credits(
+                    order["user_id"],
+                    order["credits"],
+                    "subscription_grant",
+                    reference_id=order_id,
+                    reference_kind="payment_order",
+                    tier_id=order["target_id"],
+                    metadata={"subscription_id": sub["id"]},
+                )
+            order.update({
+                "status": "succeeded",
+                "credits_granted": order["credits"],
+                "fulfillment_txn_id": txn["id"],
+                "completed_at": "2026-08-27T00:00:00+00:00",
+            })
+            return {"fulfilled": True, "order": dict(order)}
 
     async def credit_credits(
         self, user_id, credits, kind, *, reference_id=None, reference_kind=None,
@@ -194,6 +238,48 @@ def test_unpaid_order_stays_processing(wired):
     status = asyncio.run(economy_orders.get_order_status("user-1", result["order_id"]))
     assert status["status"] == "processing"
     assert persistence.wallet["balance_credits"] == 0.0
+
+
+@pytest.mark.parametrize(
+    ("provider_status", "expected_order_status"),
+    [("expired", "cancelled"), ("cancelled", "cancelled"), ("failed", "failed")],
+)
+def test_terminal_unpaid_checkout_stops_processing(wired, provider_status, expected_order_status):
+    persistence, gateway = wired
+    result = asyncio.run(economy_orders.create_checkout_order("user-1", "pack", "blaze"))
+    gateway.status = provider_status
+
+    final = asyncio.run(economy_orders.get_order_status("user-1", result["order_id"]))
+
+    assert final["status"] == expected_order_status
+    assert final["completed_at"]
+    assert persistence.wallet["balance_credits"] == 0.0
+
+
+def test_missing_provider_checkout_fails_order(wired):
+    persistence, gateway = wired
+    result = asyncio.run(economy_orders.create_checkout_order("user-1", "pack", "blaze"))
+    gateway.missing = True
+
+    final = asyncio.run(economy_orders.get_order_status("user-1", result["order_id"]))
+
+    assert final["status"] == "failed"
+    assert "no longer available" in final["failure_reason"]
+    assert persistence.wallet["balance_credits"] == 0.0
+
+
+async def test_concurrent_fulfillment_credits_exactly_once(wired):
+    persistence, _ = wired
+    result = await economy_orders.create_checkout_order("user-1", "pack", "blaze")
+
+    first, second = await asyncio.gather(
+        economy_orders.fulfill_order(result["order_id"]),
+        economy_orders.fulfill_order(result["order_id"]),
+    )
+
+    assert first["status"] == second["status"] == "succeeded"
+    assert persistence.credit_calls == 1
+    assert persistence.wallet["balance_credits"] == 250.0
 
 
 def test_subscription_fulfillment_starts_subscription(wired):

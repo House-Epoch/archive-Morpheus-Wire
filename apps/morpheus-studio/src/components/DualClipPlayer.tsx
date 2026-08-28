@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 export interface DualClipSource {
   src: string;
@@ -44,6 +44,10 @@ function sameSlot(left: PlayerSlot, right: PlayerSlot): boolean {
   );
 }
 
+function isExpectedPlaybackInterruption(error: unknown): boolean {
+  return Boolean(error && typeof error === 'object' && 'name' in error && error.name === 'AbortError');
+}
+
 function toSlot(source: DualClipSource | null | undefined): PlayerSlot {
   if (!source?.src) {
     return { ...EMPTY_SLOT };
@@ -82,11 +86,34 @@ export const DualClipPlayer = forwardRef<DualClipPlayerHandle, DualClipPlayerPro
   const continuePlaybackRef = useRef(false);
   const suppressPauseRef = useRef(false);
   const endingRef = useRef(false);
+  const playRequestRef = useRef(0);
   const inactiveSlot = activeSlot === 0 ? 1 : 0;
-  const playbackIdentity = `${clipKey ?? ''}::${current?.src ?? ''}`;
+  const currentSrc = current?.src ?? '';
+  const currentPoster = current?.poster ?? null;
+  const currentStartTime = current?.startTime;
+  const currentEndPadding = current?.endPadding;
+  const queuedSrc = next?.src ?? '';
+  const queuedPoster = next?.poster ?? null;
+  const queuedStartTime = next?.startTime;
+  const queuedEndPadding = next?.endPadding;
+  const playbackIdentity = `${clipKey ?? ''}::${currentSrc}`;
+  const currentSlotValue = useMemo(() => toSlot({
+    src: currentSrc,
+    poster: currentPoster,
+    startTime: currentStartTime,
+    endPadding: currentEndPadding,
+  }), [currentEndPadding, currentPoster, currentSrc, currentStartTime]);
+  const queuedSlotValue = useMemo(() => toSlot({
+    src: queuedSrc,
+    poster: queuedPoster,
+    startTime: queuedStartTime,
+    endPadding: queuedEndPadding,
+  }), [queuedEndPadding, queuedPoster, queuedSrc, queuedStartTime]);
 
-  slotsRef.current = slots;
-  activeSlotRef.current = activeSlot;
+  useLayoutEffect(() => {
+    slotsRef.current = slots;
+    activeSlotRef.current = activeSlot;
+  }, [activeSlot, slots]);
 
   const silenceSlot = useCallback((index: 0 | 1) => {
     const player = playerRefs.current[index];
@@ -116,6 +143,7 @@ export const DualClipPlayer = forwardRef<DualClipPlayerHandle, DualClipPlayerPro
   }, []);
 
   const playActive = useCallback(() => {
+    const playRequest = ++playRequestRef.current;
     const slot = activeSlotRef.current;
     const player = playerRefs.current[slot];
     const source = slotsRef.current[slot];
@@ -131,11 +159,15 @@ export const DualClipPlayer = forwardRef<DualClipPlayerHandle, DualClipPlayerPro
     }
     applyWindow(player, source);
     void player.play().catch((error) => {
+      if (playRequest !== playRequestRef.current || isExpectedPlaybackInterruption(error)) {
+        return;
+      }
       console.error('Failed to start clip playback:', error);
     });
   }, [applyWindow, silenceSlot]);
 
   const stopPlayback = useCallback(() => {
+    playRequestRef.current += 1;
     continuePlaybackRef.current = false;
     pendingResumeRef.current = false;
     silenceSlot(0);
@@ -148,8 +180,11 @@ export const DualClipPlayer = forwardRef<DualClipPlayerHandle, DualClipPlayerPro
     getActiveElement: () => playerRefs.current[activeSlotRef.current],
   }), [playActive, stopPlayback]);
 
+  useEffect(() => () => {
+    playRequestRef.current += 1;
+  }, []);
+
   useLayoutEffect(() => {
-    const currentSrc = current?.src ?? '';
     const previousSrc = prevCurrentSrcRef.current;
     const previousKey = prevClipKeyRef.current;
     prevCurrentSrcRef.current = currentSrc || null;
@@ -158,6 +193,9 @@ export const DualClipPlayer = forwardRef<DualClipPlayerHandle, DualClipPlayerPro
     const previousActive = activeSlotRef.current;
     const previousInactive = previousActive === 0 ? 1 : 0;
     const identityChanged = previousKey !== clipKey || previousSrc !== currentSrc;
+    if (identityChanged) {
+      playRequestRef.current += 1;
+    }
     const shouldSwap =
       identityChanged
       && Boolean(currentSrc)
@@ -167,16 +205,17 @@ export const DualClipPlayer = forwardRef<DualClipPlayerHandle, DualClipPlayerPro
       && slotsRef.current[previousActive].src !== currentSrc;
     const nextActive = (shouldSwap ? previousInactive : previousActive) as 0 | 1;
     const nextInactive = nextActive === 0 ? 1 : 0;
-    const currentSlot = toSlot(current);
-    const queuedSlot = toSlot(next);
 
     if (shouldSwap) {
       silenceSlot(previousActive);
+      // The active buffer is deliberately synchronized before paint so a
+      // preloaded clip never flashes or becomes briefly interactive.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setActiveSlot(nextActive);
     } else if (identityChanged && previousSrc && currentSrc === previousSrc) {
       const replay = playerRefs.current[previousActive];
       if (replay) {
-        replay.currentTime = currentSlot.startTime;
+        replay.currentTime = currentSlotValue.startTime;
       }
     }
 
@@ -184,26 +223,24 @@ export const DualClipPlayer = forwardRef<DualClipPlayerHandle, DualClipPlayerPro
       pendingResumeRef.current = true;
     }
 
+    // Slot state mirrors the two external media sources. Keeping this in the
+    // layout effect is required for the swap and preload operations above to
+    // commit as one visual update.
     setSlots((previous) => {
-      if (sameSlot(previous[nextActive], currentSlot) && sameSlot(previous[nextInactive], queuedSlot)) {
+      if (sameSlot(previous[nextActive], currentSlotValue) && sameSlot(previous[nextInactive], queuedSlotValue)) {
         return previous;
       }
       const nextSlots: [PlayerSlot, PlayerSlot] = [...previous];
-      nextSlots[nextActive] = currentSlot;
-      nextSlots[nextInactive] = queuedSlot;
+      nextSlots[nextActive] = currentSlotValue;
+      nextSlots[nextInactive] = queuedSlotValue;
       return nextSlots;
     });
   }, [
     autoPlay,
     clipKey,
-    current?.endPadding,
-    current?.poster,
-    current?.src,
-    current?.startTime,
-    next?.endPadding,
-    next?.poster,
-    next?.src,
-    next?.startTime,
+    currentSrc,
+    currentSlotValue,
+    queuedSlotValue,
     silenceSlot,
   ]);
 

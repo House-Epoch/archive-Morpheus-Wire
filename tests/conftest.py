@@ -36,6 +36,8 @@ if not _ALLOW_NETWORK:
         "STRIPE_PUBLISHABLE_KEY",
         "STRIPE_TEST_SANDBOX_SECRET",
         "STRIPE_TEST_SANDBOX_PUBLISHABLE",
+        "STRIPE_SECRET",
+        "STRIPE_PUBLISHABLE",
         "STRIPE_WEBHOOK_SECRET",
     ):
         os.environ.pop(_credential_key, None)

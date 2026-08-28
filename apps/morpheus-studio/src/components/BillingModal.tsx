@@ -163,6 +163,11 @@ function formatTokens(count: number): string {
   return String(count);
 }
 
+function billingDataError(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message.trim()) return error.message;
+  return fallback;
+}
+
 export default function BillingModal() {
   const { billing, closeBilling } = useMorpheusStore();
   const open = billing.open;
@@ -182,6 +187,8 @@ export default function BillingModal() {
   const [tiers, setTiers] = useState<SubscriptionTier[]>([]);
   const [subscription, setSubscription] = useState<ActiveSubscription | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [usageError, setUsageError] = useState<string | null>(null);
 
   const [checkout, setCheckout] = useState<{ clientSecret: string; publishableKey: string; orderId: string } | null>(null);
   // null = unknown (assume enabled so we never hide a working button);
@@ -198,14 +205,20 @@ export default function BillingModal() {
 
   const loadAll = useCallback((token: string | null) => {
     setLoading(true);
+    setLoadError(null);
+    setBalance(null);
+    setTransactions([]);
+    setPacks([]);
+    setTiers([]);
+    setSubscription(null);
     const o = { accessToken: token };
     Promise.all([
-      token ? getBalance(o).catch(() => null) : Promise.resolve(null),
-      listCreditPacks(o).catch(() => []),
-      listSubscriptionTiers(o).catch(() => []),
-      token ? getSubscription(o).catch(() => null) : Promise.resolve(null),
-      token ? listTransactions(o, { limit: 25 }).catch(() => []) : Promise.resolve([]),
-      getPaymentConfig(o).catch(() => null),
+      token ? getBalance(o) : Promise.resolve(null),
+      listCreditPacks(o),
+      listSubscriptionTiers(o),
+      token ? getSubscription(o) : Promise.resolve(null),
+      token ? listTransactions(o, { limit: 25 }) : Promise.resolve([]),
+      getPaymentConfig(o),
     ])
       .then(([b, p, t, sub, txns, config]) => {
         setBalance(b);
@@ -215,6 +228,9 @@ export default function BillingModal() {
         setTransactions(txns);
         setHasMore(txns.length >= 25);
         setPaymentsEnabled(config ? Boolean(config.enabled) : null);
+      })
+      .catch((loadFailure) => {
+        setLoadError(billingDataError(loadFailure, 'Billing data is temporarily unavailable.'));
       })
       .finally(() => setLoading(false));
   }, []);
@@ -231,6 +247,7 @@ export default function BillingModal() {
     setBusyId(null);
     setConfirmCancel(false);
     setUsage(null);
+    setUsageError(null);
     loadAll(token);
   }, [open, billing.tab, loadAll]);
 
@@ -247,6 +264,7 @@ export default function BillingModal() {
 
   const refreshBalance = useCallback(() => {
     if (!accessToken) return;
+    setLoadError(null);
     Promise.all([
       getBalance(opts),
       getSubscription(opts),
@@ -260,7 +278,9 @@ export default function BillingModal() {
         setPacks(quotedPacks);
         setHasMore(txns.length >= 25);
       })
-      .catch(() => undefined);
+      .catch((refreshFailure) => {
+        setLoadError(billingDataError(refreshFailure, 'Could not refresh billing data.'));
+      });
   }, [accessToken, opts]);
 
   const loadMore = useCallback(() => {
@@ -271,7 +291,9 @@ export default function BillingModal() {
         setTransactions((prev) => [...prev, ...txns]);
         setHasMore(txns.length >= 25);
       })
-      .catch(() => undefined)
+      .catch((historyFailure) => {
+        setLoadError(billingDataError(historyFailure, 'Could not load more transaction history.'));
+      })
       .finally(() => setLoadingMore(false));
   }, [accessToken, opts, transactions.length, loadingMore, hasMore]);
 
@@ -279,13 +301,16 @@ export default function BillingModal() {
   // tables server-side — no reason to pay for it when the user only wants
   // to buy credits).
   useEffect(() => {
-    if (!open || tab !== 'usage' || !accessToken || usage || usageLoading) return;
+    if (!open || tab !== 'usage' || !accessToken || usage || usageLoading || usageError) return;
     setUsageLoading(true);
     getUsageHistory(opts, { limit: 20 })
       .then(setUsage)
-      .catch(() => setUsage(null))
+      .catch((usageFailure) => {
+        setUsage(null);
+        setUsageError(billingDataError(usageFailure, 'Usage data is temporarily unavailable.'));
+      })
       .finally(() => setUsageLoading(false));
-  }, [open, tab, accessToken, usage, usageLoading, opts]);
+  }, [open, tab, accessToken, usage, usageLoading, usageError, opts]);
 
   const loadMoreUsage = useCallback(() => {
     if (!accessToken || !usage?.has_more || usageLoadingMore) return;
@@ -294,7 +319,9 @@ export default function BillingModal() {
       .then((next) => {
         setUsage((prev) => prev ? { ...next, jobs: [...prev.jobs, ...next.jobs] } : next);
       })
-      .catch(() => undefined)
+      .catch((usageFailure) => {
+        setUsageError(billingDataError(usageFailure, 'Could not load more usage history.'));
+      })
       .finally(() => setUsageLoadingMore(false));
   }, [accessToken, opts, usage, usageLoadingMore]);
 
@@ -394,6 +421,17 @@ export default function BillingModal() {
     if (loading) {
       return <div className="billing-loading"><Loader2 size={15} className="billing-spin" /> Loading…</div>;
     }
+    if (loadError) {
+      return (
+        <div className="billing-error" role="alert">
+          <AlertTriangle size={16} />
+          <span>{loadError}</span>
+          <button type="button" className="billing-btn billing-btn-ghost" onClick={() => loadAll(accessToken)}>
+            Try again
+          </button>
+        </div>
+      );
+    }
     if (tab === 'wallet') return renderWallet();
     if (tab === 'credits') return renderCredits();
     return renderPlan();
@@ -470,6 +508,21 @@ export default function BillingModal() {
   const renderUsage = () => {
     if ((loading || usageLoading) && !usage) {
       return <div className="billing-loading"><Loader2 size={15} className="billing-spin" /> Loading usage…</div>;
+    }
+    if (usageError && !usage) {
+      return (
+        <div className="billing-error" role="alert">
+          <AlertTriangle size={16} />
+          <span>{usageError}</span>
+          <button
+            type="button"
+            className="billing-btn billing-btn-ghost"
+            onClick={() => setUsageError(null)}
+          >
+            Try again
+          </button>
+        </div>
+      );
     }
     const summary = usage?.summary;
     return (

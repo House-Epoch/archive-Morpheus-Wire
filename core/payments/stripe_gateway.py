@@ -15,6 +15,7 @@ import stripe
 from stripe import StripeClient
 
 from core.payments.gateway import (
+    CheckoutNotFound,
     CheckoutRequest,
     CheckoutSession,
     CheckoutStatus,
@@ -165,6 +166,12 @@ class StripePaymentGateway(PaymentGateway):
                 # reconciliation job will retrieve the fee separately.
                 logger.info("stripe_checkout_fee_expand_unavailable session=%s", session_id)
                 session = await self._client.checkout.sessions.retrieve_async(session_id)
+        except stripe.InvalidRequestError as exc:  # pragma: no cover - provider response
+            if getattr(exc, "code", None) == "resource_missing" or getattr(exc, "http_status", None) == 404:
+                logger.info("stripe_checkout_missing session=%s", session_id)
+                raise CheckoutNotFound("Stripe checkout session was not found") from exc
+            logger.warning("stripe_checkout_retrieve_failed session=%s err=%s", session_id, exc)
+            raise PaymentError(f"Stripe checkout retrieval failed: {exc}") from exc
         except stripe.StripeError as exc:  # pragma: no cover - network/credential errors
             logger.warning("stripe_checkout_retrieve_failed session=%s err=%s", session_id, exc)
             raise PaymentError(f"Stripe checkout retrieval failed: {exc}") from exc
@@ -183,7 +190,10 @@ class StripePaymentGateway(PaymentGateway):
             paid=payment_status == "paid",
             payment_id=str(payment_id) if payment_id else None,
             customer_id=(str(_attr(session, "customer")) if _attr(session, "customer") else None),
-            status=payment_status or _attr(session, "status"),
+            # Session lifecycle (open/complete/expired) decides whether an
+            # unpaid checkout can still finish. ``payment_status`` is merely
+            # "unpaid" for both an active checkout and an expired dead end.
+            status=str(_attr(session, "status") or payment_status or "") or None,
             **settlement,
         )
 
