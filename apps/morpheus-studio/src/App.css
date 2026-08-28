@@ -16012,12 +16012,12 @@ button.outline-section-item {
 }
 
 .timeline-clip-modal {
-  width: min(960px, calc(100vw - 96px));
+  width: min(1240px, calc(100vw - 72px));
   max-height: 100%;
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 22px;
+  gap: 10px;
+  padding: 14px;
   border-radius: 28px;
   border: 1px solid rgba(255, 255, 255, 0.1);
   background: rgba(7, 12, 18, 0.84);
@@ -16027,41 +16027,17 @@ button.outline-section-item {
 }
 
 .timeline-clip-modal-header {
+  position: relative;
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.timeline-clip-modal-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.timeline-clip-modal-kicker {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  color: var(--accent-strong);
-}
-
-.timeline-clip-modal-copy h3 {
-  font-size: 24px;
-  line-height: 1.1;
-}
-
-.timeline-clip-modal-copy p {
-  max-width: 48ch;
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.timeline-clip-modal-actions {
-  display: inline-flex;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
+  min-height: 38px;
+}
+
+.timeline-clip-modal-header h3 {
+  font-size: 16px;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
 }
 
 .timeline-clip-nav-btn,
@@ -16077,6 +16053,14 @@ button.outline-section-item {
   background: rgba(255, 255, 255, 0.04);
   color: var(--text-primary);
   cursor: pointer;
+}
+
+.timeline-clip-close-btn {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 38px;
+  padding: 0;
 }
 
 .timeline-clip-nav-btn:disabled {
@@ -16099,6 +16083,21 @@ button.outline-section-item {
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
+.timeline-clip-modal-stage > .timeline-clip-nav-btn {
+  position: absolute;
+  top: 50%;
+  z-index: 3;
+  width: 50px;
+  height: 64px;
+  padding: 0;
+  transform: translateY(-50%);
+  background: rgba(4, 7, 12, 0.74);
+  backdrop-filter: blur(12px);
+}
+
+.timeline-clip-nav-previous { left: 14px; }
+.timeline-clip-nav-next { right: 14px; }
+
 .timeline-clip-player-stack {
   position: relative;
   overflow: hidden;
@@ -16107,7 +16106,7 @@ button.outline-section-item {
 
 .timeline-clip-player {
   width: 100%;
-  max-height: calc(100vh - 260px);
+  max-height: calc(100vh - 190px);
   display: block;
   object-fit: contain;
   background: #04070c;

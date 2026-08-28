@@ -907,7 +907,11 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
         "displayMessage": (
             safe_failure[1]
             if safe_failure is not None
-            else _REASON_COPY.get(reason_code)
+            else (
+                "Things are busy right now. Try again when provider capacity recovers."
+                if reason_code == "provider_transient" and state == "failed"
+                else _REASON_COPY.get(reason_code)
+            )
         )
         or {
             "queued": _REASON_COPY["already_queued"],

@@ -532,6 +532,27 @@ def test_provider_transient_waiting_projects_as_blocked_wait() -> None:
     assert execution["reasonCode"] == "provider_transient"
     assert execution["action"] == "wait"
     assert execution["resolutionAction"] == "wait_provider_retry"
+
+
+def test_provider_transient_after_retry_window_asks_for_manual_retry() -> None:
+    row = {
+        "status": "error",
+        "job_key": "video_generation",
+        "updated_at": "2026-01-01T00:30:00+00:00",
+        "payload": {
+            "failure_cause": "provider_transient",
+            "replicateRetryWindowStartedAt": "2026-01-01T00:00:00+00:00",
+            "replicateRetryAttempt": 6,
+        },
+    }
+
+    execution = pipeline_job_status_from_row(row)["execution"]
+
+    assert execution["state"] == "failed"
+    assert execution["action"] == "retry"
+    assert execution["displayMessage"] == (
+        "Things are busy right now. Try again when provider capacity recovers."
+    )
     assert execution["retryable"] is True
 
 

@@ -14,6 +14,7 @@ import {
   ChevronLeft,
   ChevronRight,
   HelpCircle,
+  X,
 } from 'lucide-react';
 import type { TimelineFrame, DialogueBlock, BeatFrameSet } from '../types';
 import { MediaImage } from './MediaImage';
@@ -2129,44 +2130,26 @@ export function TimelineBar() {
               onClick={(event) => event.stopPropagation()}
             >
               <div className="timeline-clip-modal-header">
-                <div className="timeline-clip-modal-copy">
-                  <span className="timeline-clip-modal-kicker">Timeline Clip</span>
-                  <h3>{activeClipLabel}</h3>
-                  <p>
-                    {activePlayableIndex >= 0
-                      ? `Playing clip ${activePlayableIndex + 1} of ${videoClipSegments.length}. Continues through the queue; arrows jump clips.`
-                      : 'Clips continue in timeline order. Use left/right arrow keys or click another clip to browse.'}
-                  </p>
-                </div>
-                <div className="timeline-clip-modal-actions">
-                  <button
-                    type="button"
-                    className="timeline-clip-nav-btn"
-                    onClick={() => stepPlayableClip(-1)}
-                    disabled={activePlayableIndex <= 0}
-                    aria-label="Play previous clip"
-                  >
-                    <ChevronLeft size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    className="timeline-clip-nav-btn"
-                    onClick={() => stepPlayableClip(1)}
-                    disabled={activePlayableIndex < 0 || activePlayableIndex >= playableFrames.length - 1}
-                    aria-label="Play next clip"
-                  >
-                    <ChevronRight size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    className="timeline-clip-close-btn"
-                    onClick={() => setActiveClipFrameId(null)}
-                  >
-                    Close
-                  </button>
-                </div>
+                <h3>{activePlayableIndex >= 0 ? `Clip ${activePlayableIndex + 1} / ${playableFrames.length}` : activeClipLabel}</h3>
+                <button
+                  type="button"
+                  className="timeline-clip-close-btn"
+                  onClick={() => setActiveClipFrameId(null)}
+                  aria-label="Close clip preview"
+                >
+                  <X size={18} />
+                </button>
               </div>
               <div className="timeline-clip-modal-stage">
+                <button
+                  type="button"
+                  className="timeline-clip-nav-btn timeline-clip-nav-previous"
+                  onClick={() => stepPlayableClip(-1)}
+                  disabled={activePlayableIndex <= 0}
+                  aria-label="Play previous clip"
+                >
+                  <ChevronLeft size={28} />
+                </button>
                 <DualClipPlayer
                   current={{
                     src: activeClipFrame.videoUrl,
@@ -2192,6 +2175,15 @@ export function TimelineBar() {
                   playerClassName="timeline-clip-player"
                   onEnded={continuePlayableClip}
                 />
+                <button
+                  type="button"
+                  className="timeline-clip-nav-btn timeline-clip-nav-next"
+                  onClick={() => stepPlayableClip(1)}
+                  disabled={activePlayableIndex < 0 || activePlayableIndex >= playableFrames.length - 1}
+                  aria-label="Play next clip"
+                >
+                  <ChevronRight size={28} />
+                </button>
               </div>
             </div>
           </div>
