@@ -316,16 +316,17 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
         self.assertNotIn("Do not invent one", text)
         self.assertNotIn("STRICT extracts only", text)
 
-    def test_generic_system_is_schema_not_an_extract_brief(self) -> None:
+    def test_generic_system_is_orientation_not_an_extract_brief(self) -> None:
         from storyatom.context.standing import GENERIC_SYSTEM
 
-        self.assertIn("This message is the **schema**, not the story", GENERIC_SYSTEM)
-        self.assertIn("What you fill those fields with is your", GENERIC_SYSTEM)
-        self.assertIn("does not tell you to extract, fill, or generate", GENERIC_SYSTEM)
+        self.assertIn("take in and learn this source information", GENERIC_SYSTEM)
+        self.assertIn("starting point to inspire your work", GENERIC_SYSTEM)
+        self.assertIn("You are an artist and the emit shapes are your tools", GENERIC_SYSTEM)
         self.assertNotIn("structured graph of what is in it", GENERIC_SYSTEM)
         self.assertNotIn("how far this run may travel", GENERIC_SYSTEM)
-        self.assertIn("your emit contract", GENERIC_SYSTEM)
-        self.assertIn("shared labels, not a contract", GENERIC_SYSTEM)
+        self.assertNotIn("extract, fill, or generate", GENERIC_SYSTEM)
+        self.assertNotIn("most-stable-first", GENERIC_SYSTEM)
+        self.assertNotIn("this message — orientation", GENERIC_SYSTEM)
 
     def test_freedom_packs_claim_expression_over_the_cache(self) -> None:
         for freedom in ("strict", "balanced", "creative"):

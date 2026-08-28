@@ -159,6 +159,7 @@ class OpenAICompatClient:
         # 32,768-token wall on a provider that does not have one there.
         max_tokens: int | None = None,
         images: list[tuple[Path, str]] | None = None,
+        reasoning_effort: str | None = None,
     ) -> LlmResult:
         """images: list of (path, mime)."""
         if max_tokens is None:
@@ -205,6 +206,15 @@ class OpenAICompatClient:
         # DeepSeek: prefer non-thinking for structured JSON agents unless overridden
         if self.provider == "deepseek":
             body["thinking"] = {"type": "disabled"}
+        if reasoning_effort and self.provider in {"xai", "openai"}:
+            body["reasoning_effort"] = reasoning_effort
+        if self.provider == "openai":
+            # GPT-5.6 chat completions: completion cap is max_completion_tokens,
+            # and a custom temperature is rejected unless reasoning is none.
+            body.pop("max_tokens", None)
+            body["max_completion_tokens"] = max_tokens
+            if reasoning_effort and reasoning_effort != "none":
+                body.pop("temperature", None)
 
         headers = {
             "Authorization": f"Bearer {self.api_key}",
@@ -297,6 +307,7 @@ async def chat_json_with_retry(
     temperature: float = 0.65,
     max_tokens: int | None = None,
     images: list[tuple[Path, str]] | None = None,
+    reasoning_effort: str | None = None,
     retry: RetryPolicy = DEFAULT_RETRY,
     # Injected so a test can prove the backoff without living through it.
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
@@ -311,6 +322,7 @@ async def chat_json_with_retry(
                 temperature=temperature,
                 max_tokens=max_tokens,
                 images=images,
+                reasoning_effort=reasoning_effort,
             )
         except Exception as err:
             if attempt == attempts or not _is_retryable(err):
