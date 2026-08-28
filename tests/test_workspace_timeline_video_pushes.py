@@ -88,3 +88,35 @@ def test_planned_video_clip_is_visible_before_artifact_exists():
     assert timeline[0]["videoGenerationStatus"] == "rendering"
     assert timeline[1]["videoPushRole"] == "end"
     assert "videoUrl" not in timeline[0]
+
+
+def test_story_atom_nested_clip_plan_is_visible_before_artifact_exists():
+    timeline = [
+        {"id": "frame_scene1_01", "sequence": 1, "duration": 4},
+        {"id": "frame_scene1_02", "sequence": 2, "duration": 5},
+    ]
+    shared_plan = {
+        "format": "storyatom.clip_plan.v1",
+        "clips": [
+            {
+                "clip_id": "clip_scene_0001_0001",
+                "frame_ids": ["frame_scene1_01", "frame_scene1_02"],
+                "duration_s": 9,
+            }
+        ],
+    }
+    graph = {
+        "schema_version": "story_atom/v1.5",
+        "frames": {
+            "frame_scene1_01": {"video_prompt_plan": shared_plan},
+            "frame_scene1_02": {"video_prompt_plan": shared_plan},
+        },
+        "production_state": {"artifacts": {}},
+    }
+
+    _annotate_planned_video_clips(timeline, graph)
+
+    assert timeline[0]["videoPushId"] == "clip_scene_0001_0001"
+    assert timeline[0]["videoGenerationStatus"] == "pending"
+    assert timeline[0]["videoPushDuration"] == 9.0
+    assert timeline[1]["videoPushRole"] == "end"
