@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Check, Loader2, RotateCcw } from 'lucide-react';
+import { Check, Loader2, RotateCcw, Sparkles } from 'lucide-react';
 import {
   CreativeConceptAPI,
   MediaStyleAPI,
@@ -326,6 +326,7 @@ export function OnboardingSummary({ projectId }: OnboardingSummaryProps) {
                   data-style-id={style.id}
                 >
                   <span className="outline-style-card-name">{style.name}</span>
+                  <span className="outline-style-card-model"><Sparkles size={11} aria-hidden="true" /> {style.videoProvider} · {style.videoModel}</span>
                   {isActive ? <Check size={12} aria-hidden="true" /> : null}
                   {!isActive && hasBranch ? (
                     <span className="outline-style-card-branch" title="Already rendered — switching back is free">

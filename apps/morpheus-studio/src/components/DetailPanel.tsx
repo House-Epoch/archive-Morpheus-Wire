@@ -442,13 +442,6 @@ export function DetailPanel() {
     ? reports.finalExport || null
     : previewVideoFrame?.videoUrl || reports.finalExport || null;
   const previewPosterUrl = previewClipSegment?.posterUrl || clipPosterUrl(previewVideoFrame);
-  const previewVideoLabel = useFinalExportForPreview
-    ? 'Final Export'
-    : previewVideoFrame
-      ? 'Timeline Clip'
-      : reports.finalExport
-        ? 'Final Export'
-        : 'Video Preview';
   const previewVideoTitle = useFinalExportForPreview
     ? currentProject?.name || 'Final export'
     : previewClipSegment
@@ -2842,11 +2835,7 @@ export function DetailPanel() {
               {previewVideoUrl ? (
                 <>
                   <div className="video-panel-overlay">
-                    <div className="video-panel-copy">
-                      <span className="video-panel-kicker">{previewVideoLabel}</span>
-                      <strong className="video-panel-title">{previewVideoTitle}</strong>
-                    </div>
-                  <div className="video-panel-actions">
+                    <div className="video-panel-playthrough-control">
                     <button
                       type="button"
                       className={`video-panel-mode-toggle ${videoPlaybackMode === 'playthrough' ? 'is-playthrough' : 'is-isolate'}`.trim()}
@@ -2879,6 +2868,8 @@ export function DetailPanel() {
                         </span>
                       </span>
                     </button>
+                    </div>
+                    <div className="video-panel-actions">
                     {!isObserver && (
                       <button
                         type="button"
@@ -2891,6 +2882,7 @@ export function DetailPanel() {
                     )}
                     </div>
                   </div>
+                  <strong className="video-panel-frame-title">{previewVideoTitle}</strong>
                   {!isVideoPreviewPlaying ? (
                     <button
                       type="button"

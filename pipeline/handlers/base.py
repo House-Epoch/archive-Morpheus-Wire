@@ -531,6 +531,7 @@ def adapt_input_for_model(model: str, base_input: dict) -> dict:
       renames image_input->images (edit target first), forces turbo off
     - grok-imagine-video: prompt/image/duration/resolution/aspect_ratio/mode
     - grok-imagine-r2v: prompt/reference_images/duration/resolution/aspect_ratio
+    - seedance-2.5: prompt/image/duration/resolution/aspect_ratio/audio/output
     - gpt-image-2: prompt/input_images/aspect_ratio(1:1|3:2|2:3)/quality/
       output_format/moderation/background/number_of_images/openai_api_key;
       renames image_input->input_images, drops resolution/safety_filter_level/seed
@@ -648,6 +649,16 @@ def adapt_input_for_model(model: str, base_input: dict) -> dict:
             "duration",
             "resolution",
             "aspect_ratio",
+        }
+        inp = {k: v for k, v in inp.items() if k in allowed}
+
+    elif model == "bytedance/seedance-2.5":
+        # Image-to-video is deliberately used for frame-owned clips.  It is
+        # mutually exclusive with Seedance's reference_images mode, so the
+        # approved composed frame remains the sole visual input.
+        allowed = {
+            "prompt", "image", "duration", "resolution", "aspect_ratio",
+            "generate_audio", "watermark", "output_format",
         }
         inp = {k: v for k, v in inp.items() if k in allowed}
 

@@ -138,6 +138,30 @@ MODEL_ROUTES: dict[str, ModelRoute] = {
     ),
 }
 
+# The style picker is the only creative input to provider routing.  Keep this
+# as slugs, not prefix prose: custom prefix wording must not accidentally
+# change a project's provider or spend plan.
+SEEDANCE_ANIMATION_MEDIA_STYLES = frozenset({
+    "new_digital_anime",
+    "chiaroscuro_anime",
+    "black_ink_anime",
+    "2d_animation",
+    "claymation",
+    "chiaroscuro_3d",
+})
+SEEDANCE_VIDEO_MODEL = "bytedance/seedance-2.5"
+
+
+def video_model_for_media_style(media_style: str) -> str:
+    """Choose the clip SKU without changing the authored video intent.
+
+    Seedance is reserved for the animation selections.  Every other style,
+    including illustration-only Western Comic, stays on Grok Imagine.
+    """
+    if str(media_style or "").strip().lower() in SEEDANCE_ANIMATION_MEDIA_STYLES:
+        return SEEDANCE_VIDEO_MODEL
+    return MODEL_ROUTES["video_clip"].primary
+
 
 # ── Resolution & Aspect Enforcement ───────────────────────────────
 
@@ -593,6 +617,7 @@ class VideoClipInput(BaseModel):
     owned_frame_images: list[Path] = Field(default_factory=list)  # Extra stills this clip owns, never prior shots
     authoritative_reference_plan: bool = False  # Exact package order; do not path-classify/re-rank
     prompt_sheet_video_text: str = ""  # Rendered as final R2V reference slot
+    media_style: str = ""  # Style slug selects Grok or Seedance routing.
     suggested_duration: int = 5  # Seconds, clamped 1-10
     output_dir: Path
     run_id: Optional[str] = None

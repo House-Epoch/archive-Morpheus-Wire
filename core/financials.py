@@ -108,6 +108,7 @@ MODEL_COSTS: dict[str, dict[str, Any]] = {
     "grok-imagine-video-1.5":     {"unit": "second", "usd": 0.08,   "use": "Reference-to-video (native xAI, 480p base)"},
     "xai/grok-imagine-video-extension": {"unit": "second", "usd": 0.05, "use": "Dialogue extension loop"},
     "bytedance/seedance-2.0-fast": {"unit": "second", "usd": 0.022, "use": "Transition clips"},
+    "bytedance/seedance-2.5":     {"unit": "second", "usd": 0.1028, "use": "Animation video clips (Replicate, 480p)"},
     "vaibhavs10/incredibly-fast-whisper": {"unit": "call", "usd": 0.0062, "use": "Dialogue transcription"},
 }
 

@@ -191,18 +191,18 @@ export type MediaStyle =
   | '2d_animation'
   | 'western_comic';
 
-export const MEDIA_STYLES: { id: MediaStyle; name: string; description: string; thumbnailUrl?: string }[] = [
-  { id: 'new_digital_anime', name: 'New Digital Anime', description: 'High-fidelity polished anime rendering with clean linework and gradient shading.', thumbnailUrl: '/media-styles/new_digital_anime.jpg' },
-  { id: 'live_retro_grain', name: 'Live Retro Grain', description: 'Warm live-action analog film emulation with fine grain and nostalgic studio softness.', thumbnailUrl: '/media-styles/live_retro_grain.jpg' },
-  { id: 'chiaroscuro_live', name: 'Chiaroscuro Live', description: 'Moody live-action lighting with practical glow, deep shadows, and rich cinematic contrast.', thumbnailUrl: '/media-styles/chiaroscuro_live.jpg' },
-  { id: 'chiaroscuro_3d', name: 'Chiaroscuro 3D', description: 'High-contrast 3D rendered worlds with dramatic light falloff and stylized night atmospheres.', thumbnailUrl: '/media-styles/chiaroscuro_3d.jpg' },
-  { id: 'chiaroscuro_anime', name: 'Chiaroscuro Anime', description: 'Anime rendering pushed into dramatic warm-vs-cool contrast and shadow-heavy compositions.', thumbnailUrl: '/media-styles/chiaroscuro_anime.jpg' },
-  { id: 'black_ink_anime', name: 'Black Ink Anime', description: 'Gritty cel-shaded animation with thick ink lines, stark blacks, and retro broadcast texture.', thumbnailUrl: '/media-styles/black_ink_anime.jpg' },
-  { id: 'live_soft_light', name: 'Live Soft Light', description: 'Bright live-action softness with pastel warmth, shallow depth, and polished nostalgic film tone.', thumbnailUrl: '/media-styles/live_soft_light.jpg' },
-  { id: 'live_clear', name: 'Live Clear', description: 'Sharp modern live-action clarity with hard directional light and clean digital precision.', thumbnailUrl: '/media-styles/live_clear.jpg' },
-  { id: 'claymation', name: 'Claymation', description: 'Handcrafted stop-motion clay with sculpted plasticine texture, thumbprints, and miniature-set depth.', thumbnailUrl: '/media-styles/claymation.jpg' },
-  { id: '2d_animation', name: '2d Animation', description: 'Clean flat-color cel animation with confident uniform linework and smooth painted backgrounds.', thumbnailUrl: '/media-styles/2d_animation.jpg' },
-  { id: 'western_comic', name: 'Western Comic', description: 'Inked comic-book illustration with bold outlines, expressive hatching, and halftone-accented color.', thumbnailUrl: '/media-styles/western_comic.jpg' },
+export const MEDIA_STYLES: { id: MediaStyle; name: string; description: string; thumbnailUrl?: string; videoModel: string; videoProvider: 'Replicate' | 'xAI' }[] = [
+  { id: 'new_digital_anime', name: 'New Digital Anime', description: 'High-fidelity polished anime rendering with clean linework and gradient shading.', thumbnailUrl: '/media-styles/new_digital_anime.jpg', videoModel: 'Seedance 2.5', videoProvider: 'Replicate' },
+  { id: 'live_retro_grain', name: 'Live Retro Grain', description: 'Warm live-action analog film emulation with fine grain and nostalgic studio softness.', thumbnailUrl: '/media-styles/live_retro_grain.jpg', videoModel: 'Grok Imagine Video 1.5', videoProvider: 'xAI' },
+  { id: 'chiaroscuro_live', name: 'Chiaroscuro Live', description: 'Moody live-action lighting with practical glow, deep shadows, and rich cinematic contrast.', thumbnailUrl: '/media-styles/chiaroscuro_live.jpg', videoModel: 'Grok Imagine Video 1.5', videoProvider: 'xAI' },
+  { id: 'chiaroscuro_3d', name: 'Chiaroscuro 3D', description: 'High-contrast 3D rendered worlds with dramatic light falloff and stylized night atmospheres.', thumbnailUrl: '/media-styles/chiaroscuro_3d.jpg', videoModel: 'Seedance 2.5', videoProvider: 'Replicate' },
+  { id: 'chiaroscuro_anime', name: 'Chiaroscuro Anime', description: 'Anime rendering pushed into dramatic warm-vs-cool contrast and shadow-heavy compositions.', thumbnailUrl: '/media-styles/chiaroscuro_anime.jpg', videoModel: 'Seedance 2.5', videoProvider: 'Replicate' },
+  { id: 'black_ink_anime', name: 'Black Ink Anime', description: 'Gritty cel-shaded animation with thick ink lines, stark blacks, and retro broadcast texture.', thumbnailUrl: '/media-styles/black_ink_anime.jpg', videoModel: 'Seedance 2.5', videoProvider: 'Replicate' },
+  { id: 'live_soft_light', name: 'Live Soft Light', description: 'Bright live-action softness with pastel warmth, shallow depth, and polished nostalgic film tone.', thumbnailUrl: '/media-styles/live_soft_light.jpg', videoModel: 'Grok Imagine Video 1.5', videoProvider: 'xAI' },
+  { id: 'live_clear', name: 'Live Clear', description: 'Sharp modern live-action clarity with hard directional light and clean digital precision.', thumbnailUrl: '/media-styles/live_clear.jpg', videoModel: 'Grok Imagine Video 1.5', videoProvider: 'xAI' },
+  { id: 'claymation', name: 'Claymation', description: 'Handcrafted stop-motion clay with sculpted plasticine texture, thumbprints, and miniature-set depth.', thumbnailUrl: '/media-styles/claymation.jpg', videoModel: 'Seedance 2.5', videoProvider: 'Replicate' },
+  { id: '2d_animation', name: '2d Animation', description: 'Clean flat-color cel animation with confident uniform linework and smooth painted backgrounds.', thumbnailUrl: '/media-styles/2d_animation.jpg', videoModel: 'Seedance 2.5', videoProvider: 'Replicate' },
+  { id: 'western_comic', name: 'Western Comic', description: 'Inked comic-book illustration with bold outlines, expressive hatching, and halftone-accented color.', thumbnailUrl: '/media-styles/western_comic.jpg', videoModel: 'Grok Imagine Video 1.5', videoProvider: 'xAI' },
 ];
 
 export interface Project {

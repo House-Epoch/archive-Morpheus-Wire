@@ -212,6 +212,7 @@ FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
     ("replicate", "xai/grok-imagine-r2v"):     PricingRow("replicate", "xai/grok-imagine-r2v",     per_call_usd=0.05,  unit="second"),
     ("replicate", "xai/grok-imagine-video-extension"): PricingRow("replicate", "xai/grok-imagine-video-extension", per_call_usd=0.05, unit="second"),
     ("replicate", "bytedance/seedance-2.0-fast"): PricingRow("replicate", "bytedance/seedance-2.0-fast", per_call_usd=0.022, unit="second"),
+    ("replicate", "bytedance/seedance-2.5"): PricingRow("replicate", "bytedance/seedance-2.5", per_call_usd=0.1028, unit="second"),
     # GPT Image 2 via Replicate — the comic page route's model (quality="high",
     # one image per call). UNVERIFIED: Replicate publishes no per-image number
     # for this SKU and its own model page carries none, so this is a deliberate

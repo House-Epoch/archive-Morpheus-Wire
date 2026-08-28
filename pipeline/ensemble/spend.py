@@ -258,13 +258,13 @@ def _rate_card_item_max(stage: MediaStage) -> float | None:
     return round(dearest * _IMAGE_RETRY_HEADROOM, 6)
 
 
-def _clip_second_price() -> float | None:
+def _clip_second_price(model: str | None = None) -> float | None:
     """Rate-card USD per second of rendered clip.
 
     ``None`` when the clip route is not billed per second, which sends the
     caller back to the flat per-clip ceiling.
     """
-    row = _rate_card_row("clips")
+    row = _rate_card_row_for(model) if model else _rate_card_row("clips")
     if row is None or row.unit != "second":
         return None
     return row.per_call_usd
@@ -301,6 +301,18 @@ def _clip_seconds(beat: Any) -> float:
     if target <= 0:
         return _WORST_CASE_CLIP_SECONDS
     return max(1.0, target)
+
+
+def _clip_model_for_project(project_dir: Path | str) -> str | None:
+    """Read the selected style only to price the matching transport SKU."""
+    try:
+        from pipeline.handlers.models import video_model_for_media_style
+        from pipeline.project_runtime_config import read_onboarding_config
+
+        config = read_onboarding_config(Path(project_dir))
+        return video_model_for_media_style(str(config.get("mediaStyle") or ""))
+    except Exception:  # noqa: BLE001 - preserve the legacy default route
+        return None
 
 
 def _price(stage: MediaStage) -> float:
@@ -743,6 +755,7 @@ def build_spend_plan(
             authoring_revision=verdict.authoring_revision,
             items=verdict.items,
             clip_seconds=clip_seconds,
+            clip_model=_clip_model_for_project(project_dir) if stage == "clips" and project_dir else None,
         )
     graph = stamp_content_hash(graph)  # type: ignore[arg-type]
     return finalize_spend_plan(
@@ -762,6 +775,7 @@ def finalize_spend_plan(
     authoring_revision: str = "",
     items: Sequence[str],
     clip_seconds: Mapping[str, float] | None = None,
+    clip_model: str | None = None,
 ) -> MediaSpendPlan:
     """Price an item list and seal it into an immutable, hashable plan.
 
@@ -796,7 +810,7 @@ def finalize_spend_plan(
         # assuming every one runs the full 1-10s clamp. Live 2026-07-25: a
         # 40-beat trailer whose clips are all 5s quoted 40 x 10s = 1167 credits
         # against a 641 balance and blocked its own video gate.
-        per_second = _clip_second_price()
+        per_second = _clip_second_price(clip_model)
         if per_second is not None:
             seconds_by_beat = dict(clip_seconds or {})
             durations = [
@@ -833,7 +847,7 @@ def finalize_spend_plan(
         # xai/grok-imagine-r2v on Replicate long after the route could move,
         # and the plan's `model` field is exactly what plan-vs-actual
         # reconciliation compares the recorded call against.
-        model = _stage_route_primary("clips") or "xai/grok-imagine-r2v"
+        model = clip_model or _stage_route_primary("clips") or "xai/grok-imagine-r2v"
         provider = _model_provider(model)
     unsigned = {
         "schemaVersion": 2,

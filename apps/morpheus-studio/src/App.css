@@ -13814,6 +13814,10 @@ button.outline-section-item {
   pointer-events: none;
 }
 
+.video-panel-playthrough-control {
+  pointer-events: auto;
+}
+
 .video-panel-copy {
   max-width: min(44ch, 58%);
   padding: 14px 16px;
@@ -17562,7 +17566,84 @@ button.outline-section-item {
   background: rgba(101, 211, 255, 0.08);
 }
 
+.video-panel-frame-title {
+  position: absolute;
+  top: 75%;
+  left: 50%;
+  z-index: 2;
+  max-width: min(72%, 48ch);
+  padding: 8px 14px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(5, 10, 16, 0.38);
+  color: rgba(255, 255, 255, 0.94);
+  font-size: 13px;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+  backdrop-filter: blur(16px) saturate(135%);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.2);
+  pointer-events: none;
+}
+
+.media-style-video-model,
+.outline-style-card-model {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-muted, #9ca3af);
+  font-size: 0.68rem;
+  line-height: 1.2;
+}
+
+.media-style-video-model strong {
+  color: var(--text-secondary, #d1d5db);
+}
+
+.media-style-video-watermark {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 1;
+  max-width: calc(100% - 16px);
+  padding: 5px 7px 5px 5px;
+  border: 1px solid rgba(219, 248, 255, 0.38);
+  border-radius: 8px;
+  background: linear-gradient(135deg, rgba(232, 255, 255, 0.35), rgba(99, 156, 255, 0.14) 52%, rgba(243, 154, 255, 0.2)), rgba(7, 19, 34, 0.42);
+  box-shadow: 0 5px 18px rgba(0, 0, 0, 0.26), inset 0 1px rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(8px) saturate(145%);
+  -webkit-backdrop-filter: blur(8px) saturate(145%);
+  color: rgba(239, 253, 255, 0.95);
+  font-size: 0.62rem;
+  letter-spacing: 0.01em;
+  text-shadow: 0 1px 5px rgba(7, 20, 31, 0.8);
+}
+
+.media-style-provider-mark {
+  display: grid;
+  width: 17px;
+  height: 17px;
+  flex: 0 0 17px;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.58);
+  border-radius: 5px;
+  background: linear-gradient(145deg, rgba(255,255,255,0.44), rgba(113, 231, 255, 0.2));
+  color: #fff;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.65rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.media-style-video-watermark.provider-replicate .media-style-provider-mark {
+  background: linear-gradient(145deg, rgba(255, 160, 246, 0.55), rgba(107, 218, 255, 0.3));
+}
+
 .media-style-preview {
+  position: relative;
   width: 100%;
   aspect-ratio: 16 / 10;
   overflow: hidden;
@@ -22711,6 +22792,73 @@ button.outline-section-item {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.media-style-provider-logo {
+  position: absolute;
+  left: 9px;
+  bottom: 9px;
+  z-index: 1;
+  width: 26px;
+  height: 26px;
+  padding: 5px;
+  box-sizing: border-box;
+  border: 1px solid rgba(215, 223, 228, 0.28);
+  border-radius: 7px;
+  background: rgba(230, 235, 238, 0.09);
+  color: rgba(225, 231, 234, 0.68);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.25);
+  backdrop-filter: blur(6px);
+}
+
+.media-style-step-grid {
+  grid-auto-flow: column;
+  grid-auto-columns: clamp(118px, 12vw, 156px);
+  grid-template-columns: unset;
+  justify-content: start;
+  overflow-x: auto;
+  overflow-y: hidden;
+  align-items: center;
+  padding: 2px calc((100% - clamp(360px, 64vw, 760px)) / 2) 28px;
+  margin-top: 12px;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+}
+
+.media-style-step-grid .media-style-option {
+  min-height: unset;
+  scroll-snap-align: center;
+  opacity: 0.58;
+  transition: opacity 180ms ease, transform 180ms ease, border-color 180ms ease;
+}
+
+.wizard-step:has(.media-style-step-grid) {
+  min-height: min(610px, 68vh);
+  display: flex;
+  flex-direction: column;
+}
+
+.wizard-step:has(.media-style-step-grid) .media-style-step-grid {
+  margin-top: auto;
+  margin-bottom: auto;
+}
+
+.media-style-step-grid .media-style-option:hover,
+.media-style-step-grid .media-style-option:focus-visible,
+.media-style-step-grid .media-style-option.selected {
+  opacity: 1;
+  transform: translateY(-4px) scale(1.035);
+}
+
+.media-style-step-grid .media-style-preview {
+  aspect-ratio: 9 / 21;
+}
+
+.media-style-step-grid .media-style-name {
+  min-height: 2.5em;
+  display: grid;
+  place-items: center;
+  text-align: center;
 }
 /* A style the project already rendered: switching back restores its branch
    and costs nothing, which is worth saying on the card itself. */

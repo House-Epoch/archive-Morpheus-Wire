@@ -652,9 +652,6 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
             <h2 className="step-title">
               How should it look?
             </h2>
-            <p className="wizard-step-lead">
-              Pick a visual language. This leads every image and video prompt.
-            </p>
             <div
               className="media-style-grid media-style-step-grid"
               role="radiogroup"
@@ -689,9 +686,13 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
                           }}
                         />
                       ) : null}
+                      <img
+                        className="media-style-provider-logo"
+                        src={style.videoProvider === 'Replicate' ? '/model-logos/replicate.svg' : '/model-logos/grok.svg'}
+                        alt={`${style.videoProvider} video model`}
+                      />
                     </div>
                     <span className="media-style-name">{style.name}</span>
-                    <span className="media-style-description">{style.description}</span>
                     {selected ? (
                       <span className="media-style-selected-mark" aria-hidden="true">
                         <Check size={13} />

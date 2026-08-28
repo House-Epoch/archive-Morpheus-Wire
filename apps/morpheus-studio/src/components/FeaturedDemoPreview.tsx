@@ -1052,7 +1052,7 @@ function FeaturedDemoTour({
                         <span className="media-style-trigger-action">
                           Change <ChevronDown size={14} />
                         </span>
-                      </button>
+                          </button>
                       <div className="media-style-grid media-style-modal-grid featured-demo-media-style-menu">
                         {styleOptions.map((style) => (
                           <button
@@ -1064,6 +1064,7 @@ function FeaturedDemoTour({
                               {style.thumbnailUrl ? (
                                 <img className="media-style-preview-image" src={style.thumbnailUrl} alt="" />
                               ) : null}
+                              <img className="media-style-provider-logo" src={style.videoProvider === 'Replicate' ? '/model-logos/replicate.svg' : '/model-logos/grok.svg'} alt={`${style.videoProvider} video model`} />
                             </span>
                             <span className="media-style-name">{style.name}</span>
                             {style.id === selectedStyle.id ? (

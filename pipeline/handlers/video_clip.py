@@ -51,9 +51,9 @@ from .base import (
     _trace_fields,
 )
 from .models import (
-    MODEL_ROUTES,
     VideoClipInput,
     VideoClipOutput,
+    video_model_for_media_style,
 )
 from .reference_pack import prompt_overflow_image, prompt_sheet_image
 
@@ -93,6 +93,8 @@ XAI_VIDEO_RESOLUTION = "480p"
 # provider contract at the final request boundary so every caller (including
 # resumed Story Atom checkpoints) gets the same deterministic protection.
 XAI_VIDEO_PROMPT_MAX_CHARS = 4096
+SEEDANCE_VIDEO_RESOLUTION = "480p"
+SEEDANCE_VIDEO_PROMPT_MAX_CHARS = 2000
 XAI_VIDEO_OVERFLOW_NOTICE = (
     "\n\nAdditional instructions continue in the final reference image prompt.png."
 )
@@ -131,6 +133,16 @@ def _split_xai_video_prompt(prompt: str) -> tuple[str, str]:
         head.rstrip() + XAI_VIDEO_OVERFLOW_NOTICE,
         prompt[len(head):].lstrip(),
     )
+
+
+def _seedance_video_prompt(prompt: str) -> str:
+    """Seedance accepts 2,000 prompt characters; retain a valid UTF-8 lead."""
+    encoded = str(prompt or "").encode("utf-8")
+    if len(encoded) <= SEEDANCE_VIDEO_PROMPT_MAX_CHARS:
+        return str(prompt or "")
+    return encoded[: SEEDANCE_VIDEO_PROMPT_MAX_CHARS - 3].decode(
+        "utf-8", errors="ignore"
+    ).rstrip() + "..."
 
 
 def _xai_error_text(body: dict[str, Any]) -> str:
@@ -433,6 +445,22 @@ class VideoClipHandler(BaseHandler):
             payload["reference_images"] = [{"url": uri} for uri in reference_uris]
         return payload
 
+    @staticmethod
+    def seedance_video_payload(
+        *, prompt: str, image_uri: str, duration: int
+    ) -> dict[str, Any]:
+        """Replicate Seedance 2.5 image-to-video request for animation styles."""
+        return {
+            "prompt": _seedance_video_prompt(prompt),
+            "image": image_uri,
+            "duration": duration,
+            "resolution": SEEDANCE_VIDEO_RESOLUTION,
+            "aspect_ratio": "adaptive",
+            "generate_audio": True,
+            "watermark": False,
+            "output_format": "mp4",
+        }
+
     async def _xai_video_submit(
         self,
         payload: dict[str, Any],
@@ -581,8 +609,8 @@ class VideoClipHandler(BaseHandler):
 
     async def generate(self, inp: VideoClipInput) -> VideoClipOutput:
         t0 = time.monotonic()
-        route = MODEL_ROUTES[self.handler_name]
-        model = route.primary
+        model = video_model_for_media_style(inp.media_style)
+        is_seedance = model == "bytedance/seedance-2.5"
 
         confinement_error = _authoritative_reference_input_error(inp)
         if confinement_error:
@@ -666,6 +694,12 @@ class VideoClipHandler(BaseHandler):
             or "Cinematic motion clip with native audio."
         )
         provider_prompt, overflow_prompt = _split_xai_video_prompt(full_prompt)
+        if is_seedance:
+            provider_prompt = _seedance_video_prompt(full_prompt)
+            # Seedance's first-frame mode cannot combine the image with a
+            # prompt-sheet/reference pack. The approved frame remains its
+            # exact first-frame input; all motion direction stays in prompt.
+            overflow_prompt = ""
 
         prompt_sheet_path: Path | None = None
         prompt_sheet_video_text = inp.prompt_sheet_video_text
@@ -777,12 +811,26 @@ class VideoClipHandler(BaseHandler):
                 with suppress(OSError):
                     scratch.unlink()
 
-        pred_input = self.xai_video_payload(
-            model=model,
-            prompt=provider_prompt,
-            reference_uris=reference_uris,
-            duration=duration,
-        )
+        if is_seedance:
+            if not reference_uris:
+                return VideoClipOutput(
+                    success=False,
+                    frame_id=inp.frame_id,
+                    model_used=model,
+                    error="Seedance image-to-video requires the approved frame image",
+                    duration=duration,
+                    elapsed_s=time.monotonic() - t0,
+                )
+            pred_input = self.seedance_video_payload(
+                prompt=provider_prompt, image_uri=reference_uris[0], duration=duration
+            )
+        else:
+            pred_input = self.xai_video_payload(
+                model=model,
+                prompt=provider_prompt,
+                reference_uris=reference_uris,
+                duration=duration,
+            )
         request_headers = self._build_request_headers(
             run_id=inp.run_id or "",
             phase=inp.phase,
@@ -824,21 +872,27 @@ class VideoClipHandler(BaseHandler):
         }
 
         def _write_audit() -> None:
-            """Record the request exactly as xAI will receive it."""
+            """Record the request exactly as the selected provider receives it."""
             written = write_video_api_input_audit(
                 inp.output_dir,
-                event="xai_r2v_request_input",
+                event="seedance_i2v_request_input" if is_seedance else "xai_r2v_request_input",
                 run_id=inp.run_id or "",
                 phase=inp.phase,
                 frame_id=inp.frame_id,
                 model=model,
                 payload={
                     "handler": "video_clip",
-                    "api": "xai.videos.generations",
-                    "endpoint": f"{XAI_BASE_URL}{XAI_VIDEO_GENERATIONS_PATH}",
+                    "api": "replicate.predictions.create" if is_seedance else "xai.videos.generations",
+                    "endpoint": (
+                        f"https://api.replicate.com/v1/models/{model}/predictions"
+                        if is_seedance else f"{XAI_BASE_URL}{XAI_VIDEO_GENERATIONS_PATH}"
+                    ),
                     "model": model,
-                    "provider": "xai",
-                    "headers": self._xai_headers(request_headers),
+                    "provider": "replicate" if is_seedance else "xai",
+                    "headers": (
+                        self._replicate_headers(request_headers)
+                        if is_seedance else self._xai_headers(request_headers)
+                    ),
                     "json_body": pred_input,
                     "input": pred_input,
                     "request_components": _request_components,
@@ -884,24 +938,35 @@ class VideoClipHandler(BaseHandler):
 
         _write_audit()
 
-        # One path, by direction: every clip is a native xAI grok-1.5
-        # reference-to-video call. There is no second provider to fall through
-        # to, so an outage fails this clip and says so rather than quietly
-        # rendering on a different SKU at a different price.
         try:
             with generation_ledger(
                 input_assets=ledger_assets,
                 prompt_text=provider_prompt,
                 output_asset_path=str(output_path.relative_to(inp.output_dir)),
             ):
-                pred_input, completed = await self._xai_video_generate(
-                    model=model,
-                    prompt=provider_prompt,
-                    reference_uris=reference_uris,
-                    duration=duration,
-                    extra_headers=request_headers,
-                )
-                output_url = self.xai_video_url(completed)
+                if is_seedance:
+                    completed = await self._replicate_predict(
+                        model, pred_input, extra_headers=request_headers
+                    )
+                    if str(completed.get("status") or "").lower() != "succeeded":
+                        prediction_id = str(completed.get("id") or "").strip()
+                        if not prediction_id:
+                            raise RuntimeError("Seedance prediction returned no id")
+                        completed = await self._poll_prediction(
+                            prediction_id, extra_headers=request_headers
+                        )
+                    if str(completed.get("status") or "").lower() != "succeeded":
+                        raise RuntimeError(f"Seedance prediction failed: {_tail_text(completed)}")
+                    output_url = self.extract_output_url(completed) or ""
+                else:
+                    pred_input, completed = await self._xai_video_generate(
+                        model=model,
+                        prompt=provider_prompt,
+                        reference_uris=reference_uris,
+                        duration=duration,
+                        extra_headers=request_headers,
+                    )
+                    output_url = self.xai_video_url(completed)
         except Exception as exc:  # noqa: BLE001 - reported, not raised
             logger.warning(
                 "video_clip_failed frame=%s model=%s: %s", inp.frame_id, model, exc
@@ -920,7 +985,7 @@ class VideoClipHandler(BaseHandler):
                 success=False,
                 frame_id=inp.frame_id,
                 model_used=model,
-                error=f"xAI video completed with no video URL: {_tail_text(completed)}",
+                error=f"Video completed with no video URL: {_tail_text(completed)}",
                 duration=duration,
                 elapsed_s=time.monotonic() - t0,
             )
@@ -937,14 +1002,14 @@ class VideoClipHandler(BaseHandler):
             per_call_multiplier=multiplier,
             request_kind=kind,
             billing_input=pred_input,
-            provider="xai",
+            provider="replicate" if is_seedance else "xai",
             generation_metadata={
                 "asset_kind": "video_clip",
                 "generation_stage": "base",
                 "frame_id": inp.frame_id,
                 "output_asset_path": str(output_path.relative_to(inp.output_dir)),
                 "duration_seconds": duration,
-                "resolution": XAI_VIDEO_RESOLUTION.upper(),
+                "resolution": (SEEDANCE_VIDEO_RESOLUTION if is_seedance else XAI_VIDEO_RESOLUTION).upper(),
                 "dialogue_chars": len(inp.dialogue_text or ""),
                 "motion_prompt_chars": len(inp.motion_prompt or ""),
                 "prompt_sheet_video_chars": len(inp.prompt_sheet_video_text or ""),
@@ -957,11 +1022,12 @@ class VideoClipHandler(BaseHandler):
 
         await self.download_output(output_url, output_path)
         logger.info(
-            "Video clip generated for frame %s — %ds at %s via %s (xai)",
+            "Video clip generated for frame %s — %ds at %s via %s (%s)",
             inp.frame_id,
             duration,
-            XAI_VIDEO_RESOLUTION,
+            SEEDANCE_VIDEO_RESOLUTION if is_seedance else XAI_VIDEO_RESOLUTION,
             model,
+            "replicate" if is_seedance else "xai",
         )
 
         return VideoClipOutput(
@@ -970,7 +1036,7 @@ class VideoClipHandler(BaseHandler):
             video_path=output_path,
             model_used=model,
             duration=duration,
-            resolution=XAI_VIDEO_RESOLUTION,
+            resolution=SEEDANCE_VIDEO_RESOLUTION if is_seedance else XAI_VIDEO_RESOLUTION,
             elapsed_s=time.monotonic() - t0,
         )
 
