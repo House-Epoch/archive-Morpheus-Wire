@@ -164,5 +164,23 @@ class GateWaveTests(unittest.TestCase):
             self.assertEqual(load_config().gate_waves, ("3", "5"))
 
 
+class OpenAIConfigTests(unittest.TestCase):
+    def test_openai_is_optional_and_reads_either_name(self) -> None:
+        with mock.patch.dict(os.environ, {"OPENAI_API": "sk-named"}, clear=True):
+            cfg = load_config()
+            self.assertEqual(cfg.openai_api, "sk-named")
+            self.assertEqual(cfg.openai_model, "gpt-5.6-sol")
+        with mock.patch.dict(os.environ, {"OPENAI_API_KEY": "sk-alias"}, clear=True):
+            self.assertEqual(load_config().openai_api, "sk-alias")
+        with mock.patch.dict(
+            os.environ,
+            {"OPENAI_API": "sk-named", "OPENAI_API_KEY": "sk-alias"},
+            clear=True,
+        ):
+            self.assertEqual(load_config().openai_api, "sk-named")
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(load_config().openai_api, "")
+
+
 if __name__ == "__main__":
     unittest.main()

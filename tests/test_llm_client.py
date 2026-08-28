@@ -28,10 +28,14 @@ if str(ROOT) not in sys.path:
 from storyatom.config import MODEL_TIERS, Config  # noqa: E402
 from storyatom.llm import client as client_module  # noqa: E402
 from storyatom.llm.client import (  # noqa: E402
+    CHRONO_FALLBACK_EFFORT,
+    CHRONO_FALLBACK_MODEL,
+    CHRONO_OPENAI_EFFORT,
     ClientPool,
     LlmError,
     OpenAICompatClient,
     RetryPolicy,
+    chat_json_chrono,
     chat_json_with_retry,
 )
 
@@ -228,6 +232,24 @@ class RetryTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(ctx.exception.is_insufficient_balance)
         self.assertEqual(len(transport.requests), 1)
 
+    async def test_bare_402_is_payment_required_even_without_copy(self) -> None:
+        err = LlmError("openai HTTP 402: ", status_code=402, provider="openai", body="")
+        self.assertTrue(err.is_insufficient_balance)
+
+    async def test_429_quota_is_not_retried(self) -> None:
+        transport = _ScriptedTransport(
+            [_Response(429, text='{"error":{"code":"insufficient_quota"}}')]
+        )
+        clock = _Clock()
+        with mock.patch.object(client_module.httpx, "AsyncClient", transport):
+            with self.assertRaises(LlmError) as ctx:
+                await chat_json_with_retry(
+                    _client(), "system", "user", sleep=clock.sleep
+                )
+        self.assertTrue(ctx.exception.is_insufficient_balance)
+        self.assertEqual(len(transport.requests), 1)
+        self.assertEqual(clock.delays, [])
+
     async def test_timeouts_and_connection_faults_are_retried(self) -> None:
         result, transport, clock = await self._run(
             [
@@ -375,3 +397,151 @@ class ConvIdIsRequiredTests(unittest.TestCase):
             {pool.for_model("grok-4.3").conv_id, pool.for_model("deepseek-v4").conv_id},
             {"one-project"},
         )
+
+
+class ChronoFallbackTests(unittest.IsolatedAsyncioTestCase):
+    """Chrono may leave its wave-spec tier; every other agent still may not.
+
+    OpenAI Sol answers when the call succeeds. A failed *call* — missing key,
+    HTTP error after retry — is recorded and handed to grok-4.6 xhigh. A 200
+    with a bad story is an answer and is not replaced.
+    """
+
+    _retry = RetryPolicy(attempts=1, base_delay=0.0, max_delay=0.0)
+
+    async def _chrono(self, script: Sequence[Any], **overrides: Any):
+        transport = _ScriptedTransport(script)
+        pool = ClientPool(
+            make_config(**overrides),
+            retry=self._retry,
+            conv_id="chrono-test",
+        )
+        with mock.patch.object(client_module.httpx, "AsyncClient", transport):
+            result = await chat_json_chrono(
+                pool, "system", "user", retry=self._retry
+            )
+        return result, transport
+
+    async def test_openai_success_does_not_call_grok(self) -> None:
+        result, transport = await self._chrono(
+            [_Response(200, _ok_payload('{"nodes": []}'))],
+            openai_api="sk-test",
+        )
+        self.assertEqual(result.provider, "openai")
+        self.assertEqual(len(transport.requests), 1)
+        request = transport.requests[0]
+        self.assertIn("api.openai.com", request["url"])
+        self.assertEqual(request["body"]["model"], "gpt-5.6-sol")
+        self.assertEqual(request["body"]["reasoning_effort"], CHRONO_OPENAI_EFFORT)
+        self.assertNotIn("temperature", request["body"])
+        self.assertIn("max_completion_tokens", request["body"])
+        self.assertNotIn("fallback_from", result.usage_raw or {})
+
+    async def test_openai_http_error_falls_back_to_grok_4_6_xhigh(self) -> None:
+        result, transport = await self._chrono(
+            [
+                _Response(400, text="model not available"),
+                _Response(200, _ok_payload('{"nodes": []}')),
+            ],
+            openai_api="sk-test",
+        )
+        self.assertEqual(result.provider, "xai")
+        self.assertEqual(len(transport.requests), 2)
+        self.assertIn("api.openai.com", transport.requests[0]["url"])
+        grok = transport.requests[1]
+        self.assertIn("api.x.ai", grok["url"])
+        self.assertEqual(grok["body"]["model"], CHRONO_FALLBACK_MODEL)
+        self.assertEqual(grok["body"]["reasoning_effort"], CHRONO_FALLBACK_EFFORT)
+        raw = result.usage_raw or {}
+        self.assertEqual(raw["fallback_from"], "openai")
+        self.assertEqual(raw["fallback_model"], CHRONO_FALLBACK_MODEL)
+        self.assertEqual(raw["fallback_effort"], CHRONO_FALLBACK_EFFORT)
+        self.assertIn("HTTP 400", raw["fallback_reason"])
+
+    async def test_openai_402_falls_back_without_retrying_payment(self) -> None:
+        result, transport = await self._chrono(
+            [
+                _Response(402, text="Payment Required"),
+                _Response(200, _ok_payload('{"nodes": []}')),
+            ],
+            openai_api="sk-test",
+        )
+        self.assertEqual(result.provider, "xai")
+        self.assertEqual(len(transport.requests), 2)
+        self.assertIn("api.openai.com", transport.requests[0]["url"])
+        self.assertEqual(transport.requests[1]["body"]["model"], CHRONO_FALLBACK_MODEL)
+        raw = result.usage_raw or {}
+        self.assertEqual(raw["fallback_from"], "openai")
+        self.assertIn("402", raw["fallback_reason"])
+
+    async def test_openai_quota_429_falls_back_without_retrying_payment(self) -> None:
+        result, transport = await self._chrono(
+            [
+                _Response(
+                    429,
+                    text='{"error":{"code":"insufficient_quota","message":"You exceeded your current quota"}}',
+                ),
+                _Response(200, _ok_payload('{"nodes": []}')),
+            ],
+            openai_api="sk-test",
+        )
+        self.assertEqual(result.provider, "xai")
+        self.assertEqual(len(transport.requests), 2)
+        raw = result.usage_raw or {}
+        self.assertEqual(raw["fallback_from"], "openai")
+        self.assertIn("insufficient_quota", raw["fallback_reason"])
+
+    async def test_missing_openai_key_uses_the_recorded_fallback(self) -> None:
+        result, transport = await self._chrono(
+            [_Response(200, _ok_payload('{"nodes": []}'))],
+        )
+        self.assertEqual(result.provider, "xai")
+        self.assertEqual(len(transport.requests), 1)
+        self.assertIn("api.x.ai", transport.requests[0]["url"])
+        self.assertEqual(transport.requests[0]["body"]["model"], CHRONO_FALLBACK_MODEL)
+        self.assertEqual(
+            transport.requests[0]["body"]["reasoning_effort"],
+            CHRONO_FALLBACK_EFFORT,
+        )
+        raw = result.usage_raw or {}
+        self.assertEqual(raw["fallback_from"], "openai")
+        self.assertIn("OPENAI_API is not set", raw["fallback_reason"])
+
+    async def test_both_providers_failing_raises_the_grok_error(self) -> None:
+        transport = _ScriptedTransport(
+            [_Response(401, text="no openai"), _Response(503, text="grok down")]
+        )
+        pool = ClientPool(
+            make_config(openai_api="sk-test"),
+            retry=self._retry,
+            conv_id="chrono-test",
+        )
+        with mock.patch.object(client_module.httpx, "AsyncClient", transport):
+            with self.assertRaises(LlmError) as ctx:
+                await chat_json_chrono(pool, "system", "user", retry=self._retry)
+        self.assertEqual(ctx.exception.status_code, 503)
+        self.assertEqual(ctx.exception.provider, "xai")
+        self.assertEqual(len(transport.requests), 2)
+
+    async def test_missing_both_keys_names_the_fallback_gap(self) -> None:
+        pool = ClientPool(
+            make_config(openai_api="", xai_api_key=""),
+            retry=self._retry,
+            conv_id="chrono-test",
+        )
+        with self.assertRaises(LlmError) as ctx:
+            await chat_json_chrono(pool, "system", "user", retry=self._retry)
+        message = str(ctx.exception)
+        self.assertIn("OPENAI_API is not set", message)
+        self.assertIn("XAI_API_KEY", message)
+        self.assertIn(CHRONO_FALLBACK_MODEL, message)
+
+    async def test_a_well_formed_openai_answer_is_never_replaced(self) -> None:
+        result, transport = await self._chrono(
+            [_Response(200, _ok_payload("I would rather not answer that."))],
+            openai_api="sk-test",
+        )
+        self.assertEqual(result.content, "I would rather not answer that.")
+        self.assertEqual(len(transport.requests), 1)
+        self.assertEqual(result.provider, "openai")
+        self.assertNotIn("fallback_from", result.usage_raw or {})

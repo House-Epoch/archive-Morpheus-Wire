@@ -16,7 +16,7 @@ import base64
 import json
 import re
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +32,13 @@ from storyatom.config import MODEL_TIERS, Config
 # arriving here is a routing bug in the wave spec, and the honest response is to
 # say so before the request leaves the machine.
 PROVIDERS_REJECTING_IMAGES: frozenset[str] = frozenset({"deepseek"})
+
+# Chrono is the only agent that may leave the wave-spec tier: OpenAI Sol first,
+# then a recorded Grok 4.6 xhigh call if that API does not return an answer.
+# Other agents still fail closed on their named provider.
+CHRONO_OPENAI_EFFORT = "medium"
+CHRONO_FALLBACK_MODEL = "grok-4.6"
+CHRONO_FALLBACK_EFFORT = "xhigh"
 
 
 @dataclass
@@ -62,15 +69,25 @@ class LlmError(RuntimeError):
 
     @property
     def is_insufficient_balance(self) -> bool:
+        """Payment-needed refusals. These are failed calls, not retries.
+
+        402 is Payment Required even with an empty body. OpenAI often sends
+        the same fact as 429 `insufficient_quota` or a 403 billing refusal —
+        those count too. A plain rate-limit 429 does not.
+        """
         code = self.status_code or 0
+        if code == 402:
+            return True
         blob = f"{self} {self.body}".lower()
-        return code in (402, 403) and (
+        paymentish = (
             "insufficient" in blob
             or "balance" in blob
             or "payment required" in blob
+            or "payment_required" in blob
             or "quota" in blob
             or "billing" in blob
         )
+        return code in (403, 429) and paymentish
 
     @property
     def is_retryable_transport(self) -> bool:
@@ -293,6 +310,8 @@ def _is_retryable(err: BaseException) -> bool:
     agent says so; it is never quietly replaced by the next roll of the dice.
     """
     if isinstance(err, LlmError):
+        if err.is_insufficient_balance:
+            return False
         return err.is_retryable_transport
     # httpx.TransportError covers timeouts, connection errors, protocol errors
     # and proxy errors — every failure where no HTTP response came back at all.
@@ -331,6 +350,89 @@ async def chat_json_with_retry(
         await sleep(delay)
     # Unreachable: the final attempt either returns or re-raises above.
     raise LlmError("chat_json_with_retry exhausted its attempts without a result")
+
+
+def _stamp_fallback(result: LlmResult, *, reason: str) -> LlmResult:
+    raw = dict(result.usage_raw or {})
+    raw["fallback_from"] = "openai"
+    raw["fallback_reason"] = reason[:400]
+    raw["fallback_model"] = CHRONO_FALLBACK_MODEL
+    raw["fallback_effort"] = CHRONO_FALLBACK_EFFORT
+    return replace(result, usage_raw=raw)
+
+
+async def chat_json_chrono(
+    pool: "ClientPool",
+    system: str,
+    user: str,
+    *,
+    temperature: float = 0.65,
+    max_tokens: int | None = None,
+    images: list[tuple[Path, str]] | None = None,
+    retry: RetryPolicy = DEFAULT_RETRY,
+) -> LlmResult:
+    """Chrono: OpenAI Sol medium, then Grok 4.6 xhigh if that API fails.
+
+    Fallback is for a failed *call* — missing key, HTTP error, transport, or
+    payment/quota refusal (402 Payment Required, insufficient balance, OpenAI
+    `insufficient_quota`) — not for a well-formed answer the author later
+    dislikes. A successful OpenAI parse lives; a 400/401/402/403-billing/429
+    after retry (or immediately on payment) and a 5xx after retry do not.
+    """
+    cfg = pool.config
+    openai_key = (getattr(cfg, "openai_api", None) or "").strip()
+    openai_model = (getattr(cfg, "openai_model", None) or "gpt-5.6-sol").strip()
+    fallback_reason = ""
+    if openai_key:
+        primary = pool.explicit_client(
+            provider="openai",
+            model=openai_model,
+            api_key=openai_key,
+            base_url=getattr(cfg, "openai_base_url", "https://api.openai.com/v1"),
+            max_output_tokens=int(getattr(cfg, "openai_max_output_tokens", 128_000)),
+        )
+        try:
+            return await chat_json_with_retry(
+                primary,
+                system,
+                user,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                images=images,
+                reasoning_effort=CHRONO_OPENAI_EFFORT,
+                retry=retry,
+            )
+        except (LlmError, httpx.TransportError) as err:
+            fallback_reason = str(err)
+    else:
+        fallback_reason = "OPENAI_API is not set"
+
+    if not (cfg.xai_api_key or "").strip():
+        raise LlmError(
+            "chrono_agent OpenAI call was not successful "
+            f"({fallback_reason}) and XAI_API_KEY is not set, so the "
+            f"{CHRONO_FALLBACK_MODEL} {CHRONO_FALLBACK_EFFORT} fallback "
+            "cannot run.",
+            provider="xai",
+        )
+    fallback = pool.explicit_client(
+        provider="xai",
+        model=CHRONO_FALLBACK_MODEL,
+        api_key=cfg.xai_api_key,
+        base_url=cfg.xai_base_url,
+        max_output_tokens=cfg.xai_max_output_tokens,
+    )
+    result = await chat_json_with_retry(
+        fallback,
+        system,
+        user,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        images=images,
+        reasoning_effort=CHRONO_FALLBACK_EFFORT,
+        retry=retry,
+    )
+    return _stamp_fallback(result, reason=fallback_reason)
 
 
 class ClientPool:
@@ -379,6 +481,33 @@ class ClientPool:
             close = getattr(client, "aclose", None)
             if close is not None:
                 await close()
+
+    def explicit_client(
+        self,
+        *,
+        provider: str,
+        model: str,
+        api_key: str,
+        base_url: str,
+        max_output_tokens: int,
+        service_tier: str | None = None,
+    ) -> OpenAICompatClient:
+        """A client for a concrete provider+model, outside the wave-spec tier map."""
+        cache_key = f"{provider}:{model}"
+        cached = self._clients.get(cache_key)
+        if cached is not None:
+            return cached
+        client = OpenAICompatClient(
+            api_key=api_key,
+            base_url=base_url,
+            model=model,
+            provider=provider,
+            conv_id=self.conv_id,
+            service_tier=service_tier,
+            max_output_tokens=max_output_tokens,
+        )
+        self._clients[cache_key] = client
+        return client
 
     def for_model(self, model: str) -> OpenAICompatClient:
         cached = self._clients.get(model)

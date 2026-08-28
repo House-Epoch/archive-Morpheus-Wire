@@ -786,6 +786,7 @@ class WaveRunner:
                         ledger=self._ledger,
                         call=_call_label(ctx.spec, target),
                         subject=target,
+                        client_pool=self.client_pool,
                     )
                 finally:
                     self._in_flight = max(0, self._in_flight - 1)
