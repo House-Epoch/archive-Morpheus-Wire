@@ -252,7 +252,7 @@ def test_phase5_frame_checkpoint_requests_immediate_sync() -> None:
     assert state.sync_requested is True
 
 
-def test_non_frame_checkpoint_does_not_request_immediate_sync() -> None:
+def test_each_completed_media_checkpoint_requests_item_scoped_sync() -> None:
     state = JobProgressState(target_phase=4)
 
     state.apply_checkpoint(
@@ -264,7 +264,18 @@ def test_non_frame_checkpoint_does_not_request_immediate_sync() -> None:
         }
     )
 
+    assert state.sync_requested is True
+    assert state.take_pending_sync_paths() == ["cast/composites/cast_nova_ref.png"]
+    assert state.pending_sync_paths == []
+
+
+def test_failed_or_pathless_checkpoint_does_not_request_asset_sync() -> None:
+    state = JobProgressState(target_phase=5)
+
+    state.apply_checkpoint({"kind": "frame", "id": "f_001", "status": "failed"})
+
     assert state.sync_requested is False
+    assert state.take_pending_sync_paths() == []
 
 
 def test_apply_frame_continuity_ladder_append_places_prior_frame_last(monkeypatch) -> None:

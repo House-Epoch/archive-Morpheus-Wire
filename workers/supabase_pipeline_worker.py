@@ -5320,6 +5320,11 @@ class JobProgressState:
         self.completed_keys: set[str] = set()
         self.started_at = _utc_iso()
         self.sync_requested = False
+        # Successful media checkpoints are published independently. Keeping
+        # exact paths avoids making one finished frame wait behind a full
+        # project-tree walk before Studio can paint its thumbnail.
+        self.pending_sync_paths: list[str] = []
+        self._pending_sync_path_set: set[str] = set()
         self.dirty = True
         self.carry_payload: dict[str, Any] = {}
 
@@ -5377,11 +5382,11 @@ class JobProgressState:
                         self.completed_keys.discard(self._key({"kind": stale["kind"], "id": stale["id"]}))
                     self.completed_items = self.completed_items[drop:]
             self.last_completed = entry
-            if (
-                self.target_phase == 5
-                and entry["kind"] == "frame"
-                and str(entry.get("path") or "").strip()
-            ):
+            checkpoint_path = str(entry.get("path") or "").strip().lstrip("./")
+            if checkpoint_path:
+                if checkpoint_path not in self._pending_sync_path_set:
+                    self._pending_sync_path_set.add(checkpoint_path)
+                    self.pending_sync_paths.append(checkpoint_path)
                 self.sync_requested = True
         else:
             self.failed_items.append(entry)
@@ -5395,6 +5400,21 @@ class JobProgressState:
         ):
             self.current_activity = None
         self.dirty = True
+
+    def take_pending_sync_paths(self) -> list[str]:
+        paths = self.pending_sync_paths
+        self.pending_sync_paths = []
+        self._pending_sync_path_set.clear()
+        return paths
+
+    def restore_pending_sync_paths(self, paths: Sequence[str]) -> None:
+        for raw_path in paths:
+            path = str(raw_path or "").strip().lstrip("./")
+            if path and path not in self._pending_sync_path_set:
+                self._pending_sync_path_set.add(path)
+                self.pending_sync_paths.append(path)
+        if self.pending_sync_paths:
+            self.sync_requested = True
 
     def absorb(self, marker_kind: str, fields: dict[str, str]) -> None:
         if marker_kind == "SUBSTAGE":
@@ -9417,6 +9437,7 @@ async def _run_claimed_job_body(
             checkpoint_sync_requested = bool(progress_state.sync_requested and now >= next_sync_not_before)
             periodic_sync_due = now >= next_sync_not_before and now - last_sync_at >= MID_PHASE_SYNC_INTERVAL_SECONDS
             if checkpoint_sync_requested or periodic_sync_due:
+                checkpoint_paths: list[str] = []
                 try:
                     progress_state.sync_requested = False
 
@@ -9443,11 +9464,44 @@ async def _run_claimed_job_body(
                                 f"project fence lost during mid-phase sync for {project_id}/{job_key}"
                             )
 
-                    sync_result = await persistence.sync_project_tree(
-                        project_dir,
-                        heartbeat=_mid_phase_sync_heartbeat,
-                        heartbeat_interval_seconds=30.0,
-                    )
+                    if checkpoint_sync_requested:
+                        checkpoint_paths = progress_state.take_pending_sync_paths()
+                        synced = 0
+                        for rel in checkpoint_paths:
+                            local_path = project_dir / rel
+                            if not local_path.is_file():
+                                continue
+                            await persistence.ensure_asset_synced(
+                                project_dir,
+                                rel,
+                                local_path=local_path,
+                                _skip_ensure_project=True,
+                            )
+                            synced += 1
+
+                        # Publish the small mutable pointer file after the
+                        # media bytes so readers never see a not-yet-existing
+                        # object reference.
+                        production_rel = "graph/production_state.json"
+                        production_path = project_dir / production_rel
+                        if production_path.is_file():
+                            await persistence.ensure_asset_synced(
+                                project_dir,
+                                production_rel,
+                                local_path=production_path,
+                                _skip_ensure_project=True,
+                            )
+                            synced += 1
+                        sync_result = {
+                            "synced": synced,
+                            "total": len(checkpoint_paths) + int(production_path.is_file()),
+                        }
+                    else:
+                        sync_result = await persistence.sync_project_tree(
+                            project_dir,
+                            heartbeat=_mid_phase_sync_heartbeat,
+                            heartbeat_interval_seconds=30.0,
+                        )
                     log_event(
                         LOGGER,
                         logging.INFO,
@@ -9464,7 +9518,7 @@ async def _run_claimed_job_body(
                     raise
                 except Exception as sync_exc:
                     if checkpoint_sync_requested:
-                        progress_state.sync_requested = True
+                        progress_state.restore_pending_sync_paths(checkpoint_paths)
                     sync_failures += 1
                     backoff = min(30 * (2 ** (sync_failures - 1)), 300)
                     next_sync_not_before = now + backoff

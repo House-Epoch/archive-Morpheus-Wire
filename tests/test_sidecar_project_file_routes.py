@@ -20,6 +20,23 @@ class _FakeAssetPersistence:
         return self.mirrored_target
 
 
+class _FakeTransformPersistence:
+    def __init__(self) -> None:
+        self.sign_calls: list[tuple[str, str, dict[str, Any]]] = []
+
+    async def get_asset_by_rel_path(self, project_id: str, normalized: str) -> dict[str, str]:
+        assert project_id == "project-a"
+        assert normalized == "frames/f_001.png"
+        return {
+            "storage_bucket": "project-assets",
+            "storage_object_path": "project-a/frames/f_001.png",
+        }
+
+    async def create_signed_url(self, bucket: str, object_path: str, **kwargs: Any) -> str:
+        self.sign_calls.append((bucket, object_path, kwargs))
+        return "https://supabase.example/storage/v1/render/image/authenticated/project-assets/frame?token=test"
+
+
 def _client_for(deps: ProjectFileRouteDependencies) -> TestClient:
     app = FastAPI()
     app.include_router(create_project_file_router(deps))
@@ -208,3 +225,36 @@ def test_project_scoped_thumbnail_route_uses_asserted_project(tmp_path: Path) ->
     assert response.status_code == 200
     assert response.json() == {"thumbnail": True}
     assert thumbnail_calls == [(project_dir, "frames/f_001.png")]
+
+
+def test_project_thumbnail_redirects_to_matched_supabase_transform(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    persistence = _FakeTransformPersistence()
+    client = _client_for(
+        ProjectFileRouteDependencies(
+            ensure_default_project_dir=lambda: None,
+            assert_project=lambda _project_id: project_dir,
+            set_project_context=lambda _path: "token",
+            reset_project_context=lambda _token: None,
+            project_file_response=lambda _dir, _path: None,
+            get_assets_persistence=lambda _client: persistence,
+            get_http_client=lambda: object(),
+            should_persist_rel_path=lambda _path: True,
+            thumbnail_response=lambda *_args, **_kwargs: JSONResponse({"unexpected": True}),
+        )
+    )
+
+    response = client.get(
+        "/api/projects/project-a/thumbnail/frames/f_001.png?w=200&h=113&fit=cover&format=webp&q=82",
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 307
+    assert response.headers["location"].startswith("https://supabase.example/")
+    assert persistence.sign_calls == [
+        (
+            "project-assets",
+            "project-a/frames/f_001.png",
+            {"width": 200, "height": 113, "resize": "cover", "quality": 82, "output_format": "webp"},
+        )
+    ]

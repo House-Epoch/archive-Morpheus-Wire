@@ -81,6 +81,20 @@ class _ProjectFeed:
         self.snapshot_version += 1
         self.version += 1
 
+    @staticmethod
+    def _checkpoint_signature(workers: list[dict[str, Any]] | None) -> tuple[tuple[Any, ...], ...]:
+        return tuple(
+            (
+                worker.get("id"),
+                worker.get("completedCount"),
+                (worker.get("lastCompleted") or {}).get("completedAt")
+                if isinstance(worker.get("lastCompleted"), dict)
+                else None,
+            )
+            for worker in (workers or [])
+            if isinstance(worker, dict)
+        )
+
     async def _run(self) -> None:
         # The snapshot/worker builders read the active project via a ContextVar,
         # so the shared task must establish it itself -- it does not inherit the
@@ -109,8 +123,12 @@ class _ProjectFeed:
                         workers = await self._deps.project_workers_payload(self._project_id)
                         last_worker_poll = now
                         if workers != self.workers:
-                            self.workers = workers
-                            self.version += 1
+                            if self._checkpoint_signature(workers) != self._checkpoint_signature(self.workers):
+                                await self._refresh_snapshot()
+                                last_snapshot_poll = now
+                            else:
+                                self.workers = workers
+                                self.version += 1
 
                     self._ready.set()
                 except asyncio.CancelledError:

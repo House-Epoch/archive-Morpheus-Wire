@@ -5,7 +5,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import RedirectResponse
+
+from web.sidecar_project_files import (
+    THUMBNAIL_FORMAT_MAP,
+    THUMBNAIL_SUPPORTED_SUFFIXES,
+    sanitize_thumbnail_dimension,
+)
 
 
 @dataclass(frozen=True)
@@ -36,8 +43,37 @@ def create_project_file_router(deps: ProjectFileRouteDependencies) -> APIRouter:
     ) -> Any:
         normalized = Path(requested_path).as_posix().lstrip("./")
         local_target = (project_dir / normalized).resolve()
+        if not str(local_target).startswith(str(project_dir.resolve())):
+            raise HTTPException(status_code=403, detail="Requested path escapes project root")
         target = local_target
         persistence = deps.get_assets_persistence(deps.get_http_client())
+        get_asset = getattr(persistence, "get_asset_by_rel_path", None)
+        if get_asset is not None and Path(normalized).suffix.lower() in THUMBNAIL_SUPPORTED_SUFFIXES:
+            asset_row = await get_asset(project_dir.name, normalized)
+            if asset_row is not None:
+                bucket = str(asset_row.get("storage_bucket") or "").strip()
+                object_path = str(asset_row.get("storage_object_path") or "").strip()
+                normalized_fit = str(fit or "cover").strip().lower()
+                normalized_fmt = str(fmt or "webp").strip().lower()
+                if normalized_fit not in {"cover", "contain", "inside"}:
+                    raise HTTPException(status_code=400, detail="Unsupported thumbnail fit mode")
+                if normalized_fmt not in THUMBNAIL_FORMAT_MAP:
+                    raise HTTPException(status_code=400, detail="Unsupported thumbnail format")
+                if bucket and object_path:
+                    signed_url = await persistence.create_signed_url(
+                        bucket,
+                        object_path,
+                        width=sanitize_thumbnail_dimension(width, 640),
+                        height=sanitize_thumbnail_dimension(height, 360),
+                        resize="contain" if normalized_fit == "inside" else normalized_fit,
+                        quality=84 if quality is None else max(50, min(95, int(quality))),
+                        output_format=normalized_fmt,
+                    )
+                    return RedirectResponse(
+                        signed_url,
+                        status_code=307,
+                        headers={"Cache-Control": "private, max-age=300"},
+                    )
         if (
             not target.exists()
             and persistence is not None
