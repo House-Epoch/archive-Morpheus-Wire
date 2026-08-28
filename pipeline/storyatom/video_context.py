@@ -17,6 +17,11 @@ from tempfile import NamedTemporaryFile
 from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont
+from pipeline.export_archives import (
+    StoryboardPanel,
+    is_renderable_image,
+    write_frame_storyboard_pdf,
+)
 
 _GRID_CELL_W = 480
 _GRID_CELL_H = 270
@@ -200,6 +205,40 @@ def _write_container_grids(
     return grids
 
 
+def _write_storyboard_pdf(rows: list[dict[str, Any]], sandbox: Path) -> dict[str, Any] | None:
+    """Write the same deterministic six-up storyboard used by Studio exports."""
+    panels: list[StoryboardPanel] = []
+    frame_ids: list[str] = []
+    for row in rows:
+        raw = str(row.get("artifact_path") or "").strip()
+        if not row.get("available") or not raw:
+            continue
+        path = Path(raw)
+        try:
+            data = path.read_bytes()
+        except OSError:
+            continue
+        if not is_renderable_image(data):
+            continue
+        frame_id = str(row.get("frame_id") or "").strip()
+        panels.append(StoryboardPanel(
+            image=data,
+            heading=f"Frame {int(row.get('order') or len(panels) + 1)}",
+            caption=frame_id,
+        ))
+        frame_ids.append(frame_id)
+    if not panels:
+        return None
+    destination = sandbox / "video_context" / "storyboard.pdf"
+    write_frame_storyboard_pdf(panels, destination, title="Video agent storyboard")
+    return {
+        "artifact_path": str(destination.resolve()),
+        "mime": "application/pdf",
+        "frame_ids": frame_ids,
+        "frame_count": len(frame_ids),
+    }
+
+
 def write_rendered_frame_context(project_dir: Path | str, *, scope: str | None = None) -> Path | None:
     """Publish current frame renders into the Story Atom sandbox.
 
@@ -213,12 +252,14 @@ def write_rendered_frame_context(project_dir: Path | str, *, scope: str | None =
     destination = Path(sandbox) / VIDEO_CONTEXT_REL
     destination.parent.mkdir(parents=True, exist_ok=True)
     frames = _frame_rows(root, scope)
+    grids = _write_container_grids(frames, Path(sandbox))
     payload = {
         "format": VIDEO_CONTEXT_FORMAT,
         "scope": scope or "",
         "project_dir": str(root.resolve()),
         "frames": frames,
-        "grids": _write_container_grids(frames, Path(sandbox)),
+        "grids": grids,
+        "storyboard_pdf": _write_storyboard_pdf(frames, Path(sandbox)),
     }
     text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
     staged: Path | None = None

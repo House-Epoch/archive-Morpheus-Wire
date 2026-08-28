@@ -65,8 +65,8 @@ It:
 
 * reads clip identity, count, and order from the package list;
 * reads reference role, requiredness, optionality, and order exactly;
-* treats an opening-frame-only clip as valid;
-* never invents `N frames = N clips`;
+* requires the current authored Video v2 contract to carry exactly one logical clip per approved frame;
+* preserves that explicit 1:1 clip/frame identity without regrouping;
 * never calls the vendor `revision` CLI.
 
 Reference execution enters through

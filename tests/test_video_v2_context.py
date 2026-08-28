@@ -171,4 +171,13 @@ def test_numbered_scene_grid_is_published_per_container(monkeypatch, tmp_path) -
         "frame_scene_0001_0002",
     ]
     assert Path(grid["artifact_path"]).is_file()
+    storyboard_pdf = payload["storyboard_pdf"]
+    assert storyboard_pdf["frame_count"] == 2
+    assert storyboard_pdf["frame_ids"] == [
+        "frame_scene_0001_0001",
+        "frame_scene_0001_0002",
+    ]
+    pdf_path = Path(storyboard_pdf["artifact_path"])
+    assert pdf_path.is_file()
+    assert pdf_path.read_bytes().startswith(b"%PDF")
     assert first.is_file() and second.is_file()

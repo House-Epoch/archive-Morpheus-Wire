@@ -361,12 +361,13 @@ def test_video_agents_refuse_on_screen_text() -> None:
         )
         assert has_heading or has_motion_rewrite or has_role_firewall, agent
     planner = (prompts / "clip_planner_agent" / "3_thinking.md").read_text(encoding="utf-8")
-    assert "Nothing you author is on-screen text" in planner
+    planner_role = (prompts / "clip_planner_agent" / "1_role.md").read_text(encoding="utf-8")
+    assert "scheduling metadata is never on-screen" in planner_role.lower()
     assert "cast_state" in planner
     assert "location_reference" in planner
-    assert "at most 3 frames" in planner
+    assert "exactly one frame" in planner.lower()
     emit = (prompts / "clip_planner_agent" / "2_emit.md").read_text(encoding="utf-8")
-    assert "at most 3 frames" in emit
+    assert "exactly one" in emit.lower() and "frame" in emit.lower()
     acting_role = (prompts / "video_acting_agent" / "1_role.md").read_text(encoding="utf-8")
     assert "never on-screen content" in acting_role.lower()
     motion = (prompts / "video_motion_agent" / "3_thinking.md").read_text(encoding="utf-8")

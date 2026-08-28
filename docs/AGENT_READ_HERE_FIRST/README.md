@@ -71,8 +71,10 @@ agent-authored truth; it does not author the truth. Morpheus paid media reads
 that stamp and does not rewrite Story Atom nodes. Picture authoring happens in
 `script_generation`; `frame_generation` is consume-only.
 
-Wave 9 writes frame-local primary and continuation video prompts with local
-timestamps and a ten-second maximum. Morpheus consumes those fields directly;
+Wave 9 writes exactly one frame-local clip plan per approved frame, with
+frame-local primary and continuation video prompts, local timestamps, and a
+two-to-ten-second primary duration. A deterministic storyboard PDF and its
+numbered raster pages ground waves 9-11 in the rendered frames. Morpheus consumes those fields directly;
 Whisper-gated extensions use the matching Story Atom tail preprompt and cannot
 mark a clip complete without transcript evidence.
 

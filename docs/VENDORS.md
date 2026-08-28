@@ -113,13 +113,15 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Tracks **`main`** @ `c176516d3bd0ca9b20d77b9af58818cf55bd5018`. Bump via
+- Tracks **`main`** @ `bea10177974c728a9229947e09636665d2b00c7f`. Bump via
   `python scripts/bump_story_atom.py` after checking out the vendor sha.
 
-  `c176516` (current story-atom main) caps clip planner at 3 frames per clip
-  in thinking and emit. Scene-length takes overflow xAI's 7-image transport;
-  leftover frames open the next clip instead of dropping. Morpheus still
-  consumes packaged leaves and does not invent story meaning.
+  `bea1017` (current story-atom main) makes the video plan frame aligned:
+  exactly one ordered clip per approved frame, 2–10 second primary durations,
+  and a 2-second preference for quick visual beats. Planner, Acting, and Motion
+  receive the same rendered storyboard context; validation fails closed on
+  multi-frame clips. Morpheus still consumes packaged leaves and does not
+  invent story meaning.
 
   `3dfd617` retires `video_prompt_agent` and rewrites Acting / Motion prompts
   for clip-local generation prose. The live video path is the v2 trio: Clip

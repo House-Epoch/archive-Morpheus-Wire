@@ -104,18 +104,17 @@ Pipeline dispatch rule: server and worker subprocesses enter through
 `pipeline/orchestrator.py`. Compatibility helpers remain internal to the phase
 split and should not be added as a new subprocess dispatch target.
 
-Phase-6 video snapshot rule: describe video generation as bundle-aware. The
-planner writes `video/bundles/vpb_*.json`, freezes dialogue-boundary
-exceptions, may use REP visual-push decisions over rendered frame images, and
-generates one `video/clips/bundles/{bundle_id}.mp4` for multi-frame pushes.
-Phase 7 consumes `manifest.frames[].videoPath` before filename fallbacks and
-de-dupes adjacent repeated bundle clip paths.
+Phase-6 video snapshot rule: current Story Atom Video v2 authoring is frame-clip
+aligned. The planner authors exactly one logical clip per approved frame, with a
+2-10 second primary duration and explicit continuation budget only when needed.
+Morpheus publishes the deterministic storyboard PDF plus numbered raster pages
+before waves 9-11 so Planner, Acting, and Motion share the rendered visual
+grounding. Bundle-aware reading remains compatibility-only for older packages.
 
-Timeline media-view snapshot rule: image and prompt views are frame-indexed,
-but video view is generated-clip-indexed. The workspace API annotates
-contiguous frames that share a clip with `videoPush*` metadata, and the studio
-renders those as one wider video segment instead of forcing clip output to
-align 1:1 with frame thumbnails.
+Timeline media-view snapshot rule: image, prompt, and current Video v2 views are
+frame-indexed because each approved frame owns one logical clip. The workspace
+API still reads `videoPush*` bundle metadata for older projects without
+rewriting their historical clip identity.
 
 Dialogue-extension snapshot rule: Phase 6 uses Whisper transcription when
 available to verify dialogue completion. The default provider is Replicate
