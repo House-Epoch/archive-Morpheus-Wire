@@ -36,6 +36,11 @@ def test_provider_windows_prefer_speech_then_motion_over_fixed_ten() -> None:
         (8.5, 14.0),
     )
     assert plan_provider_windows(6.0) == ((0.0, 6.0),)
+    assert plan_provider_windows(
+        6.0,
+        dialogue=((4.5, 7.0),),
+        allow_dialogue_overflow=True,
+    ) == ((0.0, 6.0),)
     assert provider_request_seconds(6.3) == 7
 
 

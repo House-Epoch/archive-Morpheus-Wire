@@ -10309,6 +10309,48 @@ async def _run_claimed_job_body(
             early_failure_cause = _classify_failure_cause(
                 stderr_tail, effective_returncode, stdout_tail
             )
+            if early_failure_cause == "dialogue_incomplete":
+                prior_payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+                retry_count = int(prior_payload.get("dialogue_extension_retry_count") or 0)
+                if retry_count < 2:
+                    retry_payload = progress_state.snapshot_payload(target_phase=target_phase)
+                    retry_payload["dialogue_extension_retry_count"] = retry_count + 1
+                    requeued = await _requeue_transient_supabase_job(
+                        persistence,
+                        job,
+                        project_id=project_id,
+                        job_key=job_key,
+                        target_phase=target_phase,
+                        active_phase=target_phase,
+                        progress=int((post_exit_row or {}).get("progress") or 0),
+                        payload=retry_payload,
+                        reason="whisper_dialogue_extension_pending",
+                        error_summary=(
+                            "Whisper found unfinished dialogue; queued another continuation "
+                            "from the current clip's final three seconds."
+                        ),
+                        project_dir=project_dir,
+                    )
+                    if requeued:
+                        if usage_handle is not None and tracker is not None:
+                            with suppress(Exception):
+                                await tracker.complete_job(
+                                    usage_handle,
+                                    status="interrupted",
+                                    metadata={
+                                        "reason": "whisper_dialogue_extension_pending",
+                                        "retry_count": retry_count + 1,
+                                    },
+                                )
+                        log_event(
+                            LOGGER,
+                            logging.INFO,
+                            "worker_dialogue_extension_requeued",
+                            project_id=project_id,
+                            job_key=job_key,
+                            retry_count=retry_count + 1,
+                        )
+                        return
             if early_failure_cause == "provider_output_invalid":
                 prior_payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
                 retry_count = int(prior_payload.get("transient_authoring_retry_count") or 0)

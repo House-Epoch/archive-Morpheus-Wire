@@ -188,6 +188,7 @@ def plan_provider_windows(
     max_window: float | None = None,
     min_window: float = _MIN_CONTINUATION_S,
     label: str = "logical segment",
+    allow_dialogue_overflow: bool = False,
 ) -> tuple[tuple[float, float], ...]:
     """Partition one Story Atom logical duration into provider-safe windows.
 
@@ -208,7 +209,7 @@ def plan_provider_windows(
     if total < min_window:
         raise RuntimeError(f"{label} {total:g}s is below the provider-safe {min_window:g}s minimum")
     for index, (start, end) in enumerate(dialogue):
-        if end > total + 1e-9:
+        if end > total + 1e-9 and not allow_dialogue_overflow:
             raise RuntimeError(f"{label} dialogue[{index}] exceeds authored {total:g}s budget")
         if end - start > cap + 1e-9:
             raise RuntimeError(

@@ -1374,6 +1374,11 @@ def _v2_primary_overflow_transport(
         motion=motion,
         other=other,
         label="v2 primary",
+        # Acting may deliberately carry a delivery beyond the planner's
+        # primary cut. Do not expand or retime that authored cut here. The
+        # primary request omits a crossing spoken interval and the existing
+        # Whisper completion path continues it from the rendered tail.
+        allow_dialogue_overflow=True,
     )
     if not windows:
         return 0.0, (), ()
