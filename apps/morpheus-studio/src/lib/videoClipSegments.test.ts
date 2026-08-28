@@ -244,4 +244,18 @@ describe('videoClipSegments', () => {
     expect(segments.map((segment) => segment.id)).toEqual(['planned:planned_a', 'planned:planned_b']);
     expect(segments.map((segment) => segment.status)).toEqual(['queued', 'queued']);
   });
+
+  it('uses the authored clip duration instead of the five-second frame default', () => {
+    const segments = buildVideoClipSegments([
+      frame({
+        id: 'frame_scene_0001_0001',
+        sequence: 1,
+        duration: 5,
+        videoPushId: 'clip_scene_0001_0001',
+        videoPushDuration: 2,
+      }),
+    ]);
+
+    expect(segments[0].duration).toBe(2);
+  });
 });

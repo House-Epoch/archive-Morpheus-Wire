@@ -717,3 +717,26 @@ def test_consumed_clip_video_paints_every_owned_frame(tmp_path):
         "frame_scene_0001_0003",
     ]
     assert frames[0]["videoPushSpan"] == 3
+
+
+def test_v2_package_duration_reaches_timeline_before_media_is_ready() -> None:
+    frame_id = "frame_scene_0001_0001"
+    graph = {
+        "frames": {frame_id: {"id": frame_id}},
+        "packages": [
+            {
+                "schema": "storyatom.video_generation.v2",
+                "package_kind": "clip",
+                "clip_id": "clip_scene_0001_0001",
+                "frames_consumed": [frame_id],
+                "duration_s": 2,
+            }
+        ],
+        "production_state": {"artifacts": {}},
+    }
+    timeline = [{"id": frame_id, "sequence": 1, "duration": 5}]
+
+    workspace_timeline._annotate_planned_video_clips(timeline, graph)
+
+    assert timeline[0]["videoPushDuration"] == 2.0
+    assert timeline[0]["videoGenerationStatus"] == "pending"

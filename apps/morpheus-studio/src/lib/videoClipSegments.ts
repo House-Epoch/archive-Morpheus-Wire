@@ -117,9 +117,13 @@ export function buildVideoClipSegments(
       ...(anchor.videoPushFrameIds ?? []),
       ...segmentFrames.map((frame) => frame.id),
     ]));
+    // The authored clip package owns clip duration. Frame duration is a
+    // storyboard fallback and historically defaults to 5s, so summing it
+    // first made every 1:1 clip appear five seconds long even when Story Atom
+    // requested 2..10s and the provider/billing path used that exact value.
     const duration = roundClipTiming(
-      segmentFrames.reduce((total, frame) => total + getTiming(frame).duration, 0)
-        || anchor.videoPushDuration
+      anchor.videoPushDuration
+        || segmentFrames.reduce((total, frame) => total + getTiming(frame).duration, 0)
         || anchor.duration
         || 0,
     );

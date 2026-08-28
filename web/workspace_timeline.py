@@ -40,9 +40,35 @@ def _annotate_planned_video_clips(
         for clip in clips
         if isinstance(clip, dict)
     }
+    # Current Story Atom Video v2 writes one authoritative package per clip.
+    # The workspace graph exposes those packages separately from legacy
+    # ``video_clips`` and per-frame ``video_prompt_plan`` rows. Ignoring this
+    # family left every 1:1 placeholder on the frame-level 5s UI default even
+    # though the renderer correctly requested and billed the package's
+    # authored 2..10s duration.
+    production_artifacts = ((graph.get("production_state") or {}).get("artifacts") or {})
+    for package in graph.get("packages") or []:
+        if not isinstance(package, dict):
+            continue
+        if (
+            package.get("schema") != "storyatom.video_generation.v2"
+            or package.get("package_kind") != "clip"
+        ):
+            continue
+        clip_id = str(package.get("clip_id") or package.get("package_id") or "").strip()
+        if not clip_id or clip_id in seen_clip_ids:
+            continue
+        artifact = production_artifacts.get(clip_id) or {}
+        clips.append({
+            "clip_id": clip_id,
+            "hero_frame_id": (package.get("frames_consumed") or [None])[0],
+            "frame_ids": package.get("frames_consumed") or [],
+            "duration_seconds": package.get("duration_s") or 0,
+            "status": artifact.get("status") or "pending",
+        })
+        seen_clip_ids.add(clip_id)
     graph_frames = graph.get("frames") or {}
     frame_rows = graph_frames.values() if isinstance(graph_frames, dict) else graph_frames
-    production_artifacts = ((graph.get("production_state") or {}).get("artifacts") or {})
     for graph_frame in frame_rows or []:
         if not isinstance(graph_frame, dict):
             continue
