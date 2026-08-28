@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from web.workspace_api import _build_timeline_frames
-from web.workspace_timeline import _annotate_planned_video_clips
+from web.workspace_timeline import _annotate_planned_video_clips, _assign_display_numbers
 
 
 def _touch(path):
@@ -120,3 +120,26 @@ def test_story_atom_nested_clip_plan_is_visible_before_artifact_exists():
     assert timeline[0]["videoGenerationStatus"] == "pending"
     assert timeline[0]["videoPushDuration"] == 9.0
     assert timeline[1]["videoPushRole"] == "end"
+
+
+def test_socket_column_order_is_regrouped_into_narrative_clip_order():
+    timeline = [
+        {"id": "scene1_frame1", "beatId": "beat_scene_0001_0001", "sequence": 1},
+        {"id": "scene2_frame1", "beatId": "beat_scene_0002_0001", "sequence": 2},
+        {"id": "scene1_frame2", "beatId": "beat_scene_0001_0001", "sequence": 3},
+        {"id": "scene2_frame2", "beatId": "beat_scene_0002_0001", "sequence": 4},
+    ]
+    grouped = {
+        "beat_scene_0001_0001": [timeline[0], timeline[2]],
+        "beat_scene_0002_0001": [timeline[1], timeline[3]],
+    }
+
+    _assign_display_numbers(timeline, grouped, preserve_order=False)
+
+    assert [frame["id"] for frame in timeline] == [
+        "scene1_frame1",
+        "scene1_frame2",
+        "scene2_frame1",
+        "scene2_frame2",
+    ]
+    assert [frame["sequence"] for frame in timeline] == [1, 2, 3, 4]

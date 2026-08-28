@@ -1020,7 +1020,12 @@ def _build_timeline_frames(
         for item in beat_frames:
             item["isHero"] = item.get("id") == selected_id
 
-    _assign_display_numbers(timeline, grouped, preserve_order=sockets_ready)
+    # Socket delivery_order can be column-interleaved across scenes (every
+    # scene's first frame, then every scene's second frame). That is useful to
+    # the authored grid but is not playback order: it splits one consumed clip
+    # into several cards and makes play-through jump between scenes. The
+    # timeline is always narrative, so group its frames by ordered beat first.
+    _assign_display_numbers(timeline, grouped, preserve_order=False)
     _annotate_planned_video_clips(timeline, graph)
     _apply_consumed_clip_videos(project_dir, timeline)
     _annotate_timeline_video_pushes(timeline)
