@@ -772,10 +772,33 @@ def _acting_prompt_chunk(
         if include_spoken
         else ""
     )
+    performance_notes: list[str] = []
+    pause = row.get("pause_before_s")
+    if pause is not None:
+        performance_notes.append(f"pause {float(_v2_number(pause, f'dialogue[{index}].pause_before_s')):g}s before")
+    reaction = row.get("reaction_after_s")
+    if reaction is not None:
+        performance_notes.append(
+            f"leave {float(_v2_number(reaction, f'dialogue[{index}].reaction_after_s')):g}s silent reaction after"
+        )
+    overlap = row.get("overlap_with")
+    if overlap is not None:
+        overlaps = _v2_list(overlap, f"dialogue[{index}].overlap_with")
+        overlap_ids = [
+            _v2_text(value, f"dialogue[{index}].overlap_with[{overlap_index}]")
+            for overlap_index, value in enumerate(overlaps)
+        ]
+        if overlap_ids:
+            performance_notes.append("overlap the concurrently scheduled line")
+    performance_suffix = (
+        " [" + "; ".join(performance_notes) + "]"
+        if performance_notes
+        else ""
+    )
     if spoken:
         quote = spoken if spoken.startswith('"') else f'"{spoken}"'
-        return f"{head}: {quote}" if head else quote
-    return head
+        return (f"{head}: {quote}" if head else quote) + performance_suffix
+    return head + performance_suffix
 
 
 def format_v2_provider_prose(

@@ -851,7 +851,6 @@ class Assets(Economy):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._image_transform_available: bool | None = None
-        self._image_transform_permanently_disabled = False
         self._image_transform_retry_at = 0.0
         self._image_transform_probe_lock = asyncio.Lock()
         self._image_transform_failure_logged = False
@@ -870,7 +869,7 @@ class Assets(Economy):
         async def request_transform() -> str:
             response = await self._request(
                 "POST",
-                f"/storage/v1/render/image/sign/{bucket}/{encoded_path}",
+                f"/storage/v1/object/sign/{bucket}/{encoded_path}",
                 headers=self._headers({"content-type": "application/json"}),
                 json={"expiresIn": ttl, "transform": transform},
                 suppress_error_log=True,
@@ -888,8 +887,6 @@ class Assets(Economy):
             return self._signed_response_url(str(signed), None)
 
         now = time.monotonic()
-        if self._image_transform_permanently_disabled:
-            return None
         if self._image_transform_available is False and now < self._image_transform_retry_at:
             return None
 
@@ -908,17 +905,8 @@ class Assets(Economy):
                 return transformed_url
         except Exception as exc:
             error_text = str(exc)
-            route_missing = (
-                "-> 404" in error_text
-                and "/storage/v1/render/image/sign/" in error_text
-            )
             self._image_transform_available = False
-            self._image_transform_permanently_disabled = route_missing
-            self._image_transform_retry_at = (
-                float("inf")
-                if route_missing
-                else time.monotonic() + self._IMAGE_TRANSFORM_RETRY_SECONDS
-            )
+            self._image_transform_retry_at = time.monotonic() + self._IMAGE_TRANSFORM_RETRY_SECONDS
             # A live endpoint can fail after an earlier successful probe. Many
             # in-flight image requests then reach this block together; emit one
             # operational signal, not one warning per thumbnail/object path.
@@ -930,10 +918,8 @@ class Assets(Economy):
                     "persistence_image_transform_unavailable_fallback_to_original",
                     bucket=bucket,
                     transform=transform,
-                    retry_after_seconds=(
-                        None if route_missing else self._IMAGE_TRANSFORM_RETRY_SECONDS
-                    ),
-                    permanently_disabled=route_missing,
+                    retry_after_seconds=self._IMAGE_TRANSFORM_RETRY_SECONDS,
+                    permanently_disabled=False,
                     error=error_text[:300],
                 )
             return None

@@ -1423,6 +1423,20 @@ def test_classify_generic_replicate_error_is_not_provider_transient() -> None:
     assert cause == "replicate_api"
 
 
+def test_missing_media_authorization_beats_stale_provider_transient_marker() -> None:
+    cause = worker._classify_failure_cause(
+        [
+            "Replicate is experiencing high demand. Please try again later.",
+            "core.media_item_billing.MediaItemBillingError: media execution "
+            "authorization missing: stage=clips revision=sha256:next",
+        ],
+        1,
+        [],
+    )
+
+    assert cause == "media_authorization_missing"
+
+
 def test_classify_dialogue_check_failed_before_xai() -> None:
     cause = worker._classify_failure_cause(
         ["xai_client"],

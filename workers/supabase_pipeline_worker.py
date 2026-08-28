@@ -6216,7 +6216,8 @@ def _classify_failure_cause(
     ``phase_4_references_blocked`` |
     ``phase_6_video_generation_blocked`` | ``pydantic_validation`` |
     ``project_path_too_long`` | ``project_files_missing`` |
-    ``media_path_validation`` | ``provider_transient`` | ``replicate_api`` |
+    ``media_path_validation`` | ``media_authorization_missing`` |
+    ``provider_transient`` | ``replicate_api`` |
     ``xai_api`` | ``oom`` | ``disk_full`` | ``supabase_timeout`` |
     ``graph_validation`` | ``pipeline_fail`` | ``provider_output_invalid`` |
     ``storyatom_wrap_incomplete`` | ``unknown``.
@@ -6288,6 +6289,13 @@ def _classify_failure_cause(
         return "pydantic_validation"
     if any(marker in joined_all for marker in _FAILURE_MEDIA_PATH_MARKERS):
         return "media_path_validation"
+    # This is a deterministic accounting/revision-handoff failure, never a
+    # provider-capacity problem. Classify it before transient markers because
+    # a long phase-6 tail can still contain an earlier Replicate rate-limit
+    # warning; that stale warning previously caused three futile retries and
+    # quarantined the job instead of naming the missing authorization.
+    if "media execution authorization missing:" in joined_all:
+        return "media_authorization_missing"
     # Rate-limit / high-demand leftovers are retryable. Classify before the
     # generic Replicate bucket so a leftover plate does not look like a
     # terminal API crash.

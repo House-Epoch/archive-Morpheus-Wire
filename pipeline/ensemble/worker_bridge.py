@@ -345,20 +345,6 @@ def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
     return plan
 
 
-def _with_expected_revision(command: list[str], revision: str) -> list[str]:
-    """Point an already-built media child at Story Atom's packaged stamp."""
-    rewritten = list(command)
-    flag = "--expected-authoring-revision"
-    value = str(revision or "").strip()
-    if not value:
-        return rewritten
-    if flag in rewritten:
-        rewritten[rewritten.index(flag) + 1] = value
-    else:
-        rewritten.extend([flag, value])
-    return rewritten
-
-
 async def _run_child(command: list[str], active: dict[str, asyncio.subprocess.Process]) -> int:
     process = await asyncio.create_subprocess_exec(*command, **isolated_process_kwargs())
     active["process"] = process
@@ -512,21 +498,20 @@ async def _main_async(args: argparse.Namespace) -> int:
                     flush=True,
                 )
                 return 75
-            # Story Atom just packaged the next wave. Morpheus does not rewrite
-            # that graph. Adopt the stamped authoring_revision and continue
-            # into consume-only media in this same claim.
+            # Story Atom just packaged the next wave. The queue claim's spend
+            # voucher is still attached to the input revision, so a changed
+            # stamp must cross the worker's atomic revision handoff before any
+            # paid media child runs. Continuing in this process used to point
+            # the CLI at B while only A was authorized; every clip then failed
+            # ``media execution authorization missing`` and the worker retried
+            # the deterministic billing error as though it were provider load.
             if new_revision != old_revision:
                 print(
-                    "AUTHORING_REVISION_ADOPTED "
-                    f"old={old_revision or 'none'} new={new_revision} "
-                    f"operation={operation}",
+                    "AUTHORING_REVISION_TRANSITION "
+                    f"old={old_revision or 'none'} new={new_revision}",
                     flush=True,
                 )
-                args.expected_authoring_revision = new_revision
-                plan[index + 1 :] = [
-                    (next_label, _with_expected_revision(next_command, new_revision))
-                    for next_label, next_command in plan[index + 1 :]
-                ]
+                return 75
         if stop_requested.is_set():
             return 130
     return 0

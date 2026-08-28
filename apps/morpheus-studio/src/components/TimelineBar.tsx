@@ -294,6 +294,7 @@ export function TimelineBar() {
     intensity: 0,
   });
   const [activeClipFrameId, setActiveClipFrameId] = useState<string | null>(null);
+  const [clipPlaythroughEnabled, setClipPlaythroughEnabled] = useState(false);
   const [measuredTimelineHeight, setMeasuredTimelineHeight] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const timelineBarRef = useRef<HTMLDivElement>(null);
@@ -784,6 +785,7 @@ export function TimelineBar() {
       return;
     }
     setTimelineSelection(segment.anchor.id);
+    setClipPlaythroughEnabled(false);
     setActiveClipFrameId(segment.anchor.id);
   }, [setTimelineSelection, videoClipSegments]);
 
@@ -817,6 +819,7 @@ export function TimelineBar() {
 
   const closeClipModal = useCallback(() => {
     setActiveClipFrameId(null);
+    setClipPlaythroughEnabled(false);
   }, []);
 
   const startVideoPlaythrough = useCallback((frameId?: string) => {
@@ -827,6 +830,7 @@ export function TimelineBar() {
       return;
     }
     setTimelineSelection(start.anchor.id);
+    setClipPlaythroughEnabled(true);
     setActiveClipFrameId(start.anchor.id);
   }, [activeClipSegment, playableClipSegments, setTimelineSelection, videoClipSegments]);
 
@@ -843,7 +847,11 @@ export function TimelineBar() {
   }, [activePlayableIndex, playableClipSegments, setTimelineSelection]);
 
   const continuePlayableClip = useCallback(() => {
+    if (!clipPlaythroughEnabled) {
+      return;
+    }
     if (activePlayableIndex < 0 || activePlayableIndex >= playableFrames.length - 1) {
+      setClipPlaythroughEnabled(false);
       return;
     }
     const nextSegment = playableClipSegments[activePlayableIndex + 1];
@@ -852,7 +860,7 @@ export function TimelineBar() {
     }
     setTimelineSelection(nextSegment.anchor.id);
     setActiveClipFrameId(nextSegment.anchor.id);
-  }, [activePlayableIndex, playableClipSegments, playableFrames.length, setTimelineSelection]);
+  }, [activePlayableIndex, clipPlaythroughEnabled, playableClipSegments, playableFrames.length, setTimelineSelection]);
 
   const getVideoClipActionContext = useCallback((frameId: string): VideoClipActionContext | null => {
     const segmentIndex = videoClipSegments.findIndex((item) => item.frameIds.includes(frameId));
@@ -2128,7 +2136,7 @@ export function TimelineBar() {
             type="button"
             className="timeline-clip-backdrop"
             style={{ bottom: `${timelineViewportHeight}px` }}
-            onClick={() => setActiveClipFrameId(null)}
+            onClick={closeClipModal}
             aria-label="Close clip preview"
           />
           <div
@@ -2143,11 +2151,22 @@ export function TimelineBar() {
               onClick={(event) => event.stopPropagation()}
             >
               <div className="timeline-clip-modal-header">
+                <button
+                  type="button"
+                  className={`timeline-clip-playthrough-btn ${clipPlaythroughEnabled ? 'is-active' : ''}`}
+                  onClick={() => setClipPlaythroughEnabled((enabled) => !enabled)}
+                  aria-pressed={clipPlaythroughEnabled}
+                  aria-label={clipPlaythroughEnabled ? 'Stop automatic clip play-through' : 'Play through following clips'}
+                  title={clipPlaythroughEnabled ? 'Stop after this clip' : 'Automatically load and play each following clip'}
+                >
+                  <Play size={14} fill={clipPlaythroughEnabled ? 'currentColor' : 'none'} />
+                  {clipPlaythroughEnabled ? 'Playing through' : 'Play through'}
+                </button>
                 <h3>{activePlayableIndex >= 0 ? `Clip ${activePlayableIndex + 1} / ${playableFrames.length}` : activeClipLabel}</h3>
                 <button
                   type="button"
                   className="timeline-clip-close-btn"
-                  onClick={() => setActiveClipFrameId(null)}
+                  onClick={closeClipModal}
                   aria-label="Close clip preview"
                 >
                   <X size={18} />
@@ -2186,7 +2205,7 @@ export function TimelineBar() {
                   autoPlay
                   className="timeline-clip-player-stack"
                   playerClassName="timeline-clip-player"
-                  onEnded={continuePlayableClip}
+                  onEnded={clipPlaythroughEnabled ? continuePlayableClip : undefined}
                 />
                 <button
                   type="button"
@@ -2292,12 +2311,12 @@ export function TimelineBar() {
           {mediaView === 'video' && videoClipSegments.length > 0 ? (
             <button
               type="button"
-              className={`timeline-header-btn timeline-playthrough-btn ${activeClipFrameId ? 'is-active' : ''}`}
+              className={`timeline-header-btn timeline-playthrough-btn ${clipPlaythroughEnabled ? 'is-active' : ''}`}
               data-testid="timeline-video-playthrough"
-              aria-label={activeClipFrameId ? 'Stop clip play-through' : 'Play through all clips'}
-              title={activeClipFrameId ? 'Stop clip play-through' : 'Play through all clips'}
+              aria-label={clipPlaythroughEnabled ? 'Stop clip play-through' : 'Play through all clips'}
+              title={clipPlaythroughEnabled ? 'Stop clip play-through' : 'Play through all clips'}
               onClick={() => {
-                if (activeClipFrameId) {
+                if (clipPlaythroughEnabled) {
                   closeClipModal();
                   return;
                 }
@@ -2305,7 +2324,7 @@ export function TimelineBar() {
               }}
             >
               <Play size={14} />
-              {activeClipFrameId ? 'Stop' : 'Play through'}
+              {clipPlaythroughEnabled ? 'Stop' : 'Play through'}
             </button>
           ) : null}
           <button

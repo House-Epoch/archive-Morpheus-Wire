@@ -314,7 +314,7 @@ def test_export_is_its_own_operation_not_a_phase_six_child() -> None:
     assert plan[0][1][1:3] == ["-m", "pipeline.media.cli"]
 
 
-def test_video_authoring_adopts_packaged_revision_and_continues_media(
+def test_video_authoring_hands_changed_revision_back_before_paid_media(
     tmp_path: Path,
     monkeypatch,
     capsys,
@@ -344,13 +344,9 @@ def test_video_authoring_adopts_packaged_revision_and_continues_media(
         )
     )
 
-    assert result == 0
-    assert [command[1:3] for command in children] == [
-        ["-m", "pipeline.storyatom"],
-        ["-m", "pipeline.media.cli"],
-    ]
-    assert _flag_value(children[1], "--expected-authoring-revision") == "rev-b"
-    assert "AUTHORING_REVISION_ADOPTED old=rev-a new=rev-b" in capsys.readouterr().out
+    assert result == 75
+    assert [command[1:3] for command in children] == [["-m", "pipeline.storyatom"]]
+    assert "AUTHORING_REVISION_TRANSITION old=rev-a new=rev-b" in capsys.readouterr().out
 
 
 def test_comic_frame_job_exits_clean_when_there_is_no_frame_lane(

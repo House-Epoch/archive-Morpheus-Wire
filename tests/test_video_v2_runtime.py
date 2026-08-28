@@ -132,6 +132,21 @@ def test_v2_primary_request_contains_primary_dialogue_only() -> None:
     assert "register" not in motion.casefold()
 
 
+def test_v2_primary_request_preserves_all_acting_performance_direction() -> None:
+    package = _package()
+    row = package["acting"]["dialogue"][0]
+    row["pause_before_s"] = 0.4
+    row["reaction_after_s"] = 1.25
+    row["overlap_with"] = ["dlg_002"]
+
+    prompt = clip_owned_prompt(package)
+
+    assert "performance=quietly" in prompt
+    assert "pause 0.4s before" in prompt
+    assert "leave 1.25s silent reaction after" in prompt
+    assert "overlap the concurrently scheduled line" in prompt
+
+
 def test_v2_runtime_accepts_story_atom_primary_durations_above_one_grok_request() -> None:
     package = _package()
     package["duration_s"] = 14
