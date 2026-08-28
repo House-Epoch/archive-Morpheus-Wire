@@ -11,7 +11,19 @@
 
 /** Prefixes that name the kind of thing, which the surrounding UI already
  *  makes obvious. */
-const ID_PREFIXES = /^(cast|loc|subloc|prop|state|entity|scene|beat|frame)_/;
+const ID_PREFIXES = /^(cast|loc|subloc|prop|xtr|state|age|mode|entity|scene|beat|frame)_/;
+
+/**
+ * Replaces entity tags embedded in authored prose with reader-facing names.
+ * The database ids remain untouched everywhere else; this is only for text
+ * that a member reads in the studio.
+ */
+export function humanizeEntityTags(value: string, names?: Record<string, string>): string {
+  return value.replace(
+    /\b(?:cast|loc|subloc|prop|xtr|entity)_[a-z0-9_-]+\b/gi,
+    (entityId) => displayName(entityId, names),
+  );
+}
 
 /** `subloc_dance_terrace` → "Dance terrace". */
 export function prettifyId(value: string): string {

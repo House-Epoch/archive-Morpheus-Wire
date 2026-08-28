@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API, { preloadMediaWindow } from '../services/api';
-import { FrameAtomDetails } from './FrameAtomDetails';
+import { humanizeEntityTags } from '../lib/entityDisplayNames';
 import { MediaImage } from './MediaImage';
 import { MediaLightbox, type LightboxItem } from './MediaLightbox';
 import { OutlineReview } from './OutlineReview';
@@ -78,6 +78,18 @@ const TAB_WAIT_TIPS: HeadlineItem[] = [
   { kind: 'snippet', kicker: 'Script', text: 'Approve the script to start image generation.' },
   { kind: 'tip', kicker: 'Dialogue', text: 'Lines are tracked per frame, not dumped in one dramatic soup bowl.' },
 ];
+
+/** The thumbnail is deliberately a one-line visual cue, not a frame dossier. */
+function frameThumbnailComposition(
+  frame: { storyAtom?: Record<string, unknown>; description: string },
+  entityNames: Record<string, string>,
+): string {
+  const composition = frame.storyAtom?.composition;
+  const value = typeof composition === 'string' && composition.trim()
+    ? composition.trim()
+    : frame.description;
+  return humanizeEntityTags(value, entityNames);
+}
 
 function TabWaitSurface({ message }: { message: string }) {
   return (
@@ -2641,7 +2653,7 @@ export function DetailPanel() {
                 const isSelected = isItemSelected(frame.id);
                 const frameImageUrl = frame.thumbnailUrl || frame.imageUrl;
                 const shotLabel = frame.shotType.replace(/_/g, ' ');
-                const promptText = frame.prompt || frame.shotDescription || frame.description || 'Frame prompt pending.';
+                const composition = frameThumbnailComposition(frame, entityNames);
                 const promptView = mediaView === 'prompt';
                 return (
                   <div
@@ -2664,7 +2676,7 @@ export function DetailPanel() {
                     {frameImageUrl && !promptView ? (
                       <OverflowMediaImage
                         src={frameImageUrl}
-                        alt={frame.description}
+                        alt={composition}
                         eager={index < CARD_PRELOAD_LIMIT}
                       />
                     ) : (
@@ -2673,27 +2685,7 @@ export function DetailPanel() {
                           <span className="storyboard-panel-sequence">#{frame.sequence}</span>
                           <span className="storyboard-panel-shot">{shotLabel}</span>
                         </div>
-                        {promptView ? (
-                          // The whole authored node, not the one line that used
-                          // to be here. When a frame comes back wrong, the
-                          // reason is in these fields.
-                          <FrameAtomDetails
-                            atom={frame.storyAtom}
-                            fallbackText={promptText}
-                            label={`frame ${frame.sequence} details`}
-                          />
-                        ) : (
-                          <p className="storyboard-panel-copy">{frame.description}</p>
-                        )}
-                      </div>
-                    )}
-                    {frameImageUrl && !promptView && (
-                      <div className="storyboard-panel-overlay">
-                        <div className="storyboard-panel-overlay-meta">
-                          <span className="storyboard-panel-sequence">#{frame.sequence}</span>
-                          <span className="storyboard-panel-shot">{shotLabel}</span>
-                        </div>
-                        <p className="storyboard-panel-overlay-copy">{frame.description}</p>
+                        <p className="storyboard-panel-copy">{composition}</p>
                       </div>
                     )}
                     {isSelected && (

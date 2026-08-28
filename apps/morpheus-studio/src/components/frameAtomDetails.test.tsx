@@ -219,12 +219,17 @@ describe('the class names exist in the stylesheet', () => {
   });
 });
 
-describe('the Frames tab hands the node to the card', () => {
+describe('the Frames tab keeps its thumbnail copy minimal', () => {
   const panel = readFileSync(join(__dirname, 'DetailPanel.tsx'), 'utf8');
 
-  it('passes frame.storyAtom, not just the prompt', () => {
-    expect(panel).toContain('<FrameAtomDetails');
-    expect(panel).toContain('atom={frame.storyAtom}');
+  it('shows only the authored composition in thumbnail copy', () => {
+    expect(panel).toContain('function frameThumbnailComposition');
+    expect(panel).toContain('const composition = frameThumbnailComposition(frame, entityNames);');
+    expect(panel).not.toContain('<FrameAtomDetails');
+  });
+
+  it('keeps the image view free of text overlays', () => {
+    expect(panel).not.toContain('storyboard-panel-overlay');
   });
 
   it('does not expose the internal hero-frame vocabulary', () => {

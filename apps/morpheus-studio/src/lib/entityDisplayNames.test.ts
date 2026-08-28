@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { displayName, displayState, prettifyId } from './entityDisplayNames';
+import { displayName, displayState, humanizeEntityTags, prettifyId } from './entityDisplayNames';
 
 // The Script tab reads outline items straight off the graph, where cast,
 // locations and props are referenced by id. Live on app.morpheuswire.io it
@@ -38,6 +38,26 @@ describe('displayName', () => {
 
   it('is empty for an empty id rather than printing punctuation', () => {
     expect(displayName('  ')).toBe('');
+  });
+});
+
+describe('humanizeEntityTags', () => {
+  it('replaces entity ids embedded in visible prose with their names', () => {
+    expect(
+      humanizeEntityTags(
+        'cast_sinatra faces xtr_publisher beside prop_low_table in loc_hotel_suite.',
+        {
+          cast_sinatra: 'Sinatra',
+          xtr_publisher: 'Publisher',
+          prop_low_table: 'Low Table',
+          loc_hotel_suite: 'Hotel Suite',
+        },
+      ),
+    ).toBe('Sinatra faces Publisher beside Low Table in Hotel Suite.');
+  });
+
+  it('uses a readable fallback before entity names load', () => {
+    expect(humanizeEntityTags('cast_lyra holds prop_ledger.')).toBe('Lyra holds Ledger.');
   });
 });
 
