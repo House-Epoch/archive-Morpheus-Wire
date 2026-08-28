@@ -31,7 +31,39 @@ def _annotate_planned_video_clips(
 ) -> None:
     """Expose graph clip plans before their paid media has finished rendering."""
     by_id = {str(frame.get("id") or ""): frame for frame in timeline}
-    for clip in graph.get("video_clips") or []:
+    clips = list(graph.get("video_clips") or [])
+    # Active Story Atom projects expose authored pictures as a keyed mapping,
+    # with the shared wave-9 clip plan nested on each picture's video leaf.
+    # De-duplicate those repeated rows into the same clip list used by v5.
+    seen_clip_ids = {
+        str(clip.get("clip_id") or "").strip()
+        for clip in clips
+        if isinstance(clip, dict)
+    }
+    graph_frames = graph.get("frames") or {}
+    frame_rows = graph_frames.values() if isinstance(graph_frames, dict) else graph_frames
+    production_artifacts = ((graph.get("production_state") or {}).get("artifacts") or {})
+    for graph_frame in frame_rows or []:
+        if not isinstance(graph_frame, dict):
+            continue
+        plan = graph_frame.get("video_prompt_plan")
+        for row in (plan.get("clips") or []) if isinstance(plan, dict) else []:
+            if not isinstance(row, dict):
+                continue
+            clip_id = str(row.get("clip_id") or "").strip()
+            if not clip_id or clip_id in seen_clip_ids:
+                continue
+            artifact = production_artifacts.get(clip_id) or {}
+            clips.append({
+                **row,
+                "hero_frame_id": (row.get("frame_ids") or row.get("frames_consumed") or [None])[0],
+                "frame_ids": row.get("frame_ids") or row.get("frames_consumed") or [],
+                "duration_seconds": row.get("duration_s") or row.get("duration_seconds") or 0,
+                "status": artifact.get("status") or row.get("status") or "pending",
+            })
+            seen_clip_ids.add(clip_id)
+
+    for clip in clips:
         if not isinstance(clip, dict):
             continue
         clip_id = str(clip.get("clip_id") or "").strip()
