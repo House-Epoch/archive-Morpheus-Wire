@@ -823,6 +823,16 @@ async def test_retryable_leftover_uses_short_in_claim_backoff(
     assert report.failed == ["pkg_cast_ren"]
 
 
+def test_explicitly_retryable_provider_output_is_transient_for_auto_recovery() -> None:
+    """Structured provider retryability must reach the bounded queue retry."""
+    output = SimpleNamespace(
+        error="upstream render unavailable",
+        error_detail={"retryable": True},
+    )
+
+    assert execute_module._provider_failure_cause(output) == "provider_transient"
+
+
 @pytest.mark.asyncio
 async def test_non_retryable_empty_reference_raises_after_two_fast_tries(
     tmp_path: Path,

@@ -140,7 +140,12 @@ def _provider_failure_cause(value: Any) -> str:
     from core.replicate_retry_window import is_provider_transient_text
 
     message = str(value or getattr(value, "error", "") or "")
-    if is_provider_transient_text(message):
+    # Providers can flag a transport failure structurally without including a
+    # rate-limit phrase in their public error text. Treat that explicit signal
+    # exactly like the known high-demand responses so the sidecar's bounded
+    # retry window can requeue only the unfinished package instead of leaving
+    # the project stopped after its first attempt.
+    if _provider_failure_retryable(value) or is_provider_transient_text(message):
         return "provider_transient"
     return "retryable"
 
