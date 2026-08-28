@@ -32,6 +32,9 @@ def _interval_env(name: str, default: float) -> float:
 # sockets are attached, so Supabase load is O(projects), not O(clients).
 _WORKER_POLL_INTERVAL = _interval_env("MORPHEUSWIRE_WS_WORKER_POLL_SECONDS", 2.0)
 _SNAPSHOT_POLL_INTERVAL = _interval_env("MORPHEUSWIRE_WS_SNAPSHOT_POLL_SECONDS", 30.0)
+_ACTIVE_SNAPSHOT_POLL_INTERVAL = _interval_env(
+    "MORPHEUSWIRE_WS_ACTIVE_SNAPSHOT_POLL_SECONDS", 5.0
+)
 # How often a connected client wakes to check the feed. Pure in-memory check,
 # no network, so this stays tight for responsiveness.
 _CLIENT_TICK_SECONDS = 1.0
@@ -95,6 +98,16 @@ class _ProjectFeed:
             if isinstance(worker, dict)
         )
 
+    def _snapshot_poll_interval(self) -> float:
+        active_statuses = {"queued", "running", "idle"}
+        if any(
+            str(worker.get("status") or "").lower() in active_statuses
+            for worker in (self.workers or [])
+            if isinstance(worker, dict)
+        ):
+            return _ACTIVE_SNAPSHOT_POLL_INTERVAL
+        return _SNAPSHOT_POLL_INTERVAL
+
     async def _run(self) -> None:
         # The snapshot/worker builders read the active project via a ContextVar,
         # so the shared task must establish it itself -- it does not inherit the
@@ -115,7 +128,7 @@ class _ProjectFeed:
                         self.asset_event = self._deps.get_project_asset_event()
                         last_snapshot_poll = now
                         last_worker_poll = now
-                    elif now - last_snapshot_poll >= _SNAPSHOT_POLL_INTERVAL:
+                    elif now - last_snapshot_poll >= self._snapshot_poll_interval():
                         await self._refresh_snapshot()
                         last_snapshot_poll = now
                         last_worker_poll = now

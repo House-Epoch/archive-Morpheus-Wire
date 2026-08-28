@@ -100,6 +100,7 @@ def test_concurrent_clients_share_one_project_feed(
     # run lets the feed's own timer fire and the counters move for reasons
     # that have nothing to do with the second client attaching.
     monkeypatch.setattr(project_ws, "_SNAPSHOT_POLL_INTERVAL", 3600.0)
+    monkeypatch.setattr(project_ws, "_ACTIVE_SNAPSHOT_POLL_INTERVAL", 3600.0)
     monkeypatch.setattr(project_ws, "_WORKER_POLL_INTERVAL", 3600.0)
     poll_counts = {"snapshot": 0, "workers": 0}
 
@@ -149,3 +150,35 @@ def test_concurrent_clients_share_one_project_feed(
                 # cached snapshot -- attaching it must not trigger a new poll
                 # of either kind.
                 assert poll_counts == after_first
+
+
+def test_project_feed_uses_active_snapshot_cadence_only_while_work_is_in_flight(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(project_ws, "_ACTIVE_SNAPSHOT_POLL_INTERVAL", 5.0)
+    monkeypatch.setattr(project_ws, "_SNAPSHOT_POLL_INTERVAL", 30.0)
+
+    async def unused_snapshot(_project_id: str) -> dict[str, Any]:
+        return {"project": {}, "workers": [], "frames": []}
+
+    feed = project_ws._ProjectFeed(
+        "project-a",
+        tmp_path / "project-a",
+        ProjectWebSocketDependencies(
+            ensure_project_dir=lambda _project_id: None,  # type: ignore[arg-type]
+            set_project_context=lambda _dir: object(),
+            reset_project_context=lambda _token: None,
+            log=lambda *_args, **_kwargs: None,
+            workspace_snapshot=unused_snapshot,
+            project_workers_payload=lambda _project_id: None,  # type: ignore[arg-type]
+            get_project_asset_revision=lambda: 1,
+            get_project_asset_event=lambda: None,
+        ),
+    )
+
+    feed.workers = [{"id": "worker-1", "status": "running"}]
+    assert feed._snapshot_poll_interval() == 5.0
+
+    feed.workers = [{"id": "worker-1", "status": "error"}]
+    assert feed._snapshot_poll_interval() == 30.0

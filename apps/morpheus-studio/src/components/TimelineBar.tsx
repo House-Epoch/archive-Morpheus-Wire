@@ -296,6 +296,7 @@ export function TimelineBar() {
   const [activeClipFrameId, setActiveClipFrameId] = useState<string | null>(null);
   const [clipPlaythroughEnabled, setClipPlaythroughEnabled] = useState(false);
   const [clipPreviewPaused, setClipPreviewPaused] = useState(false);
+  const [clipWaitingForNext, setClipWaitingForNext] = useState(false);
   const [measuredTimelineHeight, setMeasuredTimelineHeight] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const timelineBarRef = useRef<HTMLDivElement>(null);
@@ -426,9 +427,15 @@ export function TimelineBar() {
   const activePlayableIndex = activeClipSegment
     ? playableClipSegments.findIndex((segment) => segment.id === activeClipSegment.id)
     : -1;
-  const nextClipSegment = activePlayableIndex >= 0
-    ? playableClipSegments[activePlayableIndex + 1] ?? null
+  const activeTimelineClipIndex = activeClipSegment
+    ? videoClipSegments.findIndex((segment) => segment.id === activeClipSegment.id)
+    : -1;
+  const nextTimelineClipSegment = activeTimelineClipIndex >= 0
+    ? videoClipSegments[activeTimelineClipIndex + 1] ?? null
     : null;
+  const nextClipSegment = clipPlaythroughEnabled
+    ? (nextTimelineClipSegment?.videoUrl ? nextTimelineClipSegment : null)
+    : (activePlayableIndex >= 0 ? playableClipSegments[activePlayableIndex + 1] ?? null : null);
   const isVerticalScrollLocked = edgeScrollState.direction !== null;
 
   const getDialoguesForFrame = (frame: TimelineFrame): DialogueBlock[] => {
@@ -789,6 +796,7 @@ export function TimelineBar() {
     setTimelineSelection(segment.anchor.id);
     setClipPlaythroughEnabled(false);
     setClipPreviewPaused(false);
+    setClipWaitingForNext(false);
     setActiveClipFrameId(segment.anchor.id);
   }, [setTimelineSelection, videoClipSegments]);
 
@@ -824,6 +832,7 @@ export function TimelineBar() {
     setActiveClipFrameId(null);
     setClipPlaythroughEnabled(false);
     setClipPreviewPaused(false);
+    setClipWaitingForNext(false);
   }, []);
 
   const startVideoPlaythrough = useCallback((frameId?: string) => {
@@ -835,6 +844,7 @@ export function TimelineBar() {
     }
     setTimelineSelection(start.anchor.id);
     setClipPlaythroughEnabled(true);
+    setClipWaitingForNext(false);
     setActiveClipFrameId(start.anchor.id);
   }, [activeClipSegment, playableClipSegments, setTimelineSelection, videoClipSegments]);
 
@@ -854,17 +864,31 @@ export function TimelineBar() {
     if (!clipPlaythroughEnabled) {
       return;
     }
-    if (activePlayableIndex < 0 || activePlayableIndex >= playableFrames.length - 1) {
+    if (activeTimelineClipIndex < 0 || !nextTimelineClipSegment) {
       setClipPlaythroughEnabled(false);
+      setClipWaitingForNext(false);
       return;
     }
-    const nextSegment = playableClipSegments[activePlayableIndex + 1];
-    if (!nextSegment) {
+    if (!nextTimelineClipSegment.videoUrl) {
+      setClipWaitingForNext(true);
       return;
     }
-    setTimelineSelection(nextSegment.anchor.id);
-    setActiveClipFrameId(nextSegment.anchor.id);
-  }, [activePlayableIndex, clipPlaythroughEnabled, playableClipSegments, playableFrames.length, setTimelineSelection]);
+    setClipWaitingForNext(false);
+    setTimelineSelection(nextTimelineClipSegment.anchor.id);
+    setActiveClipFrameId(nextTimelineClipSegment.anchor.id);
+  }, [activeTimelineClipIndex, clipPlaythroughEnabled, nextTimelineClipSegment, setTimelineSelection]);
+
+  useEffect(() => {
+    if (!clipPlaythroughEnabled || !clipWaitingForNext || !nextTimelineClipSegment?.videoUrl) {
+      return;
+    }
+    const resumeTimer = window.setTimeout(() => {
+      setClipWaitingForNext(false);
+      setTimelineSelection(nextTimelineClipSegment.anchor.id);
+      setActiveClipFrameId(nextTimelineClipSegment.anchor.id);
+    }, 0);
+    return () => window.clearTimeout(resumeTimer);
+  }, [clipPlaythroughEnabled, clipWaitingForNext, nextTimelineClipSegment, setTimelineSelection]);
 
   const getVideoClipActionContext = useCallback((frameId: string): VideoClipActionContext | null => {
     const segmentIndex = videoClipSegments.findIndex((item) => item.frameIds.includes(frameId));
@@ -2164,9 +2188,9 @@ export function TimelineBar() {
                   title={clipPlaythroughEnabled ? 'Stop after this clip' : 'Automatically load and play each following clip'}
                 >
                   <Play size={14} fill={clipPlaythroughEnabled ? 'currentColor' : 'none'} />
-                  {clipPlaythroughEnabled ? 'Playing through' : 'Play through'}
+                  {clipWaitingForNext ? 'Waiting for next clip' : clipPlaythroughEnabled ? 'Playing through' : 'Play through'}
                 </button>
-                <h3>{activePlayableIndex >= 0 ? `Clip ${activePlayableIndex + 1} / ${playableFrames.length}` : activeClipLabel}</h3>
+                <h3>{activeTimelineClipIndex >= 0 ? `Clip ${activeTimelineClipIndex + 1} / ${videoClipSegments.length}` : activeClipLabel}</h3>
                 <button
                   type="button"
                   className="timeline-clip-close-btn"
@@ -2210,7 +2234,10 @@ export function TimelineBar() {
                   autoPlay
                   className="timeline-clip-player-stack"
                   playerClassName="timeline-clip-player"
-                  onPlay={() => setClipPreviewPaused(false)}
+                  onPlay={() => {
+                    setClipPreviewPaused(false);
+                    setClipWaitingForNext(false);
+                  }}
                   onPause={() => setClipPreviewPaused(true)}
                   onEnded={clipPlaythroughEnabled ? continuePlayableClip : undefined}
                 />
