@@ -66,6 +66,8 @@ Do not merely identify actions.
 
 Direct the performance.
 
+When the source does not enumerate stance, recovery, weight shift, or contact path, those details are `authored` physical realization of the **existing** canonical action. They are not permission to invent another happening, another person, or another outcome.
+
 OUTPUT AUTHORITY
 
 The payload provides emit.md.

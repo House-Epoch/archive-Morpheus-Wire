@@ -116,6 +116,22 @@ transitional ground
 
 spaces necessary to connect established events
 
+Flags bind bags
+
+`has_exterior: true` owes `orbital{}`. `has_interior: true` and `entered: true` owe `radial{}` unless entered rooms in `sub_locations[]` carry that wrap. An entered building with empty `sub_locations[]` owes both bags. Decide the wraps before you write a slice. Identify every place the story uses, and describe that place. Mandatory interiors and exteriors are paid on the node that owns them. Do not omit `orbital{}` or `radial{}` when this node owes that bag.
+
+WRAP OWNERSHIP
+
+`orbital{}` is the exterior wrap. It belongs on the node you can stand around: a settlement, a building's outside, a vehicle exterior, or open ground / a path between settings. It does not belong on an entered room.
+
+`radial{}` is the interior wrap. It belongs on the entered interior people occupy: a room, or an entered building that minted no rooms. If a building mints entered rooms, those rooms carry `radial{}` and the parent does not.
+
+A between-setting the story actually crosses is its own `loc_`, with the wrap its flags require. Do not leave it as a coverage note.
+
+COVERAGE MUST MINT
+
+This agent is one call and `has_more` is false. Coverage may not mention a story-used setting or a traversed stretch of ground unless that place is minted in the same emit. Spoken-only places that nobody travels may be named as spoken-only without a node.
+
 Do not focus only on major settings.
 
 A story may materially touch:

@@ -29,8 +29,8 @@ Agent: `location_agent`.
 | `has_exterior` / `has_interior` | yes | declared booleans. Each true flag **mandates** a bag on this node or on an entered room minted in the same emit |
 | `facing` | yes* | orbital anchor — **mandatory** with `orbital{}` |
 | `entrance` | yes* | radial anchor — **mandatory** with `radial{}` |
-| `orbital{}` | yes* | six bearings `000`..`300` — **mandatory** when `has_exterior` is true |
-| `radial{}` | yes* | six bearings `000`..`300` — **mandatory** when `has_interior` and `entered` are true and this node has no entered rooms to carry the wrap |
+| `orbital{}` | yes* | exterior wrap, six bearings `000`..`300`. Lives on the node you can stand **around**: settlement, building exterior, vehicle exterior, or open-ground / path between settings. **Never** on an entered room. Mandatory when `has_exterior` is true |
+| `radial{}` | yes* | interior wrap, six bearings `000`..`300`. Lives on the entered interior people occupy: a room, or an entered building that minted **no** rooms. **Never** on a parent that already has entered rooms carrying the wrap. Mandatory when `has_interior` and `entered` are true and this node has no entered rooms |
 | `sub_locations[]` | yes | peer `subloc_` ids (empty ok) |
 | `entered` | yes | whether anyone goes there |
 | `account_of` | no | `{expression, first_seen}` for places only in someone's telling -- never a `cast_` id |
@@ -44,7 +44,7 @@ Agent: `location_agent`.
 
 | Key | Req | Contents |
 |------|-----|----------|
-| `coverage` | this call | one statement of the sweep: settings the story uses, ground between them, spoken-only places, unplaced stretches |
+| `coverage` | this call | one statement of the sweep. Every story-used setting and every traversed between-setting named here **must** be a minted `loc_` / `subloc_` in this same emit (`has_more: false`). Spoken-only never-traveled places may be named as spoken-only without minting. No deferred "follow-on" place. |
 
 ## A worked answer — `location_agent`
 
@@ -115,6 +115,37 @@ Agent: `location_agent`.
       "edges": [{"to": "loc_harbour", "type": "belongs_to"}]
     },
     {
+      "cid": "loc_harbour_coast_road",
+      "tags": {
+        "wave": "2",
+        "kind": "declare",
+        "scope": "full-feature",
+        "authored_by": "location_agent"
+      },
+      "name": "the coast road",
+      "aliases": [
+        {"expression": "the coast road", "first_seen": "r0024"},
+        {"expression": "the road to the headland", "first_seen": "r0024"}
+      ],
+      "first_seen": "r0024",
+      "scale": "open ground",
+      "description": "Unpaved road along the sea wall between the quay buildings and the headland; packed dirt, two cart-ruts, spray on the seaward verge.",
+      "has_exterior": true,
+      "has_interior": false,
+      "facing": "the quay end of the road at 000",
+      "orbital": {
+        "000": "Quay and counting-house row behind the walker.",
+        "060": "Sea wall and open water to the right of travel.",
+        "120": "Headland rising, grass over rock.",
+        "180": "The road continuing toward the headland.",
+        "240": "Inland scrub and the town roofs above the cut.",
+        "300": "West wall runoff and the last warehouse gable."
+      },
+      "sub_locations": [],
+      "entered": true,
+      "variants": []
+    },
+    {
       "cid": "loc_tavern",
       "tags": {
         "wave": "2",
@@ -157,6 +188,6 @@ Agent: `location_agent`.
   ],
   "edges": [],
   "has_more": false,
-  "coverage": "Swept full source: harbour settlement + counting house; quay tavern as one entered building with both wraps and no rooms; coast road ground between quay and headland noted for a follow-on loc_; spoken-only upriver town not expanded in this minimal emit."
+  "coverage": "Swept full source and minted: loc_harbour + subloc_harbour_countinghouse; loc_harbour_coast_road as the traversed ground between quay and headland; loc_tavern as one entered building with both wraps and no rooms. Spoken-only upriver town never traveled, not minted."
 }
 ```

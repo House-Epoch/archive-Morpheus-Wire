@@ -41,5 +41,23 @@ class ChoreographyMovementContractTests(unittest.TestCase):
         for prefix in ("age_","arc_","mov_","xtr_","crd_"):
             self.assertIn(prefix,load)
 
+    def test_choreography_and_movement_emit_authored_provenance(self):
+        from storyatom.agents.roles import default_prompts, example_document
+        cho = default_prompts().authored_pack("choreography_agent")
+        mov = default_prompts().authored_pack("movement_action_agent")
+        self.assertIn("`stated` · `implied` · `required` · `authored`", cho)
+        self.assertIn("`stated` · `implied` · `required` · `authored`", mov)
+        self.assertIn("`authored_from[]`", cho)
+        self.assertIn("`authored_from[]`", mov)
+        self.assertIn("macro route architecture", cho)
+        cho_doc = __import__("json").loads(example_document("choreography_agent") or "{}")
+        mov_doc = __import__("json").loads(example_document("movement_action_agent") or "{}")
+        self.assertTrue(any(n.get("attested") == "authored" for n in cho_doc["nodes"]))
+        self.assertTrue(any(n.get("attested") == "authored" for n in mov_doc["nodes"]))
+        authored = next(n for n in cho_doc["nodes"] if n.get("attested") == "authored")
+        self.assertNotIn("extent", authored)
+        self.assertTrue(authored.get("warrant"))
+        self.assertTrue(authored.get("authored_from"))
+
 if __name__ == "__main__":
     unittest.main()

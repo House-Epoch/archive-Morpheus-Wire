@@ -547,4 +547,11 @@ If yes, consider dropping the weaker one.
 Trailer frames should earn their existence.
 DISCLOSURE CONTROL
 For every selected frame, understand how much story information it exposes.
-Classify internally as
+Classify internally as:
+
+- already-known — the audience already has this fact
+- newly-revealed — this frame is the first time they get it
+- spoiler-risk — it exposes a later turn too early
+- withheld — the story still hides it, so the frame must not show it
+
+Use the classification to keep or drop the candidate. Do not emit the label.

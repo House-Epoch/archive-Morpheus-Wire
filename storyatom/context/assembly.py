@@ -133,9 +133,10 @@ def build(
         Segment(SEG_SYSTEM, "generic system framing", GENERIC_SYSTEM, "never"),
         Segment(SEG_SOURCE, "normalized source", _source_text(grid), "project"),
     ]
-    expanded = _expand_text(store)
-    if expanded:
-        segments.append(Segment(SEG_EXPAND, "expanded story", expanded, "project"))
+    if policy.runs_expand_prompt():
+        expanded = _expand_text(store, run=getattr(policy, "run", "") or "")
+        if expanded:
+            segments.append(Segment(SEG_EXPAND, "expanded story", expanded, "project"))
     segments.append(
         Segment(SEG_POLICY, "resolved run policy", _policy_text(policy, grid), "project"),
     )
@@ -162,13 +163,18 @@ def build(
     )
 
 
-def _expand_text(store: "Store") -> str:
-    """The wave-0.5 `exp_main` body, or empty when expand has not run."""
-    try:
-        node = store.node("exp_main")
-    except Exception:
-        return ""
+def _expand_text(store: "Store", *, run: str = "") -> str:
+    """This run's wave-0.5 `exp_main` body, or empty when expand has not run.
+
+    A missing node is empty. Storage, scope, and deserialization errors
+    propagate — they are not "there was no expanded story." A leftover
+    `exp_main` from another run is also empty: Creative expansion must not
+    leak into a later STRICT (or any other) run.
+    """
+    node = store.node("exp_main")
     if node is None:
+        return ""
+    if run and node.run and node.run != run:
         return ""
     body = (node.body or "").strip()
     if not body:

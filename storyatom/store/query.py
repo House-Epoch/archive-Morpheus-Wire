@@ -453,9 +453,9 @@ def choreography_problems(store: Store) -> list[tuple[str, str]]:
     problems: list[tuple[str, str]] = []
     for node in store.nodes(prefix="cho_"):
         fields = node.fields or {}
-        if fields.get("attested") == "required" and fields.get("extent") is not None:
+        if fields.get("attested") in {"required", "authored"} and fields.get("extent") is not None:
             problems.append(
-                (node.cid, "a required bridge is at no row and carries an extent")
+                (node.cid, "a required or authored journey is at no source row and carries an extent")
             )
         for _, text in iter_strings(fields):
             named = {

@@ -78,6 +78,78 @@ class ExpandPromptDispatchTests(unittest.TestCase):
         source = payload.segment(SEG_SOURCE)
         self.assertLess(payload.user.index(source.text[:20]), payload.user.index("EXPANDED STORY"))
 
+    def test_leftover_expand_does_not_leak_into_a_strict_run(self) -> None:
+        from pathlib import Path
+
+        from storyatom.context.assembly import SEG_EXPAND, build
+        from storyatom.intake.grid import Grid
+        from storyatom.intake.normalize import reflow
+        from storyatom.store.db import Store
+        from storyatom.waves.spec import AGENTS
+
+        store = Store(Path(":memory:"), "expand-leak")
+        self.addCleanup(store.close)
+        store.write_node(
+            cid="exp_main", type="exp", wave="0.5",
+            authored_by="expand_prompt_agent", run="creative-run",
+            fields={},
+            body="Leftover expanded story from a prior Creative run.",
+        )
+        grid = Grid(rows=reflow("Sinatra wanted the song.\n", "sinatra.txt"), files=["sinatra.txt"])
+        policy = resolve_policy("strict", "feature-length", run="strict-run")
+        payload = build(
+            store=store, grid=grid, agent=AGENTS["chrono_agent"], policy=policy,
+            role_prompt="# chrono\nIndex.", output_mandate="# OUTPUT\nJSON.",
+        )
+        self.assertIsNone(payload.segment(SEG_EXPAND))
+        self.assertNotIn("Leftover expanded story", payload.user)
+
+    def test_expand_lookup_is_run_aware(self) -> None:
+        from pathlib import Path
+
+        from storyatom.context.assembly import SEG_EXPAND, build
+        from storyatom.intake.grid import Grid
+        from storyatom.intake.normalize import reflow
+        from storyatom.store.db import Store
+        from storyatom.waves.spec import AGENTS
+
+        store = Store(Path(":memory:"), "expand-run")
+        self.addCleanup(store.close)
+        store.write_node(
+            cid="exp_main", type="exp", wave="0.5",
+            authored_by="expand_prompt_agent", run="r1",
+            fields={},
+            body="Bowen walked from Martoni's to United Western.",
+        )
+        grid = Grid(rows=reflow("Sinatra wanted the song.\n", "sinatra.txt"), files=["sinatra.txt"])
+        other = resolve_policy("creative", "feature-length", run="r2")
+        payload = build(
+            store=store, grid=grid, agent=AGENTS["chrono_agent"], policy=other,
+            role_prompt="# chrono\nIndex.", output_mandate="# OUTPUT\nJSON.",
+        )
+        self.assertIsNone(payload.segment(SEG_EXPAND))
+
+    def test_expand_storage_errors_fail_closed(self) -> None:
+        from pathlib import Path
+        from unittest import mock
+
+        from storyatom.context import assembly
+        from storyatom.intake.grid import Grid
+        from storyatom.intake.normalize import reflow
+        from storyatom.store.db import Store
+        from storyatom.waves.spec import AGENTS
+
+        store = Store(Path(":memory:"), "expand-err")
+        self.addCleanup(store.close)
+        grid = Grid(rows=reflow("Sinatra wanted the song.\n", "sinatra.txt"), files=["sinatra.txt"])
+        policy = resolve_policy("creative", "feature-length", run="r1")
+        with mock.patch.object(store, "node", side_effect=RuntimeError("store unreadable")):
+            with self.assertRaises(RuntimeError):
+                assembly.build(
+                    store=store, grid=grid, agent=AGENTS["chrono_agent"], policy=policy,
+                    role_prompt="# chrono\nIndex.", output_mandate="# OUTPUT\nJSON.",
+                )
+
     def test_chrono_and_dlgx_receive_creative_feature_packs(self) -> None:
         from storyatom.agents.roles import default_prompts
 

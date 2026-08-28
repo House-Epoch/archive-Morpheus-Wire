@@ -31,7 +31,7 @@ Agent: `panel_agent`.
 | `motion_phase` | yes | `<mov_id> anticipation|execution|aftermath` |
 | `gutter_jump` | yes | what the reader supplies before this panel (`none` allowed) |
 | `source_events[]` | no | `chr_` ids this panel depicts |
-| `presence[]` | no | visible extras/crowds. Each `xtr_` is `{xtr_id, band, state}` copied from the `xtr_` node. Each `crd_` is `{crd_id}`. Bare id strings fail. |
+| `presence[]` | no | visible extras/crowds. Each `xtr_` is `{xtr_id, band}` copied from the `xtr_` node. Each `crd_` is `{crd_id}`. Bare id strings fail. Extras have no `state_` id — do not invent one. |
 | `edges[]` | yes | `belongs_to` page; `delivers` each `dialogue[].id`; `cites` each `source_events[]` `chr_` and the `mov_` in `motion_phase` |
 
 `dialogue[].lettering`: `balloon` / `whisper` / `shout` / `caption` / `thought` (etc). Key is `id`, never `cid`. When a claimed `dlgx_` replaces a source through `rewords`, place only the `dlgx_`.
@@ -70,7 +70,7 @@ Agent: `panel_agent`.
       "motion_phase": "mov_chr_0031_0001 anticipation",
       "gutter_jump": "none",
       "presence": [
-        {"xtr_id": "xtr_market_clerk", "band": "adult", "state": "Ink-stained wool coat, fastened high."}
+        {"xtr_id": "xtr_market_clerk", "band": "adult"}
       ],
       "edges": [
         {"to": "page_0021", "type": "belongs_to"},

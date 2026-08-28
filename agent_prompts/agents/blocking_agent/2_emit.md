@@ -75,7 +75,7 @@ Stage only who this camera sees. No `as before`. No light/sound.
       "cid": "frame_scene_0012_0001",
       "field": "position",
       "value": {
-        "staging": "Faces rad_180 -- the counter. cast_ren near side, weight forward on one hand pinning prop_ledger shut under the palm; clasp toward the far side. Rest of body above frame.",
+        "staging": "Faces rad_180 -- the counter. cast_ren near side, weight forward on one hand pinning prop_ledger shut under the palm; clasp toward the far side. Rest of body above frame. xtr_clerk_harbour stands mid behind the counter edge.",
         "mark": [
           {
             "subject": "cast_ren",
@@ -84,6 +84,14 @@ Stage only who this camera sees. No `as before`. No light/sound.
             "looking": "down at prop_ledger",
             "mark": "attested",
             "from": "mov_chr_0031_0001"
+          },
+          {
+            "subject": "xtr_clerk_harbour",
+            "placement": "mid behind the counter edge",
+            "facing": "front",
+            "looking": "toward cast_ren and the ledger",
+            "mark": "attested",
+            "from": "frame_scene_0012_0001 presence"
           },
           {
             "subject": "prop_ledger",

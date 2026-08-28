@@ -11,7 +11,7 @@ Agent: `choreography_agent`.
 - Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You mint
-`cho_` only -- ordinal, source order, zero-padded four (`cho_0001`). Never mint `chr_`, `cast_`, `xtr_`, `crd_`, `loc_`, `subloc_`, `prop_`. One call owns the whole namespace.
+`cho_` only -- ordinal journey order, zero-padded four (`cho_0001`). Never mint `chr_`, `cast_`, `xtr_`, `crd_`, `loc_`, `subloc_`, `prop_`. One call owns the whole namespace.
 
 ## Structure
 
@@ -26,11 +26,18 @@ Agent: `choreography_agent`.
 | `co_present[]` | yes | who else is there (include extras/crowds) |
 | `activity` | no | posture/basic activity when it establishes the next physical state |
 | `in_motion` | yes | true when speech continues while people move |
-| `attested` | yes | `stated` · `implied` · `required` |
-| `extent` | cond | row pair for stated/implied; **omit** on `required` bridges |
-| `evidence[]` | yes | `spk_` ids and/or row coords (and flanking `cho_` for required bridges) |
+| `attested` | yes | `stated` · `implied` · `required` · `authored` |
+| `extent` | cond | row pair for stated/implied; **omit** on `required` and `authored` |
+| `warrant` | cond | why this journey is the faithful realization; **required** on `authored` |
+| `authored_from[]` | cond | existing `cho_` / `loc_` / `subloc_` / identity ids this journey is built from; **required** on `authored` |
+| `evidence[]` | yes | `spk_` ids and/or row coords (flanking `cho_` for required; `authored_from` ids may repeat here) |
 
-Order nodes in source order. A `required` bridge is the thinnest claim: crossing happened, nothing else invented.
+Order nodes as the story-space journey, not as a mere source-row extract.
+
+- `stated` = directly established
+- `implied` = strongly inferable
+- `required` = minimal continuity bridge. Thinnest claim: crossing happened.
+- `authored` = deliberately constructed spatial/story journey under the active creative-freedom tier, through **existing** world pieces. No fake source extent. Do not invent foreign entities or rewrite canonical outcome.
 
 ## A worked answer — `choreography_agent`
 
@@ -88,6 +95,22 @@ Order nodes in source order. A `required` bridge is the thinnest claim: crossing
       "attested": "stated",
       "extent": [1448, 1460],
       "evidence": ["r1448-r1460"]
+    },
+    {
+      "cid": "cho_0045",
+      "tags": {"wave": "2.7", "kind": "extract", "authored_by": "choreography_agent", "attested": "authored", "freedom": "creative"},
+      "actors": ["cast_bowen"],
+      "from": "loc_martonis",
+      "to": "loc_united_western",
+      "path": "Leaves Martoni's, crosses nighttime Hollywood toward United Western, enters the studio complex.",
+      "relation": "Arrives at the complex looking for Sinatra.",
+      "co_present": [],
+      "activity": "On foot through the established streets between the two places.",
+      "in_motion": true,
+      "attested": "authored",
+      "warrant": "The story requires Bowen to leave Martoni's and reach Sinatra at United Western; those loc_ and cast_ already exist. The night crossing is the faithful journey through that established world, not a new place or person.",
+      "authored_from": ["loc_martonis", "loc_united_western", "cast_bowen", "cast_sinatra"],
+      "evidence": ["loc_martonis", "loc_united_western", "cast_bowen", "cast_sinatra"]
     }
   ],
   "edges": [],

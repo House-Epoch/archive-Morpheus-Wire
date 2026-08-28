@@ -255,6 +255,11 @@ def _clip_plan_problems(plan: dict[str, Any], frames: list[Any]) -> list[str]:
         if not isinstance(frame_rows, list) or not frame_rows:
             problems.append(f"{clip_id or f'clips[{index}]'} has no authored frames[]")
             continue
+        if len(frame_rows) > 3:
+            problems.append(
+                f"{clip_id or f'clips[{index}]'} frames[] has {len(frame_rows)} "
+                "frames; a clip may group 1–3 only"
+            )
 
         frame_ids: list[str] = []
         roles: list[str] = []

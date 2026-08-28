@@ -78,6 +78,8 @@ For example:
 
 Ren plants his left foot, turns through the hip and shoulder, and drives the right fist across Vale's jaw.
 
+That richer physical path is `attested: authored` when the source only names the punch. It realizes `chr_` "Ren punches Vale"; it does not mint a second punch or a different victim.
+
 Now the action has physical character.
 
 But do not stop there if the canonical event includes the impact and resulting reaction.

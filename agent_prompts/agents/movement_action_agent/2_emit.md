@@ -29,8 +29,10 @@ Agent: `movement_action_agent`.
 | `description` | yes | what the body does -- visible physical facts |
 | `performance` | yes | how -- manner under active Arc; not Arc prose copy |
 | `phases` | no | `{anticipation, execution, aftermath}` when they differ |
-| `attested` | yes | `stated` · `implied` · `required` |
-| `source` | cond | coordinate range when performance is in source; omit/empty when `required` |
+| `attested` | yes | `stated` · `implied` · `required` · `authored` |
+| `source` | cond | coordinate range when performance is in source; omit/empty when `required` or `authored` |
+| `warrant` | cond | why this physical realization is the existing action, not a new happening; **required** on `authored` |
+| `authored_from[]` | cond | owning `chr_` / `cho_` / `state_` / identity ids; **required** on `authored` |
 | `edges[]` | yes | graph links below |
 
 ### Required edges
@@ -109,6 +111,40 @@ Agent: `movement_action_agent`.
         {"to": "cast_ren", "type": "performed_by"},
         {"to": "state_ren_harbour_coat", "type": "in_state"},
         {"to": "prop_ledger", "type": "handles"}
+      ]
+    },
+    {
+      "cid": "mov_chr_0034_0001",
+      "tags": {
+        "wave": "3.5",
+        "kind": "compose",
+        "scope": "full-feature",
+        "authored_by": "movement_action_agent",
+        "chr": "chr_0034",
+        "actor": "cast_ren",
+        "freedom": "balanced"
+      },
+      "chr_events": ["chr_0034"],
+      "kind": "contact",
+      "actors": ["cast_ren", "cast_vale"],
+      "objects": [],
+      "from": "two paces off Vale, weight on the back foot",
+      "to": "the planted left foot, right fist recovered across the body",
+      "means": null,
+      "description": "Plants the left foot, turns through hip and shoulder, drives the right fist across Vale's jaw, recovers onto the planted foot.",
+      "performance": "Committed, short, no flourish; the force is in the hip, not a wind-up.",
+      "phases": {
+        "anticipation": "Left foot plants; shoulder loads.",
+        "execution": "Fist crosses the jaw.",
+        "aftermath": "Recovery step; Vale's head turns with the contact."
+      },
+      "attested": "authored",
+      "warrant": "chr_0034 is already the punch. Stance, weight shift, contact path, and recovery are how that existing action physically happens, not another happening.",
+      "authored_from": ["chr_0034", "cast_ren", "cast_vale"],
+      "edges": [
+        {"to": "chr_0034", "type": "performs_on"},
+        {"to": "cast_ren", "type": "performed_by"},
+        {"to": "cast_vale", "type": "performed_by"}
       ]
     }
   ],

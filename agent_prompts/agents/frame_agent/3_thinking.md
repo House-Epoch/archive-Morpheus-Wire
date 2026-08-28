@@ -729,7 +729,7 @@ Do not use cropping to evade identity binding.
 
 # EXTRAS AND CROWD PRESENCE
 
-Use `presence[]` for visible non-featured extras or crowds according to the exact available identities and states.
+Use `presence[]` for visible non-featured extras or crowds as `{xtr_id, band}` or `{crd_id}` copied from the roster node. Extras have no `state_` id. Do not invent one.
 
 Do not promote anonymous background presence into featured cast.
 

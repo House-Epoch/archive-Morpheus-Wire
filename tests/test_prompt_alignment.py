@@ -213,7 +213,7 @@ class FrameExampleEmphasisTests(unittest.TestCase):
             )
             self.assertTrue(fr.get("composition") or fr.get("focus"))
 
-    def test_example_presence_names_extra_band_and_state(self) -> None:
+    def test_example_presence_names_extra_band_without_invented_state(self) -> None:
         raw = example_document("frame_agent")
         assert raw is not None
         doc = json.loads(raw)
@@ -223,11 +223,12 @@ class FrameExampleEmphasisTests(unittest.TestCase):
             for row in fr.get("presence") or []
         ]
         extras = [row for row in rows if isinstance(row, dict) and row.get("xtr_id")]
-        self.assertTrue(extras, msg="worked frame must show an extra with band and state")
+        self.assertTrue(extras, msg="worked frame must show an extra with band")
         for row in extras:
             self.assertTrue(row["xtr_id"].startswith("xtr_"))
             self.assertTrue(row.get("band"))
-            self.assertTrue(row.get("state"))
+            self.assertNotIn("state", row)
+            self.assertFalse(str(row.get("state") or "").startswith("state_"))
 
     def test_cast_thinking_requires_the_same_field_set(self) -> None:
         text = default_prompts().role_text("cast_agent") or ""
@@ -253,6 +254,21 @@ class FrameExampleEmphasisTests(unittest.TestCase):
         self.assertIn("stateless still-image", text)
         self.assertIn("preserve exact cast, age, state, and condition bindings", text)
         self.assertIn("as before", text)
+
+
+class UnfinishedPromptFragmentTests(unittest.TestCase):
+    def test_aesthetic_thinking_sketch_is_closed_json(self) -> None:
+        text = _pack("aesthetic_agent")
+        self.assertIn('"kind": "implied"', text)
+        self.assertIn("no trailing fragment", text)
+
+    def test_cuts_thinking_finishes_disclosure_classes(self) -> None:
+        text = _pack("cuts_agent")
+        self.assertIn("already-known", text)
+        self.assertIn("newly-revealed", text)
+        self.assertIn("spoiler-risk", text)
+        self.assertIn("withheld", text)
+        self.assertNotRegex(text, r"Classify internally as\s*$")
 
 
 class DeadOverlayTests(unittest.TestCase):
@@ -310,6 +326,13 @@ class BlockingFacingLookingTests(unittest.TestCase):
                 self.assertIsInstance(looking, str)
                 self.assertTrue(looking.strip(), msg=f"{sub} empty looking")
         self.assertGreaterEqual(people, 1, msg="example should show at least one person mark")
+        subjects = {
+            str(entry.get("subject") or "")
+            for patch in doc.get("patches") or []
+            if patch.get("field") == "position"
+            for entry in (patch.get("value") or {}).get("mark") or []
+        }
+        self.assertIn("xtr_clerk_harbour", subjects)
 
     def test_example_staging_re_emits_view_and_writes_only_the_visible(self) -> None:
         raw = example_document("blocking_agent")

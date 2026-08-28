@@ -26,7 +26,7 @@ Agent: `frame_agent`.
 | `shot` | yes | `wide` / `full` / `medium` / `close` / `detail` |
 | `angle` | yes | level / low / high / over-shoulder |
 | `cast_age_state[]` | yes | structured `{cast_id, age_id, state_id, condition_state_ids}` for featured cast in shot |
-| `presence[]` | yes | visible extras/crowds (may be empty). Each `xtr_` is `{xtr_id, band, state}` copied from the `xtr_` node. Each `crd_` is `{crd_id}`. |
+| `presence[]` | yes | visible extras/crowds (may be empty). Each `xtr_` is `{xtr_id, band}` copied from the `xtr_` node. Each `crd_` is `{crd_id}`. Extras have no `state_` id — Body Roster appearance/dress lives on the `xtr_` itself. Do not invent a `state_`. |
 | `prop_state[]` | yes | structured `{prop_id, mode_id}` in shot |
 | `motion_phase` | yes | `<mov_id> anticipation|execution|aftermath` |
 | `composition` | yes | frozen visible arrangement at the sampled instant; relational placement prose, not motion-through-time and not coordinates |
@@ -66,7 +66,7 @@ Neutral base only -- no light/weather/mood/sound/blocking.
         {"cast_id": "cast_ren", "age_id": "age_ren_grown", "state_id": "state_ren_walked_the_sea_wall", "condition_state_ids": []}
       ],
       "presence": [
-        {"xtr_id": "xtr_clerk_harbour", "band": "mid", "state": "state_clerk_oilskin_duty"}
+        {"xtr_id": "xtr_clerk_harbour", "band": "adult"}
       ],
       "prop_state": [{"prop_id": "prop_ledger", "mode_id": "mode_ledger_shut"}],
       "motion_phase": "mov_chr_0031_0001 execution",

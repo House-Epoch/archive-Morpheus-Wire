@@ -321,15 +321,15 @@ Speech capacity is a hard constraint.
 
 # SPEECH TAKES REAL TIME
 
-Treat speech as occupying exclusive playable time.
+Treat speech as occupying real playable time.
 
 If a speech row contains the equivalent of a full spoken slot under `emit.md`, provide that amount of time.
 
 Do not assume characters can deliver dialogue unnaturally quickly merely to fit a preferred clip length.
 
-Likewise, do not stack two dialogue rows over the same seconds.
+Speech is sequential **unless** canonical dialogue or performance already establishes interruption or overlap. When Chrono, speech tags, or the acting ledger show two people speaking at once, or one cutting the other off, keep that overlap on the same clip clock. Do not serialize overlapping speech, and do not split a clip merely to force exclusive turns.
 
-Speech plays sequentially.
+A general free-for-all overlap is not allowed. Overlap is allowed when the canon already has it.
 
 ---
 

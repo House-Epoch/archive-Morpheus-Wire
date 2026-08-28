@@ -1626,4 +1626,16 @@ A conceptual result might resemble:
   "advancements":
     "Native capability is concentrated in ecological knowledge, biological relationships, material selection, navigation and forms precisely adapted to local bodies and organisms. Human capability supports interstellar transport, controlled habitation, heavy extraction, powered flight, standardized manufacture and machinery able to impose operational conditions at enormous scale.",
 
-  "
+  "principles": [
+    "living structure stays visible after refinement",
+    "human gear shows the seals and interfaces it needs to survive"
+  ],
+
+  "restraint": "Refuses to treat native life as decoration; refuses hidden human infrastructure; refuses a generic sci-fi chrome overlay.",
+
+  "evidence": ["r0001-r0040"],
+
+  "kind": "implied"
+}
+
+That sketch is internal reasoning only. The real emit is the `aes_main` envelope in `emit.md` — complete JSON, no trailing fragment.

@@ -37,11 +37,7 @@ Mint nothing. Patch `video_{first approved frame cid}` — the mailbox for this 
 
 The canonical `spk_` / `dlgx_` node remains the only source of exact words for each scheduled line.
 
-### Reference `role` (closed)
-
-`opening_anchor` · `intermediate_anchor` · `terminal_anchor` · `cast_identity` · `extra_identity` · `location_reference` · `cast_state` · `prop_state` · `prop_reference`
-
-Prefer `prop_state` for prop/mode appearance plates.
+This plan has no `references[]`. Image-conditioning roles (`prop_state`, `cast_state`, location plates) belong to Clip Planner.
 
 ## A worked answer — `video_acting_agent`
 

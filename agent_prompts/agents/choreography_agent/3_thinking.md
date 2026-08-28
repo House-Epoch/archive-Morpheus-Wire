@@ -3,8 +3,8 @@ You MUST:
 - output only fields declared by `emit.md`
 - mint only `cho_` identifiers
 - preserve all existing registry identifiers exactly
-- order nodes in source order
-- distinguish `stated`, `implied`, and `required` truth correctly
+- order nodes as the story-space journey
+- distinguish `stated`, `implied`, `required`, and `authored` truth correctly
 - use only established `loc_` and `subloc_` identities
 - preserve exact cast, extra, and crowd identities
 - provide evidence required by the contract
@@ -263,7 +263,7 @@ The purpose here is:
 
 # SOURCE ORDER
 
-Read the source chronologically and emit choreography in source order.
+Read the whole story and world context, then emit choreography in journey order.
 
 The choreography sequence should reveal the evolving physical configuration of the story.
 
@@ -292,7 +292,7 @@ Story order is the organizing principle.
 
 # READ THE WHOLE SOURCE BEFORE FINALIZING
 
-Although nodes are emitted in source order, understand the complete source before committing to ambiguous spatial inference.
+Although nodes are emitted in journey order, understand the complete story and established world before committing to an ambiguous spatial inference.
 
 Later material may reveal:
 
@@ -388,7 +388,32 @@ unless separately supported.
 
 The contract is explicit:
 
-> **A required bridge is the thinnest claim: crossing happened, nothing else invented.**
+> **A required bridge is the thinnest claim: crossing happened.**
+
+Do not use `required` to hide a deliberately constructed route. That is `authored`.
+
+---
+
+# AUTHORED
+
+Use `attested: authored` when the active freedom tier lets you construct the spatial/story journey through **already established** places and people.
+
+`authored` is not implication. Implication is still strongly inferable from source behavior. `authored` is the route you deliberately build so Chrono inherits a macro journey, not five isolated snapshots.
+
+Example:
+
+The story needs Bowen to leave Martoni's and reach Sinatra at United Western. Those `loc_` and `cast_` already exist. The night crossing, the studio entrance, and the finding are a contextually faithful realization.
+
+That is one `authored` journey (or a short chain of them), with `warrant` and `authored_from[]`, and **no fake source extent**.
+
+Do NOT:
+
+- invent a foreign person, extra, crowd, or place
+- mint a new `loc_` / `cast_` / `prop_`
+- rewrite who arrives, who is found, or what the story outcome is
+- label an authored route `implied` to dodge the field
+
+Your freedom is the journey through established world pieces.
 
 Respect that ruthlessly.
 

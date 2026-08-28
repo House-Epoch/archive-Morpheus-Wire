@@ -1260,7 +1260,14 @@ class WaveRunner:
         from storyatom.package.speech_tags import speech_tags_for_dialogue
 
         scope = self.policy.scope.name
-        expanded = self.store.node("exp_main")
+        expanded = None
+        if self.policy.runs_expand_prompt():
+            candidate = self.store.node("exp_main")
+            run = self.run_id or getattr(self.policy, "run", "") or ""
+            if candidate is not None and (
+                not run or not candidate.run or candidate.run == run
+            ):
+                expanded = candidate
         identities = [
             node
             for prefix in (

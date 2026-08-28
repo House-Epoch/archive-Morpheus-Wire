@@ -197,7 +197,47 @@ class VideoV2ContractTests(unittest.TestCase):
         self.assertIn("effective dialogue", planner)
         self.assertIn("open a new clip", planner)
         self.assertIn("`speech[]`", planner)
+        self.assertIn("canonical dialogue or performance already establishes interruption or overlap", planner)
         self.assertIn("15 words = 10 seconds", acting)
+        self.assertNotIn("### Reference `role` (closed)", acting)
+        self.assertIn("This plan has no `references[]`", acting)
+        self.assertIn("You do not describe body movement through space, build clips, or direct cuts", acting)
+
+    def test_clip_plan_rejects_more_than_three_frames(self) -> None:
+        from types import SimpleNamespace
+
+        from storyatom.package.video_contract import _clip_plan_problems
+
+        frames = [
+            SimpleNamespace(
+                cid=f"frame_scene_0001_{index:04d}",
+                fields={"container_id": "scene_0001", "delivery_order": index},
+            )
+            for index in range(1, 5)
+        ]
+        roles = ("opening_anchor", "intermediate_anchor", "intermediate_anchor", "terminal_anchor")
+        plan = {
+            "format": "storyatom.video_clip_plan.v2",
+            "container_id": "scene_0001",
+            "clip_count": 1,
+            "clips": [
+                {
+                    "clip_id": "clip_scene_0001_0001",
+                    "sequence": 1,
+                    "frames": [
+                        {"frame_id": frame.cid, "role": role, "order": index}
+                        for index, (frame, role) in enumerate(zip(frames, roles), start=1)
+                    ],
+                    "references": {"required": [], "optional": []},
+                    "primary_duration_s": 8,
+                    "extension_budget_s": 0,
+                    "speech": [],
+                    "tail_state": {"intent": "hold"},
+                }
+            ],
+        }
+        problems = _clip_plan_problems(plan, frames)
+        self.assertTrue(any("1–3" in item for item in problems))
 
     def test_planner_speech_on_extension_requires_budget(self) -> None:
         from storyatom.package.video_contract import video_agent_intake_problems
