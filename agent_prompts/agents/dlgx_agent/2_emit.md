@@ -29,7 +29,7 @@ Agent: `dlgx_agent`.
 | `delivery` | yes | performance manner specific to the moment |
 | `ambient` | no | true only for incidental extra/crowd texture |
 | `rewords` | no | exact `spk_` id when this line provides/revises words for an existing extracted speech tag |
-| `freedom` | yes | `balanced` · `creative` |
+| `freedom` | yes | copy this run's freedom tier (`balanced` · `creative`) |
 | `evidence[]` | yes | honest supporting source coords; may be empty for graph-authored wording |
 | `warrant` | yes | canonical authority for this line |
 | `edges[]` | yes | exactly one `belongs_to` -> `chr_id` |
@@ -47,7 +47,7 @@ Agent: `dlgx_agent`.
   "nodes": [
     {
       "cid": "dlgx_chr_0005_0001",
-      "tags": {"wave": "3.2", "kind": "compose", "scope": "short-film", "authored_by": "dlgx_agent", "freedom": "balanced"},
+      "tags": {"wave": "3.2", "kind": "compose", "scope": "short-film", "authored_by": "dlgx_agent", "freedom": "creative"},
       "speaker": "cast_bowen",
       "addressee": ["cast_dean"],
       "text": "Frank needs the room. Give me an hour.",
@@ -55,14 +55,14 @@ Agent: `dlgx_agent`.
       "seq": 1,
       "mode": "spoken",
       "delivery": "urgent and direct, keeping the request operational rather than theatrical",
-      "freedom": "balanced",
+      "freedom": "creative",
       "evidence": [],
       "warrant": "chr_0005 canonically establishes Bowen asking Dean to yield an hour of booked studio time.",
       "edges": [{"to": "chr_0005", "type": "belongs_to"}]
     },
     {
       "cid": "dlgx_chr_0006_0001",
-      "tags": {"wave": "3.2", "kind": "compose", "scope": "short-film", "authored_by": "dlgx_agent", "freedom": "balanced"},
+      "tags": {"wave": "3.2", "kind": "compose", "scope": "short-film", "authored_by": "dlgx_agent", "freedom": "creative"},
       "speaker": "cast_dean",
       "addressee": ["cast_bowen"],
       "text": "Take it. One hour.",
@@ -70,7 +70,7 @@ Agent: `dlgx_agent`.
       "seq": 1,
       "mode": "spoken",
       "delivery": "brief, decisive, with no negotiation after the decision",
-      "freedom": "balanced",
+      "freedom": "creative",
       "evidence": [],
       "warrant": "chr_0006 canonically establishes Dean agreeing to yield the studio hour.",
       "edges": [{"to": "chr_0006", "type": "belongs_to"}]

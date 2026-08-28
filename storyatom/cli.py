@@ -173,7 +173,7 @@ def _parser() -> argparse.ArgumentParser:
     p_intake.add_argument(
         "--expand-prompt",
         action="store_true",
-        help="Run expand_prompt_agent (wave 0.5) before Wave 1. Bypassed under STRICT.",
+        help="Run expand_prompt_agent (wave 0.5) before Wave 1. Implied for CREATIVE film scopes. Bypassed under STRICT.",
     )
 
     p_run = sub.add_parser("run", help="Run waves against an intaken project")

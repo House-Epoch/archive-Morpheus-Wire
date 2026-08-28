@@ -21,6 +21,21 @@ class ExpandPromptDispatchTests(unittest.TestCase):
         self.assertFalse(policy.runs_expand_prompt())
         self.assertEqual(agents_for("0.5", policy), [])
 
+    def test_creative_film_dispatches_without_the_flag(self) -> None:
+        for scope in ("full-feature", "feature-length", "short-film"):
+            with self.subTest(scope=scope):
+                policy = resolve_policy("creative", scope)
+                self.assertFalse(policy.expand_prompt)
+                self.assertTrue(policy.runs_expand_prompt())
+                names = [spec.name for spec in agents_for("0.5", policy)]
+                self.assertEqual(names, ["expand_prompt_agent"])
+
+    def test_creative_non_film_stays_opt_in(self) -> None:
+        for scope in ("comic", "trailer"):
+            with self.subTest(scope=scope):
+                policy = resolve_policy("creative", scope)
+                self.assertFalse(policy.runs_expand_prompt())
+
     def test_enabled_balanced_dispatches_one_agent(self) -> None:
         policy = resolve_policy("balanced", "short-film", expand_prompt=True)
         self.assertTrue(policy.runs_expand_prompt())
@@ -33,13 +48,54 @@ class ExpandPromptDispatchTests(unittest.TestCase):
         self.assertFalse(policy.runs_expand_prompt())
         self.assertEqual(agents_for("0.5", policy), [])
 
+    def test_expanded_story_lands_after_source_in_payloads(self) -> None:
+        from pathlib import Path
+
+        from storyatom.context.assembly import SEG_EXPAND, SEG_SOURCE, build
+        from storyatom.intake.grid import Grid
+        from storyatom.intake.normalize import reflow
+        from storyatom.store.db import Store
+        from storyatom.waves.spec import AGENTS
+
+        store = Store(Path(":memory:"), "expand-test")
+        self.addCleanup(store.close)
+        store.write_node(
+            cid="exp_main", type="exp", wave="0.5",
+            authored_by="expand_prompt_agent", run="r1",
+            fields={},
+            body="Bowen walked from Martoni's to United Western.",
+        )
+        grid = Grid(rows=reflow("Sinatra wanted the song.\n", "sinatra.txt"), files=["sinatra.txt"])
+        policy = resolve_policy("creative", "feature-length", expand_prompt=True)
+        payload = build(
+            store=store, grid=grid, agent=AGENTS["chrono_agent"], policy=policy,
+            role_prompt="# chrono\nIndex.", output_mandate="# OUTPUT\nJSON.",
+        )
+        expanded = payload.segment(SEG_EXPAND)
+        self.assertIsNotNone(expanded)
+        self.assertIn("EXPANDED STORY", expanded.text)
+        self.assertIn("Bowen walked from Martoni's", expanded.text)
+        source = payload.segment(SEG_SOURCE)
+        self.assertLess(payload.user.index(source.text[:20]), payload.user.index("EXPANDED STORY"))
+
+    def test_chrono_and_dlgx_receive_creative_feature_packs(self) -> None:
+        from storyatom.agents.roles import default_prompts
+
+        policy = resolve_policy("creative", "feature-length")
+        prompts = default_prompts()
+        for agent in ("chrono_agent", "dlgx_agent"):
+            with self.subTest(agent=agent):
+                text = prompts.role_prompt(agent, policy)
+                self.assertIn("CREATIVE FREEDOM = CREATIVE", text)
+                self.assertIn("SCOPE = FEATURE-LENGTH", text)
+
     def test_emit_is_one_named_prose_node(self) -> None:
         from storyatom.agents.roles import default_prompts
 
         pack = default_prompts().authored_pack("expand_prompt_agent")
         self.assertIn("always `exp_main`", pack)
-        self.assertIn("There is no second node, no numbered option", pack)
-        self.assertIn("Using `exp_0001`", pack)
+        self.assertIn("No second node, no numbered options", pack)
+        self.assertIn("Never mint `exp_0001`", pack)
 
 
 if __name__ == "__main__":

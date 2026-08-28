@@ -43,7 +43,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from storyatom import canon
 from storyatom.intake.span import Span, find_spans
@@ -160,6 +160,44 @@ def registry(store: Store, prefix: str, *, scope: str | None = None) -> list[Nod
     return nodes
 
 
+# Field names that open with a namespace prefix (`evt_id`, `cast_identity`,
+# `beat_agent`, `chr_events`) are schema labels, not pointers. `find_cids`
+# still reads them as ids if they are walked as dict keys. Values and maps
+# keyed by a real instance cid (`state_ren_dry`, `cast_jones_implied`) stay.
+_SCHEMA_CID_BODIES = frozenset({
+    "id", "ids", "identity", "agent", "events", "state", "states",
+    "reference", "age_state", "trigger",
+})
+
+
+def _is_instance_cid_key(key: str) -> bool:
+    hits = canon.find_cids(key)
+    if len(hits) != 1:
+        return False
+    start, end, cid = hits[0]
+    if start != 0 or end != len(key):
+        return False
+    ns = canon.namespace_for(cid)
+    if ns is None:
+        return False
+    return cid[len(ns.prefix):] not in _SCHEMA_CID_BODIES
+
+
+def _pointer_strings(value: Any, path: str = "") -> Iterable[tuple[str, str]]:
+    """String values, plus dict keys that are themselves instance cids."""
+    if isinstance(value, str):
+        yield (path, value)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            here = f"{path}.{key}" if path else str(key)
+            if isinstance(key, str) and _is_instance_cid_key(key):
+                yield (here, key)
+            yield from _pointer_strings(item, here)
+    elif isinstance(value, (list, tuple)):
+        for index, item in enumerate(value):
+            yield from _pointer_strings(item, f"{path}[{index}]")
+
+
 def dangling(store: Store) -> list[Dangling]:
     """Every edge and every inline id pointing at a cid no node declares.
 
@@ -181,7 +219,7 @@ def dangling(store: Store) -> list[Dangling]:
 
     for node in store.nodes():
         seen: set[tuple[str, str, str]] = set()
-        for path, text in iter_strings(node.fields):
+        for path, text in _pointer_strings(node.fields):
             for _, _, cid in canon.find_cids(text):
                 if cid in known:
                     continue

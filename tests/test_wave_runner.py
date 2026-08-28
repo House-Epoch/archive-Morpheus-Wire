@@ -1071,8 +1071,8 @@ class TestChunkHandoff(RunnerTestCase):
 
     Wave 7 patches three disjoint fields (position/bearing, light/weather, sound).
     P10 removed `state_tracker_agent`; appearance continuity is derived via
-    `state_.cause` / `applies` → `applies_over` → `chr_`. Blocking still gets a
-    boundary-frame handoff; atmosphere and sfx remain pure-parallel.
+    `state_.cause` / `applies` → `applies_over` → `chr_`.     Blocking chains on the predecessor chunk's exit state; atmosphere and sfx
+    remain pure-parallel.
     """
 
     def seed(self, chunks: int = 3) -> None:
@@ -1117,41 +1117,38 @@ class TestChunkHandoff(RunnerTestCase):
     def test_state_tracker_is_no_longer_on_the_roster(self) -> None:
         """Appearance continuity is a graph walk (state → chr), not a chained lens."""
         self.assertNotIn("state_tracker_agent", AGENTS)
-        self.assertNotIn("exit_state", {s.chunk_handoff for s in AGENTS.values()})
+        self.assertEqual(
+            {s.name for s in AGENTS.values() if s.chunk_handoff == "exit_state"},
+            {"blocking_agent"},
+        )
 
-    # ---- the boundary-frame lens ----------------------------------------
+    # ---- the exit-state lens ----------------------------------------
 
-    def test_blocking_gets_the_boundary_frame_and_stays_parallel(self) -> None:
-        """Wave 6 wrote every frame before wave 7 opened, so this costs nothing."""
+    def test_blocking_chains_on_the_predecessor_exit_state(self) -> None:
+        """Blocking must see the previous chunk's closing position/bearing."""
         self.seed()
         runner = self.runner(self.patcher("position", "frame-left"))
 
         self.run_async(runner.run_agent(AGENTS["blocking_agent"]))
 
-        # Primed, then the rest went out together: the handoff serialises nothing.
         self.assertEqual(self.client.peak_while_priming, 1)
-        self.assertGreater(self.client.peak, 1)
+        self.assertEqual(self.client.peak, 1)
         second = self.slice_of(self.client.prompts[1][1])
         self.assertIn("THE CHUNK BEFORE YOURS", second)
+        self.assertIn("closing state", second)
 
-    def test_the_boundary_frame_is_shown_as_wave_six_composed_it(self) -> None:
-        """Its `position` is being written right now by a call this one cannot see.
-
-        Carrying it would make one chunk's slice depend on which other chunk
-        answered first — an agent told it is blind to its siblings, handed a
-        partial view of exactly their output.
-        """
+    def test_the_boundary_frame_carries_this_lens_closing_state(self) -> None:
+        """The predecessor call's position is the inherited exit, not a sibling race."""
         self.seed()
-        self.store.patch_field(
-            "frame_0001", "position", "already patched", author="blocking_agent",
-            run="run1", kind="write",
-        )
         runner = self.runner(self.patcher("position", "frame-left"))
 
         self.run_async(runner.run_agent(AGENTS["blocking_agent"]))
 
-        for _, user in self.client.prompts:
-            self.assertNotIn("already patched", self.slice_of(user))
+        first = self.slice_of(self.client.prompts[0][1])
+        second = self.slice_of(self.client.prompts[1][1])
+        self.assertNotIn("position: frame-left", first.split("THE CHUNK BEFORE YOURS")[0])
+        self.assertIn("position: frame-left", second)
+        self.assertIn("closing state", second)
 
     # ---- the two that are handed nothing ---------------------------------
 
@@ -1321,10 +1318,10 @@ class TestWorkingSet(RunnerTestCase):
     def test_the_agent_s_own_load_bearing_column_is_the_bound(self) -> None:
         """Context Assembly §2's column, made operative rather than advisory.
 
-        `blocking_agent` is load-bearing on `frame_`, `mov_`, `loc_` and the
-        source. Its chunk names a `cast_` and a `dlg_` as well, and neither is
-        on its list, so neither is resolved for it — the registries above still
-        carry both.
+        `blocking_agent` is load-bearing on frames, motion, place, identity,
+        continuing state, and the source. Dialogue extraction is not on that
+        list, so a `dlg_` line is not resolved into the working set — the
+        registries above still carry it.
         """
         self.seed_scene()
         self.store.write_node(
@@ -1339,8 +1336,8 @@ class TestWorkingSet(RunnerTestCase):
         first = self.slice_of(self.client.prompts[0][1])
         self.assertIn("she turns from the water", first)     # mov_, on the list
         self.assertIn("The dock", first)                     # loc_, on the list
+        self.assertIn("oilskin", first)                      # state_, on the list
         self.assertNotIn("Get off my dock", first)           # dlg_, not on it
-        self.assertNotIn("oilskin", first)                   # state_, not on it
 
     def test_waves_below_five_are_handed_their_subject_and_nothing_more(self) -> None:
         """`arc_agent` is one call over the whole cast; no per-subject working set."""
@@ -2735,17 +2732,13 @@ class FreedomTagTests(unittest.TestCase):
         tags = _tags(AGENTS["dlgx_agent"], {}, "comic", "creative")
         self.assertEqual(tags["freedom"], "creative")
 
-    def test_the_agent_refines_the_default(self) -> None:
-        # Not a disagreement to report — a refinement. A line that rewords one the
-        # source quoted was authorised by the BALANCED rule even on a CREATIVE
-        # run, because the tier a line was authorised under is a property of the
-        # line rather than of the run.
+    def test_the_run_tier_wins_over_the_emitted_field(self) -> None:
         from storyatom.agents.runner import _tags
         from storyatom.waves.spec import AGENTS
 
         item = {"tags": {"freedom": "balanced"}}
         tags = _tags(AGENTS["dlgx_agent"], item, "comic", "creative")
-        self.assertEqual(tags["freedom"], "balanced")
+        self.assertEqual(tags["freedom"], "creative")
 
     def test_an_ungated_agent_carries_no_freedom_tag(self) -> None:
         from storyatom.agents.runner import _tags

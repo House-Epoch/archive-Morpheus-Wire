@@ -1221,14 +1221,14 @@ def _tags(
     }
     if scope:
         tags[_SCOPE_TAG] = scope
-    if freedom:
-        tags[_FREEDOM_TAG] = freedom
     given = item.get(TAGS_KEY)
     if isinstance(given, dict):
         for key, value in given.items():
             tags[str(key)] = (
                 value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
             )
+    if freedom:
+        tags[_FREEDOM_TAG] = freedom
     return tags
 
 

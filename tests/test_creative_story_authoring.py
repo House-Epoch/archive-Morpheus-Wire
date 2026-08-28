@@ -64,38 +64,28 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
 
     def test_balanced_teaches_causal_expansion_and_role_ownership(self) -> None:
         text = _prompt("thematic_agent", "balanced")
-        self.assertIn("CREATIVE FREEDOM = BALANCED", text)
-        self.assertIn("faithful story-expansion tier", text)
+        self.assertIn("CREATIVE_FREEDOM= BALANCED", text)
+        self.assertIn("primary narrative truth and intended direction", text)
         self.assertIn(
-            "want / need -> pressure -> choice -> consequence -> changed condition",
+            "How would this moment reasonably and contextually happen if it were fully written?",
             text,
         )
-        self.assertIn("### `thematic_agent`", text)
-        self.assertIn("story architecture", text)
-        self.assertIn("upstream authored graph truth", text)
-        self.assertIn("semantic latitude only", text)
+        self.assertIn("Be faithful to the original story", text)
 
     def test_balanced_may_expand_substantially_without_replacing_identity(self) -> None:
         text = _prompt("chrono_agent", "balanced")
-        self.assertIn("author substantial original material", text)
-        self.assertIn(
-            "BALANCED may enlarge the story without changing which story it fundamentally is",
-            text,
-        )
-        self.assertIn("Secondary-thread permission", text)
-        self.assertIn("new canonical story events", text)
-        self.assertIn("Source identity is the anchor; scope is the capacity", text)
-        self.assertIn("generous with depth and conservative with identity", text)
+        self.assertIn("allowing substantial contextual invention", text)
+        self.assertIn("do not casually replace the story with a different one", text)
+        self.assertIn("missing connective events", text)
+        self.assertIn("Where story progression is thin", text)
+        self.assertIn("the fuller story it naturally implies", text)
 
     def test_balanced_names_both_failure_modes(self) -> None:
         text = _prompt("thematic_agent", "balanced")
-        self.assertIn("Failure 1: timid fidelity", text)
-        self.assertIn(
-            "What does this source imply, summarize, skip, or emotionally promise",
-            text,
-        )
-        self.assertIn("Failure 2: faithful-looking drift", text)
-        self.assertIn("is the source's original dramatic center more visible, or less", text)
+        self.assertIn("Do not treat every omitted detail as sacred absence", text)
+        self.assertIn("do not casually replace the story with a different one", text)
+        self.assertIn("character identity", text)
+        self.assertIn("explicit outcomes", text)
 
     def test_creative_explicitly_makes_existing_owners_coauthors(self) -> None:
         checks = {
@@ -291,7 +281,7 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
 
     def test_freedom_prompt_arrives_after_the_canonical_role(self) -> None:
         text = _prompt("chrono_agent", "creative")
-        self.assertLess(text.index("# chrono_agent"), text.index("CREATIVE FREEDOM = CREATIVE"))
+        self.assertLess(text.index("CHRONO AGENT"), text.index("CREATIVE FREEDOM = CREATIVE"))
         self.assertLess(
             text.index("CREATIVE FREEDOM = CREATIVE"),
             text.index("# THE STANDING INSTRUCTION"),

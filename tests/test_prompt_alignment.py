@@ -164,6 +164,7 @@ class BeatLoadBearingTests(unittest.TestCase):
         self.assertIn("dlgx_", row.load_bearing)
         self.assertNotIn("dlg_", row.load_bearing)
         self.assertIn("mov_", row.load_bearing)
+        self.assertTrue({"cast_", "xtr_", "crd_", "loc_", "subloc_", "prop_"}.issubset(row.load_bearing))
 
 
 class BeatExampleUnevenWeightTests(unittest.TestCase):

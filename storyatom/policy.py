@@ -74,6 +74,7 @@ from storyatom.budget import derive as derive_budget
 
 FREEDOM_KEYS = ("strict", "balanced", "creative")
 SCOPE_KEYS = ("full-feature", "feature-length", "short-film", "comic", "trailer")
+FILM_SCOPES = frozenset({"full-feature", "feature-length", "short-film"})
 
 # May lines be written for a moment the source only narrated — and if so, which
 # narrated moments? Three answers, because the middle one is a real position and
@@ -563,16 +564,27 @@ class RunPolicy:
     # total and already tested. Zero means no budget was submitted, which is the
     # same state as never having had the field.
     frame_budget: int = 0
-    # Optional pre-canonical prose expansion. Off by default. STRICT never
-    # runs it even when the intake flag is set — the original source proceeds.
+    # Optional pre-canonical prose expansion. Off by default for STRICT and
+    # BALANCED. CREATIVE film scopes dispatch it even when the intake flag is
+    # unset — a short seed should become story surface before world/index.
+    # STRICT never runs it, even when the flag is set.
     expand_prompt: bool = False
 
     def runs_expand_prompt(self) -> bool:
         """Whether wave 0.5 `expand_prompt_agent` is dispatched.
 
-        Requires an explicit intake/run enable and a non-STRICT freedom tier.
+        STRICT never expands. An explicit `--expand-prompt` enables it on
+        BALANCED (and CREATIVE non-film). CREATIVE film scopes expand by
+        default so Chrono is not asked to turn a short seed into a feature.
         """
-        return bool(self.expand_prompt) and self.freedom.tier != "strict"
+        if self.freedom.tier == "strict":
+            return False
+        if self.expand_prompt:
+            return True
+        return (
+            self.freedom.tier == "creative"
+            and self.scope.name in FILM_SCOPES
+        )
 
     # ---- the budget ----------------------------------------------------
 
