@@ -18,6 +18,7 @@ must not take the typed-v2 path, or Whisper repair is skipped after the stitch.
 from __future__ import annotations
 
 import dataclasses
+import logging
 import math
 import os
 import shutil
@@ -40,6 +41,7 @@ from pipeline.runtime.streaming import _stream_subprocess
 
 
 DialogueExtensionContext = phase6_video_extension.DialogueExtensionContext
+LOGGER = logging.getLogger(__name__)
 
 _SKILLS_DIR = Path(__file__).resolve().parents[1] / "agent" / "skills"
 _V2_CONTINUATION_MARKER = "[CONTINUATION WINDOW]"
@@ -193,19 +195,29 @@ def trim_clip_to_logical_seconds(
         return
     probe = run_ffprobe_fn or run_ffprobe
     encode = run_ffmpeg_fn or run_ffmpeg
-    result = probe(
-        [
-            "-v",
-            "error",
-            "-show_entries",
-            "format=duration",
-            "-of",
-            "default=noprint_wrappers=1:nokey=1",
-            str(clip_path),
-        ],
-        step_label="logical duration trim probe",
-        timeout=10,
-    )
+    try:
+        result = probe(
+            [
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+                str(clip_path),
+            ],
+            step_label="logical duration trim probe",
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        # Transport completion must survive a replica missing optional media
+        # tools. Keep the valid merged clip and surface a bounded warning.
+        LOGGER.warning(
+            "logical_duration_trim_probe_unavailable clip=%s error_type=%s",
+            clip_path,
+            type(exc).__name__,
+        )
+        return
     try:
         physical = float((result.stdout or "").strip() or 0.0)
     except (TypeError, ValueError):
@@ -213,23 +225,31 @@ def trim_clip_to_logical_seconds(
     if physical <= logical_s + 0.05:
         return
     staged = clip_path.with_name(f"{clip_path.stem}.logical-trim{clip_path.suffix}")
-    encode(
-        [
-            "-y",
-            "-i",
-            str(clip_path),
-            "-t",
-            f"{logical_s:.3f}",
-            "-c:v",
-            "libx264",
-            "-c:a",
-            "aac",
-            "-movflags",
-            "+faststart",
-            str(staged),
-        ],
-        step_label="logical duration trim",
-    )
+    try:
+        encode(
+            [
+                "-y",
+                "-i",
+                str(clip_path),
+                "-t",
+                f"{logical_s:.3f}",
+                "-c:v",
+                "libx264",
+                "-c:a",
+                "aac",
+                "-movflags",
+                "+faststart",
+                str(staged),
+            ],
+            step_label="logical duration trim",
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        LOGGER.warning(
+            "logical_duration_trim_unavailable clip=%s error_type=%s",
+            clip_path,
+            type(exc).__name__,
+        )
+        return
     if staged.is_file() and staged.stat().st_size > 0:
         shutil.move(str(staged), str(clip_path))
 

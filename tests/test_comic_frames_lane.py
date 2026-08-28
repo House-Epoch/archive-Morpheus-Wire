@@ -289,6 +289,9 @@ def test_empty_v5_comic_prices_story_atom_references_and_spawns_reference_build(
     async def _noop_async(*_args, **_kwargs):
         return None
 
+    async def _refresh(_project_id: str, state: dict) -> dict:
+        return state
+
     monkeypatch.setattr(server, "PROJECT_DIR", project_dir)
     monkeypatch.setattr(server, "_assert_project", lambda _pid: project_dir)
     monkeypatch.setattr(
@@ -298,6 +301,7 @@ def test_empty_v5_comic_prices_story_atom_references_and_spawns_reference_build(
     )
     monkeypatch.setattr(server, "_authorize_paid_stage_spend", _authorize)
     monkeypatch.setattr(server, "_refresh_project_scaffold", _noop_async)
+    monkeypatch.setattr(server, "_refresh_checkpoint_state_from_supabase", _refresh)
     monkeypatch.setattr(server, "_sync_checkpoint_state_to_supabase", _noop_async)
     monkeypatch.setattr(server, "_spawn_pipeline_phase_job", _spawn)
     monkeypatch.setattr(server, "_save_workspace_state_file", lambda _state: None)
@@ -320,8 +324,12 @@ def test_active_story_atom_rejects_a_stale_script_gate_skip(
     async def _authorize(*_args, **_kwargs) -> None:
         authorized.append("called")
 
+    async def _refresh(_project_id: str, state: dict) -> dict:
+        return state
+
     monkeypatch.setattr(server, "_assert_project", lambda _pid: project_dir)
     monkeypatch.setattr(server, "_workspace_state", lambda: {"approvals": {}})
+    monkeypatch.setattr(server, "_refresh_checkpoint_state_from_supabase", _refresh)
     monkeypatch.setattr(server, "_authorize_paid_stage_spend", _authorize)
 
     with pytest.raises(server.HTTPException) as caught:
@@ -387,12 +395,17 @@ def test_active_story_atom_treats_corrupt_approval_state_as_unapproved(
     monkeypatch,
 ) -> None:
     project_dir, _empty_v5 = _story_atom_comic_with_empty_v5(tmp_path)
+
+    async def _refresh(_project_id: str, state: dict) -> dict:
+        return state
+
     monkeypatch.setattr(server, "_assert_project", lambda _pid: project_dir)
     monkeypatch.setattr(
         server,
         "_workspace_state",
         lambda: {"approvals": "corrupt-persisted-value"},
     )
+    monkeypatch.setattr(server, "_refresh_checkpoint_state_from_supabase", _refresh)
 
     with pytest.raises(server.HTTPException) as caught:
         asyncio.run(server._continue_workflow_gate(project_dir.name, "script"))

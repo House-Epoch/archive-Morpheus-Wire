@@ -396,39 +396,25 @@ def test_reference_render_fills_v5_artifact_fields(tmp_path: Path) -> None:
     assert (pipeline.project_dir / prop_grid_rel).exists()
     assert not (pipeline.project_dir / "props/generated/prop_lantern.png").exists()
     location = graph.locations[0]
-    # Northstar location_reference_handler: a MAIN location's deliverable is
-    # exactly one 16:9 establishing base plate. The 21:9 / 2x3 tour grids belong
-    # to its sublocations, which the Story Atom graph always provides, so a root
-    # renders no grid of its own -- that cost a grid plus six crops per root and
-    # put a 2x3 on the main card identical to the ones stacked beneath it.
+    # A root owns the 16:9 establishing plate. When it has no sublocations, it
+    # also owns the six-view tour so the project still has directional coverage.
     assert location.uploaded_base_identity == "locations/primary/loc_observatory.png"
     assert (pipeline.project_dir / location.uploaded_base_identity).exists()
-    # Assert the exact contents, not absence-of-one-name: `not in` would still
-    # pass if some OTHER grid artifact were stamped on the root. A gridless root
-    # carries nothing here -- not even its base plate.
-    #
-    # The plate used to land here: _existing_location_media_for_heal() listed
-    # locations/primary/<id>.png last among its tour-grid candidates, so with no
-    # grid on disk the stamp healer fell back to it. Harmless for the root
-    # itself, but grid_artifact_ids means "tour grid" to its name and to its
-    # consumers -- _frame_reference_images() feeds every entry in as a full grid
-    # plate, and one that cropped six cells out of a "grid" would have been
-    # handed a 16:9 establishing still. The plate is reachable through
-    # uploaded_base_identity, asserted above.
-    assert location.spatial.grid_artifact_ids == []
-    # ...and dropping that fallback must not cost the root its view stamps: the
-    # plate still reaches camera_views (through the base-identity channel now),
-    # so the references gate closes and the root does not re-render forever.
-    assert location.camera_views
-    assert [view.asset_path for view in location.camera_views] == [
-        location.uploaded_base_identity for _ in location.camera_views
+    assert location.spatial.grid_artifact_ids == [
+        "locations/loc_observatory_grid.png"
     ]
-    # grid_artifact_ids was also how a root's plate reached frame reference
-    # resolution. It still gets there -- via the camera_view stamps above, and
-    # via uploaded_base_identity as the last resort -- so emptying the grid list
-    # costs a frame no location reference.
+    # Camera views bind to the tour's cut cells, while the base plate remains
+    # separately reachable through uploaded_base_identity.
+    assert location.camera_views
+    assert all(
+        view.asset_path.startswith("locations/variants/loc_observatory_")
+        for view in location.camera_views
+    )
     refs = _runtime(pipeline)._frame_reference_images(graph, graph.frames[0])
-    assert pipeline.project_dir / location.uploaded_base_identity in refs
+    assert any(
+        pipeline.project_dir / view.asset_path in refs
+        for view in location.camera_views
+    )
 
 
 def test_reference_render_heals_lost_prop_cast_and_location_stamps(tmp_path: Path) -> None:
@@ -934,7 +920,7 @@ def test_uploaded_prop_base_conditions_the_grid_and_is_not_redrawn(
 
     # Exactly one prop render, and it consumed the upload as its base.
     assert len(base_images) == 1
-    assert base_images[0].endswith(upload_rel)
+    assert Path(base_images[0]).resolve() == upload.resolve()
     assert base_images[0] != ""
     # The upload survives untouched — no generated hero replaced it.
     assert upload.read_bytes() == b"png:operator-upload"
@@ -992,7 +978,7 @@ def test_prop_upload_at_a_declared_path_still_conditions_the_grid(
     assert not asyncio.run(runtime.render_references()).failures
 
     assert len(base_images) == 1
-    assert base_images[0].endswith(declared_rel)
+    assert Path(base_images[0]).resolve() == upload.resolve()
     assert upload.read_bytes() == b"jpg:operator-upload"
 
 

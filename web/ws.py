@@ -13,6 +13,18 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 PUBLIC_WEBSOCKET_PROTOCOL = "morpheuswire-v1"
 
 
+def websocket_closed_send_error(exc: BaseException) -> bool:
+    """Whether Starlette rejected a send because the peer already closed."""
+    if not isinstance(exc, RuntimeError):
+        return False
+    message = str(exc).lower()
+    return (
+        "after sending 'websocket.close'" in message
+        or "response already completed" in message
+        or "websocket is not connected" in message
+    )
+
+
 async def relay_until_either_side_closes(*relays: Callable[[], Awaitable[None]]) -> None:
     """Run both websocket directions and cancel the survivor on disconnect."""
     tasks = {asyncio.create_task(relay()) for relay in relays}
@@ -143,7 +155,7 @@ async def proxy_runtime_ws(
                 "ConnectionClosedError",
                 "CancelledError",
                 "ClientDisconnected",
-            } or "ConnectionClosed" in exc_name
+            } or "ConnectionClosed" in exc_name or websocket_closed_send_error(exc)
             context.gateway_log(
                 logging.DEBUG if benign else logging.WARNING,
                 "proxy_runtime_ws_unhandled",

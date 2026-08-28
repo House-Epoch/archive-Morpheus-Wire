@@ -271,7 +271,13 @@ def test_comic_only_gate_requires_no_clip_spend_via_onboarding_config(tmp_path: 
     source = tmp_path / "source_files"
     source.mkdir(parents=True)
     (source / "onboarding_config.json").write_text(
-        json.dumps({"projectScope": "comic", "projectScopes": ["comic"]}),
+        json.dumps(
+            {
+                "storyEngine": "ensemble",
+                "projectScope": "comic",
+                "projectScopes": ["comic"],
+            }
+        ),
         encoding="utf-8",
     )
     graph = _story_order_graph("comic")

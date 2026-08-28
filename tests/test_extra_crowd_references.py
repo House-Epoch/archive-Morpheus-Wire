@@ -121,14 +121,14 @@ def test_spend_prices_extra_like_cast_and_crowd_as_one_plate(tmp_path: Path) -> 
 
     items = expected_items(sa, "references")
 
-    assert "cast:cast_mei:base" in items
-    assert "cast:cast_mei:age_mei_adult:age" not in items
-    assert "cast:cast_mei:age_mei_adult:state_mei_apron" in items
-    assert "cast:xtr_shop_boy:base" in items
-    assert "cast:crd_market_crowd:base" in items
+    assert "reference:cast:cast_mei" in items
+    assert "reference:cast_age:age_mei_adult" not in items
+    assert "reference:cast_state:state_mei_apron" in items
+    assert "reference:cast:xtr_shop_boy" in items
+    assert "reference:crowd:crd_market_crowd" in items
     # Crowds never grow an age/state tree even if a stray node pointed at them.
     assert not any(
-        item.startswith("cast:crd_market_crowd:") and item != "cast:crd_market_crowd:base"
+        item.startswith("reference:cast_") and item.endswith(":crd_market_crowd")
         for item in items
     )
 
@@ -145,8 +145,8 @@ def test_crowd_stray_ages_are_not_priced(tmp_path: Path) -> None:
     ]
     sa = StoryAtomGraph.open(_sa_project(tmp_path, nodes))
     items = expected_items(sa, "references")
-    assert "cast:crd_market_crowd:base" in items
-    assert "cast:crd_market_crowd:age_crowd_adult:age" not in items
+    assert "reference:crowd:crd_market_crowd" in items
+    assert "reference:cast_age:age_crowd_adult" not in items
 
 
 def _extra_runtime(tmp_path: Path) -> EnsembleMediaRuntime:

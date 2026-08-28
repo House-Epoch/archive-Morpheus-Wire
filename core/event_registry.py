@@ -166,6 +166,12 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     # no job, no gate and no failed row for the Studio to offer a retry against.
     "pipeline_catchup_timeout",
     "pipeline_completion_did_not_satisfy_gate",
+    "payment_order_reconcile_cancelled",
+    "payment_order_reconcile_completed",
+    "payment_order_reconcile_failed",
+    "payment_order_reconcile_scheduler_failed",
+    "payment_order_reconcile_shutdown_exception",
+    "payment_order_reconcile_started",
     "project_workers_read_timeout",
     "proxy_runtime_chat_focus_deferred",
     "proxy_runtime_http_upstream_timeout",

@@ -1283,8 +1283,6 @@ def render_rough_floorplan_grid(
     are review fallbacks; no external spatial service is called.
     Returns ``{output_dir}/locations/rough_location_{location_id}_grid.png`` or None.
     """
-    if not location_previs_enabled():
-        return None
     mode = grid_mode or location_grid_mode()
     try:
         if env is None:
@@ -2715,6 +2713,9 @@ def build_spatial_tour_grid_prompt(
     *,
     base_prompt: str,
     media_style: str = "",
+    location_id: str = "",
+    location_seed: dict | None = None,
+    cardinal_views: dict | None = None,
 ) -> str:
     """Northstar spatial-active prompt (Morpheuswire.io.md): 21:9 / 2×3 tour."""
     # Accepts either the resolved prefix text or a media_style slug; the
@@ -2725,6 +2726,12 @@ def build_spatial_tour_grid_prompt(
     base_prompt = strip_leading_media_style_prefix(base_prompt, style)
     # Structure from Morpheuswire.io.md location_reference_handler
     # ``is spatial active? → yes`` preset prompt, led by the style prefix.
+    authored_views = _location_text_form(
+        location_id or "location",
+        location_seed=location_seed,
+        cardinal_views=cardinal_views,
+        base_prompt="",
+    )
     return (
         f"{style} generate a grid image touring a single location. "
         "The grid cells must be coherent view of the same location, the cardinal "
@@ -2735,6 +2742,7 @@ def build_spatial_tour_grid_prompt(
         "[top right: west view], [bottom left: east view], "
         "[bottom center: birds eye view], [bottom right: establishing wide view] "
         f"The location is {base_prompt.strip()} "
+        f"Authored cardinal view anchors: {authored_views}. "
         "[Mandates: never label cells, never change grid guidelines or move them, "
         "only generate inside the grid cells, northern views left should match what "
         "is seen in west, west view left must match what is seen in south, northern "
@@ -2881,6 +2889,9 @@ def build_grid_prompt(
         return build_spatial_tour_grid_prompt(
             base_prompt=base_prompt,
             media_style=media_style,
+            location_id=location_id,
+            location_seed=location_seed,
+            cardinal_views=cardinal_views,
         )
     if mode == "shot_spectrum_3x3":
         return build_spectrum_grid_prompt(

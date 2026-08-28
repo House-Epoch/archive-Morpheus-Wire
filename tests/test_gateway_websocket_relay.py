@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from web.ws import relay_until_either_side_closes
+from web.ws import relay_until_either_side_closes, websocket_closed_send_error
 
 
 async def test_relay_cancels_upstream_sender_when_client_disconnects():
@@ -34,3 +34,13 @@ async def test_relay_propagates_real_direction_failure():
 
     with pytest.raises(RuntimeError, match="upstream failed"):
         await relay_until_either_side_closes(broken_sender, waiting_peer)
+
+
+def test_starlette_send_after_close_is_a_benign_disconnect_race() -> None:
+    assert websocket_closed_send_error(
+        RuntimeError(
+            "Unexpected ASGI message 'websocket.send', after sending "
+            "'websocket.close' or response already completed."
+        )
+    )
+    assert not websocket_closed_send_error(RuntimeError("upstream exploded"))

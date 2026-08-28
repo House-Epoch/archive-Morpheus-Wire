@@ -46,7 +46,14 @@ FIXTURE = (
 def _project(tmp_path: Path, scope: str) -> Path:
     (tmp_path / "source_files").mkdir(parents=True, exist_ok=True)
     (tmp_path / "source_files" / "onboarding_config.json").write_text(
-        json.dumps({"projectScope": scope, "projectScopes": [scope]}), encoding="utf-8"
+        json.dumps(
+            {
+                "storyEngine": "ensemble",
+                "projectScope": scope,
+                "projectScopes": [scope],
+            }
+        ),
+        encoding="utf-8",
     )
     return tmp_path
 

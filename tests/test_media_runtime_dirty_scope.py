@@ -83,14 +83,14 @@ def test_dirty_only_references_noop_without_records_or_legacy_rows(
     assert any("nothing to render" in note for note in report.notes)
 
 
-def test_dirty_only_frames_rerender_the_atomic_beat_and_clear_frame_records(
+def test_dirty_only_frames_rerender_one_story_atom_picture_and_clear_record(
     tmp_path: Path,
 ) -> None:
     pipeline = _built_pipeline(tmp_path)
     asyncio.run(_runtime(pipeline).render_references())
     asyncio.run(_runtime(pipeline).render_frames())
     graph = pipeline._graph()
-    dirty_frame = graph.frames[1].frame_id
+    dirty_frame = graph.frames[0].frame_id
     _mark_records(
         pipeline,
         [
@@ -102,13 +102,12 @@ def test_dirty_only_frames_rerender_the_atomic_beat_and_clear_frame_records(
     report = asyncio.run(_runtime(pipeline).render_frames(dirty_only=True))
 
     assert not report.failures
-    # One dirty frame re-renders the whole six-frame contact sheet (the beat
-    # is the provider-request unit) and the report says so.
-    assert len(report.expected) == 6
-    assert len(report.completed) == 6
-    assert any("contact sheet" in note and dirty_frame in note for note in report.notes)
+    # Story Atom pictures are the provider-request unit: one dirty picture
+    # re-renders exactly that picture, never a retired six-camera contact sheet.
+    assert report.expected == [f"frame:{dirty_frame}"]
+    assert report.completed == [f"frame:{dirty_frame}"]
     assert report.resolved_dirty == [f"frame:{dirty_frame}"]
-    assert list((pipeline.project_dir / "frames" / "grids").glob("*_replaced_*"))
+    assert list((pipeline.project_dir / "frames" / "composed").glob("*_replaced_*"))
 
     saved = _saved_graph(pipeline)
     keys = {(item.kind, item.target_id) for item in saved.dirty}
@@ -204,7 +203,7 @@ def test_degrade_after_full_render_forces_clip_rerender_before_clearing_rows(
     assert "phase_6" not in load_pipeline_invalidations(pipeline.project_dir)
 
 
-def test_scoped_frame_rerender_plans_clip_downstream_for_non_hero_frame(
+def test_scoped_frame_rerender_preserves_planned_clip_downstream(
     tmp_path: Path,
 ) -> None:
     pipeline = _built_pipeline(tmp_path)
@@ -213,24 +212,21 @@ def test_scoped_frame_rerender_plans_clip_downstream_for_non_hero_frame(
     asyncio.run(_runtime(pipeline).render_clips())
     graph = pipeline._graph()
     beat_id = graph.beats[0].beat_id
-    hero = graph.video_clips[0].hero_frame_id
-    non_hero = next(
-        frame.frame_id
-        for frame in graph.frames
-        if frame.beat_id == beat_id and frame.frame_id != hero
+    dirty_frame = graph.frames[0].frame_id
+    _mark_records(
+        pipeline,
+        plan_dirty(graph, kind="frame", target_id=dirty_frame, reason="edit"),
     )
-    _mark_records(pipeline, [DirtyRecord(kind="frame", target_id=non_hero, reason="edit")])
 
     report = asyncio.run(_runtime(pipeline).render_frames(dirty_only=True))
 
     assert not report.failures
-    assert report.resolved_dirty == [f"frame:{non_hero}"]
+    assert report.resolved_dirty == [f"frame:{dirty_frame}"]
     saved = _saved_graph(pipeline)
     keys = {(item.kind, item.target_id) for item in saved.dirty}
-    # The beat-atomic grid rewrite replaced the hero slice too, so the beat's
-    # clip is planned dirty even though the dirty frame was not the hero.
+    # Clearing the rendered frame never consumes its separately planned clip.
     assert ("clip", f"clip_{beat_id}") in keys
-    assert ("frame", non_hero) not in keys
+    assert ("frame", dirty_frame) not in keys
 
     clip_report = asyncio.run(_runtime(pipeline).render_clips(dirty_only=True))
 
@@ -243,36 +239,23 @@ def test_scoped_frame_rerender_plans_clip_downstream_for_non_hero_frame(
     }
 
 
-def test_plan_beat_downstream_reaches_pages_by_effective_panel_set(
+def test_frame_dirty_plan_reaches_multiframe_clips_and_effective_pages(
     tmp_path: Path,
 ) -> None:
-    # Pure planning unit: the beat-atomic rewrite reaches pages that list the
-    # beat's frames explicitly AND fallback pages whose panels derive from
-    # the beat's timeline selection (empty frame_ids).
-    from types import SimpleNamespace
-
+    # Pure planning unit: a non-hero frame reaches every consuming clip and a
+    # page whose effective panels derive from the beat (empty frame_ids).
     from pipeline.graph.v5.models import PageNode, TimelineFrameSelection
     from tests.test_graph_v5_dirty_convergence import build_direct_graph
 
     graph = build_direct_graph()
     graph.beats[0].timeline_slot.frames = [TimelineFrameSelection(frame_id="frame_2")]
+    graph.video_clips[0].frame_ids = ["frame_1", "frame_2"]
     graph.pages.append(PageNode(page_id="page_2", beat_ids=["beat_1"], frame_ids=[]))
-    pipeline = SimpleNamespace(project_dir=tmp_path, _graph=lambda: graph, config={})
-    runtime = EnsembleMediaRuntime(
-        pipeline,
-        replicate_token="test-token",
-        xai_key="test-key",
-        handler_factory=_fake_factory,
-    )
-    beat_frames = [frame for frame in graph.frames if frame.beat_id == "beat_1"]
-
-    runtime._plan_beat_downstream(graph, graph.beats[0], beat_frames)
-
-    keys = {(item.kind, item.target_id) for item in graph.dirty}
+    records = plan_dirty(graph, kind="frame", target_id="frame_2", reason="edit")
+    keys = {(item.kind, item.target_id) for item in records}
     assert ("clip", "clip_beat_1") in keys
-    assert ("page", "page_1") in keys  # explicit frame_ids
     assert ("page", "page_2") in keys  # fallback panels via timeline selection
-    assert not any(kind == "frame" for kind, _ in keys)
+    assert ("frame", "frame_2") in keys
 
 
 def test_concurrent_dirty_record_survives_closing_save_and_scopes_next_render(

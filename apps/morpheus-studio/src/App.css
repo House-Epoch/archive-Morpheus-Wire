@@ -15156,13 +15156,15 @@ button.outline-section-item {
 
 .agent-input-wrapper {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
   align-items: end;
 }
 
 .agent-input {
   flex: 1;
+  min-width: 0;
+  width: 100%;
   /* Two lines, not one and a half. At 50px the box was shorter than its
      own placeholder, so the second line was sliced through the middle
      (measured live: 54px of room for 79px of text). */

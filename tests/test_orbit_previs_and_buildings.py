@@ -104,16 +104,16 @@ def test_rough_orbit_grid_writes_png(tmp_path):
     assert path.stat().st_size > 1000
 
 
-def test_location_previs_layout_default_matches_photo_spectrum():
-    """Northstar: build-up and photo grid share one 3×3 angle set (spectrum)."""
+def test_location_previs_layout_default_matches_six_view_tour():
+    """Northstar: build-up and photo grid share the 21:9 six-view tour."""
     os.environ.pop("MORPHEUSWIRE_LOCATION_PREVIS_LAYOUT", None)
     from pipeline.handlers.location_grid import location_previs_layout
 
-    assert location_previs_layout() == "spectrum"
+    assert location_previs_layout() == "tour"
     os.environ["MORPHEUSWIRE_LOCATION_PREVIS_LAYOUT"] = "orbit"
     assert location_previs_layout() == "orbit"
     os.environ["MORPHEUSWIRE_LOCATION_PREVIS_LAYOUT"] = "match_photo"
-    assert location_previs_layout() == "spectrum"
+    assert location_previs_layout() == "tour"
 
 
 def test_spectrum_pack_orbits_not_static_south():

@@ -123,6 +123,14 @@ class FakePersistence:
                 return dict(row)
         return None
 
+    async def list_open_payment_orders(self, *, updated_before, limit=50):
+        del updated_before
+        return [
+            dict(row)
+            for row in list(self.orders.values())[:limit]
+            if row.get("status") in {"pending", "processing"}
+        ]
+
     async def update_payment_order(self, order_id, fields):
         self.orders[order_id].update(fields)
         return dict(self.orders[order_id])
@@ -266,6 +274,63 @@ def test_missing_provider_checkout_fails_order(wired):
     assert final["status"] == "failed"
     assert "no longer available" in final["failure_reason"]
     assert persistence.wallet["balance_credits"] == 0.0
+
+
+@pytest.mark.parametrize(
+    ("provider_status", "expected_status"),
+    [("expired", "cancelled"), ("failed", "failed")],
+)
+def test_stale_order_sweeper_closes_terminal_checkout(
+    wired, provider_status, expected_status
+):
+    persistence, gateway = wired
+    result = asyncio.run(
+        economy_orders.create_checkout_order("user-1", "pack", "blaze")
+    )
+    gateway.status = provider_status
+
+    stats = asyncio.run(economy_orders.reconcile_stale_payment_orders())
+
+    assert stats["checked"] == 1
+    assert stats[expected_status] == 1
+    assert persistence.orders[result["order_id"]]["status"] == expected_status
+    assert persistence.wallet["balance_credits"] == 0.0
+
+
+def test_stale_order_sweeper_fulfills_paid_checkout_once(wired):
+    persistence, gateway = wired
+    result = asyncio.run(
+        economy_orders.create_checkout_order("user-1", "pack", "blaze")
+    )
+    gateway.paid = True
+
+    first = asyncio.run(economy_orders.reconcile_stale_payment_orders())
+    second = asyncio.run(economy_orders.reconcile_stale_payment_orders())
+
+    assert first["succeeded"] == 1
+    assert second["checked"] == 0
+    assert persistence.orders[result["order_id"]]["status"] == "succeeded"
+    assert persistence.credit_calls == 1
+
+
+def test_stale_order_sweeper_fails_missing_provider_session(wired):
+    persistence, _ = wired
+    order = asyncio.run(
+        persistence.create_payment_order(
+            "user-1",
+            "pack",
+            "blaze",
+            amount_usd=24.99,
+            credits=250.0,
+            provider="fake",
+        )
+    )
+
+    stats = asyncio.run(economy_orders.reconcile_stale_payment_orders())
+
+    assert stats["failed"] == 1
+    assert persistence.orders[order["id"]]["status"] == "failed"
+    assert persistence.orders[order["id"]]["completed_at"]
 
 
 async def test_concurrent_fulfillment_credits_exactly_once(wired):

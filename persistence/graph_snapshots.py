@@ -65,6 +65,18 @@ def resolve_local_graph_path(project_dir: Path) -> Path | None:
             return None
     except Exception:  # noqa: BLE001 - legacy projects keep their old path
         pass
+    legacy = root / "graph" / "narrative_graph.json"
+    if legacy.is_file() and legacy.stat().st_size > 0:
+        try:
+            legacy_payload = json.loads(legacy.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            legacy_payload = {}
+        # GraphStore's schema-v3 mapping is still the active authority for
+        # native spatial projects. Its adjacent v5 file is a generated bridge;
+        # selecting that bridge and mirroring it back over narrative_graph.json
+        # races the prompt materializer and erases frame_order/native acts.
+        if int(legacy_payload.get("schema_version") or 0) <= 3:
+            return legacy
     for relative in (
         "graph/narrative_graph.v5.json",
         "graph/narrative_graph.json",

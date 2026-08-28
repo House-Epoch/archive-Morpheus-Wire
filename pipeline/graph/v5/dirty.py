@@ -55,12 +55,20 @@ def _graph_edges(graph: NarrativeGraphV5) -> dict[DirtyTarget, set[DirtyTarget]]
     for clip in graph.video_clips:
         clip_target = DirtyTarget("clip", clip.clip_id)
         connect(DirtyTarget("beat", clip.beat_id), clip_target)
-        connect(DirtyTarget("frame", clip.hero_frame_id), clip_target)
+        for frame_id in dict.fromkeys([*clip.frame_ids, clip.hero_frame_id]):
+            if frame_id:
+                connect(DirtyTarget("frame", frame_id), clip_target)
     for page in graph.pages:
         page_target = DirtyTarget("page", page.page_id)
         for beat_id in page.beat_ids:
             connect(DirtyTarget("beat", beat_id), page_target)
-        for frame_id in page.frame_ids:
+        page_frame_ids = list(page.frame_ids)
+        if not page_frame_ids and page.beat_ids:
+            page_beats = set(page.beat_ids)
+            page_frame_ids = [
+                frame.frame_id for frame in graph.frames if frame.beat_id in page_beats
+            ]
+        for frame_id in page_frame_ids:
             connect(DirtyTarget("frame", frame_id), page_target)
     return edges
 

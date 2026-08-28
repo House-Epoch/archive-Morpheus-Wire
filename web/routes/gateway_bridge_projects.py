@@ -1437,12 +1437,21 @@ async def ensure_project_workspace_ready(
                 )
 
         try:
-            await deps.hydrate_project_assets_for_replica(
+            hydrate = deps.hydrate_project_assets_for_replica(
                 project_id,
                 owner_user_id,
                 project_dir,
                 force=manifest_missing,
             )
+            if manifest_missing:
+                # A cold replica has nothing safe to serve until the first
+                # scaffold hydrate completes.
+                await hydrate
+            else:
+                # Warm workspaces already have a renderable scaffold. Refresh
+                # it in the retained background set so a slow Storage object
+                # cannot add 6–20 seconds to every foreground workspace read.
+                deps.schedule_background(hydrate)
         finally:
             # This also serves as a retry cooldown after a bounded hydrate
             # failure. Immediate followers can render the existing scaffold;

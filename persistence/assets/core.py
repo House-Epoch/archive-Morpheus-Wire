@@ -851,8 +851,10 @@ class Assets(Economy):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._image_transform_available: bool | None = None
+        self._image_transform_permanently_disabled = False
         self._image_transform_retry_at = 0.0
         self._image_transform_probe_lock = asyncio.Lock()
+        self._image_transform_failure_logged = False
 
     async def _create_transformed_signed_url(
         self,
@@ -886,6 +888,8 @@ class Assets(Economy):
             return self._signed_response_url(str(signed), None)
 
         now = time.monotonic()
+        if self._image_transform_permanently_disabled:
+            return None
         if self._image_transform_available is False and now < self._image_transform_retry_at:
             return None
 
@@ -900,20 +904,38 @@ class Assets(Economy):
                 transformed_url = await request_transform()
                 self._image_transform_available = True
                 self._image_transform_retry_at = 0.0
+                self._image_transform_failure_logged = False
                 return transformed_url
         except Exception as exc:
-            self._image_transform_available = False
-            self._image_transform_retry_at = time.monotonic() + self._IMAGE_TRANSFORM_RETRY_SECONDS
-            log_event(
-                LOGGER,
-                logging.WARNING,
-                "persistence_image_transform_unavailable_fallback_to_original",
-                bucket=bucket,
-                object_path=object_path,
-                transform=transform,
-                retry_after_seconds=self._IMAGE_TRANSFORM_RETRY_SECONDS,
-                error=str(exc)[:300],
+            error_text = str(exc)
+            route_missing = (
+                "-> 404" in error_text
+                and "/storage/v1/render/image/sign/" in error_text
             )
+            self._image_transform_available = False
+            self._image_transform_permanently_disabled = route_missing
+            self._image_transform_retry_at = (
+                float("inf")
+                if route_missing
+                else time.monotonic() + self._IMAGE_TRANSFORM_RETRY_SECONDS
+            )
+            # A live endpoint can fail after an earlier successful probe. Many
+            # in-flight image requests then reach this block together; emit one
+            # operational signal, not one warning per thumbnail/object path.
+            if not self._image_transform_failure_logged:
+                self._image_transform_failure_logged = True
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "persistence_image_transform_unavailable_fallback_to_original",
+                    bucket=bucket,
+                    transform=transform,
+                    retry_after_seconds=(
+                        None if route_missing else self._IMAGE_TRANSFORM_RETRY_SECONDS
+                    ),
+                    permanently_disabled=route_missing,
+                    error=error_text[:300],
+                )
             return None
 
     async def get_asset_by_rel_path(self, project_id: str, rel_path: str) -> dict[str, Any] | None:
@@ -2648,10 +2670,21 @@ class Assets(Economy):
                         # signal. 12s/asset is generous for a small JSON on
                         # Supabase Storage and tight enough that a hung pull
                         # surfaces inside one hydrate pass.
-                        content = await asyncio.wait_for(
-                            self.download_storage_object(bucket, object_path),
-                            timeout=12.0,
-                        )
+                        try:
+                            content = await asyncio.wait_for(
+                                self.download_storage_object(bucket, object_path),
+                                timeout=12.0,
+                            )
+                        except asyncio.TimeoutError:
+                            # One isolated Storage timeout should not leave a
+                            # different scaffold file missing on every refresh.
+                            # The retry is short and remains inside the outer
+                            # 20-second cold-hydrate budget; warm hydrates run
+                            # off the foreground workspace request.
+                            content = await asyncio.wait_for(
+                                self.download_storage_object(bucket, object_path),
+                                timeout=6.0,
+                            )
                         # Temp-file + os.replace so a crash mid-write never
                         # leaves a truncated file behind the final name —
                         # a truncated project_manifest.json would pass the

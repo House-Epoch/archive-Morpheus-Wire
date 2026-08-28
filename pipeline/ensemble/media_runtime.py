@@ -315,6 +315,7 @@ class EnsembleMediaRuntime:
         self._page_generate_semaphore: asyncio.Semaphore | None = None
         self._frame_generate_semaphore: asyncio.Semaphore | None = None
         self._page_publish_lock: asyncio.Lock | None = None
+        self._page_publish_loop: asyncio.AbstractEventLoop | None = None
         # (kind, target_id) pairs this run has already re-rendered. Subtracted
         # by _merge_disk_dirty so a mid-render checkpoint cannot resurrect a
         # record the run just resolved.
@@ -777,8 +778,10 @@ class EnsembleMediaRuntime:
         and wedged the comic ladder. Pages draw concurrently; they hand their
         stamps to Storage one at a time, in the order they finished.
         """
-        if self._page_publish_lock is None:
+        loop = asyncio.get_running_loop()
+        if self._page_publish_lock is None or self._page_publish_loop is not loop:
             self._page_publish_lock = asyncio.Lock()
+            self._page_publish_loop = loop
         return self._page_publish_lock
 
     def _reference_lane_semaphore(
@@ -1768,16 +1771,16 @@ class EnsembleMediaRuntime:
             dirty_only=dirty_only,
             only=only,
         )
+        if dirty_only and not degrade and not dirty_entities:
+            # A scoped retry is a spend boundary, not a general repair pass.
+            # Missing-but-clean entities are surfaced by the normal/full lane;
+            # silently widening this run used to buy unrelated reference media.
+            return report
         missing = self._missing_reference_ids(graph)
         if missing:
             report.notes.append(
                 "lightweight_recovery entities=" + ",".join(sorted(missing))
             )
-        if dirty_only:
-            if not degrade and not dirty_entities and not missing:
-                return report
-            if missing:
-                dirty_entities = set(dirty_entities or []) | set(missing)
         only = set(dirty_entities) if dirty_entities else None
         self._check_spend("references", only=sorted(only) if only is not None else None)
         # Degrade means the legacy row declared every output stale: force the
@@ -3685,28 +3688,35 @@ class EnsembleMediaRuntime:
         return bool(token) and (self.project_dir / token).is_file()
 
     def _location_reference_present(self, location: Any, *, is_sublocation: bool) -> bool:
-        """True when the plate this node owes is actually on disk.
+        """True when the plate is local or durably recorded on the graph.
 
-        Graph stamps alone are not enough: heal can write a path that unlink
-        later deleted, and a socket with no file is what lightweight recovery
-        is for.
+        Cloud workers intentionally unlink media after Storage sync. Requiring
+        local bytes here turns every later pass into another paid render.
         """
         if is_sublocation:
             if self._path_is_present(f"locations/{location.location_id}_grid.png"):
                 return True
             spatial = getattr(location, "spatial", None)
             for item in list(getattr(spatial, "grid_artifact_ids", None) or []):
-                if self._path_is_present(str(item)):
+                if str(item or "").strip():
                     return True
+            if any(
+                str(getattr(view, "asset_path", "") or "").strip()
+                for view in list(getattr(location, "camera_views", None) or [])
+            ):
+                return True
             return False
-        return self._path_is_present(location_primary_path(location.location_id))
+        return bool(
+            self._path_is_present(location_primary_path(location.location_id))
+            or str(getattr(location, "uploaded_base_identity", "") or "").strip()
+        )
 
     def _missing_reference_ids(self, graph: Any) -> set[str]:
         """Story sockets that have no plate yet — regenerate just these."""
         missing: set[str] = set()
         for cast in list(getattr(graph, "cast", None) or []):
             rel = str(getattr(cast, "base_reference_artifact_id", "") or "").strip()
-            if self._path_is_present(rel) or self._path_is_present(
+            if rel or self._path_is_present(
                 cast_composite_path(cast.cast_id)
             ):
                 continue
@@ -3720,7 +3730,12 @@ class EnsembleMediaRuntime:
             rels = [prop_image_path(prop.prop_id)]
             if state_ids:
                 rels.append(prop_state_grid_path(prop.prop_id, state_ids))
-            if any(self._path_is_present(rel) for rel in rels):
+            recorded = any(
+                str(ref or "").strip()
+                for state in list(getattr(prop, "states", None) or [])
+                for ref in list(getattr(state, "reference_artifact_ids", None) or [])
+            )
+            if recorded or any(self._path_is_present(rel) for rel in rels):
                 continue
             missing.add(prop.prop_id)
         for location in list(getattr(graph, "locations", None) or []):
@@ -5404,7 +5419,7 @@ class EnsembleMediaRuntime:
         return False
 
     def _page_prompt(self, graph: NarrativeGraphV5, page: Any, panel_count: int) -> str:
-        """Media style, page preset, then panel prose, plus dialogue and cues."""
+        """Page-build directive, media style, then panel prose and lettering."""
         from pipeline.media_style import compose_generation_prompt
 
         _, style = self._style()
@@ -5416,7 +5431,11 @@ class EnsembleMediaRuntime:
                 f"{panel_count} panels drawn from beats "
                 f"{', '.join(page.beat_ids) or 'on this page'}, in reading order."
             )
-        prompt = compose_generation_prompt(style, self.COMIC_PAGE_LEAD, body)
+        # The page lane is the deliberate exception to the general style-first
+        # envelope: image models otherwise interpret the panel prose as a grid
+        # of unrelated stills. Ask for the finished page first, then establish
+        # its medium before any authored panel details.
+        prompt = self.COMIC_PAGE_LEAD + compose_generation_prompt(style, "", body)
         lines = self._page_dialogue_lines(graph, page)
         if lines:
             prompt += (
@@ -5684,17 +5703,12 @@ class EnsembleMediaRuntime:
         missing_refs = self._missing_reference_ids(graph)
         if missing_refs:
             report.notes.append(
-                "lightweight_recovery before pages entities="
+                "reference_gaps_observed before pages entities="
                 + ",".join(sorted(missing_refs))
             )
-            try:
-                await self.render_references(only=sorted(missing_refs))
-            except SpendAuthorizationError:
-                LOGGER.info(
-                    "lightweight_recovery_unpriced stage=pages entities=%s",
-                    sorted(missing_refs),
-                )
-            graph = self._graph()
+            # Page generation is its own authorized spend stage. Never widen a
+            # page run into surprise reference purchases; use the panel/state
+            # media already available and leave reference repair to its gate.
         scopes = self._active_scopes()
         planned = comic_page_render_set(graph, scopes=scopes)
         if not planned:
