@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "IMAGE_WAVES", "SEGMENT_ORDER", "SEG_ANCHOR", "SEG_ASK", "SEG_CUT",
-    "SEG_DIALOGUE", "SEG_LENSES", "SEG_MANDATE", "SEG_POLICY", "SEG_ROLE",
+    "SEG_DIALOGUE", "SEG_EXPAND", "SEG_LENSES", "SEG_MANDATE", "SEG_POLICY", "SEG_ROLE",
     "SEG_SLICE", "SEG_SOURCE", "SEG_SYSTEM", "SEG_WAVE1", "SEG_WAVE2",
     "SHARED_THROUGH", "PREFIX_THROUGH", "Payload", "Segment", "build",
     "registry_segments", "wave_number",
@@ -44,6 +44,7 @@ __all__ = [
 
 SEG_SYSTEM = 1.0
 SEG_SOURCE = 2.0
+SEG_EXPAND = 2.2
 SEG_POLICY = 2.5
 SEG_WAVE1 = 3.0
 SEG_WAVE2 = 4.0
@@ -57,7 +58,7 @@ SEG_ANCHOR = 9.5
 SEG_ASK = 10.0
 
 SEGMENT_ORDER: tuple[float, ...] = (
-    SEG_SYSTEM, SEG_SOURCE, SEG_POLICY, SEG_WAVE1, SEG_WAVE2, SEG_DIALOGUE,
+    SEG_SYSTEM, SEG_SOURCE, SEG_EXPAND, SEG_POLICY, SEG_WAVE1, SEG_WAVE2, SEG_DIALOGUE,
     SEG_LENSES, SEG_CUT, SEG_ROLE, SEG_MANDATE, SEG_SLICE, SEG_ANCHOR, SEG_ASK,
 )
 PREFIX_THROUGH = SEG_MANDATE
@@ -131,8 +132,14 @@ def build(
     segments: list[Segment] = [
         Segment(SEG_SYSTEM, "generic system framing", GENERIC_SYSTEM, "never"),
         Segment(SEG_SOURCE, "normalized source", _source_text(grid), "project"),
-        Segment(SEG_POLICY, "resolved run policy", _policy_text(policy, grid), "project"),
     ]
+    if policy.runs_expand_prompt():
+        expanded = _expand_text(store, run=getattr(policy, "run", "") or "")
+        if expanded:
+            segments.append(Segment(SEG_EXPAND, "expanded story", expanded, "project"))
+    segments.append(
+        Segment(SEG_POLICY, "resolved run policy", _policy_text(policy, grid), "project"),
+    )
     segments.extend(
         list(registries) if registries is not None
         else _wave_registries(store, wave, scope=_scope_of(policy))
@@ -153,6 +160,33 @@ def build(
         prefix_hash=_hash(segments, PREFIX_THROUGH),
         images=carried,
         shared_prefix_hash=_hash(segments, SHARED_THROUGH),
+    )
+
+
+def _expand_text(store: "Store", *, run: str = "") -> str:
+    """This run's wave-0.5 `exp_main` body, or empty when expand has not run.
+
+    A missing node is empty. Storage, scope, and deserialization errors
+    propagate — they are not "there was no expanded story." A leftover
+    `exp_main` from another run is also empty: Creative expansion must not
+    leak into a later STRICT (or any other) run.
+    """
+    node = store.node("exp_main")
+    if node is None:
+        return ""
+    if run and node.run and node.run != run:
+        return ""
+    body = (node.body or "").strip()
+    if not body:
+        raw = node.fields.get("body")
+        body = raw.strip() if isinstance(raw, str) else ""
+    if not body:
+        return ""
+    return (
+        "# EXPANDED STORY — authored prose from wave 0.5\n"
+        "The original source grid above remains the addressable evidence. "
+        "This is the expanded story later agents should realize.\n\n"
+        + body
     )
 
 

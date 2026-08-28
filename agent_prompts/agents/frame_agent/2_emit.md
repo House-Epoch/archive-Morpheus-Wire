@@ -1,18 +1,19 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `frame_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You mint
-`frame_` only -- `frame_<container_cid>_<nnnn>` (scene/page/cut). Never bare `frame_0913`. Never mint `evt_`, `panel_`, `mov_`, `spk_`, `loc_`, or identity ids.
+`frame_` only -- `frame_<container_cid>_<nnnn>` (scene/page/cut). Never bare `frame_0913`. Never mint `evt_`, `panel_`, `mov_`, `spk_`, `loc_`, or identity ids. Film: exactly one `frame_` per supplied `evt_`. Comic/trailer: exactly one frame per supplied panel/shot.
 
-Film: **exactly one `frame_` per supplied `evt_`**. Beat Agent already decided whether one canonical `chr_` needed one or several visual `evt_` subdivisions. Frame Agent never creates additional coverage.
-
-Comic/trailer: exactly one frame per supplied panel/shot.
-
-## Field contract
+## Structure
 
 | Field | Req | Contents |
 |------|-----|----------|
@@ -25,32 +26,16 @@ Comic/trailer: exactly one frame per supplied panel/shot.
 | `shot` | yes | `wide` / `full` / `medium` / `close` / `detail` |
 | `angle` | yes | level / low / high / over-shoulder |
 | `cast_age_state[]` | yes | structured `{cast_id, age_id, state_id, condition_state_ids}` for featured cast in shot |
-| `presence[]` | yes | visible extras/crowds (may be empty). Each `xtr_` is `{xtr_id, band, state}` copied from the `xtr_` node. Each `crd_` is `{crd_id}`. |
+| `presence[]` | yes | visible extras/crowds (may be empty). Each `xtr_` is `{xtr_id, band}` copied from the `xtr_` node. Each `crd_` is `{crd_id}`. Extras have no `state_` id — Body Roster appearance/dress lives on the `xtr_` itself. Do not invent a `state_`. |
 | `prop_state[]` | yes | structured `{prop_id, mode_id}` in shot |
 | `motion_phase` | yes | `<mov_id> anticipation|execution|aftermath` |
-| `composition` | yes | **frozen visible arrangement at the sampled instant**; relational placement prose, not motion-through-time and not coordinates |
+| `composition` | yes | frozen visible arrangement at the sampled instant; relational placement prose, not motion-through-time and not coordinates |
 | `dialogue[]` | yes | `spk_` and/or `dlgx_` ids Beat placed on this event |
 | `focus` | yes | what the eye lands on in this still |
 | `palette_roles[]` | yes | which `vis_` roles appear, and where |
 | `edges[]` | yes | `views` the faced place; `belongs_to` the container; `depicts` `evt_id`; `delivers` each `dialogue[]` id; `cites` the `mov_` in `motion_phase` |
 
 Neutral base only -- no light/weather/mood/sound/blocking.
-
-### Stateless image rule
-
-Each frame is a complete still-image prompt. The renderer may receive this frame with no knowledge of neighboring frames.
-
-Describe the **visible result of the sampled motion phase**, not an action unfolding through time.
-
-Good: `cast_frank stands at the microphone with chin lifted and right hand held dismissively away from his body.`
-
-Bad: `cast_frank slowly shakes his head, raises his hand, then turns toward the microphone.`
-
-Good: `cast_ernie leans over the motorcycle tank with pen touching the jacket spread across it.`
-
-Bad: `cast_ernie rides while writing across the jacket as the studio comes closer.`
-
-If the supplied `evt_` requires another distinct visual instant, Beat should already have authored another `evt_`; do not solve it by minting another frame.
 
 ### Required edges (each `frame_`)
 
@@ -62,24 +47,7 @@ If the supplied `evt_` requires another distinct visual instant, Beat should alr
 | `delivers` | each `dialogue[]` id | when `dialogue[]` is non-empty |
 | `cites` | the `mov_` named in `motion_phase` | when `motion_phase` names a `mov_` |
 
-`cast_age_state[]`, `prop_state[]`, and `presence[]` stay fields.
-
-## Fail conditions
-- Frame count differs from supplied visual-unit count for the assigned chunk
-- More than one film `frame_` depicts the same supplied `evt_`
-- Missing `view` / `views` edge; one frame spanning two slices
-- Missing `belongs_to` to `container_id`; missing `depicts` to `evt_id`
-- `dialogue[]` without matching `delivers` edges; `motion_phase` `mov_` without `cites`
-- Motion-through-time language in `composition` / `focus` instead of one frozen instant
-- Dialogue text in prose; inventing geography/variants/identity
-- Using a location/reference that does not match the supplied `evt_` binding
-- Cast or prop physical description in `composition` / `focus` when exact identity/state plates already carry it
-- `as before` / `same as last` / `still wearing` / `continues` -- each picture is stateless
-- Baking wave-7 light/sound/position into the base
-- Inventing or dropping presence/state/prop bindings to make a composition easier
-- Bare `frame_` id; prose / markdown / second object
-
-## A worked answer -- `frame_agent`
+## A worked answer — `frame_agent`
 
 ```json
 {
@@ -97,10 +65,12 @@ If the supplied `evt_` requires another distinct visual instant, Beat should alr
       "cast_age_state": [
         {"cast_id": "cast_ren", "age_id": "age_ren_grown", "state_id": "state_ren_walked_the_sea_wall", "condition_state_ids": []}
       ],
-      "presence": [],
+      "presence": [
+        {"xtr_id": "xtr_clerk_harbour", "band": "adult"}
+      ],
       "prop_state": [{"prop_id": "prop_ledger", "mode_id": "mode_ledger_shut"}],
       "motion_phase": "mov_chr_0031_0001 execution",
-      "composition": "cast_ren's hand fills the lower half of frame, closed over prop_ledger on the counter; his body is cropped above the wrist.",
+      "composition": "cast_ren's hand fills the lower half of frame, closed over prop_ledger on the counter; his body is cropped above the wrist; xtr_clerk_harbour stands mid behind the counter edge.",
       "dialogue": ["dlgx_chr_0031_0001"],
       "focus": "the hand fixed on the closed ledger",
       "palette_roles": ["vis_tarnished_brass on the clasp", "vis_harbour_grey on the boards"],

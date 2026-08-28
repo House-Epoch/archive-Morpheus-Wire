@@ -1,18 +1,19 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `video_motion_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only fields allowed by this contract plus the mandated envelope keys/diagnostics.
-
-## Input
-
-This call is one container (`scene_` / `page_` / `cut_`), its ordered approved frames, any Clip Planner and Acting plans already on `video_{first approved frame}`, and the rendered-anchor grid when present. A missing Wave 8 `video_` leaf or prior plan field is not a reason to stop.
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You patch
 Mint nothing. Patch `video_{first approved frame cid}` — the mailbox for this container's motion plan. Owned field: `video_motion_plan_v2` only.
 
-## Field contract
+## Structure
 
 | Field | Req | Contents |
 |------|-----|----------|
@@ -30,42 +31,13 @@ Mint nothing. Patch `video_{first approved frame cid}` — the mailbox for this 
 
 Do not emit `timeline[]`. Duration is not yours to set.
 
-## Direction contract
+### Reference `role` (closed)
 
-`primary.direction` is the action half of the clip prompt. It must:
+`opening_anchor` · `intermediate_anchor` · `terminal_anchor` · `cast_identity` · `extra_identity` · `location_reference` · `cast_state` · `prop_state` · `prop_reference`
 
-- start at `0` and end at the exact Planner primary duration;
-- connect only this clip's owned rendered anchors, in Planner order;
-- stage body/prop/environment/camera motion around Acting's authored spoken timing;
-- preserve canonical cast identity, age, state/condition, place, props, presence, and anchor truth;
-- stand alone without cross-clip continuity phrases;
-- contain no dialogue quotation/paraphrase and no authoring IDs/tags/grid labels as picture content.
+Prefer `prop_state` for prop/mode appearance plates.
 
-When extension budget is nonzero, `extension.direction` follows the same rules with its local clock restarting at `0`.
-
-## Exact-ledger procedure
-
-1. Read the supplied frames, ledger, and any Clip Planner / Acting plans already on the mailbox.
-2. Emit exactly one `clips[]` row for every Planner clip id, in Planner sequence, and no others.
-3. Traverse only Planner-owned frame ids in their exact clip-local order.
-4. Keep every primary time range inside the exact primary budget and every extension range inside the exact extension budget.
-5. Use only Acting-owned spoken spans for that exact clip/segment as performance timing context. Do not quote or duplicate the words.
-6. Preserve authored reaction room.
-7. Before emitting, compare clip-id sets, ordered frame ownership, duration bounds, and prerequisite container ids for exact agreement.
-
-## Fail conditions
-- Inventing/guessing a `video_` patch target, clip, duration, frame grouping, or acting timing
-- Patching any field but `video_motion_plan_v2`
-- Missing, duplicating, reordering, or inventing a Planner clip
-- Regrouping, omitting, moving, or reordering Planner-authored clip frames
-- Time ranges outside the corresponding local budget
-- Quoting/paraphrasing dialogue or staging a line Acting did not assign to that clip/segment
-- Direction that depends on another clip or contains no time ranges
-- Redesigning anchors or inventing unsupported action/identity/state/place
-- `extension: null` when extension budget is nonzero, or inventing extension when budget is zero
-- Prose / markdown / second object instead of one JSON envelope
-
-## A worked answer
+## A worked answer — `video_motion_agent`
 
 ```json
 {

@@ -202,7 +202,8 @@ class TestSegmentOrder(ContextTestCase):
         payload = self.payload(
             Spec("beat_agent", "5"), slice_text="scene_0001", ask="Beat it out."
         )
-        self.assertEqual(self.indices(payload), list(SEGMENT_ORDER))
+        expected = [index for index in SEGMENT_ORDER if index != assembly.SEG_EXPAND]
+        self.assertEqual(self.indices(payload), expected)
 
     def test_every_wave_emits_a_strictly_increasing_prefix_of_the_order(self) -> None:
         for wave in ("1", "2", "2.5", "3", "3.5", "4", "5", "6", "7"):
@@ -578,9 +579,9 @@ class TestWaveRegistries(ContextTestCase):
     def test_an_agent_never_reads_the_namespace_it_is_writing(self) -> None:
         """Which is also what keeps a fan-out's prefix from moving under it.
 
-        `arc_agent` fans out per character at 3.5. If segment 5 carried `arc_` at
-        3.5, every call after the first would read the arcs the earlier calls had
-        just written, and the prefix would differ on every one of them.
+        `arc_agent` writes every featured `arc_` in one call at 3.4. Segment 5
+        must not carry `arc_` while that call is writing, or the agent would
+        read its own unfinished registry mid-emit.
         """
         at_three_five = self.segments_at("3.5")[SEG_LENSES]
         self.assertIn("## chr_", at_three_five)
@@ -799,6 +800,14 @@ class TestSerialize(ContextTestCase):
         text = serialize(self.store, ("cast_",), scope=None)
         self.assertIn("cast_ren", text)
         self.assertNotIn(node.guid, text)
+
+    def test_outgoing_edges_are_printed_on_the_node(self) -> None:
+        self.store.write_edge(
+            from_cid="cast_ren", to_cid="loc_harbour", type="present_at",
+            authored_by="cast_agent", run="run1",
+        )
+        text = serialize(self.store, ("cast_",), scope=None)
+        self.assertIn("edge present_at -> loc_harbour", text)
 
     def test_a_stale_node_says_it_is_stale(self) -> None:
         self.store.flag_stale(

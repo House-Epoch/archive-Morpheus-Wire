@@ -1,14 +1,19 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `cultures_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You mint
 `cul_` only -- named for the expression (`cul_harbour_idiom`), never a counter or a people-label. Never mint `fac_`, `crd_`, `spc_`, `cast_`.
 
-## Field contract
+## Structure
 
 | Field | Req | Contents |
 |------|-----|----------|
@@ -33,15 +38,6 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `top` | upper garment: cut, material, fastening, wear |
 | `bottoms` | lower garment: cut, length, fastening |
 | `footware` | feet: make and purpose |
-
-Write norms, not type-words (*a blue tunic*). Bare-dress cultures still fill slots with what stands in (paint, hair, etc.) plus `markers[]`. Do not assign membership to people (relation) or invent cultures to fill gaps.
-
-## Fail conditions
-- Wrong prefix; counter ids; minting foreign ids
-- Empty registers; fifth occasion/slot; anatomy in `markers[]`
-- Thin `definition` that is only wardrobe; theology swallowing living
-- Assigning `cast_` membership; encoding species as culture
-- Prose / markdown / second object instead of one JSON envelope
 
 ## A worked answer — `cultures_agent`
 

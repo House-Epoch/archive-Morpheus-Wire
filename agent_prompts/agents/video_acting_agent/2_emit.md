@@ -1,18 +1,19 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `video_acting_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only fields allowed by this contract plus the mandated envelope keys/diagnostics.
-
-## Input
-
-This call is one container (`scene_` / `page_` / `cut_`), its ordered approved frames, the `FINAL VIDEO V2 EXECUTION LEDGER`, and any Clip Planner plan already on `video_{first approved frame}`. A missing Wave 8 `video_` leaf or prior plan field is not a reason to stop.
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You patch
 Mint nothing. Patch `video_{first approved frame cid}` — the mailbox for this container's acting plan. Owned field: `video_acting_plan_v2` only.
 
-## Field contract
+## Structure
 
 | Field | Req | Contents |
 |------|-----|----------|
@@ -34,30 +35,11 @@ Mint nothing. Patch `video_{first approved frame cid}` — the mailbox for this 
 | `delivery` | yes | performance manner |
 | `reaction_after_s` | no | silent reaction room after the line |
 
-The canonical `spk_` / `dlgx_` node remains the only source of exact words for each scheduled line. You do not copy or rewrite the text.
+The canonical `spk_` / `dlgx_` node remains the only source of exact words for each scheduled line.
 
-## Exact-ledger procedure
+This plan has no `references[]`. Image-conditioning roles (`prop_state`, `cast_state`, location plates) belong to Clip Planner.
 
-1. Read the supplied frames, ledger, and any Clip Planner plan already on the mailbox before authoring.
-2. Copy every `effective_dialogue[].dialogue_id` (`spk_` or `dlgx_`) into `dialogue_ownership[]` exactly once. Copy no other dialogue id.
-3. Never schedule both a source `spk_` and a `dlgx_` that explicitly `rewords` it.
-4. Use only Planner-authored `clip_id` values, frame grouping/order, and `speech[]` placement. If the plan lists `speech[]`, copy each tag's `clip_id` and `segment` from that list.
-5. Times are local to each `(clip_id, segment)` and restart at `0` for each new clip or extension. Space owned tags evenly at **fifteen words = ten seconds** (`slot_s = 10 × word_count ÷ 15`) as consecutive non-overlapping slots.
-6. If a line still outruns the planner duration after that rate, keep the honest span and record the mismatch in `findings[]`.
-7. Before emitting, compare the closed effective-dialogue id set with your ownership id set. They must match exactly.
-
-## Fail conditions
-- Inventing/guessing a `video_` patch target, `clip_id`, duration, or frame grouping
-- Patching any field but `video_acting_plan_v2`
-- Duplicate ownership; line in both primary and extension
-- Scheduling both a source `spk_` and its authored replacement
-- Omitting any id from the final effective-dialogue ledger, or adding an id not in it
-- Unknown `clip_id`; rewriting dialogue text
-- Regrouping/reordering Planner-authored clip frames
-- Treating times as scene-global instead of local to clip/segment
-- Prose / markdown / second object instead of one JSON envelope
-
-## A worked answer
+## A worked answer — `video_acting_agent`
 
 ```json
 {

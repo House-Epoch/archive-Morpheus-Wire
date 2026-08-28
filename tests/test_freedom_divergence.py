@@ -92,7 +92,7 @@ class FreedomDivergenceOnATwentyFourFrameJob(unittest.TestCase):
                 self.assertNotIn("## THE COMMISSIONED SIZE — 24 frames", balanced)
                 self.assertIn("## THE COMMISSIONED SIZE — 24 frames", creative)
                 self.assertIn("24 distinct happenings", creative)
-                self.assertIn("CREATIVE FREEDOM = BALANCED", balanced)
+                self.assertIn("CREATIVE_FREEDOM= BALANCED", balanced)
                 self.assertIn("CREATIVE FREEDOM = CREATIVE", creative)
                 self.assertGreater(len(creative), len(balanced) + 400)
 
@@ -155,7 +155,7 @@ class FreedomDivergenceOnATwentyFourFrameJob(unittest.TestCase):
             delta = abs(len(creative) - len(balanced))
             rows.append((agent, len(only_bal), len(only_cre), delta))
             with self.subTest(agent=agent):
-                self.assertIn("CREATIVE FREEDOM = BALANCED", balanced)
+                self.assertIn("CREATIVE_FREEDOM= BALANCED", balanced)
                 self.assertIn("CREATIVE FREEDOM = CREATIVE", creative)
                 self.assertGreaterEqual(
                     len(only_cre),

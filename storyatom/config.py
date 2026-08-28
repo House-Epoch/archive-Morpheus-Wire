@@ -155,6 +155,13 @@ class Config:
     # in front of a provider that does not have one there.
     xai_max_output_tokens: int = 131_072
     deepseek_max_output_tokens: int = 65_536
+    # Optional Chrono primary. Empty key means Chrono skips OpenAI and uses the
+    # Grok 4.6 xhigh fallback. Not a wave-spec tier — DeepSeek/xAI routing is
+    # unchanged.
+    openai_api: str = ""
+    openai_base_url: str = "https://api.openai.com/v1"
+    openai_model: str = "gpt-5.6-sol"
+    openai_max_output_tokens: int = 128_000
 
     @property
     def max_upload_bytes(self) -> int:
@@ -284,4 +291,8 @@ def load_config() -> Config:
         # actually submits a bad number is refused, loudly, at
         # `policy.resolve_frame_budget`.
         frame_budget=max(0, _int("STORYATOM_FRAME_BUDGET", 0)),
+        openai_api=(_env("OPENAI_API") or _env("OPENAI_API_KEY")).strip(),
+        openai_base_url=_env("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/"),
+        openai_model=_env("OPENAI_MODEL", "gpt-5.6-sol"),
+        openai_max_output_tokens=_int("OPENAI_MAX_OUTPUT_TOKENS", 128_000),
     )

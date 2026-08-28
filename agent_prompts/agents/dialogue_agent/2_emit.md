@@ -1,21 +1,19 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `dialogue_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys `nodes`, `edges`, `has_more`, `coverage`). Never emit JSON `null` — omit the key. Envelope keys only: do not put `coverage` inside a node.
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You mint
-`dlg_` only -- ordinal, source order, exclusive range printed in your slice. Never mint `cast_`, `xtr_`, `crd_`, `dlgx_`. One `dlg_` = one performable speech segment of **at most fifteen words** on `quoted`/`thought`/`written`/`sung` lines. Split longer uninterrupted deliveries into consecutive `dlg_` ids with honest narrow `extent` ranges so chrono can place each segment on the `chr_` where it occurs in source time. Do not reuse ids or close gaps.
+`dlg_` only -- ordinal, source order, exclusive range printed in your slice. Never mint `cast_`, `xtr_`, `crd_`, `dlgx_`. One `dlg_` = one performable speech segment of **at most fifteen words** on `quoted`/`thought`/`written`/`sung` lines. Split longer uninterrupted deliveries into consecutive `dlg_` ids with honest narrow `extent` ranges. Do not reuse ids or close gaps.
 
-## Segment length (performable speech)
-
-- Count words on `quoted`, `thought`, `written`, and `sung` `line` fields only.
-- **Maximum fifteen words per `dlg_` row.** When the source gives more, mint additional consecutive `dlg_` ids in source order, each with its own `extent` covering only that phrase.
-- Prefer more short segments over one long id — downstream mechanical `spk_` tags and chrono disperse speech across events more freely when extraction already arrives in bite-sized units.
-- `indirect`/`implied`/`narration` rows follow source sentence boundaries; do not invent quoted words to shorten them. `dlgx_agent` authors missing playable wording later.
-
-## Field contract
+## Structure
 
 | Field | Req | Contents |
 |------|-----|----------|
@@ -35,20 +33,9 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `tense` | narr | tense + whether it holds -- narration only |
 | `access` | narr | which `cast_` the voice enters, and where it demonstrably cannot -- narration only |
 
-Envelope also carries `coverage`: `{last_row_examined, source_last_row, silent[]}` -- `last_row_examined` must equal slice end; `silent[]` lists >50-row stretches with no entry.
+Envelope also carries `coverage`: `{last_row_examined, source_last_row, silent[]}` -- `last_row_examined` must equal slice end; `silent[]` lists >50-row stretches with no entry. Never emit JSON `null` — omit the key. Envelope keys only: do not put `coverage` inside a node.
 
-`indirect`/`implied` `line` is never spoken dialogue. Do not invent quoted words; `dlgx_agent` authors those later.
-
-## Fail conditions
-- Do not pre-empt that by writing a plausible quotation — `dlgx_agent` authors missing spoken words later
-- A single performable `line` longer than fifteen words (split into additional `dlg_` rows instead)
-- Paraphrasing quoted `line`, or inventing speech into `indirect`/`implied`
-- Dropping a line for uncertain/unnamed/missing speaker
-- Rolling an implied or reported saying into a neighbouring `narration` node
-- Minting persons or `dlgx_`; renumbering / closing id gaps
-- Stopping before slice end; `has_more: true` without stating stop row in `coverage`
-- `"speaker": null` (or any JSON `null`); omit the key instead
-- Prose / markdown / second object instead of one JSON envelope
+`indirect`/`implied` `line` is never spoken dialogue.
 
 ## A worked answer — `dialogue_agent`
 

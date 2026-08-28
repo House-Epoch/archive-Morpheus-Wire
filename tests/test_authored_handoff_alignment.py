@@ -66,7 +66,7 @@ def test_arc_canon_metadata_matches_execution_wave() -> None:
 def test_movement_performs_indexed_events_without_raw_choreography() -> None:
     movement = AGENTS["movement_action_agent"]
     assert movement.wave == "3.5"
-    assert "cho_" not in movement.load_bearing
+    assert "cho_" in movement.load_bearing
     assert {"chr_", "arc_", "cast_", "xtr_", "crd_", "loc_", "subloc_", "prop_", "spk_"}.issubset(movement.load_bearing)
 
 

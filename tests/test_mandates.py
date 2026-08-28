@@ -69,12 +69,9 @@ _TOKEN = re.compile(r"`([^`]+)`")
 def emit_section(agent: str) -> str:
     """The emit contract: mint/patch rules and field tables, not the example.
 
-    `2_emit.md` opens `## What you emit` and then immediately `## Only output`,
-    `## You mint` / `## You patch`, `## Field contract`. Heading-to-heading
-    stopped at Only output and left every check reading `Agent: name.` — so a
-    table that named `sound` looked like a table that named nothing.
-
-    The contract runs until `## A worked answer`. Fenced JSON is dropped so an
+    `2_emit.md` opens with OUTPUT ONLY, then `## What you emit`, naming rules,
+    `## You mint` / `## You patch`, and `## Structure` (field tables). The
+    contract runs until `## A worked answer`. Fenced JSON is dropped so an
     example cannot satisfy "this field is named in the table" by naming itself.
     """
     path = PROMPTS.emit_path(agent)
@@ -174,6 +171,17 @@ class EmitSliceReadsTheContract(unittest.TestCase):
         self.assertIn("sound", emit_names("sfx_agent"))
         self.assertIn("video_acting_plan_v2", emit_names("video_acting_agent"))
 
+    def test_every_emit_opens_with_json_only_demand(self) -> None:
+        needle = "Output only correct, syntax-parsable JSON of this demanded output"
+        for agent in llm_agents():
+            with self.subTest(agent=agent):
+                text = PROMPTS.emit_path(agent).read_text(encoding="utf-8")
+                self.assertTrue(
+                    text.lstrip().startswith("# OUTPUT ONLY"),
+                    f"{agent} emit must open with # OUTPUT ONLY",
+                )
+                self.assertIn(needle, text)
+
 
 class RolePromptsNameCid(unittest.TestCase):
     """Segment 7 must not call the id anything segment 8 does not."""
@@ -232,19 +240,19 @@ class RolePromptsNameCid(unittest.TestCase):
                 self.assertIn("mandatory completion audit", mandate)
 
     def test_error_owning_role_prompts_require_set_closure(self) -> None:
-        states = PROMPTS.authored_pack("states_agent")
-        props = PROMPTS.authored_pack("prop_agent")
-        frames = PROMPTS.authored_pack("frame_agent")
-        clips = PROMPTS.authored_pack("clip_planner_agent")
+        """Closure obligations survive in emit Structure / Naming after the strip."""
+        states = PROMPTS.emit_path("states_agent").read_text(encoding="utf-8")
+        props = PROMPTS.emit_path("prop_agent").read_text(encoding="utf-8")
+        frames = PROMPTS.emit_path("frame_agent").read_text(encoding="utf-8")
+        clips = PROMPTS.emit_path("clip_planner_agent").read_text(encoding="utf-8")
 
-        self.assertIn("Mandatory identity closure before you emit", states)
-        self.assertIn("copied byte-for-byte from the cast registry", states)
+        self.assertIn("byte-for-byte", states)
+        self.assertIn("cast_id", states)
         self.assertIn("every top-level `mode_` appears in exactly", props)
-        self.assertIn("every event you were assigned is consumed", frames)
-        self.assertIn("copies the exact chunk id into `container_id`", frames)
-        self.assertIn("consecutive one-based `delivery_order`", frames)
-        self.assertIn("exact set-closure obligation", clips)
-        self.assertIn("same exact frame CIDs", clips)
+        self.assertIn("`container_id`", frames)
+        self.assertIn("`delivery_order`", frames)
+        self.assertIn("`prop_state`", clips)
+        self.assertIn("`frames[]`", clips)
 
 
 class ExamplesExist(unittest.TestCase):

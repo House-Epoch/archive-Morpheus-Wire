@@ -171,13 +171,12 @@ class VideoV2ContractTests(unittest.TestCase):
         from storyatom.agents.roles import default_prompts
 
         prompt = default_prompts().authored_pack("clip_planner_agent")
-        self.assertIn("references.required[]` / `optional[]`", prompt)
-        self.assertIn("The closed role vocabulary is", prompt)
-        self.assertIn("Package code mechanically gathers those exact edges", prompt)
-        self.assertIn("FINAL VIDEO V2 EXECUTION LEDGER", prompt)
-        self.assertIn("mechanical `spk_`", prompt)
-        self.assertIn("Fifteen words occupy ten seconds", prompt)
-        self.assertIn("speech[]", prompt)
+        self.assertIn("`references.required[]`", prompt)
+        self.assertIn("`references.optional[]`", prompt)
+        self.assertIn("Reference `role` (closed)", prompt)
+        self.assertIn("`prop_state`", prompt)
+        self.assertIn("effective dialogue", prompt)
+        self.assertIn("`speech[]`", prompt)
 
     def test_acting_and_motion_prompts_enforce_closed_execution_ledger(self) -> None:
         from storyatom.agents.roles import default_prompts
@@ -185,24 +184,60 @@ class VideoV2ContractTests(unittest.TestCase):
         prompts = default_prompts()
         acting = prompts.authored_pack("video_acting_agent")
         motion = prompts.authored_pack("video_motion_agent")
-        self.assertIn("Copy every `effective_dialogue[].dialogue_id` (`spk_` or `dlgx_`)", acting)
-        self.assertIn("Never schedule both a source `spk_` and a `dlgx_`", acting)
-        self.assertIn("Build timing rows from `effective_dialogue[]` (`spk_` tags and native `dlgx_` ids)", acting)
-        self.assertIn("reject any draft where a `spk_` and its replacing `dlgx_`", acting)
-        self.assertIn("restart at `0` for each new clip or extension", acting)
-        self.assertIn("Use only Planner-authored `clip_id` values", acting)
-        self.assertIn("exactly one `clips[]` row", motion)
-        self.assertIn("Acting ownership ledger is the only spoken-performance schedule", motion)
+        self.assertIn("Every effective_dialogue[] row must be scheduled exactly once", acting)
+        self.assertIn("schedule both a source speech line and its canonical authored replacement", acting)
+        self.assertIn("`spk_`", acting)
+        self.assertIn("`dlgx_`", acting)
+        self.assertIn("restart", acting)
+        self.assertIn("existing Clip Planner clip", acting)
+        self.assertIn("exactly one motion row per Clip Planner clip", motion)
         self.assertIn("Do not emit `timeline[]`", motion)
 
         planner = prompts.authored_pack("clip_planner_agent")
-        self.assertIn("Effective dialogue is the only duration set", planner)
-        self.assertIn("A source `spk_` superseded by an authored `dlgx_.rewords`", planner)
-        self.assertIn("mechanical `spk_`", planner)
-        self.assertIn("Fifteen words occupy ten seconds", planner)
+        self.assertIn("effective dialogue", planner)
         self.assertIn("open a new clip", planner)
-        self.assertIn("copy each tag's `clip_id` and `segment`", acting)
-        self.assertIn("fifteen words = ten seconds", acting)
+        self.assertIn("`speech[]`", planner)
+        self.assertIn("canonical dialogue or performance already establishes interruption or overlap", planner)
+        self.assertIn("15 words = 10 seconds", acting)
+        self.assertNotIn("### Reference `role` (closed)", acting)
+        self.assertIn("This plan has no `references[]`", acting)
+        self.assertIn("You do not describe body movement through space, build clips, or direct cuts", acting)
+
+    def test_clip_plan_rejects_more_than_three_frames(self) -> None:
+        from types import SimpleNamespace
+
+        from storyatom.package.video_contract import _clip_plan_problems
+
+        frames = [
+            SimpleNamespace(
+                cid=f"frame_scene_0001_{index:04d}",
+                fields={"container_id": "scene_0001", "delivery_order": index},
+            )
+            for index in range(1, 5)
+        ]
+        roles = ("opening_anchor", "intermediate_anchor", "intermediate_anchor", "terminal_anchor")
+        plan = {
+            "format": "storyatom.video_clip_plan.v2",
+            "container_id": "scene_0001",
+            "clip_count": 1,
+            "clips": [
+                {
+                    "clip_id": "clip_scene_0001_0001",
+                    "sequence": 1,
+                    "frames": [
+                        {"frame_id": frame.cid, "role": role, "order": index}
+                        for index, (frame, role) in enumerate(zip(frames, roles), start=1)
+                    ],
+                    "references": {"required": [], "optional": []},
+                    "primary_duration_s": 8,
+                    "extension_budget_s": 0,
+                    "speech": [],
+                    "tail_state": {"intent": "hold"},
+                }
+            ],
+        }
+        problems = _clip_plan_problems(plan, frames)
+        self.assertTrue(any("1–3" in item for item in problems))
 
     def test_planner_speech_on_extension_requires_budget(self) -> None:
         from storyatom.package.video_contract import video_agent_intake_problems

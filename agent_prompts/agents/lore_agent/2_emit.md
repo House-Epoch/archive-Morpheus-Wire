@@ -1,14 +1,19 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `lore_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You mint
 `lore_` only -- named (history and world-condition entries share the namespace). Never mint `chr_`, `lane_`, `cul_`, `spc_`, `fac_`. Flashbacks the source *shows* belong to chrono; history the source *refers to* is yours.
 
-## Field contract
+## Structure
 
 | Field | Req | Contents |
 |------|-----|----------|
@@ -23,14 +28,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `kind` | yes | `stated` · `implied` |
 | `contested` | no | when source gives conflicting accounts; record both, do not resolve |
 
-No residue => do not emit. Spoken residue only when the account is staged as an object (contested/repeated/refused).
-
-## Fail conditions
-- Writing cosmology or importing genre templates to fill gaps
-- History with no present residue; reconciling contested accounts into one
-- Recording shown flashback sequence, customs-as-now, species biology, faction standing, theme, atmosphere, or genre of telling
-- Reproducing dialogue text; inventing centuries/calendars
-- Prose / markdown / second object instead of one JSON envelope
+No residue => do not emit.
 
 ## A worked answer — `lore_agent`
 

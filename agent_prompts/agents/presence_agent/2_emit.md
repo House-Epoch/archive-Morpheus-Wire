@@ -1,14 +1,19 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `presence_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You patch
 Nothing minted. Patch only logical `applies` on existing `xtr_` / `crd_`. Never patch appearance, genotype, count, state, location, or render fields. Never invent ids.
 
-## Field contract
+## Structure
 
 Envelope:
 
@@ -26,14 +31,7 @@ Envelope:
 | `field` | yes | always `applies` |
 | `value` | yes | scoped `chr_` ids where that identity applies; `[]` if absent from every scoped event |
 
-Patch set must equal the supplied roster exactly -- no omission, duplicate, or invented id. Every `chr_` in values must exist in the scoped index. Applicability is not visibility.
-
-## Fail conditions
-- Minting extras/crowds or alternate mapping nodes
-- Omitting roster ids or inventing generic crowds to populate rooms
-- Patching any field other than `applies`
-- Mixing media scopes; returning non-canonical handles
-- Prose / markdown / second object instead of one JSON envelope
+Patch set must equal the supplied roster exactly -- no omission, duplicate, or invented id.
 
 ## A worked answer — `presence_agent`
 
