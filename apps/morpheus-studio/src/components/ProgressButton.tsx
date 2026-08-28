@@ -234,7 +234,10 @@ export function ProgressButton({
             : 'approving'
       : isRevisionRetry
         ? 'refresh & retry'
-      : state.mode === 'progress' && execution && ['replanning', 'blocked'].includes(execution.state)
+      // A revision refresh is supporting work inside the active production
+      // phase. Keep the button on that phase (scripting/framing/rendering)
+      // instead of making the whole run appear to have changed stages.
+      : state.mode === 'progress' && execution?.state === 'blocked'
         ? executionLabel || state.label
         : state.label;
   const label =

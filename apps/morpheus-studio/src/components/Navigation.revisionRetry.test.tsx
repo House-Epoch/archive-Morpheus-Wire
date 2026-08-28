@@ -129,7 +129,8 @@ describe('Navigation revision recovery precedence', () => {
       render(<Navigation />);
 
       const button = screen.getByTestId('workflow-continue-button') as HTMLButtonElement;
-      expect(button.textContent).toMatch(/Refreshing changes|framing|rendering/i);
+      expect(button.textContent).toMatch(/produce|framing|rendering/i);
+      expect(button.textContent).not.toContain('Refreshing changes');
       expect(button.textContent).not.toContain('refresh & retry');
       expect(button.getAttribute('title')).not.toContain('do-not-render');
       expect(API.workers.retry).not.toHaveBeenCalled();
