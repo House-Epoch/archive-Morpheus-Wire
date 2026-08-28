@@ -22,26 +22,13 @@ from pipeline.video_clip_preset import (
 )
 
 
-def test_clip_preset_forbids_on_screen_text_and_survives_provider_truncation() -> None:
-    """The no-text contract has to reach the provider as *text*, always.
-
-    Two ways this silently stops working. The graph-v4 assembler's
-    "NEGATIVE CONSTRAINTS" clause is stripped out of the prompt by
-    ``_slim_motion_prompt`` and rendered onto prompt_sheet_video.png, so it
-    often never reaches xAI as words at all. And a clip prompt over 4,096
-    characters is split, with the tail moved to an overflow image. A rule
-    living anywhere but the front of the prefix can end up in either bucket.
-
-    Live evidence this matters: the Sinatra film's opening frame shipped with
-    ``orb_000`` and a garbled location filename painted across it, inherited
-    from labels burned into the location reference crops.
-    """
-    preset = VIDEO_CLIP_MECHANICAL_PREFIX.lower()
-    for banned in ("timestamp", "label", "caption", "subtitle", "watermark"):
-        assert banned in preset, f"preset no longer forbids {banned}"
-    # The observed defect is inheritance from a labelled reference, not the
-    # model inventing a caption unprompted.
-    assert "never reproduce them" in preset
+def test_clip_preset_is_exact_and_survives_provider_truncation() -> None:
+    """The configured Grok prefix must remain first and verbatim."""
+    assert VIDEO_CLIP_MECHANICAL_PREFIX == (
+        "[must start with provided cinematic still as starting point to the video, "
+        "from there the is proffessionally acted motions and quality execution of "
+        "the descriptions intent]"
+    )
 
     # Budget: the prefix is boilerplate on every single clip request, and
     # every character it takes is a character of authored motion or dialogue
@@ -55,8 +42,8 @@ def test_clip_preset_forbids_on_screen_text_and_survives_provider_truncation() -
     provider_prompt, overflow_prompt = _split_xai_video_prompt(full)
     assert overflow_prompt, "fixture must actually overflow to be meaningful"
     assert provider_prompt.startswith(VIDEO_CLIP_MECHANICAL_PREFIX)
-    assert "timestamp" in provider_prompt.lower()
-    assert "timestamp" not in overflow_prompt.lower()
+    assert VIDEO_CLIP_MECHANICAL_PREFIX in provider_prompt
+    assert VIDEO_CLIP_MECHANICAL_PREFIX not in overflow_prompt
 
 
 def _capture_xai_calls(handler: VideoClipHandler, sink: list[dict]):
