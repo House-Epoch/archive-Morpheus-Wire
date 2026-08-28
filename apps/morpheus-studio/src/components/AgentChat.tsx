@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
-import { Check, ChevronDown, Focus, MessageSquarePlus, Pencil, RefreshCw, SendHorizontal, Sparkles, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, Focus, MessageSquarePlus, Pencil, RefreshCw, SendHorizontal, Trash2 } from 'lucide-react';
 import type { AgentEditCost, AgentMessage } from '../types';
 import { ChatVisualAttachments } from './ChatVisualAttachments';
 import { MorpheusAgreementForm } from './MorpheusAgreementForm';
@@ -95,15 +95,8 @@ export function AgentChat() {
     removeConversation,
     currentConversationId,
     setCurrentConversationId,
-    schemaUpdate,
     isObserver,
   } = useMorpheusStore();
-  const [isRefreshingSchema, setIsRefreshingSchema] = useState(false);
-  // Session-scoped suppression: once the user has clicked Update for a
-  // given project, don't re-render the banner for that project even if
-  // a subsequent workspace poll briefly re-asserts schemaUpdate.stale
-  // (worker race, Supabase upload delay, etc.). Cleared on full reload.
-  const [schemaRefreshedFor, setSchemaRefreshedFor] = useState<string | null>(null);
 
   const [inputValue, setInputValue] = useState('');
   const [isSending, setIsSending] = useState(false);
@@ -602,42 +595,6 @@ export function AgentChat() {
     return gateLabelForScopes(message.checkpoint.gate, currentProject?.projectScopes);
   };
 
-  // AUDIT-2 follow-up: when schemaUpdate.stale, the user has opened a
-  // project whose narrative_graph.json pre-dates the world-lock fields.
-  // The Update button hits the refresh endpoint server-side, then the
-  // workspace snapshot is re-fetched so the banner self-clears. The user
-  // has no shell access — this is the only path to lift legacy graphs.
-  const handleSchemaRefresh = useCallback(async () => {
-    if (!currentProject || isRefreshingSchema) return;
-    const requestProjectId = currentProject.id;
-    setIsRefreshingSchema(true);
-    try {
-      const result = await API.workspace.refreshSchema(requestProjectId);
-      if (!isProjectStillOpen(requestProjectId)) return;
-      if (result.applied) {
-        const total = result.total ?? 0;
-        toast.success(`Updated ${total} entit${total === 1 ? 'y' : 'ies'} with world grounding.`);
-      } else {
-        toast(`Nothing to update — ${result.reason || 'already on the latest schema'}.`);
-      }
-      // Mark this project as refreshed for the session BEFORE re-fetching
-      // so any race where the backend's polling-driven snapshot still
-      // carries stale=true (worker overwriting graph mid-flight, etc.)
-      // can't bring the banner back. The user has explicitly resolved
-      // this prompt — re-asking would feel broken.
-      setSchemaRefreshedFor(requestProjectId);
-      const fresh = await API.workspace.get(requestProjectId);
-      if (!isProjectStillOpen(requestProjectId)) return;
-      hydrateWorkspace(fresh);
-    } catch (error) {
-      if (!isProjectStillOpen(requestProjectId)) return;
-      console.error('[AgentChat] schema refresh failed:', error);
-      toast.error('Could not update schema. Try again or check the diagnostics tab.');
-    } finally {
-      setIsRefreshingSchema(false);
-    }
-  }, [currentProject, isRefreshingSchema, hydrateWorkspace]);
-
   return (
     <div className="agent-panel" data-testid="agent-panel" data-tour="agent-panel">
       <div className="agent-header">
@@ -756,32 +713,6 @@ export function AgentChat() {
       </div>
 
       <div className="agent-messages">
-        {schemaUpdate?.stale && schemaRefreshedFor !== currentProject?.id && (
-          <div
-            className="schema-update-card"
-            role="status"
-            data-testid="schema-update-banner"
-          >
-            <div className="schema-update-card-header">
-              <Sparkles size={14} />
-              <span>Schema update available</span>
-            </div>
-            <div className="schema-update-card-copy">
-              {schemaUpdate.summary || 'New world-grounding fields are ready to lift onto this project.'}
-            </div>
-            <div className="schema-update-card-actions">
-              <button
-                type="button"
-                className="schema-update-card-button"
-                onClick={() => void handleSchemaRefresh()}
-                disabled={isRefreshingSchema}
-              >
-                <RefreshCw size={12} className={isRefreshingSchema ? 'is-spinning' : ''} />
-                {isRefreshingSchema ? 'Updating…' : 'Update'}
-              </button>
-            </div>
-          </div>
-        )}
         {/* Empty-state preamble — rendered as the first item in the
             scrollable message stack (not a centered overlay) so it
             naturally scrolls away as soon as real messages append.

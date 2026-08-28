@@ -1628,15 +1628,6 @@ export const WorkspaceAPI = {
     fetchApi(`/api/projects/${projectId}/diagnostics`),
   greenlight: (projectId: string): Promise<Record<string, unknown>> =>
     fetchApi(`/api/projects/${projectId}/greenlight`),
-  // Compatibility endpoint. The simplified manifest schema writes canonical
-  // fields directly in Stage 1, so the old schema lift is now a no-op.
-  refreshSchema: (projectId: string): Promise<{
-    applied: boolean;
-    counts?: { cast?: number; locations?: number; props?: number };
-    total?: number;
-    reason?: string;
-  }> =>
-    fetchApi(`/api/projects/${projectId}/schema/refresh`, { method: 'POST' }),
 };
 
 // ============================================================================

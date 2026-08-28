@@ -2553,12 +2553,6 @@ export function DetailPanel() {
       }
 
       case 'storyboard': {
-        const heroStoryboardIds = new Set(
-          beatFrameSets
-            .map((beatSet) => timelineFrames.find((frame) => frame.id === beatSet.selectedFrameId))
-            .filter((frame): frame is typeof timelineFrames[number] => Boolean(frame))
-            .map((frame) => frame.storyboardId || frame.id),
-        );
         const readyBeatCount = beatFrameSets.filter((beatSet) => beatSet.ready).length;
         const storyboardLightboxItems: LightboxItem[] = storyboardFrames.map((frame) => ({
           id: frame.id,
@@ -2652,7 +2646,6 @@ export function DetailPanel() {
             <div className="storyboard-grid">
               {storyboardFrames.map((frame, index) => {
                 const isSelected = isItemSelected(frame.id);
-                const isHero = heroStoryboardIds.has(frame.id);
                 const frameImageUrl = frame.thumbnailUrl || frame.imageUrl;
                 const shotLabel = frame.shotType.replace(/_/g, ' ');
                 const promptText = frame.prompt || frame.shotDescription || frame.description || 'Frame prompt pending.';
@@ -2660,7 +2653,7 @@ export function DetailPanel() {
                 return (
                   <div
                     key={frame.id}
-                    className={`storyboard-panel ${frameImageUrl ? 'has-image' : 'no-image'} ${isSelected ? 'is-selected' : ''} ${isHero ? 'is-hero' : ''}`.trim()}
+                    className={`storyboard-panel ${frameImageUrl ? 'has-image' : 'no-image'} ${isSelected ? 'is-selected' : ''}`.trim()}
                     onClick={(e) => {
                       const item: SelectedItem = {
                         type: 'storyboard',
@@ -2715,7 +2708,6 @@ export function DetailPanel() {
                         <Check size={14} style={{ color: 'var(--bg-primary)' }} />
                       </div>
                     )}
-                    {isHero ? <span className="storyboard-panel-hero-mark">Beat hero</span> : null}
                   </div>
                 );
               })}

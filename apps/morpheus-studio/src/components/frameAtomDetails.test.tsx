@@ -220,9 +220,25 @@ describe('the class names exist in the stylesheet', () => {
 });
 
 describe('the Frames tab hands the node to the card', () => {
+  const panel = readFileSync(join(__dirname, 'DetailPanel.tsx'), 'utf8');
+
   it('passes frame.storyAtom, not just the prompt', () => {
-    const panel = readFileSync(join(__dirname, 'DetailPanel.tsx'), 'utf8');
     expect(panel).toContain('<FrameAtomDetails');
     expect(panel).toContain('atom={frame.storyAtom}');
+  });
+
+  it('does not expose the internal hero-frame vocabulary', () => {
+    const timeline = readFileSync(join(__dirname, 'TimelineBar.tsx'), 'utf8');
+    expect(panel).not.toContain('Beat hero');
+    expect(panel).not.toContain('storyboard-panel-hero-mark');
+    expect(timeline).not.toContain('hero selected');
+    expect(timeline).not.toContain('timeline hero');
+  });
+
+  it('does not expose schema rebuild notifications or controls', () => {
+    const agentChat = readFileSync(join(__dirname, 'AgentChat.tsx'), 'utf8');
+    expect(agentChat).not.toContain('Schema update available');
+    expect(agentChat).not.toContain('schema-update-banner');
+    expect(agentChat).not.toContain('refreshSchema');
   });
 });

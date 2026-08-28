@@ -260,9 +260,12 @@ class Economy(Usage):
             for row in page:
                 metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
                 attributed = str(metadata.get("project_id") or "").strip()
+                metadata_pipeline_job_id = str(metadata.get("pipeline_job_id") or "").strip()
                 reference_id = str(row.get("reference_id") or "").strip()
                 reference_kind = str(row.get("reference_kind") or "").strip()
-                if not attributed and reference_kind == "pipeline_job" and ":" in reference_id:
+                if not attributed and ":" in metadata_pipeline_job_id:
+                    attributed = metadata_pipeline_job_id.split(":", 1)[0]
+                elif not attributed and reference_kind == "pipeline_job" and ":" in reference_id:
                     attributed = reference_id.split(":", 1)[0]
                 elif not attributed and reference_kind == "project":
                     attributed = reference_id
