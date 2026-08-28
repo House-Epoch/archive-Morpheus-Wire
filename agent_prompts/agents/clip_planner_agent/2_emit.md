@@ -27,7 +27,7 @@ Mint nothing. Patch `video_{first approved frame cid}` — the mailbox for this 
 |------|-----|----------|
 | `clip_id` | yes | `clip_<container>_<nnnn>` |
 | `sequence` | yes | 1-based |
-| `frames[]` | yes | owned approved frames: `{frame_id, role, order}` -- consecutive; order restarts at 1; **1 to 3 frames only** |
+| `frames[]` | yes | exactly one owned approved frame: `{frame_id, role: "opening_anchor", order: 1}` |
 | `references.required[]` | yes | intentional canonical image refs (may be empty only when no bound visual identity/place/prop requires one) |
 | `references.optional[]` | yes | intentional optional refs |
 | `primary_duration_s` | yes | feasible primary length |
@@ -59,8 +59,8 @@ Place every effective `spk_` and `dlgx_` in ledger order as consecutive non-over
 Pack slots onto clips as follows:
 
 1. Walk `effective_dialogue[]` in order. Do not count a replaced source `spk_` as a second audible line.
-2. Fill the current clip's **primary** first (`2..15` seconds). Keep placing tags on `segment: "primary"` while the running slot total fits in 15 seconds.
-3. The next tag that would overflow primary stays on the **same clip** when the performance is still continuous: set `extension_budget_s` to the remaining spoken time (`2..15`) and place that tag — and any later tags that still fit — on `segment: "extension"`.
+2. Fill each frame's **primary** first (`2..10` seconds). Prefer **2 seconds** for quick inserts, reactions, details, and decisive visual beats that need no longer performance. Use longer values only when authored action or speech needs the screen time.
+3. The next tag that would overflow the 10-second primary stays on the **same frame clip** when the performance is still continuous: set `extension_budget_s` to the remaining spoken time (`2..15`) and place that tag — and any later tags that still fit — on `segment: "extension"`.
 4. Any tag that would also overflow the 15-second extension opens a **new clip**. Place the remaining tags there and repeat.
 5. `primary_duration_s` is at least the ceil of primary spoken time (minimum 2). `extension_budget_s` is `0` when no tag lands on the extension; otherwise at least the ceil of extension spoken time. Visual slack after the last slot on a segment is allowed; shrinking a slot below the 10s/15-word rate is not.
 6. Concatenated `speech[].dialogue_id` across clips must equal `effective_dialogue[]` exactly once, in the same order.
@@ -68,9 +68,9 @@ Pack slots onto clips as follows:
 ## Capacity procedure
 
 1. Size and place speech with the rate and packing rules above before locking frame groups.
-2. Partition consecutive visual anchors into enough clips that every spoken slot fits **and every clip owns at most 3 frames**. A dialogue-heavy run or a run longer than 3 frames needs more clips than a single continuous take.
-3. When more than 3 consecutive anchors remain, emit this clip with 3 frames and start the next clip with the leftover frames in delivery order. Never drop the overflow.
-4. Verify every approved frame appears exactly once, no `frames[]` is longer than 3, clip sequence is `1..N`, each clip-local frame order restarts at `1`, and `clip_count == len(clips)`.
+2. Emit exactly one clip for each visual anchor. Never join adjacent frames into one logical clip, even when their action is continuous.
+3. Keep clip order identical to frame delivery order. Every clip has one `opening_anchor`; `order` is always `1`.
+4. Verify every approved frame appears exactly once, `clip_count == frame_count`, every `frames[]` has exactly one row, clip sequence is `1..N`, and `clip_count == len(clips)`.
 5. Verify every emitted reference id exists in the supplied canonical package/registry and is actually bound to one of the owned frames. Never substitute a nearby location/state/reference because the exact one is missing.
 
 ## Fail conditions
@@ -78,7 +78,7 @@ Pack slots onto clips as follows:
 - Inventing/guessing a `video_` patch target other than `video_{first approved frame}`
 - Patching any field but `video_clip_plan_v2`, or a later sibling `video_` leaf
 - Frame owned twice / skipped / non-consecutive; missing opening anchor
-- Any clip `frames[]` longer than 3; leftover frames must open the next clip
+- Any clip whose `frames[]` does not contain exactly one frame
 - Choosing too little primary + extension capacity for the 10s-per-15-word speech rate
 - Bunching `spk_` / `dlgx_` slots instead of placing them evenly in ledger order
 - Leaving an overflow tag on a filled primary instead of extending or opening a new clip
@@ -100,14 +100,13 @@ Pack slots onto clips as follows:
       "value": {
         "format": "storyatom.video_clip_plan.v2",
         "container_id": "scene_0003",
-        "clip_count": 1,
+        "clip_count": 2,
         "clips": [
           {
             "clip_id": "clip_scene_0003_0001",
             "sequence": 1,
             "frames": [
-              {"frame_id": "frame_scene_0003_0001", "role": "opening_anchor", "order": 1},
-              {"frame_id": "frame_scene_0003_0002", "role": "terminal_anchor", "order": 2}
+              {"frame_id": "frame_scene_0003_0001", "role": "opening_anchor", "order": 1}
             ],
             "references": {
               "required": [
@@ -117,12 +116,25 @@ Pack slots onto clips as follows:
               "optional": []
             },
             "primary_duration_s": 10,
-            "extension_budget_s": 10,
+            "extension_budget_s": 0,
             "speech": [
-              {"dialogue_id": "spk_dlg_0041_0001", "segment": "primary"},
-              {"dialogue_id": "spk_dlg_0042_0001", "segment": "extension"}
+              {"dialogue_id": "spk_dlg_0041_0001", "segment": "primary"}
             ],
             "tail_state": {"intent": "hold the terminal emotional beat"}
+          },
+          {
+            "clip_id": "clip_scene_0003_0002",
+            "sequence": 2,
+            "frames": [
+              {"frame_id": "frame_scene_0003_0002", "role": "opening_anchor", "order": 1}
+            ],
+            "references": {"required": [], "optional": []},
+            "primary_duration_s": 10,
+            "extension_budget_s": 0,
+            "speech": [
+              {"dialogue_id": "spk_dlg_0042_0001", "segment": "primary"}
+            ],
+            "tail_state": {"intent": "land the next authored frame beat"}
           }
         ]
       }

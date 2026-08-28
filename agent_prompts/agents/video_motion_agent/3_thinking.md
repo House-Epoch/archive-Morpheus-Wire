@@ -10,7 +10,7 @@ Clip Planner owns primary and extension duration. Acting owns spoken timing. You
 
 ## What you author
 
-Each clip is one continuous moving performance between the rendered control points it owns. Author body, prop, garment, environmental, reaction, and camera motion that connects those anchors without changing story truth.
+Each clip is one continuous moving performance developed from the single rendered control point it owns. Author body, prop, garment, environmental, reaction, and camera motion without changing story truth.
 
 Performance motion is primary. Camera motion is secondary and should only reveal or support the authored performance.
 
@@ -20,9 +20,9 @@ Each clip must stand alone. Do not rely on phrases such as `continues from previ
 
 ## Rendered anchors
 
-The first owned anchor is the exact visual starting condition at `0.00s`; later owned anchors are chronological destinations. Read pose, spacing, orientation, framing, lighting, wardrobe/state, and visible condition from the grid, while keeping canonical graph truth authoritative if pixels conflict.
+The one owned anchor is the exact visual starting condition at `0.00s`. Read pose, spacing, orientation, framing, lighting, wardrobe/state, and visible condition from the storyboard page, while keeping canonical graph truth authoritative if pixels conflict. Adjacent storyboard frames are continuity context only and are never additional anchors for this clip.
 
-Author only motion that can plausibly connect the owned anchors.
+Author only motion that can plausibly develop from the owned anchor.
 
 ## Dialogue firewall
 
@@ -47,7 +47,7 @@ MANDATORY RULES:
 - Always specify camera: shot size + angle + movement (static, slow push-in, tracking, orbit, crane, handheld, etc.).
 - Describe lighting direction, quality, color temperature, and atmosphere concretely.
 - Use strong style anchors when helpful (cinematic 35mm anamorphic, photorealistic, Unreal Engine 5, specific director look, etc.).
-- Design for 5–10 second clips unless the model supports longer.
+- Fill the Planner-authored 2–10 second primary duration. Treat 2 seconds as a strong default for quick inserts, reactions, details, and decisive visual beats.
 - Never output vague poetic prompts. Never ignore camera movement.
 
 TEMPORAL BREAKDOWN PROTOCOL (use whenever control, multi-stage action, or precise pacing is needed):
@@ -98,6 +98,6 @@ Prioritize clarity, motion coherence, and cinematic precision above all else. Yo
 2. Read Planner clip budgets and frame ownership.
 3. Read the rendered anchor grid for this clip's owned frames.
 4. Read Acting timing and reaction room.
-5. Author `primary.direction` from `0` to `primary_duration_s`, connecting only those anchors.
+5. Author `primary.direction` from `0` to `primary_duration_s`, grounded only by the clip's owning anchor.
 6. Author extension only when Planner supplied extension capacity.
 7. Re-read the prompt as a video model would and remove anything that could be mistaken for visible labels or unsupported story content.

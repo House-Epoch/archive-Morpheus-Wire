@@ -76,24 +76,38 @@ class VideoV2IntakeTests(unittest.TestCase):
         return {
             "format": "storyatom.video_clip_plan.v2",
             "container_id": "scene_0001",
-            "clip_count": 1,
+            "clip_count": 2,
             "clips": [{
                 "clip_id": "clip_scene_0001_0001",
                 "sequence": 1,
                 "frames": [
                     {"frame_id": self.frames[0], "role": "opening_anchor", "order": 1},
-                    {"frame_id": self.frames[1], "role": "terminal_anchor", "order": 2},
                 ],
                 "references": {
                     "required": [
                         {"reference_id": self.frames[0], "role": "opening_anchor", "required": True},
-                        {"reference_id": self.frames[1], "role": "terminal_anchor", "required": True},
                     ],
                     "optional": [],
                 },
-                "event_ids": ["evt_0001", "evt_0002"],
+                "event_ids": ["evt_0001"],
                 "movement_ids": [],
                 "primary_duration_s": 6,
+                "extension_budget_s": 0,
+            }, {
+                "clip_id": "clip_scene_0001_0002",
+                "sequence": 2,
+                "frames": [
+                    {"frame_id": self.frames[1], "role": "opening_anchor", "order": 1},
+                ],
+                "references": {
+                    "required": [
+                        {"reference_id": self.frames[1], "role": "opening_anchor", "required": True},
+                    ],
+                    "optional": [],
+                },
+                "event_ids": ["evt_0002"],
+                "movement_ids": [],
+                "primary_duration_s": 2,
                 "extension_budget_s": 0,
             }],
         }
@@ -169,6 +183,10 @@ class VideoV2IntakeTests(unittest.TestCase):
             "clips": [{
                 "clip_id": "clip_scene_0001_0001",
                 "primary": {"direction": "Hold, then travel to the terminal anchor.", "timeline": []},
+                "extension": None,
+            }, {
+                "clip_id": "clip_scene_0001_0002",
+                "primary": {"direction": "Land the second frame as its own quick beat.", "timeline": []},
                 "extension": None,
             }],
         }
@@ -528,7 +546,7 @@ class VideoV2IntakeTests(unittest.TestCase):
         self.assertIn("frame_scene_9999_0001", text)
         self.assertIn("ignored", text)
 
-    def test_only_planner_and_motion_receive_rendered_pixels(self) -> None:
+    def test_all_video_agents_receive_rendered_storyboard_pixels(self) -> None:
         first, second = self._write_manifest()
         opener = f"video_{self.frames[0]}"
 
@@ -552,7 +570,7 @@ class VideoV2IntakeTests(unittest.TestCase):
             store=self.store, run="r", subject="scene_0001",
         ))
         self.assertFalse(acting.problems)
-        self.assertIsNone(acting_client.images)
+        self.assertEqual([path for path, _mime in acting_client.images], [first, second])
 
         motion_client = _CapturingClient({
             "patches": [{"cid": opener, "field": "video_motion_plan_v2", "value": self._motion_plan()}],
@@ -600,7 +618,7 @@ class VideoV2IntakeTests(unittest.TestCase):
         ))
         self.assertFalse(motion.problems)
         self.assertEqual([path for path, _mime in motion_client.images], [grid])
-        self.assertIn("NUMBERED SCENE GRID", motion_client.user)
+        self.assertIn("STORYBOARD PDF PAGE", motion_client.user)
         self.assertIn(f"cell 1: frame `{self.frames[0]}`", motion_client.user)
         self.assertEqual(first.is_file() and second.is_file(), True)
 

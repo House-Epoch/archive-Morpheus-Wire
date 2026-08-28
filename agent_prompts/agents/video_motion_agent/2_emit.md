@@ -35,7 +35,7 @@ Do not emit `timeline[]`. Duration is not yours to set.
 `primary.direction` is the action half of the clip prompt. It must:
 
 - start at `0` and end at the exact Planner primary duration;
-- connect only this clip's owned rendered anchors, in Planner order;
+- develop motion only from this clip's single owned rendered anchor;
 - stage body/prop/environment/camera motion around Acting's authored spoken timing;
 - preserve canonical cast identity, age, state/condition, place, props, presence, and anchor truth;
 - stand alone without cross-clip continuity phrases;
@@ -47,11 +47,11 @@ When extension budget is nonzero, `extension.direction` follows the same rules w
 
 1. Read the supplied frames, ledger, and any Clip Planner / Acting plans already on the mailbox.
 2. Emit exactly one `clips[]` row for every Planner clip id, in Planner sequence, and no others.
-3. Traverse only Planner-owned frame ids in their exact clip-local order.
+3. Confirm the Planner clip owns exactly one frame and ground the direction in that frame.
 4. Keep every primary time range inside the exact primary budget and every extension range inside the exact extension budget.
 5. Use only Acting-owned spoken spans for that exact clip/segment as performance timing context. Do not quote or duplicate the words.
 6. Preserve authored reaction room.
-7. Before emitting, compare clip-id sets, ordered frame ownership, duration bounds, and prerequisite container ids for exact agreement.
+7. Before emitting, compare clip-id sets, one-frame ownership, duration bounds, and prerequisite container ids for exact agreement.
 
 ## Fail conditions
 - Inventing/guessing a `video_` patch target, clip, duration, frame grouping, or acting timing

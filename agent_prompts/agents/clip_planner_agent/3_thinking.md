@@ -53,11 +53,11 @@ The `FINAL VIDEO V2 EXECUTION LEDGER` ends with `effective_dialogue[]`. Each row
 3. For every adjacent anchor pair, decide whether one continuous generated take can plausibly travel between them without contradicting time, place, cast identity, age body, state/condition, blocking, camera axis/framing, presence, or authored action.
 4. Read the complete `effective_dialogue[]` ledger and size each `spk_` / `dlgx_` slot at fifteen words = ten seconds.
 5. Place tags evenly in ledger order: fill primary, extend and place overflow tags on the extension, then open a new clip for anything still over.
-6. Group consecutive anchors into the smallest cinematically rational set of clips that can hold those slots. **Each clip owns at most 3 frames.** A true editorial/camera/state/identity discontinuity or a filled 15+15 speech envelope also deserves a seam, even when the current clip still has frame room.
-7. When a continuous run has more than 3 remaining frames, close the current clip at 3 and open the next clip with the leftover consecutive anchors. Do not drop, skip, or merge away the overflow frames.
-8. Assign frame roles: first=`opening_anchor`, last=`terminal_anchor` when there is more than one, intermediate=`intermediate_anchor`. A single-frame clip uses `opening_anchor` only. Clip-local `order` restarts at 1.
-9. Declare `primary_duration_s`, `extension_budget_s`, and `speech[]`. Provider limits never justify dropping anchors or compressing speech below the 10s/15-word rate. The 3-frame cap is how those leftover anchors become the next clip.
-10. Audit exhaustive, non-overlapping, delivery-order-preserving frame ownership, that no clip's `frames[]` is longer than 3, and that concatenated `speech[]` matches `effective_dialogue[]` exactly once.
+6. Emit exactly one logical clip for every approved frame. Continuity informs prompting and references, never clip grouping.
+7. Keep clip sequence identical to frame delivery order. Do not drop, skip, merge, or duplicate a frame.
+8. Every clip has exactly one frame with role=`opening_anchor` and clip-local `order=1`.
+9. Declare `primary_duration_s`, `extension_budget_s`, and `speech[]`. Primary duration is `2..10`; prefer 2 seconds for quick inserts, reactions, details, and decisive visual beats. Lengthen only for authored action or speech. Provider limits never justify compressing speech below the 10s/15-word rate.
+10. Audit exhaustive 1:1 frame ownership (`clip_count == frame_count` and every `frames[]` length is 1) and that concatenated `speech[]` matches `effective_dialogue[]` exactly once.
 11. Author `references.required[]` and `references.optional[]` in exact transport order. Morpheus transports owned frames as anchors automatically; reference planning separately supplies identity, appearance, place, and prop conditioning needed for continuity.
 
 For references:
@@ -102,6 +102,6 @@ You may not decide:
 
 ## Duration
 
-Primary logical duration is an integer `2..15` seconds. Logical extension budget is `0` or an integer `2..15` seconds and belongs to the same continuous performance.
+Primary logical duration is an integer `2..10` seconds. Two seconds is the preferred duration for quick visual beats. Logical extension budget is `0` or an integer `2..15` seconds and belongs to the same continuous performance.
 
 Size both from the 10s-per-15-word slots you placed. A non-zero `extension_budget_s` is required when any `speech[]` row uses `segment: "extension"`, and Video Motion must then author that extension. Set `0` only when no tag overflows the primary.
