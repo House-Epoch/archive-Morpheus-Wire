@@ -130,6 +130,43 @@ def test_already_settled_item_skips_provider_execution(
     assert persistence.settlements == []
 
 
+def test_already_settled_item_with_missing_durable_artifact_recovers_without_recharge(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    persistence = _Persistence(
+        [
+            {
+                "reason": "already_settled",
+                "item_charge_id": "charge-1",
+                "settled_credits": 8,
+            }
+        ]
+    )
+    _enable(monkeypatch, persistence)
+
+    async def run() -> billing.MediaItemLease:
+        lease = await billing.reserve_media_item(
+            project_dir=tmp_path,
+            stage="clips",
+            item_id="clip:clip_1",
+            input_hash="package-1",
+            provider="xai",
+            model="grok-imagine-video",
+            max_cost_usd=0.8,
+            durable_artifact_path="clips/clip_1.mp4",
+        )
+        await lease.settle(artifact_content_hash="a" * 64)
+        return lease
+
+    lease = asyncio.run(run())
+
+    assert lease.should_execute is True
+    assert lease.metadata["settled_artifact_recovery"] is True
+    assert len(persistence.reservations) == 1
+    assert persistence.settlements == []
+
+
 def test_reserved_item_with_durable_artifact_settles_without_provider_retry(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

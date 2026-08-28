@@ -56,6 +56,7 @@ from pipeline.storyatom.location_degree_views import (
 from pipeline.storyatom.production_state import (
     get_artifact,
     load_production_state,
+    remove_production_artifacts,
     stamp_artifact,
 )
 
@@ -1581,6 +1582,34 @@ async def run_reference_generation(
                     expected_authoring_revision=execution_revision or None,
                     include_graph_references=False,
                 )
+            except AuthoringRevisionMismatchError:
+                durable = load_production_state(sa.project_dir)
+                artifacts = durable.setdefault("artifacts", {})
+                package_ids = {item.identity for item in package_executable}
+                package_ids.update(
+                    str(item.package.get("package_id") or "").strip()
+                    for item in package_executable
+                    if str(item.package.get("package_id") or "").strip()
+                )
+                remove_ids: set[str] = set()
+                for artifact_id, record in list(artifacts.items()):
+                    is_interrupted_running = (
+                        isinstance(record, dict)
+                        and str(record.get("status") or "") == "running"
+                        and str(record.get("input_authoring_revision") or "")
+                        == str(execution_revision or "")
+                    )
+                    if artifact_id in package_ids or is_interrupted_running or (
+                        isinstance(record, dict)
+                        and {
+                            str(record.get("package_id") or ""),
+                            str(record.get("source_package_id") or ""),
+                        }
+                        & package_ids
+                    ):
+                        remove_ids.add(str(artifact_id))
+                remove_production_artifacts(sa.project_dir, remove_ids)
+                raise
             finally:
                 for staged in package_staging:
                     staged.unlink(missing_ok=True)

@@ -654,6 +654,40 @@ def save_production_state(project_dir: Path | str, state: dict[str, Any]) -> Pat
     return path
 
 
+def remove_production_artifacts(
+    project_dir: Path | str, artifact_ids: list[str] | set[str] | tuple[str, ...]
+) -> Path:
+    """Atomically remove explicitly interrupted artifact rows.
+
+    Normal checkpoints intentionally union stale worker copies, so deletion is
+    a separate operation used only when a fatal execution fence proves that a
+    running row must not survive.
+    """
+    path = production_state_path(project_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    targets = {str(value).strip() for value in artifact_ids if str(value).strip()}
+    with advisory_path_lock(path):
+        payload = _load_state_file(path) or empty_state()
+        artifacts = payload.setdefault("artifacts", {})
+        for artifact_id in targets:
+            artifacts.pop(artifact_id, None)
+        payload["revision"] = int(payload.get("revision") or 0) + 1
+        descriptor, temporary = tempfile.mkstemp(
+            dir=str(path.parent), prefix="production_state_", suffix=".tmp"
+        )
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+                json.dump(payload, stream, indent=2, ensure_ascii=False)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, path)
+        except BaseException:
+            Path(temporary).unlink(missing_ok=True)
+            raise
+    return path
+
+
 _OCCUPANCY_FIELDS = (
     "image_artifact_id",
     "storage_object_path",

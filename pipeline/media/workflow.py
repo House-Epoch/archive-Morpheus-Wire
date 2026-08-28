@@ -245,9 +245,35 @@ class WorkflowReport:
             "estimatedMaxUsd": self.estimated_max_usd,
         }
         if self.leftover:
-            payload["failedItemIds"] = list(self.leftover)
-            payload["retryTargets"] = []
-            payload["failure_cause"] = "waiting_for_story_atom"
+            leftover_ids = set(self.leftover)
+            failed_ids = [
+                str(item.get("id") or "").strip()
+                for item in self.failed
+                if (
+                    isinstance(item, dict)
+                    and str(item.get("id") or "").strip()
+                    and str(item.get("id") or "").strip() not in leftover_ids
+                )
+            ]
+            payload["failedItemIds"] = list(
+                dict.fromkeys([*self.leftover, *failed_ids])
+            )
+            # Keep the two recovery routes disjoint.  A package-authoring gap
+            # must go back through Story Atom; a provider failure is an exact
+            # media retry after that contract is healthy.  Flattening both to
+            # an empty retry list made the failed clip disappear forever.
+            payload["reauthorTargets"] = list(dict.fromkeys(self.leftover))
+            payload["retryTargets"] = list(dict.fromkeys(failed_ids))
+            payload["blockerClasses"] = [
+                "authored_package_incomplete",
+                *(["provider_item_failed"] if failed_ids else []),
+            ]
+            payload["resolutionAction"] = "reauthor_then_retry_media"
+            payload["failure_cause"] = (
+                "phase_6_composite_blockers"
+                if failed_ids
+                else "waiting_for_story_atom"
+            )
         return payload
 
 

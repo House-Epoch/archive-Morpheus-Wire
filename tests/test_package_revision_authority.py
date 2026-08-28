@@ -307,8 +307,8 @@ def test_video_consume_allows_clip_local_reference_gaps(
     )
     assert authority.registry is not None
 
-    leftover_authority = resolve_package_authority(project)
-    assert leftover_authority.registry is not None
+    with pytest.raises(PackageIncompleteError):
+        resolve_package_authority(project)
 
     observed: dict[str, object] = {}
 
@@ -355,8 +355,8 @@ def test_video_consume_allows_leftover_video_v2_handoff_gaps(
     ]
     _write(graph, payload)
 
-    authority = resolve_package_authority(project)
-    assert authority.registry is not None
+    with pytest.raises(PackageIncompleteError):
+        resolve_package_authority(project)
     assert resolve_package_authority(
         project,
         allowed_gap_kinds=VIDEO_CONSUME_ALLOWED_GAP_KINDS,

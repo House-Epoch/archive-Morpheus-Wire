@@ -8897,6 +8897,18 @@ button.nav-project-spend:hover {
   gap: 16px;
 }
 
+.progress-button--complete {
+  border-color: rgba(91, 185, 137, 0.3);
+  background: rgba(40, 104, 72, 0.24);
+  color: rgba(184, 232, 207, 0.86);
+  box-shadow: inset 0 0 0 1px rgba(91, 185, 137, 0.06);
+  cursor: default;
+}
+
+.progress-button--complete .progress-button-solid-text {
+  color: rgba(184, 232, 207, 0.86);
+}
+
 .project-workspace.timeline-collapsed {
   gap: 0;
 }

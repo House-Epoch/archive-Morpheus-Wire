@@ -149,7 +149,6 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     selectProject,
     hydrateWorkspace,
     addMessage,
-    setIsExportWizardOpen,
     activeTab,
     timelineFrames,
     beatFrameSets,
@@ -341,7 +340,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const finalFramesReady = currentProject?.status !== 'timeline_review'
     || (beatFrameSets.length > 0 && beatFrameSets.every((beatSet) => beatSet.ready && Boolean(beatSet.selectedFrameId)));
   const continueDisabled = showExportAction
-    ? !exportUrl
+    ? true
     : !showProjectChrome || !currentProject || !continueGate || isContinuing || !finalFramesReady;
   // ProgressButton always shows in project chrome: solid white wave text fills
   // while generating, then flips to APPROVE at stage gates (and produce/export
@@ -619,24 +618,16 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
       void handleRetry();
       return;
     }
-    if (showExportAction) {
-      handleExport();
-      return;
-    }
+    // Completion is a terminal status indicator, not a second export action.
+    // The Video workspace owns download/export so the user never has two
+    // competing controls for the same finished film.
+    if (showExportAction) return;
     // Frame/video progress: play head ↔ pause transport (not gate approve).
     if (isStagePaused || (isFrameOrVideoStage && hasInflightWorker)) {
       void handleTransportToggle();
       return;
     }
     void handleContinue();
-  };
-
-  const handleExport = () => {
-    if (!exportUrl) {
-      return;
-    }
-    setContinueError(null);
-    setIsExportWizardOpen(true);
   };
 
   const menuCreditCount = menuBalance?.credits ?? null;
@@ -780,9 +771,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                         : isFrameOrVideoStage && hasInflightWorker
                           ? 'Click to pause'
                           : showExportAction
-                            ? exportUrl
-                              ? 'Download or share your film'
-                              : 'Ready to download once the render finishes'
+                            ? 'All clips are complete. Export from the Video workspace.'
                             : continueGate
                               ? finalFramesReady
                                 ? continueTitleForGate(continueGate)

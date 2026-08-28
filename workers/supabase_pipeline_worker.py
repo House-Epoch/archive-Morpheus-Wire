@@ -241,6 +241,7 @@ _ORPHANED_GENERATING_REPAIR_CAUSES = frozenset(
         "waiting_for_story_atom",
         "storyatom_package_incomplete",
         "provider_transient",
+        "phase_6_composite_blockers",
     }
 )
 # Unclaimable-queue diagnostic. dev and prod share one Supabase project and
@@ -1616,6 +1617,7 @@ async def repair_orphaned_generating_jobs(persistence: Any) -> int:
                 columns="project_id,job_key,status",
                 filters={
                     "project_id": f"eq.{project_id}",
+                    "job_key": f"eq.{job_key}",
                     "status": "in.(queued,running,idle)",
                     "limit": "1",
                 },
@@ -1631,6 +1633,10 @@ async def repair_orphaned_generating_jobs(persistence: Any) -> int:
         except (TypeError, ValueError):
             repair_count = 1
         repair_payload = _clear_dispatch_revision_metadata(payload)
+        # The row is terminal and the same job key has no live claim.  The
+        # next fenced claim may therefore reconcile/release an item lease left
+        # by the interrupted attempt without waiting out the generic TTL.
+        repair_payload["recoverInterruptedMediaReservations"] = True
         if repair_cause == "provider_transient":
             repair_payload.update(
                 {
@@ -1651,6 +1657,31 @@ async def repair_orphaned_generating_jobs(persistence: Any) -> int:
                 "high-demand pause."
             )
         else:
+            if repair_cause in {
+                "waiting_for_story_atom",
+                "storyatom_package_incomplete",
+                "phase_6_composite_blockers",
+            } and int(row.get("target_phase") or 0) == 6:
+                # Route through the normal Phase-6 plan.  The strict authored
+                # predicate decides whether waves 9--11 must run; once the
+                # 1:1 contract is healthy the same plan continues into clip
+                # rendering.  Never carry a targeted-media flag across this
+                # authoring repair boundary.
+                for key in (
+                    "retryTargets",
+                    "retry_targets",
+                    "mediaOnly",
+                    "media_only",
+                    "skipAuthoringOnce",
+                    "skip_authoring_once",
+                ):
+                    repair_payload.pop(key, None)
+                repair_payload.update(
+                    {
+                        "phase6RecoveryRoute": "authoring_contract_then_media",
+                        "resolutionAction": "reauthor_then_retry_media",
+                    }
+                )
             repair_payload.update(
                 {
                     "orphanGeneratingRepairCount": repair_count,
@@ -8564,6 +8595,10 @@ async def _run_claimed_job_body(
         env["MORPHEUSWIRE_PROJECT_FENCE_VERSION"] = str(fence_version)
     if expected_authoring_revision:
         env["MORPHEUSWIRE_EXPECTED_AUTHORING_REVISION"] = expected_authoring_revision
+    if payload.get("recoverInterruptedMediaReservations") or payload.get(
+        "recover_interrupted_media_reservations"
+    ):
+        env["MORPHEUSWIRE_RECOVER_INTERRUPTED_MEDIA_RESERVATIONS"] = "1"
     if target_phase == 2:
         env["MORPHEUSWIRE_RUN_ID"] = _workflow_run_uuid(job, project_id, job_key)
     if usage_handle is not None:
@@ -10578,7 +10613,21 @@ async def _run_claimed_job_body(
                     job_key=job_key,
                     phase="post_failure_partial_sync",
                 )
+            # Media CLI reports are the structured per-item result.  Ingest
+            # them before taking the snapshot so failed IDs and their distinct
+            # recovery routes survive into the durable job payload.
+            media_cli_report = ingest_media_cli_report(stdout_tail, progress_state)
             failure_payload = progress_state.snapshot_payload(target_phase=target_phase)
+            if isinstance(media_cli_report, dict):
+                for key in (
+                    "failedItemIds",
+                    "retryTargets",
+                    "reauthorTargets",
+                    "blockerClasses",
+                    "resolutionAction",
+                ):
+                    if key in media_cli_report:
+                        failure_payload[key] = media_cli_report[key]
             # Circuit breaker bookkeeping. Compute a signature over the last
             # few stderr lines; if it matches the previous failure we keep
             # incrementing the same_count so the next claim hits the
@@ -10749,7 +10798,6 @@ async def _run_claimed_job_body(
             # the raw row to learn anything. Observed live on railway-dev
             # 2026-07-24. Replaced with the per-item failure detail the run
             # already knows.
-            ingest_media_cli_report(stdout_tail, progress_state)
             failed_items_summary = _failed_items_summary(progress_state)
             if failed_items_summary:
                 failure_payload["failed_items_summary"] = failed_items_summary
@@ -10834,7 +10882,12 @@ async def _run_claimed_job_body(
                     leftover_ids = [
                         str(item.get("id") or "").strip()
                         for item in progress_state.failed_items
-                        if "waiting_for_story_atom" in str(item.get("error") or "")
+                        if "waiting_for_story_atom" in str(
+                            item.get("error")
+                            or item.get("errorDetail")
+                            or item.get("errorType")
+                            or ""
+                        )
                         and str(item.get("id") or "").strip()
                     ]
                     if leftover_ids:

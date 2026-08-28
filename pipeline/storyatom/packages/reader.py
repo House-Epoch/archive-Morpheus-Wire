@@ -8,9 +8,12 @@ prompts.
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
+
+from core.windows_path import path_for_io, path_is_dir, path_is_file, path_read_text
 
 HANDOFF_FORMAT = "storyatom.generation_packages.v1"
 VIDEO_V2_SCHEMA = "storyatom.video_generation.v2"
@@ -176,7 +179,7 @@ def discover_handoff_paths(
 ) -> list[Path]:
     """Locate current generation-package JSON files under one SA sandbox."""
     graph = Path(sandbox_dir) / "graph"
-    if not graph.is_dir():
+    if not path_is_dir(graph):
         return []
     preferred: list[Path] = []
     if scope:
@@ -189,17 +192,18 @@ def discover_handoff_paths(
     found: list[Path] = []
     seen: set[Path] = set()
     for path in preferred:
-        resolved = path.resolve() if path.exists() else path
-        if path.is_file() and resolved not in seen:
-            found.append(path)
+        io_path = path_for_io(path)
+        resolved = Path(os.path.normcase(str(io_path)))
+        if path_is_file(path) and resolved not in seen:
+            found.append(io_path)
             seen.add(resolved)
     extras = sorted(
-        path
-        for path in graph.glob("generation_packages*.json")
-        if path.is_file()
+        path_for_io(path)
+        for path in path_for_io(graph).glob("generation_packages*.json")
+        if path_is_file(path)
     )
     for path in extras:
-        resolved = path.resolve()
+        resolved = Path(os.path.normcase(str(path_for_io(path))))
         if resolved not in seen:
             found.append(path)
             seen.add(resolved)
@@ -224,11 +228,11 @@ def _find_sandbox(project_dir: Path | str) -> Path | None:
 
 
 def load_manifest(path: Path | str) -> PackageManifest:
-    file_path = Path(path)
-    if not file_path.is_file():
+    file_path = path_for_io(path)
+    if not path_is_file(file_path):
         raise PackageMissingError(f"package handoff missing: {file_path}")
     try:
-        payload = json.loads(file_path.read_text(encoding="utf-8"))
+        payload = json.loads(path_read_text(file_path, encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise PackageCorruptError(
             f"package handoff unreadable: {file_path} ({type(exc).__name__})"

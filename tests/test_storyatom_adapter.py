@@ -803,10 +803,18 @@ def test_run_stage_video_skips_when_v2_clip_packages_are_ready(
                 "format": HANDOFF_FORMAT,
                 "scope": "feature-length",
                 "authoring_revision": revision,
-                "families": ["clip"],
-                "package_count": 1,
+                "families": ["frame", "clip"],
+                "package_count": 2,
                 "gaps": [],
                 "packages": [
+                        {
+                            "schema": "storyatom.frame_generation.v2",
+                            "package_kind": "frame",
+                            "package_id": "frame_0001",
+                            "frame_id": "frame_0001",
+                            "sequence": 1,
+                            "provider_ready": True,
+                        },
                         {
                             "schema": "storyatom.video_generation.v2",
                             "package_kind": "clip",
@@ -845,16 +853,28 @@ def _write_video_v2_handoff(
 ) -> None:
     from pipeline.storyatom.packages.reader import HANDOFF_FORMAT
 
+    frame_ids = [str(clip["frames_consumed"][0]) for clip in clips]
+    frames = [
+        {
+            "schema": "storyatom.frame_generation.v2",
+            "package_kind": "frame",
+            "package_id": frame_id,
+            "frame_id": frame_id,
+            "sequence": index,
+            "provider_ready": True,
+        }
+        for index, frame_id in enumerate(frame_ids, start=1)
+    ]
     (sandbox / "graph" / "generation_packages.feature-length.json").write_text(
         json.dumps(
             {
                 "format": HANDOFF_FORMAT,
                 "scope": "feature-length",
                 "authoring_revision": revision,
-                "families": ["clip"],
-                "package_count": len(clips),
+                "families": ["frame", "clip"],
+                "package_count": len(frames) + len(clips),
                 "gaps": [],
-                "packages": clips,
+                "packages": [*frames, *clips],
             }
         ),
         encoding="utf-8",
@@ -862,12 +882,13 @@ def _write_video_v2_handoff(
 
 
 def _video_v2_clip(clip_id: str, *, provider_ready: bool) -> dict[str, object]:
+    frame_id = clip_id.replace("clip_", "frame_", 1)
     return {
         "schema": "storyatom.video_generation.v2",
         "package_kind": "clip",
         "package_id": clip_id,
         "clip_id": clip_id,
-        "frames_consumed": ["frame_0001"],
+        "frames_consumed": [frame_id],
         "duration_s": 4,
         "provider_ready": provider_ready,
     }

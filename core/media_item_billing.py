@@ -108,6 +108,17 @@ class MediaItemBillingError(RuntimeError):
     fatal_execution_fence = True
 
 
+class MediaItemReservationBusy(MediaItemBillingError):
+    """One item is still owned by another live/recent attempt.
+
+    This is an item-local wait, not proof that billing authorization for every
+    later sibling is invalid.  Package execution records this item and keeps
+    rendering unrelated clips; a fenced recovery claim can reconcile it.
+    """
+
+    fatal_execution_fence = False
+
+
 class InsufficientMediaCredits(MediaItemBillingError):
     def __init__(
         self,
@@ -471,24 +482,36 @@ async def reserve_media_item(
     )
     reason = str((result or {}).get("reason") or "")
     if reason == "already_settled":
+        settled_artifact_missing = False
         if durable_artifact_path:
             durable_path, _artifact_hash = _durable_artifact(
                 root,
                 durable_artifact_path,
             )
             if durable_path is None:
-                raise MediaItemBillingError(
-                    f"settled media item artifact unavailable: {item_id}"
-                )
+                # The provider call was already paid and settled, but its
+                # output was lost before it reached durable project storage
+                # (for example across a container/volume hand-off). Re-run
+                # only this item without reserving or charging it again. The
+                # closed lease makes settle/release no-ops while the normal
+                # executor writes the recovered artifact.
+                settled_artifact_missing = True
         return MediaItemLease(
             enabled=True,
-            should_execute=False,
+            should_execute=settled_artifact_missing,
             item_charge_id=str(result.get("item_charge_id") or ""),
             item_id=item_id,
             stage=stage,
             max_cost_usd=maximum,
             reserved_credits=int(float(result.get("settled_credits") or 0)),
-            metadata=billing_metadata,
+            metadata={
+                **billing_metadata,
+                **(
+                    {"settled_artifact_recovery": True}
+                    if settled_artifact_missing
+                    else {}
+                ),
+            },
             _closed=True,
         )
     if reason == "already_reserved":
@@ -546,7 +569,7 @@ async def reserve_media_item(
                 metadata=metadata,
                 _stale_retry=True,
             )
-        raise MediaItemBillingError(f"media item already reserved: {item_id}")
+        raise MediaItemReservationBusy(f"media item already reserved: {item_id}")
     if reason == "insufficient_credits":
         raise InsufficientMediaCredits(
             item_id=item_id,
@@ -574,6 +597,7 @@ __all__ = [
     "InsufficientMediaCredits",
     "MEDIA_BILLING_MODE_ENV",
     "MediaItemBillingError",
+    "MediaItemReservationBusy",
     "MediaItemRate",
     "MediaItemLease",
     "create_media_execution_authorization",

@@ -338,7 +338,12 @@ def _v2_requirements(package: dict[str, Any]) -> list[BindingRequirement]:
                 reqs.append(BindingRequirement("cast", keys, required=required))
             elif role == "extra_identity":
                 reqs.append(BindingRequirement("extra", keys, required=required))
-            elif role == "prop_reference":
+            elif role in {"prop_reference", "prop_state"}:
+                if role == "prop_state":
+                    # Story Atom v2 references authored prop-mode identities.
+                    # The prop resolver already knows how to bind a mode_id to
+                    # its generated variant; preserve that exact pointer.
+                    keys["mode_id"] = reference_id
                 reqs.append(BindingRequirement("prop", keys, required=required))
             elif role == "location_reference":
                 reqs.append(BindingRequirement("place", keys, required=required))

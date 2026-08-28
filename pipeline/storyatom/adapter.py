@@ -251,6 +251,18 @@ def sandbox_root(project_dir: Path | str) -> Path:
 
 def storyatom_project_id(project_dir: Path | str, config: dict | None = None) -> str:
     resolved = Path(project_dir)
+    # Existing projects keep the Story Atom sandbox id that authored their
+    # checkpoints.  Hashing a long id is only a creation-time fallback; doing
+    # it during recovery points the worker at an empty sibling and makes every
+    # valid package look missing.
+    try:
+        from pipeline.storyatom.v15_graph import find_sandbox_dir
+
+        existing = find_sandbox_dir(resolved)
+    except Exception:
+        existing = None
+    if existing is not None:
+        return existing.name
     if config is None:
         config = read_onboarding_config(resolved)
     raw = str(config.get("projectId") or resolved.name)
@@ -364,6 +376,73 @@ def _current_video_v2_clips(
     return authority.registry.of_kind("clip")
 
 
+def _video_v2_contract_status(
+    project_dir: Path | str,
+    engine: "StoryAtomEngine | None" = None,
+    *,
+    require_provider_ready: bool,
+) -> tuple[bool, tuple[Any, ...]]:
+    """Validate the exact ordered one-frame/one-clip Video v2 handoff.
+
+    Story Atom's current contract authors one clip for every approved frame.
+    Looking only at emitted clips lets an interrupted 11/24 package set certify
+    itself complete and permanently skips waves 9--11 on every retry.
+    """
+    from pipeline.storyatom.packages import (
+        FRESHNESS_CURRENT,
+        LANE_VIDEO_V2_PACKAGE,
+        resolve_package_authority,
+    )
+
+    current = current_authoring_revision(project_dir, engine=engine)
+    authority = resolve_package_authority(
+        project_dir,
+        current_authoring_revision=current,
+        allow_incomplete=True,
+    )
+    registry = authority.registry
+    if (
+        registry is None
+        or authority.lane != LANE_VIDEO_V2_PACKAGE
+        or registry.freshness != FRESHNESS_CURRENT
+    ):
+        return False, ()
+    frames = registry.of_kind("frame")
+    clips = tuple(registry.clips_in_order())
+    if not frames or not clips or len(frames) != len(clips):
+        return False, clips
+    ordered_frames = sorted(
+        frames,
+        key=lambda record: (
+            record.sequence is None,
+            record.sequence if record.sequence is not None else 0,
+        ),
+    )
+    expected_ids = [
+        str(record.package.get("frame_id") or record.identity).strip()
+        for record in ordered_frames
+    ]
+    consumed_ids: list[str] = []
+    for record in clips:
+        package = record.package
+        consumed = package.get("frames_consumed")
+        duration = package.get("duration_s")
+        if (
+            not _is_video_v2_clip(record)
+            or not isinstance(consumed, list)
+            or len(consumed) != 1
+            or not isinstance(consumed[0], str)
+            or not consumed[0].strip()
+            or isinstance(duration, bool)
+            or not isinstance(duration, (int, float))
+            or not 2 <= float(duration) <= 10
+            or (require_provider_ready and not record.provider_ready)
+        ):
+            return False, clips
+        consumed_ids.append(consumed[0].strip())
+    return consumed_ids == expected_ids and len(set(consumed_ids)) == len(consumed_ids), clips
+
+
 def _is_video_v2_clip(record: Any) -> bool:
     package = record.package if hasattr(record, "package") else {}
     return str(package.get("schema") or "") == "storyatom.video_generation.v2"
@@ -381,12 +460,14 @@ def stage_video_authored(
     finished.
     """
     try:
-        clips = _current_video_v2_clips(
-            project_dir, engine=engine, allow_incomplete=True
+        complete, _clips = _video_v2_contract_status(
+            project_dir,
+            engine,
+            require_provider_ready=False,
         )
     except Exception:
         return False
-    return bool(clips) and all(_is_video_v2_clip(record) for record in clips)
+    return complete
 
 
 def stage_video_complete(
@@ -395,13 +476,14 @@ def stage_video_complete(
 ) -> bool:
     """True only when every current clip is provider-ready Video v2."""
     try:
-        clips = _current_video_v2_clips(project_dir, engine=engine)
+        complete, _clips = _video_v2_contract_status(
+            project_dir,
+            engine,
+            require_provider_ready=True,
+        )
     except Exception:
         return False
-    return bool(clips) and all(
-        _is_video_v2_clip(record) and record.provider_ready
-        for record in clips
-    )
+    return complete
 
 
 def _video_agents_complete_line(

@@ -126,9 +126,9 @@ describe('progressButtonState', () => {
       isExport: true,
       exportReady: true,
     });
-    expect(state.mode).toBe('export');
+    expect(state.mode).toBe('complete');
     expect(state.wave).toBe('produce');
-    expect(state.label).toBe('produce');
+    expect(state.label).toBe('complete');
     expect(state.transport).toBeNull();
   });
 

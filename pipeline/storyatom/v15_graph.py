@@ -15,6 +15,8 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Iterable, Iterator
 
+from core.windows_path import path_for_io, path_is_dir, path_is_file, path_stat
+
 
 # A workspace snapshot consults Story Atom through several focused read-model
 # helpers. They all need the same immutable packaged graph, which can be
@@ -59,7 +61,7 @@ def find_sandbox_dir(project_dir: Path | str) -> Path | None:
     """
     root = Path(project_dir) / "story_atom"
     try:
-        root_is_dir = root.is_dir()
+        root_is_dir = path_is_dir(root)
     except OSError:
         return None
     if not root_is_dir:
@@ -76,25 +78,25 @@ def find_sandbox_dir(project_dir: Path | str) -> Path | None:
         ):
             path = graph / name
             try:
-                if path.is_file():
-                    newest = max(newest, path.stat().st_mtime)
+                if path_is_file(path):
+                    newest = max(newest, path_stat(path).st_mtime)
             except OSError:
                 # Supabase hydration replaces graph files atomically. A path
                 # can disappear between ``is_file`` and ``stat``; discovery is
                 # a best-effort read and must not collapse the whole workspace.
                 continue
         try:
-            graph_is_dir = graph.is_dir()
+            graph_is_dir = path_is_dir(graph)
         except OSError:
             graph_is_dir = False
         if graph_is_dir:
             try:
-                package_paths = list(graph.glob("generation_packages*.json"))
+                package_paths = list(path_for_io(graph).glob("generation_packages*.json"))
             except OSError:
                 package_paths = []
             for path in package_paths:
                 try:
-                    newest = max(newest, path.stat().st_mtime)
+                    newest = max(newest, path_stat(path).st_mtime)
                 except OSError:
                     continue
         return newest
@@ -106,7 +108,7 @@ def find_sandbox_dir(project_dir: Path | str) -> Path | None:
     candidates: list[tuple[float, Path]] = []
     for child in children:
         try:
-            if not child.is_dir():
+            if not path_is_dir(child):
                 continue
         except OSError:
             continue
@@ -150,9 +152,9 @@ def story_counts(project_dir: Path | str) -> dict[str, int]:
 
 def is_v15_sandbox(sandbox_dir: Path | str) -> bool:
     root = Path(sandbox_dir)
-    return (root / "graph" / "project_graph.json").is_file() or (
+    return path_is_file(root / "graph" / "project_graph.json") or path_is_file(
         root / "source" / "grid.json"
-    ).is_file()
+    )
 
 
 # Stage-3/4 authorship the packaged JSON can lag behind ``store.db``.

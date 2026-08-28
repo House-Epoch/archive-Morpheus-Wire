@@ -234,7 +234,7 @@ export function continueButtonLabelForGate(gate: WorkflowGate): string {
 /** Five creative waves shown on the nav ProgressButton. */
 export type ProgressWave = 'outlining' | 'casting' | 'scripting' | 'framing' | 'produce';
 
-export type ProgressButtonMode = 'progress' | 'approve' | 'export' | 'retry';
+export type ProgressButtonMode = 'progress' | 'approve' | 'export' | 'retry' | 'complete';
 
 /**
  * Transport control for long media stages plus resumable paused work.
@@ -868,10 +868,10 @@ export function progressButtonState(input: {
   if (input.isExport || status === 'complete') {
     return {
       wave: 'produce',
-      mode: 'export',
+      mode: 'complete',
       fillPercent: 100,
       indeterminate: false,
-      label: 'produce',
+      label: 'complete',
       transport: null,
     };
   }

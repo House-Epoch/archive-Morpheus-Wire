@@ -14,6 +14,8 @@ import hashlib
 import json
 import logging
 import math
+import os
+from copy import deepcopy
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -400,6 +402,13 @@ async def _reserve_package_item(
         model=rate.model,
         max_cost_usd=rate.max_cost_usd,
         durable_artifact_path=_billing_artifact_rel(items),
+        recover_interrupted_reservation=(
+            str(
+                os.getenv("MORPHEUSWIRE_RECOVER_INTERRUPTED_MEDIA_RESERVATIONS")
+                or ""
+            ).strip().lower()
+            in {"1", "true", "yes", "on"}
+        ),
         metadata={
             "package_ids": [item.identity for item in items],
             "package_kind": first.kind,
@@ -2276,6 +2285,11 @@ async def execute_packages(
                     f"expected {len(group_ids)}, resolved {len(executing)}"
                 )
 
+        artifact_state = state.setdefault("artifacts", {})
+        prior_artifacts = {
+            candidate.identity: deepcopy(artifact_state.get(candidate.identity))
+            for candidate in executing
+        }
         lease = await _reserve_package_item(
             root,
             executing,
@@ -2331,6 +2345,27 @@ async def execute_packages(
                     )
                     artifacts = [artifact]
         except BaseException as exc:
+            # Provider execution may stamp an in-memory artifact before a
+            # post-call authoring fence is rechecked. Restore the pre-call
+            # durable state so a revision drift can never masquerade as a
+            # completed or reserved artifact on the next healer pass.
+            for candidate in executing:
+                previous = prior_artifacts[candidate.identity]
+                if bool(getattr(exc, "fatal_execution_fence", False)) or previous is None:
+                    artifact_state.pop(candidate.identity, None)
+                else:
+                    artifact_state[candidate.identity] = previous
+            if bool(getattr(exc, "fatal_execution_fence", False)):
+                executing_ids = {candidate.identity for candidate in executing}
+                for artifact_id, record in list(artifact_state.items()):
+                    if not isinstance(record, dict):
+                        continue
+                    if {
+                        str(record.get("package_id") or ""),
+                        str(record.get("source_package_id") or ""),
+                    } & executing_ids:
+                        artifact_state.pop(artifact_id, None)
+            save_production_state(root, state)
             try:
                 await lease.release(
                     f"{type(exc).__name__}: {exc}",

@@ -217,7 +217,6 @@ def _require_complete_handoff(
         for gap in registry.gaps()
         if (
             (kind := str(gap.get("kind") or "").strip())
-            and not is_leftover_video_v2_gap(kind)
             and kind not in exact
             and not any(kind.startswith(prefix) for prefix in prefixes)
         )
