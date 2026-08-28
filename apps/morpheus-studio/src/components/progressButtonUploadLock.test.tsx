@@ -119,6 +119,9 @@ describe('ProgressButton reference-upload lock', () => {
     const button = progressButton();
     expect(button.textContent).toContain('scripting');
     expect(button.textContent).not.toContain('Refreshing changes');
+    expect(button.getAttribute('aria-label')?.toLowerCase()).toContain('scripting in progress');
+    expect(button.getAttribute('aria-label')).not.toContain('Refreshing changes');
+    expect(button.getAttribute('title')).not.toContain('refreshing the package');
     expect(button.textContent).not.toContain('refresh & retry');
     expect(button.textContent).not.toContain('retry');
     fireEvent.click(button);

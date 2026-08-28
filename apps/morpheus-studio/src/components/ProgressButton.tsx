@@ -321,7 +321,7 @@ export function ProgressButton({
         (isRevisionRetry
           ? `Refresh the plan and try again: ${execution?.displayMessage || 'Story changes were detected.'}`
           : '') ||
-        (execution && ['replanning', 'blocked'].includes(execution.state)
+        (execution?.state === 'blocked'
           ? `${executionLabel || 'Waiting'}: ${execution.displayMessage}`
           : '') ||
         (state.mode === 'export'
@@ -353,7 +353,7 @@ export function ProgressButton({
         // one, because it can name the entity being uploaded and this cannot.
         (uploadLocked ? title || uploadLockTitle : '') ||
         (isRevisionRetry ? execution?.displayMessage || 'Refresh the plan and try again.' : '') ||
-        (execution && ['replanning', 'blocked'].includes(execution.state)
+        (execution?.state === 'blocked'
           ? execution.displayMessage
           : '') ||
         title ||
