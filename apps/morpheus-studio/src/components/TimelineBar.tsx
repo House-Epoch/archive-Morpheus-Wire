@@ -35,6 +35,8 @@ import {
 import { dialogueCaptionForFrame, dialoguesForFrame } from '../lib/dialogueDisplay';
 import {
   buildVideoClipSegments,
+  playableVideoClipSegments,
+  videoClipProgressLabel,
   type VideoClipSegment,
 } from '../lib/videoClipSegments';
 import { DualClipPlayer } from './DualClipPlayer';
@@ -404,25 +406,24 @@ export function TimelineBar() {
   );
   const videoClipDuration = videoClipSegments.reduce((total, segment) => total + segment.duration, 0);
   const timelineBarMeta = mediaView === 'video'
-    ? `${videoClipSegments.length} clips · ${videoClipDuration.toFixed(1)}s`
+    ? videoClipProgressLabel(videoClipSegments, videoClipDuration)
     : resolvedBeatFrameSets.length > 0
       ? `${readyBeatCount}/${resolvedBeatFrameSets.length} beats ready · ${timelineFrames.length} frames`
       : timelineFrames.length > 0
         ? `${timelineFrames.length} frames`
         : 'Frames unlock after script approval';
-  const playableFrames = videoClipSegments
-    .filter((segment) => Boolean(segment.videoUrl))
-    .map((segment) => segment.anchor);
+  const playableClipSegments = useMemo(() => playableVideoClipSegments(videoClipSegments), [videoClipSegments]);
+  const playableFrames = playableClipSegments.map((segment) => segment.anchor);
   const activeClipSegment = activeClipFrameId
     ? videoClipSegments.find((segment) => segment.frameIds.includes(activeClipFrameId)) ?? null
     : null;
   const activeClipFrame = activeClipSegment?.anchor
     ?? (activeClipFrameId ? timelineFrames.find((frame) => frame.id === activeClipFrameId) ?? null : null);
   const activePlayableIndex = activeClipSegment
-    ? videoClipSegments.findIndex((segment) => segment.id === activeClipSegment.id)
+    ? playableClipSegments.findIndex((segment) => segment.id === activeClipSegment.id)
     : -1;
   const nextClipSegment = activePlayableIndex >= 0
-    ? videoClipSegments[activePlayableIndex + 1] ?? null
+    ? playableClipSegments[activePlayableIndex + 1] ?? null
     : null;
   const isVerticalScrollLocked = edgeScrollState.direction !== null;
 
@@ -820,37 +821,37 @@ export function TimelineBar() {
   const startVideoPlaythrough = useCallback((frameId?: string) => {
     const start = frameId
       ? videoClipSegments.find((segment) => segment.frameIds.includes(frameId))
-      : (activeClipSegment ?? videoClipSegments[0]);
+      : (activeClipSegment?.videoUrl ? activeClipSegment : playableClipSegments[0]);
     if (!start?.videoUrl) {
       return;
     }
     setTimelineSelection(start.anchor.id);
     setActiveClipFrameId(start.anchor.id);
-  }, [activeClipSegment, setTimelineSelection, videoClipSegments]);
+  }, [activeClipSegment, playableClipSegments, setTimelineSelection, videoClipSegments]);
 
   const stepPlayableClip = useCallback((direction: -1 | 1) => {
     if (activePlayableIndex < 0) {
       return;
     }
-    const nextSegment = videoClipSegments[activePlayableIndex + direction];
+    const nextSegment = playableClipSegments[activePlayableIndex + direction];
     if (!nextSegment) {
       return;
     }
     setTimelineSelection(nextSegment.anchor.id);
     setActiveClipFrameId(nextSegment.anchor.id);
-  }, [activePlayableIndex, setTimelineSelection, videoClipSegments]);
+  }, [activePlayableIndex, playableClipSegments, setTimelineSelection]);
 
   const continuePlayableClip = useCallback(() => {
     if (activePlayableIndex < 0 || activePlayableIndex >= playableFrames.length - 1) {
       return;
     }
-    const nextSegment = videoClipSegments[activePlayableIndex + 1];
+    const nextSegment = playableClipSegments[activePlayableIndex + 1];
     if (!nextSegment) {
       return;
     }
     setTimelineSelection(nextSegment.anchor.id);
     setActiveClipFrameId(nextSegment.anchor.id);
-  }, [activePlayableIndex, playableFrames.length, setTimelineSelection, videoClipSegments]);
+  }, [activePlayableIndex, playableClipSegments, playableFrames.length, setTimelineSelection]);
 
   const getVideoClipActionContext = useCallback((frameId: string): VideoClipActionContext | null => {
     const segmentIndex = videoClipSegments.findIndex((item) => item.frameIds.includes(frameId));
@@ -2282,7 +2283,7 @@ export function TimelineBar() {
             {isTimelineCollapsed ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
           </button>
           <span className="timeline-bar-title">Timeline</span>
-          <span className="timeline-bar-meta">{timelineBarMeta}</span>
+          <span className="timeline-bar-meta" role="status" aria-live="polite">{timelineBarMeta}</span>
           {mediaView === 'video' && videoClipSegments.length > 0 ? (
             <button
               type="button"

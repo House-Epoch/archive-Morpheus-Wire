@@ -148,6 +148,22 @@ export function buildVideoClipSegments(
   return segments;
 }
 
+export function playableVideoClipSegments(segments: VideoClipSegment[]): VideoClipSegment[] {
+  return segments.filter((segment) => Boolean(segment.videoUrl));
+}
+
+export function videoClipProgressLabel(segments: VideoClipSegment[], duration: number): string {
+  const counts = segments.reduce<Record<VideoClipSegment['status'], number>>(
+    (current, segment) => ({ ...current, [segment.status]: current[segment.status] + 1 }),
+    { queued: 0, generating: 0, ready: 0, failed: 0 },
+  );
+  const status = (['ready', 'generating', 'queued', 'failed'] as const)
+    .filter((key) => counts[key] > 0)
+    .map((key) => `${counts[key]} ${key}`)
+    .join(' · ');
+  return `${segments.length} clips${status ? ` · ${status}` : ''} · ${duration.toFixed(1)}s`;
+}
+
 export function segmentForFrame(
   segments: VideoClipSegment[],
   frameId: string | null | undefined,
