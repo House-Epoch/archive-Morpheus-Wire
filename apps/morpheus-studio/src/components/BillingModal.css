@@ -670,6 +670,21 @@
 }
 
 @media (max-width: 540px) {
+  .billing-tabs {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+    padding: 12px 12px 4px;
+  }
+  .billing-tab {
+    min-width: 0;
+    justify-content: center;
+    gap: 4px;
+    padding: 8px 4px;
+    font-size: 11px;
+  }
+  .billing-tab:not([aria-label='Refresh']) svg { display: none; }
+  .billing-tab[aria-label='Refresh'] { margin-left: 0 !important; }
   .billing-usage-summary { grid-template-columns: 1fr; }
   .billing-wallet-card { padding-inline: 14px; }
   .billing-stat { padding-inline: 8px; }
