@@ -15534,6 +15534,35 @@ button.outline-section-item {
   box-shadow: 0 12px 26px rgba(0, 0, 0, 0.28);
 }
 
+.timeline-video-generation-status {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  z-index: 2;
+  border: 1px solid color-mix(in srgb, var(--accent-primary) 45%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-primary) 88%, transparent);
+  color: var(--text-secondary);
+  padding: 4px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.timeline-video-generation-status.is-generating {
+  color: var(--accent-primary);
+  animation: timeline-generation-pulse 1.4s ease-in-out infinite;
+}
+
+.timeline-video-generation-status.is-failed {
+  color: var(--error, #ef6464);
+}
+
+@keyframes timeline-generation-pulse {
+  50% { opacity: 0.55; }
+}
+
 .timeline-video-segment-meta {
   min-height: 50px;
   padding: 9px 12px 10px;

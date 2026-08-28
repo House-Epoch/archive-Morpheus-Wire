@@ -668,6 +668,7 @@ export interface TimelineFrame {
   videoPushIndex?: number;
   videoPushRole?: 'single' | 'start' | 'middle' | 'end' | string;
   videoPushDuration?: number;
+  videoGenerationStatus?: 'pending' | 'rendering' | 'complete' | 'failed' | 'stale' | string;
   prompt: string;
   status: 'pending' | 'generating' | 'complete' | 'approved';
   // Live per-frame QC state from /api/projects/:id/events?event=frame_qc_status

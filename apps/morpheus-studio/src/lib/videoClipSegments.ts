@@ -21,6 +21,7 @@ export interface VideoClipSegment {
   span: number;
   duration: number;
   videoUrl: string;
+  status: 'queued' | 'generating' | 'ready' | 'failed';
   posterUrl?: string;
   shape: 'single' | 'bundle';
 }
@@ -51,14 +52,14 @@ function mediaStem(value: string | null | undefined): string {
 }
 
 export function videoClipKeyForFrame(frame: TimelineFrame): string | null {
-  if (!frame.videoUrl && !frame.videoPath) {
-    return null;
-  }
   if (frame.videoPushId) {
     return frame.videoPushId;
   }
   if (frame.videoPushFrameIds && frame.videoPushFrameIds.length > 0) {
     return `bundle:${frame.videoPushFrameIds.join(',')}`;
+  }
+  if (!frame.videoUrl && !frame.videoPath) {
+    return null;
   }
   const stem = mediaStem(frame.videoPath) || mediaStem(frame.videoUrl);
   if (!stem) {
@@ -130,6 +131,13 @@ export function buildVideoClipSegments(
       span,
       duration,
       videoUrl: anchor.videoUrl || '',
+      status: anchor.videoUrl
+        ? 'ready'
+        : anchor.videoGenerationStatus === 'failed'
+          ? 'failed'
+          : anchor.videoGenerationStatus === 'rendering'
+            ? 'generating'
+            : 'queued',
       posterUrl: clipPosterUrl(anchor) || clipPosterUrl(segmentFrames.find((frame) => clipPosterUrl(frame))),
       shape: span > 1 || anchor.videoShape === 'bundle' ? 'bundle' : 'single',
     });

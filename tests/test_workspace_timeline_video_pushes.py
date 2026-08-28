@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from web.workspace_api import _build_timeline_frames
+from web.workspace_timeline import _annotate_planned_video_clips
 
 
 def _touch(path):
@@ -60,3 +61,30 @@ def test_timeline_frames_annotate_adjacent_shared_video_push(tmp_path):
     assert frames[2]["videoPushFrameIds"] == ["f_003"]
     assert frames[2]["videoPushRole"] == "single"
     assert frames[2]["videoShape"] == "single"
+
+
+def test_planned_video_clip_is_visible_before_artifact_exists():
+    timeline = [
+        {"id": "f_001", "sequence": 1, "duration": 4},
+        {"id": "f_002", "sequence": 2, "duration": 5},
+    ]
+    graph = {
+        "video_clips": [
+            {
+                "clip_id": "clip_scene_001",
+                "hero_frame_id": "f_001",
+                "frame_ids": ["f_001", "f_002"],
+                "duration_seconds": 9,
+                "status": "rendering",
+                "video_artifact_id": "",
+            }
+        ]
+    }
+
+    _annotate_planned_video_clips(timeline, graph)
+
+    assert timeline[0]["videoPushId"] == "clip_scene_001"
+    assert timeline[0]["videoPushFrameIds"] == ["f_001", "f_002"]
+    assert timeline[0]["videoGenerationStatus"] == "rendering"
+    assert timeline[1]["videoPushRole"] == "end"
+    assert "videoUrl" not in timeline[0]
