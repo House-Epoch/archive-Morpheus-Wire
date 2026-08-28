@@ -25,6 +25,47 @@ from web.workspace_utils import _graph_registry, _safe_float
 logger = logging.getLogger(__name__)
 
 
+def _annotate_planned_video_clips(
+    timeline: list[dict[str, Any]],
+    graph: dict[str, Any],
+) -> None:
+    """Expose graph clip plans before their paid media has finished rendering."""
+    by_id = {str(frame.get("id") or ""): frame for frame in timeline}
+    for clip in graph.get("video_clips") or []:
+        if not isinstance(clip, dict):
+            continue
+        clip_id = str(clip.get("clip_id") or "").strip()
+        frame_ids = [
+            str(value).strip()
+            for value in (clip.get("frame_ids") or [clip.get("hero_frame_id")])
+            if str(value or "").strip() in by_id
+        ]
+        if not clip_id or not frame_ids:
+            continue
+        frames = [by_id[frame_id] for frame_id in frame_ids]
+        sequences = [int(frame.get("sequence") or 0) for frame in frames]
+        status = str(clip.get("status") or "pending").strip().lower()
+        duration = _safe_float(clip.get("duration_seconds"), 0.0)
+        if duration <= 0:
+            duration = sum(_safe_float(frame.get("duration"), 0.0) for frame in frames)
+        for index, frame in enumerate(frames):
+            frame["videoPushId"] = clip_id
+            frame["videoPushFrameIds"] = frame_ids
+            frame["videoPushStartFrameId"] = frame_ids[0]
+            frame["videoPushEndFrameId"] = frame_ids[-1]
+            frame["videoPushStartSequence"] = min(sequences)
+            frame["videoPushEndSequence"] = max(sequences)
+            frame["videoPushSpan"] = len(frame_ids)
+            frame["videoPushIndex"] = index
+            frame["videoPushRole"] = (
+                "single" if len(frames) == 1 else "start" if index == 0
+                else "end" if index == len(frames) - 1 else "middle"
+            )
+            frame["videoPushDuration"] = round(duration, 1)
+            frame["videoShape"] = "bundle" if len(frame_ids) > 1 else "single"
+            frame["videoGenerationStatus"] = status
+
+
 def _surface_rows(
     surface: dict[str, Any] | None,
     socket_id: str,
@@ -728,7 +769,10 @@ def _build_timeline_frames(
     script_surface: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     sockets_ready = bool((media_surface or {}).get("ready"))
-    graph = {} if sockets_ready else _load_graph_data(project_dir)
+    # The socket surface is the preferred frame source, but graph-v5 remains
+    # the authoritative clip plan. Load it even while sockets are ready so
+    # planned/rendering clips do not disappear until an MP4 exists.
+    graph = _load_graph_data(project_dir)
     overrides = load_timeline_overrides(project_dir)
     hidden_ids = set(str(item) for item in overrides.get("hiddenFrameIds") or [])
     frame_overrides = overrides.get("frameOverrides") or {}
@@ -945,6 +989,7 @@ def _build_timeline_frames(
             item["isHero"] = item.get("id") == selected_id
 
     _assign_display_numbers(timeline, grouped, preserve_order=sockets_ready)
+    _annotate_planned_video_clips(timeline, graph)
     _apply_consumed_clip_videos(project_dir, timeline)
     _annotate_timeline_video_pushes(timeline)
 

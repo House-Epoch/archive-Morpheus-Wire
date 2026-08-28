@@ -187,4 +187,29 @@ describe('videoClipSegments', () => {
     expect(segments.map((segment) => segment.anchor.id)).toEqual(['clip_a', 'clip_b']);
     expect(segments[0].shape).toBe('single');
   });
+
+  it('keeps planned clips as queued or generating placeholders before media arrives', () => {
+    const segments = buildVideoClipSegments([
+      frame({
+        id: 'planned_a',
+        sequence: 1,
+        videoPushId: 'clip_planned',
+        videoPushFrameIds: ['planned_a', 'planned_b'],
+        videoGenerationStatus: 'rendering',
+      }),
+      frame({
+        id: 'planned_b',
+        sequence: 2,
+        videoPushId: 'clip_planned',
+        videoPushFrameIds: ['planned_a', 'planned_b'],
+        videoGenerationStatus: 'rendering',
+      }),
+    ]);
+
+    expect(segments).toHaveLength(1);
+    expect(segments[0].id).toBe('clip_planned');
+    expect(segments[0].videoUrl).toBe('');
+    expect(segments[0].status).toBe('generating');
+    expect(segments[0].span).toBe(2);
+  });
 });

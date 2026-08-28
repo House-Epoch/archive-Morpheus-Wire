@@ -410,7 +410,9 @@ export function TimelineBar() {
       : timelineFrames.length > 0
         ? `${timelineFrames.length} frames`
         : 'Frames unlock after script approval';
-  const playableFrames = videoClipSegments.map((segment) => segment.anchor);
+  const playableFrames = videoClipSegments
+    .filter((segment) => Boolean(segment.videoUrl))
+    .map((segment) => segment.anchor);
   const activeClipSegment = activeClipFrameId
     ? videoClipSegments.find((segment) => segment.frameIds.includes(activeClipFrameId)) ?? null
     : null;
@@ -1989,9 +1991,17 @@ export function TimelineBar() {
             className={`timeline-video-segment-card ${isSelected ? 'selected' : ''} ${isMultiSelected ? 'multi-selected' : ''} ${
               isResizingSegment ? 'is-resizing' : ''
             } ${activeClipSegment?.id === segment.id ? 'is-playing' : ''}`}
-            onClick={() => openClipModal(segment.anchor.id)}
+            onClick={() => {
+              if (segment.videoUrl) {
+                openClipModal(segment.anchor.id);
+              } else {
+                setTimelineSelection(segment.anchor.id);
+              }
+            }}
             onContextMenu={(event) => handleFrameContextMenu(segment.anchor.id, event, 'clip')}
-            aria-label={`Play ${segmentKind.toLowerCase()} ${segmentLabel}`}
+            aria-label={segment.videoUrl
+              ? `Play ${segmentKind.toLowerCase()} ${segmentLabel}`
+              : `${segmentKind} ${segmentLabel} ${segment.status}`}
           >
             <div className="timeline-video-segment-media">
               {shouldMountMedia && segment.posterUrl ? (
@@ -2005,7 +2015,7 @@ export function TimelineBar() {
               ) : (
                 <div className="timeline-video-segment-preview timeline-media-window-placeholder">
                   <Play size={16} />
-                  <span>{shouldMountMedia ? 'Clip ready' : 'Ready on scroll'}</span>
+                  <span>{shouldMountMedia ? (segment.status === 'generating' ? 'Generating clip' : segment.status === 'failed' ? 'Generation failed' : 'Clip queued') : 'Ready on scroll'}</span>
                 </div>
               )}
               {totalTrimStart > 0 ? (
@@ -2021,9 +2031,15 @@ export function TimelineBar() {
                 </div>
               ) : null}
               <div className="timeline-video-sheen" />
-              <span className="timeline-video-segment-play">
-                <Play size={14} fill="currentColor" />
-              </span>
+              {segment.videoUrl ? (
+                <span className="timeline-video-segment-play">
+                  <Play size={14} fill="currentColor" />
+                </span>
+              ) : (
+                <span className={`timeline-video-generation-status is-${segment.status}`}>
+                  {segment.status === 'generating' ? 'Generating' : segment.status === 'failed' ? 'Failed' : 'Queued'}
+                </span>
+              )}
               {stillFrames.length > 1 ? (
                 <div className="timeline-video-segment-stills" aria-hidden="true">
                   {stillFrames.map((frame) => (
@@ -2039,7 +2055,7 @@ export function TimelineBar() {
               ) : null}
             </div>
             <div className="timeline-video-segment-meta">
-              <span className="timeline-video-segment-kicker">{segmentKind}</span>
+              <span className="timeline-video-segment-kicker">{segmentKind} · {segment.status}</span>
               <span className="timeline-video-segment-range">{segmentLabel}</span>
               <span className="timeline-video-segment-detail">
                 {frameCountLabel} · {segment.duration.toFixed(1)}s
