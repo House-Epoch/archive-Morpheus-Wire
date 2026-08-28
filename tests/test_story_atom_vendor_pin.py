@@ -363,12 +363,12 @@ def test_video_agents_refuse_on_screen_text() -> None:
     planner = (prompts / "clip_planner_agent" / "3_thinking.md").read_text(encoding="utf-8")
     planner_role = (prompts / "clip_planner_agent" / "1_role.md").read_text(encoding="utf-8")
     assert "scheduling metadata is never on-screen" in planner_role.lower()
-    assert "cast_state" in planner
-    assert "location_reference" in planner
-    assert "exactly one frame" in planner.lower()
     emit = (prompts / "clip_planner_agent" / "2_emit.md").read_text(encoding="utf-8")
+    assert "cast_state" in emit
+    assert "location_reference" in emit
+    assert "exactly one frame" in planner.lower()
     assert "exactly one" in emit.lower() and "frame" in emit.lower()
     acting_role = (prompts / "video_acting_agent" / "1_role.md").read_text(encoding="utf-8")
     assert "never on-screen content" in acting_role.lower()
-    motion = (prompts / "video_motion_agent" / "3_thinking.md").read_text(encoding="utf-8")
-    assert "mistaken for visible labels" in motion
+    motion_role = (prompts / "video_motion_agent" / "1_role.md").read_text(encoding="utf-8")
+    assert "scheduling metadata is never on-screen" in motion_role.lower()
