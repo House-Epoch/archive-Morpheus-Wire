@@ -402,12 +402,12 @@ class TestComicBranch(unittest.TestCase):
             with self.subTest(cid=node["cid"]):
                 for row in node["presence"]:
                     if isinstance(row, str):
-                        self.fail("presence[] is a bare id; extras need band and state")
+                        self.fail("presence[] is a bare id; extras need band")
                     cid = row.get("xtr_id") or row.get("crd_id")
                     self.assertTrue(cid.startswith(("xtr_", "crd_")))
                     if cid.startswith("xtr_"):
                         self.assertIn("band", row)
-                        self.assertIn("state", row)
+                        self.assertNotIn("state", row)
 
     def test_the_panel_prompt_carries_the_same_authority_line(self) -> None:
         text = default_prompts().authored_pack("panel_agent")

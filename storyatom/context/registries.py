@@ -84,7 +84,7 @@ def _block(store:Store,prefix:str,*,scope:str|None)->str:
         lines.append("  (nothing declared in this namespace)"); return "\n".join(lines)
     withheld=tuple(sorted({str(k) for n in nodes for k in n.fields if canon.is_audit_field(str(k))}))
     if withheld:lines.append(f"  (withheld from this payload: {', '.join(withheld)} — audit fields only)")
-    for n in nodes:lines.extend(_node_lines(n))
+    for n in nodes:lines.extend(_node_lines(n, store))
     return "\n".join(lines)
 
 def _heading(prefix,count):
@@ -93,7 +93,7 @@ def _heading(prefix,count):
     wave=_execution_wave(prefix) or ns.wave or "unassigned"
     return f"## {prefix} — {ns.agent}, execution wave {wave} — {count} declared"
 
-def _node_lines(node:Node)->list[str]:
+def _node_lines(node:Node, store:Store|None=None)->list[str]:
     lines=[node.cid]
     if node.cid_history:lines.append(f"  cid_history: {_json(node.cid_history)}")
     if node.stale:lines.append(f"  stale: {node.stale_reason or 'an upstream node changed'}")
@@ -101,6 +101,9 @@ def _node_lines(node:Node)->list[str]:
         if canon.is_audit_field(str(key)):continue
         lines.extend(_field_lines(str(key),value))
     if node.body:lines.extend(_field_lines("body",node.body))
+    if store is not None:
+        for edge in store.edges_from(node.cid):
+            lines.append(f"  edge {edge.type} -> {edge.to_cid}")
     return lines
 
 def _field_lines(key:str,value:Any)->list[str]:

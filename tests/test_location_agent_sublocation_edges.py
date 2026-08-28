@@ -156,6 +156,16 @@ def test_location_agent_example_pays_every_true_flag() -> None:
     assert set(tavern["radial"]) == {"000", "060", "120", "180", "240", "300"}
 
 
+def test_location_agent_coverage_mints_traversed_ground() -> None:
+    prompt = default_prompts().authored_pack("location_agent")
+    example = json.loads(example_document("location_agent") or "{}")
+    assert "follow-on loc_" not in example["coverage"]
+    assert "loc_harbour_coast_road" in {node["cid"] for node in example["nodes"]}
+    assert "be a minted" in prompt
+    assert "WRAP OWNERSHIP" in prompt
+    assert "entered room" in prompt
+
+
 def test_location_agent_prompt_binds_flags_to_bags() -> None:
     prompt = default_prompts().authored_pack("location_agent")
     assert "Flags bind bags" in prompt

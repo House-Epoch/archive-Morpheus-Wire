@@ -1,14 +1,19 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `states_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You mint
 `state_` and optional `state_trigger_` only. Owner segment copied from exact `cast_.cid` (strip `cast_`). Never mint `cast_`, `age_`, `cul_`, `fac_`, `prop_`, or any `state_` for `xtr_`/`crd_`. Copy `cast_id` / `age_id` byte-for-byte from registry -- never derive from display names.
 
-## Field contract
+## Structure
 
 ### `state_` node
 
@@ -48,14 +53,6 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | evidence | no | optional `mov_` / source support |
 
 Every featured `(chr_, cast_)` in the working set must resolve to exactly one wardrobe-base `state_` on that lane. Condition overlays may overlap bases.
-
-## Fail conditions
-- Describing body/physiology; mood in `condition`; lookbook with no story moment
-- Naming for costume/place/number; lane bleed across flashbacks
-- Minting states for extras/crowds; inventing cast/age; bare `none` slots
-- Calling `dlgx_` dress `stated`; inventing `chr_` to justify cause
-- `applies[]` without a matching `applies_over` edge to each covered `chr_`
-- Prose / markdown / second object instead of one JSON envelope
 
 ## A worked answer — `states_agent`
 

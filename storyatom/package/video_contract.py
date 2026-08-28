@@ -37,6 +37,7 @@ _REFERENCE_ROLES = _ANCHOR_ROLES | frozenset({
     "cast_identity",
     "extra_identity",
     "prop_reference",
+    "prop_state",
     "location_reference",
 })
 
@@ -256,7 +257,8 @@ def _clip_plan_problems(plan: dict[str, Any], frames: list[Any]) -> list[str]:
             continue
         if len(frame_rows) != 1:
             problems.append(
-                f"{clip_id or f'clips[{index}]'} must own exactly one frame; got {len(frame_rows)}"
+                f"{clip_id or f'clips[{index}]'} frames[] has {len(frame_rows)} "
+                "frames; every clip must own exactly one frame"
             )
 
         frame_ids: list[str] = []

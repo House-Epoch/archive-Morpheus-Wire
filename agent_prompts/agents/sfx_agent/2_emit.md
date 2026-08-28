@@ -1,14 +1,19 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `sfx_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You patch
 Mint nothing. Patch only `frame_` or `panel_` picture nodes. Owned field: `sound` only. Never patch `scene_` / `page_` / `cut_`. Chunk bed keys ride under `value.chunk` on the first picture.
 
-## Field contract
+## Structure
 
 Patch envelope row: `{cid, field: "sound", value}`.
 
@@ -32,13 +37,6 @@ Patch envelope row: `{cid, field: "sound", value}`.
 | `weight` | yes | how much of the frame it occupies |
 
 Do not use `ambience` / `effects` / `silence` / `sound_bed` as the patch `field` name. No music/score.
-
-## Fail conditions
-- Patching any field but `sound`, or any target but `frame_` / `panel_`
-- Effect without `source`; inventing `mov_` / dialogue to license sound
-- Foley list of every possible room noise; sound-as-score emphasis
-- Collapsing bed into effects; contradicting line `delivery`
-- Writing light or position; prose / markdown / second object
 
 ## A worked answer — `sfx_agent`
 

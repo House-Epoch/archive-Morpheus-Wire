@@ -786,6 +786,7 @@ class WaveRunner:
                         ledger=self._ledger,
                         call=_call_label(ctx.spec, target),
                         subject=target,
+                        client_pool=self.client_pool,
                     )
                 finally:
                     self._in_flight = max(0, self._in_flight - 1)
@@ -1142,6 +1143,8 @@ class WaveRunner:
                 return self._presence_working_set()
             if spec.name == "chrono_agent":
                 return self._chrono_working_set()
+            if spec.name == "movement_action_agent":
+                return self._movement_working_set()
             return ""
         planned = self._plans.get((spec.name, target))
         if planned is not None:
@@ -1257,6 +1260,14 @@ class WaveRunner:
         from storyatom.package.speech_tags import speech_tags_for_dialogue
 
         scope = self.policy.scope.name
+        expanded = None
+        if self.policy.runs_expand_prompt():
+            candidate = self.store.node("exp_main")
+            run = self.run_id or getattr(self.policy, "run", "") or ""
+            if candidate is not None and (
+                not run or not candidate.run or candidate.run == run
+            ):
+                expanded = candidate
         identities = [
             node
             for prefix in (
@@ -1264,6 +1275,7 @@ class WaveRunner:
             )
             for node in registry(self.store, prefix, scope=scope)
         ]
+        spaces = registry(self.store, "cho_", scope=scope)
         speech_tags = registry(self.store, "spk_", scope=scope)
         if not speech_tags:
             # Tests and legacy graphs may call chrono before mechanical chunking.
@@ -1279,8 +1291,19 @@ class WaveRunner:
             "Stored ids and fields below are immutable authored vocabulary. Copy ids "
             "exactly; never re-prefix, promote, merge, rename, or repair them.",
             "",
-            f"Canonical entity identities ({len(identities)}):",
         ]
+        if expanded is not None and ((expanded.body or "").strip() or expanded.fields):
+            lines.append("Expanded story (exp_main):")
+            lines.extend(self._node_lines(expanded))
+            lines.append("")
+        lines.append(f"Spatial snapshots — cho_ is place/path authority ({len(spaces)}):")
+        if spaces:
+            for node in spaces:
+                lines.extend(self._node_lines(node))
+                lines.append("")
+        else:
+            lines.extend(["(empty)", ""])
+        lines.append(f"Canonical entity identities ({len(identities)}):")
         if identities:
             for node in identities:
                 lines.extend(self._node_lines(node))
@@ -1312,6 +1335,29 @@ class WaveRunner:
                 "one chr_ only when the parallel happening is one inseparable motion.",
             ]
         )
+        return "\n".join(lines).rstrip()
+
+    def _movement_working_set(self) -> str:
+        """Repeat cho_ spatial snapshots beside Movement's ask.
+
+        Movement already receives chr_ in the shared registries. This is
+        mechanical proximity for the place/path authority those happenings
+        must not silently overwrite.
+        """
+        scope = self.policy.scope.name
+        spaces = registry(self.store, "cho_", scope=scope)
+        lines = [
+            "## EXACT MOVEMENT HANDOFF",
+            "cho_ is spatial authority for place and path. Copy ids exactly.",
+            "",
+            f"Spatial snapshots ({len(spaces)}):",
+        ]
+        if spaces:
+            for node in spaces:
+                lines.extend(self._node_lines(node))
+                lines.append("")
+        else:
+            lines.append("(empty)")
         return "\n".join(lines).rstrip()
 
     def _beat_identity_ledger(self, roots: list[Any]) -> list[str]:

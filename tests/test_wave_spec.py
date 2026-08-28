@@ -8,8 +8,8 @@ from storyatom.policy import SCOPE_KEYS, resolve_policy
 from storyatom.waves.spec import (
     AGENTS, CHAINED_HANDOFFS, CHUNK_HANDOFFS, DEEPSEEK_WAVES,
     FANOUT_NONE, FANOUT_PER_CHUNK, FANOUT_PER_ENTITY, FANOUT_PER_SOURCE_CHUNK,
-    FANOUT_ROSTER_THEN_EACH,
-    FANOUT_SHAPES, FRAME_WAVE, GATED_WAVE, HANDOFF_BOUNDARY_FRAME, IMAGE_WAVES,
+    FANOUT_SHAPES, FRAME_WAVE, GATED_WAVE, HANDOFF_BOUNDARY_FRAME,
+    HANDOFF_EXIT_STATE, IMAGE_WAVES,
     NODES, PATCHES, PATCH_FIELDS, ROSTER_PLAN, ROSTER_SHAPES, SCOPE,
     PACKAGE_AUTHOR, PACKAGE_NAMESPACES, PACKAGE_WAVE, SCOPE_SHARED_WAVES, SOURCE,
     VIDEO_AGENT_NAMES, VIDEO_WAVES, WAVE_ORDER,
@@ -137,9 +137,9 @@ class CausalOrderTests(unittest.TestCase):
         self.assertLess(WAVE_ORDER.index("3"), WAVE_ORDER.index("3.4"))
         self.assertLess(WAVE_ORDER.index("3.4"), WAVE_ORDER.index("3.5"))
 
-    def test_movement_does_not_reread_choreography(self) -> None:
+    def test_movement_reads_choreography_as_spatial_authority(self) -> None:
         movement = AGENTS["movement_action_agent"]
-        self.assertNotIn("cho_", movement.load_bearing)
+        self.assertIn("cho_", movement.load_bearing)
         self.assertTrue({"chr_", "arc_", "xtr_", "crd_"}.issubset(movement.load_bearing))
 
 
@@ -210,21 +210,33 @@ class PatchAuthorityTests(unittest.TestCase):
         self.assertEqual(AGENTS["video_acting_agent"].patch_fields, ("video_acting_plan_v2",))
         self.assertEqual(AGENTS["video_motion_agent"].patch_fields, ("video_motion_plan_v2",))
 
-    def test_no_chained_agent_remains(self) -> None:
-        self.assertEqual({name for name, spec in AGENTS.items() if spec.runs_chained}, set())
-        self.assertEqual(AGENTS["blocking_agent"].chunk_handoff, HANDOFF_BOUNDARY_FRAME)
+    def test_blocking_chains_on_exit_state(self) -> None:
+        self.assertEqual(
+            {name for name, spec in AGENTS.items() if spec.runs_chained},
+            {"blocking_agent"},
+        )
+        self.assertEqual(AGENTS["blocking_agent"].chunk_handoff, HANDOFF_EXIT_STATE)
+        self.assertIn(HANDOFF_EXIT_STATE, CHAINED_HANDOFFS)
         self.assertNotIn(HANDOFF_BOUNDARY_FRAME, CHAINED_HANDOFFS)
 
 
 class FanoutTests(unittest.TestCase):
     def test_declared_entity_fanouts(self) -> None:
         expected = {
-            "location_agent": "loc_", "arc_agent": "cast_",
             "states_agent": "cast_",
-            "movement_action_agent": "chr_", "beat_agent": "scene_",
+            "beat_agent": "scene_",
             "panel_agent": "page_",
         }
-        for name, prefix in expected.items(): self.assertEqual(AGENTS[name].fanout_over, prefix)
+        for name, prefix in expected.items():
+            self.assertEqual(AGENTS[name].fanout_over, prefix)
+
+    def test_location_arc_and_movement_run_once(self) -> None:
+        for name in ("location_agent", "arc_agent", "movement_action_agent"):
+            with self.subTest(agent=name):
+                spec = AGENTS[name]
+                self.assertEqual(spec.fanout, FANOUT_NONE)
+                self.assertIsNone(spec.fanout_over)
+                self.assertIsNone(spec.roster_emits)
 
     def test_dlgx_runs_once_over_complete_story(self) -> None:
         dlgx = AGENTS["dlgx_agent"]

@@ -24,7 +24,7 @@ Six things carry your work:
 5. **`state_` / cast / loc** — wardrobe and place for featured cast; `xtr_` nodes carry their own `band` and `dress`.
 6. **Lettering** — balloon vs caption style is your craft decision on each id you place.
 
-When an extra is drawn, `presence[]` is `{xtr_id, band, state}` copied from that `xtr_` — same job as `cast_age_state[]`, not a bare id. A crowd is `{crd_id}`. Do not invent a band or a coat.
+When an extra is drawn, `presence[]` is `{xtr_id, band}` copied from that `xtr_` — same job as listing the extra, not a bare id. A crowd is `{crd_id}`. Extras have no `state_` id. Do not invent one.
 
 **Mode A (same law as film beats):** place only lines already claimed on **this page's
 `dialogue[]`** (which page_agent assigned with the bagged `chr_`). Those ids also sit on

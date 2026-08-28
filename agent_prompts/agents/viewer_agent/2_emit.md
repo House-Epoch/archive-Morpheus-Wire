@@ -1,14 +1,19 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `viewer_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You mint
 `vw_` only -- ordinal keyed to `chr_` (`vw_0117` annotates `chr_0117`). Never invent a `vw_` for a missing `chr_`. Re-traces after a cut take next free ordinals and set `retrace_of`. Never reuse ids.
 
-## Field contract
+## Structure
 
 | Field | Req | Contents |
 |------|-----|----------|
@@ -22,15 +27,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `delivery` | yes | reveal · confirmation · escalation · relief · restatement · misdirection |
 | `retrace_of` | no | prior `vw_` id on post-cut re-trace only |
 
-One entry per chrono event in story order. Carry `holds[]` forward; restatement is not disclosure. Cite `spk_` / `dlgx_` / `nar_` / `lore_` ids for evidence -- no extent.
-
-## Fail conditions
-- Treating most events as reveals; listing trivia in `withheld[]`
-- Independent numbering; minting `vw_` without matching `chr_`
-- Softening withholds for anticipated cuts; numeric tension scores
-- Segmenting events; authoring content; prescribing shots
-- Reading sibling 3.5 agents; reproducing dialogue text
-- Prose / markdown / second object instead of one JSON envelope
+One entry per chrono event in story order. Cite `spk_` / `dlgx_` / `nar_` / `lore_` ids for evidence -- no extent.
 
 ## A worked answer — `viewer_agent`
 

@@ -1,14 +1,19 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `cast_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You mint
 `cast_` (named) and owned `age_` (`age_<cast_slug>_<band>`). Copy owner slug from the parent `cast_` cid exactly. Bands closed: `infant` · `child` · `adolescent` · `adult` · `elder`. Never mint `xtr_`, `crd_`, `state_`, `spc_`, `loc_`, `prop_`, `fac_`, `spk_`.
 
-## Field contract
+## Structure
 
 ### `cast_` nodes
 
@@ -32,9 +37,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `disposition` `under_pressure` `wants` `avoids` `moral_line` `humour` `tells` `contradiction` | yes | permanent temperament |
 | `edges[]` | no | e.g. `belongs_to` -> `spc_` / culture evidence edges as shown |
 
-\*If `ages[]` is empty, omit `primary_age_id` (should not happen for featured cast).
-
-Animal principals are cast (`branch: animal`). Incidental extras/crowds are `body_roster_agent`. Do not emit `state_` / wardrobe / condition.
+\*If `ages[]` is empty, omit `primary_age_id`. Animal principals are cast (`branch: animal`). Do not emit `state_` / wardrobe / condition.
 
 ### `age_` nodes (top-level peers)
 
@@ -47,13 +50,6 @@ Animal principals are cast (`branch: animal`). Incidental extras/crowds are `bod
 | `build` `height` `face` `hair` `marks` | yes | body at this stage; infer if source silent; `hair` = cut/length/texture (colour stays on cast `color.hair`) |
 | `pitch` `timbre` `tone` `delivery` | no | required when this person has more than one `age_` |
 | `edges[]` | yes | `belongs_to` -> parent `cast_` |
-
-## Fail conditions
-- Wrong prefix; age owner slug not matching parent; band outside the five
-- Nested ages (must be top-level peers); minting `xtr_`/`crd_`/`state_`/`spc_`
-- Blank body fields; wardrobe/condition on cast or age; gender outside the three words
-- Collapsing/splitting identities; omitting an unnamed principal the story requires
-- Prose / markdown / second object instead of one JSON envelope
 
 ## A worked answer — `cast_agent`
 

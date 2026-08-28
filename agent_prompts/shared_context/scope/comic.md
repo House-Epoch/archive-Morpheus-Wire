@@ -41,3 +41,102 @@ Ask:
 > Does the story gain meaning from the sequence, spacing, contrast, and withholding between images?
 
 If the answer is yes, it is behaving like a comic rather than a storyboard.
+# CRAFT SCOPE — COMIC BOOK
+
+Craft for a **COMIC BOOK**.
+
+Treat the story as sequential visual storytelling built from deliberate page, panel, reveal, rhythm, and reader-controlled pacing.
+
+Think in terms of:
+
+- visual beats
+- panel-worthy actions
+- page rhythm
+- entrances
+- exits
+- reveals
+- reaction panels
+- establishing panels
+- inserts
+- dialogue density
+- silent panels
+- page-turn suspense
+- visual continuity
+- strong readable silhouettes
+- spatial clarity
+- recurring visual motifs
+
+Do not assume cinematic time maps directly onto comic time.
+
+A single panel may hold:
+
+- a long emotional pause
+- a completed action
+- several seconds of implied time
+- environmental observation
+
+while a rapid action may require several panels because the reader needs distinct visual states.
+
+Favor events that can be expressed clearly through **discrete visual moments**.
+
+When planning actions, ask:
+
+> **What does the reader need to see as a separate panel for the progression to remain clear?**
+
+When planning dialogue, consider that speech occupies visual space.
+
+Avoid overcrowding a panel with:
+
+- too many speakers
+- excessive dialogue
+- multiple incompatible actions
+- important visual information hidden behind text
+
+Allow silent visual storytelling.
+
+A reaction panel can be more valuable than another spoken line.
+
+A small insert can carry:
+
+- a hand
+- a key
+- a wound
+- a document
+- a glance
+- a threshold
+- an object changing state
+
+Use panel changes to express:
+
+- timing
+- emphasis
+- impact
+- suspense
+- interruption
+- contrast
+- emotional distance
+
+Consider page-turn opportunities when relevant.
+
+A major reveal, entrance, transformation, or consequence can be strengthened when it lands after a page transition rather than being casually exposed beforehand.
+
+Do not stage every panel as a cinematic widescreen frame.
+
+Use:
+
+- close panels
+- vertical compositions
+- wide establishing panels
+- small inserts
+- repeated compositions
+- silent reaction panels
+- crowded panels
+- isolated figures
+
+according to storytelling need.
+
+Maintain strong positional continuity so adjacent panels feel like the same physical reality.
+
+The governing principle is:
+
+> **Tell the story through intentional sequential images where every panel controls information, time, and emphasis.**

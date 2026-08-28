@@ -330,7 +330,7 @@ TAG_VOCABULARY: dict[str, tuple[str, ...]] = {
     "wave":         ("0.5", "1", "2", "2.2", "2.5", "2.7", "3", "3.2", "3.4", "3.5", "4", "5", "6", "7", "8", "9"),
     "kind":         ("declare", "extract", "index", "interpret", "compose", "judge", "render", "edit"),
     "scope":        ("full-feature", "feature-length", "short-film", "comic", "trailer"),
-    "attested":     ("stated", "implied", "required"),
+    "attested":     ("stated", "implied", "required", "authored"),
     "dress_source": ("stated", "cultural", "factional"),
     "tier":         ("cast", "extra", "crowd"),
     "freedom":      ("balanced", "creative"),

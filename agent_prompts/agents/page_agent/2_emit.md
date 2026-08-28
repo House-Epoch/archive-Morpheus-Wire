@@ -1,14 +1,19 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `page_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You mint
 `page_` only -- contiguous delivery/reading order, zero-padded four. No holes except the recto a spread consumes. Never mint `panel_`, `scene_`, `cut_`, `chr_`, `frame_`.
 
-## Field contract
+## Structure
 
 | Field | Req | Contents |
 |------|-----|----------|
@@ -28,18 +33,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `spread` | yes | boolean -- half of a double-page spread |
 | `edges[]` | no | `cites` to bagged `chr_` with evidence/span |
 
-`dialogue[]` is the effective lettering set. If `dlgx_.rewords` names a source
-`spk_`, include only the `dlgx_`; never claim or count both as separate balloons.
-
-## Fail conditions
-- Hole in page numbers (except spread-consumed recto); inventing `chr_`
-- `balloon_budget` not `200`; `lettering_chars` > 200; dropping speech to fit layout
-- Empty `dialogue[]` when bagged `chr_` deliver speech
-- Claiming both a source `spk_` and the `dlgx_` that replaces it
-- Authoring panels/geometry/motion/lines; emitting scenes or trailer cuts
-- Hook on verso treated as concealed turn
-- Page count treated as a target to pad toward
-- Prose / markdown / second object instead of one JSON envelope
+`dialogue[]` is the effective lettering set. If `dlgx_.rewords` names a source `spk_`, include only the `dlgx_`.
 
 ## A worked answer — `page_agent`
 

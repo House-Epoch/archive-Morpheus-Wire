@@ -32,6 +32,7 @@ _REFERENCE_ROLES = _ANCHOR_ROLES | frozenset({
     "cast_identity",
     "extra_identity",
     "prop_reference",
+    "prop_state",
     "location_reference",
 })
 _VOICE_FIELDS = ("pitch", "timbre", "tone", "delivery")

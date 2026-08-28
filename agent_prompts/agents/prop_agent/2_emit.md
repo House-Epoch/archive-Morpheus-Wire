@@ -1,14 +1,19 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `prop_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You mint
 `prop_` (named) and owned `mode_` (`mode_<prop_slug>_<condition>`). Copy owner slug from the parent `prop_` cid exactly. Never mint `loc_`, `subloc_`, `state_`, `cast_`.
 
-## Field contract
+## Structure
 
 ### `prop_` nodes
 
@@ -38,14 +43,6 @@ Every `modes[]` id has exactly one peer top-level `mode_` node; every top-level 
 | `appearance` | yes | what it looks like in this mode -- object alone |
 | `cause` | yes | what put it in this mode (story-produced) |
 | `edges[]` | yes | `[{"to": "<parent prop_ cid>", "type": "belongs_to"}]` |
-
-`description` / `appearance` never name holder, place, light, or later plot. Spoken-only props: `seen: false`, no modes.
-
-## Fail conditions
-- Wrong prefix; orphan/duplicate modes; mode owner slug not matching parent
-- Fixtures as props; speculative modes; two modes with same appearance
-- Holder/place/light inside description; `unknown`/`n/a` placeholders
-- Minting foreign ids; prose / markdown / second object instead of one JSON envelope
 
 ## A worked answer — `prop_agent`
 

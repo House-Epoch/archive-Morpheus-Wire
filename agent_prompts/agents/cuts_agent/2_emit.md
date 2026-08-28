@@ -1,14 +1,19 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `cuts_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You mint
 `cut_` only -- ordinal in trailer delivery order, zero-padded four. Shots are embedded values (no `shot_` namespace, no shot `cid`).
 
-## Field contract
+## Structure
 
 ### `cut_` node
 
@@ -34,14 +39,6 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `montage_run` | yes | `true` groups neighbors; duration change closes the run |
 | `withholds` | yes | what the shot deliberately does not show |
 | `misleads` | yes | what the audience wrongly concludes |
-
-## Fail conditions
-- Invented `chr_` / motion / dialogue text; missing `chr_id` on a shot
-- Story-order synopsis labeled as trailer; resolved ending in `button`
-- Even shot distribution; mood reel with no duration acceleration
-- Most shots carrying dialogue (cutting a scene, not a trailer)
-- Minting `scene_` / `page_` / any non-`cut_` prefix
-- Prose / markdown / second object instead of one JSON envelope
 
 ## A worked answer — `cuts_agent`
 

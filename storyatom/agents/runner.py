@@ -30,7 +30,13 @@ from storyatom.agents.roles import (
     TAGS_KEY,
 )
 from storyatom.context.assembly import Payload
-from storyatom.llm.client import DEFAULT_RETRY, RetryPolicy, chat_json_with_retry
+from storyatom.llm.client import (
+    DEFAULT_RETRY,
+    ClientPool,
+    RetryPolicy,
+    chat_json_chrono,
+    chat_json_with_retry,
+)
 from storyatom.package.video_contract import (
     VIDEO_LAYER_FORMATS,
     canonical_video_context,
@@ -670,6 +676,7 @@ async def call_agent(
     ledger: MintLedger | None = None,
     call: str = "",
     subject: str | None = None,
+    client_pool: Any = None,
 ) -> AgentResult:
     """Send one call and persist only structurally valid authored writes."""
     temperature = _sampling_temperature(temperature)
@@ -693,15 +700,27 @@ async def call_agent(
             )
             images = video_images or None
 
-    result = await chat_json_with_retry(
-        client,
-        payload.system,
-        user_text,
-        temperature=temperature,
-        max_tokens=max_tokens,
-        images=images,
-        retry=retry,
-    )
+    if spec.name == "chrono_agent" and isinstance(client_pool, ClientPool):
+        result = await chat_json_chrono(
+            client_pool,
+            payload.system,
+            user_text,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            images=images,
+            retry=retry,
+        )
+    else:
+        result = await chat_json_with_retry(
+            client,
+            payload.system,
+            user_text,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            images=images,
+            retry=retry,
+        )
+    raw = dict(result.usage_raw or {})
     usage = {
         "agent": spec.name,
         "wave": spec.wave,
@@ -712,8 +731,14 @@ async def call_agent(
         "input_tokens": result.input_tokens,
         "output_tokens": result.output_tokens,
         "prefix_hash": payload.prefix_hash,
-        "raw": dict(result.usage_raw or {}),
+        "raw": raw,
     }
+    if raw.get("fallback_from"):
+        usage["fallback"] = True
+        usage["fallback_from"] = raw.get("fallback_from")
+        usage["fallback_reason"] = raw.get("fallback_reason")
+        usage["fallback_model"] = raw.get("fallback_model")
+        usage["fallback_effort"] = raw.get("fallback_effort")
     if spec.name in VIDEO_AGENT_NAMES:
         # Persist the actual post-augmentation provider input, not the shorter
         # Payload that existed before canonical Video context was appended.
@@ -1232,14 +1257,14 @@ def _tags(
     }
     if scope:
         tags[_SCOPE_TAG] = scope
-    if freedom:
-        tags[_FREEDOM_TAG] = freedom
     given = item.get(TAGS_KEY)
     if isinstance(given, dict):
         for key, value in given.items():
             tags[str(key)] = (
                 value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
             )
+    if freedom:
+        tags[_FREEDOM_TAG] = freedom
     return tags
 
 

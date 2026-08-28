@@ -1,14 +1,19 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `thematic_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You mint
 `nar_`, `ke_`, `cfl_`, `thm_` only -- named slugs. Never mint `chr_`, `spk_`, or collapse the four families into one. Cross-links between families use ids minted in this same call.
 
-## Field contract
+## Structure
 
 ### `nar_` thread
 
@@ -63,15 +68,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `evidence[]` | cond | coordinate ranges when attested; empty on graph-authored arguments |
 | `warrant` / `authored_from` | graph | graph-authored themes only |
 
-Envelope is `nodes` / `edges` / `has_more` only -- no top-level synopsis keys.
-
-## Fail conditions
-- Creating `chr_` or event boundaries; flattening families
-- Reproducing dialogue text instead of citing `spk_`
-- Inventing conflicts/themes with neither source support nor an honest warrant; ranking themes
-- Prescribing shots, panels, blocking, movement, arcs, or audience knowledge
-- Top-level keys outside the mandated envelope
-- Prose / markdown / second object instead of one JSON envelope
+Envelope is `nodes` / `edges` / `has_more` only.
 
 ## A worked answer — `thematic_agent`
 

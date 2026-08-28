@@ -310,6 +310,31 @@ class Dangling(StoreCase):
         self.write("cast_sett", fields={"name": "Sett"})
         self.assertNotIn("cast_sett", {d.cid for d in dangling(self.store)})
 
+    def test_schema_field_names_are_not_pointers(self) -> None:
+        self.write(
+            "frame_0001", type="frame", wave="6", authored_by="frame_agent",
+            fields={
+                "evt_id": "chr_missing",
+                "chr_id": "chr_missing",
+                "cast_identity": "cast_jones_implied",
+                "beat_agent": "unused",
+            },
+        )
+        found = {d.cid for d in dangling(self.store)}
+        self.assertNotIn("evt_id", found)
+        self.assertNotIn("chr_id", found)
+        self.assertNotIn("cast_identity", found)
+        self.assertNotIn("beat_agent", found)
+        self.assertIn("chr_missing", found)
+        self.assertIn("cast_jones_implied", found)
+
+    def test_a_map_keyed_by_an_instance_cid_is_still_a_pointer(self) -> None:
+        self.write(
+            "mov_0001", type="mov", wave="3.5", authored_by="movement_action_agent",
+            fields={"states": {"state_ren_dry": {"wet": False}}},
+        )
+        self.assertIn("state_ren_dry", {d.cid for d in dangling(self.store)})
+
 
 class OrphanParents(StoreCase):
     """The one pointer `dangling` cannot see: the parent written *inside* an id.

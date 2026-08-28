@@ -1,14 +1,19 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `movement_action_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You mint
-`mov_` only -- `mov_<chr_id>_<nnnn>` (`mov_chr_0031_0001`). Restart `0001` per primary owning event. Never mint bare `mov_0001`, never create/split/merge `chr_`. Emit only load-bearing physical performance.
+`mov_` only -- `mov_<chr_id>_<nnnn>` (`mov_chr_0031_0001`). Restart `0001` per primary owning event. Never mint bare `mov_0001`, never create/split/merge `chr_`.
 
-## Field contract
+## Structure
 
 | Field | Req | Contents |
 |------|-----|----------|
@@ -24,8 +29,10 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `description` | yes | what the body does -- visible physical facts |
 | `performance` | yes | how -- manner under active Arc; not Arc prose copy |
 | `phases` | no | `{anticipation, execution, aftermath}` when they differ |
-| `attested` | yes | `stated` · `implied` · `required` |
-| `source` | cond | coordinate range when performance is in source; omit/empty when `required` |
+| `attested` | yes | `stated` · `implied` · `required` · `authored` |
+| `source` | cond | coordinate range when performance is in source; omit/empty when `required` or `authored` |
+| `warrant` | cond | why this physical realization is the existing action, not a new happening; **required** on `authored` |
+| `authored_from[]` | cond | owning `chr_` / `cho_` / `state_` / identity ids; **required** on `authored` |
 | `edges[]` | yes | graph links below |
 
 ### Required edges
@@ -36,15 +43,6 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `performed_by` | each `actors[]` id | always |
 | `in_state` | applicable `state_` | when state already authored for that actor on this stretch |
 | `handles` | each `objects[]` id | when objects non-empty |
-
-No camera, dialogue text, invented people/props/paths, or decorative biomechanics.
-
-## Fail conditions
-- Missing `performs_on` / `performed_by`; inventing `state_` / cast / travel bridges
-- Quoting/paraphrasing dialogue; copying Arc thesis into `performance`
-- Fake `source` on `attested: required`; spanning unrelated `chr_`
-- Medium-variant performance; rewriting Chrono/Cho
-- Prose / markdown / second object instead of one JSON envelope
 
 ## A worked answer — `movement_action_agent`
 
@@ -113,6 +111,40 @@ No camera, dialogue text, invented people/props/paths, or decorative biomechanic
         {"to": "cast_ren", "type": "performed_by"},
         {"to": "state_ren_harbour_coat", "type": "in_state"},
         {"to": "prop_ledger", "type": "handles"}
+      ]
+    },
+    {
+      "cid": "mov_chr_0034_0001",
+      "tags": {
+        "wave": "3.5",
+        "kind": "compose",
+        "scope": "full-feature",
+        "authored_by": "movement_action_agent",
+        "chr": "chr_0034",
+        "actor": "cast_ren",
+        "freedom": "balanced"
+      },
+      "chr_events": ["chr_0034"],
+      "kind": "contact",
+      "actors": ["cast_ren", "cast_vale"],
+      "objects": [],
+      "from": "two paces off Vale, weight on the back foot",
+      "to": "the planted left foot, right fist recovered across the body",
+      "means": null,
+      "description": "Plants the left foot, turns through hip and shoulder, drives the right fist across Vale's jaw, recovers onto the planted foot.",
+      "performance": "Committed, short, no flourish; the force is in the hip, not a wind-up.",
+      "phases": {
+        "anticipation": "Left foot plants; shoulder loads.",
+        "execution": "Fist crosses the jaw.",
+        "aftermath": "Recovery step; Vale's head turns with the contact."
+      },
+      "attested": "authored",
+      "warrant": "chr_0034 is already the punch. Stance, weight shift, contact path, and recovery are how that existing action physically happens, not another happening.",
+      "authored_from": ["chr_0034", "cast_ren", "cast_vale"],
+      "edges": [
+        {"to": "chr_0034", "type": "performs_on"},
+        {"to": "cast_ren", "type": "performed_by"},
+        {"to": "cast_vale", "type": "performed_by"}
       ]
     }
   ],
