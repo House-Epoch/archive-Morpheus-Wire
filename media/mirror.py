@@ -835,8 +835,21 @@ async def ensure_bucket_exists() -> None:
         headers=headers,
         json={"id": USER_MEDIA_BUCKET, "name": USER_MEDIA_BUCKET, "public": False},
     )
-    # 200/201 = created, 409 = already exists, both fine. 4xx/5xx surface.
-    if response.status_code >= 400 and response.status_code != 409:
+    # Supabase normally returns HTTP 409 for an existing bucket, but some
+    # Storage releases wrap that conflict in an HTTP 400 response whose JSON
+    # body still carries statusCode=409/code=BucketAlreadyExists. Both are the
+    # same idempotent success condition.
+    duplicate_bucket = response.status_code == 409
+    if response.status_code >= 400 and not duplicate_bucket:
+        try:
+            problem = response.json()
+        except (TypeError, ValueError):
+            problem = {}
+        duplicate_bucket = (
+            str(problem.get("statusCode") or "") == "409"
+            or str(problem.get("code") or "") == "BucketAlreadyExists"
+        )
+    if response.status_code >= 400 and not duplicate_bucket:
         raise httpx.HTTPStatusError(
             f"Storage ensure-bucket failed: HTTP {response.status_code} {response.text[:200]}",
             request=response.request,

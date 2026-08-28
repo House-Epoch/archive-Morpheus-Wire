@@ -468,3 +468,24 @@ def test_user_media_upload_uses_video_content_type(tmp_path, monkeypatch) -> Non
 
     assert uploaded["content_type"] == "video/mp4"
     assert result["contentType"] == "video/mp4"
+
+
+def test_ensure_bucket_accepts_supabase_wrapped_duplicate(monkeypatch) -> None:
+    monkeypatch.setattr(media_mirror, "is_available", lambda: True)
+
+    class Response:
+        status_code = 400
+        text = '{"statusCode":"409","code":"BucketAlreadyExists"}'
+        request = None
+
+        @staticmethod
+        def json():
+            return {"statusCode": "409", "code": "BucketAlreadyExists"}
+
+    class FakeClient:
+        async def post(self, url, headers, json):
+            return Response()
+
+    monkeypatch.setattr(media_mirror, "_storage_client", lambda: FakeClient())
+
+    asyncio.run(media_mirror.ensure_bucket_exists())
