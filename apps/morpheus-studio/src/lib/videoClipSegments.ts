@@ -59,7 +59,15 @@ export function videoClipKeyForFrame(frame: TimelineFrame): string | null {
     return `bundle:${frame.videoPushFrameIds.join(',')}`;
   }
   if (!frame.videoUrl && !frame.videoPath) {
-    return null;
+    // Once the authored graph details exist, the 1:1 planner contract means
+    // this frame is already a future clip even if the paid clip planner or
+    // renderer has not stamped a videoPushId yet. Materialise its queued card
+    // now so the timeline does not jump from empty to a batch of media later.
+    const hasGraphDetails = Boolean(
+      String(frame.prompt || '').trim()
+      || (frame.storyAtom && Object.keys(frame.storyAtom).length > 0),
+    );
+    return hasGraphDetails ? `planned:${frame.id}` : null;
   }
   const stem = mediaStem(frame.videoPath) || mediaStem(frame.videoUrl);
   if (!stem) {
@@ -120,7 +128,7 @@ export function buildVideoClipSegments(
     const span = Math.max(anchor.videoPushSpan ?? segmentFrames.length, segmentFrameIds.length, 1);
 
     segments.push({
-      id: anchor.videoPushId || `${anchor.id}-${cursor}`,
+      id: anchor.videoPushId || key || `${anchor.id}-${cursor}`,
       frames: segmentFrames,
       anchor,
       frameIds: segmentFrameIds,

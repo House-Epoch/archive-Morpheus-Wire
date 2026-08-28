@@ -1936,7 +1936,7 @@ export function TimelineBar() {
 
   */
 
-  const renderVideoClipSegment = (segment: VideoClipSegment) => {
+  const renderVideoClipSegment = (segment: VideoClipSegment, clipIndex: number) => {
     const isSelected = selectedFrameId ? segment.frameIds.includes(selectedFrameId) : false;
     const isMultiSelected = segment.frames.some((frame) => isItemSelected(frame.id));
     const shouldMountMedia =
@@ -1946,9 +1946,7 @@ export function TimelineBar() {
       MIN_VIDEO_SEGMENT_WIDTH,
       Math.min(MAX_VIDEO_SEGMENT_WIDTH, Math.round(Math.max(3, segment.duration) * PX_PER_SECOND)),
     );
-    const segmentLabel = segment.span > 1
-      ? `#${segment.startSequence}-${segment.endSequence}`
-      : `#${segment.startSequence}`;
+    const segmentLabel = `#${clipIndex + 1}`;
     const segmentKind = segment.shape === 'bundle' ? 'Video Bundle' : 'Video Clip';
     const frameCountLabel = `${segment.span} frame${segment.span === 1 ? '' : 's'}`;
     const stillFrames = segment.frames
@@ -1962,16 +1960,26 @@ export function TimelineBar() {
     const totalTrimEnd = roundTiming(segmentTimings.reduce((total, timing) => total + timing.trimEnd, 0));
     const trimStartWidth = Math.min(clipWidth * 0.45, Math.max(0, totalTrimStart * PX_PER_SECOND));
     const trimEndWidth = Math.min(clipWidth * 0.45, Math.max(0, totalTrimEnd * PX_PER_SECOND));
+    const storyAtomVideoPrompt = segment.anchor.storyAtom?.video_prompt;
+    const plannedDetail = String(
+      (typeof storyAtomVideoPrompt === 'string' ? storyAtomVideoPrompt : '')
+      || segment.anchor.prompt
+      || segment.anchor.cameraRole
+      || 'Visual plan ready',
+    ).trim();
 
     return (
       <div
         key={segment.id}
-        className={`timeline-video-segment ${isTimelineExpanded ? 'expanded' : 'compact'} ${segment.shape}`}
+        className={`timeline-video-segment ${isTimelineExpanded ? 'expanded' : 'compact'} ${segment.shape} is-${segment.status}`}
         data-timeline-index={segment.startIndex}
         data-timeline-start={segment.startIndex}
         data-timeline-end={segment.endIndex}
         data-frame-id={segment.anchor.id}
-        style={{ width: `${clipWidth + TRIM_HANDLE_WIDTH * 2}px` }}
+        style={{
+          width: `${clipWidth + TRIM_HANDLE_WIDTH * 2}px`,
+          '--timeline-clip-index': clipIndex,
+        } as CSSProperties}
       >
         <div
           className="timeline-video-segment-shell"
@@ -2006,7 +2014,7 @@ export function TimelineBar() {
               : `${segmentKind} ${segmentLabel} ${segment.status}`}
           >
             <div className="timeline-video-segment-media">
-              {shouldMountMedia && segment.posterUrl ? (
+              {shouldMountMedia && segment.videoUrl && segment.posterUrl ? (
                 <MediaImage
                   src={segment.posterUrl}
                   alt=""
@@ -2015,9 +2023,14 @@ export function TimelineBar() {
                   className="timeline-video-segment-preview-image"
                 />
               ) : (
-                <div className="timeline-video-segment-preview timeline-media-window-placeholder">
-                  <Play size={16} />
-                  <span>{shouldMountMedia ? (segment.status === 'generating' ? 'Generating clip' : segment.status === 'failed' ? 'Generation failed' : 'Clip queued') : 'Ready on scroll'}</span>
+                <div className={`timeline-video-segment-preview timeline-media-window-placeholder is-${segment.status}`}>
+                  <span className="timeline-video-placeholder-orb" aria-hidden="true"><Play size={14} /></span>
+                  <span className="timeline-video-placeholder-title">
+                    {shouldMountMedia ? (segment.status === 'generating' ? 'Generating media' : segment.status === 'failed' ? 'Generation failed' : 'Planned · waiting') : 'Ready on scroll'}
+                  </span>
+                  {shouldMountMedia ? (
+                    <span className="timeline-video-placeholder-detail">{plannedDetail}</span>
+                  ) : null}
                 </div>
               )}
               {totalTrimStart > 0 ? (
@@ -2416,7 +2429,7 @@ export function TimelineBar() {
             {mediaView === 'video'
               ? (
                   videoClipSegments.length > 0
-                    ? videoClipSegments.map((segment) => renderVideoClipSegment(segment))
+                    ? videoClipSegments.map((segment, clipIndex) => renderVideoClipSegment(segment, clipIndex))
                     : <div className="timeline-empty-slot">No generated clips yet</div>
                 )
               // The image/prompt rail is the authored frame timeline, not the

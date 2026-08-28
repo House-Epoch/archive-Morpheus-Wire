@@ -234,4 +234,14 @@ describe('videoClipSegments', () => {
     expect(segments[0].status).toBe('generating');
     expect(segments[0].span).toBe(2);
   });
+
+  it('materialises one queued clip per authored graph frame before clip planning', () => {
+    const segments = buildVideoClipSegments([
+      frame({ id: 'planned_a', sequence: 1, prompt: 'Wide studio arrival.' }),
+      frame({ id: 'planned_b', sequence: 2, storyAtom: { video_prompt: 'Dolly toward the console.' } }),
+    ]);
+
+    expect(segments.map((segment) => segment.id)).toEqual(['planned:planned_a', 'planned:planned_b']);
+    expect(segments.map((segment) => segment.status)).toEqual(['queued', 'queued']);
+  });
 });

@@ -669,11 +669,13 @@ export interface TimelineFrame {
   videoPushRole?: 'single' | 'start' | 'middle' | 'end' | string;
   videoPushDuration?: number;
   videoGenerationStatus?: 'pending' | 'rendering' | 'complete' | 'failed' | 'stale' | string;
+  /** Authored graph details used to explain a planned clip before media exists. */
+  storyAtom?: Record<string, unknown>;
   prompt: string;
   status: 'pending' | 'generating' | 'complete' | 'approved';
   // Live per-frame QC state from /api/projects/:id/events?event=frame_qc_status
   qcStatus?: 'running' | 'pass' | 'corrected' | 'flagged' | 'skipped';
-  duration: number; // 2-15 seconds
+  duration: number; // 2-10 seconds
   dialogueId?: string; // Primary dialogue block (back-compat; first entry of dialogueIds)
   dialogueIds?: string[]; // Every DialogueBlock linked to this frame — used by the timeline overlay so multi-line frames render all their dialogues, not just the first
   trimStart?: number;
