@@ -117,6 +117,37 @@ def test_outline_moments_resolve_dlg_ids_to_spoken_text() -> None:
     ]
 
 
+def test_outline_surface_resolves_mechanical_spk_dialogue_as_a_turn() -> None:
+    graph = {
+        "nodes": [
+            {
+                "cid": "chr_0001",
+                "fields": {
+                    "line": "Bowen delivers the news.",
+                    "lane": "main",
+                    "lane_seq": 1,
+                    "dialogue": ["spk_dlg_0002_0001"],
+                },
+            },
+            {
+                "cid": "spk_dlg_0002_0001",
+                "fields": {"line": "That track is off.", "speaker": "Jimmy Bowen"},
+            },
+        ]
+    }
+
+    surface = workspace_sockets.resolve_surface(graph, "outline")
+    item = surface["values"]["outline.items"][0]
+    assert item["dialogue"] == ["spk_dlg_0002_0001"]
+    assert item["dialogueLines"] == [
+        {
+            "id": "spk_dlg_0002_0001",
+            "text": "That track is off.",
+            "speaker": "Jimmy Bowen",
+        }
+    ]
+
+
 def test_script_surface_includes_extracted_and_authored_dialogue() -> None:
     graph = {
         "nodes": [

@@ -465,6 +465,8 @@ export interface CastStateVariant {
   /** Resolved URL to the rendered variant image, or null when still
    * pending / skipped. */
   imageUrl?: string | null;
+  /** Lower-bandwidth 9:16 derivative for cast cards and their state rail. */
+  thumbnailUrl?: string | null;
   /** UI status:
    *   - `ready`   image generated and available
    *   - `pending` variant declared, waiting on generation (base composite

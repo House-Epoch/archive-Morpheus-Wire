@@ -357,6 +357,29 @@ export function DetailPanel() {
   const castAges = entities.filter((e) => e.type === 'cast_age');
   const locations = entities.filter((e): e is Entity & { type: 'location' } => e.type === 'location');
   const props = entities.filter((e): e is Entity & { type: 'prop' } => e.type === 'prop');
+
+  // Give every cast card a useful first impression: once its state references
+  // arrive, choose one of the available states for the hero instead of always
+  // repeating the neutral base portrait. The choice is recorded in local
+  // state, so live snapshot refreshes cannot make the portrait flicker.
+  useEffect(() => {
+    if (activeTab !== 'cast' || cast.length === 0) return;
+    setActiveCastStateByMember((previous) => {
+      let changed = false;
+      const next = { ...previous };
+      cast.forEach((member) => {
+        if (next[member.id]) return;
+        const agePages = buildCastAgePages(member, castAges);
+        const activeAgeId = activeCastAgeByMember[member.id] || CAST_BASE_AGE_PAGE_ID;
+        const agePage = agePages.find((page) => page.id === activeAgeId) || agePages[0];
+        const availableStates = agePage?.states.filter((variant) => Boolean(variant.imageUrl)) || [];
+        if (availableStates.length === 0) return;
+        next[member.id] = availableStates[Math.floor(Math.random() * availableStates.length)].tag;
+        changed = true;
+      });
+      return changed ? next : previous;
+    });
+  }, [activeTab, cast, castAges, activeCastAgeByMember]);
   // Outline items reference cast, locations and props by graph id. The
   // Script tab used to print those ids as-is ("cast_lyra", "loc_high_forest"),
   // so hand it the names the user actually sees everywhere else.
@@ -1460,7 +1483,6 @@ export function DetailPanel() {
               onClick={available ? () => openLightbox(cellLightboxItems, lightboxIndex) : undefined}
               style={{ cursor: available ? 'pointer' : 'default' }}
             >
-              <span className="location-cardinal-cell-label">{cell.label}</span>
               {available ? (
                 <OverflowMediaImage
                   src={cell.imageUrl}
@@ -1761,7 +1783,6 @@ export function DetailPanel() {
                   disabled={!available}
                   onClick={available ? () => openStageItem(`${entity.id}:grid-cell:${cell.key}`) : undefined}
                 >
-                  <span className="location-cardinal-cell-label">{cell.label}</span>
                   {available ? (
                     <OverflowMediaImage
                       src={cell.imageUrl}
@@ -1870,22 +1891,21 @@ export function DetailPanel() {
               <Upload size={15} />
             </button>
           ) : null}
-        </div>
-        <div className="location-main-copy">
-          <h3>{entity.name}</h3>
-          <div
-            className="location-main-description"
-            data-testid={`location-main-description-${entity.id}`}
-          >
-            <p>{description || 'Location description pending from the Story Atom graph.'}</p>
+          <div className="location-main-copy">
+            <h3>{entity.name}</h3>
+            <div
+              className="location-main-description"
+              data-testid={`location-main-description-${entity.id}`}
+            >
+              <p>{description || 'Location description pending from the Story Atom graph.'}</p>
+            </div>
           </div>
-          <span>main location</span>
         </div>
       </div>
     );
   };
 
-  const renderSublocationGrid = (entity: Location, index = 0) => {
+  const renderSublocationGrid = (entity: Location, index = 0, hideHeader = false) => {
     const artifact = entity.locationGrid;
     const cells = artifact?.cells || [];
     // Northstar: one generative tour grid is the identity plate for the
@@ -1924,7 +1944,7 @@ export function DetailPanel() {
             : 'Part of this place';
     return (
       <section className="location-sublocation-card" key={entity.id} data-testid={`location-sublocation-card-${entity.id}`}>
-        <div className="location-sublocation-header">
+        <div className={`location-sublocation-header ${hideHeader ? 'is-visually-hidden' : ''}`.trim()}>
           <h3>{entity.name}</h3>
           {artifact?.status ? (
             <span className={`location-grid-status is-${locationGridStatusLabel(artifact.status)}`}>
@@ -1966,7 +1986,6 @@ export function DetailPanel() {
                   onClick={() => (lightboxIndex >= 0 ? openLightbox(lightboxItems, lightboxIndex) : undefined)}
                   aria-label={available ? `${entity.name} · ${cell.label}` : `${cell.label} pending`}
                 >
-                  <span className="location-cardinal-cell-label">{cell.label}</span>
                   {available ? (
                     <OverflowMediaImage
                       src={cell.imageUrl}
@@ -2081,7 +2100,7 @@ export function DetailPanel() {
             castTier !== 'crowd' && agePages.some((page) => page.states.length > 0);
           const activeStateTag = activeCastStateByMember[member.id] || 'base';
           const activeState = states.find((variant) => variant.tag === activeStateTag) || null;
-          const activeImageUrl = activeState?.imageUrl || baseUrl;
+          const activeImageUrl = activeState?.thumbnailUrl || activeState?.imageUrl || baseUrl;
           const activeStateLabel = activeState
             ? activeState.tag.replace(/_/g, ' ')
             : ageLabel.toLowerCase();
@@ -2093,7 +2112,11 @@ export function DetailPanel() {
           const goToAgePage = (delta: number) => {
             const next = agePages[(agePageIndex + delta + agePages.length) % agePages.length];
             setActiveCastAgeByMember((previous) => ({ ...previous, [member.id]: next.id }));
-            setActiveCastStateByMember((previous) => ({ ...previous, [member.id]: 'base' }));
+            const availableStates = next.states.filter((variant) => Boolean(variant.imageUrl));
+            const firstContactState = availableStates.length > 0
+              ? availableStates[Math.floor(Math.random() * availableStates.length)].tag
+              : 'base';
+            setActiveCastStateByMember((previous) => ({ ...previous, [member.id]: firstContactState }));
           };
 
           const openAt = (lightboxIndex: number) => {
@@ -2260,12 +2283,15 @@ export function DetailPanel() {
                   {activeImageUrl ? (
                     <>
                       <div className="entity-card-name-pill">
-                        <span>{activeDisplayName}</span>
+                        <span>{member.name}</span>
                       </div>
+                      <span className="cast-card-active-state-label">
+                        {activeStateLabel}
+                      </span>
                       <div className="entity-card-overlay">
                         <div className="entity-card-overlay-header">
                           <span className="entity-card-name entity-card-name-overlay">
-                            {activeDisplayName}
+                            {member.name}
                           </span>
                           {getStatusIcon(activeState?.status || member.status)}
                         </div>
@@ -2366,7 +2392,7 @@ export function DetailPanel() {
                         >
                           {variant.imageUrl ? (
                             <OverflowMediaImage
-                              src={variant.imageUrl}
+                              src={variant.thumbnailUrl || variant.imageUrl}
                               alt={`${member.name} ${shortLabel}`}
                               className="cast-card-state-thumb-img"
                               eager={index < 2 && stateIndex < 4}
@@ -2504,7 +2530,7 @@ export function DetailPanel() {
                       </div>
                     ) : showOwnViews ? (
                       <div className="location-sublocation-list" data-testid={`location-views-${location.id}`}>
-                        {renderSublocationGrid(location, index)}
+                        {renderSublocationGrid(location, index, true)}
                       </div>
                     ) : null}
                   </section>
@@ -2868,8 +2894,8 @@ export function DetailPanel() {
                         className="video-panel-action is-secondary"
                         onClick={() => setIsExportWizardOpen(true)}
                       >
-                        <Download size={15} />
-                        Export
+                        <Download size={13} />
+                        Download
                       </button>
                     )}
                     </div>
@@ -2920,6 +2946,19 @@ export function DetailPanel() {
       />
 
       {/* Just tabs - no header bar */}
+      <label className="detail-tabs-select-wrap">
+        <span className="sr-only">Project section</span>
+        <select
+          className="detail-tabs-select"
+          aria-label="Project section"
+          value={activeTab}
+          onChange={(event) => setActiveTab(event.target.value as typeof activeTab)}
+        >
+          {projectTabsForScopes(currentProject?.projectScopes).map((tab) => (
+            <option key={tab.id} value={tab.id}>{tab.label}</option>
+          ))}
+        </select>
+      </label>
       <div className="detail-tabs">
         {projectTabsForScopes(currentProject?.projectScopes).map((tab) => {
           const Icon = tab.icon;

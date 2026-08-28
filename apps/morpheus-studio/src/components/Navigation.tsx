@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useMorpheusStore } from '../store';
 import API, { isPipelineWaitConflict } from '../services/api';
 import { bridgeService } from '../services';
@@ -16,14 +17,12 @@ import {
   UserCircle,
   Wallet,
 } from 'lucide-react';
-import { AnimatedLogo, Wordmark } from './MorpheusLogo';
+import { Wordmark } from './MorpheusLogo';
 import { HelpMenu } from './HelpMenu';
 import { CreditsBadge } from './CreditsBadge';
 import { ProjectSpendTracker } from './ProjectSpendTracker';
 import { ProgressButton } from './ProgressButton';
 import { GateCostEstimate } from './GateCostEstimate';
-import { GateNotifyBell } from './GateNotifyBell';
-import { toast } from 'sonner';
 import {
   isRetryCurrentRevisionExecution,
   isPipelineRecoveryWait,
@@ -300,6 +299,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const [isRetrying, setIsRetrying] = useState(false);
   const [isTransportBusy, setIsTransportBusy] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [walletPortalTarget, setWalletPortalTarget] = useState<HTMLElement | null>(null);
   // Wallet snapshot shown at the top of the profile menu. null means the
   // economy endpoint is unavailable; keep that distinct from a real zero.
   const [menuBalance, setMenuBalance] = useState<EconomyBalance | null>(null);
@@ -310,6 +310,17 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   // ref here just for the (inevitable) future need to gate a double-click.
 
   const [continueError, setContinueError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const syncTarget = () => {
+      const target = document.getElementById('agent-wallet-slot');
+      setWalletPortalTarget((current) => current === target ? current : target);
+    };
+    syncTarget();
+    const observer = new MutationObserver(syncTarget);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [currentProject?.id, currentView]);
   const showProjectChrome = currentView === 'project' && Boolean(currentProject);
   const selectedFrame = selectedFrameId
     ? timelineFrames.find((frame) => frame.id === selectedFrameId) ?? null
@@ -337,56 +348,11 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   // at complete). No more hiding the primary control mid-run.
   const showProgressButton = showProjectChrome && Boolean(currentProject);
   const showCreateAction = currentView === 'home' && !showProjectChrome;
-  const [notifyEnabled, setNotifyEnabled] = useState(
-    () => profile?.phase_complete_email_opt_in ?? true,
-  );
-  const [notifyReady, setNotifyReady] = useState(false);
   const continueErrorLabel =
     continueError && continueError.length > 96 ? `${continueError.slice(0, 93)}...` : continueError;
 
   const handleStartCreating = () => {
     window.dispatchEvent(new CustomEvent('morpheus:new-project'));
-  };
-
-  useEffect(() => {
-    const projectId = currentProject?.id;
-    if (!showProgressButton || !projectId || !bridgeService.isAvailable()) {
-      setNotifyReady(false);
-      return;
-    }
-    let cancelled = false;
-    setNotifyReady(false);
-    void bridgeService
-      .getProjectNotify(projectId)
-      .then((result) => {
-        if (cancelled) return;
-        setNotifyEnabled(Boolean(result.enabled));
-        setNotifyReady(true);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setNotifyEnabled(profile?.phase_complete_email_opt_in ?? true);
-        setNotifyReady(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [currentProject?.id, profile?.phase_complete_email_opt_in, showProgressButton]);
-
-  const handleNotifyToggle = async (next: boolean) => {
-    const projectId = currentProject?.id;
-    if (!projectId) return;
-    const previous = notifyEnabled;
-    setNotifyEnabled(next);
-    try {
-      const result = await bridgeService.setProjectNotify(projectId, next);
-      setNotifyEnabled(Boolean(result.enabled));
-    } catch (error) {
-      setNotifyEnabled(previous);
-      toast.error('Could not save email reminders', {
-        description: error instanceof Error ? error.message : 'Try again in a moment.',
-      });
-    }
   };
 
   // Refresh the wallet snapshot every time the menu opens so the balance a
@@ -682,7 +648,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   return (
     <nav className="navigation">
       <div className="nav-side nav-side-left">
-        <button
+        {!showProjectChrome ? <button
           className={`nav-brand ${overlayOpen ? 'nav-exit-muted' : ''}`.trim()}
           type="button"
           data-testid="nav-brand-home"
@@ -691,14 +657,8 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
           disabled={overlayOpen}
           aria-disabled={overlayOpen}
         >
-          {showProjectChrome ? (
-            <span className="nav-brand-icon-only" aria-hidden="true">
-              <AnimatedLogo density="high" glow size={38} />
-            </span>
-          ) : (
-            <Wordmark size={36} tagline="Dream · Prompt · See" />
-          )}
-        </button>
+          <Wordmark size={36} tagline="Dream · Prompt · See" />
+        </button> : null}
         {showProjectChrome && currentProject ? (
           <div className="nav-project-controls">
             <button
@@ -833,23 +793,16 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   data-testid="workflow-continue-button"
                 />
               ) : null}
-              {showProgressButton ? (
-                <GateNotifyBell
-                  enabled={notifyEnabled}
-                  disabled={!notifyReady}
-                  onToggle={handleNotifyToggle}
-                />
-              ) : null}
             </>
           ) : null}
           {viewer?.email ? (
             <>
-              <CreditsBadge
+              {walletPortalTarget ? createPortal(<CreditsBadge
                 onClick={() => {
                   setProfileOpen(false);
                   openBilling('wallet');
                 }}
-              />
+              />, walletPortalTarget) : null}
               <div className="nav-profile-menu" ref={profileRef}>
                 <button
                   className={`nav-profile-trigger ${profile?.avatar_url ? 'has-avatar' : ''}`.trim()}

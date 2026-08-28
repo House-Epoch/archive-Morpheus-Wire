@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { useMorpheusStore } from '../store';
 import { useWindowSize } from '../hooks/useWindowSize';
 import { DetailPanel } from './DetailPanel';
@@ -97,6 +97,7 @@ export function ProjectWorkspace() {
     currentProject,
     mobileView,
     isTimelineTrayOpen,
+    isTimelineCollapsed,
     workers,
     hydrateWorkspace,
     setWorkers,
@@ -111,6 +112,19 @@ export function ProjectWorkspace() {
     updateFrameQcStatus,
   } = useMorpheusStore();
   const { isMobile } = useWindowSize();
+  const [workspaceSplit, setWorkspaceSplit] = useState(64);
+  const workspaceResizeActive = useRef(false);
+
+  const resizeWorkspaceFromPointer = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!workspaceResizeActive.current) return;
+    const host = event.currentTarget.parentElement;
+    if (!host) return;
+    const bounds = host.getBoundingClientRect();
+    const requested = ((event.clientX - bounds.left) / bounds.width) * 100;
+    const minLeft = Math.min(52, (420 / bounds.width) * 100);
+    const maxLeft = Math.max(58, 100 - (300 / bounds.width) * 100);
+    setWorkspaceSplit(Math.max(minLeft, Math.min(maxLeft, requested)));
+  }, []);
   const projectId = currentProject?.id ?? null;
   const projectStatus = currentProject?.status ?? null;
   const projectScopes = currentProject?.projectScopes ?? null;
@@ -847,9 +861,39 @@ export function ProjectWorkspace() {
   return (
     <div className="project-workspace-shell" data-testid="project-workspace-shell">
       {legacyTakeoverBanner}
-      <div className="project-workspace" data-testid="project-workspace">
-        <div className="workspace-main">
+      <div className={`project-workspace ${isTimelineCollapsed ? 'timeline-collapsed' : ''}`.trim()} data-testid="project-workspace">
+        <div
+          className="workspace-main workspace-main-resizable"
+          style={{ '--workspace-detail-pct': `${workspaceSplit}%` } as CSSProperties}
+        >
           <DetailPanel />
+          <div
+            className="workspace-splitter"
+            role="separator"
+            aria-label="Resize media and Morpheus panels"
+            aria-orientation="vertical"
+            aria-valuemin={38}
+            aria-valuemax={76}
+            aria-valuenow={Math.round(workspaceSplit)}
+            tabIndex={0}
+            onPointerDown={(event) => {
+              workspaceResizeActive.current = true;
+              event.currentTarget.setPointerCapture(event.pointerId);
+            }}
+            onPointerMove={resizeWorkspaceFromPointer}
+            onPointerUp={(event) => {
+              workspaceResizeActive.current = false;
+              event.currentTarget.releasePointerCapture(event.pointerId);
+            }}
+            onPointerCancel={() => { workspaceResizeActive.current = false; }}
+            onKeyDown={(event) => {
+              if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+              event.preventDefault();
+              setWorkspaceSplit((value) => Math.max(38, Math.min(76, value + (event.key === 'ArrowRight' ? 2 : -2))));
+            }}
+          >
+            <span aria-hidden="true" />
+          </div>
           <AgentChat />
         </div>
         {/* A comic has no clips and no durations to lay out, so its timeline

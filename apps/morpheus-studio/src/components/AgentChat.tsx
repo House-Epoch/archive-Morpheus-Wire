@@ -2,13 +2,12 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
-import { Check, ChevronDown, Focus, MessageSquarePlus, Pencil, RefreshCw, SendHorizontal, Trash2 } from 'lucide-react';
+import { ChevronDown, Focus, MessageSquarePlus, Pencil, SendHorizontal, Trash2 } from 'lucide-react';
 import type { AgentEditCost, AgentMessage } from '../types';
 import { ChatVisualAttachments } from './ChatVisualAttachments';
 import { MorpheusAgreementForm } from './MorpheusAgreementForm';
-import { useCheckpointActions, type CheckpointAction } from '../hooks/useCheckpointActions';
-import { gateLabelForScopes } from '../lib/pipelineDisplay';
 import { useChatFocusSync } from '../hooks/useChatFocusSync';
+import { AnimatedLogo } from './MorpheusLogo';
 
 const ACTIVE_CONV_STORAGE_PREFIX = 'morpheus:active-conv:';
 
@@ -50,12 +49,6 @@ function formatRelative(timestamp: string | undefined | null): string {
   if (days < 7) return `${days}d`;
   return new Date(t).toLocaleDateString();
 }
-
-const CHECKPOINT_ACTION_LABEL: Record<CheckpointAction, string> = {
-  new_seed: 'New Seed',
-  edit: 'Edit',
-  accept: 'Accept',
-};
 
 function isProjectStillOpen(projectId: string): boolean {
   return useMorpheusStore.getState().currentProject?.id === projectId;
@@ -119,14 +112,6 @@ export function AgentChat() {
   useEffect(() => {
     scrollToBottom();
   }, [messages]);
-
-  const {
-    activeCheckpoint,
-    checkpointError,
-    checkpointAction,
-    handleCheckpointAction,
-    referenceUploadLock,
-  } = useCheckpointActions(inputValue, setInputValue);
 
   // Workspace polling replaces currentProject with an equivalent object.
   // Key this side effect by id so those polls do not abort and repost focus.
@@ -317,14 +302,6 @@ export function AgentChat() {
     if (!draftContent.trim()) return;
     const sentAt = Date.now();
 
-    // Checkpoint flow. If we're at a review gate, the chat surface routes
-    // through the checkpoint API instead of the morpheus chat. We only
-    // reach this branch when a non-empty input + active checkpoint coincide.
-    if (activeCheckpoint && typeof overrideContent !== 'string') {
-      await handleCheckpointAction(activeCheckpoint, 'edit');
-      return;
-    }
-
     if (!currentProject) {
       console.error('[AgentChat] send blocked: no current project bound');
       toast.error('No project is open. Open a project before chatting.');
@@ -450,50 +427,8 @@ export function AgentChat() {
     if (isEnter && !e.shiftKey && !nativeEvent.isComposing) {
       e.preventDefault();
       e.stopPropagation();
-      if (activeCheckpoint) {
-        void handleCheckpointAction(activeCheckpoint, 'edit');
-      } else {
-        void handleSend();
-      }
+      void handleSend();
     }
-  };
-
-  const renderCheckpointActions = (message: AgentMessage) => {
-    if (isObserver) return null;
-    if (!message.checkpoint) return null;
-    if (message.id !== activeCheckpoint?.id) return null;
-    return (
-      <div className="checkpoint-actions">
-        {message.checkpoint.actions.map((action) => {
-          const isBusy = checkpointAction === action;
-          // Accept advances the same gate as the nav approve button, so it
-          // takes the same lock while background reference uploads land.
-          const uploadLocked = action === 'accept' && Boolean(referenceUploadLock);
-          const disabled =
-            Boolean(checkpointAction) ||
-            uploadLocked ||
-            (action === 'edit' && !inputValue.trim());
-          const Icon = action === 'accept' ? Check : action === 'new_seed' ? RefreshCw : Pencil;
-          return (
-            <button
-              key={action}
-              type="button"
-              className={`checkpoint-action checkpoint-action-${action}`}
-              onClick={() => void handleCheckpointAction(message, action)}
-              disabled={disabled}
-              title={uploadLocked ? referenceUploadLock?.title : undefined}
-            >
-              <Icon size={14} />
-              {uploadLocked
-                ? 'Uploading...'
-                : isBusy
-                  ? 'Working...'
-                  : CHECKPOINT_ACTION_LABEL[action]}
-            </button>
-          );
-        })}
-      </div>
-    );
   };
 
   const pendingAgreement = [...messages]
@@ -590,16 +525,13 @@ export function AgentChat() {
     );
   };
 
-  const checkpointLabel = (message: AgentMessage) => {
-    if (!message.checkpoint) return '';
-    return gateLabelForScopes(message.checkpoint.gate, currentProject?.projectScopes);
-  };
-
   return (
     <div className="agent-panel" data-testid="agent-panel" data-tour="agent-panel">
       <div className="agent-header">
         <div className="agent-header-copy">
-          <span className="agent-header-title">Morpheus Agent</span>
+          <span className="agent-header-logo" aria-label="Morpheus Agent">
+            <AnimatedLogo density="high" glow size={34} />
+          </span>
         </div>
         <div className="agent-conversations-anchor" ref={dropdownRef}>
           <button
@@ -613,7 +545,7 @@ export function AgentChat() {
             aria-label="Conversations"
             title={conversationLabel}
           >
-            <span className="agent-conversations-trigger-label">{conversationLabel}</span>
+            <span className="agent-conversations-trigger-label">Chats</span>
             <ChevronDown size={14} className={`agent-conversations-chevron ${conversationsOpen ? 'is-open' : ''}`.trim()} />
           </button>
           {conversationsOpen && (
@@ -710,38 +642,13 @@ export function AgentChat() {
             </div>
           )}
         </div>
+        <div id="agent-wallet-slot" className="agent-wallet-slot" />
       </div>
 
       <div className="agent-messages">
-        {/* Empty-state preamble — rendered as the first item in the
-            scrollable message stack (not a centered overlay) so it
-            naturally scrolls away as soon as real messages append.
-            User asked for it to "dissipate or scroll away like a
-            message" on first interaction. */}
-        {messages.length === 0 && (
-          <div className="agent-empty-state agent-empty-state-inline">
-            <span className="agent-empty-kicker">Just ask</span>
-            <h3>Tell Morpheus what to change.</h3>
-            <p>
-              Pick a scene, frame, cast member, prop or location first and the
-              change stays inside it.
-            </p>
-          </div>
-        )}
         {messages.map((message) => {
-          if (message.role === 'system' && message.checkpoint && message.id !== activeCheckpoint?.id) {
-            return null;
-          }
-          return message.role === 'system' && message.checkpoint ? (
-            <div key={message.id} className="checkpoint-card">
-              <div className="checkpoint-card-kicker">{checkpointLabel(message)}</div>
-              <div className="checkpoint-card-copy">{message.content}</div>
-              {renderCheckpointActions(message)}
-              <span className="chat-timestamp">
-                {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-              </span>
-            </div>
-          ) : (
+          if (message.role === 'system' && message.checkpoint) return null;
+          return (
             <div
               key={message.id}
               className={`chat-thread ${message.role === 'user' ? 'chat-thread-user' : 'chat-thread-agent'}`}
@@ -774,7 +681,7 @@ export function AgentChat() {
             </div>
           )
         })}
-        {isSending && !activeCheckpoint && (
+        {isSending && (
           <div className="chat-thread chat-thread-agent chat-thread-pending" aria-live="polite">
             <div className="chat-bubble chat-bubble-agent chat-bubble-thinking">
               <span className="chat-typing-dots" aria-hidden="true">
@@ -826,40 +733,25 @@ export function AgentChat() {
           <textarea
             ref={inputRef}
             className="agent-input"
-            placeholder={activeCheckpoint ? 'What should we change before you approve — a look, a plate, or a sweep?' : 'What should we change — a look, a plate, or a sweep?'}
+            placeholder="Need help?..."
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onKeyDown={handleComposerKeyDown}
             rows={1}
-            disabled={isSending || Boolean(checkpointAction)}
+            disabled={isSending}
           />
-          {activeCheckpoint ? (
-            <button
-              type="button"
-              className="agent-send-btn checkpoint-edit-send"
-              onClick={() => void handleCheckpointAction(activeCheckpoint, 'edit')}
-              disabled={!inputValue.trim() || Boolean(checkpointAction)}
-              aria-label="Send checkpoint edit request"
-            >
-              {checkpointAction === 'edit' ? '...' : <Pencil size={16} />}
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="agent-send-btn"
-              onClick={() => void handleSend()}
-              disabled={!inputValue.trim() || isSending}
-              aria-label={isSending ? 'Sending message' : 'Send message'}
-            >
-              {isSending ? '...' : <SendHorizontal size={16} />}
-            </button>
-          )}
+          <button
+            type="button"
+            className="agent-send-btn"
+            onClick={() => void handleSend()}
+            disabled={!inputValue.trim() || isSending}
+            aria-label={isSending ? 'Sending message' : 'Send message'}
+          >
+            {isSending ? '...' : <SendHorizontal size={16} />}
+          </button>
         </div>
-        {checkpointError && <p className="checkpoint-error">{checkpointError}</p>}
         <p className="agent-helper-copy">
-          {activeCheckpoint
-            ? 'Review gate active.'
-            : 'Tip: shift-click anything on the left, then say what you want done with it.'}
+          Tip: shift-click anything on the left, then say what you want done with it.
         </p>
       </div>
       )}

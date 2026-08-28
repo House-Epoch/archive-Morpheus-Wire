@@ -465,13 +465,20 @@ def resolve_socket(graph: dict[str, Any], socket: Socket) -> tuple[Any, bool]:
 
 
 def _dialogue_catalog(graph: dict[str, Any]) -> dict[str, dict[str, str]]:
-    """``dlg_`` / ``dlgx_`` id → spoken text. The excerpt already lives on ``chr_``."""
+    """Spoken-line id → its authored DLG turn.
+
+    Story Atom packages can retain extracted turns under the mechanical
+    ``spk_`` prefix as well as native ``dlg_`` / ``dlgx_`` rows.  A ``chr_``
+    references all three forms; the UI must receive the resolved line rather
+    than ever displaying that storage id as dialogue.
+    """
     from pipeline.storyatom.v15_graph import _nodes_by_prefix
 
     catalog: dict[str, dict[str, str]] = {}
     for row in (
         *_nodes_by_prefix(graph, "dlg_"),
         *_nodes_by_prefix(graph, "dlgx_"),
+        *_nodes_by_prefix(graph, "spk_"),
     ):
         cid = str(row.get("cid") or "").strip()
         if not cid:
@@ -489,7 +496,7 @@ def _dialogue_catalog(graph: dict[str, Any]) -> dict[str, dict[str, str]]:
 
 
 def _is_spoken_line_id(token: str) -> bool:
-    return token.startswith("dlg_") or token.startswith("dlgx_")
+    return token.startswith(("dlg_", "dlgx_", "spk_"))
 
 
 def _bind_outline_dialogue(graph: dict[str, Any], values: dict[str, Any]) -> None:

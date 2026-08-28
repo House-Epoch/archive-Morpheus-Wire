@@ -56,10 +56,15 @@ function asDialogueLine(line: Record<string, unknown> | OutlineDialogueLine): Ou
     dialogueId:
       textValue((line as OutlineDialogueLine).dialogueId) ||
       textValue((line as { dialogue_id?: string }).dialogue_id) ||
+      textValue((line as { dlgId?: string }).dlgId) ||
+      textValue((line as { dlg_id?: string }).dlg_id) ||
       undefined,
     speaker:
       textValue((line as OutlineDialogueLine).speaker) ||
       textValue((line as { speaker_id?: string }).speaker_id) ||
+      textValue((line as { speakerId?: string }).speakerId) ||
+      textValue((line as { spkId?: string }).spkId) ||
+      textValue((line as { spk_id?: string }).spk_id) ||
       'Dialogue',
     text,
     performanceDirection:
@@ -118,16 +123,18 @@ export function SceneOutlineCard({ scene, entities = [] }: SceneOutlineCardProps
         <div className="scene-card-copy">
           <div className="scene-card-eyebrow">Scene {scene.number}</div>
           <h3 className="scene-card-title">{title}</h3>
-          {synopsis ? <p className="scene-card-synopsis">{synopsis}</p> : null}
+          {synopsis && chronicle.length === 0 ? <p className="scene-card-synopsis">{synopsis}</p> : null}
         </div>
         {entityIds.length > 0 ? (
           <div className="scene-card-entity-rail" aria-label="Scene entities">
-            {entityIds.slice(0, 12).map((entityId) => (
-              <span key={entityId} className="outline-entity-pill">
-                <span>{displayName(entityId, names)}</span>
-                <small>{entityTypes[entityId] || (entityId.startsWith('prop_') ? 'prop' : entityId.startsWith('loc_') ? 'location' : 'cast')}</small>
-              </span>
-            ))}
+            {entityIds.slice(0, 12).map((entityId) => {
+              const kind = entityTypes[entityId] || (entityId.startsWith('prop_') ? 'prop' : entityId.startsWith('loc_') ? 'location' : 'cast');
+              return (
+                <span key={entityId} className={`outline-entity-pill entity-${kind}`}>
+                  {displayName(entityId, names)}
+                </span>
+              );
+            })}
           </div>
         ) : null}
       </div>
@@ -142,7 +149,7 @@ export function SceneOutlineCard({ scene, entities = [] }: SceneOutlineCardProps
             >
               {event.text ? <p className="scene-chronicle-text">{event.text}</p> : null}
               {event.dialogue.map((line, lineIndex) => (
-                <div className="scene-dialogue-line" key={line.dialogueId || `${line.speaker}-${lineIndex}`}>
+                <div className="scene-dialogue-line" data-dialogue-id={line.dialogueId} key={line.dialogueId || `${event.eventId}-dialogue-${lineIndex}`}>
                   <span>{displayName(line.speaker, names)}</span>
                   <p>
                     {line.text}

@@ -27,6 +27,13 @@ import { MEDIA_STYLES, type CreativeConcept } from '../types';
 
 interface OnboardingSummaryProps {
   projectId: string;
+  projectDetails?: {
+    scenes: number;
+    cast: number;
+    locations: number;
+    props: number;
+    duration?: string;
+  };
 }
 
 interface PendingStyleMutation {
@@ -49,7 +56,7 @@ function budgetLabel(value: number | string | undefined): string {
   return Number.isFinite(count) ? `${count} frames` : String(value);
 }
 
-export function OnboardingSummary({ projectId }: OnboardingSummaryProps) {
+export function OnboardingSummary({ projectId, projectDetails }: OnboardingSummaryProps) {
   const [concept, setConcept] = useState<CreativeConcept | null>(null);
   const [state, setState] = useState<MediaStyleState | null>(null);
   const [pending, setPending] = useState<MediaStyleQuote | null>(null);
@@ -299,6 +306,17 @@ export function OnboardingSummary({ projectId }: OnboardingSummaryProps) {
             <dt>Tone</dt>
             <dd>{concept.tone}</dd>
           </div>
+        ) : null}
+        {projectDetails ? (
+          <>
+            <div><dt>Scenes</dt><dd>{projectDetails.scenes}</dd></div>
+            <div><dt>Cast</dt><dd>{projectDetails.cast}</dd></div>
+            <div><dt>Locations</dt><dd>{projectDetails.locations}</dd></div>
+            <div><dt>Props</dt><dd>{projectDetails.props}</dd></div>
+            {projectDetails.duration ? (
+              <div><dt>Duration</dt><dd>{projectDetails.duration}</dd></div>
+            ) : null}
+          </>
         ) : null}
       </dl>
 

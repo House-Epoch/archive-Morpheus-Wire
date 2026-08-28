@@ -747,10 +747,11 @@ async function resolveProjectMediaUrl(
 //
 // CONCURRENCY_ROADMAP B2 — sized per surface so the Supabase Smart CDN
 // caches the right variant for the place it'll actually be drawn.
-// 16:9 for timeline frames (matches Replicate's default landscape
-// output, no letterbox crop). Square for cast/location/prop cards
-// (the existing card grid). 960px wide is roughly 2x the largest
-// detail-panel slot at standard zoom.
+// 16:9 for timeline frames (matches Replicate's default landscape output,
+// no letterbox crop). Cast references are generated at 9:16 and must keep
+// that ratio all the way through the CDN; location/prop cards retain their
+// existing square transforms. 960px wide is roughly 2x the largest detail
+// panel slot at standard zoom.
 export const MEDIA_THUMBNAIL_TRANSFORM: MediaTransformOptions = {
   width: 320,
   height: 180,
@@ -762,6 +763,13 @@ export const MEDIA_ENTITY_THUMBNAIL_TRANSFORM: MediaTransformOptions = {
   width: 320,
   height: 320,
   resize: 'cover',
+  quality: 75,
+  format: 'webp',
+};
+export const MEDIA_CAST_THUMBNAIL_TRANSFORM: MediaTransformOptions = {
+  width: 320,
+  height: 568,
+  resize: 'contain',
   quality: 75,
   format: 'webp',
 };
@@ -782,6 +790,13 @@ export const MEDIA_ENTITY_PREVIEW_TRANSFORM: MediaTransformOptions = {
   width: 640,
   height: 640,
   resize: 'cover',
+  quality: 80,
+  format: 'webp',
+};
+export const MEDIA_CAST_PREVIEW_TRANSFORM: MediaTransformOptions = {
+  width: 576,
+  height: 1024,
+  resize: 'contain',
   quality: 80,
   format: 'webp',
 };
@@ -1353,17 +1368,30 @@ async function normalizeProjectAsync(project: Project): Promise<Project> {
 
 async function normalizeEntityAsync(entity: Entity): Promise<Entity> {
   const normalized = normalizeEntity(entity);
-  // Cast / location / prop cards are square — use the entity-specific
-  // transforms so the CDN serves a 640x640 (preview) and 320x320
-  // (thumbnail) variant instead of letterboxing a 16:9 derivation.
+  // Principals, extras, crowds, and cast-age rows all share the native 9:16
+  // portrait contract. Tier is story semantics, never a different card size.
+  const isCastPortrait = normalized.type === 'cast' || normalized.type === 'cast_age';
+  const entityPreviewTransform = isCastPortrait
+    ? MEDIA_CAST_PREVIEW_TRANSFORM
+    : MEDIA_ENTITY_PREVIEW_TRANSFORM;
+  const entityThumbnailTransform = isCastPortrait
+    ? MEDIA_CAST_THUMBNAIL_TRANSFORM
+    : MEDIA_ENTITY_THUMBNAIL_TRANSFORM;
   const [imageUrl, thumbnailUrl, stateVariants, directionalCells, locationGrid] = await Promise.all([
-    resolveProjectMediaUrl(normalized.imageUrl, MEDIA_ENTITY_PREVIEW_TRANSFORM),
-    resolveProjectMediaUrl(normalized.thumbnailUrl || normalized.imageUrl, MEDIA_ENTITY_THUMBNAIL_TRANSFORM),
+    resolveProjectMediaUrl(normalized.imageUrl, entityPreviewTransform),
+    resolveProjectMediaUrl(normalized.thumbnailUrl || normalized.imageUrl, entityThumbnailTransform),
     Promise.all(
-      (normalized.stateVariants || []).map(async (variant) => ({
-        ...variant,
-        imageUrl: await resolveProjectMediaUrl(variant.imageUrl, MEDIA_ENTITY_PREVIEW_TRANSFORM),
-      })),
+      (normalized.stateVariants || []).map(async (variant) => {
+        const [variantImageUrl, variantThumbnailUrl] = await Promise.all([
+          resolveProjectMediaUrl(variant.imageUrl, entityPreviewTransform),
+          resolveProjectMediaUrl(variant.imageUrl, entityThumbnailTransform),
+        ]);
+        return {
+          ...variant,
+          imageUrl: variantImageUrl,
+          thumbnailUrl: variantThumbnailUrl,
+        };
+      }),
     ),
     // Location (and sub-location) cardinal cells resolve through the same
     // media-URL resolver as stateVariants so each dissected cell gets a

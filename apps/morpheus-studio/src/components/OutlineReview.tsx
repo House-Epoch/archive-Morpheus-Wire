@@ -19,73 +19,6 @@ function sectionCount(
   return Array.isArray(section?.items) ? section.items.length : 0;
 }
 
-function isMachineNarrativeId(value: string | null | undefined): boolean {
-  return /^nar_[a-z0-9_]+$/i.test(String(value || '').trim());
-}
-
-function humanizeNarrativeId(narrativeId: string | null | undefined): string {
-  let text = String(narrativeId || '').trim();
-  if (text.toLowerCase().startsWith('nar_')) {
-    text = text.slice(4);
-  }
-  text = text.replace(/_/g, ' ').trim();
-  if (!text) return 'Narrative';
-  return text.replace(/\b\w/g, (ch) => ch.toUpperCase());
-}
-
-/** Header title/name for a narrative card — never the raw nar_* id. */
-function narrativeCardTitle(narrative: {
-  id?: string;
-  title?: string;
-  name?: string;
-  description?: string;
-}): string {
-  const id = String(narrative.id || '').trim();
-  let title = String(narrative.title || narrative.name || '').trim();
-  const description = String(narrative.description || '').trim();
-
-  if ((!title || isMachineNarrativeId(title)) && description.includes(': ')) {
-    const splitAt = description.indexOf(': ');
-    const head = description.slice(0, splitAt).trim();
-    const tail = description.slice(splitAt + 2).trim();
-    if (head && tail && !isMachineNarrativeId(head)) {
-      title = head;
-    }
-  }
-
-  if (!title || isMachineNarrativeId(title)) {
-    return humanizeNarrativeId(id);
-  }
-  return title;
-}
-
-/** Body copy only — strip a leading "Title: " join left by older graphs. */
-function narrativeCardDescription(narrative: {
-  id?: string;
-  title?: string;
-  name?: string;
-  description?: string;
-}): string {
-  const title = String(narrative.title || narrative.name || '').trim();
-  const description = String(narrative.description || '').trim();
-  if (!description) return '';
-
-  if ((!title || isMachineNarrativeId(title)) && description.includes(': ')) {
-    const splitAt = description.indexOf(': ');
-    const head = description.slice(0, splitAt).trim();
-    const tail = description.slice(splitAt + 2).trim();
-    if (head && tail && !isMachineNarrativeId(head)) {
-      return tail;
-    }
-  }
-
-  // When title is known and description still starts with "Title: ", drop the prefix.
-  if (title && !isMachineNarrativeId(title) && description.startsWith(`${title}:`)) {
-    return description.slice(title.length + 1).trim();
-  }
-  return description;
-}
-
 /** Graph-backed Outline surface matching the Northstar review composition. */
 export function OutlineReview() {
   const { skeletonPlan, entities, currentProject, workers, outlineSockets, outlinePackage } = useMorpheusStore();
@@ -182,7 +115,6 @@ export function OutlineReview() {
   const castCount = summary?.entityCounts?.cast || bible?.cast?.length || sectionCount(skeletonPlan, 'cast');
   const locationCount = summary?.entityCounts?.locations || bible?.locations?.length || sectionCount(skeletonPlan, 'locations');
   const propCount = summary?.entityCounts?.props || bible?.props?.length || sectionCount(skeletonPlan, 'props');
-  const narratives = bible?.narratives ?? [];
   const span = skeletonPlan?.estimatedDuration ? `about ${Math.round(skeletonPlan.estimatedDuration / 60)} min` : '';
 
   return (
@@ -191,7 +123,18 @@ export function OutlineReview() {
           the one setting that stays changeable after submit. This leads the tab:
           it is the operator's own input and the only part still editable, so it
           is what they came here to check against everything generated below. */}
-      {currentProject?.id ? <OnboardingSummary projectId={currentProject.id} /> : null}
+      {currentProject?.id ? (
+        <OnboardingSummary
+          projectId={currentProject.id}
+          projectDetails={{
+            scenes: scenes.length,
+            cast: castCount,
+            locations: locationCount,
+            props: propCount,
+            duration: span || undefined,
+          }}
+        />
+      ) : null}
 
       {packageReady && outlinePackage ? (
         <OutlinePackageView packet={outlinePackage} />
@@ -199,50 +142,13 @@ export function OutlineReview() {
         <>
           <OutlineStoryBrief />
 
-          <section className="outline-artifact-summary">
-            {!socketPremise ? (
+          {!socketPremise ? (
+            <section className="outline-artifact-summary">
               <div className="outline-summary-line">
                 <span className="outline-summary-label">Story Synopsis:</span>
                 <span className="outline-summary-value">{summary?.storyPremise || 'Story synopsis pending.'}</span>
               </div>
-            ) : null}
-            <span className="outline-summary-span">{span}</span>
-            <div className="outline-artifact-counts">
-              {/* The outline has no scene count to report until the cut runs, and
-                  "0 scenes" next to a real cast and location list reads as a
-                  failure. Say when they arrive instead. */}
-              {scenes.length > 0 ? (
-                <span><strong>{scenes.length}</strong> scenes</span>
-              ) : (
-                <span>scenes cut after references</span>
-              )}
-              <span><strong>{castCount}</strong> cast</span>
-              <span><strong>{locationCount}</strong> locations</span>
-              <span><strong>{propCount}</strong> props</span>
-            </div>
-          </section>
-
-          {narratives.length > 0 ? (
-            <div className="outline-narrative-list" data-testid="outline-narratives">
-              {narratives.map((narrative) => {
-                const title = narrativeCardTitle(narrative);
-                const description = narrativeCardDescription(narrative);
-                return (
-                  <article
-                    key={narrative.id || title}
-                    className="outline-narrative-card"
-                    data-testid="outline-narrative-card"
-                  >
-                    <div className="outline-narrative-copy">
-                      <h2 className="outline-narrative-title">{title}</h2>
-                      {description ? (
-                        <p className="outline-narrative-description">{description}</p>
-                      ) : null}
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
+            </section>
           ) : null}
 
           <div className="outline-scene-pack-list">

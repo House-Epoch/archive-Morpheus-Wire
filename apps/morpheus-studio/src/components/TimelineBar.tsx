@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API, { preloadMediaWindow } from '../services/api';
+import { bridgeService } from '../services';
 import { useWindowSize } from '../hooks/useWindowSize';
 import {
   Image,
@@ -37,10 +38,11 @@ import { dialogueCaptionForFrame, dialoguesForFrame } from '../lib/dialogueDispl
 import {
   buildVideoClipSegments,
   playableVideoClipSegments,
-  videoClipProgressLabel,
   type VideoClipSegment,
 } from '../lib/videoClipSegments';
 import { DualClipPlayer, type DualClipPlayerHandle } from './DualClipPlayer';
+import { GateNotifyBell } from './GateNotifyBell';
+import { humanizeEntityTags } from '../lib/entityDisplayNames';
 
 // React Compiler note: this timeline surface is large and highly stateful, so
 // the compiler bails on optimizing it wholesale. That means its otherwise
@@ -69,6 +71,50 @@ const EDGE_HOVER_MAX_SCROLL_PX_PER_SECOND = 1250;
 const EDGE_HOVER_MIN_SCROLL_PX_PER_SECOND = 80;
 const MIN_VIDEO_SEGMENT_WIDTH = 180;
 const MAX_VIDEO_SEGMENT_WIDTH = 900;
+
+function TimelinePromptCopy({ value, large = false }: { value: string; large?: boolean }) {
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const animationRef = useRef<number | null>(null);
+  const lastTimestampRef = useRef<number | null>(null);
+
+  const stopScroll = useCallback(() => {
+    if (animationRef.current !== null) cancelAnimationFrame(animationRef.current);
+    animationRef.current = null;
+    lastTimestampRef.current = null;
+  }, []);
+
+  const startScroll = useCallback(() => {
+    stopScroll();
+    const step = (timestamp: number) => {
+      const viewport = viewportRef.current;
+      if (!viewport) return;
+      const previous = lastTimestampRef.current ?? timestamp;
+      lastTimestampRef.current = timestamp;
+      const maxScroll = viewport.scrollHeight - viewport.clientHeight;
+      if (maxScroll > 0 && viewport.scrollTop < maxScroll) {
+        viewport.scrollTop = Math.min(maxScroll, viewport.scrollTop + ((timestamp - previous) * 0.018));
+        animationRef.current = requestAnimationFrame(step);
+      }
+    };
+    animationRef.current = requestAnimationFrame(step);
+  }, [stopScroll]);
+
+  useEffect(() => stopScroll, [stopScroll]);
+
+  return (
+    <div
+      ref={viewportRef}
+      className={`timeline-frame-prompt-copy ${large ? 'is-large' : ''}`}
+      onPointerEnter={startScroll}
+      onPointerLeave={() => {
+        stopScroll();
+        viewportRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      }}
+    >
+      <span>{value}</span>
+    </div>
+  );
+}
 
 type ResizeSide = 'left' | 'right';
 type EdgeScrollDirection = 'left' | 'right' | null;
@@ -101,6 +147,18 @@ interface VideoClipActionContext {
   afterFrameId: string | null;
   beforeFrameId: string | null;
   nextClipFrameId: string | null;
+}
+
+interface TimelineMinimapEntry {
+  id: string;
+  frameId: string;
+  label: string;
+  status: 'queued' | 'generating' | 'ready' | 'failed';
+  hasMedia: boolean;
+  weight: number;
+  startIndex: number;
+  endIndex: number;
+  isSelected: boolean;
 }
 
 function roundTiming(value: number): number {
@@ -263,6 +321,7 @@ export function TimelineBar() {
     timelineFrames,
     beatFrameSets,
     dialogueBlocks,
+    entities,
     selectedFrameId,
     setSelectedFrameId,
     mediaView,
@@ -282,6 +341,10 @@ export function TimelineBar() {
     isObserver,
   } = useMorpheusStore();
   const { height: windowHeight } = useWindowSize();
+  const entityNames = useMemo(
+    () => Object.fromEntries(entities.map((entity) => [entity.id, entity.name || entity.id])),
+    [entities],
+  );
 
   const [showDialogueOverlay, setShowDialogueOverlay] = useState(true);
   const [draftTimings, setDraftTimings] = useState<Record<string, FrameTimingDraft>>({});
@@ -297,6 +360,8 @@ export function TimelineBar() {
   const [clipPlaythroughEnabled, setClipPlaythroughEnabled] = useState(false);
   const [clipPreviewPaused, setClipPreviewPaused] = useState(false);
   const [clipWaitingForNext, setClipWaitingForNext] = useState(false);
+  const [notifyEnabled, setNotifyEnabled] = useState(true);
+  const [notifyReady, setNotifyReady] = useState(false);
   const [measuredTimelineHeight, setMeasuredTimelineHeight] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const timelineBarRef = useRef<HTMLDivElement>(null);
@@ -327,6 +392,47 @@ export function TimelineBar() {
   useEffect(() => {
     edgeScrollStateRef.current = edgeScrollState;
   }, [edgeScrollState]);
+
+  useEffect(() => {
+    const projectId = currentProject?.id;
+    if (!projectId || !bridgeService.isAvailable()) {
+      setNotifyReady(false);
+      return;
+    }
+    let cancelled = false;
+    setNotifyReady(false);
+    void bridgeService
+      .getProjectNotify(projectId)
+      .then((result) => {
+        if (cancelled) return;
+        setNotifyEnabled(Boolean(result.enabled));
+        setNotifyReady(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setNotifyEnabled(true);
+        setNotifyReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentProject?.id]);
+
+  const handleNotifyToggle = useCallback(async (next: boolean) => {
+    const projectId = currentProject?.id;
+    if (!projectId) return;
+    const previous = notifyEnabled;
+    setNotifyEnabled(next);
+    try {
+      const result = await bridgeService.setProjectNotify(projectId, next);
+      setNotifyEnabled(Boolean(result.enabled));
+    } catch (error) {
+      setNotifyEnabled(previous);
+      toast.error('Could not save email reminders', {
+        description: error instanceof Error ? error.message : 'Try again in a moment.',
+      });
+    }
+  }, [currentProject?.id, notifyEnabled]);
 
   const resolvedBeatFrameSets = useMemo<BeatFrameSet[]>(() => {
     if (beatFrameSets.length > 0) return beatFrameSets;
@@ -365,7 +471,6 @@ export function TimelineBar() {
       };
     });
   }, [beatFrameSets, timelineFrames]);
-  const readyBeatCount = resolvedBeatFrameSets.filter((beatSet) => beatSet.ready).length;
   // When collapsed, the timeline shrinks to a header-only bar so the outline,
   // script, and agent panes can grow. The chevron button is the single toggle
   // (collapsed ↔ not-collapsed); expanded is a separate state applied only when
@@ -386,12 +491,12 @@ export function TimelineBar() {
   const estimatedCompactHeight = windowHeight <= 820 ? 172 : 210;
   const compactTimelineHeight = measuredTimelineHeight ?? estimatedCompactHeight;
   const timelineHeight = isTimelineCollapsed
-    ? 'auto'
+    ? '0px'
     : isTimelineExpanded
     ? 'min(50vh, 520px)'
     : `${compactTimelineHeight}px`;
   const timelineMinHeight = isTimelineCollapsed
-    ? 'auto'
+    ? '0px'
     : isTimelineExpanded
       ? '300px'
       : `${compactTimelineHeight}px`;
@@ -409,14 +514,6 @@ export function TimelineBar() {
     () => buildVideoClipSegments(timelineFrames, (frame) => draftTimings[frame.id] ?? getBaseTiming(frame)),
     [draftTimings, timelineFrames],
   );
-  const videoClipDuration = videoClipSegments.reduce((total, segment) => total + segment.duration, 0);
-  const timelineBarMeta = mediaView === 'video'
-    ? videoClipProgressLabel(videoClipSegments, videoClipDuration)
-    : resolvedBeatFrameSets.length > 0
-      ? `${readyBeatCount}/${resolvedBeatFrameSets.length} beats ready · ${timelineFrames.length} frames`
-      : timelineFrames.length > 0
-        ? `${timelineFrames.length} frames`
-        : 'Frames unlock after script approval';
   const playableClipSegments = useMemo(() => playableVideoClipSegments(videoClipSegments), [videoClipSegments]);
   const playableFrames = playableClipSegments.map((segment) => segment.anchor);
   const activeClipSegment = activeClipFrameId
@@ -436,6 +533,49 @@ export function TimelineBar() {
   const nextClipSegment = clipPlaythroughEnabled
     ? (nextTimelineClipSegment?.videoUrl ? nextTimelineClipSegment : null)
     : (activePlayableIndex >= 0 ? playableClipSegments[activePlayableIndex + 1] ?? null : null);
+  const timelineMinimapEntries = useMemo<TimelineMinimapEntry[]>(() => {
+    if (mediaView === 'video') {
+      return videoClipSegments.map((segment, index) => ({
+        id: segment.id,
+        frameId: segment.anchor.id,
+        label: `Clip ${index + 1}`,
+        status: segment.status,
+        hasMedia: Boolean(segment.videoUrl),
+        weight: Math.max(1, segment.duration),
+        startIndex: segment.startIndex,
+        endIndex: segment.endIndex,
+        isSelected: Boolean(selectedFrameId && segment.frameIds.includes(selectedFrameId)),
+      }));
+    }
+    return timelineFrames.map((frame, index) => {
+      const hasMedia = Boolean(frame.thumbnailUrl || frame.imageUrl);
+      const rawStatus = String(frame.status || '').toLowerCase();
+      const status: TimelineMinimapEntry['status'] = hasMedia
+        ? 'ready'
+        : rawStatus === 'failed' || rawStatus === 'error'
+          ? 'failed'
+          : rawStatus === 'generating' || rawStatus === 'rendering' || rawStatus === 'running'
+            ? 'generating'
+            : 'queued';
+      return {
+        id: frame.id,
+        frameId: frame.id,
+        label: `Frame ${frame.sequence ?? index + 1}`,
+        status,
+        hasMedia,
+        weight: Math.max(1, getFrameTiming(frame).duration),
+        startIndex: index,
+        endIndex: index,
+        isSelected: selectedFrameId === frame.id,
+      };
+    });
+  }, [draftTimings, mediaView, selectedFrameId, timelineFrames, videoClipSegments]);
+  const selectedMinimapEntryIndex = timelineMinimapEntries.findIndex((entry) => entry.isSelected);
+  const activeMinimapEntryIndex = mediaView === 'video'
+    ? Math.max(0, timelineMinimapEntries.findIndex((entry) => (
+        entry.startIndex <= timelineWindowCenter && entry.endIndex >= timelineWindowCenter
+      )))
+    : Math.max(0, Math.min(timelineMinimapEntries.length - 1, timelineWindowCenter));
   const isVerticalScrollLocked = edgeScrollState.direction !== null;
 
   const getDialoguesForFrame = (frame: TimelineFrame): DialogueBlock[] => {
@@ -748,45 +888,49 @@ export function TimelineBar() {
   }, [scrollTimelineToIndex, selectedTimelineIndex]);
 
   const handleMinimapPointerDown = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
-    if (timelineFrames.length === 0 || isTimelineCollapsed || (event.pointerType === 'mouse' && event.button !== 0)) {
+    if (timelineMinimapEntries.length === 0 || isTimelineCollapsed || (event.pointerType === 'mouse' && event.button !== 0)) {
       return;
     }
     event.preventDefault();
     const track = event.currentTarget.querySelector<HTMLElement>('.timeline-minimap-track');
-    const rect = (track ?? event.currentTarget).getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-    const nextIndex = Math.round(ratio * (timelineFrames.length - 1));
-    const frame = timelineFrames[nextIndex];
-    if (frame) {
-      setTimelineSelection(frame.id);
+    const cells = Array.from(track?.querySelectorAll<HTMLElement>('.timeline-minimap-segment') ?? []);
+    let nextIndex = cells.findIndex((cell) => {
+      const rect = cell.getBoundingClientRect();
+      return event.clientX >= rect.left && event.clientX <= rect.right;
+    });
+    if (nextIndex < 0) {
+      const rect = (track ?? event.currentTarget).getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+      nextIndex = Math.round(ratio * (timelineMinimapEntries.length - 1));
     }
-  }, [isTimelineCollapsed, setTimelineSelection, timelineFrames]);
+    const entry = timelineMinimapEntries[nextIndex];
+    if (entry) {
+      setTimelineSelection(entry.frameId);
+    }
+  }, [isTimelineCollapsed, setTimelineSelection, timelineMinimapEntries]);
 
   const handleMinimapKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter', ' '].includes(event.key) || timelineFrames.length === 0) {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter', ' '].includes(event.key) || timelineMinimapEntries.length === 0) {
       return;
     }
     event.preventDefault();
-    if (event.key === 'Home') {
-      scrollTimelineToIndex(0, 'smooth');
-      return;
+    const currentIndex = selectedMinimapEntryIndex >= 0
+      ? selectedMinimapEntryIndex
+      : activeMinimapEntryIndex;
+    const nextIndex = event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? timelineMinimapEntries.length - 1
+        : event.key === 'ArrowRight'
+          ? Math.min(timelineMinimapEntries.length - 1, currentIndex + 1)
+          : event.key === 'ArrowLeft'
+            ? Math.max(0, currentIndex - 1)
+            : currentIndex;
+    const entry = timelineMinimapEntries[nextIndex];
+    if (entry) {
+      setTimelineSelection(entry.frameId);
     }
-    if (event.key === 'End') {
-      scrollTimelineToIndex(timelineFrames.length - 1, 'smooth');
-      return;
-    }
-    if (event.key === 'Enter' || event.key === ' ') {
-      const frame = timelineFrames[timelineWindowCenter];
-      if (frame) {
-        setTimelineSelection(frame.id);
-      }
-      return;
-    }
-    scrollTimelineToIndex(
-      timelineWindowCenter + (event.key === 'ArrowRight' ? 1 : -1),
-      'smooth',
-    );
-  }, [scrollTimelineToIndex, setTimelineSelection, timelineFrames, timelineWindowCenter]);
+  }, [activeMinimapEntryIndex, selectedMinimapEntryIndex, setTimelineSelection, timelineMinimapEntries]);
 
   const openClipModal = useCallback((frameId: string) => {
     const segment = videoClipSegments.find((item) => item.frameIds.includes(frameId));
@@ -795,7 +939,10 @@ export function TimelineBar() {
     }
     setTimelineSelection(segment.anchor.id);
     setClipPlaythroughEnabled(false);
-    setClipPreviewPaused(false);
+    // Browsers may block the first autoplay attempt. Start with the explicit
+    // glass play affordance visible and let the player's onPlay event hide it
+    // only after playback has genuinely begun.
+    setClipPreviewPaused(true);
     setClipWaitingForNext(false);
     setActiveClipFrameId(segment.anchor.id);
   }, [setTimelineSelection, videoClipSegments]);
@@ -1561,31 +1708,8 @@ export function TimelineBar() {
     switch (mediaView) {
       case 'prompt':
         return (
-          <div
-            style={{
-              padding: isLarge ? '8px 12px' : '4px 6px',
-              // 8px was below the 11px customer-facing floor and, being
-              // inline, unreachable from any stylesheet. PROMPT view is text
-              // and nothing else — it has to be readable to be worth showing.
-              fontSize: isLarge ? '12px' : '11px',
-              color: 'var(--text-secondary)',
-              overflow: 'hidden',
-              lineHeight: 1.3,
-              height: '100%',
-              display: 'flex',
-              alignItems: 'center',
-            }}
-          >
-            <span
-              style={{
-                display: '-webkit-box',
-                WebkitLineClamp: isLarge ? 5 : 3,
-                WebkitBoxOrient: 'vertical',
-                overflow: 'hidden',
-              }}
-            >
-              {frame.prompt}
-            </span>
+          <div className="timeline-frame-prompt">
+            <TimelinePromptCopy value={humanizeEntityTags(frame.prompt, entityNames)} large={isLarge} />
           </div>
         );
       case 'video':
@@ -1763,6 +1887,8 @@ export function TimelineBar() {
           >
             {renderMediaContent(frame, isTimelineExpanded ? 'large' : 'small', shouldMountMedia)}
 
+            <span className="timeline-frame-number">{frame.sequence}</span>
+
             {frame.qcStatus === 'running' ? (
               <div
                 className="timeline-frame-qc-badge"
@@ -1794,7 +1920,6 @@ export function TimelineBar() {
           </div>
         </div>
 
-        <span className="timeline-frame-number">#{frame.sequence}</span>
       </div>
     );
   };
@@ -1984,7 +2109,6 @@ export function TimelineBar() {
     );
     const segmentLabel = `#${clipIndex + 1}`;
     const segmentKind = segment.shape === 'bundle' ? 'Video Bundle' : 'Video Clip';
-    const frameCountLabel = `${segment.span} frame${segment.span === 1 ? '' : 's'}`;
     const stillFrames = segment.frames
       .filter((frame) => frame.thumbnailUrl || frame.imageUrl)
       .slice(0, 5);
@@ -1996,14 +2120,6 @@ export function TimelineBar() {
     const totalTrimEnd = roundTiming(segmentTimings.reduce((total, timing) => total + timing.trimEnd, 0));
     const trimStartWidth = Math.min(clipWidth * 0.45, Math.max(0, totalTrimStart * PX_PER_SECOND));
     const trimEndWidth = Math.min(clipWidth * 0.45, Math.max(0, totalTrimEnd * PX_PER_SECOND));
-    const storyAtomVideoPrompt = segment.anchor.storyAtom?.video_prompt;
-    const plannedDetail = String(
-      (typeof storyAtomVideoPrompt === 'string' ? storyAtomVideoPrompt : '')
-      || segment.anchor.prompt
-      || segment.anchor.cameraRole
-      || 'Visual plan ready',
-    ).trim();
-
     return (
       <div
         key={segment.id}
@@ -2060,13 +2176,7 @@ export function TimelineBar() {
                 />
               ) : (
                 <div className={`timeline-video-segment-preview timeline-media-window-placeholder is-${segment.status}`}>
-                  <span className="timeline-video-placeholder-orb" aria-hidden="true"><Play size={14} /></span>
-                  <span className="timeline-video-placeholder-title">
-                    {shouldMountMedia ? (segment.status === 'generating' ? 'Generating media' : segment.status === 'failed' ? 'Generation failed' : 'Planned · waiting') : 'Ready on scroll'}
-                  </span>
-                  {shouldMountMedia ? (
-                    <span className="timeline-video-placeholder-detail">{plannedDetail}</span>
-                  ) : null}
+                  <span className="timeline-video-placeholder-spinner" aria-hidden="true" />
                 </div>
               )}
               {totalTrimStart > 0 ? (
@@ -2086,11 +2196,8 @@ export function TimelineBar() {
                 <span className="timeline-video-segment-play">
                   <Play size={14} fill="currentColor" />
                 </span>
-              ) : (
-                <span className={`timeline-video-generation-status is-${segment.status}`}>
-                  {segment.status === 'generating' ? 'Generating' : segment.status === 'failed' ? 'Failed' : 'Queued'}
-                </span>
-              )}
+              ) : null}
+              <span className="timeline-video-segment-number">{segmentLabel}</span>
               {stillFrames.length > 1 ? (
                 <div className="timeline-video-segment-stills" aria-hidden="true">
                   {stillFrames.map((frame) => (
@@ -2104,13 +2211,6 @@ export function TimelineBar() {
                   ))}
                 </div>
               ) : null}
-            </div>
-            <div className="timeline-video-segment-meta">
-              <span className="timeline-video-segment-kicker">{segmentKind} · {segment.status}</span>
-              <span className="timeline-video-segment-range">{segmentLabel}</span>
-              <span className="timeline-video-segment-detail">
-                {frameCountLabel} · {segment.duration.toFixed(1)}s
-              </span>
             </div>
           </button>
           <button
@@ -2127,16 +2227,39 @@ export function TimelineBar() {
     );
   };
 
-  const minimapSelectedPercent = timelineFrames.length > 1 && selectedTimelineIndex >= 0
-    ? (selectedTimelineIndex / (timelineFrames.length - 1)) * 100
+  const minimapTotalWeight = timelineMinimapEntries.reduce((total, entry) => total + entry.weight, 0);
+  const minimapSelectedWeight = selectedMinimapEntryIndex >= 0
+    ? timelineMinimapEntries
+        .slice(0, selectedMinimapEntryIndex)
+        .reduce((total, entry) => total + entry.weight, 0)
+      + (timelineMinimapEntries[selectedMinimapEntryIndex]?.weight ?? 0) / 2
     : 0;
-  const minimapWindowLeftPercent = timelineFrames.length > 0
-    ? (timelineMediaStart / timelineFrames.length) * 100
+  const minimapSelectedPercent = minimapTotalWeight > 0
+    ? (minimapSelectedWeight / minimapTotalWeight) * 100
     : 0;
-  const minimapWindowWidthPercent = timelineFrames.length > 0
-    ? ((timelineMediaEnd - timelineMediaStart + 1) / timelineFrames.length) * 100
+  const firstVisibleMinimapIndex = Math.max(0, timelineMinimapEntries.findIndex((entry) => entry.endIndex >= timelineMediaStart));
+  const reversedVisibleMinimapIndex = [...timelineMinimapEntries]
+    .reverse()
+    .findIndex((entry) => entry.startIndex <= timelineMediaEnd);
+  const lastVisibleMinimapIndex = Math.max(
+    firstVisibleMinimapIndex,
+    reversedVisibleMinimapIndex >= 0
+      ? timelineMinimapEntries.length - 1 - reversedVisibleMinimapIndex
+      : firstVisibleMinimapIndex,
+  );
+  const minimapWindowLeftWeight = timelineMinimapEntries
+    .slice(0, firstVisibleMinimapIndex)
+    .reduce((total, entry) => total + entry.weight, 0);
+  const minimapWindowWeight = timelineMinimapEntries
+    .slice(firstVisibleMinimapIndex, lastVisibleMinimapIndex + 1)
+    .reduce((total, entry) => total + entry.weight, 0);
+  const minimapWindowLeftPercent = minimapTotalWeight > 0
+    ? (minimapWindowLeftWeight / minimapTotalWeight) * 100
     : 0;
-  const minimapActiveFrame = timelineFrames[timelineWindowCenter];
+  const minimapWindowWidthPercent = minimapTotalWeight > 0
+    ? (minimapWindowWeight / minimapTotalWeight) * 100
+    : 0;
+  const minimapActiveEntry = timelineMinimapEntries[activeMinimapEntryIndex];
   const minimapStyle = {
     '--timeline-minimap-selected': `${minimapSelectedPercent}%`,
     '--timeline-minimap-window-left': `${minimapWindowLeftPercent}%`,
@@ -2200,28 +2323,6 @@ export function TimelineBar() {
                   <X size={18} />
                 </button>
               </div>
-              <nav className="timeline-clip-status-strip" aria-label="Clip generation and playback navigation">
-                {videoClipSegments.map((segment, clipIndex) => {
-                  const isActive = segment.id === activeClipSegment?.id;
-                  const canOpen = Boolean(segment.videoUrl);
-                  return (
-                    <button
-                      key={segment.id}
-                      type="button"
-                      className={`timeline-clip-status-cell is-${segment.status}${isActive ? ' is-active' : ''}`}
-                      onClick={() => {
-                        if (!canOpen) return;
-                        setTimelineSelection(segment.anchor.id);
-                        setActiveClipFrameId(segment.anchor.id);
-                      }}
-                      disabled={!canOpen}
-                      aria-current={isActive ? 'true' : undefined}
-                      aria-label={`Clip ${clipIndex + 1}: ${segment.status}`}
-                      title={`Clip ${clipIndex + 1} · ${segment.status}`}
-                    />
-                  );
-                })}
-              </nav>
               <div className="timeline-clip-modal-stage">
                 <button
                   type="button"
@@ -2253,7 +2354,7 @@ export function TimelineBar() {
                     ).trimEnd,
                   } : null}
                   clipKey={activeClipSegment?.id || activeClipFrame.id}
-                  autoPlay
+                  autoPlay={clipPlaythroughEnabled}
                   className="timeline-clip-player-stack"
                   playerClassName="timeline-clip-player"
                   onPlay={() => {
@@ -2351,30 +2452,33 @@ export function TimelineBar() {
         }}
       />
 
+      {isTimelineCollapsed ? (
+        <button
+          type="button"
+          className="timeline-restore-btn"
+          aria-label="Expand timeline"
+          title="Expand timeline"
+          onClick={() => setIsTimelineCollapsed(false)}
+        >
+          <ChevronUp size={16} />
+        </button>
+      ) : (
       <div className="timeline-bar-header">
         <div className="timeline-bar-side timeline-bar-side-left" data-tour="timeline-overview">
           <button
             type="button"
             className="timeline-header-btn"
-            aria-label={isTimelineCollapsed ? 'Expand timeline' : 'Collapse timeline'}
-            title={isTimelineCollapsed ? 'Expand timeline' : 'Collapse timeline to a bar'}
+            aria-label="Collapse timeline"
+            title="Fully minimize timeline"
             onClick={() => {
-              // The arrow is a minimize toggle: down-arrow collapses the
-              // timeline to a thin bar, up-arrow restores it. The secondary
-              // expand-to-full-height state is kept but only accessible when
-              // not collapsed; collapsing always wins.
-              if (isTimelineCollapsed) {
-                setIsTimelineCollapsed(false);
-              } else {
-                setIsTimelineCollapsed(true);
-                setIsTimelineExpanded(false);
-              }
+              closeClipModal();
+              setIsTimelineCollapsed(true);
+              setIsTimelineExpanded(false);
             }}
           >
-            {isTimelineCollapsed ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            <ChevronDown size={14} />
           </button>
           <span className="timeline-bar-title">Timeline</span>
-          <span className="timeline-bar-meta" role="status" aria-live="polite">{timelineBarMeta}</span>
           {mediaView === 'video' && videoClipSegments.length > 0 ? (
             <button
               type="button"
@@ -2436,53 +2540,60 @@ export function TimelineBar() {
         </div>
 
         <div className="timeline-bar-side timeline-bar-side-right">
+          {currentProject ? (
+            <span className="timeline-notify-slot">
+              <GateNotifyBell
+                enabled={notifyEnabled}
+                disabled={!notifyReady}
+                onToggle={handleNotifyToggle}
+              />
+            </span>
+          ) : null}
           {timelineFrames.length > 0 ? (
             <div
-              className={`timeline-minimap ${isTimelineCollapsed ? 'is-disabled' : ''}`}
+              className={`timeline-minimap is-${mediaView === 'video' ? 'video' : 'frames'} ${isTimelineCollapsed ? 'is-disabled' : ''}`}
               data-tour="timeline-minimap"
               role="slider"
               tabIndex={0}
               aria-label="Timeline minimap navigation"
               aria-valuemin={1}
-              aria-valuemax={timelineFrames.length}
-              aria-valuenow={timelineWindowCenter + 1}
-              aria-valuetext={`Frame ${minimapActiveFrame?.sequence ?? timelineWindowCenter + 1}`}
-              title={isTimelineCollapsed ? 'Expand timeline to use minimap navigation' : 'Tap or click to select a timeline frame'}
+              aria-valuemax={timelineMinimapEntries.length}
+              aria-valuenow={activeMinimapEntryIndex + 1}
+              aria-valuetext={minimapActiveEntry?.label ?? (mediaView === 'video' ? 'Clip' : 'Frame')}
+              title={isTimelineCollapsed ? 'Expand timeline to use minimap navigation' : `Tap or click to select a timeline ${mediaView === 'video' ? 'clip' : 'frame'}`}
               style={minimapStyle}
               onPointerDown={handleMinimapPointerDown}
               onKeyDown={handleMinimapKeyDown}
             >
               <div className="timeline-minimap-track" aria-hidden="true">
                 <span className="timeline-minimap-window" />
-                {selectedTimelineIndex >= 0 ? (
+                {selectedMinimapEntryIndex >= 0 ? (
                   <span className="timeline-minimap-selected" />
                 ) : null}
-                {timelineFrames.map((frame, index) => {
-                  const timing = getFrameTiming(frame);
-                  const hasMedia = Boolean(frame.thumbnailUrl || frame.imageUrl || frame.videoUrl);
-                  const isSelected = selectedFrameId === frame.id;
+                {timelineMinimapEntries.map((entry) => {
                   return (
                     <span
-                      key={frame.id}
+                      key={entry.id}
                       className={[
                         'timeline-minimap-segment',
-                        `status-${frame.status}`,
-                        hasMedia ? 'has-media' : 'is-empty',
-                        index >= timelineMediaStart && index <= timelineMediaEnd ? 'in-media-range' : '',
-                        isSelected ? 'is-selected' : '',
+                        `status-${entry.status}`,
+                        entry.hasMedia ? 'has-media' : 'is-empty',
+                        entry.endIndex >= timelineMediaStart && entry.startIndex <= timelineMediaEnd ? 'in-media-range' : '',
+                        entry.isSelected ? 'is-selected' : '',
                       ].filter(Boolean).join(' ')}
-                      style={{ flexGrow: Math.max(1, timing.duration) }}
+                      style={{ flexGrow: entry.weight }}
                     />
                   );
                 })}
               </div>
               <span className="timeline-minimap-readout">
-                #{minimapActiveFrame?.sequence ?? 0}
+                #{activeMinimapEntryIndex + 1}
               </span>
             </div>
           ) : null}
         </div>
       </div>
+      )}
 
       {isTimelineCollapsed ? null : (
         <div

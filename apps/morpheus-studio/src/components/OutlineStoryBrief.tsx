@@ -1,5 +1,5 @@
 import { useMorpheusStore } from '../store';
-import type { OutlineDialogueLine, OutlineMoment, OutlineNarrative, OutlineTheme } from '../types';
+import type { OutlineDialogueLine, OutlineMoment } from '../types';
 
 /**
  * The Outline, rendered straight from Story Atom's own fields.
@@ -34,16 +34,6 @@ function MomentDialogue({ lines }: { lines: OutlineDialogueLine[] | undefined })
   );
 }
 
-function Field({ label, text }: { label: string; text: string }) {
-  if (!text) return null;
-  return (
-    <div className="story-brief-field">
-      <span className="story-brief-field-label">{label}</span>
-      <p className="story-brief-field-text">{text}</p>
-    </div>
-  );
-}
-
 export function OutlineStoryBrief() {
   const { outlineSockets } = useMorpheusStore();
 
@@ -53,88 +43,10 @@ export function OutlineStoryBrief() {
   const labels = outlineSockets.labels ?? {};
   const label = (id: string, fallback: string) => labels[id] || fallback;
 
-  const premise = value(v, 'outline.synopsis.premise', '');
-  const follows = value(v, 'outline.synopsis.follows', '');
-  const turnsOn = value(v, 'outline.synopsis.turnsOn', '');
-  const changes = value(v, 'outline.synopsis.changes', '');
-  const costs = value(v, 'outline.synopsis.costs', '');
-  const endsOn = value(v, 'outline.synopsis.endsOn', '');
-
-  const castCount = value(v, 'outline.counts.cast', 0);
-  const propCount = value(v, 'outline.counts.props', 0);
-  const locationCount = value(v, 'outline.counts.locations', 0);
-
-  const narratives = value<OutlineNarrative[]>(v, 'outline.narratives', []);
-  const themes = value<OutlineTheme[]>(v, 'outline.themes', []);
-  const register = value(v, 'outline.aesthetic.register', '');
   const moments = value<OutlineMoment[]>(v, 'outline.items', []);
 
   return (
     <div className="story-brief" data-testid="outline-story-brief">
-      <section className="story-brief-block" data-testid="outline-synopsis">
-        <h3 className="story-brief-heading">Synopsis</h3>
-        {premise ? (
-          <p className="story-brief-premise">{premise}</p>
-        ) : (
-          <p className="story-brief-gap">Synopsis has not been written yet.</p>
-        )}
-        <div className="story-brief-fields">
-          <Field label={label('outline.synopsis.follows', 'Who we follow')} text={follows} />
-          <Field label={label('outline.synopsis.turnsOn', 'What it turns on')} text={turnsOn} />
-          <Field label={label('outline.synopsis.changes', 'What changes')} text={changes} />
-          <Field label={label('outline.synopsis.costs', 'What it costs')} text={costs} />
-          <Field label={label('outline.synopsis.endsOn', 'How it ends')} text={endsOn} />
-        </div>
-      </section>
-
-      <section className="story-brief-counts" aria-label="What is in this story">
-        {[
-          { label: 'Cast', count: castCount },
-          { label: 'Props', count: propCount },
-          { label: 'Locations', count: locationCount },
-        ].map((item) => (
-          <div key={item.label} className="story-brief-count">
-            <strong>{item.count}</strong>
-            <span>{item.label}</span>
-          </div>
-        ))}
-      </section>
-
-      {themes.length ? (
-        <section className="story-brief-block">
-          <h3 className="story-brief-heading">{label('outline.themes', 'What it is about')}</h3>
-          <ul className="story-brief-themes">
-            {themes.map((theme) => (
-              <li key={theme.id}>
-                <strong>{theme.name}</strong>
-                {theme.statement ? <p>{theme.statement}</p> : null}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-
-      {narratives.length ? (
-        <section className="story-brief-block">
-          <h3 className="story-brief-heading">{label('outline.narratives', 'Story threads')}</h3>
-          <ul className="story-brief-threads">
-            {narratives.map((thread) => (
-              <li key={thread.id}>
-                <strong>{thread.title}</strong>
-                {thread.spine ? <p>{thread.spine}</p> : null}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-
-      {register ? (
-        <section className="story-brief-block">
-          <h3 className="story-brief-heading">{label('outline.aesthetic.register', 'How it should look')}</h3>
-          <p className="story-brief-field-text">{register}</p>
-        </section>
-      ) : null}
-
       {moments.length ? (
         <section className="story-brief-block">
           <h3 className="story-brief-heading">{label('outline.items', 'Moments')}</h3>
