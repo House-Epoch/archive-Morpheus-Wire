@@ -2200,6 +2200,28 @@ export function TimelineBar() {
                   <X size={18} />
                 </button>
               </div>
+              <nav className="timeline-clip-status-strip" aria-label="Clip generation and playback navigation">
+                {videoClipSegments.map((segment, clipIndex) => {
+                  const isActive = segment.id === activeClipSegment?.id;
+                  const canOpen = Boolean(segment.videoUrl);
+                  return (
+                    <button
+                      key={segment.id}
+                      type="button"
+                      className={`timeline-clip-status-cell is-${segment.status}${isActive ? ' is-active' : ''}`}
+                      onClick={() => {
+                        if (!canOpen) return;
+                        setTimelineSelection(segment.anchor.id);
+                        setActiveClipFrameId(segment.anchor.id);
+                      }}
+                      disabled={!canOpen}
+                      aria-current={isActive ? 'true' : undefined}
+                      aria-label={`Clip ${clipIndex + 1}: ${segment.status}`}
+                      title={`Clip ${clipIndex + 1} · ${segment.status}`}
+                    />
+                  );
+                })}
+              </nav>
               <div className="timeline-clip-modal-stage">
                 <button
                   type="button"
