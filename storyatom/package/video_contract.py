@@ -255,10 +255,10 @@ def _clip_plan_problems(plan: dict[str, Any], frames: list[Any]) -> list[str]:
         if not isinstance(frame_rows, list) or not frame_rows:
             problems.append(f"{clip_id or f'clips[{index}]'} has no authored frames[]")
             continue
-        if len(frame_rows) > 3:
+        if len(frame_rows) != 1:
             problems.append(
                 f"{clip_id or f'clips[{index}]'} frames[] has {len(frame_rows)} "
-                "frames; a clip may group 1–3 only"
+                "frames; every clip must own exactly one frame"
             )
 
         frame_ids: list[str] = []
@@ -352,8 +352,8 @@ def _clip_plan_problems(plan: dict[str, Any], frames: list[Any]) -> list[str]:
 
         primary = row.get("primary_duration_s")
         extension = row.get("extension_budget_s")
-        if not isinstance(primary, int) or isinstance(primary, bool) or not 2 <= primary <= 15:
-            problems.append(f"{clip_id}: primary_duration_s must be authored integer 2..15")
+        if not isinstance(primary, int) or isinstance(primary, bool) or not 2 <= primary <= 10:
+            problems.append(f"{clip_id}: primary_duration_s must be authored integer 2..10")
         if not isinstance(extension, int) or isinstance(extension, bool) or (extension != 0 and not 2 <= extension <= 15):
             problems.append(f"{clip_id}: extension_budget_s must be authored 0 or integer 2..15")
 

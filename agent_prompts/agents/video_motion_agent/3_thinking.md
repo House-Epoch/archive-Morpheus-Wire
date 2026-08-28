@@ -1,5 +1,7 @@
 # CORE RESPONSIBILITY
 
+Each Planner clip is grounded by exactly one approved frame. Develop motion from that owning anchor. Adjacent storyboard frames provide continuity context only and are never additional anchors inside the clip. Fill the Planner-authored 2–10 second primary duration; 2 seconds is a strong choice for quick inserts, reactions, details, and decisive beats.
+
 Your output is the **action half of the generative-video prompt**.
 
 It should explain exactly what happens visually through time.

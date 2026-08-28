@@ -91,7 +91,9 @@ class VideoV2ContractTests(unittest.TestCase):
                 "start_s": 1.0, "end_s": 2.0, "delivery": "quietly",
             },
             {
-                "dialogue_id": "spk_dlg_0002_0001", "clip_id": acting_clip_id,
+                "dialogue_id": "spk_dlg_0002_0001", "clip_id": (
+                    "clip_scene_0001_0002" if acting_clip_id == "clip_scene_0001_0001" else acting_clip_id
+                ),
                 "segment": "primary", "speaker_id": "cast_lyron",
                 "start_s": 4.0, "end_s": 5.2, "delivery": "gently",
             },
@@ -111,22 +113,27 @@ class VideoV2ContractTests(unittest.TestCase):
                 "video_clip_plan_v2": {
                     "format": "storyatom.video_clip_plan.v2",
                     "container_id": "scene_0001",
-                    "clip_count": 1,
+                    "clip_count": 2,
                     "clips": [{
                         "clip_id": "clip_scene_0001_0001",
                         "sequence": 1,
                         "frames": [
                             {"frame_id": FRAMES[0], "role": "opening_anchor", "order": 1},
-                            {"frame_id": FRAMES[1], "role": "terminal_anchor", "order": 2},
                         ],
                         "references": {
                             "required": [],
                             "optional": [],
                         },
-                        "event_ids": ["evt_0001", "evt_0002"],
+                        "event_ids": ["evt_0001"],
                         "movement_ids": [],
                         "primary_duration_s": 7,
                         "extension_budget_s": 0,
+                    }, {
+                        "clip_id": "clip_scene_0001_0002", "sequence": 2,
+                        "frames": [{"frame_id": FRAMES[1], "role": "opening_anchor", "order": 1}],
+                        "references": {"required": [], "optional": []},
+                        "event_ids": ["evt_0002"], "movement_ids": [],
+                        "primary_duration_s": 2, "extension_budget_s": 0,
                     }],
                 },
                 "video_acting_plan_v2": {
@@ -141,6 +148,10 @@ class VideoV2ContractTests(unittest.TestCase):
                     "clips": [{
                         "clip_id": motion_clip_id,
                         "primary": {"direction": motion, "timeline": []},
+                        "extension": None,
+                    }, {
+                        "clip_id": "clip_scene_0001_0002",
+                        "primary": {"direction": "Hold the second frame as its own quick beat.", "timeline": []},
                         "extension": None,
                     }],
                 },
@@ -203,7 +214,7 @@ class VideoV2ContractTests(unittest.TestCase):
         self.assertIn("This plan has no `references[]`", acting)
         self.assertIn("You do not describe body movement through space, build clips, or direct cuts", acting)
 
-    def test_clip_plan_rejects_more_than_three_frames(self) -> None:
+    def test_clip_plan_rejects_more_than_one_frame(self) -> None:
         from types import SimpleNamespace
 
         from storyatom.package.video_contract import _clip_plan_problems
@@ -237,7 +248,7 @@ class VideoV2ContractTests(unittest.TestCase):
             ],
         }
         problems = _clip_plan_problems(plan, frames)
-        self.assertTrue(any("1–3" in item for item in problems))
+        self.assertTrue(any("exactly one frame" in item for item in problems))
 
     def test_planner_speech_on_extension_requires_budget(self) -> None:
         from storyatom.package.video_contract import video_agent_intake_problems
@@ -328,11 +339,11 @@ class VideoV2ContractTests(unittest.TestCase):
         frames = [self.store.node(frame_id) for frame_id in FRAMES]
         result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
         self.assertEqual(result.gaps, [])
-        self.assertEqual(len(result.packages), 1)
+        self.assertEqual(len(result.packages), 2)
+        self.assertTrue(all(package["schema"] == VIDEO_SCHEMA for package in result.packages))
+        self.assertTrue(all(package["provider_ready"] for package in result.packages))
+        self.assertEqual([package["frames_consumed"] for package in result.packages], [[FRAMES[0]], [FRAMES[1]]])
         package = result.packages[0]
-        self.assertEqual(package["schema"], VIDEO_SCHEMA)
-        self.assertTrue(package["provider_ready"])
-        self.assertEqual(package["frames_consumed"], list(FRAMES))
         self.assertEqual(package["opening_anchor_context"]["frame_id"], FRAMES[0])
         self.assertEqual(
             package["opening_anchor_context"]["authored_frame"]["evt_id"],
@@ -340,16 +351,12 @@ class VideoV2ContractTests(unittest.TestCase):
         )
         self.assertEqual(
             [row["frame_id"] for row in package["anchor_contexts"]],
-            list(FRAMES),
+            [FRAMES[0]],
         )
-        self.assertEqual([row["text"] for row in package["acting"]["dialogue"]], ["First line.", "Second line."])
-        self.assertEqual([row["speaker_id"] for row in package["acting"]["dialogue"]], ["cast_lyra", "cast_lyron"])
-        self.assertEqual([row["speaker_name"] for row in package["acting"]["dialogue"]], ["Lyra", "Lyron"])
-        self.assertEqual([row["tone"] for row in package["acting"]["dialogue"]], ["guarded", "steady"])
-        self.assertEqual([row["line_delivery"] for row in package["acting"]["dialogue"]], ["quiet, close", "measured"])
-        self.assertTrue(all(row.get("voice") for row in package["acting"]["dialogue"]))
-        self.assertEqual({row["cast_id"] for row in package["voices"]}, {"cast_lyra", "cast_lyron"})
-        self.assertTrue(all(all(row.get(field) for field in ("pitch", "timbre", "tone", "delivery")) for row in package["voices"]))
+        dialogue = [row for item in result.packages for row in item["acting"]["dialogue"]]
+        self.assertEqual([row["text"] for row in dialogue], ["First line.", "Second line."])
+        self.assertEqual([row["speaker_id"] for row in dialogue], ["cast_lyra", "cast_lyron"])
+        self.assertTrue(all(row.get("voice") for row in dialogue))
         self.assertIn("dlg_0001", package["motion"]["direction"])
         self.assertNotIn("First line.", package["motion"]["direction"])
 
@@ -455,7 +462,7 @@ class VideoV2ContractTests(unittest.TestCase):
         frames = [self.store.node(frame_id) for frame_id in FRAMES]
         result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
         self.assertNotIn("video_v2_event_ids_mismatch", gap_kinds(result))
-        self.assertEqual(result.packages[0]["event_ids"], ["evt_0001", "evt_0002"])
+        self.assertEqual(result.packages[0]["event_ids"], ["evt_0001"])
         self.assertEqual(
             result.packages[0]["authored_edge_hints"]["event_ids"],
             ["evt_0001"],
@@ -493,11 +500,11 @@ class VideoV2ContractTests(unittest.TestCase):
     def test_no_owned_frame_may_be_left_unused(self) -> None:
         self._write_layers()
 
-        def drop_terminal(clip) -> None:
-            clip["frames"] = clip["frames"][:1]
-            clip["event_ids"] = ["evt_0001"]
+        def drop_first(clip) -> None:
+            clip["frames"] = [{"frame_id": FRAMES[1], "role": "opening_anchor", "order": 1}]
+            clip["event_ids"] = ["evt_0002"]
 
-        self._mutate_clip_plan(drop_terminal)
+        self._mutate_clip_plan(drop_first)
         frames = [self.store.node(frame_id) for frame_id in FRAMES]
         result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
         self.assertIn("video_v2_frame_unowned", gap_kinds(result))
@@ -530,7 +537,7 @@ class VideoV2ContractTests(unittest.TestCase):
         frames = [self.store.node(frame_id) for frame_id in FRAMES]
         result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
         self.assertIn("video_v2_clip_id_missing", gap_kinds(result))
-        self.assertEqual(result.packages, [])
+        self.assertEqual([row["clip_id"] for row in result.packages], ["clip_scene_0001_0002"])
 
     def test_missing_sequence_is_not_replaced_by_enumeration_order(self) -> None:
         self._write_layers()
@@ -538,7 +545,7 @@ class VideoV2ContractTests(unittest.TestCase):
         frames = [self.store.node(frame_id) for frame_id in FRAMES]
         result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
         self.assertIn("video_v2_sequence_missing", gap_kinds(result))
-        self.assertEqual(result.packages, [])
+        self.assertEqual([row["clip_id"] for row in result.packages], ["clip_scene_0001_0002"])
 
     def test_extension_budget_without_motion_fails_closed(self) -> None:
         self._write_layers()

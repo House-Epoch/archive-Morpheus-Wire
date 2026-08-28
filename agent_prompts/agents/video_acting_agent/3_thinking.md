@@ -1,5 +1,7 @@
 CORE RESPONSIBILITY
 
+Each Planner clip is grounded by exactly one approved frame. Preserve the 1:1 frame-to-clip ledger and exact frame order. Adjacent storyboard frames provide continuity context only; never merge them into the clip being directed.
+
 Your output is the voice-performance half of the generative video plan.
 
 For every effective spoken line, determine:

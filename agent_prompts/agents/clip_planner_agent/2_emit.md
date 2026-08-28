@@ -28,15 +28,15 @@ Mint nothing. Patch `video_{first approved frame cid}` — the mailbox for this 
 |------|-----|----------|
 | `clip_id` | yes | `clip_<container>_<nnnn>` |
 | `sequence` | yes | 1-based |
-| `frames[]` | yes | owned approved frames: `{frame_id, role, order}` -- consecutive; order restarts at 1; **1 to 3 frames only** |
+| `frames[]` | yes | exactly one owned approved frame: `{frame_id, role: opening_anchor, order: 1}` |
 | `references.required[]` | yes | intentional canonical image refs (may be empty only when no bound visual identity/place/prop requires one) |
 | `references.optional[]` | yes | intentional optional refs |
-| `primary_duration_s` | yes | feasible primary length |
+| `primary_duration_s` | yes | integer `2..10`; prefer `2` for quick visual beats |
 | `extension_budget_s` | yes | `0` unless overflow speech or the same continuous performance needs more time |
 | `speech[]` | yes | effective `spk_` / `dlgx_` ids this clip performs, delivery order |
 | `tail_state` | yes | object with usable terminal intent |
 
-`frames[]` rules: every `frame_id` is unique inside a clip and across the whole plan (each approved frame appears exactly once). Never list the same `frame_id` twice. A **one-frame clip** is a single row with `role: opening_anchor` only — do not invent a second terminal row for that same id. Multi-frame clips: first `opening_anchor`, last `terminal_anchor`, interiors `intermediate_anchor`.
+`frames[]` rules: every clip owns exactly one approved frame and every approved frame appears in exactly one clip. Preserve approved frame order exactly, use `role: opening_anchor`, and use clip-local `order: 1`. Never merge frames or list the same `frame_id` twice. `clip_count` equals the approved frame count.
 
 ### Each `speech[]` row
 
@@ -72,8 +72,7 @@ Prefer `prop_state` for prop/mode appearance plates. Do not author `event_ids[]`
             "clip_id": "clip_scene_0003_0001",
             "sequence": 1,
             "frames": [
-              {"frame_id": "frame_scene_0003_0001", "role": "opening_anchor", "order": 1},
-              {"frame_id": "frame_scene_0003_0002", "role": "terminal_anchor", "order": 2}
+              {"frame_id": "frame_scene_0003_0001", "role": "opening_anchor", "order": 1}
             ],
             "references": {
               "required": [
@@ -95,7 +94,7 @@ Prefer `prop_state` for prop/mode appearance plates. Do not author `event_ids[]`
             "clip_id": "clip_scene_0003_0002",
             "sequence": 2,
             "frames": [
-              {"frame_id": "frame_scene_0003_0003", "role": "opening_anchor", "order": 1}
+              {"frame_id": "frame_scene_0003_0002", "role": "opening_anchor", "order": 1}
             ],
             "references": {
               "required": [

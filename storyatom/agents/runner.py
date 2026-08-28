@@ -84,7 +84,7 @@ _VIDEO_PATCH_FIELDS = {
     "video_acting_agent": "video_acting_plan_v2",
     "video_motion_agent": "video_motion_plan_v2",
 }
-_VIDEO_IMAGE_AGENT_NAMES = frozenset({"clip_planner_agent", "video_motion_agent"})
+_VIDEO_IMAGE_AGENT_NAMES = frozenset(VIDEO_AGENT_NAMES)
 _VIDEO_CONTEXT_REL = Path("video_context") / "rendered_frames.json"
 _VIDEO_CONTEXT_FORMAT = "morpheus.storyatom_video_context.v1"
 
@@ -291,9 +291,10 @@ def _video_execution_ledger(
         )
     if agent_name == "clip_planner_agent":
         lines.append(
-            "Planner invariant: size each effective_dialogue row at 15 words = 10 "
-            "seconds, place spk_/dlgx_ tags evenly in speech[], extend or open a "
-            "new clip for overflow, and own each approved frame exactly once."
+            "Planner invariant: author exactly one clip for each approved frame in "
+            "the same order. Size primary_duration_s from 2 through 10 seconds; "
+            "prefer 2 seconds for quick visual beats. Place spk_/dlgx_ tags evenly "
+            "in speech[] and use extension only for speech/performance overflow."
         )
     elif agent_name == "video_acting_agent":
         lines.append(
@@ -422,7 +423,8 @@ def _video_graph_context(
                 "# FINAL EXACT OUTPUT LEDGER — immediately before your answer",
                 "These are observability rows that package code gathers from exact owned "
                 "frames. Do not emit event_ids or movement_ids. Every frames[].order "
-                "restarts at 1. primary_duration_s is an integer from 2 through 15.",
+                "restarts at 1. Every clip owns exactly one frame and "
+                "primary_duration_s is an integer from 2 through 10.",
                 *closure_rows,
             ]
         )
@@ -505,10 +507,19 @@ def _scene_grid_attachment(
     mime = str(chosen.get("mime") or "image/jpeg")
     cells = chosen.get("cells") if isinstance(chosen.get("cells"), list) else []
     lines = [
-        "# NUMBERED SCENE GRID — read-only Morpheus realization context",
-        "One stitched image. Cells are numbered in delivery order. Those numbers "
-        "are control points, not on-screen text. Graph truth wins on conflict.",
+        "# STORYBOARD PDF PAGE — read-only Morpheus realization context",
+        "This attached numbered page is the rasterized visual page from the "
+        "deterministic project storyboard PDF. Cells are numbered in delivery "
+        "order. Those numbers are control points, not on-screen text. Graph truth "
+        "wins on conflict.",
     ]
+    storyboard = payload.get("storyboard_pdf")
+    if isinstance(storyboard, dict):
+        count = storyboard.get("frame_count")
+        lines.append(
+            f"The complete deterministic storyboard PDF contains {count} rendered "
+            "frames; this call receives the owning container page as pixels."
+        )
     for cell in cells:
         if not isinstance(cell, dict):
             continue
@@ -675,9 +686,9 @@ async def call_agent(
         user_text = _video_graph_context(
             store, subject, scope, user_text, spec.name
         )
-        # Generic intake/source pixels never leak into late Video. Planner and
-        # Motion alone receive current rendered realization context; Acting is
-        # deliberately graph/metadata-only.
+        # Generic intake/source pixels never leak into late Video. Every Video
+        # layer receives the same deterministic storyboard realization page so
+        # planning, acting, and motion share visual grounding.
         images = None
         if spec.name in _VIDEO_IMAGE_AGENT_NAMES:
             user_text, video_images = _rendered_video_context(
@@ -685,7 +696,7 @@ async def call_agent(
                 subject,
                 scope,
                 user_text,
-                prefer_scene_grid=spec.name == "video_motion_agent",
+                prefer_scene_grid=True,
             )
             images = video_images or None
 

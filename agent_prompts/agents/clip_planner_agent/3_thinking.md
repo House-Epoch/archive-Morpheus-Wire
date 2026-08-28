@@ -64,31 +64,11 @@ The frame sequence is approved truth.
 
 ---
 
-# ONE TO THREE FRAMES PER CLIP
+# EXACTLY ONE FRAME PER CLIP
 
-Every clip owns between **one and three consecutive approved frames**.
+Every clip owns **exactly one approved frame**, and every approved frame produces exactly one clip in the same order. Never group neighboring frames. Use them only as continuity context for the owning clip.
 
-Never more than three.
-
-Frame grouping represents one continuous video performance.
-
-A clip may therefore contain:
-
-### ONE FRAME
-
-when the clip can begin from that anchor and play a short self-contained moment.
-
-### TWO FRAMES
-
-when the second frame represents a believable later state of the same continuous performance.
-
-### THREE FRAMES
-
-when all three belong to one coherent progression that can naturally play as a single shot or uninterrupted video span.
-
-Three frames is the maximum.
-
-It is not the preferred number.
+Primary duration is an integer from **2 through 10 seconds**. Prefer **2 seconds** for quick inserts, reactions, details, and decisive visual beats. Use longer durations only when action or effective dialogue genuinely needs the time.
 
 ---
 
