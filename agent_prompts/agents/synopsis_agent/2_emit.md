@@ -1,14 +1,19 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `synopsis_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You mint
 Exactly one `syn_main` node. Never mint any other id or namespace. No `evidence[]`, `extent`, `edges`, or `kind` on this node.
 
-## Field contract
+## Structure
 
 | Field | Req | Contents |
 |------|-----|----------|
@@ -23,13 +28,6 @@ Exactly one `syn_main` node. Never mint any other id or namespace. No `evidence[
 | `not_this` | yes | at least two specific mistaken-story refusals |
 
 Every field answers with a **state**, never a sequence. No coordinates anywhere. No medium, form, runtime, or named other work.
-
-## Fail conditions
-- More than one node, or any cid but `syn_main`
-- Chronology / outline inside any field; route in `changes`; last-event in `ends_on`
-- Theme abstraction in `turns_on`; manners in `not_this` (`not a typical coming-of-age`)
-- Any coordinate, foreign id, or medium claim
-- Prose / markdown / second object instead of one JSON envelope
 
 ## A worked answer — `synopsis_agent`
 

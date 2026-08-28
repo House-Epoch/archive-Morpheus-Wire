@@ -1,14 +1,19 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `relation_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys `nodes`, `edges`, `has_more`, `dangling`). `dangling[]` is envelope-level, never a node field. Omit `dangling` when every endpoint exists — do not emit `"dangling": null`.
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You mint
 `rel_` only -- ordinal, mint order, zero-padded four. Never mint endpoints. Missing upstream endpoints go in top-level `dangling[]`, not invented ids.
 
-## Field contract
+## Structure
 
 ### Relation node
 
@@ -35,14 +40,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `evidence[]` | yes | same rules as edges |
 | `missing_endpoint` | yes | prose naming the undeclared end |
 
-Do not point at or invent `fac_` (faction runs beside you) -- name the group in `statement`. Membership into `cul_` may cite the id.
-
-## Fail conditions
-- Plausible genre graph with neither citation nor an honest warrant; empty `evidence[]` on a source-backed claim
-- Citing ranges when a `spk_` exists; collapsing asymmetry
-- Resolving contested relations; resolving `span` to `chr_`
-- Declaring nodes; inferring arcs; writing per-line tone transcripts
-- Prose / markdown / second object instead of one JSON envelope
+`dangling[]` is envelope-level. Omit `dangling` when every endpoint exists — do not emit `"dangling": null`. Do not invent `fac_` -- name the group in `statement`. Membership into `cul_` may cite the id.
 
 ## A worked answer — `relation_agent`
 

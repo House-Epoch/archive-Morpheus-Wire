@@ -1,14 +1,19 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `choreography_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You mint
 `cho_` only -- ordinal, source order, zero-padded four (`cho_0001`). Never mint `chr_`, `cast_`, `xtr_`, `crd_`, `loc_`, `subloc_`, `prop_`. One call owns the whole namespace.
 
-## Field contract
+## Structure
 
 | Field | Req | Contents |
 |------|-----|----------|
@@ -26,14 +31,6 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `evidence[]` | yes | `spk_` ids and/or row coords (and flanking `cho_` for required bridges) |
 
 Order nodes in source order. A `required` bridge is the thinnest claim: crossing happened, nothing else invented.
-
-## Fail conditions
-- Minting or citing `chr_`; inventing cast/loc/prop ids
-- Recording what happens / means / settles (chrono/thematic territory)
-- Fabricating extent on a `required` bridge
-- Camera, shot size, screen direction, or centimetre body coords
-- Dropping `xtr_` / `crd_` from the walk; attesting implied/required as `stated`
-- Prose / markdown / second object instead of one JSON envelope
 
 ## A worked answer — `choreography_agent`
 

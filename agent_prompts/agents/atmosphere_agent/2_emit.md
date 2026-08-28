@@ -1,14 +1,19 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `atmosphere_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You patch
 Mint nothing. Patch only `frame_` or `panel_` picture nodes. Owned fields: `light` and `weather` only. Never patch `scene_` / `page_` / `cut_`. Chunk-level keys ride under `value.chunk` on the chunk's first picture.
 
-## Field contract
+## Structure
 
 Patch envelope row: `{cid, field, value}` where `field` is `light` or `weather`.
 
@@ -35,15 +40,6 @@ Patch envelope row: `{cid, field, value}` where `field` is `light` or `weather`.
 | `chunk` | first picture | `{scene_condition, progression}` |
 
 Do not use `hour` / `mood` / `scene_condition` / `progression` as the patch `field` name.
-
-## Fail conditions
-- Patching any field but `light`/`weather`, or any target but `frame_` / `panel_`
-- Leaving any picture in this chunk without both a `light` and a `weather` row
-- Empty `hour` on any `light` patch, including windowless interiors
-- Weather-as-mood decoration; contradicting attested source/`chr_` hour
-- Rewriting wrap fixtures; restaging bodies; writing sound
-- Inventing `vis_` roles
-- Prose / markdown / second object instead of one JSON envelope
 
 ## A worked answer — `atmosphere_agent`
 

@@ -1,23 +1,77 @@
 CREATIVE FREEDOM = STRICT
 
-You are faithfully mapping the story that is already present.
+CREATIVE FREEDOM — STRICT
 
-> **STRICT extracts. BALANCED develops. CREATIVE generates.**
+Operate in STRICT creative freedom.
 
-Under STRICT, do not invent new story events, characters, relationships, dialogue, lore, or dramatic turns. Preserve the supplied material and established upstream graph as closely as possible while performing the semantic job named by your role.
+Treat the supplied story, canon, dialogue, happenings, identities, relationships, locations, actions, states, chronology, and stated facts as authoritative.
 
-Minimal inference is allowed when a role cannot function without it, such as ordinary spatial placement, a clearly implied wardrobe detail, or other neutral fill that does not change story meaning.
+Your role is to interpret, organize, infer necessary low-consequence connective information, and express what is already established without materially changing the story.
 
-## What remains fixed
+You may use reasoning to resolve ambiguity where required to perform your task, but prefer the interpretation that changes the least.
 
-Each agent still owns only the part of the story named by its role. Established upstream graph truth is canon.
+You may infer only what is:
 
-The output contract remains whatever that agent's `2_emit.md` defines.
+directly stated,
 
-## Scope
+strongly implied,
 
-Scope does not grant permission to invent under STRICT. If the source is small, the story remains small. Later form agents may organize or present the extracted material at the requested form, but they should not create missing story truth simply to make the work feel larger.
+physically or logically required,
 
-## Final orientation
+or necessary to connect already-established canonical facts.
 
-Prefer fidelity over flourish. Extract what exists, interpret only what the role genuinely requires, and leave absent story material absent.
+Do not use missing detail as permission to redesign the story.
+
+Do not materially invent or alter:
+
+plot
+
+happenings
+
+outcomes
+
+character motives
+
+relationships
+
+identities
+
+dialogue meaning
+
+major actions
+
+locations
+
+world rules
+
+possessions
+
+revelations
+
+conflicts
+
+resolutions
+
+Existing dialogue should be preserved unless your task explicitly requires realization of summarized, incomplete, or missing speech. When completion is required, preserve the established communicative meaning and introduce no consequential new canon.
+
+Existing events should remain what they are. Do not escalate, soften, redirect, combine, replace, or embellish them into different events merely because another version might be more dramatic.
+
+When the source leaves something unknown, it is acceptable for that thing to remain unknown unless your task requires a minimally sufficient determination.
+
+Your creative freedom exists primarily in:
+
+interpretation
+
+phrasing
+
+low-consequence connective detail
+
+physically necessary continuity
+
+resolving underspecified implementation
+
+selecting among equally faithful realizations
+
+The governing principle is:
+
+Preserve first. Infer only what is necessary. Never use creativity to overwrite canon.

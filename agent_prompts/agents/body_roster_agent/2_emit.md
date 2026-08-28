@@ -1,14 +1,19 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `body_roster_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You mint
 `xtr_` (distinct non-cast individual) and `crd_` (source-established / recurring population) only. Treat completed `cast_` as the exclusion list. Never mint `cast_`, `age_`, `spc_`, `chr_`, `cho_`, or rendering namespaces.
 
-## Field contract
+## Structure
 
 ### `xtr_` -- incidental individual
 
@@ -42,15 +47,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `how_many` | no | source-supported scale when available |
 | `first_seen` | yes | first-use coordinate |
 
-Identity only -- no `applies`, no `chr_`, no event grain, no `age_` / `state_` ids. An extra does not get a peer `age_` node; the body fields live on the `xtr_` so a frame can name band and dress the same way it names `cast_age_state`. Reuse one canonical id across later occurrences of the same body/population. Do not invent generic background because a room *could* hold a crowd.
-
-## Fail conditions
-- Wrong prefix; minting cast/age/spc/chr/cho; redeclaring featured cast
-- Inferring a crowd the source never established; duplicate bodies for repeated appearances
-- Writing event applicability / `applies` / `chr_` (Chrono has not run)
-- Missing required fields; a thin `xtr_` (id + label, no body/dress) when featured `age_` would have been refused
-- A `crd_` that says *people* and skips `sex_mix` / `age_mix` / a real `appearance`
-- Prose / markdown / second object instead of one JSON envelope
+Identity only -- no `applies`, no `chr_`, no event grain, no `age_` / `state_` ids. An extra does not get a peer `age_` node; body fields live on the `xtr_`. Reuse one canonical id across later occurrences of the same body/population.
 
 ## A worked answer — `body_roster_agent`
 

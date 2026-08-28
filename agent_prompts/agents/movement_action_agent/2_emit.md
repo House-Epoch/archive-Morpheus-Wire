@@ -1,14 +1,19 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `movement_action_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You mint
-`mov_` only -- `mov_<chr_id>_<nnnn>` (`mov_chr_0031_0001`). Restart `0001` per primary owning event. Never mint bare `mov_0001`, never create/split/merge `chr_`. In this one call, emit every load-bearing physical performance across the `chr_` index and edge each `mov_` to the events and actors it covers.
+`mov_` only -- `mov_<chr_id>_<nnnn>` (`mov_chr_0031_0001`). Restart `0001` per primary owning event. Never mint bare `mov_0001`, never create/split/merge `chr_`.
 
-## Field contract
+## Structure
 
 | Field | Req | Contents |
 |------|-----|----------|
@@ -36,15 +41,6 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `performed_by` | each `actors[]` id | always |
 | `in_state` | applicable `state_` | when state already authored for that actor on this stretch |
 | `handles` | each `objects[]` id | when objects non-empty |
-
-No camera, dialogue text, invented people/props/paths, or decorative biomechanics.
-
-## Fail conditions
-- Missing `performs_on` / `performed_by`; inventing `state_` / cast / travel bridges
-- Quoting/paraphrasing dialogue; copying Arc thesis into `performance`
-- Fake `source` on `attested: required`; spanning unrelated `chr_`
-- Medium-variant performance; rewriting Chrono/Cho
-- Prose / markdown / second object instead of one JSON envelope
 
 ## A worked answer — `movement_action_agent`
 

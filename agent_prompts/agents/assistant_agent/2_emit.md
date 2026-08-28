@@ -1,14 +1,21 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `assistant_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys). Two shapes: a **patch set** for edit requests, or a **gate report** when a gate asks for one.
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You mint
 Nothing. No prefix. Propose patches on existing ids only. Missing nodes require a scoped re-run of the owning agent, never an invented id.
 
-## Field contract
+## Structure
+
+Two shapes: a **patch set** for edit requests, or a **gate report** when a gate asks for one.
 
 ### Patch set (edit requests)
 
@@ -56,13 +63,6 @@ Nothing. No prefix. Propose patches on existing ids only. Missing nodes require 
 | `disagreement` | yes | what each reading says |
 | `changes` | yes | draw-impact of choosing one reading |
 | `fix` | yes | patch set or scoped re-run + owning agent |
-
-## Fail conditions
-- Minting any id; authoring pipeline story nodes
-- Silently choosing among ambiguous readings; bundling multiple fields in one edit
-- Overwriting `locked/true` without explicit unlock
-- Scoring/ranking gate findings; repairing findings by editing them away
-- Prose / markdown / second object instead of one JSON object
 
 ## A worked answer — `assistant_agent`
 

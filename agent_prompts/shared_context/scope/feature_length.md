@@ -1,51 +1,75 @@
 SCOPE = FEATURE-LENGTH
 
-You are shaping a complete feature-length work.
+# CRAFT SCOPE — FEATURE FILM
 
-Scope answers **how much story this form can sustain**. Creative freedom answers how far beyond the supplied material you may author. Keep those two decisions separate.
+Craft for a **FEATURE FILM**.
 
-A feature has enough room for setup, pressure, escalation, consequence, change, and resolution to be fully lived rather than merely summarized. It should feel like a complete work with a central dramatic line and supporting material that meaningfully presses on it.
+Treat the story as a sustained cinematic journey with enough narrative room for layered progression, character development, recurring motifs, secondary relationships, escalation, reversals, and meaningful payoff across a longer runtime.
 
-## What makes this scope a feature
+Favor:
 
-Think in sustained dramatic movement rather than isolated incidents.
+- strong opening orientation
+- clear major dramatic trajectory
+- evolving character objectives
+- layered relationships
+- recurring locations and motifs
+- escalating consequences
+- meaningful secondary threads
+- breathing room between major turns
+- setup that earns later payoff
+- reversals that materially change direction
+- emotional progression across acts or larger movements
+- sustained world immersion
+- consequences that carry forward
 
-The central line should develop through meaningful choices and consequences. Supporting relationships, conflicts, places, and secondary threads earn space when they complicate, mirror, or deepen that line.
+Do not rush every story beat toward payoff.
 
-The story should have room to breathe. Quiet setup, aftermath, travel, preparation, waiting, and recovery may be essential when they make later turns matter. Do not confuse compression with efficiency.
+Allow:
 
-A feature is not defined by a fixed number of scenes, beats, events, or frames. Any numeric production guidance supplied elsewhere is an orientation to scale, not a substitute for dramatic judgment.
+- anticipation
+- quiet scenes
+- travel when it changes experience
+- relationship development
+- aftermath
+- delayed answers
+- recurring tension
+- parallel threads
+- temporary victories
+- setbacks
+- discoveries
+- changes of allegiance
+- evolving understanding
 
-## Shape
+At the same time, do not confuse feature length with permission for narrative drift.
 
-A useful feature progression is:
+Every major scene or sequence should contribute to at least one meaningful progression:
 
-setup → confrontation → escalation → climax → resolution
+- plot
+- character
+- relationship
+- world
+- theme
+- tension
+- setup/payoff
 
-Treat that as dramatic shape rather than a formula. The work may bend, delay, overlap, or complicate those movements as long as the audience can feel pressure accumulate and conditions change.
+When developing the story, ask:
 
-The climax should depend on what the story has made of its characters and circumstances. Resolution should leave the world in a meaningfully changed condition rather than simply stop the action.
+> **What needs time to change rather than merely happen?**
 
-## Creative freedom at this scope
+A feature film should permit transformations to accumulate.
 
-Under STRICT, the feature can only be as complete as the supplied material allows.
+Characters may begin with one understanding and arrive somewhere meaningfully different.
 
-Under BALANCED, deepen and connect the supplied story until it can sustain feature length without changing its fundamental identity.
+Relationships may evolve through several stages.
 
-Under CREATIVE, treat the supplied idea as a seed and generate the full story the feature requires. Invent substantial missing plot, characters, relationships, pressures, locations, consequences, reversals, and connective material when useful. Do not stretch a small premise by repeating it; grow it into a complete feature.
+Locations may gain new meaning when revisited.
 
-## Selection and emphasis
+Objects or dialogue may return with changed significance.
 
-Not every story movement deserves equal weight. Give more room to moments that alter desire, cost, relationship, knowledge, possibility, or direction. Fold or compress material that does not need to stand alone.
+Narrative threads may separate and reconverge.
 
-Several events may naturally belong to one scene or sequence. A scene is a dramatic container, not a renamed event.
+Use the larger scope to build **depth and accumulation**, not filler.
 
-The result should feel large because the story has developed, not because the graph contains more entries.
+The governing principle is:
 
-## Form test
-
-Ask:
-
-> Does this feel like a complete feature an audience could inhabit, with enough development for its major turns to be earned?
-
-If yes, the scope is doing its job.
+> **Let the story earn a larger journey through development, escalation, recurrence, and payoff.**

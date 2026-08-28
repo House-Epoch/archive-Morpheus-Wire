@@ -1,14 +1,19 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `visuals_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You mint
 `vis_` only -- named by the spec (`vis_main`; extra only when the piece truly carries more than one). Never mint `aes_`, `cul_`, `spc_`, `loc_`.
 
-## Field contract
+## Structure
 
 | Field | Req | Contents |
 |------|-----|----------|
@@ -34,14 +39,7 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `void` | what the darks are made of |
 | `signal` | reserved for danger / arrival / turn |
 
-Described values, not hex/Kelvin/f-stops. Short physical sentences Frame can act on.
-
-## Fail conditions
-- Wrong prefix or minting foreign ids
-- Medium/manufacture words in texture/depth/light; named other works; genre/era (aesthetic)
-- Hex or numeric colour as primary form; inventing a palette role to complete the set
-- Palette with no stated break/absence; per-scene drift (atmosphere)
-- Place- or outfit-specific colours; prose instead of one JSON envelope
+Described values, not hex/Kelvin/f-stops.
 
 ## A worked answer — `visuals_agent`
 

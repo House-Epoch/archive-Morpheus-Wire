@@ -1,14 +1,19 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `panel_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You mint
 `panel_` only -- `panel_<page_cid>_<nnnn>`, reading order. Never bare `panel_0092`. Never mint `evt_`, `chr_`, `mov_`, `spk_`, `dlgx_`, `page_`, `frame_`. Return exactly `panel_budget` panels -- no more, no fewer.
 
-## Field contract
+## Structure
 
 | Field | Req | Contents |
 |------|-----|----------|
@@ -26,12 +31,10 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `motion_phase` | yes | `<mov_id> anticipation|execution|aftermath` |
 | `gutter_jump` | yes | what the reader supplies before this panel (`none` allowed) |
 | `source_events[]` | no | `chr_` ids this panel depicts |
-| `presence[]` | no | visible extras/crowds. Each `xtr_` is `{xtr_id, band, state}` copied from the `xtr_` node (`band` + `dress`). Each `crd_` is `{crd_id}`. Bare id strings fail. |
+| `presence[]` | no | visible extras/crowds. Each `xtr_` is `{xtr_id, band, state}` copied from the `xtr_` node. Each `crd_` is `{crd_id}`. Bare id strings fail. |
 | `edges[]` | yes | `belongs_to` page; `delivers` each `dialogue[].id`; `cites` each `source_events[]` `chr_` and the `mov_` in `motion_phase` |
 
-`dialogue[].lettering`: `balloon` / `whisper` / `shout` / `caption` / `thought` (etc). Key is `id`, never `cid`.
-When a claimed `dlgx_` replaces a source through `rewords`, place only the
-`dlgx_`; the source is provenance, not a second lettering slot.
+`dialogue[].lettering`: `balloon` / `whisper` / `shout` / `caption` / `thought` (etc). Key is `id`, never `cid`. When a claimed `dlgx_` replaces a source through `rewords`, place only the `dlgx_`.
 
 ### Required edges (each `panel_`)
 
@@ -41,17 +44,6 @@ When a claimed `dlgx_` replaces a source through `rewords`, place only the
 | `delivers` | each `dialogue[].id` | when `dialogue[]` is non-empty |
 | `cites` | each `source_events[]` `chr_` | when `source_events[]` is present |
 | `cites` | the `mov_` named in `motion_phase` | when `motion_phase` names a `mov_` |
-
-## Fail conditions
-- Wrong panel count vs `panel_budget`; bare `panel_` id
-- Missing `belongs_to` to `page_id`
-- `dialogue[]` without matching `delivers` edges; `source_events[]` or `motion_phase` `mov_` without `cites`
-- Spoken words in `description`; dialogue id not on page claim
-- Placing both a source `spk_` and its replacing `dlgx_`
-- Bare `xtr_` id in `presence[]`; inventing `band` / `state` the `xtr_` node did not write
-- Invented motion / identity / panel geometry grid
-- Storyboarding every beat equally; every gutter `none`
-- Prose / markdown / second object instead of one JSON envelope
 
 ## A worked answer — `panel_agent`
 

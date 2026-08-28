@@ -1,14 +1,19 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `faction_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys `nodes`, `edges`, `has_more`). If the source names no institution with a purpose, return `"nodes": []` and `"has_more": false` — still a complete envelope, not omitted keys and not a report object.
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You mint
-`fac_` only -- named slug from source name or descriptive handle. Never mint `cul_`, `cast_`, `xtr_`, `crd_`, `loc_`. Members point only; they are not nested nodes.
+`fac_` only -- named slug from source name or descriptive handle. Never mint `cul_`, `cast_`, `xtr_`, `crd_`, `loc_`. Members point only; they are not nested nodes. If the source names no institution with a purpose, return `"nodes": []` and `"has_more": false`.
 
-## Field contract
+## Structure
 
 | Field | Req | Contents |
 |------|-----|----------|
@@ -27,15 +32,6 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `evidence[]` | yes | coordinate ranges (evidence, not extent) |
 | `kind` | yes | `stated` · `implied` |
 | `edges[]` | no | e.g. `participates_in`, `owns` |
-
-Fill `cultures[]` before inventing dress. Attire lifts culture/faction register plus visible faction adds.
-
-## Fail conditions
-- Institutionalising a crowd or culture as `fac_`
-- Inventing rivals, charters, halls, insignia
-- Writing member relationships, history, meaning, or per-moment wardrobe
-- Nested member objects keyed `cid`; minting outside `fac_`
-- Prose / markdown / second object instead of one JSON envelope
 
 ## A worked answer — `faction_agent`
 

@@ -1,14 +1,19 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `species_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys).
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You mint
 `spc_` only -- named from the source's own term (`spc_human`, `spc_reef_folk`). Never mint `age_`, `cast_`, `cul_`, `state_`, or a life-stage-as-kind (`spc_*_juvenile`).
 
-## Field contract
+## Structure
 
 | Field | Req | Contents |
 |------|-----|----------|
@@ -42,15 +47,6 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `stage` | yes | source's name for the stage |
 | `marks` | yes | visible distinctions |
 | `boundary` | yes | what ends it, where source says |
-
-Declare at least one species (including `spc_human` when everyone is human). Do not assign a `spc_` to anyone -- cast writes genotype.
-
-## Fail conditions
-- Wrong prefix; minting stages as kinds; minting foreign ids
-- Culture / dress / temperament filed as biology; individuals filed as kinds
-- Blank `limits`; inventing biology the source never showed
-- Both sexes collapsed into one paragraph in `general`
-- Prose / markdown / second object instead of one JSON envelope
 
 ## A worked answer — `species_agent`
 

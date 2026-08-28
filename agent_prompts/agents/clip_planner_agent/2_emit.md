@@ -1,18 +1,19 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `clip_planner_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only fields allowed by this contract plus the mandated envelope keys/diagnostics.
-
-## Input
-
-This call is one container (`scene_` / `page_` / `cut_`) and its ordered approved frames. Plan clips from that frame sequence. A missing Wave 8 `video_` leaf is not a reason to stop.
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You patch
 Mint nothing. Patch `video_{first approved frame cid}` — the mailbox for this container's clip plan. Owned field: `video_clip_plan_v2` only.
 
-## Field contract
+## Structure
 
 | Field | Req | Contents |
 |------|-----|----------|
@@ -35,6 +36,8 @@ Mint nothing. Patch `video_{first approved frame cid}` — the mailbox for this 
 | `speech[]` | yes | effective `spk_` / `dlgx_` ids this clip performs, delivery order |
 | `tail_state` | yes | object with usable terminal intent |
 
+`frames[]` rules: every `frame_id` is unique inside a clip and across the whole plan (each approved frame appears exactly once). Never list the same `frame_id` twice. A **one-frame clip** is a single row with `role: opening_anchor` only — do not invent a second terminal row for that same id. Multi-frame clips: first `opening_anchor`, last `terminal_anchor`, interiors `intermediate_anchor`.
+
 ### Each `speech[]` row
 
 | Field | Req | Contents |
@@ -42,54 +45,17 @@ Mint nothing. Patch `video_{first approved frame cid}` — the mailbox for this 
 | `dialogue_id` | yes | one `spk_` or `dlgx_` from `effective_dialogue[]` |
 | `segment` | yes | `primary` or `extension` |
 
-Frame roles use the closed vocabulary (`opening_anchor`, `intermediate_anchor`, `terminal_anchor`). Do not author `event_ids[]`, `movement_ids[]`, acting prose, or motion prose.
+### Frame `role` (closed)
 
-## Speech rate and placement
+`opening_anchor` · `intermediate_anchor` · `terminal_anchor`
 
-The provider input ends with a `FINAL VIDEO V2 EXECUTION LEDGER`. Its `effective_dialogue[]` rows are the exact spoken production set for this container: mechanical `spk_` tags (≤15 words each) plus native `dlgx_` rows (also ≤15 words each) after authored replacements and narration filtering. Each row resolves `speaker_id`, `speaker_name`, exact `text`, line `tone`/`delivery`, and the cast `voice` baseline beside the words.
+### Reference `role` (closed)
 
-**Fifteen words occupy ten seconds.** Count whitespace-separated words on each row's `text`. That row's spoken slot is:
+`opening_anchor` · `intermediate_anchor` · `terminal_anchor` · `cast_identity` · `extra_identity` · `location_reference` · `cast_state` · `prop_state` · `prop_reference`
 
-`slot_s = 10 × word_count ÷ 15`
+Prefer `prop_state` for prop/mode appearance plates. Do not author `event_ids[]`, `movement_ids[]`, acting prose, or motion prose.
 
-A full 15-word `spk_` or `dlgx_` is therefore a 10-second slot. Shorter tags take a proportional slot. Do not compress below this rate.
-
-Place every effective `spk_` and `dlgx_` in ledger order as consecutive non-overlapping slots. Space them evenly at that rate — do not bunch tags at the start of a clip or stack two spoken slots on the same seconds.
-
-Pack slots onto clips as follows:
-
-1. Walk `effective_dialogue[]` in order. Do not count a replaced source `spk_` as a second audible line.
-2. Fill the current clip's **primary** first (`2..15` seconds). Keep placing tags on `segment: "primary"` while the running slot total fits in 15 seconds.
-3. The next tag that would overflow primary stays on the **same clip** when the performance is still continuous: set `extension_budget_s` to the remaining spoken time (`2..15`) and place that tag — and any later tags that still fit — on `segment: "extension"`.
-4. Any tag that would also overflow the 15-second extension opens a **new clip**. Place the remaining tags there and repeat.
-5. `primary_duration_s` is at least the ceil of primary spoken time (minimum 2). `extension_budget_s` is `0` when no tag lands on the extension; otherwise at least the ceil of extension spoken time. Visual slack after the last slot on a segment is allowed; shrinking a slot below the 10s/15-word rate is not.
-6. Concatenated `speech[].dialogue_id` across clips must equal `effective_dialogue[]` exactly once, in the same order.
-
-## Capacity procedure
-
-1. Size and place speech with the rate and packing rules above before locking frame groups.
-2. Partition consecutive visual anchors into enough clips that every spoken slot fits **and every clip owns at most 3 frames**. A dialogue-heavy run or a run longer than 3 frames needs more clips than a single continuous take.
-3. When more than 3 consecutive anchors remain, emit this clip with 3 frames and start the next clip with the leftover frames in delivery order. Never drop the overflow.
-4. Verify every approved frame appears exactly once, no `frames[]` is longer than 3, clip sequence is `1..N`, each clip-local frame order restarts at `1`, and `clip_count == len(clips)`.
-5. Verify every emitted reference id exists in the supplied canonical package/registry and is actually bound to one of the owned frames. Never substitute a nearby location/state/reference because the exact one is missing.
-
-## Fail conditions
-- Empty body, markdown, or anything that is not one parseable JSON object
-- Inventing/guessing a `video_` patch target other than `video_{first approved frame}`
-- Patching any field but `video_clip_plan_v2`, or a later sibling `video_` leaf
-- Frame owned twice / skipped / non-consecutive; missing opening anchor
-- Any clip `frames[]` longer than 3; leftover frames must open the next clip
-- Choosing too little primary + extension capacity for the 10s-per-15-word speech rate
-- Bunching `spk_` / `dlgx_` slots instead of placing them evenly in ledger order
-- Leaving an overflow tag on a filled primary instead of extending or opening a new clip
-- Omitting, reordering, or duplicating an `effective_dialogue[]` id in `speech[]`
-- Treating every graph image as a required reference
-- Referencing a cast/state/location/prop image not actually bound to the owned frames
-- Repairing an upstream state/location/frame mismatch by selecting a different reference
-- Pre-authoring acting or motion decisions
-- Prose / markdown / second object instead of one JSON envelope
-
-## A worked answer -- `clip_planner_agent`
+## A worked answer — `clip_planner_agent`
 
 ```json
 {
@@ -100,7 +66,7 @@ Pack slots onto clips as follows:
       "value": {
         "format": "storyatom.video_clip_plan.v2",
         "container_id": "scene_0003",
-        "clip_count": 1,
+        "clip_count": 2,
         "clips": [
           {
             "clip_id": "clip_scene_0003_0001",
@@ -112,6 +78,7 @@ Pack slots onto clips as follows:
             "references": {
               "required": [
                 {"reference_id": "state_ren_oilskin", "role": "cast_state", "required": true},
+                {"reference_id": "mode_ledger_shut", "role": "prop_state", "required": true},
                 {"reference_id": "loc_counting_house_orb_000", "role": "location_reference", "required": true}
               ],
               "optional": []
@@ -123,6 +90,24 @@ Pack slots onto clips as follows:
               {"dialogue_id": "spk_dlg_0042_0001", "segment": "extension"}
             ],
             "tail_state": {"intent": "hold the terminal emotional beat"}
+          },
+          {
+            "clip_id": "clip_scene_0003_0002",
+            "sequence": 2,
+            "frames": [
+              {"frame_id": "frame_scene_0003_0003", "role": "opening_anchor", "order": 1}
+            ],
+            "references": {
+              "required": [
+                {"reference_id": "state_ren_oilskin", "role": "cast_state", "required": true},
+                {"reference_id": "loc_counting_house_orb_000", "role": "location_reference", "required": true}
+              ],
+              "optional": []
+            },
+            "primary_duration_s": 6,
+            "extension_budget_s": 0,
+            "speech": [],
+            "tail_state": {"intent": "hold the single-frame reaction"}
           }
         ]
       }

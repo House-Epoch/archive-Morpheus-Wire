@@ -1,14 +1,19 @@
+# OUTPUT ONLY
+
+Output only correct, syntax-parsable JSON of this demanded output. No other text or response.
+
 ## What you emit
 
 Agent: `location_agent`.
 
-## Only output
-Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, no commentary, no preface/trailer, no second object. Emit only the fields named in this contract (plus the mandated envelope keys `nodes`, `edges`, `has_more`, `coverage`). Never emit JSON `null`. Omit only keys the scale row does not give (`account_of`, `object_of`, and a wrap that row forbids). **Do not omit `orbital{}` or `radial{}` when this node owes that bag.** Identifying a place without describing the interior and exterior it owes is a failed emit.
+## Naming and tags
+- Mint only the namespaces named below; use the stated id forms.
+- Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You mint
 `loc_` (named) and owned `subloc_` (`subloc_<place_slug>_<room>`). Copy place slug from the parent `loc_` cid exactly -- place first, room second. Never mint `prop_`, `cast_`, or foreign ids inside `account_of` / `object_of`.
 
-## Field contract
+## Structure
 
 ### `loc_` / `subloc_` nodes
 
@@ -21,11 +26,11 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `first_seen` | cond | first-use source coordinate when attested; omit on graph-authored places |
 | `scale` | yes | `region` · `settlement` · `building` · `room` · `vehicle` · `open ground` |
 | `description` | yes | what the place *is* -- write first; slices elaborate, do not replace |
-| `has_exterior` / `has_interior` | yes | declared booleans (+ reason in prose fields as needed). Each true flag **mandates** a bag on this node or on an entered room you mint in the same emit |
+| `has_exterior` / `has_interior` | yes | declared booleans. Each true flag **mandates** a bag on this node or on an entered room minted in the same emit |
 | `facing` | yes* | orbital anchor — **mandatory** with `orbital{}` |
 | `entrance` | yes* | radial anchor — **mandatory** with `radial{}` |
-| `orbital{}` | yes* | six bearings `000`..`300` — **mandatory** when `has_exterior` is true. This is the exterior. |
-| `radial{}` | yes* | six bearings `000`..`300` — **mandatory** when `has_interior` and `entered` are true and this node has no entered rooms to carry the wrap. This is the interior. |
+| `orbital{}` | yes* | six bearings `000`..`300` — **mandatory** when `has_exterior` is true |
+| `radial{}` | yes* | six bearings `000`..`300` — **mandatory** when `has_interior` and `entered` are true and this node has no entered rooms to carry the wrap |
 | `sub_locations[]` | yes | peer `subloc_` ids (empty ok) |
 | `entered` | yes | whether anyone goes there |
 | `account_of` | no | `{expression, first_seen}` for places only in someone's telling -- never a `cast_` id |
@@ -33,30 +38,13 @@ Return exactly one JSON object matching the OUTPUT mandate. No markdown fence, n
 | `variants[]` | no | permanent base-state changes with non-overlapping `span` |
 | `edges[]` | yes* | **mandatory on every `subloc_`:** exactly one `belongs_to` -> parent `loc_` |
 
-\*Wraps are mandatory, not optional. Scale **and** flags force the bags: settlement/building exteriors use `orbital`; room / open ground use `radial`; an entered building with no minted rooms uses **both** — `orbital` for the outside, `radial` for the one interior the story stands in. Vehicles use both. A true flag without its six-bearing bag is a failed emit. Never compass north. Slices are neutral base state (no weather/light/mood). Each slice stands alone; restating shared edges is required.
-
-### Mandatory interiors and exteriors
-
-This emit identifies places **and** describes their interiors and exteriors. `description` plus the wrap bags the scale row requires are one answer. Flags without bags are not an answer.
-
-- `has_exterior: true` **requires** `facing` + six-bearing `orbital{}` on this node in this emit
-- `has_interior: true` and `entered: true` **requires** `entrance` + six-bearing `radial{}` on this node, or entered `subloc_` rooms in this same emit that each carry that radial bag
-- A wrap the scale row forbids is omitted. A wrap the scale row requires is never omitted, never left for a later job, and never replaced by a flag
-- Downstream cannot invent a missing interior or exterior. If a camera can stand in it or circle it, the six bearings are in this JSON or the node is refused
+\*Wraps are mandatory when scale/flags require them: settlement/building exteriors use `orbital`; room / open ground use `radial`; entered building with no minted rooms uses both; vehicles use both. Never compass north. Never emit JSON `null`.
 
 ### Coverage envelope key
 
 | Key | Req | Contents |
 |------|-----|----------|
 | `coverage` | this call | one statement of the sweep: settings the story uses, ground between them, spoken-only places, unplaced stretches |
-
-## Fail conditions
-- Wrong prefix; `subloc_` missing parent place slug; missing `belongs_to` on `subloc_`
-- Nested sublocs; wrong wrap for scale; compass bearings; weather in slices
-- `has_exterior: true` without six-bearing `orbital{}` + `facing`; `has_interior: true` and `entered: true` without six-bearing `radial{}` + `entrance` on this node or on an entered room minted here
-- Identifying a place without describing the interior and exterior that place owes; treating `orbital{}` / `radial{}` as optional when the scale row or a true flag requires them
-- `cast_` / `prop_` ids in `account_of` / `object_of`; dropping unentered or between-setting places
-- Overlapping variant spans; JSON `null` on unused wrap/account keys; prose / markdown / second object instead of one JSON envelope
 
 ## A worked answer — `location_agent`
 

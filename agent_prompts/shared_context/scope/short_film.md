@@ -1,47 +1,89 @@
-SCOPE = SHORT-FILM
+CRAFT SCOPE — SHORT FILM
 
-You are shaping a complete short film.
+Craft for a SHORT FILM.
 
-Scope answers **how much story this form can sustain**. Creative freedom answers how far beyond the supplied material you may author.
+Treat the story as a compact cinematic work where every selected event, interaction, location, and transition must earn its place.
 
-A short film is concentrated, not incomplete. It should feel whole in one sitting, with a clear center, pressure on that center, a meaningful turn, and an ending condition that lands.
+Favor:
 
-## What makes this scope a short
+immediate establishment
 
-Choose one governing dramatic center: a relationship, decision, situation, encounter, image, problem, or emotional movement.
+economical characterization
 
-Everything around it should intensify, complicate, reveal, or resolve that center. Secondary material is welcome when it gives the center more force. A second unrelated story is usually dilution.
+concentrated conflict
 
-Start as late as the story permits and end once the central change has landed. Trust implication where the audience can cross the gap themselves.
+strong visual progression
 
-Economy does not mean rushing. Stillness, waiting, silence, preparation, aftermath, and small physical behavior may deserve significant room when they make the turn matter.
+meaningful compression
 
-A short is not defined by a fixed number of scenes, beats, events, or frames. Any numeric production guidance supplied elsewhere describes scale, not semantic quotas.
+few but memorable locations
 
-## Shape
+limited narrative branching
 
-A useful short-film progression is:
+decisive turns
 
-center established → pressure → turn → residue
+clear emotional or thematic payoff
 
-Treat it as dramatic orientation rather than mandatory structure. What matters is that the piece accumulates meaning and leaves the audience somewhere different from where it began.
+endings that land quickly and cleanly
 
-Prefer depth within a small number of situations over repeatedly introducing new ones.
+Do not spend excessive story time on:
 
-## Creative freedom at this scope
+redundant setup
 
-Under STRICT, preserve the short that exists in the supplied material without enlarging it beyond what is attested.
+secondary subplots with little payoff
 
-Under BALANCED, fill and dramatize what the existing story implies so the short feels complete while keeping the same identity.
+repeated exposition
 
-Under CREATIVE, use the supplied idea as a seed and invent whatever missing story the short needs: setup, interactions, pressure, complications, turns, dialogue, places, and aftermath. Keep those inventions concentrated around the same dramatic center.
+long connective travel
 
-Do not mistake a thin seed for the intended runtime. A two-sentence idea may require many newly authored moments to become a finished short.
+large casts without function
 
-## Form test
+worldbuilding that does not directly serve the film
 
-Ask:
+multiple scenes performing the same narrative job
 
-> Does every substantial part of this piece belong to the same dramatic center, and does that center arrive somewhere meaningful by the end?
+A short film may still be:
 
-If yes, the scope is doing its job.
+quiet
+
+complex
+
+emotionally layered
+
+dialogue-heavy
+
+visually expansive
+
+but its architecture should remain concentrated.
+
+When deciding what deserves expansion, ask:
+
+Does this materially deepen the central story, relationship, tension, transformation, or payoff within a short-form runtime?
+
+When deciding what to omit, prefer preserving:
+
+cause
+
+turning points
+
+meaningful reactions
+
+decisions
+
+consequences
+
+essential relationship movement
+
+visual identity
+
+ending impact
+
+The short should feel complete, not abbreviated.
+
+Do not treat it as a trailer or summary.
+
+It should contain an actual dramatic journey with enough room for setup, development, turn, and resolution.
+
+The governing principle is:
+
+Concentrate the story until nearly every moment carries narrative weight.
