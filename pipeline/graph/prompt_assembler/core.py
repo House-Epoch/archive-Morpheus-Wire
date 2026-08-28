@@ -3303,12 +3303,32 @@ def _frame_color_key_lines(
     the attached calculator/blocking renders to its named subject
     (``Mei = blue; Lin = crimson; Go Board = sage``).
 
-    The color-key legend was sourced from the legacy ``scene_identity.json``
-    registry, which was written only by the retired manifest phases. With that
-    lineage removed there is no registry on disk, so this section is always
-    dropped and the prompt is unchanged. Never raises.
+    The sidecar is optional and the helper is fail-safe: projects without a
+    registry retain the normal prompt shape.
     """
-    return []
+    if not project_dir or not getattr(frame, "scene_intent", None):
+        return []
+    try:
+        from pipeline.graph.color_index import color_key_line
+        from pipeline.manifest_language import load_scene_identity_sidecar
+
+        registry = load_scene_identity_sidecar(Path(project_dir))
+        names = {
+            node_id: str(getattr(node, "name", "") or node_id)
+            for collection in (
+                getattr(graph, "cast", {}) or {},
+                getattr(graph, "props", {}) or {},
+            )
+            for node_id, node in collection.items()
+        }
+        line = color_key_line(
+            registry,
+            [*visible_cast_ids, *visible_prop_ids],
+            names=names,
+        )
+        return [line] if line else []
+    except Exception:  # noqa: BLE001 - prompt enrichment must never break a render
+        return []
 
 
 def _assemble_image_prompt_from_frame_prompt_node(

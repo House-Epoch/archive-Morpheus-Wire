@@ -73,6 +73,7 @@ from persistence.pipeline_jobs import (
     service_build_revision,
 )
 from core.logging import configure_logging, log_event
+from core.economy_orders import reconcile_stale_payment_orders
 from core.project_paths import (
     default_projects_root,
     project_template_root,
@@ -1993,6 +1994,58 @@ async def _stalled_project_sweep_loop() -> None:
             )
 
 
+def _payment_reconcile_interval_seconds() -> float:
+    raw = str(os.getenv("MORPHEUSWIRE_PAYMENT_RECONCILE_INTERVAL_SECONDS") or "300")
+    try:
+        return max(60.0, float(raw))
+    except ValueError:
+        return 300.0
+
+
+def _payment_reconcile_stale_minutes() -> int:
+    raw = str(os.getenv("MORPHEUSWIRE_PAYMENT_RECONCILE_STALE_MINUTES") or "30")
+    try:
+        return max(5, int(raw))
+    except ValueError:
+        return 30
+
+
+async def _payment_order_reconcile_loop() -> None:
+    """Reconcile stale checkout rows even when the buyer never polls again."""
+    interval = _payment_reconcile_interval_seconds()
+    stale_minutes = _payment_reconcile_stale_minutes()
+    gateway_log(
+        logging.INFO,
+        "payment_order_reconcile_started",
+        interval_seconds=interval,
+        stale_minutes=stale_minutes,
+    )
+    while True:
+        try:
+            stats = await reconcile_stale_payment_orders(
+                older_than_minutes=stale_minutes,
+                limit=50,
+            )
+            if stats["checked"] or stats["transient_errors"]:
+                gateway_log(
+                    logging.INFO if not stats["transient_errors"] else logging.WARNING,
+                    "payment_order_reconcile_completed",
+                    **stats,
+                )
+            await asyncio.sleep(interval)
+        except asyncio.CancelledError:
+            gateway_log(logging.INFO, "payment_order_reconcile_cancelled")
+            raise
+        except Exception as exc:  # noqa: BLE001 - scheduler must survive provider outages
+            gateway_log(
+                logging.WARNING,
+                "payment_order_reconcile_failed",
+                error_type=type(exc).__name__,
+                error=str(exc)[:300],
+            )
+            await asyncio.sleep(interval)
+
+
 def _attach_alerts_to_registered_breakers() -> int:
     """Attach alert listeners to every breaker currently in the
     process-wide registry. Safe to call once at startup; no-op if the
@@ -2362,6 +2415,18 @@ async def startup_event() -> None:
             error=str(exc)[:300],
         )
 
+    try:
+        app.state.payment_order_reconcile_task = asyncio.create_task(
+            _payment_order_reconcile_loop(),
+            name="morpheuswire_payment_order_reconcile",
+        )
+    except Exception as exc:  # pragma: no cover - fail-open at boot
+        gateway_log(
+            logging.WARNING,
+            "payment_order_reconcile_scheduler_failed",
+            error_type=type(exc).__name__,
+        )
+
     # Publish transactional stage-commit outbox evidence to the staff-only
     # Supabase Broadcast channel. The RPC locks and marks each row atomically;
     # this loop only selects IDs and retries dependency outages.
@@ -2403,6 +2468,20 @@ async def shutdown_event() -> None:
                 error=str(exc)[:300],
             )
         app.state.stalled_sweep_task = None
+    payment_reconcile_task = getattr(app.state, "payment_order_reconcile_task", None)
+    if payment_reconcile_task is not None:
+        payment_reconcile_task.cancel()
+        try:
+            await payment_reconcile_task
+        except asyncio.CancelledError:
+            pass
+        except Exception as exc:  # noqa: BLE001 - shutdown remains best-effort
+            gateway_log(
+                logging.WARNING,
+                "payment_order_reconcile_shutdown_exception",
+                error_type=type(exc).__name__,
+            )
+        app.state.payment_order_reconcile_task = None
     outbox_task = getattr(app.state, "outbox_publisher_task", None)
     if outbox_task is not None:
         outbox_task.cancel()

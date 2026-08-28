@@ -216,7 +216,14 @@ def test_the_plan_names_the_model_the_page_call_actually_runs(tmp_path: Path) ->
     ]
     (tmp_path / "source_files").mkdir(parents=True, exist_ok=True)
     (tmp_path / "source_files" / "onboarding_config.json").write_text(
-        json.dumps({"projectScope": "comic", "projectScopes": ["comic"]}), encoding="utf-8"
+        json.dumps(
+            {
+                "storyEngine": "ensemble",
+                "projectScope": "comic",
+                "projectScopes": ["comic"],
+            }
+        ),
+        encoding="utf-8",
     )
     graph = NarrativeGraphV5.model_validate(payload)
 

@@ -5,9 +5,9 @@ This module is the *fast debug* side of that tool: it runs against a
 project directory on disk, needs no Railway, and never spends unless the
 caller later fires a live regen.
 
-Item ids match the spend planner (``cast:…:base``, ``cast:…:age``,
-``cast:…:state``, ``location:…``, ``prop:…``) so a plan here is the same
-work a paid reference job would describe.
+The inventory includes both current provider-call identities and the concrete
+cast/age/state/location/prop sockets they satisfy. That keeps this diagnostic
+useful after reference packages began grouping several plates into one call.
 """
 
 from __future__ import annotations
@@ -57,8 +57,45 @@ def inventory(sa: StoryAtomGraph) -> list[dict[str, Any]]:
     """Every reference socket and whether its plate is on disk."""
     root = sa.project_dir
     rows: list[dict[str, Any]] = []
+    items = list(expected_items(sa, "references"))
+    for cast in sa.nodes("cast_"):
+        cast_id = _text(cast.get("cid"))
+        if cast_id:
+            items.append(f"cast:{cast_id}:base")
+    for age in sa.nodes("age_"):
+        age_id = _text(age.get("cid"))
+        cast_id = _text(age.get("cast_id"))
+        if not cast_id:
+            cast_id = next(
+                (
+                    _text(cast.get("cid"))
+                    for cast in sa.nodes("cast_")
+                    if _belongs_to(age, _text(cast.get("cid")))
+                ),
+                "",
+            )
+        if cast_id and age_id:
+            items.append(f"cast:{cast_id}:{age_id}:age")
+    for state in sa.nodes("state_"):
+        state_id = _text(state.get("cid"))
+        cast_id = _state_parent(sa, state)
+        age_id = _text(state.get("age_id"))
+        if cast_id and state_id:
+            items.append(
+                f"cast:{cast_id}:{age_id}:{state_id}"
+                if age_id
+                else f"cast:{cast_id}:{state_id}"
+            )
+    for location in [*sa.nodes("loc_"), *sa.nodes("subloc_")]:
+        location_id = _text(location.get("cid"))
+        if location_id:
+            items.append(f"location:{location_id}")
+    for prop in sa.nodes("prop_"):
+        prop_id = _text(prop.get("cid"))
+        if prop_id:
+            items.append(f"prop:{prop_id}")
 
-    for item in expected_items(sa, "references"):
+    for item in dict.fromkeys(items):
         kind, media, detail = _describe_item(sa, item)
         rows.append(
             {

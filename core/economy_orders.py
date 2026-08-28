@@ -14,12 +14,17 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from core import email_notifications
 from core.financials import SUBSCRIBER_TIERS, credit_pack_quote
-from core.payments import CheckoutNotFound, CheckoutRequest, PaymentError, get_payment_gateway
+from core.payments import (
+    CheckoutNotFound,
+    CheckoutRequest,
+    PaymentError,
+    get_payment_gateway,
+)
 from persistence import get_economy_persistence
 
 logger = logging.getLogger("core.economy_orders")
@@ -271,28 +276,29 @@ async def fail_order(order_id: str, reason: str) -> dict[str, Any] | None:
     )
 
 
-async def get_order_status(user_id: str, order_id: str, *, sync: bool = True) -> dict[str, Any]:
-    """Return the order; if still open, reconcile with the provider first."""
-    persistence = get_economy_persistence()
-    if persistence is None:
-        raise OrderError("Payments are not configured")
-
-    order = await persistence.get_payment_order(order_id)
-    if not order:
-        raise OrderNotFound(f"Order '{order_id}' not found")
-    if str(order["user_id"]) != user_id:
-        raise OrderForbidden("Order does not belong to the current user")
-
-    if order.get("status") in ("succeeded", "failed", "cancelled"):
-        return order
-
-    gateway = get_payment_gateway()
-    session_id = order.get("provider_session_id")
-    if not (sync and gateway and session_id):
-        return order
+async def _reconcile_order_with_provider(
+    order: dict[str, Any],
+    *,
+    persistence: Any,
+    gateway: Any,
+) -> dict[str, Any]:
+    """Move one open order to the provider's durable lifecycle state."""
+    order_id = str(order.get("id") or "")
+    session_id = str(order.get("provider_session_id") or "").strip()
+    if not order_id:
+        raise OrderError("Payment order is missing its id")
+    if not session_id:
+        return await persistence.update_payment_order(
+            order_id,
+            {
+                "status": "failed",
+                "failure_reason": "Checkout session was not created at the payment provider.",
+                "completed_at": _utc_now(),
+            },
+        )
 
     try:
-        status = await gateway.retrieve_checkout(str(session_id))
+        status = await gateway.retrieve_checkout(session_id)
     except CheckoutNotFound:
         return await persistence.update_payment_order(
             order_id,
@@ -341,6 +347,93 @@ async def get_order_status(user_id: str, order_id: str, *, sync: bool = True) ->
     return await fulfill_order(order_id)
 
 
+async def reconcile_stale_payment_orders(
+    *,
+    older_than_minutes: int = 30,
+    limit: int = 50,
+) -> dict[str, int]:
+    """Reconcile abandoned checkouts without requiring a client status poll.
+
+    Provider reads are bounded and fail open. Paid orders still flow through
+    the atomic fulfillment RPC, so concurrent webhook/poll/sweeper completion
+    can grant credits only once.
+    """
+    persistence = get_economy_persistence()
+    gateway = get_payment_gateway()
+    stats = {
+        "checked": 0,
+        "succeeded": 0,
+        "cancelled": 0,
+        "failed": 0,
+        "open": 0,
+        "transient_errors": 0,
+    }
+    if persistence is None or gateway is None:
+        return stats
+    list_open = getattr(persistence, "list_open_payment_orders", None)
+    if not callable(list_open):
+        return stats
+    cutoff = (
+        datetime.now(timezone.utc)
+        - timedelta(minutes=max(1, int(older_than_minutes)))
+    ).isoformat()
+    orders = await list_open(
+        updated_before=cutoff,
+        limit=max(1, min(int(limit), 200)),
+    )
+    for order in orders:
+        if str(order.get("provider") or gateway.name) != gateway.name:
+            continue
+        stats["checked"] += 1
+        try:
+            reconciled = await _reconcile_order_with_provider(
+                order,
+                persistence=persistence,
+                gateway=gateway,
+            )
+        except PaymentError as exc:
+            stats["transient_errors"] += 1
+            logger.warning(
+                "payment_order_reconcile_provider_failed order=%s error_type=%s",
+                str(order.get("id") or ""),
+                type(exc).__name__,
+            )
+            continue
+        final_status = str(reconciled.get("status") or "").lower()
+        if final_status in {"succeeded", "cancelled", "failed"}:
+            stats[final_status] += 1
+        else:
+            stats["open"] += 1
+    return stats
+
+
+async def get_order_status(user_id: str, order_id: str, *, sync: bool = True) -> dict[str, Any]:
+    """Return the order; if still open, reconcile with the provider first."""
+    persistence = get_economy_persistence()
+    if persistence is None:
+        raise OrderError("Payments are not configured")
+
+    order = await persistence.get_payment_order(order_id)
+    if not order:
+        raise OrderNotFound(f"Order '{order_id}' not found")
+    if str(order["user_id"]) != user_id:
+        raise OrderForbidden("Order does not belong to the current user")
+
+    if order.get("status") in ("succeeded", "failed", "cancelled"):
+        return order
+
+    gateway = get_payment_gateway()
+    session_id = order.get("provider_session_id")
+    if not (sync and gateway and session_id):
+        return order
+
+    return await _reconcile_order_with_provider(
+        order,
+        persistence=persistence,
+        gateway=gateway,
+    )
+
+
 async def handle_webhook(payload: bytes, signature: str) -> dict[str, Any]:
     """Verify a provider webhook and fulfill the referenced order if paid.
 
@@ -380,12 +473,13 @@ async def handle_webhook(payload: bytes, signature: str) -> dict[str, Any]:
 
 
 __all__ = [
+    "OrderError",
+    "OrderForbidden",
+    "OrderNotFound",
     "create_checkout_order",
-    "fulfill_order",
     "fail_order",
+    "fulfill_order",
     "get_order_status",
     "handle_webhook",
-    "OrderError",
-    "OrderNotFound",
-    "OrderForbidden",
+    "reconcile_stale_payment_orders",
 ]

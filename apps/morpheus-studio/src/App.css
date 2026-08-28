@@ -14465,81 +14465,6 @@ button.outline-section-item {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
-.schema-update-card {
-  width: min(100%, 460px);
-  margin-bottom: 12px;
-  padding: 12px 14px;
-  border: 1px solid rgba(189, 132, 255, 0.32);
-  border-radius: 10px;
-  background: linear-gradient(
-    180deg,
-    rgba(189, 132, 255, 0.12) 0%,
-    rgba(189, 132, 255, 0.04) 100%
-  );
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.schema-update-card-header {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: rgba(214, 183, 255, 0.92);
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-
-.schema-update-card-copy {
-  color: var(--text-primary);
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-.schema-update-card-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.schema-update-card-button {
-  min-height: 30px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 12px;
-  border: 1px solid rgba(189, 132, 255, 0.5);
-  border-radius: 999px;
-  background: rgba(189, 132, 255, 0.18);
-  color: var(--text-primary);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease;
-}
-
-.schema-update-card-button:hover:not(:disabled) {
-  background: rgba(189, 132, 255, 0.28);
-  border-color: rgba(189, 132, 255, 0.7);
-}
-
-.schema-update-card-button:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.schema-update-card-button .is-spinning {
-  animation: schema-update-spin 0.9s linear infinite;
-}
-
-@keyframes schema-update-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 .checkpoint-card-mobile {
   width: 100%;
   box-sizing: border-box;
@@ -15156,13 +15081,15 @@ button.outline-section-item {
 
 .agent-input-wrapper {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
   align-items: end;
 }
 
 .agent-input {
   flex: 1;
+  min-width: 0;
+  width: 100%;
   /* Two lines, not one and a half. At 50px the box was shorter than its
      own placeholder, so the second line was sliced through the middle
      (measured live: 54px of room for 79px of text). */
@@ -17651,27 +17578,6 @@ button.outline-section-item {
   .creativity-grid {
     grid-template-columns: 1fr;
   }
-}
-
-.storyboard-panel.is-hero {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px rgba(101, 211, 255, 0.3), 0 18px 42px rgba(0, 0, 0, 0.32);
-}
-
-.storyboard-panel-hero-mark {
-  position: absolute;
-  z-index: 4;
-  top: 9px;
-  left: 9px;
-  padding: 4px 8px;
-  border-radius: 999px;
-  background: var(--accent);
-  color: #06101a;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 8px;
-  font-weight: 700;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
 }
 
 .timeline-beat-slot {

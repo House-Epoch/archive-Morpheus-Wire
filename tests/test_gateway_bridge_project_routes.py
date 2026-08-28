@@ -227,7 +227,17 @@ def test_bridge_normalize_project_scopes_accepts_comic_and_coerces_unknowns() ->
     assert normalize([], "") == ["film"]
 
 
-def test_bridge_create_project_accepts_comic_and_forwards_scopes(tmp_path: Path) -> None:
+def test_bridge_create_project_accepts_comic_and_forwards_scopes(
+    tmp_path: Path, monkeypatch
+) -> None:
+    async def allow_open_balance(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        return {"allowed": True}
+
+    monkeypatch.setattr(
+        gateway_bridge_projects,
+        "require_project_open_balance",
+        allow_open_balance,
+    )
     script = tmp_path / "scripts" / "create_project.py"
     script.parent.mkdir(parents=True)
     # Stand-in for the real create-project subprocess: records its argv.
@@ -270,7 +280,17 @@ def test_bridge_create_project_accepts_comic_and_forwards_scopes(tmp_path: Path)
     assert "--project-scope" not in argv
 
 
-def test_bridge_create_project_sanitizes_subprocess_failure(tmp_path: Path) -> None:
+def test_bridge_create_project_sanitizes_subprocess_failure(
+    tmp_path: Path, monkeypatch
+) -> None:
+    async def allow_open_balance(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        return {"allowed": True}
+
+    monkeypatch.setattr(
+        gateway_bridge_projects,
+        "require_project_open_balance",
+        allow_open_balance,
+    )
     script = tmp_path / "scripts" / "create_project.py"
     script.parent.mkdir(parents=True)
     script.write_text(
@@ -956,19 +976,27 @@ def test_bridge_list_projects_bounds_optional_pipeline_job_lookup(
 
 def test_bridge_select_project_hydrates_without_starting_runtime(tmp_path: Path) -> None:
     calls: dict[str, Any] = {}
+    background: list[asyncio.Task[Any]] = []
     project_dir = tmp_path / "owner_1" / "project_1"
     project_dir.mkdir(parents=True)
     (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
 
-    deps = _deps(tmp_path, calls)
+    deps = _deps(
+        tmp_path,
+        calls,
+        schedule_background=lambda coro: background.append(asyncio.create_task(coro)),
+    )
 
-    result = asyncio.run(
-        gateway_bridge_projects.bridge_select_project(
+    async def run() -> dict[str, Any]:
+        result = await gateway_bridge_projects.bridge_select_project(
             "project_1",
             object(),
             deps=deps,
         )
-    )
+        await asyncio.gather(*background)
+        return result
+
+    result = asyncio.run(run())
 
     assert result == {
         "projectId": "project_1",
@@ -1012,11 +1040,13 @@ def test_workspace_refresh_coalesces_select_and_workspace_requests(tmp_path: Pat
         calls["hydrate"] = calls.get("hydrate", 0) + 1
         await asyncio.sleep(0.02)
 
+    background: list[asyncio.Task[Any]] = []
     deps = _deps(
         tmp_path,
         calls,
         media_mirror=TrackingMirror(),
         should_force_cloud_scaffold=lambda: True,
+        schedule_background=lambda coro: background.append(asyncio.create_task(coro)),
     )
     deps = dataclasses.replace(deps, hydrate_project_assets_for_replica=hydrate)
     gateway_bridge_projects._workspace_refreshed_at.clear()
@@ -1031,6 +1061,7 @@ def test_workspace_refresh_coalesces_select_and_workspace_requests(tmp_path: Pat
                 "project_1", project_dir, "owner_1", deps=deps
             ),
         )
+        await asyncio.gather(*background)
 
     asyncio.run(run())
 

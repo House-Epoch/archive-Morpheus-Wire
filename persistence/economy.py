@@ -260,9 +260,12 @@ class Economy(Usage):
             for row in page:
                 metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
                 attributed = str(metadata.get("project_id") or "").strip()
+                metadata_pipeline_job_id = str(metadata.get("pipeline_job_id") or "").strip()
                 reference_id = str(row.get("reference_id") or "").strip()
                 reference_kind = str(row.get("reference_kind") or "").strip()
-                if not attributed and reference_kind == "pipeline_job" and ":" in reference_id:
+                if not attributed and ":" in metadata_pipeline_job_id:
+                    attributed = metadata_pipeline_job_id.split(":", 1)[0]
+                elif not attributed and reference_kind == "pipeline_job" and ":" in reference_id:
                     attributed = reference_id.split(":", 1)[0]
                 elif not attributed and reference_kind == "project":
                     attributed = reference_id
@@ -735,6 +738,24 @@ class Economy(Usage):
             columns=PAYMENT_ORDER_COLUMNS,
         )
         return rows[0] if rows else None
+
+    async def list_open_payment_orders(
+        self,
+        *,
+        updated_before: str,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        """Return a bounded oldest-first batch of stale, non-terminal orders."""
+        return await self.select_rows(
+            PAYMENT_ORDERS_TABLE,
+            filters={
+                "status": "in.(pending,processing)",
+                "updated_at": f"lt.{updated_before}",
+                "order": "updated_at.asc",
+                "limit": str(max(1, min(int(limit), 200))),
+            },
+            columns=PAYMENT_ORDER_COLUMNS,
+        )
 
     async def update_payment_order(
         self,

@@ -32,7 +32,11 @@ if str(APP_DIR) not in sys.path:
 if not os.getenv("MORPHEUSWIRE_TESTBED_DOTENV_LOADED"):
     # The terminal envelope deliberately reads exactly one dotenv file.  It
     # does not inherit the direct runner's historical .env.local override.
-    load_dotenv(APP_DIR / ".env", override=False)
+    # Respect the process-wide dotenv fence as well: the offline pytest harness
+    # uses it to prevent a later import from silently restoring live database
+    # credentials after they have been removed.
+    if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
+        load_dotenv(APP_DIR / ".env", override=False)
     os.environ["MORPHEUSWIRE_TESTBED_DOTENV_LOADED"] = "1"
 
 from core.vendor_pins import vendor_status

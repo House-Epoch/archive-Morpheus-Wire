@@ -1771,9 +1771,9 @@ export function TimelineBar() {
           await API.timeline.selectHeroFrame(currentProject.id, beatSet.beatId, frame.id);
           const snapshot = await API.workspace.get(currentProject.id);
           hydrateWorkspace(snapshot);
-          showActionStatus(`Beat ${beatSet.sequence} hero selected`, 2200);
+          showActionStatus(`Beat ${beatSet.sequence} frame selected`, 2200);
         } catch (error) {
-          toast.error('Could not select timeline hero', {
+          toast.error('Could not select timeline frame', {
             description: error instanceof Error ? error.message : undefined,
           });
         }

@@ -81,14 +81,26 @@ def _pipeline_with_empty_ages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     graph = pipeline._graph()
     cast = graph.cast[0]
-    graph.ages.append(
-        CastAgeNode(
-            age_id=f"age_{cast.cast_id}_{AGE_ID}",
-            cast_id=cast.cast_id,
-            source_age_id=AGE_ID,
-            label="Elder",
-            states=list(cast.states),
-        )
+    # The first/only authored age is deliberately the base identity alias.
+    # Give the cast a real base period before the elder period so this fixture
+    # exercises the generated age-plate branch instead of the alias shortcut.
+    graph.ages.extend(
+        [
+            CastAgeNode(
+                age_id=f"age_{cast.cast_id}_default",
+                cast_id=cast.cast_id,
+                source_age_id="default",
+                label="Default",
+                states=list(cast.states),
+            ),
+            CastAgeNode(
+                age_id=f"age_{cast.cast_id}_{AGE_ID}",
+                cast_id=cast.cast_id,
+                source_age_id=AGE_ID,
+                label="Elder",
+                states=list(cast.states),
+            ),
+        ]
     )
     pipeline._save_graph()
     runtime = _runtime(pipeline)

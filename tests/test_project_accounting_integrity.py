@@ -12,6 +12,9 @@ from web import economy_api
 
 
 MIGRATION = Path("supabase/migrations/20260812120000_project_accounting_integrity.sql")
+MEDIA_ITEM_MIGRATION = Path(
+    "supabase/migrations/20260828060000_attribute_media_items_to_project_spend.sql"
+)
 
 
 def test_migration_stamps_project_ledger_and_repairs_pgcrypto_search_path() -> None:
@@ -23,6 +26,14 @@ def test_migration_stamps_project_ledger_and_repairs_pgcrypto_search_path() -> N
     assert "greatest(0, -coalesce(sum(credits), 0))" in sql
     assert "set search_path to public, extensions" in sql
     assert "grant execute on function public.morpheuswire_project_credit_spend" in sql
+
+
+def test_media_item_migration_attributes_metadata_pipeline_job_id() -> None:
+    sql = MEDIA_ITEM_MIGRATION.read_text(encoding="utf-8").lower()
+
+    assert "metadata ->> 'pipeline_job_id'" in sql
+    assert "split_part(metadata ->> 'pipeline_job_id', ':', 1)" in sql
+    assert "create function public.morpheuswire_project_credit_spend" in sql
 
 
 def test_retry_holds_are_matched_to_attempt_windows_not_newest_key() -> None:
@@ -172,21 +183,34 @@ def test_project_spend_falls_back_to_every_paged_ledger_transaction() -> None:
                         "metadata": {},
                     }
                     for _ in range(500)
+                ] + [{
+                    "credits": -23,
+                    "reference_kind": "media_item",
+                    "reference_id": "item-hold-a",
+                    "metadata": {"pipeline_job_id": "project-a:video_generation"},
+                }]
+            if offset == 500:
+                return [
+                    {
+                        "credits": 12,
+                        "reference_kind": "media_item",
+                        "reference_id": "item-refund-a",
+                        "metadata": {"pipeline_job_id": "project-a:video_generation"},
+                    },
+                    {
+                        "credits": 34,
+                        "reference_kind": "pipeline_job",
+                        "reference_id": "project-a:frames",
+                        "metadata": {},
+                    },
+                    {
+                        "credits": -99,
+                        "reference_kind": "pipeline_job",
+                        "reference_id": "project-b:frames",
+                        "metadata": {},
+                    },
                 ]
-            return [
-                {
-                    "credits": 34,
-                    "reference_kind": "pipeline_job",
-                    "reference_id": "project-a:frames",
-                    "metadata": {},
-                },
-                {
-                    "credits": -99,
-                    "reference_kind": "pipeline_job",
-                    "reference_id": "project-b:frames",
-                    "metadata": {},
-                },
-            ]
+            return []
 
     persistence = StubEconomy()
     result = asyncio.run(
@@ -194,10 +218,10 @@ def test_project_spend_falls_back_to_every_paged_ledger_transaction() -> None:
     )
 
     assert persistence.offsets == [0, 500]
-    assert result["debited_credits"] == 17_500
-    assert result["credited_credits"] == 34
-    assert result["net_credits"] == 17_466
-    assert result["transaction_count"] == 501
+    assert result["debited_credits"] == 17_523
+    assert result["credited_credits"] == 46
+    assert result["net_credits"] == 17_477
+    assert result["transaction_count"] == 503
 
 
 def test_failed_attempt_bills_only_storage_backed_outputs() -> None:

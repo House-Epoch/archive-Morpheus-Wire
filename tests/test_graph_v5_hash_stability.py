@@ -117,6 +117,23 @@ generated. ``authoring_hash`` is therefore UNCHANGED by this re-stamp -- it is
 byte-identical to the pre-drift value recorded above, and that identity is the
 proof the leak is closed rather than merely re-baselined. Only ``content_hash``
 moves, because the file genuinely gained a field.
+
+Re-stamped since, deliberately:
+
+    frames[].reuse_of_frame_id
+    frames[].reuse_same
+    frames[].reuse_difference
+
+    pre-drift content_hash:   f7663c51ca56db1e6b2f27c3be6d7bbeb8b1a29d2a1bfd443da2ea4fb58c984b
+    pre-drift authoring_hash: 7c8c03f0ea20c2730917a50a83eaa4f81329b8cb3cb1384ce137feeeba64d469
+
+Story Atom authors continuity reuse explicitly: the prior picture identity,
+the similarity percentage, and the precise delta are provider-facing creative
+instructions. Unlike generated artifact paths, changing these fields can
+change the paid output, so they intentionally remain inside the authoring hash.
+Existing spend authorization must be refreshed when this authored direction
+changes. Re-stamping records that schema migration and restores the frozen
+checkpoint guard for subsequent accidental drift.
 """
 from __future__ import annotations
 
