@@ -277,11 +277,12 @@ def test_bridge_media_signed_url_preserves_project_asset_content_type(monkeypatc
                 }
             return None
 
-        async def create_signed_url(self, bucket, object_path, *, expires_in=None, response_content_type=None):
+        async def create_signed_url(self, bucket, object_path, *, expires_in=None, response_content_type=None, **kwargs):
             signed_payload["bucket"] = bucket
             signed_payload["object_path"] = object_path
             signed_payload["expires_in"] = expires_in
             signed_payload["response_content_type"] = response_content_type
+            signed_payload.update(kwargs)
             return "https://example.supabase.co/storage/v1/object/sign/project-assets/project_1/video/clips/frame_001.mp4?token=abc&response-content-type=video%2Fmp4"
 
     monkeypatch.setattr(web_gateway, "require_authenticated_user", fake_require_authenticated_user)
@@ -346,11 +347,12 @@ def test_bridge_media_signed_url_resolves_prop_variant_project_asset(monkeypatch
                 }
             return None
 
-        async def create_signed_url(self, bucket, object_path, *, expires_in=None, response_content_type=None):
+        async def create_signed_url(self, bucket, object_path, *, expires_in=None, response_content_type=None, **kwargs):
             signed_payload["bucket"] = bucket
             signed_payload["object_path"] = object_path
             signed_payload["expires_in"] = expires_in
             signed_payload["response_content_type"] = response_content_type
+            signed_payload.update(kwargs)
             return "https://example.supabase.co/storage/v1/object/sign/project-assets/project_1/props/variants/prop_radio_radio_active.png?token=abc"
 
     monkeypatch.setattr(web_gateway, "require_authenticated_user", fake_require_authenticated_user)
@@ -363,6 +365,11 @@ def test_bridge_media_signed_url_resolves_prop_variant_project_asset(monkeypatch
             object(),
             kind="props",
             filename="prop_radio_radio_active.png",
+            width=320,
+            height=180,
+            resize="cover",
+            quality=70,
+            format="webp",
         )
     )
 
@@ -376,6 +383,11 @@ def test_bridge_media_signed_url_resolves_prop_variant_project_asset(monkeypatch
         "object_path": "project_1/props/variants/prop_radio_radio_active.png",
         "expires_in": 3600,
         "response_content_type": "image/png",
+        "width": 320,
+        "height": 180,
+        "resize": "cover",
+        "quality": 70,
+        "output_format": "webp",
     }
 
 

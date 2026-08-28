@@ -168,11 +168,21 @@ async def bridge_media_signed_url(
                         break
             if row and row.get("storage_bucket") and row.get("storage_object_path"):
                 try:
+                    sign_kwargs: dict[str, Any] = {
+                        "expires_in": ttl_seconds,
+                        "response_content_type": str(row.get("content_type") or "") or None,
+                    }
+                    # Indexed project assets are the normal path for generated
+                    # frames. This branch used to discard the thumbnail
+                    # transform requested by Studio, returning the original
+                    # multi-megabyte PNG while the user waited on a 248x78
+                    # timeline tile.
+                    if any(value is not None for value in transform_kwargs.values()):
+                        sign_kwargs.update(transform_kwargs)
                     signed = await persistence.create_signed_url(
                         row["storage_bucket"],
                         row["storage_object_path"],
-                        expires_in=ttl_seconds,
-                        response_content_type=str(row.get("content_type") or "") or None,
+                        **sign_kwargs,
                     )
                     return {
                         "url": signed,
