@@ -16217,6 +16217,40 @@ button.outline-section-item {
   backdrop-filter: blur(12px);
 }
 
+.timeline-clip-glass-playhead {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 4;
+  width: 82px;
+  height: 82px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0 0 5px;
+  transform: translate(-50%, -50%);
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  border-radius: 50%;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.2), rgba(108, 211, 255, 0.09));
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  color: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  cursor: pointer;
+  transition: transform 160ms ease, background 160ms ease, border-color 160ms ease;
+}
+
+.timeline-clip-glass-playhead:hover {
+  transform: translate(-50%, -50%) scale(1.06);
+  border-color: rgba(123, 218, 255, 0.68);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.26), rgba(108, 211, 255, 0.16));
+}
+
+.timeline-clip-glass-playhead:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 4px;
+}
+
 .timeline-clip-nav-previous { left: 14px; }
 .timeline-clip-nav-next { right: 14px; }
 

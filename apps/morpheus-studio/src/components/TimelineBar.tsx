@@ -40,7 +40,7 @@ import {
   videoClipProgressLabel,
   type VideoClipSegment,
 } from '../lib/videoClipSegments';
-import { DualClipPlayer } from './DualClipPlayer';
+import { DualClipPlayer, type DualClipPlayerHandle } from './DualClipPlayer';
 
 // React Compiler note: this timeline surface is large and highly stateful, so
 // the compiler bails on optimizing it wholesale. That means its otherwise
@@ -295,6 +295,7 @@ export function TimelineBar() {
   });
   const [activeClipFrameId, setActiveClipFrameId] = useState<string | null>(null);
   const [clipPlaythroughEnabled, setClipPlaythroughEnabled] = useState(false);
+  const [clipPreviewPaused, setClipPreviewPaused] = useState(false);
   const [measuredTimelineHeight, setMeasuredTimelineHeight] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const timelineBarRef = useRef<HTMLDivElement>(null);
@@ -312,6 +313,7 @@ export function TimelineBar() {
   const draftTimingsRef = useRef<Record<string, FrameTimingDraft>>({});
   const resizeStateRef = useRef<ResizeState | null>(null);
   const heroPersistTimersRef = useRef<Map<string, number>>(new Map());
+  const clipPreviewPlayerRef = useRef<DualClipPlayerHandle>(null);
 
   useEffect(() => {
     draftTimingsRef.current = draftTimings;
@@ -786,6 +788,7 @@ export function TimelineBar() {
     }
     setTimelineSelection(segment.anchor.id);
     setClipPlaythroughEnabled(false);
+    setClipPreviewPaused(false);
     setActiveClipFrameId(segment.anchor.id);
   }, [setTimelineSelection, videoClipSegments]);
 
@@ -820,6 +823,7 @@ export function TimelineBar() {
   const closeClipModal = useCallback(() => {
     setActiveClipFrameId(null);
     setClipPlaythroughEnabled(false);
+    setClipPreviewPaused(false);
   }, []);
 
   const startVideoPlaythrough = useCallback((frameId?: string) => {
@@ -2183,6 +2187,7 @@ export function TimelineBar() {
                   <ChevronLeft size={28} />
                 </button>
                 <DualClipPlayer
+                  ref={clipPreviewPlayerRef}
                   current={{
                     src: activeClipFrame.videoUrl,
                     poster: activeClipSegment?.posterUrl || activeClipFrame.imageUrl,
@@ -2205,8 +2210,21 @@ export function TimelineBar() {
                   autoPlay
                   className="timeline-clip-player-stack"
                   playerClassName="timeline-clip-player"
+                  onPlay={() => setClipPreviewPaused(false)}
+                  onPause={() => setClipPreviewPaused(true)}
                   onEnded={clipPlaythroughEnabled ? continuePlayableClip : undefined}
                 />
+                {clipPreviewPaused ? (
+                  <button
+                    type="button"
+                    className="timeline-clip-glass-playhead"
+                    onClick={() => clipPreviewPlayerRef.current?.play()}
+                    aria-label={`Resume ${activeClipLabel.toLowerCase()}`}
+                    title="Resume clip"
+                  >
+                    <Play size={34} fill="currentColor" />
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="timeline-clip-nav-btn timeline-clip-nav-next"
