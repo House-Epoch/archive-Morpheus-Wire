@@ -275,14 +275,17 @@ CLAIM_PREREQUISITE_REPORT_INTERVAL_SECONDS = max(
     0.0,
     float(os.getenv("MORPHEUSWIRE_WORKER_CLAIM_PREREQUISITE_REPORT_INTERVAL_SECONDS") or "300"),
 )
-# Default 10 min for most phases. Phase 5 includes Story Atom stage 4 (waves
-# 6-8 / package) before the still render, and that authoring pass has been
-# measured at ~51 min on a real film. The old 35 min default reaped a healthy
-# job short of pipeline.media.cli --render frames, so Replicate saw nothing.
+# The worker is the outer circuit breaker. Keep its default beyond Story Atom's
+# 3600 s subprocess timeout so the child can finish provider-level timeouts and
+# retries, persist its checkpoint, and report a classified failure itself. The
+# previous 600 s default raced the provider client's own 600 s request timeout
+# and could kill healthy authoring at the exact moment recovery should begin.
+# Phase 5 has a separate, longer window because stage 4 has been measured at
+# ~51 min on a real film before still rendering begins.
 # Override with MORPHEUSWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS_PHASE5.
 STUCK_PROGRESS_REQUEUE_SECONDS = max(
     0.0,
-    float(os.getenv("MORPHEUSWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS") or "600"),
+    float(os.getenv("MORPHEUSWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS") or "3900"),
 )
 STUCK_PROGRESS_REQUEUE_SECONDS_PHASE5 = max(
     0.0,

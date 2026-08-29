@@ -5,6 +5,7 @@ import inspect
 import json
 from pathlib import Path
 
+from pipeline.storyatom import adapter as storyatom_adapter
 from workers import supabase_pipeline_worker as worker
 
 
@@ -13,6 +14,10 @@ from workers import supabase_pipeline_worker as worker
 # with worker.ORCHESTRATOR_PATH -- these three used to assert that shape and
 # died on AttributeError before checking anything.
 BRIDGE_PREFIX = ["-m", "pipeline.ensemble.worker_bridge"]
+
+
+def test_outer_stuck_watchdog_outlives_storyatom_subprocess_timeout() -> None:
+    assert worker.STUCK_PROGRESS_REQUEUE_SECONDS > storyatom_adapter.DEFAULT_TIMEOUT_SECONDS
 
 
 def test_stalled_authoring_recovery_persists_storyatom_store_checkpoint() -> None:
