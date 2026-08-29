@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 from pathlib import Path
 
@@ -12,6 +13,15 @@ from workers import supabase_pipeline_worker as worker
 # with worker.ORCHESTRATOR_PATH -- these three used to assert that shape and
 # died on AttributeError before checking anything.
 BRIDGE_PREFIX = ["-m", "pipeline.ensemble.worker_bridge"]
+
+
+def test_stalled_authoring_recovery_persists_storyatom_store_checkpoint() -> None:
+    source = inspect.getsource(worker._run_claimed_job_body)
+    recovery_start = source.index("Saving checkpoint after stalled-job recovery")
+    recovery_end = source.index("worker_stuck_progress_sync_failed", recovery_start)
+    recovery_sync = source[recovery_start:recovery_end]
+
+    assert "include_story_atom_store=True" in recovery_sync
 
 
 def test_pipeline_row_projection_falls_back_only_for_missing_fence_columns() -> None:

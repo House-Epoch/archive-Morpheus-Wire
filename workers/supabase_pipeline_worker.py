@@ -9471,6 +9471,15 @@ async def _run_claimed_job_body(
 
                     await persistence.sync_project_tree(
                         project_dir,
+                        # The stalled child has been terminated and both
+                        # output pumps have joined above, so Story Atom no
+                        # longer has SQLite open.  Its store.db is the
+                        # authoritative wave checkpoint; omitting it here
+                        # hydrates only agent JSON on the next claim and
+                        # deterministically replays the same scopes forever.
+                        # Live periodic syncs intentionally keep the default
+                        # false while the child may still be writing.
+                        include_story_atom_store=True,
                         heartbeat=_stuck_sync_heartbeat,
                         heartbeat_interval_seconds=30.0,
                     )
