@@ -161,7 +161,7 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
     @router.get("/api/projects/{project_id}/storyboard/images.zip")
     async def download_project_frame_images(project_id: str) -> FileResponse:
         project_dir = deps.assert_project(project_id)
-        await deps.refresh_project_scaffold(project_id, force=True)
+        await deps.refresh_project_scaffold(project_id)
         snapshot = deps.workspace_snapshot(project_id)
         frames = _ordered_snapshot_frames(snapshot)
         entries: list[ArchiveEntry] = []
@@ -247,7 +247,7 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
         already accounted for.
         """
         project_dir = deps.assert_project(project_id)
-        await deps.refresh_project_scaffold(project_id, force=True)
+        await deps.refresh_project_scaffold(project_id)
         snapshot = deps.workspace_snapshot(project_id)
         frames = _ordered_snapshot_frames(snapshot)
         read_asset = _snapshot_asset_reader(project_dir)
@@ -324,7 +324,7 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
         tabs.
         """
         project_dir = deps.assert_project(project_id)
-        await deps.refresh_project_scaffold(project_id, force=True)
+        await deps.refresh_project_scaffold(project_id)
         snapshot = deps.workspace_snapshot(project_id)
         entries = _production_entity_entries(project_dir)
         if not entries:
@@ -395,7 +395,7 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
         this deliverable.
         """
         project_dir = deps.assert_project(project_id)
-        await deps.refresh_project_scaffold(project_id, force=True)
+        await deps.refresh_project_scaffold(project_id)
         snapshot = deps.workspace_snapshot(project_id)
         pages = sorted(
             [
@@ -503,7 +503,11 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
         )
 
         project_dir = deps.assert_project(project_id)
-        await deps.refresh_project_scaffold(project_id, force=True)
+        # Output polling already keeps the scaffold fresh. Forcing another
+        # cloud hydrate here added up to 25 seconds before ffmpeg even began;
+        # write_ephemeral_video_export fetches any clip files that are actually
+        # missing from the local tree.
+        await deps.refresh_project_scaffold(project_id)
         video_scopes = [
             item
             for item in project_scopes_from_config(read_onboarding_config(project_dir))
@@ -535,7 +539,7 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
     @router.get("/api/projects/{project_id}/video/clips.zip")
     async def download_project_video_clips(project_id: str) -> FileResponse:
         project_dir = deps.assert_project(project_id)
-        await deps.refresh_project_scaffold(project_id, force=True)
+        await deps.refresh_project_scaffold(project_id)
         snapshot = deps.workspace_snapshot(project_id)
         frames = sorted(
             [

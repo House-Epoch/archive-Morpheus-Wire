@@ -1,6 +1,7 @@
 """A logical clip aliased to several frames must enter final export once."""
 from __future__ import annotations
 
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -216,6 +217,7 @@ async def test_ephemeral_download_stitches_to_temp_not_project_storage(
     dest = tmp_path / "download"
     dest.mkdir()
     captured = {}
+    request_thread_id = threading.get_ident()
 
     monkeypatch.setattr(
         media_export,
@@ -240,6 +242,7 @@ async def test_ephemeral_download_stitches_to_temp_not_project_storage(
         return []
 
     def _export(_project_dir, *, project_id, ordered_clip_paths, variant, output_dir=None):
+        captured["thread_id"] = threading.get_ident()
         captured["ordered"] = [path.relative_to(tmp_path).as_posix() for path in ordered_clip_paths]
         captured["output_dir"] = str(output_dir)
         assembled = dest / "film.mp4"
@@ -255,5 +258,6 @@ async def test_ephemeral_download_stitches_to_temp_not_project_storage(
     assert captured["hydrated"] == ["video/clips/clip_A.mp4", "video/clips/clip_B.mp4"]
     assert captured["ordered"] == ["video/clips/clip_A.mp4", "video/clips/clip_B.mp4"]
     assert captured["output_dir"] == str(dest)
+    assert captured["thread_id"] != request_thread_id
     assert assembled.read_bytes() == b"mp4-bytes"
     assert not (tmp_path / "video" / "export").exists()

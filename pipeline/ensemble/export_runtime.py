@@ -195,7 +195,11 @@ def export_ordered_clips(
                 "-r", "24",
                 "-frames:v", str(frame_count),
                 "-c:v", "libx264",
-                "-preset", "medium",
+                # This is a delivery assembly of already-generated media, not
+                # a mezzanine master. CRF preserves the visual target while a
+                # veryfast preset avoids serially spending minutes per film on
+                # compression efficiency that users do not see.
+                "-preset", "veryfast",
                 "-crf", "18",
                 "-pix_fmt", "yuv420p",
                 "-c:a", "aac",

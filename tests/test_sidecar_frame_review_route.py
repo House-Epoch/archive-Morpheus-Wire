@@ -146,7 +146,7 @@ def test_frame_review_downloads_frame_images_zip(tmp_path: Path) -> None:
     assert index["projectId"] == "project-a"
     assert index["imageCount"] == 1
     assert index["missingCount"] == 0
-    assert side_effects == [("refresh", "project-a")]
+    assert side_effects == [("refresh", None)]
 
 
 def _frames_snapshot(frames: list[dict[str, Any]]) -> dict[str, Any]:
@@ -272,7 +272,7 @@ def test_frame_review_downloads_paged_storyboard_pdf(tmp_path: Path) -> None:
     assert "Demo_Project_storyboard.pdf" in response.headers["content-disposition"]
     # Six frames per sheet: seven frames spill onto a second sheet.
     assert len(PdfReader(io.BytesIO(response.content)).pages) == 2
-    assert side_effects == [("refresh", "project-a")]
+    assert side_effects == [("refresh", None)]
 
 
 def test_frame_review_storyboard_pdf_skips_frames_with_no_rendered_image(tmp_path: Path) -> None:
@@ -382,7 +382,7 @@ def test_frame_review_downloads_video_clips_zip(tmp_path: Path) -> None:
     assert index["projectId"] == "project-a"
     assert index["clipCount"] == 1
     assert index["missingCount"] == 0
-    assert side_effects == [("refresh", "project-a")]
+    assert side_effects == [("refresh", None)]
 
 
 def test_frame_review_downloads_final_film(tmp_path: Path, monkeypatch) -> None:
@@ -413,4 +413,4 @@ def test_frame_review_downloads_final_film(tmp_path: Path, monkeypatch) -> None:
     assert response.headers["content-type"] == "video/mp4"
     assert "attachment" in response.headers.get("content-disposition", "")
     assert response.content == b"assembled-mp4"
-    assert side_effects == [("refresh", "project-a")]
+    assert side_effects == [("refresh", None)]

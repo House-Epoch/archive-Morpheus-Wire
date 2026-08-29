@@ -7,6 +7,7 @@ the retired narrative graph v5.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -481,7 +482,11 @@ async def write_ephemeral_video_export(
         raise ExportRuntimeError(
             "rendered clip files are unavailable: " + ", ".join(missing_files)
         )
-    result = export_ordered_clips(
+    # FFmpeg assembly is CPU-bound and synchronous. Running it on the ASGI
+    # event loop made the entire project sidecar appear frozen for the full
+    # export duration (including progress/status reads from the same UI).
+    result = await asyncio.to_thread(
+        export_ordered_clips,
         project_dir,
         project_id=project_dir.name,
         ordered_clip_paths=[project_dir / rel for rel in plan.rels],
