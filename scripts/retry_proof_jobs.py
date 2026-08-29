@@ -35,6 +35,18 @@ DROP_PAYLOAD_KEYS = (
     "cancelRequested",
     "cancelled_at",
     "stuckRecoveryCount",
+    "stuckRecoveryLimit",
+    "stuck_recovery_count",
+    "stuck_recovery_limit",
+    "stuck_recovery_exhausted",
+    "stuck_requeued_at",
+    "stuck_requeued_by",
+    "stuck_requeue_reason",
+    "stuck_idle_seconds",
+    "stuck_threshold_seconds",
+    "stuck_signature",
+    "rehydrate_hint",
+    "semanticWatchdog",
 )
 
 
