@@ -231,11 +231,13 @@ HOP_BY_HOP_HEADERS = {
 }
 HTTP_CLIENT_TIMEOUT = httpx.Timeout(connect=5.0, read=15.0, write=15.0, pool=15.0)
 HTTP_CLIENT_LIMITS = httpx.Limits(max_connections=100, max_keepalive_connections=20)
+SUPABASE_HTTP_CLIENT_LIMITS = httpx.Limits(max_connections=40, max_keepalive_connections=20)
 # Large projects can exceed the `websockets` client default 1 MiB frame size
 # when the sidecar emits a full workspace snapshot. Keep the gateway-side
 # proxy bounded but high enough for active production projects.
 RUNTIME_WS_MAX_SIZE_BYTES = int(os.getenv("RUNTIME_WS_MAX_SIZE_BYTES", str(16 * 1024 * 1024)))
 http_client: httpx.AsyncClient | None = None
+supabase_http_client: httpx.AsyncClient | None = None
 
 
 def _parse_allowed_origins() -> list[str]:
@@ -311,6 +313,17 @@ def get_http_client() -> httpx.AsyncClient:
     return http_client
 
 
+def get_supabase_http_client() -> httpx.AsyncClient:
+    """Keep user-facing Supabase reads isolated from proxy/background traffic."""
+    global supabase_http_client
+    if supabase_http_client is None:
+        supabase_http_client = httpx.AsyncClient(
+            timeout=HTTP_CLIENT_TIMEOUT,
+            limits=SUPABASE_HTTP_CLIENT_LIMITS,
+        )
+    return supabase_http_client
+
+
 def normalize_email(email: str | None) -> str:
     return (email or "").strip().lower()
 
@@ -358,7 +371,7 @@ async def supabase_rest_write(
         "Content-Type": "application/json",
         "Prefer": prefer,
     }
-    client = get_http_client()
+    client = get_supabase_http_client()
     response = await client.request(
         method.upper(),
         url,
@@ -427,8 +440,22 @@ async def supabase_rest_select(
         "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
     }
 
-    client = get_http_client()
-    response = await client.get(url, headers=headers, params=params, timeout=10.0)
+    client = get_supabase_http_client()
+    try:
+        response = await client.get(url, headers=headers, params=params, timeout=10.0)
+    except httpx.PoolTimeout as exc:
+        cid = current_correlation_id()
+        gateway_log(
+            logging.WARNING,
+            "supabase_frontend_pool_exhausted",
+            table=table,
+            correlation_id=cid,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Persistence is temporarily busy. Please retry.",
+            headers={"x-correlation-id": cid, "retry-after": "1"},
+        ) from exc
 
     if response.status_code >= 400:
         # HIGH-1 (inspection §4) — do NOT leak the upstream body into the
@@ -2310,6 +2337,7 @@ async def correlation_unhandled_exception_handler(
 @app.on_event("startup")
 async def startup_event() -> None:
     get_http_client()
+    get_supabase_http_client()
     _require_env("SUPABASE_URL", SUPABASE_URL)
     _require_env("SUPABASE_SERVICE_ROLE_KEY", SUPABASE_SERVICE_ROLE_KEY)
     _require_env("SUPABASE_ANON_KEY", SUPABASE_ANON_KEY)
@@ -2450,7 +2478,7 @@ async def startup_event() -> None:
 
 @app.on_event("shutdown")
 async def shutdown_event() -> None:
-    global http_client
+    global http_client, supabase_http_client
     gateway_log(logging.INFO, "gateway_shutdown")
     # Cancel the stalled-project sweep before tearing down the HTTP
     # client so any in-flight Supabase request is aborted cleanly.
@@ -2500,6 +2528,9 @@ async def shutdown_event() -> None:
     if http_client is not None:
         await http_client.aclose()
         http_client = None
+    if supabase_http_client is not None:
+        await supabase_http_client.aclose()
+        supabase_http_client = None
 
 
 AuthTelemetryEvent = _gateway_auth.AuthTelemetryEvent
