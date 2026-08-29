@@ -821,6 +821,10 @@ def test_current_completion_requires_all_exact_fingerprints_and_durable_artifact
     )
 
     assert plan_packages(project, registry, kinds=["frame"], state=state)[0].readiness == COMPLETE
+    state["artifacts"][seed.identity]["status"] = (
+        "complete_with_dialogue_verification_warning"
+    )
+    assert plan_packages(project, registry, kinds=["frame"], state=state)[0].readiness == COMPLETE
     artifact.unlink()
     missing = plan_packages(project, registry, kinds=["frame"], state=state)[0]
     assert missing.readiness == "stale"

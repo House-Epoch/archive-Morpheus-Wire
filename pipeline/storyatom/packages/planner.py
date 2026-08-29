@@ -32,6 +32,9 @@ AWAITING_USER_GATE = "awaiting_user_gate"
 QUEUED = "queued"
 GENERATING = "generating"
 COMPLETE = "complete"
+COMPLETE_WITH_DIALOGUE_VERIFICATION_WARNING = (
+    "complete_with_dialogue_verification_warning"
+)
 FAILED = "failed"
 STALE = "stale"
 WAITING_FOR_PARENT = "waiting_for_parent"
@@ -63,6 +66,12 @@ _DURABLE_STILL_KINDS = frozenset(
 )
 
 _ACTIVE_STATUSES = {QUEUED, GENERATING}
+_SUCCESS_STATUSES = {
+    COMPLETE,
+    "succeeded",
+    "success",
+    COMPLETE_WITH_DIALOGUE_VERIFICATION_WARNING,
+}
 
 
 @dataclass
@@ -512,7 +521,7 @@ def _readiness(
     if (
         not revisioned
         and artifact
-        and status in {COMPLETE, "succeeded", "success"}
+        and status in _SUCCESS_STATUSES
         and not prior_pkg
         and not prior_ref
     ):
@@ -589,7 +598,7 @@ def _readiness(
             ):
                 return STALE, "in_flight_provider_operation_preset_changed"
         return status, "already in flight with exact production fingerprints"
-    successful = status in {COMPLETE, "succeeded", "success"}
+    successful = status in _SUCCESS_STATUSES
     aggregate_revision_only = (
         revisioned
         and successful
