@@ -1435,6 +1435,24 @@ def test_classify_storyatom_subprocess_timeout_for_bounded_recovery() -> None:
     assert cause == "storyatom_timeout"
 
 
+def test_classify_provider_read_timeout_for_bounded_checkpoint_recovery() -> None:
+    cause = worker._classify_failure_cause(
+        ["httpx.ReadTimeout: timed out while reading provider response"],
+        1,
+    )
+
+    assert cause == "provider_transport_timeout"
+
+
+def test_classify_supabase_read_timeout_before_generic_provider_timeout() -> None:
+    cause = worker._classify_failure_cause(
+        ["httpx.ReadTimeout: GET https://example.supabase.co/rest/v1/jobs"],
+        1,
+    )
+
+    assert cause == "supabase_timeout"
+
+
 def test_missing_media_authorization_beats_stale_provider_transient_marker() -> None:
     cause = worker._classify_failure_cause(
         [

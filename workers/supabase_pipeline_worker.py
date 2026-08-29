@@ -6384,7 +6384,8 @@ def _classify_failure_cause(
     ``provider_transient`` | ``replicate_api`` |
     ``xai_api`` | ``oom`` | ``disk_full`` | ``supabase_timeout`` |
     ``graph_validation`` | ``pipeline_fail`` | ``provider_output_invalid`` |
-    ``storyatom_wrap_incomplete`` | ``storyatom_timeout`` | ``unknown``.
+    ``storyatom_wrap_incomplete`` | ``storyatom_timeout`` |
+    ``provider_transport_timeout`` | ``unknown``.
 
     ``stderr_tail`` and ``stdout_tail`` are the last N lines from each
     stream captured by ``_stream_subprocess_output``; only the final 40
@@ -6488,6 +6489,12 @@ def _classify_failure_cause(
     # Replicate) is not a supabase timeout.
     if "httpx.readtimeout" in joined_all and "supabase.co" in joined_all:
         return "supabase_timeout"
+    # A provider socket can exhaust its own retry/read window before the outer
+    # Story Atom subprocess watchdog fires. Keep that distinct from Supabase
+    # reads so the owned job can resume from its authored checkpoint instead
+    # of falling through as an opaque ``unknown`` terminal error.
+    if "httpx.readtimeout" in joined_all or "httpcore.readtimeout" in joined_all:
+        return "provider_transport_timeout"
     # Recoverable graph/dialogue/continuity validator gates. These are
     # operator-fixable (split a long dialogue, swap a duplicate pose,
     # re-tag a cast member) and the chat agent's apply-mode can usually
@@ -10498,17 +10505,21 @@ async def _run_claimed_job_body(
             early_failure_cause = _classify_failure_cause(
                 stderr_tail, effective_returncode, stdout_tail
             )
-            if early_failure_cause == "storyatom_timeout":
+            if early_failure_cause in {
+                "storyatom_timeout",
+                "provider_transport_timeout",
+            }:
                 prior_payload = (
                     job.get("payload") if isinstance(job.get("payload"), dict) else {}
                 )
-                retry_count = int(prior_payload.get("storyatom_timeout_retry_count") or 0)
+                retry_key = f"{early_failure_cause}_retry_count"
+                retry_count = int(prior_payload.get(retry_key) or 0)
                 if retry_count < 2:
                     retry_payload = progress_state.snapshot_payload(
                         target_phase=target_phase
                     )
-                    retry_payload["storyatom_timeout_retry_count"] = retry_count + 1
-                    retry_payload["failure_cause"] = "storyatom_timeout"
+                    retry_payload[retry_key] = retry_count + 1
+                    retry_payload["failure_cause"] = early_failure_cause
                     retry_payload["resolutionAction"] = "automatic_checkpoint_retry"
                     requeued = await _requeue_transient_supabase_job(
                         persistence,
@@ -10519,7 +10530,7 @@ async def _run_claimed_job_body(
                         active_phase=target_phase,
                         progress=int((post_exit_row or {}).get("progress") or 0),
                         payload=retry_payload,
-                        reason="storyatom_subprocess_timeout",
+                        reason=early_failure_cause,
                         error_summary=(
                             "Story Atom exceeded its execution window; the preserved "
                             "checkpoint was queued for a bounded retry."
@@ -10537,14 +10548,14 @@ async def _run_claimed_job_body(
                                     usage_handle,
                                     status="interrupted",
                                     metadata={
-                                        "reason": "storyatom_subprocess_timeout",
+                                        "reason": early_failure_cause,
                                         "retry_count": retry_count + 1,
                                     },
                                 )
                         log_event(
                             LOGGER,
                             logging.WARNING,
-                            "worker_storyatom_timeout_requeued",
+                            "worker_provider_timeout_requeued",
                             project_id=project_id,
                             job_key=job_key,
                             retry_count=retry_count + 1,
@@ -11038,6 +11049,7 @@ async def _run_claimed_job_body(
                 "dialogue_check_failed",
                 "dialogue_incomplete",
                 "provider_transient",
+                "provider_transport_timeout",
                 "storyatom_timeout",
             }
             if failure_cause in soft_causes:
@@ -11131,7 +11143,10 @@ async def _run_claimed_job_body(
                         if replicate_retry_window_is_waiting(failure_payload)
                         else PROVIDER_TRANSIENT_RETRY_COPY
                     )
-                elif failure_cause == "storyatom_timeout":
+                elif failure_cause in {
+                    "storyatom_timeout",
+                    "provider_transport_timeout",
+                }:
                     failure_message = (
                         "Story authoring exceeded its execution window after two "
                         "automatic checkpoint retries. The checkpoint is preserved "
