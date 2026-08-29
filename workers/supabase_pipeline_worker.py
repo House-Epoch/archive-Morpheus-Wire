@@ -1109,6 +1109,14 @@ async def report_unclaimable_queued_jobs(
                 "project_id,job_key,payload,attempt_count,next_eligible_at,"
                 "cancel_requested,updated_at"
             ),
+            # This diagnostic projection contains no additive fence columns,
+            # so its rolling-schema fallback is intentionally identical. The
+            # explicit value keeps the compatibility reader total instead of
+            # disabling all unclaimable-queue diagnostics with TypeError.
+            legacy_columns=(
+                "project_id,job_key,payload,attempt_count,next_eligible_at,"
+                "cancel_requested,updated_at"
+            ),
             filters={
                 "status": "eq.queued",
                 "order": "updated_at.asc",
@@ -2415,6 +2423,27 @@ def _artifact_progress(project_dir: Path, target_phase: int) -> dict[str, Any]:
     only observable progress. This bounded, phase-specific probe gives the
     watchdog an independent semantic signal and survives a marker regression.
     """
+    authoring_progress: dict[str, int] = {}
+    if target_phase <= 3:
+        # Phase 1-3 can spend several minutes inside the vendor before the
+        # final graph gate flips from 0 -> 1. Each completed agent call is
+        # nevertheless persisted under agents/** as immutable usage/output
+        # evidence, including while the graph is not ready to open yet.
+        story_atom_root = project_dir / "story_atom"
+        if story_atom_root.is_dir():
+            authoring_progress = {
+                "agentCallCount": sum(
+                    1
+                    for path in story_atom_root.glob("*/agents/**/*.usage.json")
+                    if path.is_file()
+                ),
+                "agentOutputCount": sum(
+                    1
+                    for path in story_atom_root.glob("*/agents/**/*.output.json")
+                    if path.is_file()
+                ),
+            }
+
     try:
         from pipeline.storyatom.packages import PackageRegistry, packages_available
         from pipeline.storyatom.packages.planner import COMPLETE, plan_packages
@@ -2502,7 +2531,7 @@ def _artifact_progress(project_dir: Path, target_phase: int) -> dict[str, Any]:
                 [state_path.stat().st_mtime_ns if state_path.is_file() else 0]
                 + [path.stat().st_mtime_ns for path in observed_files]
             )
-            return {
+            progress = {
                 "phase": int(target_phase),
                 "done": done,
                 "expected": expected,
@@ -2510,6 +2539,9 @@ def _artifact_progress(project_dir: Path, target_phase: int) -> dict[str, Any]:
                 "bytes": sum(path.stat().st_size for path in observed_files),
                 "latestMtimeNs": latest,
             }
+            if authoring_progress:
+                progress.update(authoring_progress)
+            return progress
     except Exception:  # noqa: BLE001 - legacy artifact probing remains available
         pass
 
@@ -2524,6 +2556,7 @@ def _artifact_progress(project_dir: Path, target_phase: int) -> dict[str, Any]:
                 "fileCount": 0,
                 "bytes": 0,
                 "latestMtimeNs": 0,
+                **authoring_progress,
             }
     except Exception:  # noqa: BLE001 - ownership probe must not brick progress
         pass
@@ -2637,6 +2670,7 @@ def _artifact_progress(project_dir: Path, target_phase: int) -> dict[str, Any]:
         "fileCount": file_count,
         "bytes": bytes_total,
         "latestMtimeNs": latest_mtime_ns,
+        **authoring_progress,
     }
 
 
@@ -9303,6 +9337,16 @@ async def _run_claimed_job_body(
                 message=display_message,
                 payload=payload,
             )
+            if stuck_signature:
+                # Persist the decision inputs, not just the eventual failure.
+                # This makes a live row explain why it is still allowed to run
+                # (or why it was recovered) without exposing prompts or output.
+                payload["semanticWatchdog"] = {
+                    "signature": hashlib.sha256(stuck_signature.encode("utf-8")).hexdigest()[:16],
+                    "idleSeconds": int(stuck_idle_seconds),
+                    "thresholdSeconds": int(stuck_watchdog.threshold_seconds),
+                    "targetPhase": int(target_phase),
+                }
             if is_stuck:
                 log_event(
                     LOGGER,

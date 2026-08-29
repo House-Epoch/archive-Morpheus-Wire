@@ -433,6 +433,64 @@ def test_artifact_progress_uses_story_atom_production_without_v5(tmp_path: Path)
     assert progress["fileCount"] == 2
 
 
+def test_authoring_artifact_progress_counts_durable_agent_calls(tmp_path: Path) -> None:
+    story_graph = tmp_path / "story_atom" / "sa" / "graph" / "project_graph.json"
+    story_graph.parent.mkdir(parents=True)
+    story_graph.write_text(json.dumps({"nodes": []}), encoding="utf-8")
+    agents = tmp_path / "story_atom" / "sa" / "agents" / "wave_1" / "outline_agent"
+    agents.mkdir(parents=True)
+    (agents / "main.usage.json").write_text("{}", encoding="utf-8")
+    (agents / "main.output.json").write_text("{}", encoding="utf-8")
+
+    progress = worker._artifact_progress(tmp_path, 1)
+
+    assert progress["done"] == 0
+    assert progress["agentCallCount"] == 1
+    assert progress["agentOutputCount"] == 1
+
+
+def test_authoring_agent_call_count_resets_semantic_watchdog() -> None:
+    watchdog = worker.StuckProgressWatchdog(
+        target_phase=1,
+        threshold_seconds=600,
+        enabled_phases={1},
+    )
+    base = {
+        "artifactProgress": {
+            "phase": 1,
+            "done": 0,
+            "expected": 1,
+            "fileCount": 0,
+            "agentCallCount": 26,
+            "agentOutputCount": 26,
+        }
+    }
+    watchdog.observe(
+        active_phase=1,
+        progress=7,
+        message="Drafting",
+        payload=base,
+        now_seconds=100,
+    )
+
+    stuck, idle, _ = watchdog.observe(
+        active_phase=1,
+        progress=7,
+        message="Drafting",
+        payload={
+            "artifactProgress": {
+                **base["artifactProgress"],
+                "agentCallCount": 27,
+                "agentOutputCount": 27,
+            }
+        },
+        now_seconds=700,
+    )
+
+    assert stuck is False
+    assert idle == 0
+
+
 def test_artifact_progress_observes_authored_comic_pages_before_their_stamp(
     tmp_path: Path,
 ) -> None:
