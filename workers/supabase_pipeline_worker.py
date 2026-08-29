@@ -4982,6 +4982,14 @@ async def _requeue_transient_supabase_job(
             for path in project_dir.rglob(".morpheuswire_retry_checkpoint.json")
             if path.is_file()
         )
+        for extra_name in ("usage.json", "status.json"):
+            retry_markers.extend(
+                sorted(
+                    path
+                    for path in project_dir.glob(f"story_atom/*/{extra_name}")
+                    if path.is_file()
+                )
+            )
         try:
             for marker_path in retry_markers:
                 marker_rel = marker_path.relative_to(project_dir).as_posix()
@@ -10767,6 +10775,26 @@ async def _run_claimed_job_body(
             early_failure_cause = _classify_failure_cause(
                 stderr_tail, effective_returncode, stdout_tail
             )
+            try:
+                from pipeline.storyatom.observability import (
+                    persist_storyatom_failure_artifacts,
+                )
+
+                persist_storyatom_failure_artifacts(
+                    project_dir,
+                    error=(
+                        "\n".join(line for line in stderr_tail[-20:] if line.strip())
+                        or f"{early_failure_cause or 'pipeline_fail'}"
+                    )[:1000],
+                )
+            except Exception as persist_exc:  # noqa: BLE001 - fail path must continue
+                LOGGER.warning(
+                    "worker_storyatom_failure_artifacts_persist_failed project=%s job=%s err=%s",
+                    project_id,
+                    job_key,
+                    persist_exc,
+                    exc_info=True,
+                )
             prior_payload = (
                 job.get("payload") if isinstance(job.get("payload"), dict) else {}
             )

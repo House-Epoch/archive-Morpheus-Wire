@@ -1120,6 +1120,7 @@ class EnsemblePipeline:
         graph = self._graph()
         result = run_stage1(self.project_dir, self._storyatom_engine())
         if not result.ok:
+            self._record_storyatom_failure_observability(stage="stage1", result=result)
             raise StoryAtomError(
                 # The plan is per-scope now (a trailer stops after `enrich`),
                 # so name the phases that actually ran rather than the film one.
@@ -1196,6 +1197,7 @@ class EnsemblePipeline:
         prior_spatial = graph.spatial_world
         result = run_stage3(self.project_dir, self._storyatom_engine())
         if not result.ok:
+            self._record_storyatom_failure_observability(stage="stage3", result=result)
             raise StoryAtomError(
                 "story-atom stage 3 failed with returncode "
                 f"{result.returncode} (phases: {', '.join(result.phases) or 'run'}); "
@@ -1241,6 +1243,7 @@ class EnsemblePipeline:
         prior_spatial = graph.spatial_world
         result = run_stage4(self.project_dir, self._storyatom_engine())
         if not result.ok:
+            self._record_storyatom_failure_observability(stage="stage4", result=result)
             raise StoryAtomError(
                 "story-atom stage 4 failed with returncode "
                 f"{result.returncode} (phases: {', '.join(result.phases) or 'run'}); "
@@ -1285,6 +1288,34 @@ class EnsemblePipeline:
         self._harvest_storyatom_observability(stage="stage4")
         self._report_storyatom_dialogue_coverage(result.sandbox_dir, stage="stage4")
         return self._graph()
+
+    def _record_storyatom_failure_observability(self, *, stage: str, result) -> None:
+        """Persist usage/status and harvest billing rows after a vendor fail.
+
+        Success harvest used to be the only rollup. A SIGKILL timeout left
+        ``usage.json`` at 0 calls and skipped token-usage rows, so
+        ``settle_failed_job`` released the hold.
+        """
+        try:
+            from pipeline.storyatom.observability import (
+                persist_storyatom_failure_artifacts,
+            )
+
+            persist_storyatom_failure_artifacts(
+                self.project_dir,
+                error=str(
+                    getattr(result, "stderr_tail", "")
+                    or getattr(result, "stdout_tail", "")
+                    or f"{stage} failed"
+                )[:1000],
+            )
+        except Exception as exc:  # noqa: BLE001 - failure harvest is best-effort
+            logger.warning(
+                "story-atom failure artifact persist failed for %s: %s",
+                stage,
+                exc,
+            )
+        self._harvest_storyatom_observability(stage=stage)
 
     def _harvest_storyatom_observability(self, *, stage: str) -> None:
         """Pull Story Atom usage.json into ensemble agent_calls + agent_outputs."""
