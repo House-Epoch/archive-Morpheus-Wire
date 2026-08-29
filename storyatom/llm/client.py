@@ -343,7 +343,7 @@ def _is_retryable(err: BaseException) -> bool:
         return err.is_retryable_transport
     # httpx.TransportError covers timeouts, connection errors, protocol errors
     # and proxy errors — every failure where no HTTP response came back at all.
-    return isinstance(err, httpx.TransportError)
+    return isinstance(err, (httpx.TransportError, TimeoutError))
 
 
 async def chat_json_with_retry(
@@ -363,14 +363,19 @@ async def chat_json_with_retry(
     attempts = max(1, retry.attempts)
     for attempt in range(1, attempts + 1):
         try:
-            return await client.chat_json(
-                system,
-                user,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                images=images,
-                reasoning_effort=reasoning_effort,
-            )
+            # httpx's scalar timeout bounds individual socket operations. A
+            # peer that keeps making partial progress can therefore remain
+            # inside that transport indefinitely. The outer deadline makes an
+            # attempt a real wall-clock unit in the recovery tree.
+            async with asyncio.timeout(max(0.001, client.timeout)):
+                return await client.chat_json(
+                    system,
+                    user,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    images=images,
+                    reasoning_effort=reasoning_effort,
+                )
         except Exception as err:
             if attempt == attempts or not _is_retryable(err):
                 raise

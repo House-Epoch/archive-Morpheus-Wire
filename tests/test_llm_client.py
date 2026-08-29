@@ -10,6 +10,7 @@ backoff sleep is injected.
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import sys
 import tempfile
@@ -271,6 +272,26 @@ class RetryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.provider, "xai")
         self.assertEqual(len(transport.requests), 3)
         self.assertEqual(clock.delays, [1.0, 2.0])
+
+    async def test_each_attempt_has_a_wall_clock_deadline(self) -> None:
+        client = _client(timeout=0.01)
+        calls = 0
+
+        async def never_finishes(*args: Any, **kwargs: Any) -> LlmResult:
+            nonlocal calls
+            calls += 1
+            await asyncio.sleep(1.0)
+            raise AssertionError("the attempt deadline did not cancel the call")
+
+        client.chat_json = never_finishes  # type: ignore[method-assign]
+        with self.assertRaises(TimeoutError):
+            await chat_json_with_retry(
+                client,
+                "system",
+                "user",
+                retry=RetryPolicy(attempts=2, base_delay=0.0, max_delay=0.0),
+            )
+        self.assertEqual(calls, 2)
 
     async def test_attempts_are_capped_and_the_last_error_surfaces(self) -> None:
         transport = _ScriptedTransport([_Response(429, text="rate limited")] * 4)
