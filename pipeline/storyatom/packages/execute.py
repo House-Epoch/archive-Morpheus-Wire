@@ -2161,10 +2161,18 @@ async def execute_planned_item(
                     "dialogue_segments": outcome.segments + transport_segments,
                 }
             )
-            if outcome.status in {"incomplete", "unverified", "failed"}:
+            # A verifier outage is not evidence that the generated media is
+            # bad.  Preserve and publish the canonical clip with an explicit
+            # warning so a transient Whisper failure cannot strand an entire
+            # project after paid generation has already succeeded.  Actual
+            # transcript incompleteness still fails closed and routes through
+            # the bounded tail-extension recovery path.
+            if outcome.status == "unverified":
+                status = "complete_with_dialogue_verification_warning"
+                dialogue_extra["dialogue_verification_pending"] = True
+            elif outcome.status in {"incomplete", "failed"}:
                 status = {
                     "incomplete": "dialogue_incomplete",
-                    "unverified": "dialogue_unverified",
                     "failed": "dialogue_check_failed",
                 }[outcome.status]
                 _stamp_clip_aliases(

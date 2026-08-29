@@ -6053,10 +6053,11 @@ class EnsembleMediaRuntime:
             report.notes.append(
                 f"clip:{clip_plan.beat_id} {label}: {outcome.detail or 'see transcript audit'}"
             )
-            report.fail(
-                f"clip:{clip_plan.beat_id}",
-                f"{label}: {outcome.detail or 'see transcript audit'}",
-            )
+            if outcome.status != "unverified":
+                report.fail(
+                    f"clip:{clip_plan.beat_id}",
+                    f"{label}: {outcome.detail or 'see transcript audit'}",
+                )
             return outcome
         if not outcome.extended:
             return outcome

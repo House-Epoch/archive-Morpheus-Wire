@@ -970,6 +970,7 @@ async def _render_clips(
                 else:
                     provider_completed = True
                 dialogue_status = "complete"
+                artifact_status = "complete"
                 dialogue_detail = ""
                 dialogue_segments = 0
                 if dialogue_text.strip() and lease.should_execute:
@@ -995,26 +996,30 @@ async def _render_clips(
                         # a revision before making the verified take current.
                         _version_aside(target)
                         outcome.video_path.replace(target)
-                    elif outcome.status in {"incomplete", "unverified", "failed"}:
+                    elif outcome.status == "unverified":
+                        dialogue_status = "unverified"
+                        artifact_status = "complete_with_dialogue_verification_warning"
+                    elif outcome.status in {"incomplete", "failed"}:
                         dialogue_status = {
                             "incomplete": "dialogue_incomplete",
-                            "unverified": "dialogue_unverified",
                             "failed": "dialogue_check_failed",
                         }[outcome.status]
+                        artifact_status = dialogue_status
                 rel = _rel(sa.project_dir, target)
                 sa.stamp_video(
                     f"video_{unit.cid}",
                     video_artifact_id=rel,
-                    status=dialogue_status,
+                    status=artifact_status,
                     prompt=motion,
                     frame_ids=[unit.cid],
                     input_hash=sa.unit_input_hash(unit, video=True),
                     dialogue_status=dialogue_status,
                     dialogue_detail=dialogue_detail or None,
                     dialogue_segments=dialogue_segments,
+                    dialogue_verification_pending=(dialogue_status == "unverified"),
                 )
                 report.rendered.append(rel)
-                if dialogue_status != "complete":
+                if dialogue_status in {"dialogue_incomplete", "dialogue_check_failed"}:
                     report.fail(
                         unit.cid,
                         f"{dialogue_status}: {dialogue_detail or 'see transcript audit'}",

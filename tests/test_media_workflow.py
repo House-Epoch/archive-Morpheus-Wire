@@ -1531,6 +1531,38 @@ def test_native_clip_promotes_only_a_whisper_verified_extension(
     assert state["artifacts"]["video_frame_0001"]["status"] == "complete"
 
 
+def test_native_clip_is_delivered_when_dialogue_verifier_is_unavailable(
+    monkeypatch, tmp_path: Path
+) -> None:
+    """A transient verifier outage must not discard already-paid media."""
+    import pipeline.ensemble.clip_dialogue as clip_dialogue
+
+    project = _project(tmp_path, _dialogue_frame_nodes())
+    asyncio.run(run_image_generation(project, handler=RecordingHandler(), require_spend=False))
+
+    def _unverified(frame_id, clip_path, dialogue_text, **kwargs):
+        return ClipDialogueOutcome(
+            "unverified",
+            Path(clip_path),
+            detail="transcription_failed: provider_read_timeout",
+        )
+
+    monkeypatch.setattr(clip_dialogue, "complete_clip_dialogue", _unverified)
+
+    report = asyncio.run(
+        run_clip_generation(project, handler=RecordingHandler(), require_spend=False)
+    )
+
+    assert not report.failed
+    canonical = project / "video/clips/frame_0001.mp4"
+    assert canonical.read_bytes() == b"media"
+    state = json.loads((project / "graph/production_state.json").read_text(encoding="utf-8"))
+    record = state["artifacts"]["video_frame_0001"]
+    assert record["status"] == "complete_with_dialogue_verification_warning"
+    assert record["dialogue_status"] == "unverified"
+    assert record["dialogue_verification_pending"] is True
+
+
 def test_authoring_hash_moves_when_the_story_content_moves(tmp_path: Path) -> None:
     """The hash must read the node's real content, not an empty container.
 
