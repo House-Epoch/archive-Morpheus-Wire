@@ -30,3 +30,16 @@ def test_frontend_supabase_pool_timeout_is_a_retryable_503(monkeypatch):
     assert captured.value.status_code == 503
     assert captured.value.headers["retry-after"] == "1"
     assert "Internal server error" not in str(captured.value.detail)
+
+
+def test_readiness_uses_the_isolated_supabase_pool(monkeypatch):
+    isolated_client = object()
+    monkeypatch.setattr(
+        gateway_app,
+        "get_supabase_http_client",
+        lambda: isolated_client,
+    )
+
+    dependencies = gateway_app._gateway_health_dependencies()
+
+    assert dependencies.get_http_client() is isolated_client

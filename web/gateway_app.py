@@ -2921,7 +2921,10 @@ def _gateway_health_dependencies() -> _gateway_health.GatewayHealthDependencies:
         api_version=API_VERSION,
         supabase_url=SUPABASE_URL,
         supabase_service_role_key=SUPABASE_SERVICE_ROLE_KEY,
-        get_http_client=get_http_client,
+        # Readiness must not compete with proxy traffic or background sweeps.
+        # If the shared pool is saturated, Railway still needs an independent
+        # path to establish that Supabase and this process are healthy.
+        get_http_client=get_supabase_http_client,
         gateway_log=gateway_log,
         runtime_running_count=runtime_manager.running_count,
         runtime_current_project_id=runtime_manager.current_project_id,
