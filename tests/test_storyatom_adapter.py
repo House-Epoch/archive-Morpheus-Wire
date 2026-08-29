@@ -1155,6 +1155,38 @@ def test_spawn_streaming_kills_and_reports_a_child_that_outruns_its_timeout(tmp_
     assert "starting" in (excinfo.value.output or "")
 
 
+def test_subprocess_engine_turns_timeout_into_retryable_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vendor = tmp_path / "vendor"
+    vendor.mkdir()
+    engine = SubprocessStoryAtomEngine(timeout_seconds=17)
+    monkeypatch.setattr(engine, "vendor_dir", lambda: vendor)
+
+    def _timeout(*_args: object, **_kwargs: object) -> tuple[int, str, str]:
+        raise subprocess.TimeoutExpired(
+            cmd=["storyatom"],
+            timeout=17,
+            output="preserved stdout",
+            stderr="preserved stderr",
+        )
+
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", _timeout)
+
+    result = engine._invoke(
+        ["stage", "1"],
+        sandbox_root=tmp_path / "sandbox",
+        project_id="project-1",
+        phases=("1",),
+    )
+
+    assert result.ok is False
+    assert result.returncode == 124
+    assert "preserved stdout" in result.stdout_tail
+    assert "STORYATOM_SUBPROCESS_TIMEOUT" in result.stderr_tail
+    assert "retryable=true" in result.stderr_tail
+
+
 def test_stage4_does_not_package_twice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _make_project(tmp_path)
     sandbox = _stage4_ready_sandbox(project)

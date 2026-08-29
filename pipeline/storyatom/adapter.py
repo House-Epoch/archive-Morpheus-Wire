@@ -670,7 +670,32 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
             "set" if env.get("XAI_API_KEY") else "missing",
             "set" if env.get("DEEPSEEK_API") else "missing",
         )
-        returncode, out_text, err_text = _spawn_streaming(command, cwd=str(vendor), env=env, timeout=self.timeout_seconds)
+        try:
+            returncode, out_text, err_text = _spawn_streaming(
+                command,
+                cwd=str(vendor),
+                env=env,
+                timeout=self.timeout_seconds,
+            )
+        except subprocess.TimeoutExpired as exc:
+            def _timeout_text(value: object) -> str:
+                if isinstance(value, bytes):
+                    return value.decode("utf-8", errors="replace")
+                return str(value or "")
+
+            out_text = _timeout_text(exc.output)
+            err_text = _timeout_text(exc.stderr)
+            timeout_marker = (
+                "STORYATOM_SUBPROCESS_TIMEOUT "
+                f"timeout_seconds={self.timeout_seconds:g} retryable=true"
+            )
+            err_text = f"{err_text.rstrip()}\n{timeout_marker}".lstrip()
+            logger.error(
+                "storyatom subprocess exceeded timeout_seconds=%s; "
+                "returning a retryable checkpoint result",
+                self.timeout_seconds,
+            )
+            returncode = 124
         return StoryAtomRunResult(
             ok=returncode == 0, returncode=returncode, phases=tuple(phases),
             sandbox_dir=sandbox / project_id, project_id=project_id,

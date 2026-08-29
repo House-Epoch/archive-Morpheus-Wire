@@ -4928,6 +4928,7 @@ async def _requeue_transient_supabase_job(
     reason: str,
     error_summary: str,
     project_dir: Path | None = None,
+    requeue_message: str | None = None,
 ) -> bool:
     current = None
     try:
@@ -4982,7 +4983,8 @@ async def _requeue_transient_supabase_job(
                 job_key=job_key,
                 status="queued",
                 progress=max(0, min(int(progress or 0), 99)),
-                message=(
+                message=requeue_message
+                or (
                     "Transient Supabase 5xx interrupted the video job; "
                     "requeued for retry."
                 ),
@@ -6382,7 +6384,7 @@ def _classify_failure_cause(
     ``provider_transient`` | ``replicate_api`` |
     ``xai_api`` | ``oom`` | ``disk_full`` | ``supabase_timeout`` |
     ``graph_validation`` | ``pipeline_fail`` | ``provider_output_invalid`` |
-    ``storyatom_wrap_incomplete`` | ``unknown``.
+    ``storyatom_wrap_incomplete`` | ``storyatom_timeout`` | ``unknown``.
 
     ``stderr_tail`` and ``stdout_tail`` are the last N lines from each
     stream captured by ``_stream_subprocess_output``; only the final 40
@@ -6435,6 +6437,8 @@ def _classify_failure_cause(
         return "dialogue_check_failed"
     if "dialogue_incomplete" in joined_all:
         return "dialogue_incomplete"
+    if "storyatom_subprocess_timeout" in joined_all:
+        return "storyatom_timeout"
     # CPython on Windows can surface the legacy MAX_PATH ceiling as
     # FileNotFoundError rather than WinError 206. Detect the operation's exact
     # path from the unabridged in-memory tail before it is reduced to a UI-safe
@@ -10494,6 +10498,58 @@ async def _run_claimed_job_body(
             early_failure_cause = _classify_failure_cause(
                 stderr_tail, effective_returncode, stdout_tail
             )
+            if early_failure_cause == "storyatom_timeout":
+                prior_payload = (
+                    job.get("payload") if isinstance(job.get("payload"), dict) else {}
+                )
+                retry_count = int(prior_payload.get("storyatom_timeout_retry_count") or 0)
+                if retry_count < 2:
+                    retry_payload = progress_state.snapshot_payload(
+                        target_phase=target_phase
+                    )
+                    retry_payload["storyatom_timeout_retry_count"] = retry_count + 1
+                    retry_payload["failure_cause"] = "storyatom_timeout"
+                    retry_payload["resolutionAction"] = "automatic_checkpoint_retry"
+                    requeued = await _requeue_transient_supabase_job(
+                        persistence,
+                        job,
+                        project_id=project_id,
+                        job_key=job_key,
+                        target_phase=target_phase,
+                        active_phase=target_phase,
+                        progress=int((post_exit_row or {}).get("progress") or 0),
+                        payload=retry_payload,
+                        reason="storyatom_subprocess_timeout",
+                        error_summary=(
+                            "Story Atom exceeded its execution window; the preserved "
+                            "checkpoint was queued for a bounded retry."
+                        ),
+                        project_dir=project_dir,
+                        requeue_message=(
+                            "Story authoring took longer than its execution window. "
+                            "Reconnecting to the preserved checkpoint automatically."
+                        ),
+                    )
+                    if requeued:
+                        if usage_handle is not None and tracker is not None:
+                            with suppress(Exception):
+                                await tracker.complete_job(
+                                    usage_handle,
+                                    status="interrupted",
+                                    metadata={
+                                        "reason": "storyatom_subprocess_timeout",
+                                        "retry_count": retry_count + 1,
+                                    },
+                                )
+                        log_event(
+                            LOGGER,
+                            logging.WARNING,
+                            "worker_storyatom_timeout_requeued",
+                            project_id=project_id,
+                            job_key=job_key,
+                            retry_count=retry_count + 1,
+                        )
+                        return
             if early_failure_cause == "dialogue_incomplete":
                 prior_payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
                 retry_count = int(prior_payload.get("dialogue_extension_retry_count") or 0)
@@ -10982,6 +11038,7 @@ async def _run_claimed_job_body(
                 "dialogue_check_failed",
                 "dialogue_incomplete",
                 "provider_transient",
+                "storyatom_timeout",
             }
             if failure_cause in soft_causes:
                 # Pull the actionable diagnostic line, strip the
@@ -11073,6 +11130,12 @@ async def _run_claimed_job_body(
                         PROVIDER_TRANSIENT_WAIT_COPY
                         if replicate_retry_window_is_waiting(failure_payload)
                         else PROVIDER_TRANSIENT_RETRY_COPY
+                    )
+                elif failure_cause == "storyatom_timeout":
+                    failure_message = (
+                        "Story authoring exceeded its execution window after two "
+                        "automatic checkpoint retries. The checkpoint is preserved "
+                        "for an operator retry."
                     )
                 else:  # pipeline_fail
                     failure_message = detail

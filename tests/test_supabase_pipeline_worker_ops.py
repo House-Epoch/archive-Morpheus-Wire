@@ -1423,6 +1423,18 @@ def test_classify_generic_replicate_error_is_not_provider_transient() -> None:
     assert cause == "replicate_api"
 
 
+def test_classify_storyatom_subprocess_timeout_for_bounded_recovery() -> None:
+    cause = worker._classify_failure_cause(
+        [
+            "STORYATOM_SUBPROCESS_TIMEOUT "
+            "timeout_seconds=3600 retryable=true"
+        ],
+        124,
+    )
+
+    assert cause == "storyatom_timeout"
+
+
 def test_missing_media_authorization_beats_stale_provider_transient_marker() -> None:
     cause = worker._classify_failure_cause(
         [
