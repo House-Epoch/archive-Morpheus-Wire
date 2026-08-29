@@ -1187,6 +1187,55 @@ def test_subprocess_engine_turns_timeout_into_retryable_result(
     assert "retryable=true" in result.stderr_tail
 
 
+def test_timeout_checkpoint_resumes_at_first_unfinished_wave(tmp_path: Path) -> None:
+    sandbox = tmp_path / "sandbox"
+    eval_dir = sandbox / "eval"
+    eval_dir.mkdir(parents=True)
+    started_at_ns = 1_000_000_000
+    for wave in ("1", "2", "2.2"):
+        path = eval_dir / f"wave_{wave}.json"
+        path.write_text("{}", encoding="utf-8")
+        os.utime(path, ns=(started_at_ns + 1, started_at_ns + 1))
+
+    sa_adapter._write_retry_checkpoint(
+        sandbox,
+        STAGE1_WAVES,
+        started_at_ns=started_at_ns,
+    )
+
+    assert sa_adapter._checkpointed_waves(sandbox, STAGE1_WAVES) == (
+        "2.5",
+        "2.7",
+        "3",
+        "3.2",
+        "3.4",
+        "3.5",
+    )
+
+
+def test_retry_checkpoint_is_fenced_to_exact_wave_plan(tmp_path: Path) -> None:
+    sandbox = tmp_path / "sandbox"
+    marker = sandbox / ".morpheuswire_retry_checkpoint.json"
+    marker.parent.mkdir(parents=True)
+    marker.write_text(
+        json.dumps(
+            {
+                "wavePlan": list(STAGE1_WAVES),
+                "remainingWaves": ["3", "3.2", "3.4", "3.5"],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert sa_adapter._checkpointed_waves(sandbox, STAGE1_WAVES) == (
+        "3",
+        "3.2",
+        "3.4",
+        "3.5",
+    )
+    assert sa_adapter._checkpointed_waves(sandbox, ("4", "5")) == ("4", "5")
+
+
 def test_stage4_does_not_package_twice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _make_project(tmp_path)
     sandbox = _stage4_ready_sandbox(project)

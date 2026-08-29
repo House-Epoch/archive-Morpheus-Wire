@@ -183,6 +183,7 @@ _STREAM_TAIL_LINES = 200
 # margin, then terminate and return the existing retryable timeout marker.
 DEFAULT_TIMEOUT_SECONDS = 1206.0
 _WINDOWS_SAFE_PATH_LIMIT = 240
+_RETRY_CHECKPOINT_NAME = ".morpheuswire_retry_checkpoint.json"
 # Preferred vendor CLI terminology. Handoff/worker payloads retain the old
 # ``authoring_revision`` field strictly as a compatibility wire name.
 PACKAGE_FINGERPRINT_FORMAT = "storyatom.package_fingerprint.v1"
@@ -675,6 +676,7 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
             "set" if env.get("XAI_API_KEY") else "missing",
             "set" if env.get("DEEPSEEK_API") else "missing",
         )
+        started_at_ns = time.time_ns()
         try:
             returncode, out_text, err_text = _spawn_streaming(
                 command,
@@ -699,6 +701,11 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
                 "storyatom subprocess exceeded timeout_seconds=%s; "
                 "returning a retryable checkpoint result",
                 self.timeout_seconds,
+            )
+            _write_retry_checkpoint(
+                sandbox / project_id,
+                phases,
+                started_at_ns=started_at_ns,
             )
             returncode = 124
         return StoryAtomRunResult(
@@ -869,6 +876,72 @@ def _waves_from(waves: Sequence[str], start: str) -> tuple[str, ...]:
     return tuple(str(wave) for wave in waves if float(wave) >= floor)
 
 
+def _retry_checkpoint_path(sandbox_dir: Path) -> Path:
+    return sandbox_dir / _RETRY_CHECKPOINT_NAME
+
+
+def _checkpointed_waves(sandbox_dir: Path, waves: Sequence[str]) -> tuple[str, ...]:
+    """Return only the unfinished suffix recorded by a timed-out subprocess."""
+    ordered = tuple(str(wave) for wave in waves)
+    try:
+        payload = json.loads(
+            _retry_checkpoint_path(sandbox_dir).read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError, TypeError):
+        return ordered
+    if tuple(str(item) for item in payload.get("wavePlan") or ()) != ordered:
+        return ordered
+    remaining = tuple(str(item) for item in payload.get("remainingWaves") or ())
+    if any(ordered[index:] == remaining for index in range(len(ordered))):
+        return remaining
+    return ordered
+
+
+def _write_retry_checkpoint(
+    sandbox_dir: Path,
+    waves: Sequence[str],
+    *,
+    started_at_ns: int,
+) -> None:
+    """Persist the first unfinished wave using fresh per-wave evaluations."""
+    ordered = tuple(str(wave) for wave in waves)
+    if len(ordered) < 2:
+        return
+    completed_index = -1
+    for index, wave in enumerate(ordered):
+        evaluation = sandbox_dir / "eval" / f"wave_{wave}.json"
+        try:
+            fresh = evaluation.stat().st_mtime_ns >= started_at_ns
+        except OSError:
+            fresh = False
+        if not fresh:
+            break
+        completed_index = index
+    remaining = ordered[completed_index + 1 :]
+    if not remaining:
+        return
+    path = _retry_checkpoint_path(sandbox_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(
+        json.dumps(
+            {
+                "format": "morpheuswire.storyatom_retry_checkpoint.v1",
+                "wavePlan": list(ordered),
+                "remainingWaves": list(remaining),
+            },
+            sort_keys=True,
+        ),
+        encoding="utf-8",
+    )
+    temporary.replace(path)
+
+
+def _clear_retry_checkpoint(sandbox_dir: Path) -> None:
+    with suppress(OSError):
+        _retry_checkpoint_path(sandbox_dir).unlink()
+
+
 def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -> StoryAtomRunResult:
     root = Path(project_dir).resolve(); engine = engine or SubprocessStoryAtomEngine(); config = read_onboarding_config(root)
     project_id = storyatom_project_id(root, config); sandbox = sandbox_root(root); sandbox_dir = sandbox / project_id
@@ -889,7 +962,10 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
         )
         if not intake_result.ok:
             return intake_result
-    waves = stage1_waves_for_config(scope, config)
+    waves = _checkpointed_waves(
+        sandbox_dir,
+        stage1_waves_for_config(scope, config),
+    )
     result = engine.run_waves(sandbox_root=sandbox, project_id=project_id, waves=waves, frame_budget=budget)
     if not result.ok and wrap_bags_unpaid(result):
         # Location_agent declared places and the write layer refused them.
@@ -907,6 +983,7 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
             frame_budget=budget,
         )
     if result.ok:
+        _clear_retry_checkpoint(sandbox_dir)
         try:
             export = engine.package(sandbox_root=sandbox, project_id=project_id)
         except StoryAtomError as exc:
