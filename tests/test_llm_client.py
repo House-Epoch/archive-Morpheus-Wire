@@ -34,6 +34,7 @@ from storyatom.llm.client import (  # noqa: E402
     CHRONO_OPENAI_EFFORT,
     ClientPool,
     LlmError,
+    LlmResult,
     OpenAICompatClient,
     RetryPolicy,
     chat_json_chrono,
@@ -488,6 +489,36 @@ class ChronoFallbackTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(raw["fallback_model"], CHRONO_FALLBACK_MODEL)
         self.assertEqual(raw["fallback_effort"], CHRONO_FALLBACK_EFFORT)
         self.assertIn("HTTP 400", raw["fallback_reason"])
+
+    async def test_openai_outer_deadline_falls_back_to_grok(self) -> None:
+        pool = ClientPool(
+            make_config(openai_api="sk-test"),
+            retry=self._retry,
+            conv_id="chrono-test",
+        )
+        fallback = LlmResult(
+            content='{"nodes": []}',
+            model=CHRONO_FALLBACK_MODEL,
+            finish_reason="stop",
+            input_tokens=1,
+            output_tokens=1,
+            provider="xai",
+            usage_raw={},
+        )
+        with mock.patch.object(
+            client_module,
+            "chat_json_with_retry",
+            new=mock.AsyncMock(side_effect=[TimeoutError(), fallback]),
+        ) as call:
+            result = await chat_json_chrono(
+                pool, "system", "user", retry=self._retry
+            )
+
+        self.assertEqual(call.await_count, 2)
+        self.assertEqual(result.provider, "xai")
+        raw = result.usage_raw or {}
+        self.assertEqual(raw["fallback_from"], "openai")
+        self.assertEqual(raw["fallback_model"], CHRONO_FALLBACK_MODEL)
 
     async def test_openai_402_falls_back_without_retrying_payment(self) -> None:
         result, transport = await self._chrono(

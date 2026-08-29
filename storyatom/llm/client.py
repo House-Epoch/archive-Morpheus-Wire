@@ -435,7 +435,12 @@ async def chat_json_chrono(
                 reasoning_effort=CHRONO_OPENAI_EFFORT,
                 retry=retry,
             )
-        except (LlmError, httpx.TransportError) as err:
+        # ``chat_json_with_retry`` wraps every attempt in ``asyncio.timeout``.
+        # When that wall-clock deadline wins it raises the built-in
+        # ``TimeoutError`` rather than an httpx timeout.  Treat it exactly like
+        # the socket-level transport failures above so Chrono traverses its
+        # declared provider tree instead of aborting wave 3 before the xAI lane.
+        except (LlmError, httpx.TransportError, TimeoutError) as err:
             fallback_reason = str(err)
     else:
         fallback_reason = "OPENAI_API is not set"
