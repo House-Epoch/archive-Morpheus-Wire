@@ -447,6 +447,10 @@ def test_authoring_artifact_progress_counts_durable_agent_calls(tmp_path: Path) 
     assert progress["done"] == 0
     assert progress["agentCallCount"] == 1
     assert progress["agentOutputCount"] == 1
+    assert progress["agentLatestMtimeNs"] == max(
+        (agents / "main.usage.json").stat().st_mtime_ns,
+        (agents / "main.output.json").stat().st_mtime_ns,
+    )
 
 
 def test_authoring_agent_call_count_resets_semantic_watchdog() -> None:
@@ -482,6 +486,48 @@ def test_authoring_agent_call_count_resets_semantic_watchdog() -> None:
                 **base["artifactProgress"],
                 "agentCallCount": 27,
                 "agentOutputCount": 27,
+            }
+        },
+        now_seconds=700,
+    )
+
+    assert stuck is False
+    assert idle == 0
+
+
+def test_authoring_agent_rewrite_resets_semantic_watchdog() -> None:
+    watchdog = worker.StuckProgressWatchdog(
+        target_phase=1,
+        threshold_seconds=600,
+        enabled_phases={1},
+    )
+    base = {
+        "artifactProgress": {
+            "phase": 1,
+            "done": 0,
+            "expected": 1,
+            "fileCount": 0,
+            "agentCallCount": 26,
+            "agentOutputCount": 26,
+            "agentLatestMtimeNs": 100,
+        }
+    }
+    watchdog.observe(
+        active_phase=1,
+        progress=7,
+        message="Drafting",
+        payload=base,
+        now_seconds=100,
+    )
+
+    stuck, idle, _ = watchdog.observe(
+        active_phase=1,
+        progress=7,
+        message="Drafting",
+        payload={
+            "artifactProgress": {
+                **base["artifactProgress"],
+                "agentLatestMtimeNs": 200,
             }
         },
         now_seconds=700,

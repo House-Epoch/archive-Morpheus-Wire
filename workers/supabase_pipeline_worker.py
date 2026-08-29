@@ -2431,16 +2431,28 @@ def _artifact_progress(project_dir: Path, target_phase: int) -> dict[str, Any]:
         # evidence, including while the graph is not ready to open yet.
         story_atom_root = project_dir / "story_atom"
         if story_atom_root.is_dir():
+            usage_paths = [
+                path
+                for path in story_atom_root.glob("*/agents/**/*.usage.json")
+                if path.is_file()
+            ]
+            output_paths = [
+                path
+                for path in story_atom_root.glob("*/agents/**/*.output.json")
+                if path.is_file()
+            ]
             authoring_progress = {
-                "agentCallCount": sum(
-                    1
-                    for path in story_atom_root.glob("*/agents/**/*.usage.json")
-                    if path.is_file()
-                ),
-                "agentOutputCount": sum(
-                    1
-                    for path in story_atom_root.glob("*/agents/**/*.output.json")
-                    if path.is_file()
+                "agentCallCount": len(usage_paths),
+                "agentOutputCount": len(output_paths),
+                # Recovery can replay an existing deterministic agent scope,
+                # replacing its usage/output record instead of adding a new
+                # filename.  Keep that real durable advance separate from the
+                # volatile production-state mtime that the semantic watchdog
+                # intentionally ignores during authoring.
+                "agentLatestMtimeNs": max(
+                    [0]
+                    + [path.stat().st_mtime_ns for path in usage_paths]
+                    + [path.stat().st_mtime_ns for path in output_paths]
                 ),
             }
 
