@@ -4968,6 +4968,54 @@ async def _requeue_transient_supabase_job(
     ):
         return True
     requeue_payload = _clear_dispatch_revision_metadata(dict(payload or {}))
+    # Story Atom writes this marker only after its child process has crossed
+    # the hard execution deadline. The ordinary periodic tree sync has already
+    # stopped by then, so requeueing without an explicit flush leaves the
+    # semantic wave frontier only on ephemeral worker disk. A container handoff
+    # could then hydrate an older tree and replay paid, completed waves.
+    # Persist the tiny marker before releasing the ownership fence. If storage
+    # is unavailable, fail closed and let the normal terminal failure path run;
+    # silently re-running the whole authoring plan is not a safe recovery.
+    if project_dir is not None:
+        retry_markers = sorted(
+            path
+            for path in project_dir.rglob(".morpheuswire_retry_checkpoint.json")
+            if path.is_file()
+        )
+        try:
+            for marker_path in retry_markers:
+                marker_rel = marker_path.relative_to(project_dir).as_posix()
+                await _with_transient_supabase_retry(
+                    lambda marker_path=marker_path, marker_rel=marker_rel: persistence.ensure_asset_synced(
+                        project_dir,
+                        marker_rel,
+                        local_path=marker_path,
+                        _skip_ensure_project=True,
+                    ),
+                    operation_name="persist_recovery_checkpoint",
+                    project_id=project_id,
+                    job_key=job_key,
+                )
+                log_event(
+                    LOGGER,
+                    logging.INFO,
+                    "worker_recovery_checkpoint_persisted",
+                    project_id=project_id,
+                    job_key=job_key,
+                    logical_path=marker_rel,
+                    reason=reason,
+                )
+        except Exception as exc:
+            log_exception(
+                LOGGER,
+                "worker_recovery_checkpoint_persist_failed",
+                exc,
+                project_id=project_id,
+                job_key=job_key,
+                reason=reason,
+                marker_count=len(retry_markers),
+            )
+            return False
     if project_dir is not None:
         try:
             from pipeline.storyatom.consumption import resolve_presentation_revision

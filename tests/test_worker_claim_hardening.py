@@ -292,6 +292,102 @@ def test_transient_supabase_requeue_updates_job(monkeypatch) -> None:
     assert provider_persistence.events[0]["event"] == "worker_checkpoint_recovery_requeued"
 
 
+def test_checkpoint_requeue_persists_storyatom_retry_marker_before_release(
+    monkeypatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(worker, "WORKER_SUPABASE_TRANSIENT_RETRIES", 1)
+
+    class FakePersistence:
+        def __init__(self) -> None:
+            self.actions = []
+
+        async def ensure_asset_synced(self, project_dir, rel_path, **kwargs):
+            self.actions.append(("sync", rel_path, kwargs["local_path"].read_text()))
+            return {"logical_path": rel_path}
+
+        async def update_pipeline_job(self, **kwargs):
+            self.actions.append(("transition", kwargs["status"]))
+            return kwargs
+
+        async def append_pipeline_event(self, **kwargs):
+            self.actions.append(("event", kwargs["event"]))
+
+    marker = (
+        tmp_path
+        / "story_atom"
+        / "sandbox"
+        / ".morpheuswire_retry_checkpoint.json"
+    )
+    marker.parent.mkdir(parents=True)
+    marker.write_text('{"remainingWaves":["3"]}', encoding="utf-8")
+    persistence = FakePersistence()
+    job = {
+        "project_id": "project_1",
+        "job_key": "atom_outline",
+        "target_phase": 1,
+        "owner_user_id": "user_1",
+        "owner_email": "tester@example.com",
+    }
+
+    requeued = asyncio.run(
+        worker._requeue_transient_supabase_job(
+            persistence,
+            job,
+            project_id="project_1",
+            job_key="atom_outline",
+            target_phase=1,
+            active_phase=1,
+            payload={"storyatom_timeout_retry_count": 1},
+            reason="storyatom_timeout",
+            error_summary="deadline",
+            project_dir=tmp_path,
+        )
+    )
+
+    assert requeued
+    assert persistence.actions[0][:2] == (
+        "sync",
+        "story_atom/sandbox/.morpheuswire_retry_checkpoint.json",
+    )
+    assert persistence.actions[1] == ("transition", "queued")
+
+
+def test_checkpoint_requeue_fails_closed_when_marker_cannot_persist(
+    monkeypatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(worker, "WORKER_SUPABASE_TRANSIENT_RETRIES", 1)
+
+    class FakePersistence:
+        def __init__(self) -> None:
+            self.transitioned = False
+
+        async def ensure_asset_synced(self, *_args, **_kwargs):
+            raise RuntimeError("storage unavailable")
+
+        async def update_pipeline_job(self, **_kwargs):
+            self.transitioned = True
+
+    marker = tmp_path / ".morpheuswire_retry_checkpoint.json"
+    marker.write_text('{"remainingWaves":["3"]}', encoding="utf-8")
+    persistence = FakePersistence()
+
+    requeued = asyncio.run(
+        worker._requeue_transient_supabase_job(
+            persistence,
+            {"project_id": "project_1", "job_key": "atom_outline"},
+            project_id="project_1",
+            job_key="atom_outline",
+            target_phase=1,
+            reason="storyatom_timeout",
+            error_summary="deadline",
+            project_dir=tmp_path,
+        )
+    )
+
+    assert not requeued
+    assert not persistence.transitioned
+
+
 def test_stale_revision_claim_release_requeues_without_running(monkeypatch) -> None:
     monkeypatch.setattr(worker, "WORKER_NAME", "worker-old")
     monkeypatch.setattr(worker, "WORKER_BUILD_REVISION", "old123")
