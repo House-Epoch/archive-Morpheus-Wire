@@ -134,6 +134,16 @@ def _client(provider: str = "xai", **kwargs: Any) -> OpenAICompatClient:
 
 
 class ClientPoolTests(unittest.TestCase):
+    def test_default_transport_tree_fits_the_durable_recovery_window(self) -> None:
+        self.assertLessEqual(
+            client_module.transport_tree_budget_seconds(
+                provider_lanes=client_module.MAX_SEQUENTIAL_PROVIDER_LANES
+            ),
+            client_module.MAX_DEFAULT_TRANSPORT_TREE_SECONDS,
+        )
+        self.assertEqual(client_module.DEFAULT_REQUEST_TIMEOUT_SECONDS, 180.0)
+        self.assertEqual(client_module.DEFAULT_RETRY.attempts, 3)
+
     def test_missing_xai_key_names_the_env_var(self) -> None:
         pool = ClientPool(make_config(xai_api_key=""), conv_id="test-project")
         with self.assertRaises(LlmError) as ctx:

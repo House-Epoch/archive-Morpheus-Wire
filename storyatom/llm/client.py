@@ -40,6 +40,15 @@ CHRONO_OPENAI_EFFORT = "medium"
 CHRONO_FALLBACK_MODEL = "grok-4.6"
 CHRONO_FALLBACK_EFFORT = "xhigh"
 
+# Keep the transport's complete retry tree comfortably inside the embedding
+# pipeline's durable execution window. Chrono may traverse two sequential
+# provider lanes (OpenAI, then xAI), so a single request cannot be allowed to
+# consume most of the parent's checkpoint lease by itself.
+DEFAULT_REQUEST_TIMEOUT_SECONDS = 180.0
+DEFAULT_RETRY_ATTEMPTS = 3
+MAX_SEQUENTIAL_PROVIDER_LANES = 2
+MAX_DEFAULT_TRANSPORT_TREE_SECONDS = 1_200.0
+
 
 @dataclass
 class LlmResult:
@@ -105,7 +114,7 @@ class OpenAICompatClient:
         base_url: str,
         model: str,
         provider: str,
-        timeout: float = 600.0,
+        timeout: float = DEFAULT_REQUEST_TIMEOUT_SECONDS,
         # xAI: stable conversation id improves prompt-cache hit rate (x-grok-conv-id)
         conv_id: str | None = None,
         # xAI service tier request hint: standard | priority (batch is async API)
@@ -286,7 +295,7 @@ class OpenAICompatClient:
 class RetryPolicy:
     """Exponential backoff with a cap. Transport faults only — see `_is_retryable`."""
 
-    attempts: int = 4
+    attempts: int = DEFAULT_RETRY_ATTEMPTS
     base_delay: float = 1.0
     max_delay: float = 30.0
 
@@ -296,6 +305,25 @@ class RetryPolicy:
 
 
 DEFAULT_RETRY = RetryPolicy()
+
+
+def transport_tree_budget_seconds(
+    *,
+    timeout: float = DEFAULT_REQUEST_TIMEOUT_SECONDS,
+    retry: RetryPolicy = DEFAULT_RETRY,
+    provider_lanes: int = 1,
+) -> float:
+    """Return the deterministic worst-case transport duration for a call tree."""
+    attempts = max(1, retry.attempts)
+    lanes = max(1, provider_lanes)
+    backoff = sum(retry.delay_for(attempt) for attempt in range(1, attempts))
+    return lanes * ((max(0.0, timeout) * attempts) + backoff)
+
+
+if transport_tree_budget_seconds(
+    provider_lanes=MAX_SEQUENTIAL_PROVIDER_LANES
+) > MAX_DEFAULT_TRANSPORT_TREE_SECONDS:
+    raise RuntimeError("default LLM transport tree exceeds its recovery budget")
 
 
 def _is_retryable(err: BaseException) -> bool:
