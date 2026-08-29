@@ -1269,6 +1269,33 @@ def test_new_activity_identity_gets_a_new_start_time(monkeypatch) -> None:
     assert state.current_activity["startedAt"] == "second"
 
 
+def test_automatic_checkpoint_retry_policy_is_bounded_for_every_transient() -> None:
+    assert worker._AUTOMATIC_CHECKPOINT_RETRY_LIMITS == {
+        "storyatom_timeout": 2,
+        "provider_transport_timeout": 2,
+        "supabase_timeout": 3,
+        "replicate_api": 2,
+        "xai_api": 2,
+    }
+    for cause, limit in worker._AUTOMATIC_CHECKPOINT_RETRY_LIMITS.items():
+        counter_key = f"{cause}_retry_count"
+        assert worker._automatic_checkpoint_retry_policy(cause, {}) == (
+            counter_key,
+            1,
+            limit,
+        )
+        assert worker._automatic_checkpoint_retry_policy(
+            cause, {counter_key: limit - 1}
+        ) == (counter_key, limit, limit)
+        assert worker._automatic_checkpoint_retry_policy(
+            cause, {counter_key: limit}
+        ) is None
+
+
+def test_automatic_checkpoint_retry_policy_rejects_non_transient_cause() -> None:
+    assert worker._automatic_checkpoint_retry_policy("pydantic_validation", {}) is None
+
+
 def test_last_stderr_line_summary_matches_fully_qualified_exception() -> None:
     stderr = [
         "  File \"spend.py\", line 610, in bind",

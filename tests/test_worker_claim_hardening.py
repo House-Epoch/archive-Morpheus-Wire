@@ -204,7 +204,30 @@ def test_transient_supabase_requeue_updates_job(monkeypatch) -> None:
     assert persistence.updates[0]["worker_name"] is None
     assert "dispatch_revision" not in persistence.updates[0]["payload"]
     assert persistence.updates[0]["payload"]["transient_supabase_retry"] is True
+    assert persistence.updates[0]["payload"]["recovery"]["strategy"] == "checkpoint_retry"
     assert persistence.events[0]["event"] == "worker_transient_supabase_requeued"
+
+    provider_persistence = FakePersistence()
+    provider_requeued = asyncio.run(
+        worker._requeue_transient_supabase_job(
+            provider_persistence,
+            job,
+            project_id="project_1",
+            job_key="video_generation",
+            target_phase=6,
+            active_phase=6,
+            progress=42,
+            payload={},
+            reason="provider_transport_timeout",
+            error_summary="provider read timeout",
+        )
+    )
+
+    assert provider_requeued
+    provider_payload = provider_persistence.updates[0]["payload"]
+    assert "transient_supabase_retry" not in provider_payload
+    assert provider_payload["recovery"]["reason"] == "provider_transport_timeout"
+    assert provider_persistence.events[0]["event"] == "worker_checkpoint_recovery_requeued"
 
 
 def test_stale_revision_claim_release_requeues_without_running(monkeypatch) -> None:

@@ -4979,16 +4979,33 @@ async def _requeue_transient_supabase_job(
             requeue_payload["current_authoring_revision"] = packaged
             requeue_payload["currentAuthoringRevision"] = packaged
             requeue_payload["revisionState"] = "current"
+    interrupted_at = _utc_iso()
+    is_supabase_recovery = "supabase" in reason.lower()
     requeue_payload.update(
         {
-            "interrupted_at": _utc_iso(),
+            "interrupted_at": interrupted_at,
             "interrupted_by": WORKER_NAME,
             "interrupt_reason": reason,
-            "transient_supabase_retry": True,
-            "transient_supabase_error": error_summary[:500],
+            "recovery": {
+                "strategy": "checkpoint_retry",
+                "reason": reason,
+                "checkpointPreserved": project_dir is not None,
+                "scheduledAt": interrupted_at,
+                "nextEligibleAt": None,
+            },
         }
     )
+    # Preserve the legacy Supabase-specific fields for existing dashboards,
+    # but never stamp them on xAI/Replicate/Story Atom recovery. That false
+    # label previously sent operators down the wrong branch of the search tree.
+    if is_supabase_recovery:
+        requeue_payload["transient_supabase_retry"] = True
+        requeue_payload["transient_supabase_error"] = error_summary[:500]
+    else:
+        requeue_payload.pop("transient_supabase_retry", None)
+        requeue_payload.pop("transient_supabase_error", None)
     next_eligible = datetime.now(timezone.utc) + timedelta(seconds=30)
+    requeue_payload["recovery"]["nextEligibleAt"] = next_eligible.isoformat()
     try:
         await _with_transient_supabase_retry(
             lambda: _transition_claimed_job(
@@ -5027,10 +5044,15 @@ async def _requeue_transient_supabase_job(
         )
         return False
 
+    recovery_event = (
+        "worker_transient_supabase_requeued"
+        if is_supabase_recovery
+        else "worker_checkpoint_recovery_requeued"
+    )
     log_event(
         LOGGER,
         logging.WARNING,
-        "worker_transient_supabase_requeued",
+        recovery_event,
         project_id=project_id,
         job_key=job_key,
         target_phase=target_phase,
@@ -5040,12 +5062,14 @@ async def _requeue_transient_supabase_job(
     with suppress(Exception):
         await persistence.append_pipeline_event(
             project_id=project_id,
-            event="worker_transient_supabase_requeued",
+            event=recovery_event,
             level="warning",
             job_key=job_key,
             message=(
                 "Transient Supabase 5xx interrupted the video job; "
                 "queued for retry."
+                if is_supabase_recovery
+                else "A transient dependency interrupted the pipeline; the preserved checkpoint was queued for retry."
             ),
             details={
                 "target_phase": target_phase,
@@ -6569,6 +6593,39 @@ def _classify_failure_cause(
     if any(marker in joined_all for marker in _FAILURE_PIPELINE_FAIL_MARKERS):
         return "pipeline_fail"
     return "unknown"
+
+
+# Transient subprocess exits that are safe to resume from the durable project
+# checkpoint. Keep this as a closed table instead of scattering cause checks
+# through the failure handler: a newly classified transient must deliberately
+# declare its retry budget and recovery route here.
+_AUTOMATIC_CHECKPOINT_RETRY_LIMITS: dict[str, int] = {
+    "storyatom_timeout": 2,
+    "provider_transport_timeout": 2,
+    "supabase_timeout": 3,
+    "replicate_api": 2,
+    "xai_api": 2,
+}
+
+
+def _automatic_checkpoint_retry_policy(
+    failure_cause: str,
+    payload: dict[str, Any] | None,
+) -> tuple[str, int, int] | None:
+    """Return ``(counter_key, next_attempt, limit)`` for a safe retry.
+
+    ``None`` is terminal for automatic recovery: either the cause is not a
+    known transient, or its bounded budget is exhausted. Keeping the decision
+    pure makes reconnect behavior deterministic and directly testable.
+    """
+    limit = _AUTOMATIC_CHECKPOINT_RETRY_LIMITS.get(failure_cause)
+    if limit is None:
+        return None
+    counter_key = f"{failure_cause}_retry_count"
+    prior_count = int((payload or {}).get(counter_key) or 0)
+    if prior_count >= limit:
+        return None
+    return counter_key, prior_count + 1, limit
 
 
 def _extract_pydantic_failure_detail(
@@ -10579,20 +10636,20 @@ async def _run_claimed_job_body(
             early_failure_cause = _classify_failure_cause(
                 stderr_tail, effective_returncode, stdout_tail
             )
-            if early_failure_cause in {
-                "storyatom_timeout",
-                "provider_transport_timeout",
-            }:
-                prior_payload = (
-                    job.get("payload") if isinstance(job.get("payload"), dict) else {}
-                )
-                retry_key = f"{early_failure_cause}_retry_count"
-                retry_count = int(prior_payload.get(retry_key) or 0)
-                if retry_count < 2:
+            prior_payload = (
+                job.get("payload") if isinstance(job.get("payload"), dict) else {}
+            )
+            checkpoint_retry = _automatic_checkpoint_retry_policy(
+                early_failure_cause,
+                prior_payload,
+            )
+            if checkpoint_retry is not None:
+                retry_key, next_retry_count, retry_limit = checkpoint_retry
+                if next_retry_count <= retry_limit:
                     retry_payload = progress_state.snapshot_payload(
                         target_phase=target_phase
                     )
-                    retry_payload[retry_key] = retry_count + 1
+                    retry_payload[retry_key] = next_retry_count
                     retry_payload["failure_cause"] = early_failure_cause
                     retry_payload["resolutionAction"] = "automatic_checkpoint_retry"
                     requeued = await _requeue_transient_supabase_job(
@@ -10606,12 +10663,12 @@ async def _run_claimed_job_body(
                         payload=retry_payload,
                         reason=early_failure_cause,
                         error_summary=(
-                            "Story Atom exceeded its execution window; the preserved "
-                            "checkpoint was queued for a bounded retry."
+                            "A transient dependency exceeded its execution window; "
+                            "the preserved checkpoint was queued for a bounded retry."
                         ),
                         project_dir=project_dir,
                         requeue_message=(
-                            "Story authoring took longer than its execution window. "
+                            "A pipeline dependency took longer than its execution window. "
                             "Reconnecting to the preserved checkpoint automatically."
                         ),
                     )
@@ -10623,16 +10680,19 @@ async def _run_claimed_job_body(
                                     status="interrupted",
                                     metadata={
                                         "reason": early_failure_cause,
-                                        "retry_count": retry_count + 1,
+                                        "retry_count": next_retry_count,
+                                        "retry_limit": retry_limit,
                                     },
                                 )
                         log_event(
                             LOGGER,
                             logging.WARNING,
-                            "worker_provider_timeout_requeued",
+                            "worker_checkpoint_retry_requeued",
                             project_id=project_id,
                             job_key=job_key,
-                            retry_count=retry_count + 1,
+                            failure_cause=early_failure_cause,
+                            retry_count=next_retry_count,
+                            retry_limit=retry_limit,
                         )
                         return
             if early_failure_cause in {"dialogue_incomplete", "dialogue_unverified"}:
@@ -10991,6 +11051,25 @@ async def _run_claimed_job_body(
             if failure_cause == "pydantic_validation":
                 failure_detail = _extract_pydantic_failure_detail(stderr_tail)
             failure_payload["failure_cause"] = failure_cause
+            checkpoint_retry_limit = _AUTOMATIC_CHECKPOINT_RETRY_LIMITS.get(
+                failure_cause
+            )
+            if checkpoint_retry_limit is not None:
+                checkpoint_retry_key = f"{failure_cause}_retry_count"
+                checkpoint_retry_count = int(
+                    payload.get(checkpoint_retry_key) or 0
+                )
+                failure_payload.update(
+                    {
+                        "resolutionAction": "operator_retry_preserved_checkpoint",
+                        "recoveryPolicy": {
+                            "strategy": "checkpoint_retry",
+                            "automaticAttemptsUsed": checkpoint_retry_count,
+                            "automaticAttemptLimit": checkpoint_retry_limit,
+                            "checkpointPreserved": True,
+                        },
+                    }
+                )
             if failure_cause == "provider_transient":
                 from core.replicate_retry_window import (
                     leftover_ids_from_payload,
@@ -11145,6 +11224,9 @@ async def _run_claimed_job_body(
                 "provider_transient",
                 "provider_transport_timeout",
                 "storyatom_timeout",
+                "supabase_timeout",
+                "replicate_api",
+                "xai_api",
             }
             if failure_cause in soft_causes:
                 # Pull the actionable diagnostic line, strip the
@@ -11240,11 +11322,13 @@ async def _run_claimed_job_body(
                 elif failure_cause in {
                     "storyatom_timeout",
                     "provider_transport_timeout",
+                    "supabase_timeout",
+                    "replicate_api",
+                    "xai_api",
                 }:
                     failure_message = (
-                        "Story authoring exceeded its execution window after two "
-                        "automatic checkpoint retries. The checkpoint is preserved "
-                        "for an operator retry."
+                        "A transient dependency remained unavailable after its bounded "
+                        "automatic retries. The checkpoint is preserved for an operator retry."
                     )
                 else:  # pipeline_fail
                     failure_message = detail
