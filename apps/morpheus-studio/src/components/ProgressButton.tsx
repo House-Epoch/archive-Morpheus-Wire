@@ -324,7 +324,9 @@ export function ProgressButton({
         (execution?.state === 'blocked'
           ? `${executionLabel || 'Waiting'}: ${execution.displayMessage}`
           : '') ||
-        (state.mode === 'export'
+        (state.mode === 'complete'
+          ? 'Project complete'
+          : state.mode === 'export'
           ? 'Export film'
           : state.mode === 'retry'
             ? failureMessage

@@ -80,6 +80,14 @@ describe('ProgressButton reference-upload lock', () => {
     expect(button.hasAttribute('data-uploads-pending')).toBe(false);
   });
 
+  it('announces the terminal state as complete rather than in progress', () => {
+    render(<ProgressButton status="complete" projectProgress={100} />);
+    const button = progressButton();
+    expect(button.textContent).toContain('complete');
+    expect(button.getAttribute('aria-label')).toBe('Project complete');
+    expect(button.getAttribute('aria-label')).not.toContain('in progress');
+  });
+
   it('still lets a failed project be retried while an upload lands', () => {
     // The lock exists to stop the pipeline advancing over an unfinished
     // reference. Recovering a broken run is not advancing.
