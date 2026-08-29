@@ -1192,8 +1192,8 @@ async def repair_wedged_cancel_requested_jobs(persistence) -> int:
         timezone.utc,
     ).isoformat()
     try:
-        rows = await persistence.select_rows(
-            MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
+        rows = await _select_pipeline_rows_compat(
+            persistence,
             columns=(
                 "project_id,job_key,status,progress,message,active_phase,target_phase,"
                 "payload,result,updated_at,attempt_count,worker_name,claimed_by,"
