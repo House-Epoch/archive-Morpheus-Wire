@@ -2753,6 +2753,21 @@ def _media_job_empty_progress_contract_issues(
     return []
 
 
+def _merge_artifact_progress_evidence(
+    payload: dict[str, Any], artifact_progress: dict[str, Any] | None
+) -> dict[str, Any]:
+    """Merge durable artifacts without allowing volatile markers to regress."""
+    merged = dict(payload)
+    evidence = artifact_progress if isinstance(artifact_progress, dict) else {}
+    if evidence:
+        merged["artifactProgress"] = dict(evidence)
+        merged["completedCount"] = max(
+            int(merged.get("completedCount") or 0),
+            int(evidence.get("done") or 0),
+        )
+    return merged
+
+
 def _project_deliverable_lanes(project_dir: Path, graph: dict) -> tuple[bool, bool]:
     """(renders_video, renders_comic) for this project's active scope mix.
 
@@ -9876,9 +9891,36 @@ async def _run_claimed_job_body(
                 )
 
         if effective_returncode == 0:
+            final_progress_payload = progress_state.snapshot_payload(
+                target_phase=target_phase
+            )
+            # Stdout markers are advisory and can be absent when a package is
+            # adopted from durable state (for example, a verifier-warning clip
+            # whose bytes already exist).  Final settlement must merge the
+            # same artifact evidence used by live heartbeats before applying
+            # the empty-progress contract, otherwise a successful 25/25 phase
+            # can be reversed to completedCount=0 at process exit.
+            try:
+                final_artifact_progress = _artifact_progress(
+                    project_dir, target_phase
+                )
+            except Exception as artifact_exc:  # pragma: no cover - defensive
+                log_exception(
+                    LOGGER,
+                    "worker_final_artifact_progress_probe_failed",
+                    artifact_exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                    job_key=job_key,
+                    target_phase=target_phase,
+                )
+                final_artifact_progress = {}
+            final_progress_payload = _merge_artifact_progress_evidence(
+                final_progress_payload, final_artifact_progress
+            )
             empty_progress_issues = _media_job_empty_progress_contract_issues(
                 job_key,
-                progress_state.snapshot_payload(target_phase=target_phase),
+                final_progress_payload,
             )
             if empty_progress_issues:
                 effective_returncode = 1

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-from workers.supabase_pipeline_worker import _media_job_empty_progress_contract_issues
+from workers.supabase_pipeline_worker import (
+    _media_job_empty_progress_contract_issues,
+    _merge_artifact_progress_evidence,
+)
 
 
 def test_scoped_video_empty_complete_is_rejected() -> None:
@@ -52,3 +55,17 @@ def test_unscoped_video_without_force_allows_noop_complete() -> None:
         )
         == []
     )
+
+
+def test_durable_artifact_probe_prevents_marker_loss_false_failure() -> None:
+    payload = _merge_artifact_progress_evidence(
+        {
+            "retryTargets": ["clip_a"],
+            "completedCount": 0,
+            "failedCount": 0,
+        },
+        {"phase": 6, "done": 25, "expected": 25},
+    )
+    assert payload["completedCount"] == 25
+    assert payload["artifactProgress"]["done"] == 25
+    assert _media_job_empty_progress_contract_issues("video_generation", payload) == []
