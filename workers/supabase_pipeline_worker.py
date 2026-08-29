@@ -692,6 +692,56 @@ async def _fresh_worker_names(persistence, *, stale_seconds: float) -> set[str]:
     return {str(row.get("worker_name") or "").strip() for row in rows if row.get("worker_name")}
 
 
+def _missing_optional_pipeline_columns(exc: BaseException) -> bool:
+    """Return true for an older queue schema missing additive fence columns."""
+    detail = str(exc).lower()
+    return "42703" in detail and any(
+        column in detail
+        for column in (
+            "project_fence_token",
+            "project_fence_version",
+            "expected_authoring_revision",
+            "retry_scope_revision",
+        )
+    )
+
+
+async def _select_pipeline_rows_compat(
+    persistence: Any,
+    *,
+    columns: str,
+    legacy_columns: str,
+    filters: dict[str, str],
+) -> list[dict[str, Any]]:
+    """Read queue rows across rolling schema deploys without disabling repair.
+
+    Fence/revision columns are additive.  A worker may start before PostgREST
+    sees the migration (or while an older origin is draining).  Retry once
+    with the legacy projection only for the precise undefined-column shape;
+    all network/auth/permission failures remain fail-closed.
+    """
+    try:
+        return await persistence.select_rows(
+            MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
+            columns=columns,
+            filters=filters,
+        )
+    except Exception as exc:
+        if not _missing_optional_pipeline_columns(exc):
+            raise
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "pipeline_schema_compat_projection",
+            missing_optional_columns=True,
+        )
+        return await persistence.select_rows(
+            MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
+            columns=legacy_columns,
+            filters=filters,
+        )
+
+
 async def repair_stale_running_jobs(persistence) -> int:
     """Requeue orphaned running rows whose claiming worker stopped heartbeating.
 
@@ -710,12 +760,17 @@ async def repair_stale_running_jobs(persistence) -> int:
         timezone.utc,
     ).isoformat()
     try:
-        rows = await persistence.select_rows(
-            MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
+        rows = await _select_pipeline_rows_compat(
+            persistence,
             columns=(
                 "project_id,job_key,status,progress,message,active_phase,target_phase,"
                 "payload,updated_at,attempt_count,worker_name,claimed_by,cancel_requested,"
                 "owner_user_id,owner_email,project_fence_token,project_fence_version"
+            ),
+            legacy_columns=(
+                "project_id,job_key,status,progress,message,active_phase,target_phase,"
+                "payload,updated_at,attempt_count,worker_name,claimed_by,cancel_requested,"
+                "owner_user_id,owner_email"
             ),
             filters={
                 "status": "eq.running",
@@ -790,12 +845,13 @@ async def repair_stale_running_jobs(persistence) -> int:
         # repairing this job this cycle instead of flipping a possibly-live
         # running row back to queued.
         try:
-            fresh_rows = await persistence.select_rows(
-                MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
+            fresh_rows = await _select_pipeline_rows_compat(
+                persistence,
                 columns=(
                     "status,updated_at,worker_name,claimed_by,project_fence_token,"
                     "project_fence_version"
                 ),
+                legacy_columns="status,updated_at,worker_name,claimed_by",
                 filters={
                     "project_id": f"eq.{project_id}",
                     "job_key": f"eq.{job_key}",
@@ -847,19 +903,13 @@ async def repair_stale_running_jobs(persistence) -> int:
             recover_stale = getattr(
                 persistence, "recover_stale_pipeline_claim", None
             )
-            if callable(recover_stale):
+            fresh_token, fresh_version = _job_fence_binding(fresh)
+            if callable(recover_stale) and fresh_token and fresh_version is not None:
                 recovered = await recover_stale(
                     project_id=project_id,
                     job_key=job_key,
-                    observed_lease_token=str(
-                        fresh.get("project_fence_token") or ""
-                    ).strip()
-                    or None,
-                    observed_fence_version=(
-                        int(fresh.get("project_fence_version"))
-                        if fresh.get("project_fence_version") is not None
-                        else None
-                    ),
+                    observed_lease_token=fresh_token,
+                    observed_fence_version=fresh_version,
                     stale_before=cutoff,
                     status="queued",
                     progress=int(row.get("progress") or 0),
@@ -1053,8 +1103,8 @@ async def report_unclaimable_queued_jobs(
         return {}
     now = now or datetime.now(timezone.utc)
     try:
-        rows = await persistence.select_rows(
-            MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
+        rows = await _select_pipeline_rows_compat(
+            persistence,
             columns=(
                 "project_id,job_key,payload,attempt_count,next_eligible_at,"
                 "cancel_requested,updated_at"
@@ -1150,6 +1200,11 @@ async def repair_wedged_cancel_requested_jobs(persistence) -> int:
                 "cancel_requested,owner_user_id,owner_email,project_fence_token,"
                 "project_fence_version"
             ),
+            legacy_columns=(
+                "project_id,job_key,status,progress,message,active_phase,target_phase,"
+                "payload,result,updated_at,attempt_count,worker_name,claimed_by,"
+                "cancel_requested,owner_user_id,owner_email"
+            ),
             filters={
                 "status": "eq.cancel_requested",
                 "updated_at": f"lt.{cutoff}",
@@ -1193,12 +1248,13 @@ async def repair_wedged_cancel_requested_jobs(persistence) -> int:
         # and a verification read that errors is treated as "leave it alone"
         # rather than as permission to overwrite.
         try:
-            fresh_rows = await persistence.select_rows(
-                MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
+            fresh_rows = await _select_pipeline_rows_compat(
+                persistence,
                 columns=(
                     "status,updated_at,worker_name,claimed_by,project_fence_token,"
                     "project_fence_version"
                 ),
+                legacy_columns="status,updated_at,worker_name,claimed_by",
                 filters={
                     "project_id": f"eq.{project_id}",
                     "job_key": f"eq.{job_key}",
@@ -1285,19 +1341,13 @@ async def repair_wedged_cancel_requested_jobs(persistence) -> int:
             recover_stale = getattr(
                 persistence, "recover_stale_pipeline_claim", None
             )
-            if callable(recover_stale):
+            fresh_token, fresh_version = _job_fence_binding(fresh)
+            if callable(recover_stale) and fresh_token and fresh_version is not None:
                 recovered = await recover_stale(
                     project_id=project_id,
                     job_key=job_key,
-                    observed_lease_token=str(
-                        fresh.get("project_fence_token") or ""
-                    ).strip()
-                    or None,
-                    observed_fence_version=(
-                        int(fresh.get("project_fence_version"))
-                        if fresh.get("project_fence_version") is not None
-                        else None
-                    ),
+                    observed_lease_token=fresh_token,
+                    observed_fence_version=fresh_version,
                     stale_before=cutoff,
                     status="error",
                     progress=int(row.get("progress") or 0),
@@ -1381,11 +1431,14 @@ async def repair_orphaned_prelaunch_jobs(persistence: Any) -> int:
         timezone.utc,
     ).isoformat()
     try:
-        rows = await persistence.select_rows(
-            MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
+        rows = await _select_pipeline_rows_compat(
+            persistence,
             columns=(
                 "project_id,job_key,status,payload,updated_at,owner_user_id,"
                 "owner_email,expected_authoring_revision,retry_scope_revision"
+            ),
+            legacy_columns=(
+                "project_id,job_key,status,payload,updated_at,owner_user_id,owner_email"
             ),
             filters={
                 "status": "eq.queued",

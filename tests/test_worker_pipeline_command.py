@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 
@@ -11,6 +12,54 @@ from workers import supabase_pipeline_worker as worker
 # with worker.ORCHESTRATOR_PATH -- these three used to assert that shape and
 # died on AttributeError before checking anything.
 BRIDGE_PREFIX = ["-m", "pipeline.ensemble.worker_bridge"]
+
+
+def test_pipeline_row_projection_falls_back_only_for_missing_fence_columns() -> None:
+    class Persistence:
+        def __init__(self) -> None:
+            self.columns: list[str] = []
+
+        async def select_rows(self, _table, *, columns, filters):
+            self.columns.append(columns)
+            if len(self.columns) == 1:
+                raise RuntimeError(
+                    '400 {"code":"42703","message":"column '
+                    'morpheuswire_pipeline_jobs.project_fence_token does not exist"}'
+                )
+            return [{"status": "running"}]
+
+    persistence = Persistence()
+    rows = asyncio.run(
+        worker._select_pipeline_rows_compat(
+            persistence,
+            columns="status,project_fence_token",
+            legacy_columns="status",
+            filters={"status": "eq.running"},
+        )
+    )
+
+    assert rows == [{"status": "running"}]
+    assert persistence.columns == ["status,project_fence_token", "status"]
+
+
+def test_pipeline_row_projection_does_not_hide_transport_failures() -> None:
+    class Persistence:
+        async def select_rows(self, _table, *, columns, filters):
+            raise RuntimeError("503 upstream unavailable")
+
+    try:
+        asyncio.run(
+            worker._select_pipeline_rows_compat(
+                Persistence(),
+                columns="status,project_fence_token",
+                legacy_columns="status",
+                filters={"status": "eq.running"},
+            )
+        )
+    except RuntimeError as exc:
+        assert "503" in str(exc)
+    else:  # pragma: no cover - assertion branch
+        raise AssertionError("transport failure must remain fail-closed")
 
 
 def test_worker_skeleton_command_targets_phase_1_with_skeleton_only() -> None:
