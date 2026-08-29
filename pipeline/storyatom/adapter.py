@@ -27,6 +27,7 @@ import time
 from abc import ABC, abstractmethod
 from contextlib import suppress
 from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import IO, Any, Sequence
 
@@ -181,7 +182,12 @@ _STREAM_TAIL_LINES = 200
 # boundary must also be finite: heartbeats prove the worker is alive, not that
 # authoring is making semantic progress.  Allow a two-minute checkpoint/write
 # margin, then terminate and return the existing retryable timeout marker.
+# That budget is idle-since-progress, not wall-clock: a new agent usage/output
+# or eval wave file resets it so a progressing atom_outline is not killed for
+# taking longer than one hung transport tree.
 DEFAULT_TIMEOUT_SECONDS = 1206.0
+_SPAWN_PROGRESS_SLICE_SECONDS = 5.0
+_TERMINAL_SANDBOX_STATUSES = frozenset({"completed", "gated", "failed"})
 _WINDOWS_SAFE_PATH_LIMIT = 240
 _RETRY_CHECKPOINT_NAME = ".morpheuswire_retry_checkpoint.json"
 # Preferred vendor CLI terminology. Handoff/worker payloads retain the old
@@ -527,7 +533,99 @@ def stage4_package_complete(sandbox_dir: Path | str) -> bool:
     return (root / "store.db").is_file() and graph_path.is_file()
 
 
-def _spawn_streaming(command: Sequence[str], *, cwd: str, env: dict[str, str], timeout: float) -> tuple[int, str, str]:
+def _authoring_progress_stamp(sandbox_dir: Path | None) -> int:
+    """Newest agent/eval artifact mtime. Heartbeat stdout is not progress."""
+    if sandbox_dir is None or not sandbox_dir.is_dir():
+        return 0
+    newest = 0
+    for folder, pattern in (
+        (sandbox_dir / "agents", "*.json"),
+        (sandbox_dir / "eval", "wave_*.json"),
+    ):
+        if not folder.is_dir():
+            continue
+        for path in folder.rglob(pattern):
+            try:
+                newest = max(newest, path.stat().st_mtime_ns)
+            except OSError:
+                continue
+    return newest
+
+
+def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    temporary.replace(path)
+
+
+def mark_sandbox_status_terminal(
+    sandbox_dir: Path | str,
+    *,
+    error: str,
+    status: str = "failed",
+) -> dict[str, Any]:
+    """Move Story Atom ``status.json`` off ``running`` after a Wire-side kill.
+
+    SIGKILL from the subprocess watchdog never reaches the vendor
+    ``except BaseException`` that would have written ``status=failed``.
+    """
+    root = Path(sandbox_dir)
+    path = root / "status.json"
+    current: dict[str, Any] = {}
+    if path.is_file():
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                current = loaded
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            current = {}
+    existing = str(current.get("status") or "").strip().lower()
+    if existing in _TERMINAL_SANDBOX_STATUSES:
+        return current
+    current["status"] = status
+    current["error"] = str(error or "")[:1000]
+    current["updated_at"] = datetime.now(timezone.utc).isoformat()
+    _atomic_write_json(path, current)
+    logger.info(
+        "storyatom_status_marked_terminal sandbox=%s status=%s",
+        root,
+        status,
+    )
+    return current
+
+
+def _persist_timeout_run_artifacts(
+    sandbox_dir: Path,
+    *,
+    error: str,
+    project_id: str,
+) -> None:
+    """Durable usage + status writes the vendor cannot make after SIGKILL."""
+    mark_sandbox_status_terminal(sandbox_dir, error=error)
+    try:
+        from pipeline.storyatom.observability import persist_reconciled_usage_at
+
+        persist_reconciled_usage_at(sandbox_dir, project_id=project_id)
+    except Exception:  # noqa: BLE001 - timeout result must still return
+        logger.warning(
+            "storyatom_timeout_usage_persist_failed sandbox=%s",
+            sandbox_dir,
+            exc_info=True,
+        )
+
+
+def _spawn_streaming(
+    command: Sequence[str],
+    *,
+    cwd: str,
+    env: dict[str, str],
+    timeout: float,
+    progress_dir: Path | None = None,
+) -> tuple[int, str, str]:
     process = subprocess.Popen(
         list(command), cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         text=True, encoding="utf-8", errors="replace", bufsize=1,
@@ -592,8 +690,26 @@ def _spawn_streaming(command: Sequence[str], *, cwd: str, env: dict[str, str], t
     ]
     for pump in pumps:
         pump.start()
+    progress_stamp = _authoring_progress_stamp(progress_dir)
+    deadline = time.monotonic() + float(timeout)
+    returncode: int | None = None
     try:
-        returncode = process.wait(timeout=timeout)
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(list(command), timeout)
+            slice_s = min(max(remaining, 0.05), _SPAWN_PROGRESS_SLICE_SECONDS)
+            try:
+                returncode = process.wait(timeout=slice_s)
+                break
+            except subprocess.TimeoutExpired:
+                current = _authoring_progress_stamp(progress_dir)
+                if current > progress_stamp:
+                    progress_stamp = current
+                    deadline = time.monotonic() + float(timeout)
+                    logger.info(
+                        "storyatom subprocess idle deadline reset after authoring progress"
+                    )
     except subprocess.TimeoutExpired:
         process.kill()
         with suppress(Exception):
@@ -605,7 +721,7 @@ def _spawn_streaming(command: Sequence[str], *, cwd: str, env: dict[str, str], t
     heartbeat_stop.set()
     for pump in pumps:
         pump.join(timeout=30)
-    return returncode, "".join(captured["stdout"]), "".join(captured["stderr"])
+    return int(returncode or 0), "".join(captured["stdout"]), "".join(captured["stderr"])
 
 
 class StoryAtomEngine(ABC):
@@ -677,12 +793,14 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
             "set" if env.get("DEEPSEEK_API") else "missing",
         )
         started_at_ns = time.time_ns()
+        sandbox_dir = sandbox / project_id
         try:
             returncode, out_text, err_text = _spawn_streaming(
                 command,
                 cwd=str(vendor),
                 env=env,
                 timeout=self.timeout_seconds,
+                progress_dir=sandbox_dir,
             )
         except subprocess.TimeoutExpired as exc:
             def _timeout_text(value: object) -> str:
@@ -703,9 +821,14 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
                 self.timeout_seconds,
             )
             _write_retry_checkpoint(
-                sandbox / project_id,
+                sandbox_dir,
                 phases,
                 started_at_ns=started_at_ns,
+            )
+            _persist_timeout_run_artifacts(
+                sandbox_dir,
+                error=timeout_marker,
+                project_id=project_id,
             )
             returncode = 124
         return StoryAtomRunResult(
@@ -1163,6 +1286,7 @@ def package_wiki(project_dir: Path | str, engine: StoryAtomEngine | None = None)
 
 __all__ = [
     "AUTHORING_REVISION_FORMAT", "PACKAGE_FINGERPRINT_FORMAT", "DEFAULT_TIMEOUT_SECONDS", "INTERNAL_SOURCE_NAMES", "ATOM_OUTLINE_PHASES", "ATOM_OUTLINE_WAVES",
+    "mark_sandbox_status_terminal",
     "STAGE1_PHASES", "STAGE1_WAVES", "run_atom_outline", "STAGE3_PHASES", "STAGE3_WAVES",
     "SUPPORTED_SOURCE_SUFFIXES", "StoryAtomEngine", "StoryAtomError", "StoryAtomRunResult", "StoryAtomStageError",
     "StoryAtomRevisionError", "current_authoring_revision",

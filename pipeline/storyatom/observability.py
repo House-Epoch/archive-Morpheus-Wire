@@ -285,6 +285,99 @@ def load_usage(
     return rebuilt
 
 
+def _atomic_write_usage(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    temporary.replace(path)
+
+
+def persist_reconciled_usage_at(
+    sandbox_dir: Path | str,
+    *,
+    project_id: str | None = None,
+) -> dict[str, Any] | None:
+    """Write the in-memory agent-row rollup back to ``usage.json``.
+
+    ``load_usage`` must stay read-only while Story Atom is alive: the vendor
+    ``append_usage`` path would duplicate those rows on a clean exit. After a
+    SIGKILL / timeout the vendor never rolls up, so Wire has to persist.
+    """
+    del project_id
+    root = Path(sandbox_dir)
+    path = root / "usage.json"
+    payload: dict[str, Any] | None = None
+    if path.is_file():
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+            payload = loaded if isinstance(loaded, dict) else None
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            payload = None
+    rows = _agent_usage_rows(root)
+    if not rows:
+        return payload
+    aggregate_calls = (
+        [dict(row) for row in (payload or {}).get("calls", []) if isinstance(row, dict)]
+        if isinstance((payload or {}).get("calls"), list)
+        else []
+    )
+    merged_calls, unrolled = _reconcile_usage_calls(aggregate_calls, rows)
+    rebuilt = _usage_from_agent_rows(merged_calls)
+    if payload:
+        rebuilt = {**payload, **rebuilt}
+        rebuilt["format"] = str(payload.get("format") or rebuilt["format"])
+    rebuilt["source"] = (
+        "aggregate_plus_agent_usage" if aggregate_calls else "agent_usage_rollup"
+    )
+    disk_calls = int(
+        ((payload or {}).get("totals") or {}).get("calls") or 0
+    ) if isinstance((payload or {}).get("totals"), dict) else 0
+    if unrolled or disk_calls != len(merged_calls):
+        _atomic_write_usage(path, rebuilt)
+        logger.info(
+            "storyatom_usage_persisted_from_agent_rows sandbox=%s calls=%d "
+            "unrolled=%d cost_usd=%.6f (aggregate usage.json reported %d calls)",
+            root,
+            len(merged_calls),
+            unrolled,
+            float(rebuilt["totals"]["total_cost_usd"]),
+            disk_calls,
+        )
+    return rebuilt
+
+
+def persist_reconciled_usage(
+    project_dir: Path | str,
+    *,
+    project_id: str | None = None,
+) -> dict[str, Any] | None:
+    """Persist the reconciled rollup for a Morpheus project directory."""
+    return persist_reconciled_usage_at(
+        usage_path(project_dir, project_id=project_id).parent,
+        project_id=project_id,
+    )
+
+
+def persist_storyatom_failure_artifacts(
+    project_dir: Path | str,
+    *,
+    error: str,
+) -> dict[str, Any]:
+    """Durable Story Atom status + usage after the worker records a fail."""
+    from pipeline.storyatom.adapter import mark_sandbox_status_terminal
+
+    root = Path(project_dir).resolve()
+    usage = persist_reconciled_usage(root)
+    sandbox = usage_path(root).parent
+    status: dict[str, Any] = {}
+    if sandbox.is_dir():
+        status = mark_sandbox_status_terminal(sandbox, error=error)
+    return {"usage": usage, "status": status}
+
+
 def _safe_slug(value: str) -> str:
     cleaned = re.sub(r"[^a-zA-Z0-9._-]+", "_", str(value or "").strip()).strip("._-")
     return (cleaned or "call")[:80].lower()
@@ -753,6 +846,9 @@ __all__ = [
     "call_to_agent_call",
     "harvest_storyatom_usage",
     "load_usage",
+    "persist_reconciled_usage",
+    "persist_reconciled_usage_at",
+    "persist_storyatom_failure_artifacts",
     "usage_call_identities",
     "usage_call_identity",
     "usage_path",
