@@ -193,7 +193,7 @@ def test_run_stage1_subprocess_contract(tmp_path: Path, monkeypatch: pytest.Monk
         assert env["PYTHONUTF8"] == "1"
         assert env["PYTHONIOENCODING"] == "utf-8"
         assert call["cwd"] == str(vendors_root() / "story_atom")
-        assert call["timeout"] == pytest.approx(3600.0)
+        assert call["timeout"] == pytest.approx(1206.0)
 
 
 def test_run_stage1_passes_expand_prompt_when_onboarding_asks(

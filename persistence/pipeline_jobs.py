@@ -118,6 +118,20 @@ _PIPELINE_PAYLOAD_PRESERVED_KEYS = (
     "dead_lettered",
     "dead_lettered_at",
     "dead_lettered_by",
+    # Resolved failure evidence is append-only operator context. A recovered
+    # claim writes these while clearing the active failure fields; every later
+    # progress heartbeat must retain the bounded ledger even though progress
+    # snapshots intentionally contain only live UI state.
+    "recovery_history",
+    "last_recovery",
+    # Bounded automatic checkpoint-retry budgets must survive progress
+    # snapshots and deploy reconnects. Losing one re-opens an exhausted branch
+    # as attempt zero and turns a finite recovery tree into an infinite loop.
+    "storyatom_timeout_retry_count",
+    "provider_transport_timeout_retry_count",
+    "supabase_timeout_retry_count",
+    "replicate_api_retry_count",
+    "xai_api_retry_count",
     # Bounded semantic-stall recovery state. Heartbeats replace JSONB payloads
     # wholesale, so this counter must survive every ownership-conditional
     # update between recovery attempts.
@@ -729,6 +743,7 @@ class PipelineJobs(GraphSnapshots):
         active_phase: int | None = None,
         target_phase: int | None = None,
         payload: dict[str, Any] | None = None,
+        payload_drop_keys: frozenset[str] | None = None,
         project_fence_token: str | None = None,
         project_fence_version: int | None = None,
     ) -> bool:
@@ -758,7 +773,11 @@ class PipelineJobs(GraphSnapshots):
             payload_out = dict(payload)
             existing_payload = await self._read_pipeline_job_payload(project_id, job_key)
             if isinstance(existing_payload, dict):
-                _preserve_pipeline_payload_metadata(existing_payload, payload_out)
+                _preserve_pipeline_payload_metadata(
+                    existing_payload,
+                    payload_out,
+                    skip_keys=frozenset(payload_drop_keys or ()),
+                )
             else:
                 # Still strip the clear-marker so it never lands in the row.
                 payload_out.pop(_CLEAR_DISPATCH_REVISION_METADATA_KEY, None)

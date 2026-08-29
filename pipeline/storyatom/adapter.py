@@ -176,7 +176,12 @@ INTERNAL_SOURCE_NAMES: frozenset[str] = frozenset(
 
 _STDIO_TAIL_LIMIT = 4000
 _STREAM_TAIL_LINES = 200
-DEFAULT_TIMEOUT_SECONDS = 3600.0
+# The vendored transport tree is capped at 1,086 seconds (three 180-second
+# attempts, two sequential provider lanes, and bounded backoff).  The process
+# boundary must also be finite: heartbeats prove the worker is alive, not that
+# authoring is making semantic progress.  Allow a two-minute checkpoint/write
+# margin, then terminate and return the existing retryable timeout marker.
+DEFAULT_TIMEOUT_SECONDS = 1206.0
 _WINDOWS_SAFE_PATH_LIMIT = 240
 # Preferred vendor CLI terminology. Handoff/worker payloads retain the old
 # ``authoring_revision`` field strictly as a compatibility wire name.

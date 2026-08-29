@@ -34,6 +34,21 @@ class _StubJobs(PipelineJobs):
         return [payload]
 
 
+class _OwnedStubJobs(PipelineJobs):
+    """Captures the fenced heartbeat payload after the preserve pass."""
+
+    def __init__(self, stored_payload: dict[str, Any]) -> None:
+        self._stored_payload = stored_payload
+        self.rpc_args: dict[str, Any] | None = None
+
+    async def _read_pipeline_job_payload(self, _project_id, _job_key):
+        return dict(self._stored_payload)
+
+    async def rpc(self, _name, args):
+        self.rpc_args = args
+        return True
+
+
 _BREAKER = {"signature": "52fee8ce711d1161", "distinct_signatures": 5}
 _STORED = {
     "circuit_breaker": _BREAKER,
@@ -91,3 +106,43 @@ def test_declared_drops_survive_a_requeue():
     out = _write("queued", {"worker_origin": "railway-prod"}, frozenset({"circuit_breaker"}))
     assert "circuit_breaker" not in out
     assert out["economy_hold_id"] == "hold-1"
+
+
+def test_declared_drops_survive_an_owned_heartbeat():
+    """A recovered claim must not resurrect its resolved failure marker."""
+    jobs = _OwnedStubJobs(
+        {
+            **_STORED,
+            "recovery_history": [{"failureCause": "unknown"}],
+            "last_recovery": {"failureCause": "unknown"},
+            "provider_transport_timeout_retry_count": 1,
+        }
+    )
+    # Model a later progress heartbeat: it omits the archived ledger because
+    # progress snapshots carry live UI state only. Persistence must retain it.
+    payload = {"worker_origin": "railway-prod"}
+
+    owned = asyncio.run(
+        jobs.update_pipeline_job_if_owned(
+            project_id="p",
+            job_key="atom_outline",
+            worker_name="worker:new",
+            payload=payload,
+            payload_drop_keys=frozenset(
+                {"failure_cause", "failure_detail", "dead_lettered"}
+            ),
+            project_fence_token="00000000-0000-0000-0000-000000000001",
+            project_fence_version=2,
+        )
+    )
+
+    assert owned is True
+    assert jobs.rpc_args is not None
+    written = jobs.rpc_args["p_payload"]
+    assert "failure_cause" not in written
+    assert "failure_detail" not in written
+    assert "dead_lettered" not in written
+    assert written["recovery_history"] == [{"failureCause": "unknown"}]
+    assert written["last_recovery"] == {"failureCause": "unknown"}
+    assert written["economy_hold_id"] == "hold-1"
+    assert written["provider_transport_timeout_retry_count"] == 1

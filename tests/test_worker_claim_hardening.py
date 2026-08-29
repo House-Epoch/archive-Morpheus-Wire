@@ -145,6 +145,11 @@ def test_recovered_claim_archives_and_clears_active_failure_state() -> None:
             "reason": "provider_transport_timeout",
             "checkpointPreserved": True,
         },
+        "recoveryPolicy": {
+            "strategy": "checkpoint_retry",
+            "automaticAttemptsUsed": 1,
+            "automaticAttemptLimit": 2,
+        },
         "circuit_breaker": {"same_count": 1},
     }
 
@@ -158,6 +163,7 @@ def test_recovered_claim_archives_and_clears_active_failure_state() -> None:
     assert "failure_detail" not in recovered
     assert "resolutionAction" not in recovered
     assert "recovery" not in recovered
+    assert "recoveryPolicy" not in recovered
     assert recovered["provider_transport_timeout_retry_count"] == 1
     assert recovered["circuit_breaker"] == {"same_count": 1}
     assert recovered["last_recovery"]["failureCause"] == "provider_transport_timeout"

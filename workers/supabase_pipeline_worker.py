@@ -276,10 +276,10 @@ CLAIM_PREREQUISITE_REPORT_INTERVAL_SECONDS = max(
     float(os.getenv("MORPHEUSWIRE_WORKER_CLAIM_PREREQUISITE_REPORT_INTERVAL_SECONDS") or "300"),
 )
 # The worker is the outer circuit breaker. Keep its default beyond Story Atom's
-# 3600 s subprocess timeout so the child can finish provider-level timeouts and
-# retries, persist its checkpoint, and report a classified failure itself. The
-# previous 600 s default raced the provider client's own 600 s request timeout
-# and could kill healthy authoring at the exact moment recovery should begin.
+# 1,206 s subprocess timeout so the child can finish its bounded two-provider
+# transport tree, persist its checkpoint, and report a classified failure
+# itself. A heartbeat proves process liveness, not semantic progress, so the
+# child boundary is deliberately much shorter than this last-resort watchdog.
 # Phase 5 has a separate, longer window because stage 4 has been measured at
 # ~51 min on a real film before still rendering begins.
 # Override with MORPHEUSWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS_PHASE5.
@@ -3221,6 +3221,7 @@ async def _heartbeat_claimed_job(
     active_phase: int | None = None,
     target_phase: int | None = None,
     payload: dict[str, Any] | None = None,
+    payload_drop_keys: frozenset[str] | None = None,
 ) -> bool:
     token, version = _job_fence_binding(job)
     return await persistence.update_pipeline_job_if_owned(
@@ -3233,6 +3234,7 @@ async def _heartbeat_claimed_job(
         active_phase=active_phase,
         target_phase=target_phase,
         payload=payload,
+        payload_drop_keys=payload_drop_keys,
         project_fence_token=token or None,
         project_fence_version=version,
     )
@@ -6669,6 +6671,7 @@ def _payload_for_recovered_claim(
         "resolutionAction",
         "resolution_action",
         "recovery",
+        "recoveryPolicy",
     ):
         recovered.pop(stale_key, None)
     return recovered
@@ -7308,6 +7311,15 @@ async def _enforce_reclaim_policy_on_claim(
             active_phase=target_phase,
             target_phase=target_phase,
             payload=new_payload,
+            payload_drop_keys=frozenset(
+                {
+                    "failure_cause",
+                    "failure_detail",
+                    "dead_lettered",
+                    "dead_lettered_at",
+                    "dead_lettered_by",
+                }
+            ),
         )
         if not still_owned:
             raise ProjectFenceOwnershipLost(
