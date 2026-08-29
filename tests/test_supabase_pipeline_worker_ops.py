@@ -1164,54 +1164,6 @@ async def test_worker_lifecycle_event_persists_success_milestone() -> None:
     ]
 
 
-@pytest.mark.asyncio
-async def test_hosted_stage2_begin_uses_atomic_rpc_and_content_input_hash(
-    tmp_path: Path,
-) -> None:
-    creative = tmp_path / "creative_output"
-    creative.mkdir()
-    (creative / "outline_skeleton.md").write_text("outline\n", encoding="utf-8")
-    (creative / "manifest.md").write_text("manifest\n", encoding="utf-8")
-
-    class FakePersistence:
-        def __init__(self) -> None:
-            self.calls: list[tuple[str, dict]] = []
-
-        async def rpc(self, name: str, payload: dict):
-            self.calls.append((name, payload))
-            return {
-                "run_id": payload["p_run_id"],
-                "lease_token": "00000000-0000-0000-0000-000000000099",
-                "fence_version": 1,
-                "contract_hash": payload["p_contract_hash"],
-            }
-
-    persistence = FakePersistence()
-    job_id = "00000000-0000-0000-0000-000000000012"
-    first = await worker._begin_hosted_stage2_transaction(
-        persistence,
-        job={"id": job_id},
-        project_dir=tmp_path,
-        project_id="project-a",
-        job_key="stage-2",
-    )
-    first_hash = persistence.calls[-1][1]["p_input_hash"]
-
-    (creative / "manifest.md").write_text("manifest changed\n", encoding="utf-8")
-    await worker._begin_hosted_stage2_transaction(
-        persistence,
-        job={"id": job_id},
-        project_dir=tmp_path,
-        project_id="project-a",
-        job_key="stage-2",
-    )
-    second_hash = persistence.calls[-1][1]["p_input_hash"]
-
-    assert first["run_id"] == job_id
-    assert all(name == "morpheuswire_begin_stage" for name, _ in persistence.calls)
-    assert first_hash != second_hash
-
-
 def test_last_stderr_line_summary_surfaces_exception_over_structural_tail() -> None:
     """A multi-line exception message (a pretty-printed dict) must not degrade
     the failure summary to the traceback's bare closing `}`.

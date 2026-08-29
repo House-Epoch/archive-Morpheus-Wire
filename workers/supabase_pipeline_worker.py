@@ -4621,6 +4621,7 @@ async def _publish_completed_job_while_owned(
         "replan_required",
         "resolutionAction",
         "resolution_action",
+        "recovery",
         "revisionState",
         "revision_state",
     ):
@@ -6607,6 +6608,71 @@ _AUTOMATIC_CHECKPOINT_RETRY_LIMITS: dict[str, int] = {
     "xai_api": 2,
 }
 
+_RECOVERY_HISTORY_LIMIT = 12
+
+
+def _payload_for_recovered_claim(
+    payload: dict[str, Any],
+    *,
+    recovered_at: str,
+    worker_name: str,
+) -> dict[str, Any]:
+    """Archive resolved failure state when a queued checkpoint is reclaimed.
+
+    A claimed row is actively running. Leaving ``failure_cause`` and
+    ``resolutionAction`` at the top level makes the API and Studio appear to
+    be failed and running simultaneously. Preserve the former decision in a
+    bounded ledger, then clear only active failure fields. Retry counters and
+    circuit-breaker evidence remain untouched.
+    """
+
+    recovered = dict(payload)
+    failure_cause = str(
+        recovered.get("failure_cause") or recovered.get("failureCause") or ""
+    ).strip()
+    resolution_action = str(
+        recovered.get("resolutionAction") or recovered.get("resolution_action") or ""
+    ).strip()
+    recovery = recovered.get("recovery")
+    if not failure_cause and not resolution_action and not isinstance(recovery, dict):
+        return recovered
+
+    entry: dict[str, Any] = {
+        "recoveredAt": recovered_at,
+        "workerName": worker_name,
+    }
+    if failure_cause:
+        entry["failureCause"] = failure_cause
+    if resolution_action:
+        entry["resolutionAction"] = resolution_action
+    if isinstance(recovery, dict):
+        entry["recovery"] = dict(recovery)
+    recovery_policy = recovered.get("recoveryPolicy")
+    if isinstance(recovery_policy, dict):
+        entry["recoveryPolicy"] = dict(recovery_policy)
+
+    raw_history = recovered.get("recovery_history")
+    history = (
+        [dict(item) for item in raw_history if isinstance(item, dict)]
+        if isinstance(raw_history, list)
+        else []
+    )
+    history.append(entry)
+    recovered["recovery_history"] = history[-_RECOVERY_HISTORY_LIMIT:]
+    recovered["last_recovery"] = entry
+
+    for stale_key in (
+        "failure_cause",
+        "failureCause",
+        "failure_detail",
+        "failureDetail",
+        "resolutionAction",
+        "resolution_action",
+        "recovery",
+    ):
+        recovered.pop(stale_key, None)
+    return recovered
+
 
 def _automatic_checkpoint_retry_policy(
     failure_cause: str,
@@ -7213,9 +7279,14 @@ async def _enforce_reclaim_policy_on_claim(
 
     # --- case 1: allowed → increment + stamp and proceed ------------------
     next_attempt = attempt_count + 1
-    new_payload = dict(payload)
+    claim_at = _utc_iso()
+    new_payload = _payload_for_recovered_claim(
+        payload,
+        recovered_at=claim_at,
+        worker_name=WORKER_NAME,
+    )
     new_payload["attempt_count"] = next_attempt
-    new_payload["last_claim_at"] = _utc_iso()
+    new_payload["last_claim_at"] = claim_at
     try:
         host = socket.gethostname()
     except Exception:  # noqa: bare-except-ok

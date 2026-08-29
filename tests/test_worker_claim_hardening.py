@@ -134,6 +134,62 @@ def test_transient_supabase_5xx_detection() -> None:
     assert not worker._has_transient_supabase_5xx_text("Pipeline job failed with exit 1")
 
 
+def test_recovered_claim_archives_and_clears_active_failure_state() -> None:
+    payload = {
+        "failure_cause": "provider_transport_timeout",
+        "failure_detail": "read timed out",
+        "resolutionAction": "automatic_checkpoint_retry",
+        "provider_transport_timeout_retry_count": 1,
+        "recovery": {
+            "strategy": "checkpoint_retry",
+            "reason": "provider_transport_timeout",
+            "checkpointPreserved": True,
+        },
+        "circuit_breaker": {"same_count": 1},
+    }
+
+    recovered = worker._payload_for_recovered_claim(
+        payload,
+        recovered_at="2026-08-29T09:00:00+00:00",
+        worker_name="worker:new",
+    )
+
+    assert "failure_cause" not in recovered
+    assert "failure_detail" not in recovered
+    assert "resolutionAction" not in recovered
+    assert "recovery" not in recovered
+    assert recovered["provider_transport_timeout_retry_count"] == 1
+    assert recovered["circuit_breaker"] == {"same_count": 1}
+    assert recovered["last_recovery"]["failureCause"] == "provider_transport_timeout"
+    assert recovered["last_recovery"]["recovery"]["checkpointPreserved"] is True
+    assert recovered["recovery_history"] == [recovered["last_recovery"]]
+
+
+def test_recovery_history_is_bounded_and_clean_claim_is_unchanged() -> None:
+    clean = {"correlation_id": "cid-1"}
+    assert worker._payload_for_recovered_claim(
+        clean,
+        recovered_at="2026-08-29T09:00:00+00:00",
+        worker_name="worker:new",
+    ) == clean
+
+    payload = {
+        "failure_cause": "supabase_timeout",
+        "recovery_history": [
+            {"failureCause": f"old-{index}"}
+            for index in range(worker._RECOVERY_HISTORY_LIMIT + 3)
+        ],
+    }
+    recovered = worker._payload_for_recovered_claim(
+        payload,
+        recovered_at="2026-08-29T09:01:00+00:00",
+        worker_name="worker:new",
+    )
+
+    assert len(recovered["recovery_history"]) == worker._RECOVERY_HISTORY_LIMIT
+    assert recovered["recovery_history"][-1]["failureCause"] == "supabase_timeout"
+
+
 def test_transient_supabase_retry_eventually_succeeds(monkeypatch) -> None:
     attempts = {"count": 0}
     monkeypatch.setattr(worker, "WORKER_SUPABASE_TRANSIENT_RETRIES", 3)
