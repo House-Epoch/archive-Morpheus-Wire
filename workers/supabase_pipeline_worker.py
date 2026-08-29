@@ -10006,6 +10006,12 @@ async def _run_claimed_job_body(
 
             progress_state.carry_payload = {}
             final_payload = progress_state.snapshot_payload(target_phase=target_phase)
+            # Preserve the durable evidence that admitted the successful
+            # subprocess. Tree sync clears transient marker state, but it must
+            # not erase truthful terminal accounting such as 25/25 clips.
+            final_payload = _merge_artifact_progress_evidence(
+                final_payload, final_artifact_progress
+            )
             clear_replicate_retry_window(final_payload)
             # Success resets the breaker. If we left a stale count, the NEXT
             # queued run would trip quarantine on a job that's now healthy.

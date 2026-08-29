@@ -69,3 +69,14 @@ def test_durable_artifact_probe_prevents_marker_loss_false_failure() -> None:
     assert payload["completedCount"] == 25
     assert payload["artifactProgress"]["done"] == 25
     assert _media_job_empty_progress_contract_issues("video_generation", payload) == []
+
+
+def test_durable_artifact_probe_restores_terminal_payload_after_marker_reset() -> None:
+    payload = _merge_artifact_progress_evidence(
+        {"completedCount": 0, "failedCount": 0},
+        {"phase": 6, "done": 25, "expected": 25, "pending": 0},
+    )
+
+    assert payload["completedCount"] == 25
+    assert payload["failedCount"] == 0
+    assert payload["artifactProgress"]["expected"] == 25
