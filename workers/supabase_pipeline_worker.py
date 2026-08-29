@@ -5507,12 +5507,25 @@ class StuckProgressWatchdog:
     def _stable_activity(value: Any) -> dict[str, Any] | None:
         if not isinstance(value, dict):
             return None
+        detail = str(value.get("detail") or "")
+        # Story Atom emits an elapsed-time marker while its child process is
+        # silent so the parent can continue publishing lease heartbeats.  The
+        # changing elapsed value is proof of process liveness, not proof that
+        # the graph, checkpoint, or provider work advanced.  Keeping it in the
+        # semantic signature lets a hung vendor evade recovery forever.
+        if (
+            str(value.get("kind") or "") == "storyatom"
+            and str(value.get("id") or "") == "vendor"
+            and str(value.get("action") or "") == "running"
+            and re.fullmatch(r"elapsed_\d+s", detail)
+        ):
+            detail = "elapsed_liveness"
         return {
             "kind": str(value.get("kind") or ""),
             "id": str(value.get("id") or ""),
             "action": str(value.get("action") or ""),
             "model": str(value.get("model") or ""),
-            "detail": str(value.get("detail") or ""),
+            "detail": detail,
             "status": str(value.get("status") or ""),
             "path": str(value.get("path") or ""),
             "attempts": value.get("attempts"),

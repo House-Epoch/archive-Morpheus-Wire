@@ -551,12 +551,11 @@ def _spawn_streaming(command: Sequence[str], *, cwd: str, env: dict[str, str], t
                 stream.close()
 
     def heartbeat() -> None:
-        """Keep the worker watchdog alive while the vendor is CPU-bound silent.
+        """Publish child-process liveness while the vendor is silent.
 
-        Wave 8 package can run for tens of minutes with no stdout. The worker's
-        StuckProgressWatchdog keys on semantic markers, so a silent-but-healthy
-        child is indistinguishable from a hang and gets reaped at the phase-5
-        threshold — which is how frame_generation never reached Replicate.
+        This marker intentionally keeps the database lease fresh.  The worker
+        normalizes its volatile elapsed detail when evaluating *semantic*
+        progress, so liveness cannot conceal a graph/provider stall.
         """
         started = time.monotonic()
         while not heartbeat_stop.wait(30):

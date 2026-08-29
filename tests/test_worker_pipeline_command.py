@@ -433,6 +433,94 @@ def test_stuck_progress_watchdog_ignores_disabled_phases() -> None:
     assert signature == ""
 
 
+def test_storyatom_elapsed_liveness_does_not_mask_semantic_stall() -> None:
+    watchdog = worker.StuckProgressWatchdog(
+        target_phase=1,
+        threshold_seconds=600,
+        enabled_phases={1, 2, 3, 4, 5, 6},
+    )
+
+    first_payload = {
+        "currentActivity": {
+            "kind": "storyatom",
+            "id": "vendor",
+            "action": "running",
+            "detail": "elapsed_30s",
+        },
+        "completedCount": 0,
+        "failedCount": 0,
+    }
+    later_payload = {
+        **first_payload,
+        "currentActivity": {
+            **first_payload["currentActivity"],
+            "detail": "elapsed_630s",
+        },
+    }
+
+    first_stuck, _, first_signature = watchdog.observe(
+        active_phase=1,
+        progress=7,
+        message="Drafting the story outline · running vendor",
+        payload=first_payload,
+        now_seconds=100,
+    )
+    later_stuck, idle, later_signature = watchdog.observe(
+        active_phase=1,
+        progress=7,
+        message="Drafting the story outline · running vendor",
+        payload=later_payload,
+        now_seconds=700,
+    )
+
+    assert first_stuck is False
+    assert later_stuck is True
+    assert idle == 600
+    assert later_signature == first_signature
+
+
+def test_storyatom_real_activity_detail_resets_semantic_watchdog() -> None:
+    watchdog = worker.StuckProgressWatchdog(
+        target_phase=1,
+        threshold_seconds=600,
+        enabled_phases={1},
+    )
+    base = {
+        "currentActivity": {
+            "kind": "storyatom",
+            "id": "vendor",
+            "action": "running",
+            "detail": "elapsed_30s",
+        }
+    }
+    watchdog.observe(
+        active_phase=1,
+        progress=7,
+        message="Drafting",
+        payload=base,
+        now_seconds=100,
+    )
+
+    stuck, idle, _ = watchdog.observe(
+        active_phase=1,
+        progress=7,
+        message="Drafting",
+        payload={
+            "currentActivity": {
+                "kind": "storyatom",
+                "id": "chrono_agent",
+                "action": "completed",
+                "detail": "wrote_chronology",
+            },
+            "completedCount": 1,
+        },
+        now_seconds=700,
+    )
+
+    assert stuck is False
+    assert idle == 0
+
+
 def _write_onboarding(project: Path, payload: dict) -> None:
     source_dir = project / "source_files"
     source_dir.mkdir(parents=True, exist_ok=True)
