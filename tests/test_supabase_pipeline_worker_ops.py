@@ -1312,6 +1312,12 @@ def test_ingest_media_cli_report_labels_failed_video_package_as_clip() -> None:
     ]
 
 
+def test_dialogue_unverified_is_a_distinct_recoverable_failure() -> None:
+    assert worker._classify_failure_cause(
+        ["RuntimeError: dialogue_unverified: transcription_failed"], 1, []
+    ) == "dialogue_unverified"
+
+
 def test_ingest_media_cli_report_finds_pretty_report_after_json_noise() -> None:
     state = worker.JobProgressState(target_phase=6)
     noise = ['{"event":"progress","failed":"not-a-list"}'] * 80

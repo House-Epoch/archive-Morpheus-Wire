@@ -285,6 +285,24 @@ def test_unavailable_transcription_keeps_the_clip_unverified(
     assert clip.read_bytes() == b"mp4:base"
 
 
+def test_transient_transcription_failure_preserves_clip_for_verification_retry(
+    monkeypatch, tmp_path: Path
+) -> None:
+    _allow_tracking(monkeypatch)
+    clip = _clip(tmp_path)
+    context, calls = _fake_context(tmp_path, transcripts=[None])  # type: ignore[list-item]
+
+    outcome = complete_clip_dialogue(
+        "f_001", clip, DIALOGUE, project_dir=tmp_path, context=context
+    )
+
+    assert outcome.status == "unverified"
+    assert outcome.detail.startswith("transcription_failed")
+    assert outcome.video_path == clip
+    assert not calls["extend"]
+    assert clip.read_bytes() == b"mp4:base"
+
+
 def test_failed_extension_keeps_the_rendered_clip(monkeypatch, tmp_path: Path) -> None:
     _allow_tracking(monkeypatch)
     clip = _clip(tmp_path)

@@ -6436,6 +6436,8 @@ def _classify_failure_cause(
         return "storyatom_package_incomplete"
     if "dialogue_check_failed" in joined_all:
         return "dialogue_check_failed"
+    if "dialogue_unverified" in joined_all:
+        return "dialogue_unverified"
     if "dialogue_incomplete" in joined_all:
         return "dialogue_incomplete"
     if "storyatom_subprocess_timeout" in joined_all:
@@ -10561,12 +10563,29 @@ async def _run_claimed_job_body(
                             retry_count=retry_count + 1,
                         )
                         return
-            if early_failure_cause == "dialogue_incomplete":
+            if early_failure_cause in {"dialogue_incomplete", "dialogue_unverified"}:
                 prior_payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
                 retry_count = int(prior_payload.get("dialogue_extension_retry_count") or 0)
                 if retry_count < 2:
+                    media_cli_report = ingest_media_cli_report(stdout_tail, progress_state)
                     retry_payload = progress_state.snapshot_payload(target_phase=target_phase)
+                    if isinstance(media_cli_report, dict):
+                        for key in (
+                            "failedItemIds",
+                            "retryTargets",
+                            "reauthorTargets",
+                            "blockerClasses",
+                            "resolutionAction",
+                        ):
+                            if key in media_cli_report:
+                                retry_payload[key] = media_cli_report[key]
                     retry_payload["dialogue_extension_retry_count"] = retry_count + 1
+                    retry_payload["failure_cause"] = early_failure_cause
+                    retry_payload["resolutionAction"] = (
+                        "retry_dialogue_verification"
+                        if early_failure_cause == "dialogue_unverified"
+                        else "extend_from_preserved_clip_tail"
+                    )
                     requeued = await _requeue_transient_supabase_job(
                         persistence,
                         job,
@@ -10578,7 +10597,10 @@ async def _run_claimed_job_body(
                         payload=retry_payload,
                         reason="whisper_dialogue_extension_pending",
                         error_summary=(
-                            "Whisper found unfinished dialogue; queued another continuation "
+                            "Whisper verification was unavailable; queued a targeted retry "
+                            "against the preserved clip."
+                            if early_failure_cause == "dialogue_unverified"
+                            else "Whisper found unfinished dialogue; queued another continuation "
                             "from the current clip's final three seconds."
                         ),
                         project_dir=project_dir,

@@ -2161,9 +2161,10 @@ async def execute_planned_item(
                     "dialogue_segments": outcome.segments + transport_segments,
                 }
             )
-            if outcome.status in {"incomplete", "failed"}:
+            if outcome.status in {"incomplete", "unverified", "failed"}:
                 status = {
                     "incomplete": "dialogue_incomplete",
+                    "unverified": "dialogue_unverified",
                     "failed": "dialogue_check_failed",
                 }[outcome.status]
                 _stamp_clip_aliases(

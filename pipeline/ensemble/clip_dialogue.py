@@ -617,6 +617,17 @@ def complete_clip_dialogue(
             else ""
         )
         detail = ": ".join(part for part in (stop_reason, status) if part)
+        if stop_reason == "transcription_failed":
+            log(
+                f"  {frame_id}: dialogue transcription was unavailable — preserving "
+                "the rendered clip for a verification-only retry"
+            )
+            return ClipDialogueOutcome(
+                "unverified",
+                clip_path,
+                segments=segments,
+                detail=detail or "transcription_failed",
+            )
         log(
             f"  {frame_id}: dialogue remains incomplete after {segments} extension "
             "segment(s) — keeping the rendered clip"
