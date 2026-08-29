@@ -528,6 +528,93 @@ def test_storyatom_elapsed_liveness_does_not_mask_semantic_stall() -> None:
     assert later_signature == first_signature
 
 
+def test_storyatom_checkpoint_mtime_does_not_mask_semantic_stall() -> None:
+    watchdog = worker.StuckProgressWatchdog(
+        target_phase=1,
+        threshold_seconds=600,
+        enabled_phases={1},
+    )
+    base = {
+        "completedCount": 0,
+        "failedCount": 0,
+        "artifactProgress": {
+            "phase": 1,
+            "done": 0,
+            "expected": 1,
+            "fileCount": 0,
+            "bytes": 0,
+            "latestMtimeNs": 100,
+        },
+    }
+    first_stuck, _, first_signature = watchdog.observe(
+        active_phase=1,
+        progress=7,
+        message="Drafting",
+        payload=base,
+        now_seconds=100,
+    )
+    later = {
+        **base,
+        "artifactProgress": {
+            **base["artifactProgress"],
+            "latestMtimeNs": 999_999,
+        },
+    }
+    later_stuck, idle, later_signature = watchdog.observe(
+        active_phase=1,
+        progress=7,
+        message="Drafting",
+        payload=later,
+        now_seconds=700,
+    )
+
+    assert first_stuck is False
+    assert later_stuck is True
+    assert idle == 600
+    assert later_signature == first_signature
+
+
+def test_media_artifact_mtime_remains_semantic_progress() -> None:
+    watchdog = worker.StuckProgressWatchdog(
+        target_phase=6,
+        threshold_seconds=600,
+        enabled_phases={6},
+    )
+    base = {
+        "artifactProgress": {
+            "phase": 6,
+            "done": 0,
+            "expected": 2,
+            "fileCount": 0,
+            "bytes": 512,
+            "latestMtimeNs": 100,
+        }
+    }
+    watchdog.observe(
+        active_phase=6,
+        progress=80,
+        message="Rendering clips",
+        payload=base,
+        now_seconds=100,
+    )
+    stuck, idle, _ = watchdog.observe(
+        active_phase=6,
+        progress=80,
+        message="Rendering clips",
+        payload={
+            "artifactProgress": {
+                **base["artifactProgress"],
+                "bytes": 1024,
+                "latestMtimeNs": 200,
+            }
+        },
+        now_seconds=700,
+    )
+
+    assert stuck is False
+    assert idle == 0
+
+
 def test_storyatom_real_activity_detail_resets_semantic_watchdog() -> None:
     watchdog = worker.StuckProgressWatchdog(
         target_phase=1,

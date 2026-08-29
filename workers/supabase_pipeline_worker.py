@@ -5603,6 +5603,22 @@ class StuckProgressWatchdog:
             }
         else:
             stable_sub_stage = None
+        artifact_progress = (
+            dict(payload.get("artifactProgress") or {})
+            if isinstance(payload, dict)
+            and isinstance(payload.get("artifactProgress"), dict)
+            else None
+        )
+        if artifact_progress and int(artifact_progress.get("phase") or 0) <= 3:
+            # Story Atom's production-state file is also a lease/liveness
+            # checkpoint during authoring.  Its mtime can advance every sync
+            # while the story graph and authored counts remain unchanged.
+            # Treating that timestamp as semantic progress defeats this
+            # watchdog in exactly the phases where a silent vendor can hang.
+            # Media phases retain byte/mtime evidence because a partially
+            # written image/video is real provider progress before settlement.
+            artifact_progress.pop("latestMtimeNs", None)
+            artifact_progress.pop("bytes", None)
         stable = {
             "activePhase": int(active_phase or 0),
             "progress": int(progress or 0),
@@ -5612,7 +5628,7 @@ class StuckProgressWatchdog:
             "lastCompleted": self._stable_activity(payload.get("lastCompleted")),
             "completedCount": int(payload.get("completedCount") or 0),
             "failedCount": int(payload.get("failedCount") or 0),
-            "artifactProgress": payload.get("artifactProgress") if isinstance(payload, dict) else None,
+            "artifactProgress": artifact_progress,
         }
         return json.dumps(stable, sort_keys=True, separators=(",", ":"))
 
