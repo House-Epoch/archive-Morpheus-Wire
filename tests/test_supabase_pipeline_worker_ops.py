@@ -1234,6 +1234,41 @@ def test_last_stderr_line_summary_surfaces_exception_over_structural_tail() -> N
     assert summary != "}"
 
 
+def test_activity_liveness_update_preserves_logical_start_time() -> None:
+    state = worker.JobProgressState(target_phase=1)
+    state.apply_activity(
+        {
+            "kind": "storyatom",
+            "id": "vendor",
+            "action": "running",
+            "detail": "elapsed_30s",
+        }
+    )
+    started_at = state.current_activity["startedAt"]
+
+    state.apply_activity(
+        {
+            "kind": "storyatom",
+            "id": "vendor",
+            "action": "running",
+            "detail": "elapsed_60s",
+        }
+    )
+
+    assert state.current_activity["startedAt"] == started_at
+    assert state.current_activity["detail"] == "elapsed_60s"
+
+
+def test_new_activity_identity_gets_a_new_start_time(monkeypatch) -> None:
+    stamps = iter(("phase", "first", "second"))
+    monkeypatch.setattr(worker, "_utc_iso", lambda: next(stamps))
+    state = worker.JobProgressState(target_phase=1)
+    state.apply_activity({"kind": "storyatom", "id": "vendor", "action": "running"})
+    state.apply_activity({"kind": "frame", "id": "frame_0001", "action": "rendering"})
+
+    assert state.current_activity["startedAt"] == "second"
+
+
 def test_last_stderr_line_summary_matches_fully_qualified_exception() -> None:
     stderr = [
         "  File \"spend.py\", line 610, in bind",

@@ -5495,6 +5495,30 @@ class JobProgressState:
         self.dirty = True
 
     def apply_activity(self, fields: dict[str, str]) -> None:
+        next_identity = (
+            fields.get("kind", ""),
+            fields.get("id", ""),
+            fields.get("action", ""),
+            fields.get("model", ""),
+        )
+        current_identity = None
+        if isinstance(self.current_activity, dict):
+            current_identity = (
+                str(self.current_activity.get("kind") or ""),
+                str(self.current_activity.get("id") or ""),
+                str(self.current_activity.get("action") or ""),
+                str(self.current_activity.get("model") or ""),
+            )
+        # Story Atom publishes periodic elapsed-time ACTIVITY markers while a
+        # single vendor child is running.  They are lease/liveness updates, not
+        # new activities.  Preserve the original boundary so reconnecting
+        # clients and recovery diagnostics see the real age of this branch
+        # rather than a timestamp that jumps forward every heartbeat.
+        started_at = (
+            str(self.current_activity.get("startedAt") or "")
+            if current_identity == next_identity and self.current_activity
+            else ""
+        ) or _utc_iso()
         self.current_activity = {
             "kind": fields.get("kind", ""),
             "id": fields.get("id", ""),
@@ -5503,7 +5527,7 @@ class JobProgressState:
             "detail": fields.get("detail", ""),
             "done": _safe_marker_int(fields.get("done"), 0),
             "total": _safe_marker_int(fields.get("total"), 0),
-            "startedAt": _utc_iso(),
+            "startedAt": started_at,
         }
         self.dirty = True
 
