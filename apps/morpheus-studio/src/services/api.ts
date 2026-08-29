@@ -223,6 +223,7 @@ function webSocketBaseForProject(projectId: string): string {
 // `archiveEndpointsCoverRoutes` in the sibling test reads the route file and
 // fails when a new archive route lands without an entry here.
 export const PROJECT_ARCHIVE_ENDPOINTS = [
+  'script.md',
   'storyboard/images.zip',
   'storyboard/storyboard.pdf',
   'comic/pages.zip',

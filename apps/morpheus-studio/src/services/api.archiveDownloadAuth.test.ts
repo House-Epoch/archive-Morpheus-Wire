@@ -1,4 +1,4 @@
-// Every archive the Output tab offers has to carry its access token.
+// Every downloadable file the Output tab offers has to carry its access token.
 //
 // The gateway authenticates with a bearer token, not a cookie. `OutputTab`
 // downloads a deliverable with a bare `fetch(item.url)` — it needs the blob so
@@ -38,6 +38,14 @@ describe('project archive downloads carry their access token', () => {
     // A regex that silently matched nothing would make every assertion below
     // vacuously pass, which is exactly the failure mode being guarded.
     expect(declaredArchiveRoutes().length).toBeGreaterThanOrEqual(5);
+  });
+
+  it('authenticates the authored script download', () => {
+    expect(
+      shouldAttachAccessToken(
+        new URL('https://studio.test/api/projects/proj_1/script.md'),
+      ),
+    ).toBe(true);
   });
 
   it.each(PROJECT_ARCHIVE_ENDPOINTS)('attaches the token to /%s', (endpoint) => {
