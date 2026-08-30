@@ -138,7 +138,7 @@ _TABLE = (
     _spec("panel_agent","5","compose",("panel_",),("page_","chr_","arc_","spk_","dlgx_","mov_","xtr_","crd_"),fanout=FANOUT_PER_ENTITY,fanout_over="page_",scope_sensitive=True),
     _spec("frame_agent","6","render",("frame_",),("beat_","evt_","panel_","chr_","arc_","mov_","loc_","subloc_","state_","spk_","dlgx_","xtr_","crd_","vis_"),fanout=FANOUT_PER_CHUNK,scope_sensitive=True),
     _spec("blocking_agent","7","render",(),("frame_","panel_","mov_","loc_","subloc_","chr_","cast_","xtr_","crd_","state_","prop_",SOURCE),fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="position,bearing",chunk_handoff=HANDOFF_EXIT_STATE),
-    _spec("atmosphere_agent","7","render",(),("frame_","panel_","aes_","vis_","chr_"),fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="light,weather"),
+    _spec("atmosphere_agent","7","render",(),("frame_","panel_","evt_","chr_","mov_","spk_","dlgx_","cast_","state_","loc_","subloc_","xtr_","crd_","spc_","cul_","prop_","mode_"),fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="living_world"),
     _spec("sfx_agent","7","render",(),("frame_","panel_","mov_","spk_","dlgx_","aes_"),fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="sound"),
     _spec("clip_planner_agent","9","render",(),_VIDEO_CONTEXT,fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="video_clip_plan_v2"),
     _spec("video_acting_agent","10","render",(),_VIDEO_CONTEXT,fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="video_acting_plan_v2"),
