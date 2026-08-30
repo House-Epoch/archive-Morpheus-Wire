@@ -465,6 +465,43 @@ def _offline_script_cids(sandbox_dir: Path, scope: str) -> set[str]:
     return found
 
 
+def _authored_empty_cast(sandbox_dir: Path) -> bool:
+    """True only when Story Atom's cast agent ran and declared no cast."""
+    try:
+        report = json.loads((sandbox_dir / "run_report.json").read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError, TypeError):
+        return False
+    for wave in report.get("waves") or []:
+        for agent in wave.get("agents") or []:
+            if _text(agent.get("agent")) != "cast_agent":
+                continue
+            return int(agent.get("calls") or 0) > 0 and not (agent.get("problems") or [])
+    return False
+
+
+def _accept_authored_empty_cast(report: GraphReadiness, sandbox_dir: Path) -> GraphReadiness:
+    if set(report.outline.missing) != {"cast_"} or not _authored_empty_cast(sandbox_dir):
+        return report
+    outline = StageShape(
+        stage=report.outline.stage,
+        complete=True,
+        fact=report.outline.fact,
+        required_prefixes=report.outline.required_prefixes,
+        observed=report.outline.observed,
+        missing=(),
+        issues=(),
+    )
+    return GraphReadiness(
+        available=report.available,
+        scope=report.scope,
+        counts=report.counts,
+        outline=outline,
+        script=report.script,
+        pictures=report.pictures,
+        routes=report.routes,
+    )
+
+
 def inspect_sandbox(sandbox_dir: Path | str, scope: str = "") -> GraphReadiness:
     """Measure a Story Atom sandbox without opening a Morpheus project."""
     from pipeline.storyatom.v15_graph import (
@@ -494,7 +531,10 @@ def inspect_sandbox(sandbox_dir: Path | str, scope: str = "") -> GraphReadiness:
                 scope=scope,
             )
         return _unavailable(scope)
-    return inspect_graph(graph, scope=scope, store_cids=store)
+    return _accept_authored_empty_cast(
+        inspect_graph(graph, scope=scope, store_cids=store),
+        root,
+    )
 
 
 def inspect_project(project_dir: Path | str, *, scope: str = "") -> GraphReadiness:

@@ -107,6 +107,7 @@ class WorkerRouteDependencies:
     project_workers_payload: Callable[[str], Awaitable[list[dict[str, Any]]]]
     get_pipeline_events_persistence: Callable[[], Any]
     get_pipeline_jobs_persistence: Callable[[], Any]
+    get_economy_persistence: Callable[[], Any]
     pipeline_events_table: str
     log_exception: Callable[..., None]
     queue_execution_enabled: Callable[[], bool]
@@ -425,9 +426,7 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
         if not current_revision:
             return
         try:
-            from persistence import get_economy_persistence
-
-            economy = get_economy_persistence()
+            economy = deps.get_economy_persistence()
             if economy is None:
                 return
             job_ref = f"{project_id}:{worker_id}"

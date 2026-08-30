@@ -182,6 +182,30 @@ def test_phase1_contract_still_requires_a_world(tmp_path: Path) -> None:
     ]
 
 
+def test_phase1_contract_accepts_authored_character_free_story(tmp_path: Path) -> None:
+    project = _storyatom_project(
+        tmp_path, scope="short_story", scenes=0, moments=1, cast=0, locations=1
+    )
+    sandbox = project / "story_atom" / "sw_test"
+    (sandbox / "run_report.json").write_text(
+        json.dumps(
+            {
+                "waves": [
+                    {
+                        "wave": "2",
+                        "agents": [
+                            {"agent": "cast_agent", "calls": 1, "problems": []}
+                        ],
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert _phase1_skeleton_success_contract_issues(project) == []
+
+
 def test_no_story_atom_graph_is_reported_as_the_author_producing_nothing(tmp_path: Path) -> None:
     """The failure names the author, not a derived file the user never sees."""
     (tmp_path / "graph").mkdir(parents=True, exist_ok=True)

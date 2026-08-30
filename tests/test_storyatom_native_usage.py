@@ -127,6 +127,96 @@ def test_cumulative_usage_harvest_bills_only_the_invocation_delta(
     assert recorded == [next(iter(usage_call_identities(project) - baseline))]
 
 
+def test_execution_frontier_keeps_observability_but_rejects_replayed_wave_billing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, sandbox = _project(tmp_path)
+    _write_usage(
+        sandbox,
+        [
+            {**_call(0), "response_id": "behind-frontier", "wave": "1"},
+            {**_call(1), "response_id": "at-frontier", "wave": "3"},
+        ],
+    )
+    recorded: list[str] = []
+    monkeypatch.setattr(
+        "pipeline.storyatom.observability._record_storyatom_billing_row",
+        lambda _raw, *, identity, **_kwargs: recorded.append(identity),
+    )
+
+    calls, summary = harvest_storyatom_usage(
+        project,
+        stage="stage1",
+        next_sequence=0,
+        allowed_waves={"3", "3.2", "3.4", "3.5"},
+    )
+
+    assert {call.response_id for call in calls} == {"behind-frontier", "at-frontier"}
+    assert recorded == []
+    assert summary["frontierViolations"] == [
+        {"identity": "behind-frontier", "wave": "1", "role": "beat_agent:0"}
+    ]
+
+
+def test_execution_frontier_violation_makes_mixed_settlement_atomic(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, sandbox = _project(tmp_path)
+    _write_usage(
+        sandbox,
+        [
+            {**_call(0), "response_id": "authorized", "wave": "3"},
+            {**_call(1), "response_id": "replayed", "wave": "1"},
+        ],
+    )
+    recorded: list[str] = []
+    monkeypatch.setattr(
+        "pipeline.storyatom.observability._record_storyatom_billing_row",
+        lambda _raw, *, identity, **_kwargs: recorded.append(identity),
+    )
+
+    _calls, summary = harvest_storyatom_usage(
+        project,
+        stage="stage1",
+        next_sequence=0,
+        allowed_waves={"3", "3.2", "3.4", "3.5"},
+    )
+
+    assert recorded == []
+    assert [item["identity"] for item in summary["frontierViolations"]] == [
+        "replayed"
+    ]
+
+
+def test_checkpoint_harvest_skips_cumulative_older_waves_without_violation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, sandbox = _project(tmp_path)
+    _write_usage(
+        sandbox,
+        [
+            {**_call(0), "response_id": "historical", "wave": "1"},
+            {**_call(1), "response_id": "new-suffix", "wave": "3"},
+        ],
+    )
+    recorded: list[str] = []
+    monkeypatch.setattr(
+        "pipeline.storyatom.observability._record_storyatom_billing_row",
+        lambda _raw, *, identity, **_kwargs: recorded.append(identity),
+    )
+
+    _calls, summary = harvest_storyatom_usage(
+        project,
+        stage="stage1",
+        next_sequence=0,
+        already_response_ids={"historical"},
+        allowed_waves={"3", "3.2", "3.4", "3.5"},
+    )
+
+    assert summary["frontierViolations"] == []
+    assert recorded == ["new-suffix"]
+
+
 def test_retry_envelopes_are_keyed_by_call_identity_not_reused_sequence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -362,6 +452,108 @@ def test_native_storyatom_cli_harvests_usage_after_authoring(
 
     assert code == 0
     assert len(recorded) == 1
+
+
+def test_stage1_cli_fails_closed_when_execution_frontier_is_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pipeline.storyatom import cli
+
+    project, sandbox = _project(tmp_path)
+    (sandbox / "graph" / "project_graph.json").write_text(
+        '{"nodes": [{"cid": "beat_0001"}]}', encoding="utf-8"
+    )
+    monkeypatch.setattr(cli, "_build_engine", lambda _args: object())
+    def fake_stage1(_project_dir, _engine):
+        _write_usage(sandbox, [{**_call(0), "response_id": "unreceipted", "wave": "1"}])
+        return StoryAtomRunResult(
+            ok=True,
+            returncode=0,
+            phases=("1",),
+            sandbox_dir=sandbox,
+            project_id="sa-a",
+        )
+
+    monkeypatch.setattr(cli, "run_stage1", fake_stage1)
+
+    code = cli.main(
+        ["--project-dir", str(project), "--stage", "1", "--engine", "fixture"]
+    )
+
+    assert code == 2
+
+
+def test_stage1_cli_preserves_pre_dispatch_failure_without_frontier(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pipeline.storyatom import cli
+
+    project, sandbox = _project(tmp_path)
+    monkeypatch.setattr(cli, "_build_engine", lambda _args: object())
+    monkeypatch.setattr(
+        cli,
+        "run_stage1",
+        lambda _project_dir, _engine: StoryAtomRunResult(
+            ok=False,
+            returncode=9,
+            phases=("intake",),
+            sandbox_dir=sandbox,
+            project_id="sa-a",
+        ),
+    )
+
+    code = cli.main(
+        ["--project-dir", str(project), "--stage", "1", "--engine", "fixture"]
+    )
+
+    assert code == 1
+
+
+def test_stage1_cli_fails_closed_on_execution_frontier_violation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pipeline.storyatom import cli
+    from pipeline.storyatom.adapter import _write_execution_frontier
+
+    project, sandbox = _project(tmp_path)
+    (sandbox / "graph" / "project_graph.json").write_text(
+        '{"nodes": [{"cid": "beat_0001"}]}', encoding="utf-8"
+    )
+    _write_execution_frontier(
+        sandbox,
+        project_id="sa-a",
+        wave_plan=("1", "3"),
+        requested_waves=("3",),
+    )
+    monkeypatch.setattr(cli, "_build_engine", lambda _args: object())
+
+    def fake_stage1(_project_dir, _engine):
+        _write_usage(
+            sandbox, [{**_call(0), "response_id": "replayed", "wave": "1"}]
+        )
+        return StoryAtomRunResult(
+            ok=True,
+            returncode=0,
+            phases=("1",),
+            sandbox_dir=sandbox,
+            project_id="sa-a",
+        )
+
+    monkeypatch.setattr(
+        cli,
+        "run_stage1",
+        fake_stage1,
+    )
+    monkeypatch.setattr(
+        "pipeline.storyatom.observability._record_storyatom_billing_row",
+        lambda *_args, **_kwargs: pytest.fail("replayed wave must not be billed"),
+    )
+
+    code = cli.main(
+        ["--project-dir", str(project), "--stage", "1", "--engine", "fixture"]
+    )
+
+    assert code == 2
 
 
 @pytest.mark.asyncio

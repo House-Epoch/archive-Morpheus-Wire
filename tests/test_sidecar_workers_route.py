@@ -150,6 +150,7 @@ def _client_for(
                 project_workers_payload=project_workers_payload,
                 get_pipeline_events_persistence=lambda: events_persistence,
                 get_pipeline_jobs_persistence=lambda: jobs_persistence,
+                get_economy_persistence=lambda: None,
                 pipeline_events_table="events",
                 log_exception=lambda *args, **kwargs: None,
                 queue_execution_enabled=lambda: queue_enabled,
@@ -270,7 +271,14 @@ def test_heal_clear_failure_and_retry_queue_routes(tmp_path: Path) -> None:
     assert events.updated_payload["payload"]["prior_failure_cause"] == "timeout"
     assert retry_response.status_code == 200
     assert retry_response.json() == {"id": "worker-a", "targetPhase": 3, "status": "queued"}
-    assert ("spawn", ("worker-a", 3, {"display_name": "worker-a:3"})) in calls
+    assert (
+        "spawn",
+        (
+            "worker-a",
+            3,
+            {"display_name": "worker-a:3", "pin_dispatch_revision": False},
+        ),
+    ) in calls
 
 
 def test_clear_failure_unwedges_a_stuck_cancel_requested_row(tmp_path: Path) -> None:

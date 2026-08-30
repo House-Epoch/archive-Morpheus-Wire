@@ -5,6 +5,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
+from pipeline.storyatom import production_state as production_state_module
+
 from pipeline.media_style import lead_with_media_style_prefix, resolve_media_style_prefix
 from pipeline.storyatom.graph_handle import export_record_is_ready, open_story_atom_graph
 from pipeline.storyatom.production_state import (
@@ -332,6 +336,33 @@ def test_production_state_revision_bumps_on_every_save(tmp_path: Path) -> None:
     save_production_state(project, state)
     assert state["revision"] == 2
     assert load_production_state(project)["revision"] == 2
+
+
+def test_windows_state_promotion_retries_transient_reader_lock(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = tmp_path / "source.tmp"
+    destination = tmp_path / "state.json"
+    source.write_text("ok", encoding="utf-8")
+    real_replace = production_state_module.os.replace
+    calls = 0
+
+    def flaky_replace(src, dst):
+        nonlocal calls
+        calls += 1
+        if calls < 3:
+            raise PermissionError("brief reader lock")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(production_state_module.os, "name", "nt")
+    monkeypatch.setattr(production_state_module.os, "replace", flaky_replace)
+    monkeypatch.setattr(production_state_module.time, "sleep", lambda _seconds: None)
+
+    production_state_module._replace_state_file(str(source), destination)
+
+    assert calls == 3
+    assert destination.read_text(encoding="utf-8") == "ok"
 
 
 def test_stale_production_state_save_merges_concurrent_artifact(tmp_path: Path) -> None:

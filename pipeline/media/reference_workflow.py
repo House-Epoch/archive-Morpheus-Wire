@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
+import tempfile
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from pathlib import Path
@@ -76,6 +78,27 @@ def _provider_staging_path(target: Path) -> Path:
     durable project fence, and it also makes interrupted attempts recoverable.
     """
     return target.with_name(f".{target.name}.morpheus-revision-staged")
+
+
+def _unique_provider_staging_path(target: Path) -> Path:
+    """Reserve a per-call revision staging path beside ``target``.
+
+    Different Story Atom packages may resolve to the same canonical output in
+    one healer batch.  They must not share the deterministic revision staging
+    path while their provider calls overlap.
+    """
+    target.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, name = tempfile.mkstemp(
+        dir=str(target.parent),
+        # Keep the internal name compact. Authored asset names can already be
+        # near Windows MAX_PATH before a downloader adds its own atomic suffix.
+        prefix=".mwrs.",
+        suffix=target.suffix or ".tmp",
+    )
+    os.close(descriptor)
+    staged = Path(name)
+    staged.unlink(missing_ok=True)
+    return staged
 
 
 def _parents(row: dict[str, Any]) -> list[str]:
@@ -1554,8 +1577,7 @@ async def run_reference_generation(
                 staged: Path | None = None
                 provider_payload = payload
                 if canonical:
-                    staged = _provider_staging_path(Path(canonical))
-                    staged.unlink(missing_ok=True)
+                    staged = _unique_provider_staging_path(Path(canonical))
                     package_staging.append(staged)
                     provider_payload = payload.model_copy(
                         update={"output_path": staged}

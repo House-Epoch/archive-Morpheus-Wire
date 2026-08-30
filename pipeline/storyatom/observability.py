@@ -603,6 +603,13 @@ def usage_call_identities(
     return {identity for identity in _usage_call_identities_for_calls(calls) if identity}
 
 
+def _storyatom_call_wave(raw: dict[str, Any]) -> str:
+    request_meta = raw.get("request_meta")
+    if not isinstance(request_meta, dict):
+        request_meta = {}
+    return str(raw.get("wave") or request_meta.get("wave") or "")
+
+
 def _record_storyatom_billing_row(
     raw: dict[str, Any],
     *,
@@ -684,6 +691,7 @@ def _record_storyatom_billing_row(
                 "source": "storyatom_harvest",
                 "stage": stage,
                 "role": str(raw.get("role") or ""),
+                "wave": _storyatom_call_wave(raw),
                 # Failed-attempt settlement charges only provider calls whose
                 # outputs survived in durable Storage.  Story Atom's harvested
                 # call produces this content-free metrics envelope; without the
@@ -703,6 +711,7 @@ def harvest_storyatom_usage(
     next_sequence: int,
     project_id: str | None = None,
     already_response_ids: set[str] | None = None,
+    allowed_waves: set[str] | tuple[str, ...] | list[str] | None = None,
 ) -> tuple[list[Any], dict[str, Any]]:
     """Ingest new Story Atom usage rows into ensemble call envelopes.
 
@@ -721,6 +730,7 @@ def harvest_storyatom_usage(
         "usagePath": "",
         "totals": {},
         "stage": stage,
+        "frontierViolations": [],
     }
     if usage is None:
         summary["status"] = "missing"
@@ -735,9 +745,15 @@ def harvest_storyatom_usage(
 
     seen = set(already_response_ids or ())
     calls_out: list[Any] = []
+    pending_billing: list[tuple[dict[str, Any], str, Any]] = []
     raw_calls = usage.get("calls") if isinstance(usage.get("calls"), list) else []
     identities = _usage_call_identities_for_calls(raw_calls)
     sequence = int(next_sequence)
+    allowed = (
+        {str(wave) for wave in allowed_waves}
+        if allowed_waves is not None
+        else None
+    )
     for index, raw in enumerate(raw_calls):
         if not isinstance(raw, dict):
             summary["skipped"] += 1
@@ -764,13 +780,28 @@ def harvest_storyatom_usage(
         )
         calls_out.append(call)
         summary["harvested"] += 1
-        _record_storyatom_billing_row(
-            raw,
-            identity=identity,
-            stage=stage,
-            project_id=root.name,
-            output_asset_path=call.output_artifact_path,
-        )
+        wave = _storyatom_call_wave(raw)
+        if allowed is not None and wave not in allowed:
+            # The provider call remains in operational observability, but it is
+            # not eligible for wallet settlement. A checkpointed retry may not
+            # charge work from behind its durable semantic frontier.
+            summary["frontierViolations"].append(
+                {"identity": identity, "wave": wave, "role": str(raw.get("role") or "")}
+            )
+        else:
+            pending_billing.append((raw, identity, call))
+
+    # Settlement is all-or-nothing for an invocation. A mixed usage delta must
+    # not charge its authorized rows and then fail the gate on a replayed row.
+    if not summary["frontierViolations"]:
+        for raw, identity, call in pending_billing:
+            _record_storyatom_billing_row(
+                raw,
+                identity=identity,
+                stage=stage,
+                project_id=root.name,
+                output_asset_path=call.output_artifact_path,
+            )
 
     # Copy usage snapshot into reports for testbed field inventory.
     reports = root / "reports"

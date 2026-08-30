@@ -1,4 +1,4 @@
-"""Atomic billing at the provider-call boundary.
+"""Atomic post-paid billing at the provider-call boundary.
 
 Stage plans remain estimates and consent records.  Wallet movement belongs to
 the canonical provider-call item, so deterministic tails, supplied media and
@@ -414,7 +414,13 @@ async def reserve_media_item(
     metadata: dict[str, Any] | None = None,
     _stale_retry: bool = False,
 ) -> MediaItemLease:
-    """Atomically debit one call's maximum before provider access."""
+    """Claim an idempotent execution lease without moving wallet credits.
+
+    The matching settlement charges the actual routed cost only after the
+    provider response has produced a durable artifact.  ``reserved_credits``
+    remains an upper-bound field for compatibility with older rows; it is not
+    removed from the wallet.
+    """
     if not per_item_media_billing_enabled():
         return MediaItemLease(enabled=False, item_id=item_id, stage=stage)
 

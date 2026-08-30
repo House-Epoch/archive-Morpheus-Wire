@@ -24,7 +24,10 @@ from pipeline.ensemble.spend import (
     build_spend_plan,
 )
 from pipeline.ensemble.clip_dialogue import ClipDialogueOutcome
-from pipeline.media.reference_workflow import run_reference_generation
+from pipeline.media.reference_workflow import (
+    _unique_provider_staging_path,
+    run_reference_generation,
+)
 from pipeline.media.restyle import build_restyle_spend_plan, run_media_restyle
 from pipeline.media.workflow import (
     AuthoringRevisionMismatchError,
@@ -36,6 +39,20 @@ from pipeline.storyatom.graph_handle import open_story_atom_graph
 from pipeline.storyatom.production_state import empty_state, save_production_state
 from pipeline.storyatom.packages.reader import HANDOFF_FORMAT
 from web.media_style_service import apply_style_change
+
+
+def test_revision_staging_is_unique_for_concurrent_aliases(tmp_path: Path) -> None:
+    target = tmp_path / "cast.png"
+
+    first = _unique_provider_staging_path(target)
+    second = _unique_provider_staging_path(target)
+
+    assert first != second
+    assert first.parent == target.parent == second.parent
+    assert first.name.startswith(".mwrs.")
+    assert first.suffix == target.suffix
+    assert not first.exists()
+    assert not second.exists()
 
 
 class RecordingHandler:

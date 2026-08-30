@@ -1455,6 +1455,28 @@ def test_classify_storyatom_subprocess_timeout_for_bounded_recovery() -> None:
     assert cause == "storyatom_timeout"
 
 
+def test_classify_missing_storyatom_provider_configuration() -> None:
+    cause = worker._classify_failure_cause(
+        [
+            "DEEPSEEK_API is not set, and model tier deepseek-v4 routes to "
+            "deepseek. These waves cannot run without it."
+        ],
+        2,
+    )
+
+    assert cause == "provider_configuration_missing"
+
+
+def test_classify_revision_transition_exit_for_automatic_replan() -> None:
+    cause = worker._classify_failure_cause(
+        [],
+        75,
+        ["AUTHORING_REVISION_TRANSITION old=rev-a new=rev-b"],
+    )
+
+    assert cause == "authoring_revision_replan_required"
+
+
 def test_classify_provider_read_timeout_for_bounded_checkpoint_recovery() -> None:
     cause = worker._classify_failure_cause(
         ["httpx.ReadTimeout: timed out while reading provider response"],
@@ -1462,6 +1484,60 @@ def test_classify_provider_read_timeout_for_bounded_checkpoint_recovery() -> Non
     )
 
     assert cause == "provider_transport_timeout"
+
+
+def test_classify_empty_asyncio_timeout_for_bounded_checkpoint_recovery() -> None:
+    cause = worker._classify_failure_cause(
+        [
+            "  File \\\"asyncio/timeouts.py\\\", line 115, in __aexit__",
+            "    raise TimeoutError from exc_val",
+            "TimeoutError: ",
+        ],
+        1,
+    )
+
+    assert cause == "provider_transport_timeout"
+
+
+def test_story_atom_status_error_survives_verbose_trace_tail(
+    monkeypatch, tmp_path: Path
+) -> None:
+    sandbox = tmp_path / "story_atom" / "sw_short"
+    sandbox.mkdir(parents=True)
+    (sandbox / "status.json").write_text(
+        '{"status":"failed","error":"TimeoutError: "}', encoding="utf-8"
+    )
+    monkeypatch.setattr(
+        "pipeline.storyatom.v15_graph.find_sandbox_dir",
+        lambda _project_dir: sandbox,
+    )
+
+    line = worker._story_atom_status_failure_line(tmp_path)
+
+    assert line == "storyatom_status_error: TimeoutError:"
+    assert (
+        worker._classify_failure_cause([], 1, [line])
+        == "provider_transport_timeout"
+    )
+
+
+def test_classify_structured_status_timeout_for_checkpoint_recovery() -> None:
+    cause = worker._classify_failure_cause(
+        [],
+        1,
+        ['{"status":"failed","error":"TimeoutError: "}'],
+    )
+
+    assert cause == "provider_transport_timeout"
+
+
+def test_file_lock_timeout_is_not_mislabeled_as_provider_transport() -> None:
+    cause = worker._classify_failure_cause(
+        ["TimeoutError: Timed out locking C:\\\\tmp\\\\project.lock"],
+        1,
+    )
+
+    assert cause != "provider_transport_timeout"
 
 
 def test_classify_supabase_read_timeout_before_generic_provider_timeout() -> None:
@@ -1546,7 +1622,7 @@ async def test_repair_orphaned_generating_jobs_requeues_timing_fence(
     now = datetime.now(timezone.utc)
     row = {
         "project_id": "the_orchids_gambit",
-        "job_key": "reference_build",
+        "job_key": "frame_generation",
         "status": "error",
         "progress": 50,
         "attempt_count": 1,
@@ -1554,10 +1630,12 @@ async def test_repair_orphaned_generating_jobs_requeues_timing_fence(
         "payload": {
             "failure_cause": "waiting_for_story_atom",
             "worker_origin": "railway-prod",
+            "mediaOnly": True,
+            "media_only": True,
         },
         "message": "waiting_for_story_atom (package is not provider_ready)",
-        "target_phase": 4,
-        "active_phase": 4,
+        "target_phase": 5,
+        "active_phase": 5,
     }
 
     class _Persistence:
@@ -1566,7 +1644,7 @@ async def test_repair_orphaned_generating_jobs_requeues_timing_fence(
 
         async def select_rows(self, table, *, columns=None, filters=None):
             if table == "user_projects":
-                return [{"id": "the_orchids_gambit", "status": "generating_references"}]
+                return [{"id": "the_orchids_gambit", "status": "generating_frames"}]
             if table == worker.MORPHEUSWIRE_PIPELINE_JOBS_TABLE:
                 if filters and str(filters.get("status") or "").startswith("in."):
                     return []
@@ -1586,8 +1664,11 @@ async def test_repair_orphaned_generating_jobs_requeues_timing_fence(
     repaired = await worker.repair_orphaned_generating_jobs(persistence)
     assert repaired == 1
     assert persistence.updates[0]["status"] == "queued"
-    assert persistence.updates[0]["job_key"] == "reference_build"
+    assert persistence.updates[0]["job_key"] == "frame_generation"
     assert persistence.updates[0]["payload"]["orphanGeneratingRepairCount"] == 1
+    assert persistence.updates[0]["payload"]["mediaOnly"] is False
+    assert persistence.updates[0]["payload"]["media_only"] is False
+    assert persistence.updates[0]["payload"]["phase5RecoveryRoute"] == "authoring_contract_then_media"
     assert "timing fence" in persistence.updates[0]["message"]
 
 
@@ -1972,6 +2053,8 @@ class _RevisionHandoffPersistence:
         self.authorizations: list[dict] = []
 
     async def select_rows(self, _table, *, columns, filters):
+        if _table == "morpheuswire_media_item_charges":
+            return []
         return [
             {
                 "id": "00000000-0000-0000-0000-000000000101",
@@ -2287,3 +2370,36 @@ async def test_bound_retry_cannot_roll_authority_from_a_to_b(tmp_path: Path) -> 
     assert result is None
     assert persistence.replans == []
     assert persistence.authorizations == []
+
+
+@pytest.mark.asyncio
+async def test_unspent_postpaid_recovery_rebinds_a_to_b(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_MEDIA_BILLING_MODE", "per_item")
+    spend = _patch_revision_handoff_planner(monkeypatch, current_revision="rev-b")
+    monkeypatch.setattr(
+        spend,
+        "bind_spend_authorization_from_gate_approval",
+        lambda _project_dir, _plan: {"authorizationId": "auth-b"},
+    )
+    persistence = _RevisionHandoffPersistence(None)
+    job = _revision_handoff_job("bound")
+    job["payload"].pop("economy_hold_id", None)
+
+    result = await worker._replan_fenced_authoring_transition(
+        persistence,
+        job,
+        project_dir=tmp_path,
+        project_id="project-a",
+        job_key="frame_generation",
+        target_phase=5,
+        progress=40,
+        expected_authoring_revision="rev-a",
+        economy_hold_id="",
+        stderr_tail=[],
+        stdout_tail=["AUTHORING_REVISION_TRANSITION old=rev-a new=rev-b"],
+    )
+
+    assert result and result["output_authoring_revision"] == "rev-b"
+    assert persistence.replans[0]["payload"]["expectedAuthoringRevision"] == "rev-b"

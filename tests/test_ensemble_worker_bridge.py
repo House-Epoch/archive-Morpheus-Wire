@@ -72,7 +72,7 @@ def test_no_operation_ever_invokes_the_legacy_orchestrator(
 
 
 def test_picture_clip_and_page_renders_use_the_story_atom_media_cli() -> None:
-    frame = build_command_plan(_args("frame_generation"))[0][1]
+    frame = build_command_plan(_args("frame_generation", media_only=True))[0][1]
     film = build_command_plan(_args("video_generation", target_phase=6))[1][1]
     comic = build_command_plan(
         _args("video_generation", target_phase=6, comic_pages=True)
@@ -124,11 +124,19 @@ def test_script_operation_authors_beats_then_picture_leaves() -> None:
 
 
 def test_frame_operation_is_consume_only_media() -> None:
-    plan = build_command_plan(_args("frame_generation"))
+    plan = build_command_plan(_args("frame_generation", media_only=True))
     assert [label for label, _ in plan] == ["Native_media_render_frames"]
     assert plan[0][1][1:3] == ["-m", "pipeline.media.cli"]
     assert _flag_value(plan[0][1], "--render") == "frames"
     assert all("pipeline.storyatom" not in command for _label, command in plan)
+
+
+def test_frame_recovery_repairs_stage4_handoff_then_renders() -> None:
+    plan = build_command_plan(_args("frame_generation"))
+    assert [label for label, _ in plan] == [
+        "Story_Atom_authoring_stage_4",
+        "Native_media_render_frames",
+    ]
 
 
 def test_media_retry_scope_reaches_the_native_media_child_only() -> None:
@@ -226,7 +234,9 @@ def test_comic_frame_operation_has_no_paid_frame_lane(
         encoding="utf-8",
     )
 
-    plan = build_command_plan(_args("frame_generation", project_dir=tmp_path))
+    plan = build_command_plan(
+        _args("frame_generation", project_dir=tmp_path, media_only=True)
+    )
 
     assert plan == []
 
@@ -360,7 +370,7 @@ def test_comic_frame_job_exits_clean_when_there_is_no_frame_lane(
     )
     result = asyncio.run(
         worker_bridge._main_async(
-            _args("frame_generation", project_dir=tmp_path)
+            _args("frame_generation", project_dir=tmp_path, media_only=True)
         )
     )
     assert result == 0

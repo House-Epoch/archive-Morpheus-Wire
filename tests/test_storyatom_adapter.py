@@ -142,6 +142,61 @@ def test_expand_prompt_is_off_until_the_wizard_asks() -> None:
     ) == STAGE1_WAVES
 
 
+def test_project_id_prefers_configured_checkpoint_before_graph(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    configured = project / "story_atom" / "sw_lg_original"
+    configured.mkdir(parents=True)
+    (configured / ".morpheuswire_retry_checkpoint.json").write_text("{}", encoding="utf-8")
+    sibling_graph = project / "story_atom" / "sw_hashed" / "graph"
+    sibling_graph.mkdir(parents=True)
+    (sibling_graph / "project_graph.json").write_text("{}", encoding="utf-8")
+
+    assert sa_adapter.storyatom_project_id(
+        project, {"projectId": "sw_lg_original"}
+    ) == "sw_lg_original"
+
+
+def test_project_id_migrates_long_checkpoint_to_durable_short_alias(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = tmp_path / "project"
+    configured = project / "story_atom" / "sw_lg_original"
+    configured.mkdir(parents=True)
+    checkpoint = configured / ".morpheuswire_retry_checkpoint.json"
+    checkpoint.write_text('{"remainingWaves":["3"]}', encoding="utf-8")
+    partial = project / "story_atom" / "sw_deadbeef"
+    partial.mkdir(parents=True)
+    (partial / "store.db").write_bytes(b"partial")
+    monkeypatch.setattr(sa_adapter, "_windows_short_sandbox_required", lambda *_args: True)
+
+    short_id = sa_adapter.storyatom_project_id(project, {"projectId": "sw_lg_original"})
+    short = project / "story_atom" / short_id
+
+    assert short_id.startswith("sw_")
+    assert (short / checkpoint.name).read_text(encoding="utf-8") == checkpoint.read_text(encoding="utf-8")
+    assert sa_adapter.storyatom_project_id(project, {"projectId": "sw_lg_original"}) == short_id
+
+
+def test_windows_short_id_budget_covers_deep_storyatom_runtime_paths(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class WindowsOnly:
+        name = "nt"
+
+    monkeypatch.setattr(sa_adapter, "os", WindowsOnly())
+    project = Path(
+        r"C:\mw\projects\9835f239-5a5d-4797-a1b2-b3f8915e6e44"
+        r"\postpaid_proof_0830_1788078105693_2sbxbeqnafaxnzpx0tx572yeqx"
+    )
+    configured = "sw_lg_postpaid_proof_0830_1788078105693_2sbxbeqnafaxnzpx0tx572yeqx"
+
+    assert sa_adapter._windows_short_sandbox_required(
+        project,
+        configured,
+        {"sourceFiles": ["source_files/pitch.md"]},
+    ) is True
+
+
 def test_layered_video_waves_are_produce_only_not_stage4() -> None:
     """MW video phase owns 9->10->11; frame stage 4 must not run them."""
     assert all(wave not in STAGE4_WAVES for wave in ("9", "10", "11"))
@@ -155,6 +210,7 @@ def test_run_stage1_subprocess_contract(tmp_path: Path, monkeypatch: pytest.Monk
     project = _make_project(tmp_path)
     recorder = _RunRecorder()
     monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
+    monkeypatch.setattr(sa_adapter, "_stage4_handoff_complete", lambda *_a: True)
 
     result = run_stage1(project, SubprocessStoryAtomEngine())
 
@@ -163,6 +219,9 @@ def test_run_stage1_subprocess_contract(tmp_path: Path, monkeypatch: pytest.Monk
     assert result.project_id == "blue_door_001"
     assert result.sandbox_dir == sandbox_root(project) / "blue_door_001"
     assert len(recorder.calls) == 3
+    assert sa_adapter.execution_frontier_waves(
+        result.sandbox_dir, expected_project_id="blue_door_001"
+    ) == STAGE1_WAVES
 
     intake, run, package = recorder.calls
     assert intake["command"][:4] == [sys.executable, "-m", "storyatom", "intake"]
@@ -547,6 +606,7 @@ def test_run_stage4_comic_requires_stage3_pages(
     (sandbox / "store.db").write_bytes(b"closed-storyatom-checkpoint")
     recorder = _RunRecorder()
     monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
+    monkeypatch.setattr(sa_adapter, "_stage4_handoff_complete", lambda *_a: True)
 
     with pytest.raises(StoryAtomStageError, match="stage-3 atoms"):
         run_stage4(project, SubprocessStoryAtomEngine())
@@ -1074,6 +1134,8 @@ def test_run_stage4_skips_waves_when_the_pictures_are_already_authored(
     _write_graph_nodes(sandbox, ["beat_0001", "frame_0001", "image_frame_0001"])
     recorder = _RunRecorder()
     monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
+    monkeypatch.setattr(sa_adapter, "_stage4_handoff_complete", lambda *_a: True)
+    monkeypatch.setattr(sa_adapter, "_stage4_handoff_complete", lambda *_a: True)
 
     result = run_stage4(project, SubprocessStoryAtomEngine())
 
@@ -1093,12 +1155,32 @@ def test_run_stage4_still_runs_when_a_picture_has_no_image_leaf(
     )
     recorder = _RunRecorder()
     monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
+    monkeypatch.setattr(sa_adapter, "_stage4_handoff_complete", lambda *_a: True)
 
     result = run_stage4(project, SubprocessStoryAtomEngine())
 
     assert result.ok is True
     run_calls = [c for c in recorder.calls if c["command"][3] == "run"]
     assert run_calls, "an incomplete stage 4 must still author the missing pictures"
+
+
+def test_run_stage4_repackages_authored_pictures_when_handoff_is_stale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path)
+    sandbox = _stage4_ready_sandbox(project)
+    _write_graph_nodes(sandbox, ["beat_0001", "frame_0001", "image_frame_0001"])
+    recorder = _RunRecorder()
+    readiness = iter((False, True))
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
+    monkeypatch.setattr(
+        sa_adapter, "_stage4_handoff_complete", lambda *_a: next(readiness)
+    )
+
+    result = run_stage4(project, SubprocessStoryAtomEngine())
+
+    assert result.ok is True
+    assert [call["command"][3] for call in recorder.calls] == ["package"]
 
 
 def test_spawn_streaming_mirrors_child_output_instead_of_capturing_it(
@@ -1236,12 +1318,90 @@ def test_retry_checkpoint_is_fenced_to_exact_wave_plan(tmp_path: Path) -> None:
     assert sa_adapter._checkpointed_waves(sandbox, ("4", "5")) == ("4", "5")
 
 
-def test_stage4_does_not_package_twice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_retry_checkpoint_accepts_self_consistent_narrowed_suffix(
+    tmp_path: Path,
+) -> None:
+    sandbox = tmp_path / "sandbox"
+    sandbox.mkdir()
+    (sandbox / ".morpheuswire_retry_checkpoint.json").write_text(
+        json.dumps(
+            {
+                "format": "morpheuswire.storyatom_retry_checkpoint.v1",
+                "wavePlan": ["3", "3.2", "3.4", "3.5"],
+                "remainingWaves": ["3", "3.2", "3.4", "3.5"],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert sa_adapter._checkpointed_waves(sandbox, STAGE1_WAVES) == (
+        "3",
+        "3.2",
+        "3.4",
+        "3.5",
+    )
+
+
+def test_retry_checkpoint_rejects_noncanonical_narrowed_plan(
+    tmp_path: Path,
+) -> None:
+    sandbox = tmp_path / "sandbox"
+    sandbox.mkdir()
+    (sandbox / ".morpheuswire_retry_checkpoint.json").write_text(
+        json.dumps(
+            {
+                "format": "morpheuswire.storyatom_retry_checkpoint.v1",
+                "wavePlan": ["2", "3.2", "3"],
+                "remainingWaves": ["3.2", "3"],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert sa_adapter._checkpointed_waves(sandbox, STAGE1_WAVES) == STAGE1_WAVES
+
+
+def test_execution_frontier_round_trips_exact_requested_suffix(tmp_path: Path) -> None:
+    sandbox = tmp_path / "sandbox"
+    requested = ("3", "3.2", "3.4", "3.5")
+
+    sa_adapter._write_execution_frontier(
+        sandbox,
+        project_id="project-1",
+        wave_plan=STAGE1_WAVES,
+        requested_waves=requested,
+    )
+
+    assert sa_adapter.execution_frontier_waves(
+        sandbox, expected_project_id="project-1"
+    ) == requested
+
+
+@pytest.mark.parametrize(
+    "payload",
+    ["[]", "{}", '{"format":"morpheuswire.storyatom_execution_frontier.v1","projectId":"other"}'],
+)
+def test_execution_frontier_rejects_malformed_or_cross_project_receipts(
+    tmp_path: Path, payload: str
+) -> None:
+    sandbox = tmp_path / "sandbox"
+    sandbox.mkdir()
+    (sandbox / ".morpheuswire_execution_frontier.json").write_text(
+        payload, encoding="utf-8"
+    )
+
+    assert sa_adapter.execution_frontier_waves(
+        sandbox, expected_project_id="project-1"
+    ) is None
+
+
+def test_stage4_packages_once_after_waves(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _make_project(tmp_path)
     sandbox = _stage4_ready_sandbox(project)
     _write_graph_nodes(sandbox, ["beat_0001", "frame_0001"])
     recorder = _RunRecorder()
     monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
+    monkeypatch.setattr(sa_adapter, "_stage4_handoff_complete", lambda *_a: True)
 
     result = run_stage4(project, SubprocessStoryAtomEngine())
 
@@ -1250,7 +1410,7 @@ def test_stage4_does_not_package_twice(tmp_path: Path, monkeypatch: pytest.Monke
     package_calls = [c for c in recorder.calls if c["command"][3] == "package"]
     assert run_calls, "stage 4 must still run its waves"
     assert "8" in run_calls[-1]["command"], "wave 8 (package) is part of stage 4"
-    assert package_calls == [], "wave 8 already packaged; no second export"
+    assert len(package_calls) == 1, "stage 4 must publish one validated canonical handoff"
 
 
 def test_stage3_still_exports_because_it_has_no_package_wave(

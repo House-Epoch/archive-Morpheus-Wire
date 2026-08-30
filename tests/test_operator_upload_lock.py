@@ -167,3 +167,39 @@ def test_cast_handler_keeps_the_drop_if_lock_lands_during_download(tmp_path: Pat
     assert result.success is True
     assert still.read_bytes() == original
     assert not still.with_name(f"{still.stem}.gen-staging{still.suffix}").exists()
+    assert not list(still.parent.glob(f".{still.stem}.gen-staging.*{still.suffix}"))
+
+
+def test_cast_handler_does_not_double_stage_revision_output(tmp_path: Path) -> None:
+    staged = tmp_path / "cast" / ".mwrs.unique.png"
+    handler = CastImageHandler(replicate_token="rep-token")
+    downloaded_to: list[Path] = []
+
+    async def fake_chain(*_args, **_kwargs):
+        return {"id": "pred", "status": "succeeded", "output": "https://x/y.png"}, "model"
+
+    async def fake_download(_url: str, output_path: Path) -> Path:
+        downloaded_to.append(output_path)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(_png_bytes())
+        return output_path
+
+    handler._run_model_chain = fake_chain  # type: ignore[method-assign]
+    handler.download_output = fake_download  # type: ignore[method-assign]
+
+    result = asyncio.run(
+        handler.generate(
+            CastImageInput(
+                cast_id="cast_revision",
+                prompt="authorized revision render",
+                media_style="new_digital_anime",
+                output_dir=tmp_path,
+                output_path=staged,
+            )
+        )
+    )
+
+    assert result.success is True
+    assert downloaded_to == [staged]
+    assert staged.is_file()
+    assert not list(staged.parent.glob("*.gen-staging.*"))

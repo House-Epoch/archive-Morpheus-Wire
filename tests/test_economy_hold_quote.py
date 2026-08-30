@@ -24,7 +24,7 @@ def test_required_hold_credits_is_buffered_ceiling_with_floor() -> None:
     ) == 7
 
 
-def test_preflight_uses_same_required_hold_calculation(monkeypatch) -> None:
+def test_preflight_checks_solvency_without_creating_a_hold(monkeypatch) -> None:
     class Persistence:
         def __init__(self) -> None:
             self.meter_credits = 0
@@ -33,13 +33,8 @@ def test_preflight_uses_same_required_hold_calculation(monkeypatch) -> None:
         async def get_wallet(self, _user_id):
             return {"balance_credits": self.balance}
 
-        async def get_active_hold_for_job(self, _pipeline_job_id, **_kwargs):
-            return None
-
         async def create_hold(self, **kwargs):
-            self.meter_credits = int(kwargs["hold_credits"])
-            assert kwargs["billing_mode"] == "postpaid_meter"
-            return {"id": "hold-1"}
+            raise AssertionError("preflight must never create a credit hold")
 
     persistence = Persistence()
     monkeypatch.setattr(economy, "economy_enabled", lambda: True)
@@ -52,14 +47,6 @@ def test_preflight_uses_same_required_hold_calculation(monkeypatch) -> None:
     monkeypatch.setattr(economy, "resolve_user_tier", tier)
     monkeypatch.setattr(economy, "hold_buffer_percent", lambda: 0.20)
     estimated_usd = 4.25
-    expected = economy.required_hold_credits_for_job(
-        estimated_usd,
-        markup_rate=economy.FALLBACK_MARKUP_RATES["payg"],
-        tier_id="payg",
-        min_hold_credits=3,
-        buffer_percent=0.20,
-    )
-
     result = asyncio.run(
         economy.economy_preflight_gate(
             "user-1",
@@ -71,12 +58,13 @@ def test_preflight_uses_same_required_hold_calculation(monkeypatch) -> None:
 
     assert result.allowed is True
     assert result.required_hold_credits == 1
-    assert result.reason == "postpaid_meter_created"
-    assert persistence.meter_credits == expected
+    assert result.reason == "solvency_check_passed"
+    assert result.hold_id is None
+    assert persistence.meter_credits == 0
     assert persistence.balance == 10_000
 
 
-def test_preflight_reuses_an_open_hold_instead_of_debiting_again(monkeypatch) -> None:
+def test_preflight_ignores_legacy_open_holds(monkeypatch) -> None:
     class Persistence:
         def __init__(self) -> None:
             self.debits = 0
@@ -120,13 +108,13 @@ def test_preflight_reuses_an_open_hold_instead_of_debiting_again(monkeypatch) ->
     )
 
     assert result.allowed is True
-    assert result.reason == "postpaid_meter_reused"
-    assert result.hold_id == "hold-existing"
+    assert result.reason == "solvency_check_passed"
+    assert result.hold_id is None
     assert persistence.debits == 0
     assert persistence.holds == 0
 
 
-def test_preflight_failure_never_needs_a_refund(monkeypatch) -> None:
+def test_preflight_never_calls_hold_persistence(monkeypatch) -> None:
     class Persistence:
         def __init__(self) -> None:
             self.balance = 20
@@ -166,8 +154,8 @@ def test_preflight_failure_never_needs_a_refund(monkeypatch) -> None:
         )
     )
 
-    assert result.allowed is False
-    assert result.reason == "hold_failed"
+    assert result.allowed is True
+    assert result.reason == "solvency_check_passed"
     assert persistence.balance == 20
     assert persistence.credits == []
     assert result.balance_credits == 20

@@ -150,6 +150,7 @@ export function HomeScreen() {
     return () => window.removeEventListener('morpheus:show-how-it-works', handler);
   }, []);
   const [newProjectName, setNewProjectName] = useState('');
+  const createRequestIdRef = useRef<string | null>(null);
   // Seeded from the persisted store list, which still holds anything the
   // background queue is currently deleting — a directory reopened mid-sweep
   // would otherwise paint the cards the operator just cleared.
@@ -577,6 +578,9 @@ export function HomeScreen() {
       return;
     }
     setIsCreatingProject(true);
+    if (!createRequestIdRef.current) {
+      createRequestIdRef.current = crypto.randomUUID();
+    }
     try {
       const created = await bridgeService.createProject({
         name: newProjectName.trim(),
@@ -595,6 +599,7 @@ export function HomeScreen() {
         // project was created live-action regardless of what it turned out to
         // be; the wizard submits the style alongside the scope that picks it.
         beatBudget: 'auto',
+        creationRequestId: createRequestIdRef.current,
       });
       if (!created) {
         setActionError('That project did not get created. Try again.');
@@ -609,6 +614,7 @@ export function HomeScreen() {
       setDisplayProjects((prev) => [created, ...prev.filter((project) => project.id !== created.id)]);
       setShowNewProjectModal(false);
       setNewProjectName('');
+      createRequestIdRef.current = null;
       setIsCreatingProject(false);
 
       setOpeningProjectId(created.id);
@@ -1402,6 +1408,7 @@ export function HomeScreen() {
           data-testid="create-project-modal"
           onClick={(event) => {
             if (event.target === event.currentTarget) {
+              createRequestIdRef.current = null;
               setShowNewProjectModal(false);
             }
           }}
@@ -1440,7 +1447,10 @@ export function HomeScreen() {
                 data-testid="create-project-name"
                 placeholder="e.g., The Lighthouse Dream"
                 value={newProjectName}
-                onChange={(event) => setNewProjectName(event.target.value)}
+                onChange={(event) => {
+                  createRequestIdRef.current = null;
+                  setNewProjectName(event.target.value);
+                }}
                 autoFocus
               />
               <p className="field-hint">
@@ -1453,7 +1463,10 @@ export function HomeScreen() {
                 type="button"
                 className="btn-secondary"
                 data-testid="create-project-cancel"
-                onClick={() => setShowNewProjectModal(false)}
+                onClick={() => {
+                  createRequestIdRef.current = null;
+                  setShowNewProjectModal(false);
+                }}
                 disabled={isCreatingProject}
               >
                 Cancel

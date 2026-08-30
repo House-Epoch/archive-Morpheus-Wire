@@ -123,6 +123,24 @@ def _is_story_atom_graph_asset_path(rel_path: str | Path) -> bool:
     )
 
 
+def _is_story_atom_coordination_asset_path(rel_path: str | Path) -> bool:
+    """Whether a Story Atom file is a mutable authoring/package contract.
+
+    These JSON files are written together by the authoring subprocess. A web
+    force-refresh must not restore an older Storage copy over one of them while
+    the subprocess is between authoring and its durable upload. Cold replicas
+    still download them, and a genuinely newer remote timestamp still wins.
+    """
+    rel = _normalize_rel_path(rel_path)
+    parts = rel.split("/")
+    return (
+        len(parts) >= 4
+        and parts[0] == "story_atom"
+        and parts[-2] == "graph"
+        and parts[-1].endswith(".json")
+    )
+
+
 _SA_AUTHORED_PREFIXES = (
     "beat_",
     "page_",
@@ -484,7 +502,16 @@ def _write_bytes_atomic(target: Path, content: bytes) -> None:
         if os.name != "nt" and target_mode is not None:
             os.chmod(tmp_path, target_mode)
         if os.name == "nt":
-            os.replace(_win_long_path(tmp_path), _win_long_path(target))
+            source = _win_long_path(tmp_path)
+            destination = _win_long_path(target)
+            for attempt in range(20):
+                try:
+                    os.replace(source, destination)
+                    break
+                except PermissionError:
+                    if attempt == 19:
+                        raise
+                    time.sleep(0.05 * (attempt + 1))
         else:
             os.replace(tmp_path, target)
         # Successful replace consumes tmp_path; clear so finally is a no-op.
@@ -795,6 +822,25 @@ def is_nonessential_sync_rel(rel_path: str | Path) -> bool:
     return rel.startswith(_NONESSENTIAL_SYNC_REL_PREFIXES)
 
 
+def _is_ephemeral_story_atom_rel_path(rel_path: str | Path) -> bool:
+    """Return true for attempt-local Story Atom recovery/control artifacts.
+
+    Recovery directories are deliberately retained on the worker filesystem so
+    an operator can inspect or restore a failed migration.  They are not a
+    second canonical sandbox and must never be copied into durable project
+    storage.  The execution-frontier receipt is likewise scoped to one claimed
+    attempt; hydrating an older receipt can overwrite the active claim's exact
+    wave suffix and route a retry back onto already-settled work.
+    """
+    rel = _normalize_rel_path(rel_path)
+    parts = tuple(part.lower() for part in rel.split("/") if part)
+    if not parts or parts[0] != "story_atom":
+        return False
+    if parts[-1] == ".morpheuswire_execution_frontier.json":
+        return True
+    return any(".orphaned-" in part or ".migrating-" in part for part in parts[1:])
+
+
 def should_persist_rel_path(rel_path: str | Path) -> bool:
     rel = _normalize_rel_path(rel_path)
     if not rel:
@@ -822,6 +868,8 @@ def should_persist_rel_path(rel_path: str | Path) -> bool:
     if rel.startswith("dispatch/manifest_queue/"):
         return False
     if rel.startswith("graph/assembly_queue/"):
+        return False
+    if _is_ephemeral_story_atom_rel_path(rel):
         return False
     # The workflow ledger database is a live local SQLite/WAL set. Uploading a
     # database while a transaction is active can produce a torn remote copy,
@@ -2157,6 +2205,23 @@ class Assets(Economy):
                     async with stats_lock:
                         stats["skipped"] += 1
                     return
+                except ValueError as exc:
+                    # A writer can truncate an already-enumerated file between
+                    # the size check above and ensure_asset_synced reading it.
+                    # Treat the storage guard's exact empty-body rejection as
+                    # the same harmless race as a vanished scratch file.
+                    if "refusing empty content" not in str(exc):
+                        raise
+                    log_event(
+                        LOGGER,
+                        logging.INFO,
+                        "sync_project_tree_empty_file_skipped",
+                        project_id=project_dir.name,
+                        rel=rel,
+                    )
+                    async with stats_lock:
+                        stats["skipped"] += 1
+                    return
                 except Exception as exc:
                     # One flaky upload of a NON-ESSENTIAL artifact (ref-pack
                     # sidecar images, report/log artifacts) must not abort
@@ -2492,6 +2557,9 @@ class Assets(Economy):
                 object_path = str(asset.get("storage_object_path") or "").strip()
                 if not rel or not bucket or not object_path:
                     continue
+                if _is_ephemeral_story_atom_rel_path(rel):
+                    skipped_scratch += 1
+                    continue
                 if story_atom_ready and rel in _LEGACY_NARRATIVE_GRAPH_PATHS:
                     continue
                 # Every narrowed web-scaffold hydrate, whether selected by
@@ -2564,7 +2632,7 @@ class Assets(Economy):
                     # so the comic could never advance past `generating_frames`
                     # no matter how often phase 5 re-ran.
                     if (
-                        _is_story_atom_graph_asset_path(rel)
+                        _is_story_atom_coordination_asset_path(rel)
                         or _is_story_atom_store_asset_path(rel)
                     ):
                         # Story Atom's checkpoint can be locally ahead of the

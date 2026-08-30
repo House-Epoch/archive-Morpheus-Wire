@@ -199,7 +199,7 @@ def test_job_ceiling_skips_already_complete_scoped_prerequisites(
     from pipeline.ensemble import spend
     from pipeline.media import items
 
-    def expected(_sa, stage: str, only=None):
+    def expected(_sa, stage: str, only=None, **_kwargs):
         if stage == "references":
             return ()
         return ("frame:frame_x",)

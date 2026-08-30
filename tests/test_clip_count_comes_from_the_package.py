@@ -145,6 +145,66 @@ def test_duration_comes_from_the_package_not_a_worst_case(tmp_path: Path) -> Non
     assert record.package["duration_s"] == 4
 
 
+def test_clip_pricing_allows_only_clip_local_video_v2_findings(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pricing and execution must accept the same healthy clip siblings."""
+    from pipeline.media.items import expected_items
+    from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+    project = _project(
+        tmp_path,
+        [
+            _clip_package(
+                "clip_scene_0001_0001",
+                ["frame_scene_0001_0001"],
+                sequence=1,
+            )
+        ],
+    )
+    manifest_path = (
+        project
+        / "story_atom"
+        / "sw_test"
+        / "graph"
+        / "generation_packages.json"
+    )
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["packages"][0]["package_id"] = "clip_scene_0001_0001"
+    manifest["authoring_revision"] = "sha256:test-video-revision"
+    manifest["gaps"] = [
+        {
+            "kind": "video_v2_reference_outside_clip",
+            "where": "clip_scene_0009_0001",
+            "detail": "a later blocked clip must not hide this ready sibling",
+        }
+    ]
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    from types import SimpleNamespace
+
+    import pipeline.storyatom.packages as packages_module
+    from pipeline.storyatom.packages import PackageRegistry
+
+    registry = PackageRegistry.load(project, allow_legacy=True)
+    observed: dict[str, object] = {}
+
+    def _authority(*_args, **kwargs):
+        observed.update(kwargs)
+        return SimpleNamespace(registry=registry)
+
+    monkeypatch.setattr(packages_module, "resolve_package_authority", _authority)
+
+    story_atom = open_story_atom_graph(project)
+    assert expected_items(
+        story_atom,
+        "clips",
+        only=("clip_scene_0001_0001",),
+    ) == ("clip:clip_scene_0001_0001",)
+    assert "video_v2_*" in observed["allowed_gap_kinds"]
+
+
 # ── the guard ──────────────────────────────────────────────────────────────
 
 

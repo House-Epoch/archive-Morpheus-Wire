@@ -49,6 +49,7 @@ interface EstimateState {
   usd: number;
   estimate: CostEstimate | null;
   balanceCredits: number | null;
+  authoringPending: boolean;
 }
 
 export function GateCostEstimate({ projectId, gate, visible }: GateCostEstimateProps) {
@@ -71,13 +72,34 @@ export function GateCostEstimate({ projectId, gate, visible }: GateCostEstimateP
             MediaSpendAPI.getPlan(projectId, stage).catch(() => ({ plan: null })),
           ),
         );
+        const authoringPending = plans.some(({ plan }) => {
+          const items = plan?.expectedItems ?? [];
+          return items.length > 0 && items.every((item) => item.startsWith('clip_ceiling:'));
+        });
         const mediaUsd = plans.reduce(
-          (sum, { plan }) => sum + (plan ? Number(plan.estimatedMaxUsd) || 0 : 0),
+          (sum, { plan }) =>
+            sum +
+            (plan && !plan.expectedItems.every((item) => item.startsWith('clip_ceiling:'))
+              ? Number(plan.estimatedMaxUsd) || 0
+              : 0),
           0,
         );
         // Media plans already include the phase's generation spend; only fall
         // back to the phase table when the gate has no payable media.
-        const fallbackPhases = mediaUsd > 0 ? undefined : GATE_FALLBACK_PHASES[gate];
+        const fallbackPhases =
+          mediaUsd > 0 || authoringPending ? undefined : GATE_FALLBACK_PHASES[gate];
+        if (authoringPending && mediaUsd <= 0) {
+          if (!cancelled) {
+            setState({
+              key: `${projectId}:${gate}`,
+              usd: 0,
+              estimate: null,
+              balanceCredits: null,
+              authoringPending: true,
+            });
+          }
+          return;
+        }
         if (mediaUsd <= 0 && !fallbackPhases?.length) {
           if (!cancelled) setState(null);
           return;
@@ -100,6 +122,7 @@ export function GateCostEstimate({ projectId, gate, visible }: GateCostEstimateP
           usd: estimate ? estimate.base_cost_usd : mediaUsd,
           estimate,
           balanceCredits: balance ? balance.credits : null,
+          authoringPending,
         });
       } catch {
         if (!cancelled) setState(null);
@@ -114,6 +137,19 @@ export function GateCostEstimate({ projectId, gate, visible }: GateCostEstimateP
   const current = state && state.key === stateKey ? state : null;
   if (!active || !current) return null;
 
+  if (current.authoringPending) {
+    return (
+      <span
+        className="nav-gate-cost-estimate"
+        data-testid="gate-cost-estimate"
+        title="Story Atom will author the exact clip plan first. No video provider work starts until that plan is priced and held."
+        aria-label="Clip plan priced before video generation"
+      >
+        Plan clips first
+      </span>
+    );
+  }
+
   const credits = current.estimate ? Math.ceil(current.estimate.estimated_credits) : null;
   const usdLabel = `$${current.usd.toFixed(2)}`;
   const insufficient =
@@ -127,7 +163,7 @@ export function GateCostEstimate({ projectId, gate, visible }: GateCostEstimateP
   const title = insufficient
     ? `This step is estimated at ${credits!.toLocaleString('en-US')} credits but your balance is ${Math.floor(current.balanceCredits ?? 0).toLocaleString('en-US')}. Approving will be blocked — add credits first.`
     : credits != null
-      ? `Approving this step generates media estimated at up to ${credits.toLocaleString('en-US')} credits (~${usdLabel} provider max) at your tier. Unused hold is refunded after the run.`
+      ? `Approving this step generates media estimated at up to ${credits.toLocaleString('en-US')} credits (~${usdLabel} provider max) at your tier. Credits are charged only after each API result is saved successfully.`
       : `Approving this step generates media estimated at up to ${usdLabel} (provider max).`;
 
   return (

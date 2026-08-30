@@ -16,6 +16,7 @@ from web.sidecar_queue_jobs import (
     combined_spend_plan_ceiling_usd,
     completed_queue_job_covers_dirty_state,
     failed_queue_job,
+    is_authoring_only_deferred_claim,
     job_allows_deferred_authoring_spend,
     job_has_user_stop,
     paused_queue_job,
@@ -24,6 +25,21 @@ from web.sidecar_queue_jobs import (
     queue_job_stop_phase_and_approvals,
     release_unattached_spawn_hold,
 )
+
+
+def test_deferred_authoring_claim_waits_for_exact_plan_before_media_hold() -> None:
+    assert is_authoring_only_deferred_claim(
+        "video_generation", deferred_authoring_spend_binding=True
+    )
+    assert is_authoring_only_deferred_claim(
+        "frame_generation", deferred_authoring_spend_binding=True
+    )
+    assert not is_authoring_only_deferred_claim(
+        "video_generation", deferred_authoring_spend_binding=False
+    )
+    assert not is_authoring_only_deferred_claim(
+        "reference_build", deferred_authoring_spend_binding=True
+    )
 
 
 class FakePipelineJobsPersistence:

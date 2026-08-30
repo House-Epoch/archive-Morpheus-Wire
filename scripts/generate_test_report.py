@@ -1128,6 +1128,11 @@ def _build_html(obs: PipelineObservability, *, title: str, tests: list[dict[str,
 
 # ── render ───────────────────────────────────────────────────────────────────
 
+def _console_safe_exception(exc: BaseException) -> str:
+    """Return exception text that cannot fail on a legacy Windows console."""
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    return str(exc).encode(encoding, errors="backslashreplace").decode(encoding)
+
 def _render_html_to_pdf(html_doc: str, output: Path) -> bool:
     """Render HTML to a US-Letter PDF with a 6px page margin via headless
     Chromium. Returns True on success, False if Chromium/Playwright is
@@ -1135,7 +1140,7 @@ def _render_html_to_pdf(html_doc: str, output: Path) -> bool:
     try:
         from playwright.sync_api import sync_playwright
     except Exception as exc:  # noqa: bare-except-ok
-        print(f"[test_report] playwright unavailable ({exc}); using fpdf2 fallback")
+        print(f"[test_report] playwright unavailable ({_console_safe_exception(exc)}); using fpdf2 fallback")
         return False
     try:
         with sync_playwright() as play:
@@ -1153,7 +1158,7 @@ def _render_html_to_pdf(html_doc: str, output: Path) -> bool:
                 browser.close()
         return output.exists() and output.stat().st_size > 0
     except Exception as exc:  # noqa: bare-except-ok
-        print(f"[test_report] chromium render failed ({exc}); using fpdf2 fallback")
+        print(f"[test_report] chromium render failed ({_console_safe_exception(exc)}); using fpdf2 fallback")
         return False
 
 

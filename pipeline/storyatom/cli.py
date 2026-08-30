@@ -22,6 +22,7 @@ from pipeline.storyatom.adapter import (
     StoryAtomError,
     StoryAtomStageError,
     SubprocessStoryAtomEngine,
+    execution_frontier_waves,
     package_wiki,
     run_stage1,
     run_stage3,
@@ -175,20 +176,58 @@ def main(argv: list[str] | None = None) -> int:
         # output contract rejected the call.
         if project_id:
             try:
-                from pipeline.storyatom.observability import harvest_storyatom_usage
+                from pipeline.storyatom.observability import (
+                    harvest_storyatom_usage,
+                    usage_call_identities,
+                )
 
-                harvest_storyatom_usage(
+                allowed_waves = None
+                if args.stage == 1:
+                    allowed_waves = execution_frontier_waves(
+                        sandbox_root(project_dir) / project_id,
+                        expected_project_id=project_id,
+                    )
+                    usage_after = usage_call_identities(
+                        project_dir, project_id=project_id
+                    )
+                    has_new_provider_calls = bool(usage_after - usage_before)
+                    if allowed_waves is None and has_new_provider_calls:
+                        raise StoryAtomStageError(
+                            "Story Atom stage 1 usage cannot be settled without a valid "
+                            "execution-frontier receipt"
+                        )
+                    if allowed_waves is None:
+                        # Intake can fail before paid wave dispatch and before a
+                        # frontier exists. With no new provider calls there is
+                        # nothing to authorize or settle.
+                        allowed_waves = ()
+
+                _calls, usage_summary = harvest_storyatom_usage(
                     project_dir,
                     stage=f"stage{args.stage}",
                     next_sequence=0,
                     project_id=project_id,
                     already_response_ids=usage_before,
+                    allowed_waves=allowed_waves,
                 )
+                frontier_violations = usage_summary.get("frontierViolations") or []
+                if frontier_violations:
+                    raise StoryAtomStageError(
+                        "Story Atom stage 1 produced provider calls outside its "
+                        f"execution frontier ({len(frontier_violations)} violation(s))"
+                    )
             except Exception as exc:  # noqa: BLE001, bare-except-ok - preserve result
                 print(
-                    f"warning: Story Atom usage harvest failed: {type(exc).__name__}: {exc}",
+                    f"{'error' if args.stage == 1 else 'warning'}: Story Atom usage "
+                    f"settlement failed: {type(exc).__name__}: {exc}",
                     file=sys.stderr,
                 )
+                # A return from ``finally`` intentionally overrides any pending
+                # success/failure return above. Settlement integrity is part of
+                # the stage contract: the worker must never advance a gate when
+                # its paid-call receipt is missing, malformed, or violated.
+                if args.stage == 1:
+                    return 2
 
 
 __all__ = ["main", "parse_args"]

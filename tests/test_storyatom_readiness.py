@@ -152,6 +152,74 @@ def test_stage1_complete_rejects_a_graph_file_without_outline_shape(tmp_path: Pa
     assert stage1_complete(sandbox) is True
 
 
+def test_stage1_complete_accepts_authored_character_free_story(tmp_path: Path) -> None:
+    sandbox = tmp_path / "story_atom" / "proj"
+    graph = sandbox / "graph"
+    graph.mkdir(parents=True)
+    (sandbox / "store.db").write_bytes(b"checkpoint")
+    (graph / "project_graph.json").write_text(
+        json.dumps({"nodes": [{"cid": "chr_0001"}, {"cid": "loc_puddle"}]}),
+        encoding="utf-8",
+    )
+    (sandbox / "run_report.json").write_text(
+        json.dumps(
+            {
+                "waves": [
+                    {
+                        "wave": "2",
+                        "agents": [
+                            {"agent": "cast_agent", "calls": 1, "problems": []}
+                        ],
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert stage1_complete(sandbox) is True
+    report = inspect_sandbox(sandbox)
+    assert report.outline.complete is True
+    assert report.counts["cast"] == 0
+
+
+def test_run_stage1_resumes_complete_checkpoint_without_provider_calls(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    sandbox = project / "story_atom" / "blue_door_001"
+    (sandbox / "source").mkdir(parents=True)
+    (sandbox / "source" / "grid.json").write_text("{}", encoding="utf-8")
+    (sandbox / "store.db").write_bytes(b"checkpoint")
+    graph = sandbox / "graph"
+    graph.mkdir(parents=True)
+    (graph / "project_graph.json").write_text(
+        json.dumps(
+            {
+                "nodes": [
+                    {"cid": "chr_0001"},
+                    {"cid": "cast_ada"},
+                    {"cid": "loc_shop"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    class NoCalls:
+        def intake(self, **_kwargs):
+            raise AssertionError("completed checkpoint must not intake")
+
+        def run_waves(self, **_kwargs):
+            raise AssertionError("completed checkpoint must not call a provider")
+
+        def package(self, **_kwargs):
+            raise AssertionError("existing package must not be regenerated")
+
+    result = run_stage1(project, NoCalls())
+
+    assert result.ok is True
+    assert result.phases == ()
+
+
 def _project(tmp_path: Path, *, scope: str = "film") -> Path:
     project = tmp_path / "proj"
     source = project / "source_files"

@@ -280,6 +280,39 @@ def test_bridge_create_project_accepts_comic_and_forwards_scopes(
     assert "--project-scope" not in argv
 
 
+def test_bridge_create_project_retry_reuses_identity_and_complete_scaffold(
+    tmp_path: Path, monkeypatch
+) -> None:
+    async def allow_open_balance(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        return {"allowed": True}
+
+    monkeypatch.setattr(gateway_bridge_projects, "require_project_open_balance", allow_open_balance)
+    calls: dict[str, Any] = {}
+    deps = _deps(
+        tmp_path,
+        calls,
+        build_project_summary_scoped=lambda *_args, **_kwargs: {
+            "name": "Stable", "description": "", "status": "created", "progress": 0,
+            "coverSummary": None, "coverImageUrl": None, "currentGate": None,
+        },
+    )
+    payload = gateway_bridge_projects.BridgeCreateProjectRequest(
+        name="Stable", creationRequestId="request-1234567890"
+    )
+    from core.ulid import deterministic_ulid
+    suffix = deterministic_ulid("owner_1:request-1234567890").lower()
+    project_dir = tmp_path / "owner_1" / f"stable_1_{suffix}"
+    (project_dir / "source_files").mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+    (project_dir / "source_files" / "onboarding_config.json").write_text("{}", encoding="utf-8")
+
+    first = asyncio.run(gateway_bridge_projects.bridge_create_project(payload, object(), deps=deps))
+    second = asyncio.run(gateway_bridge_projects.bridge_create_project(payload, object(), deps=deps))
+
+    assert first == second
+    assert [entry[0][2] for entry in calls["upserts"]] == [project_dir.name, project_dir.name]
+
+
 def test_bridge_create_project_sanitizes_subprocess_failure(
     tmp_path: Path, monkeypatch
 ) -> None:

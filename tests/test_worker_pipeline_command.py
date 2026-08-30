@@ -4,6 +4,9 @@ import asyncio
 import inspect
 import json
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 from pipeline.storyatom import adapter as storyatom_adapter
 from workers import supabase_pipeline_worker as worker
@@ -145,6 +148,60 @@ def test_worker_forwards_retry_targets_only_for_paid_media_operations(tmp_path: 
         "frame-b",
     ]
     assert "--only" not in authoring
+
+
+def test_reference_retry_targets_are_reconciled_from_durable_state(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from pipeline.storyatom import recovery as recovery_module
+
+    monkeypatch.setattr(
+        recovery_module,
+        "reconcile_storyatom_production",
+        lambda _project_dir: {
+            "references": {
+                "retryTargets": ["pkg_stale_b", "pkg_stale_a", "pkg_stale_b"]
+            }
+        },
+    )
+
+    assert worker._current_reference_retry_targets(tmp_path) == [
+        "pkg_stale_b",
+        "pkg_stale_a",
+    ]
+
+
+def test_reference_retry_impact_closure_includes_same_entity_family(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from pipeline.storyatom.packages import PackageRegistry
+
+    packages = {
+        "pkg_cast_lyra": {"package_kind": "cast_base", "cast_id": "cast_lyra"},
+        "pkg_cast_lyra_age": {"package_kind": "cast_variant", "cast_id": "cast_lyra"},
+        "pkg_cast_lyra_state_a": {"package_kind": "cast_variant", "cast_id": "cast_lyra"},
+        "pkg_cast_lyra_state_b": {"package_kind": "cast_variant", "cast_id": "cast_lyra"},
+        "pkg_cast_kirya": {"package_kind": "cast_base", "cast_id": "cast_kirya"},
+    }
+    fake = SimpleNamespace(
+        order=list(packages),
+        records={
+            identity: SimpleNamespace(
+                package=package, kind=package["package_kind"]
+            )
+            for identity, package in packages.items()
+        },
+    )
+    monkeypatch.setattr(PackageRegistry, "load", lambda _project_dir: fake)
+
+    assert worker._reference_retry_impact_closure(
+        tmp_path, ["pkg_cast_lyra_state_a"]
+    ) == [
+        "pkg_cast_lyra",
+        "pkg_cast_lyra_age",
+        "pkg_cast_lyra_state_a",
+        "pkg_cast_lyra_state_b",
+    ]
 
 
 def test_worker_accepts_v31_project_migration_alias(tmp_path: Path) -> None:

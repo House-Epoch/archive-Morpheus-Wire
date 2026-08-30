@@ -157,6 +157,33 @@ class Economy(Usage):
             },
         )
 
+    async def apply_incremental_charge(
+        self,
+        *,
+        user_id: str,
+        usage_job_id: str,
+        project_id: str,
+        total_credits_now: int,
+        description: str | None = None,
+        metadata: dict[str, Any] | None = None,
+        tier_id: str | None = None,
+        markup_rate: float | None = None,
+    ) -> dict[str, Any]:
+        """Debit only the not-yet-charged delta for one usage attempt."""
+        return await self.rpc(
+            "economy_apply_incremental_charge",
+            payload={
+                "p_user_id": user_id,
+                "p_usage_job_id": usage_job_id,
+                "p_project_id": project_id,
+                "p_total_credits_now": total_credits_now,
+                "p_description": description,
+                "p_metadata": metadata or {},
+                "p_tier_id": tier_id,
+                "p_markup_rate": markup_rate,
+            },
+        )
+
     # -- Transactions (ledger reads) -------------------------------------------
 
     async def list_transactions(
@@ -894,7 +921,7 @@ class Economy(Usage):
             columns=(
                 "provider,model,canonical_cost_usd,canonical_cost_source,"
                 "provider_reported_cost_usd,estimated_cost_usd,"
-                "request_kind,metadata,project_id"
+                "request_kind,metadata,project_id,billing_item_id"
             ),
         )
         units: list[dict[str, Any]] = []
@@ -929,6 +956,7 @@ class Economy(Usage):
                     "request_kind": str(row.get("request_kind") or "").strip().lower(),
                     "metadata": row.get("metadata") if isinstance(row.get("metadata"), dict) else {},
                     "project_id": str(row.get("project_id") or "").strip(),
+                    "billing_item_id": str(row.get("billing_item_id") or "").strip(),
                 }
             )
         return units

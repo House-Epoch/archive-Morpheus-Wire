@@ -240,6 +240,7 @@ _ORPHANED_GENERATING_REPAIR_CAUSES = frozenset(
         "worker_prerequisite_incomplete",
         "waiting_for_story_atom",
         "storyatom_package_incomplete",
+        "authoring_revision_mismatch",
         "provider_transient",
         "phase_6_composite_blockers",
     }
@@ -1724,13 +1725,13 @@ async def repair_orphaned_generating_jobs(persistence: Any) -> int:
             if repair_cause in {
                 "waiting_for_story_atom",
                 "storyatom_package_incomplete",
+                "authoring_revision_mismatch",
                 "phase_6_composite_blockers",
-            } and int(row.get("target_phase") or 0) == 6:
-                # Route through the normal Phase-6 plan.  The strict authored
-                # predicate decides whether waves 9--11 must run; once the
-                # 1:1 contract is healthy the same plan continues into clip
-                # rendering.  Never carry a targeted-media flag across this
-                # authoring repair boundary.
+            } and int(row.get("target_phase") or 0) in {5, 6}:
+                # Route through the normal authored-contract plan. Phase 5
+                # repackages authored pictures before rendering frames; phase
+                # 6 repairs the 1:1 video contract before rendering clips.
+                # Never carry a targeted-media flag across this boundary.
                 for key in (
                     "retryTargets",
                     "retry_targets",
@@ -1740,9 +1741,18 @@ async def repair_orphaned_generating_jobs(persistence: Any) -> int:
                     "skip_authoring_once",
                 ):
                     repair_payload.pop(key, None)
+                target_phase = int(row.get("target_phase") or 0)
                 repair_payload.update(
                     {
-                        "phase6RecoveryRoute": "authoring_contract_then_media",
+                        # update_pipeline_job merges JSON payloads in Postgres;
+                        # omission cannot clear a prior true/list value.
+                        "retryTargets": [],
+                        "retry_targets": [],
+                        "mediaOnly": False,
+                        "media_only": False,
+                        "skipAuthoringOnce": False,
+                        "skip_authoring_once": False,
+                        f"phase{target_phase}RecoveryRoute": "authoring_contract_then_media",
                         "resolutionAction": "reauthor_then_retry_media",
                     }
                 )
@@ -2703,8 +2713,15 @@ def _phase1_skeleton_success_contract_issues(project_dir: Path) -> list[str]:
     # cast, and locations. Ask the writer whether it wrote, not a derived copy.
     try:
         from pipeline.storyatom.readiness import outline_issues
+        from pipeline.storyatom.adapter import stage1_complete
+        from pipeline.storyatom.v15_graph import find_sandbox_dir
 
-        return outline_issues(project_dir)
+        issues = outline_issues(project_dir)
+        if issues == ["atom_outline missing cast after Story Atom enrich"]:
+            sandbox = find_sandbox_dir(project_dir)
+            if sandbox is not None and stage1_complete(sandbox):
+                return []
+        return issues
     except Exception:  # noqa: BLE001 - a contract must never crash the job
         LOGGER.warning(
             "phase1_contract_story_counts_failed project_dir=%s", project_dir, exc_info=True
@@ -2868,6 +2885,99 @@ def _native_gate_unresolved_context(project_dir: Path, story_atom: Any, required
     shown = "; ".join(parts[:3])
     more = f" (+{len(parts) - 3} more)" if len(parts) > 3 else ""
     return f" -- unresolved: {shown}{more}"
+
+
+def _current_reference_retry_targets(project_dir: Path) -> list[str]:
+    """Return canonical unresolved reference packages at execution time.
+
+    Queue payloads are snapshots. A partially successful retry can leave an
+    older ``retryTargets`` list naming packages that are already complete.
+    Reconcile immediately before spawn so recovery follows durable state and
+    never repeats paid work. If reconciliation is unavailable, the caller
+    keeps the narrower queued scope rather than broadening the run.
+    """
+    try:
+        from pipeline.storyatom.recovery import reconcile_storyatom_production
+
+        recovery = reconcile_storyatom_production(project_dir)
+        references = recovery.get("references") or {}
+        if not isinstance(references, dict):
+            return []
+        return list(
+            dict.fromkeys(
+                str(item).strip()
+                for item in references.get("retryTargets") or ()
+                if str(item).strip()
+            )
+        )
+    except Exception as exc:  # noqa: BLE001 - queued scope is the safe fallback
+        log_exception(
+            LOGGER,
+            "worker_reference_retry_reconcile_failed",
+            exc,
+            project_dir=str(project_dir),
+            level=logging.WARNING,
+        )
+        return []
+
+
+def _reference_retry_impact_closure(
+    project_dir: Path, retry_targets: Sequence[str]
+) -> list[str]:
+    """Include reference siblings that an upstream refresh can invalidate.
+
+    A scoped retry still auto-adds its parent DAG. If hydration or source
+    reconciliation refreshes that parent, every state/age child for the same
+    entity receives a new binding fingerprint. Executing only the originally
+    stale children makes the gate oscillate between sibling subsets forever.
+
+    Include the complete reference family in the execution plan. Complete
+    siblings remain free/skipped; ``execute_packages`` replans them after each
+    parent materialization and renders only those that actually became stale.
+    """
+    requested = list(
+        dict.fromkeys(str(item).strip() for item in retry_targets if str(item).strip())
+    )
+    if not requested:
+        return []
+    try:
+        from pipeline.storyatom.packages import PackageRegistry
+
+        registry = PackageRegistry.load(project_dir)
+        requested_records = [
+            registry.records[item]
+            for item in requested
+            if item in registry.records
+        ]
+        roots: set[tuple[str, str]] = set()
+        for record in requested_records:
+            package = record.package
+            kind = str(package.get("package_kind") or record.kind or "")
+            family = kind.split("_", 1)[0]
+            entity_id = str(package.get(f"{family}_id") or "").strip()
+            if family in {"cast", "prop", "location"} and entity_id:
+                roots.add((family, entity_id))
+        if not roots:
+            return requested
+        closure: list[str] = []
+        for identity in registry.order:
+            record = registry.records[identity]
+            package = record.package
+            kind = str(package.get("package_kind") or record.kind or "")
+            family = kind.split("_", 1)[0]
+            entity_id = str(package.get(f"{family}_id") or "").strip()
+            if (family, entity_id) in roots:
+                closure.append(identity)
+        return list(dict.fromkeys([*closure, *requested]))
+    except Exception as exc:  # noqa: BLE001 - unresolved targets remain safe
+        log_exception(
+            LOGGER,
+            "worker_reference_retry_impact_closure_failed",
+            exc,
+            project_dir=str(project_dir),
+            level=logging.WARNING,
+        )
+        return requested
 
 
 # Native-branch only. Deliberately NOT in _GATE_FACT_FAILURE_TEXT: the legacy
@@ -5304,14 +5414,39 @@ async def _replan_fenced_authoring_transition(
             targeted_retry=targeted_retry,
             already_media_only=already_media_only,
         )
+    postpaid_unspent_rebind = False
+    if not economy_hold_id:
+        from core.media_item_billing import per_item_media_billing_enabled
+
+        if per_item_media_billing_enabled():
+            settled_items = await persistence.select_rows(
+                "morpheuswire_media_item_charges",
+                columns="id",
+                filters={
+                    "project_id": f"eq.{project_id}",
+                    "pipeline_job_id": f"eq.{project_id}:{job_key}",
+                    "status": "eq.settled",
+                    "limit": "1",
+                },
+            )
+            postpaid_unspent_rebind = not bool(settled_items)
     if binding_mode == "deferred":
         pass
     elif binding_mode == "bound" and old_revision == new_revision:
         pass
+    elif binding_mode == "bound" and postpaid_unspent_rebind:
+        # Postpaid authorization is a consent/revision fence, not stored
+        # value. Before any item settles, a package-only recovery may bind the
+        # newly published revision without rolling forward spent authority.
+        pass
     else:
         # Bound A may finance A, but never B. Missing binding evidence is also
         # fail-closed so rolling deploys cannot infer authority from a hold.
-        return _decline("spend_binding_not_authorized", binding_mode=binding_mode or None)
+        return _decline(
+            "spend_binding_not_authorized",
+            binding_mode=binding_mode or None,
+            postpaid_unspent_rebind=postpaid_unspent_rebind,
+        )
 
     from pipeline.ensemble.spend import (
         authorization_database_row,
@@ -6503,6 +6638,7 @@ def _classify_failure_cause(
     ``phase_6_video_generation_blocked`` | ``pydantic_validation`` |
     ``project_path_too_long`` | ``project_files_missing`` |
     ``media_path_validation`` | ``media_authorization_missing`` |
+    ``provider_configuration_missing`` |
     ``provider_transient`` | ``replicate_api`` |
     ``xai_api`` | ``oom`` | ``disk_full`` | ``supabase_timeout`` |
     ``graph_validation`` | ``pipeline_fail`` | ``provider_output_invalid`` |
@@ -6542,6 +6678,18 @@ def _classify_failure_cause(
 
     if "insufficient_credits:" in joined_all and "item=" in joined_all:
         return "insufficient_credits"
+    # Exit 75 is the bridge's deliberate authoring/media fence.  When Story
+    # Atom changes the package revision it emits this marker and stops before
+    # any paid media child runs so the worker can atomically bind the existing
+    # hold to the new revision.  Missing this classification bypasses the
+    # already-implemented auto-replan path and turns a healthy handoff into an
+    # opaque terminal failure.
+    if (
+        return_code == 75
+        and "authoring_revision_transition old=" in joined_all
+        and " new=" in joined_all
+    ):
+        return "authoring_revision_replan_required"
     if "authoring_revision_replan_required" in joined_all:
         return "authoring_revision_replan_required"
     if "authoring_revision_mismatch" in joined_all:
@@ -6587,6 +6735,18 @@ def _classify_failure_cause(
     # quarantined the job instead of naming the missing authorization.
     if "media execution authorization missing:" in joined_all:
         return "media_authorization_missing"
+    # Story Atom validates every provider tier needed by the selected waves
+    # before making a call.  Keep missing credentials distinct from transient
+    # provider/API failures: retries cannot heal configuration, and classifying
+    # this as ``unknown`` hides the exact operational action from Studio and
+    # observability.  Match the provider-agnostic sentence emitted by the
+    # vendor so future configured tiers receive the same deterministic route.
+    if (
+        " is not set, and model tier " in joined_all
+        and " routes to " in joined_all
+        and "cannot run without it" in joined_all
+    ):
+        return "provider_configuration_missing"
     # Rate-limit / high-demand leftovers are retryable. Classify before the
     # generic Replicate bucket so a leftover plate does not look like a
     # terminal API crash.
@@ -6618,6 +6778,16 @@ def _classify_failure_cause(
     # reads so the owned job can resume from its authored checkpoint instead
     # of falling through as an opaque ``unknown`` terminal error.
     if "httpx.readtimeout" in joined_all or "httpcore.readtimeout" in joined_all:
+        return "provider_transport_timeout"
+    # ``asyncio.timeout`` raises the built-in TimeoutError with an empty
+    # message.  Story Atom's provider wrapper preserves that as the terminal
+    # traceback line ``TimeoutError:`` after its bounded transport tree.  Match
+    # only the empty form so an explicit file-lock timeout (which carries
+    # "Timed out locking ...") is not mislabeled as a provider outage.
+    if "storyatom_status_error: timeouterror:" in joined_all or re.search(
+        r'(?:^|\n|["\'])timeouterror:\s*(?:["\']|\n|$)',
+        joined_all,
+    ):
         return "provider_transport_timeout"
     # Recoverable graph/dialogue/continuity validator gates. These are
     # operator-fixable (split a long dialogue, swap a duplicate pose,
@@ -6652,6 +6822,21 @@ def _classify_failure_cause(
     if any(marker in joined_all for marker in _FAILURE_PIPELINE_FAIL_MARKERS):
         return "pipeline_fail"
     return "unknown"
+
+
+def _story_atom_status_failure_line(project_dir: Path) -> str:
+    """Read the compact terminal error that rich subprocess output may bury."""
+    try:
+        from pipeline.storyatom.v15_graph import find_sandbox_dir
+
+        sandbox = find_sandbox_dir(project_dir)
+        if sandbox is None:
+            return ""
+        payload = json.loads((sandbox / "status.json").read_text(encoding="utf-8"))
+        error = str(payload.get("error") or "").strip()
+        return f"storyatom_status_error: {error}" if error else ""
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        return ""
 
 
 # Transient subprocess exits that are safe to resume from the durable project
@@ -9180,19 +9365,47 @@ async def _run_claimed_job_body(
                 )
         return
 
+    queued_retry_targets = (
+        payload.get("retryTargets")
+        if isinstance(payload.get("retryTargets"), list)
+        else payload.get("retry_targets")
+        if isinstance(payload.get("retry_targets"), list)
+        else None
+    )
+    effective_retry_targets = queued_retry_targets
+    if job_key == "reference_build" and queued_retry_targets:
+        reconciled_targets = _current_reference_retry_targets(project_dir)
+        if reconciled_targets:
+            effective_retry_targets = _reference_retry_impact_closure(
+                project_dir, reconciled_targets
+            )
+            if list(dict.fromkeys(map(str, queued_retry_targets))) != reconciled_targets:
+                log_event(
+                    LOGGER,
+                    logging.INFO,
+                    "worker_reference_retry_retargeted",
+                    project_id=project_id,
+                    queued_count=len(queued_retry_targets),
+                    reconciled_count=len(reconciled_targets),
+                    retry_targets=reconciled_targets,
+                )
+            if effective_retry_targets != reconciled_targets:
+                log_event(
+                    LOGGER,
+                    logging.INFO,
+                    "worker_reference_retry_impact_expanded",
+                    project_id=project_id,
+                    unresolved_count=len(reconciled_targets),
+                    impact_count=len(effective_retry_targets),
+                )
+
     command = _build_pipeline_command(
         project_id,
         target_phase,
         project_dir=project_dir,
         skeleton_only=bool(payload.get("skeletonOnly") or payload.get("skeleton_only")),
         operation=job_key,
-        only=(
-            payload.get("retryTargets")
-            if isinstance(payload.get("retryTargets"), list)
-            else payload.get("retry_targets")
-            if isinstance(payload.get("retry_targets"), list)
-            else None
-        ),
+        only=effective_retry_targets,
         expected_authoring_revision=expected_authoring_revision,
         media_only=bool(
             payload.get("mediaOnly")
@@ -9342,6 +9555,7 @@ async def _run_claimed_job_body(
     # SUCCEEDED at the provider layer; classifying them by provider markers
     # produced "xai_api" for a pure gate-fact failure (live 2026-08-19).
     success_contract_failed = False
+    gate_retry_targets: list[str] = []
 
     stdout_task = asyncio.create_task(
         _stream_subprocess_output(
@@ -10095,6 +10309,15 @@ async def _run_claimed_job_body(
             if gate_issues:
                 effective_returncode = 1
                 success_contract_failed = True
+                if target_phase == 4:
+                    gate_retry_targets = list(
+                        dict.fromkeys(
+                            re.findall(
+                                r"\b(pkg_[A-Za-z0-9_]+):",
+                                "\n".join(str(issue) for issue in gate_issues),
+                            )
+                        )
+                    )
                 gate_summary = (
                     f"FAIL: Phase {target_phase} gate contract failed after subprocess "
                     "success: " + "; ".join(gate_issues[:8])
@@ -10564,6 +10787,9 @@ async def _run_claimed_job_body(
                     test_report_cmd,
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    env={**os.environ, "PYTHONIOENCODING": "utf-8"},
                     timeout=300,
                 )
                 _tr_ok = proc_test_report.returncode == 0 and test_report_path.exists()
@@ -10648,6 +10874,15 @@ async def _run_claimed_job_body(
                         f"{project_id}:{job_key}",
                         usage_job_id=(usage_handle.id if usage_handle is not None else None),
                         expected_authoring_revision=expected_authoring_revision or None,
+                    )
+                elif usage_handle is not None:
+                    from core.economy_settlement import (
+                        settle_postpaid_usage_job as _settle_postpaid_usage_job,
+                    )
+                    await _settle_postpaid_usage_job(
+                        str(job.get("owner_user_id") or "").strip(),
+                        f"{project_id}:{job_key}",
+                        usage_job_id=str(usage_handle.id),
                     )
             except Exception as _econ_exc:
                 LOGGER.warning(
@@ -11158,6 +11393,14 @@ async def _run_claimed_job_body(
                 ):
                     if key in media_cli_report:
                         failure_payload[key] = media_cli_report[key]
+            if gate_retry_targets:
+                # The post-run gate is newer evidence than the renderer's
+                # report. A healer retry must target what remains stale now,
+                # not the packages that were requested by the just-finished
+                # attempt (which may all have completed successfully).
+                failure_payload["failedItemIds"] = list(gate_retry_targets)
+                failure_payload["retryTargets"] = list(gate_retry_targets)
+                failure_payload["resolutionAction"] = "retry_stale_gate_dependencies"
             # Circuit breaker bookkeeping. Compute a signature over the last
             # few stderr lines; if it matches the previous failure we keep
             # incrementing the same_count so the next claim hits the
@@ -11199,11 +11442,15 @@ async def _run_claimed_job_body(
             # vocabulary defined on `_classify_failure_cause`; `failure_detail`
             # is populated only for pydantic_validation and may be None when
             # the stderr format doesn't match the v2 header regex.
+            status_failure_line = _story_atom_status_failure_line(project_dir)
+            classification_stdout = list(stdout_tail)
+            if status_failure_line:
+                classification_stdout.append(status_failure_line)
             failure_cause = (
                 "pipeline_fail"
                 if success_contract_failed
                 else _classify_failure_cause(
-                    stderr_tail, effective_returncode, stdout_tail
+                    stderr_tail, effective_returncode, classification_stdout
                 )
             )
             failure_detail: dict[str, str | None] | None = None

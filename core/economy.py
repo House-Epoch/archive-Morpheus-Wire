@@ -450,76 +450,13 @@ async def economy_preflight_gate(
             authoring_revision=revision,
         )
 
-    hold_id: str | None = None
-    if hold_amount > 0:
-        existing_hold = None
-        try:
-            existing_hold = await persistence.get_active_hold_for_job(
-                pipeline_job_id,
-                authoring_revision=revision,
-            )
-        except Exception as exc:
-            logger.warning(
-                "economy_preflight_hold_lookup_failed user=%s job=%s err=%s",
-                user_id, pipeline_job_id, exc,
-            )
-        if (
-            existing_hold
-            and str(existing_hold.get("billing_mode") or "legacy_prepaid") == "postpaid_meter"
-        ):
-            hold_id = str(existing_hold.get("id") or "") or None
-            if hold_id:
-                return EconomyPreflightResult(
-                    allowed=True,
-                    reason="postpaid_meter_reused",
-                    tier_id=tier_id,
-                    markup_rate=markup_rate,
-                    estimated_cost_credits=estimated_credits,
-                    hold_id=hold_id,
-                    balance_credits=balance,
-                    audit_only=audit_only,
-                    required_hold_credits=hold_amount,
-                    authoring_revision=revision,
-                )
-
-        try:
-            hold_row = await persistence.create_hold(
-                user_id=user_id,
-                pipeline_job_id=pipeline_job_id,
-                hold_credits=hold_amount,
-                estimated_cost_usd=estimated_base_cost_usd,
-                tier_id=tier_id,
-                api_markup_rate=markup_rate,
-                authoring_revision=revision,
-                billing_mode="postpaid_meter",
-            )
-            hold_id = str(hold_row.get("id") or "")
-        except Exception as exc:
-            logger.warning(
-                "economy_preflight_hold_failed user=%s job=%s err=%s",
-                user_id, pipeline_job_id, exc,
-            )
-            if not audit_only:
-                return EconomyPreflightResult(
-                    allowed=False,
-                    reason="hold_failed",
-                    tier_id=tier_id,
-                    markup_rate=markup_rate,
-                    estimated_cost_credits=estimated_credits,
-                    hold_id=None,
-                    balance_credits=balance,
-                    audit_only=False,
-                    required_hold_credits=hold_amount,
-                    authoring_revision=revision,
-                )
-
     return EconomyPreflightResult(
         allowed=True,
-        reason="postpaid_meter_created" if hold_id else "no_meter_needed",
+        reason="solvency_check_passed",
         tier_id=tier_id,
         markup_rate=markup_rate,
         estimated_cost_credits=estimated_credits,
-        hold_id=hold_id,
+        hold_id=None,
         balance_credits=balance,
         audit_only=audit_only,
         required_hold_credits=start_decision.required_credits if hold_amount > 0 else 0,

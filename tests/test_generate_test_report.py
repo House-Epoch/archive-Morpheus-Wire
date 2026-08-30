@@ -90,6 +90,17 @@ def test_html_has_strawman_frames_and_phases(tmp_path) -> None:
     assert "data:image/jpeg;base64," in html               # embedded thumbnail
 
 
+def test_console_safe_exception_handles_legacy_windows_encoding(monkeypatch) -> None:
+    class LegacyStdout:
+        encoding = "cp1252"
+
+    monkeypatch.setattr(gtr.sys, "stdout", LegacyStdout())
+    rendered = gtr._console_safe_exception(RuntimeError("bad → value"))
+    rendered.encode("cp1252")
+    assert "bad" in rendered
+    assert "\\u2192" in rendered
+
+
 def test_generate_test_report_fpdf_fallback(tmp_path, monkeypatch) -> None:
     project = _make_project(tmp_path)
     # Force the fpdf2 path so the test is fast and needs no Chromium.

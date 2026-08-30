@@ -18,6 +18,7 @@ from persistence.assets import (
     should_persist_rel_path,
 )
 from persistence.assets.core import (
+    _is_ephemeral_story_atom_rel_path,
     _is_story_atom_graph_asset_path,
     _is_story_atom_store_asset_path,
     _merge_hydrated_production_state,
@@ -57,7 +58,31 @@ def test_asset_helpers_classify_and_filter_paths():
     assert not should_persist_rel_path("creative_output/p2cp/.cp.abc123.tmp")
     assert not should_persist_rel_path("graph/narrative_graph.json.partial")
     assert not should_persist_rel_path("frames/composed/frame_001.png.lock")
+    assert not should_persist_rel_path(
+        "story_atom/sw_123/.morpheuswire_execution_frontier.json"
+    )
+    assert not should_persist_rel_path(
+        "story_atom/sw_123.orphaned-20260829/store.db"
+    )
+    assert not should_persist_rel_path(
+        "story_atom/.sw_123.migrating-20260829/graph/project_graph.json"
+    )
+    assert should_persist_rel_path(
+        "story_atom/sw_123/.morpheuswire_retry_checkpoint.json"
+    )
     assert "graph_artifact" in ASSET_SCAFFOLD_KINDS
+
+
+def test_story_atom_attempt_local_paths_are_not_durable() -> None:
+    assert _is_ephemeral_story_atom_rel_path(
+        "story_atom/sw_123/.morpheuswire_execution_frontier.json"
+    )
+    assert _is_ephemeral_story_atom_rel_path(
+        "story_atom/sw_123.orphaned-20260829/store.db"
+    )
+    assert not _is_ephemeral_story_atom_rel_path(
+        "story_atom/sw_123/.morpheuswire_retry_checkpoint.json"
+    )
 
 
 def test_runtime_persistence_inherits_assets_domain():
@@ -165,6 +190,32 @@ def test_atomic_hydrate_replace_failure_preserves_original_and_cleans_temp(
 
     assert target.read_bytes() == b"old"
     assert list(tmp_path.glob(".mw-*.tmp")) == []
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows reader-lock behavior")
+def test_atomic_hydrate_retries_transient_windows_reader_lock(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    target = tmp_path / "asset.json"
+    target.write_bytes(b"old")
+    real_replace = os.replace
+    calls = 0
+
+    def flaky_replace(source, destination):
+        nonlocal calls
+        calls += 1
+        if calls < 3:
+            raise PermissionError(5, "reader lock")
+        return real_replace(source, destination)
+
+    monkeypatch.setattr("persistence.assets.core.os.replace", flaky_replace)
+    monkeypatch.setattr("persistence.assets.core.time.sleep", lambda _seconds: None)
+
+    _write_bytes_atomic(target, b"new")
+
+    assert calls == 3
+    assert target.read_bytes() == b"new"
 
 
 def test_production_state_hydrate_keeps_dialogue_gate_over_stale_complete(
@@ -711,6 +762,51 @@ def test_explicit_scaffold_hydrate_still_skips_story_atom_scratch(tmp_path: Path
 
     assert downloads == ["project/story_atom/sa/graph/project_graph.json"]
     assert not (project / "story_atom/sa/agents/wave_5/output.json").exists()
+
+
+def test_force_refresh_preserves_newer_local_story_atom_generation_handoff(
+    tmp_path: Path,
+) -> None:
+    client = _client()
+    rel = "story_atom/sa/graph/generation_packages.short-film.json"
+    rows = [{
+        "logical_path": rel,
+        "storage_bucket": "assets",
+        "storage_object_path": f"project/{rel}",
+        "updated_at": "2026-08-30T08:00:00+00:00",
+    }]
+    downloads: list[str] = []
+
+    async def fake_list(_project_id, *, asset_kinds=None):
+        return rows
+
+    async def fake_download(_bucket, object_path):
+        downloads.append(object_path)
+        return b'{"packages": []}'
+
+    async def noop(*_args, **_kwargs):
+        return False
+
+    client.list_project_assets = fake_list
+    client.download_storage_object = fake_download
+    client._rehydrate_asset_by_logical_path = noop
+    client._restore_onboarding_selection = noop
+    local = tmp_path / "project" / rel
+    local.parent.mkdir(parents=True)
+    local.write_bytes(b'{"packages": [{"clip_id": "local-new"}]}')
+    local.touch()
+
+    asyncio.run(
+        client.hydrate_project_tree(
+            "project",
+            tmp_path,
+            asset_kinds=["project_file", "graph_artifact"],
+            force_refresh=True,
+        )
+    )
+
+    assert downloads == []
+    assert b"local-new" in local.read_bytes()
 
 
 def _max_path_spend_auth(tmp_path: Path) -> tuple[Path, str]:

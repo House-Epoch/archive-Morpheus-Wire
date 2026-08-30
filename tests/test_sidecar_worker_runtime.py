@@ -38,6 +38,7 @@ def _runtime(
     persistence: FakePipelineJobsPersistence | None = None,
     ui_jobs: dict[str, dict[str, Any]] | None = None,
     queue_enabled: bool = False,
+    origin_matcher=lambda _job: True,
 ) -> SidecarWorkerRuntime:
     return SidecarWorkerRuntime(
         ui_pipeline_jobs=ui_jobs if ui_jobs is not None else {},
@@ -46,7 +47,7 @@ def _runtime(
         queue_execution_enabled=lambda: queue_enabled,
         get_pipeline_jobs_persistence=lambda _client: persistence,
         get_http_client=lambda: object(),
-        queue_job_matches_current_worker_origin=lambda _job: True,
+        queue_job_matches_current_worker_origin=origin_matcher,
         current_worker_queue_capacity=lambda _persistence: asyncio.sleep(0, result=4),
         default_job_name=lambda job_name, _target_phase: job_name.replace("_", " ").title(),
         pipeline_job_status_from_row=pipeline_job_status_from_row,
@@ -217,6 +218,46 @@ async def test_local_runtime_recovers_terminal_workers_after_sidecar_restart(tmp
     assert [worker["id"] for worker in workers] == ["preproduction_build"]
     assert workers[0]["status"] == "error"
     assert workers[0]["activePhase"] == 2
+
+
+@pytest.mark.asyncio
+async def test_local_runtime_displays_remote_terminal_error_but_not_remote_active_job(
+    tmp_path: Path,
+) -> None:
+    persistence = FakePipelineJobsPersistence(tmp_path)
+    persistence.rows = [
+        {
+            "id": "remote-error",
+            "job_key": "atom_outline",
+            "status": "error",
+            "progress": 100,
+            "target_phase": 1,
+            "updated_at": "2026-08-29T19:22:32+00:00",
+            "payload": {"worker_origin": "railway-prod", "failure_cause": "storyatom_timeout"},
+        },
+        {
+            "id": "remote-running",
+            "job_key": "frame_generation",
+            "status": "running",
+            "progress": 40,
+            "target_phase": 5,
+            "updated_at": "2026-08-29T19:23:00+00:00",
+            "payload": {"worker_origin": "railway-prod"},
+        },
+    ]
+
+    workers = await _runtime(
+        tmp_path,
+        persistence=persistence,
+        queue_enabled=True,
+        origin_matcher=lambda row: row.get("payload", {}).get("worker_origin") == "local-dev",
+    ).project_workers_payload_async(
+        "project_1",
+        local_project_workers_payload=lambda: [],
+    )
+
+    assert [worker["id"] for worker in workers] == ["atom_outline"]
+    assert workers[0]["execution"]["state"] == "failed"
 
 
 @pytest.mark.asyncio

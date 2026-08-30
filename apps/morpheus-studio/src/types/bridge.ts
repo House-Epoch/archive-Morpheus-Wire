@@ -38,6 +38,7 @@ export interface BridgeCreateProjectRequest {
   beatBudget?: 'auto' | number;
   mediaStyle?: string;
   seedFile?: string;
+  creationRequestId?: string;
 }
 
 export interface BridgeBackendState {

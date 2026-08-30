@@ -63,6 +63,23 @@ def job_allows_deferred_authoring_spend(
         return False
 
 
+def is_authoring_only_deferred_claim(
+    job_name: str,
+    *,
+    deferred_authoring_spend_binding: bool,
+) -> bool:
+    """Return true for a first claim that must stop before paid media.
+
+    The worker persists the newly authored package revision and requeues a
+    media-only claim. That second claim takes the exact wallet hold.
+    """
+    return bool(
+        deferred_authoring_spend_binding
+        and str(job_name or "").strip()
+        in {"frame_generation", "video_generation"}
+    )
+
+
 async def release_unattached_spawn_hold(
     hold_id: str | None,
     *,

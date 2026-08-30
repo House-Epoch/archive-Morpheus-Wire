@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from core.economy import require_project_open_balance
-from core.ulid import new_ulid
+from core.ulid import deterministic_ulid, new_ulid
 from pipeline.project_runtime_config import project_scopes_from_config
 
 # Max projects hydrated concurrently by bridge_list_projects. The studio home
@@ -213,6 +213,9 @@ class BridgeCreateProjectRequest(BaseModel):
     frameBudget: str | int | None = None
     mediaStyle: str = "live_clear"
     seedFile: str | None = None
+    # Stable for the lifetime of one create dialog submission. Retrying a
+    # failed storage mirror reuses the same project identity and prefix.
+    creationRequestId: str | None = None
 
 
 _KNOWN_PROJECT_SCOPES = ("film", "short_story", "comic", "trailer")
@@ -691,7 +694,17 @@ async def bridge_create_project(
 
     requested_scopes = normalize_project_scopes(payload.projectScopes, payload.projectScope)
 
-    project_ulid = new_ulid()
+    creation_request_id = str(payload.creationRequestId or "").strip()
+    if creation_request_id and (
+        len(creation_request_id) > 128
+        or any(not (char.isalnum() or char in "-_") for char in creation_request_id)
+    ):
+        raise HTTPException(status_code=400, detail="Invalid project creation request ID.")
+    project_ulid = (
+        deterministic_ulid(f"{owner_user_id}:{creation_request_id}")
+        if creation_request_id
+        else new_ulid()
+    )
     project_id = f"{deps.slugify_project_id(payload.name)}_{project_ulid.lower()}"
 
     # Doorway check, not a charge: the wallet must SHOW the minimum balance,
@@ -735,23 +748,34 @@ async def bridge_create_project(
     if payload.seedFile:
         args.extend(["--seed", payload.seedFile])
 
-    process = await asyncio.create_subprocess_exec(
-        *args,
-        cwd=str(deps.app_dir),
-        env={
-            **os.environ,
-            "MORPHEUSWIRE_APP_ROOT": str(deps.app_dir),
-            "MORPHEUSWIRE_PROJECTS_ROOT": str(owner_root),
-            "MORPHEUSWIRE_TEMPLATE_ROOT": str(deps.template_root),
-            "PYTHONPATH": os.pathsep.join(
-                value for value in [str(deps.app_dir), os.environ.get("PYTHONPATH", "")] if value
-            ),
-        },
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    stdout, stderr = await process.communicate()
-    if process.returncode != 0:
+    project_dir = deps.user_project_dir(owner_user_id, project_id)
+    required_rel_paths = ("project_manifest.json", "source_files/onboarding_config.json")
+    scaffold_complete = all((project_dir / rel_path).is_file() for rel_path in required_rel_paths)
+    if not scaffold_complete and project_dir.exists():
+        # A crashed create may leave a partial exact-target directory. It has
+        # never passed the required-file boundary, so replace only that
+        # owner-scoped deterministic target before resuming.
+        shutil.rmtree(project_dir)
+
+    process = None
+    if not scaffold_complete:
+        process = await asyncio.create_subprocess_exec(
+            *args,
+            cwd=str(deps.app_dir),
+            env={
+                **os.environ,
+                "MORPHEUSWIRE_APP_ROOT": str(deps.app_dir),
+                "MORPHEUSWIRE_PROJECTS_ROOT": str(owner_root),
+                "MORPHEUSWIRE_TEMPLATE_ROOT": str(deps.template_root),
+                "PYTHONPATH": os.pathsep.join(
+                    value for value in [str(deps.app_dir), os.environ.get("PYTHONPATH", "")] if value
+                ),
+            },
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _stdout, _stderr = await process.communicate()
+    if process is not None and process.returncode != 0:
         # No refund branch: the balance check above moved nothing, so a failed
         # creation leaves the wallet exactly as it found it.
         # Subprocess streams can contain tracebacks, local paths, provider
@@ -776,7 +800,6 @@ async def bridge_create_project(
             },
         )
 
-    project_dir = deps.user_project_dir(owner_user_id, project_id)
     if payload.description.strip():
         deps.update_onboarding_description(project_dir, payload.description)
 
@@ -797,7 +820,6 @@ async def bridge_create_project(
         current_gate=summary.get("currentGate"),
     )
 
-    required_rel_paths = ("project_manifest.json", "source_files/onboarding_config.json")
     cloud_create = bool(deps.should_force_cloud_scaffold())
     if not deps.media_mirror.is_available():
         if cloud_create:

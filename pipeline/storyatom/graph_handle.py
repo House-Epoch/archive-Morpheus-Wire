@@ -362,7 +362,7 @@ class StoryAtomGraph:
 
     def _readiness(self, *, require_scope: bool = True):
         """Read-only Story Atom shape. Never mutates the vendored graph."""
-        from pipeline.storyatom.readiness import inspect_graph, _unavailable
+        from pipeline.storyatom.readiness import inspect_graph, inspect_sandbox, _unavailable
 
         try:
             from pipeline.storyatom.adapter import project_scope
@@ -377,15 +377,19 @@ class StoryAtomGraph:
             if require_scope:
                 return _unavailable("")
             scope = ""
-        store: set[str] = set()
         if self.sandbox_dir is not None:
             try:
-                from pipeline.storyatom.v15_graph import store_node_cids
-
-                store = store_node_cids(self.sandbox_dir)
+                # Sandbox inspection includes the authored run report.  That
+                # evidence is required to distinguish an intentionally
+                # character-free story from a failed cast wave.
+                return inspect_sandbox(self.sandbox_dir, scope=scope)
             except Exception:  # noqa: BLE001 - store is evidence, never a crash
-                store = set()
-        return inspect_graph(self.graph, scope=scope, store_cids=store)
+                LOGGER.debug(
+                    "Could not inspect Story Atom sandbox for %s",
+                    self.project_dir,
+                    exc_info=True,
+                )
+        return inspect_graph(self.graph, scope=scope)
 
     def stage3_authored(self) -> bool:
         """Whether the scope-specific post-outline authoring pass landed.

@@ -12,6 +12,7 @@ from persistence import get_economy_persistence
 from core.economy import (
     economy_enabled,
     release_project_open_reserve,
+    resolve_user_tier,
     stage_label_from_job_ref,
 )
 from core.financials import TIER_MARKUPS, job_credits_billed
@@ -397,6 +398,51 @@ async def settle_job(
         "refunded": 0 if postpaid else max(0, held_credits - actual_credits),
         "overage": 0 if postpaid else max(0, actual_credits - held_credits),
     }
+
+
+async def settle_postpaid_usage_job(
+    user_id: str,
+    pipeline_job_id: str,
+    *,
+    usage_job_id: str,
+) -> dict[str, Any] | None:
+    """Charge a completed usage attempt without a hold or meter row.
+
+    The database applies only the delta not already charged for this usage-job
+    id, so worker retries and duplicate completion delivery are idempotent.
+    """
+    if not economy_enabled():
+        return None
+    persistence = get_economy_persistence()
+    if persistence is None:
+        return None
+    rows = await persistence.list_usage_unit_costs(usage_job_id)
+    # Media rows settle individually after their durable artifact is written.
+    # Excluding leased rows here prevents the terminal job callback from
+    # charging the same provider call a second time.
+    postpaid_job_rows = [
+        row for row in rows if not str(row.get("billing_item_id") or "").strip()
+    ]
+    routed = _route_pipeline_job_units(postpaid_job_rows, pipeline_job_id)
+    tier_id, markup_rate = await resolve_user_tier(user_id)
+    project_id = str(pipeline_job_id or "").split(":", 1)[0].strip()
+    return await persistence.apply_incremental_charge(
+        user_id=user_id,
+        usage_job_id=usage_job_id,
+        project_id=project_id,
+        total_credits_now=routed.credits,
+        description=f"Charge for completed {stage_label_from_job_ref(pipeline_job_id)}",
+        metadata={
+            "pipeline_job_id": pipeline_job_id,
+            "billable_usd": routed.billable_usd,
+            "cost_basis": routed.basis,
+            "usage_row_count": len(postpaid_job_rows),
+            "media_item_rows_excluded": len(rows) - len(postpaid_job_rows),
+            "billing_mode": "postpaid_usage",
+        },
+        tier_id=tier_id,
+        markup_rate=markup_rate,
+    )
 
 
 async def release_hold(

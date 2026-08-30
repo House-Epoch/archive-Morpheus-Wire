@@ -189,7 +189,11 @@ DEFAULT_TIMEOUT_SECONDS = 1206.0
 _SPAWN_PROGRESS_SLICE_SECONDS = 5.0
 _TERMINAL_SANDBOX_STATUSES = frozenset({"completed", "gated", "failed"})
 _WINDOWS_SAFE_PATH_LIMIT = 240
+# Story Atom writes substantially deeper runtime evidence than intake/raw.
+# Keep enough room for agents/wave_<n>/<agent>/<scope>/<attempt>/<artifact>.
+_WINDOWS_STORYATOM_RUNTIME_SUFFIX_BUDGET = 96
 _RETRY_CHECKPOINT_NAME = ".morpheuswire_retry_checkpoint.json"
+_EXECUTION_FRONTIER_NAME = ".morpheuswire_execution_frontier.json"
 # Preferred vendor CLI terminology. Handoff/worker payloads retain the old
 # ``authoring_revision`` field strictly as a compatibility wire name.
 PACKAGE_FINGERPRINT_FORMAT = "storyatom.package_fingerprint.v1"
@@ -261,8 +265,86 @@ def sandbox_root(project_dir: Path | str) -> Path:
     return (Path(project_dir) / "story_atom").resolve()
 
 
+def _sandbox_identity_evidence(sandbox: Path) -> bool:
+    return sandbox.is_dir() and any(
+        path.is_file()
+        for path in (
+            sandbox / "store.db",
+            sandbox / _RETRY_CHECKPOINT_NAME,
+            sandbox / "intake" / "manifest.json",
+            sandbox / "graph" / "project_graph.json",
+        )
+    )
+
+
+def _windows_short_sandbox_required(resolved: Path, cleaned: str, config: dict) -> bool:
+    if os.name != "nt":
+        return False
+    source_names = ["pitch.md", *(Path(str(item)).name for item in config.get("sourceFiles") or [])]
+    longest_name = max((len(name) for name in source_names), default=32)
+    probe = resolved / "story_atom" / cleaned / (
+        "x" * max(longest_name, _WINDOWS_STORYATOM_RUNTIME_SUFFIX_BUDGET)
+    )
+    return len(str(probe)) >= _WINDOWS_SAFE_PATH_LIMIT
+
+
+def _migrate_windows_sandbox_alias(resolved: Path, configured: Path, cleaned: str) -> str:
+    """Copy a long authoritative sandbox to a durable short Windows identity."""
+    root = sandbox_root(resolved)
+    digest = hashlib.sha256(cleaned.encode("utf-8")).hexdigest()[:20]
+    short_id = f"sw_{digest}"
+    target = root / short_id
+    alias_path = root / ".morpheuswire_storyatom_project_id.json"
+    try:
+        alias = json.loads(alias_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        alias = {}
+    if str(alias.get("projectId") or "") == short_id and _sandbox_identity_evidence(target):
+        return short_id
+    migration_stamp = time.time_ns()
+    staging = root / f".{short_id}.migrating-{migration_stamp}"
+
+    def _extended(path: Path) -> str:
+        value = str(path.resolve())
+        return value if value.startswith("\\\\?\\") else f"\\\\?\\{value}"
+
+    try:
+        shutil.copytree(_extended(configured), _extended(staging))
+        if target.exists():
+            archived = root / f".{short_id}.orphaned-{migration_stamp}"
+            target.replace(archived)
+        staging.replace(target)
+    except Exception:
+        # A failed staging tree is deliberately unselectable and retained for
+        # diagnosis; no alias is written until the complete rename commits.
+        raise
+    temporary = alias_path.with_suffix(".tmp")
+    temporary.write_text(
+        json.dumps(
+            {
+                "format": "morpheuswire.storyatom_project_id.v1",
+                "projectId": short_id,
+                "sourceProjectId": cleaned,
+            },
+            sort_keys=True,
+        ) + "\n",
+        encoding="utf-8",
+    )
+    temporary.replace(alias_path)
+    return short_id
+
+
 def storyatom_project_id(project_dir: Path | str, config: dict | None = None) -> str:
     resolved = Path(project_dir)
+    if config is None:
+        config = read_onboarding_config(resolved)
+    raw = str(config.get("projectId") or resolved.name)
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "-", raw.strip()).strip("-") or "project"
+    configured_sandbox = sandbox_root(resolved) / cleaned
+    if _sandbox_identity_evidence(configured_sandbox):
+        if _windows_short_sandbox_required(resolved, cleaned, config):
+            return _migrate_windows_sandbox_alias(resolved, configured_sandbox, cleaned)
+        return cleaned
     # Existing projects keep the Story Atom sandbox id that authored their
     # checkpoints.  Hashing a long id is only a creation-time fallback; doing
     # it during recovery points the worker at an empty sibling and makes every
@@ -275,19 +357,9 @@ def storyatom_project_id(project_dir: Path | str, config: dict | None = None) ->
         existing = None
     if existing is not None:
         return existing.name
-    if config is None:
-        config = read_onboarding_config(resolved)
-    raw = str(config.get("projectId") or resolved.name)
-    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "-", raw.strip()).strip("-") or "project"
-    if os.name == "nt":
-        source_names = ["pitch.md"]
-        for relative in config.get("sourceFiles") or []:
-            source_names.append(Path(str(relative)).name)
-        longest_name = max((len(name) for name in source_names), default=32)
-        intake_probe = resolved / "story_atom" / cleaned / "intake" / "raw" / ("x" * max(longest_name, 32))
-        if len(str(intake_probe)) >= _WINDOWS_SAFE_PATH_LIMIT:
-            digest = hashlib.sha256(cleaned.encode("utf-8")).hexdigest()[:20]
-            return f"sw_{digest}"
+    if _windows_short_sandbox_required(resolved, cleaned, config):
+        digest = hashlib.sha256(cleaned.encode("utf-8")).hexdigest()[:20]
+        return f"sw_{digest}"
     return cleaned
 
 
@@ -331,7 +403,25 @@ def stage1_complete(sandbox_dir: Path | str) -> bool:
     """
     from pipeline.storyatom.readiness import inspect_sandbox
 
-    return inspect_sandbox(sandbox_dir).outline.complete
+    root = Path(sandbox_dir)
+    outline = inspect_sandbox(root).outline
+    if outline.complete:
+        return True
+    # Character-free stories are valid. Require authored evidence that the
+    # cast agent actually ran successfully and deliberately wrote no cast;
+    # this keeps an accidental missing cast from being mistaken for success.
+    if set(outline.missing) != {"cast_"}:
+        return False
+    try:
+        report = json.loads((root / "run_report.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return False
+    for wave in report.get("waves") or []:
+        for agent in wave.get("agents") or []:
+            if str(agent.get("agent") or "") != "cast_agent":
+                continue
+            return int(agent.get("calls") or 0) > 0 and not (agent.get("problems") or [])
+    return False
 
 
 def store_checkpoint_complete(sandbox_dir: Path | str) -> bool:
@@ -358,6 +448,35 @@ def stage4_complete(sandbox_dir: Path | str, storyatom_scope: str = "") -> bool:
     from pipeline.storyatom.readiness import inspect_sandbox
 
     return inspect_sandbox(sandbox_dir, storyatom_scope).pictures.complete
+
+
+def _stage4_handoff_complete(sandbox_dir: Path | str, storyatom_scope: str) -> bool:
+    """Whether the executable handoff contains every authored picture.
+
+    Picture/image nodes can be durable in Store before wave-8's package file is
+    rewritten.  Treating those nodes as package readiness leaves the following
+    frame job with an empty executable set even though authoring succeeded.
+    """
+    from pipeline.storyatom.packages.reader import discover_handoff_paths, load_manifest
+    from pipeline.storyatom.readiness import inspect_sandbox, normalize_scope
+
+    root = Path(sandbox_dir)
+    readiness = inspect_sandbox(root, storyatom_scope)
+    expected = int((readiness.pictures.observed or {}).get("pictures") or 0)
+    if expected < 1:
+        return False
+    paths = discover_handoff_paths(root, scope=storyatom_scope)
+    if not paths:
+        return False
+    try:
+        manifest = load_manifest(paths[0])
+    except Exception:
+        return False
+    kind = "comic_page" if normalize_scope(storyatom_scope) == "comic" else "frame"
+    packaged = sum(
+        1 for item in manifest.packages if str(item.get("package_kind") or "") == kind
+    )
+    return packaged == expected
 
 
 def _current_video_v2_clips(
@@ -1003,6 +1122,80 @@ def _retry_checkpoint_path(sandbox_dir: Path) -> Path:
     return sandbox_dir / _RETRY_CHECKPOINT_NAME
 
 
+def _execution_frontier_path(sandbox_dir: Path) -> Path:
+    return sandbox_dir / _EXECUTION_FRONTIER_NAME
+
+
+def _write_execution_frontier(
+    sandbox_dir: Path,
+    *,
+    project_id: str,
+    wave_plan: Sequence[str],
+    requested_waves: Sequence[str],
+) -> None:
+    """Atomically record the exact paid execution boundary before dispatch.
+
+    The retry marker describes what remains after an interrupted attempt.  This
+    receipt describes what *this* process is authorized to execute.  Keeping
+    both makes the handoff auditable and lets billing reject calls from waves
+    behind the restored frontier even if a stale container or malformed CLI
+    invocation attempts to replay them.
+    """
+    sandbox_dir.mkdir(parents=True, exist_ok=True)
+    path = _execution_frontier_path(sandbox_dir)
+    temporary = path.with_suffix(".tmp")
+    requested = [str(wave) for wave in requested_waves]
+    plan = [str(wave) for wave in wave_plan]
+    temporary.write_text(
+        json.dumps(
+            {
+                "format": "morpheuswire.storyatom_execution_frontier.v1",
+                "projectId": str(project_id),
+                "wavePlan": plan,
+                "requestedWaves": requested,
+                "firstWave": requested[0] if requested else None,
+                "correlationId": str(
+                    os.getenv("MORPHEUSWIRE_CORRELATION_ID")
+                    or os.getenv("MORPHEUSWIRE_REQUEST_ID")
+                    or ""
+                ),
+                "writtenAt": datetime.now(timezone.utc).isoformat(),
+            },
+            sort_keys=True,
+        ),
+        encoding="utf-8",
+    )
+    temporary.replace(path)
+
+
+def execution_frontier_waves(
+    sandbox_dir: Path,
+    *,
+    expected_project_id: str | None = None,
+) -> tuple[str, ...] | None:
+    """Return the exact wave suffix authorized for the current invocation.
+
+    ``None`` means the receipt is missing or invalid.  Callers must distinguish
+    that from a valid empty suffix so a damaged receipt cannot silently turn
+    into either a full-plan replay or a zero-billing success.
+    """
+    try:
+        payload = json.loads(
+            _execution_frontier_path(sandbox_dir).read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError, TypeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    if payload.get("format") != "morpheuswire.storyatom_execution_frontier.v1":
+        return None
+    if expected_project_id is not None and str(payload.get("projectId") or "") != str(
+        expected_project_id
+    ):
+        return None
+    return tuple(str(wave) for wave in payload.get("requestedWaves") or ())
+
+
 def _checkpointed_waves(sandbox_dir: Path, waves: Sequence[str]) -> tuple[str, ...]:
     """Return only the unfinished suffix recorded by a timed-out subprocess."""
     ordered = tuple(str(wave) for wave in waves)
@@ -1012,10 +1205,17 @@ def _checkpointed_waves(sandbox_dir: Path, waves: Sequence[str]) -> tuple[str, .
         )
     except (OSError, ValueError, TypeError):
         return ordered
-    if tuple(str(item) for item in payload.get("wavePlan") or ()) != ordered:
-        return ordered
+    marker_plan = tuple(str(item) for item in payload.get("wavePlan") or ())
     remaining = tuple(str(item) for item in payload.get("remainingWaves") or ())
-    if any(ordered[index:] == remaining for index in range(len(ordered))):
+    remaining_is_suffix = any(
+        ordered[index:] == remaining for index in range(len(ordered))
+    )
+    # The subprocess receives only the requested suffix. If that narrowed run
+    # times out again, its v1 writer necessarily records the suffix as both the
+    # wave plan and the remaining frontier. Accept that self-consistent form,
+    # but only when it is also an exact suffix of the canonical caller plan.
+    marker_is_canonical_or_narrowed = marker_plan in (ordered, remaining)
+    if remaining_is_suffix and marker_is_canonical_or_narrowed:
         return remaining
     return ordered
 
@@ -1069,6 +1269,21 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
     root = Path(project_dir).resolve(); engine = engine or SubprocessStoryAtomEngine(); config = read_onboarding_config(root)
     project_id = storyatom_project_id(root, config); sandbox = sandbox_root(root); sandbox_dir = sandbox / project_id
     scope = project_scope(root, config); budget = project_frame_budget_int(root, config)
+    if intake_complete(sandbox_dir) and stage1_complete(sandbox_dir):
+        _clear_retry_checkpoint(sandbox_dir)
+        logger.info(
+            "storyatom_stage1_resume_from_complete_checkpoint project_id=%s sandbox=%s",
+            project_id,
+            sandbox_dir,
+        )
+        return StoryAtomRunResult(
+            ok=True,
+            returncode=0,
+            phases=(),
+            sandbox_dir=sandbox_dir,
+            project_id=project_id,
+            stdout_tail="resumed from complete authored checkpoint",
+        )
     if not intake_complete(sandbox_dir):
         files = select_intake_files(root)
         if not files:
@@ -1085,9 +1300,19 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
         )
         if not intake_result.ok:
             return intake_result
-    waves = _checkpointed_waves(
+    wave_plan = stage1_waves_for_config(scope, config)
+    waves = _checkpointed_waves(sandbox_dir, wave_plan)
+    _write_execution_frontier(
         sandbox_dir,
-        stage1_waves_for_config(scope, config),
+        project_id=project_id,
+        wave_plan=wave_plan,
+        requested_waves=waves,
+    )
+    logger.info(
+        "storyatom_execution_frontier project_id=%s requested_waves=%s checkpointed=%s",
+        project_id,
+        ",".join(waves),
+        waves != tuple(str(wave) for wave in wave_plan),
     )
     result = engine.run_waves(sandbox_root=sandbox, project_id=project_id, waves=waves, frame_budget=budget)
     if not result.ok and wrap_bags_unpaid(result):
@@ -1175,12 +1400,23 @@ def run_stage4(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
         raise StoryAtomStageError(f"stage 4 requires stage-3 atoms for scope {scope!r} at {sandbox_dir} (film: beats; comic: pages/panels; trailer: cuts); run stage 3 first")
     if not waves:
         return StoryAtomRunResult(ok=True, returncode=0, phases=(), sandbox_dir=sandbox_dir, project_id=project_id, stdout_tail=f"scope {scope!r} has an empty stage-4 wave plan; nothing to run")
-    if stage4_complete(sandbox_dir, scope):
+    if stage4_complete(sandbox_dir, scope) and _stage4_handoff_complete(sandbox_dir, scope):
         logger.info("storyatom stage 4 already authored every picture and its image leaf for scope %r; skipping waves %s so the render can run", scope, ",".join(str(wave) for wave in waves))
         return StoryAtomRunResult(ok=True, returncode=0, phases=(), sandbox_dir=sandbox_dir, project_id=project_id,
             stdout_tail="stage 4 already complete: every picture carries an image_ leaf; skipped waves 6-8 so the frame render can run")
+    if stage4_complete(sandbox_dir, scope):
+        logger.info(
+            "storyatom stage 4 authored pictures but handoff is incomplete; repackaging without rerunning waves"
+        )
+        export = engine.package(sandbox_root=sandbox, project_id=project_id)
+        if not export.ok or not _stage4_handoff_complete(sandbox_dir, scope):
+            raise StoryAtomStageError(
+                "story-atom stage 4 repackaging did not produce every executable picture package: "
+                + (export.stderr_tail or export.stdout_tail or "no vendor detail")
+            )
+        return export
     result = engine.run_waves(sandbox_root=sandbox, project_id=project_id, waves=waves, frame_budget=project_frame_budget_int(root, config))
-    if result.ok and "8" not in {str(wave) for wave in waves}:
+    if result.ok:
         try:
             export = engine.package(sandbox_root=sandbox, project_id=project_id)
         except StoryAtomError as exc:
@@ -1188,8 +1424,10 @@ def run_stage4(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
         else:
             if not export.ok:
                 logger.warning("storyatom graph export after stage 4 failed: %s", export.stderr_tail or export.stdout_tail)
-    elif result.ok:
-        logger.info("storyatom stage 4 waves %s already include package (wave 8); skipping the duplicate graph export", ",".join(str(wave) for wave in waves))
+            elif not _stage4_handoff_complete(sandbox_dir, scope):
+                raise StoryAtomStageError(
+                    "story-atom canonical package after stage 4 omitted authored picture packages"
+                )
     return result
 
 

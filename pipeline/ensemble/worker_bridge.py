@@ -50,9 +50,11 @@ DIRECT_PHASE_BY_OPERATION = {
     # Keep this after the contract expansion: the legacy pre-assets contract
     # also names preproduction_build and would otherwise restore phase 2.
     "preproduction_build": None,
-    # Pictures are authored during script_generation. Frames only consume
-    # the packaged handoff; do not invoke Story Atom again.
-    "frame_generation": None,
+    # Normal frame jobs are enqueued ``mediaOnly`` and consume the frozen
+    # handoff.  Keeping stage 4 as the recovery phase lets the worker clear
+    # that flag after a package-readiness failure, deterministically rebuild
+    # the executable handoff, and then continue into the same frame render.
+    "frame_generation": 4,
 }
 # Native media render executed after (or instead of) the authoring phase.
 RENDER_BY_OPERATION = {

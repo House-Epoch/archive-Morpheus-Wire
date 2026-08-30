@@ -78,7 +78,19 @@ def _package_item_ids(
     from pipeline.storyatom.packages.planner import package_scope_aliases
 
     try:
-        authority = resolve_package_authority(sa.project_dir)
+        # Video-v2 findings are clip-local. The compiler marks each affected
+        # clip provider_ready=false, so healthy siblings remain executable.
+        # Pricing must use the same gap policy as the clip executor or one
+        # later-scene finding makes a healthy targeted retry look empty.
+        if kind == "clip":
+            from pipeline.storyatom.packages import VIDEO_CONSUME_ALLOWED_GAP_KINDS
+
+            authority = resolve_package_authority(
+                sa.project_dir,
+                allowed_gap_kinds=VIDEO_CONSUME_ALLOWED_GAP_KINDS,
+            )
+        else:
+            authority = resolve_package_authority(sa.project_dir)
     except Exception:
         # Package authority is optional for pricing enumeration. A stale or
         # unreadable handoff must not hide the graph units the gate still

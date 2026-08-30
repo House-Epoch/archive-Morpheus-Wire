@@ -701,7 +701,18 @@ async def project_workers_payload_async(
             status_code=503,
             detail="Pipeline queue status is temporarily unavailable.",
         ) from exc
-    rows = [row for row in rows if deps.queue_job_matches_current_worker_origin(row)]
+    # Origin isolates who may claim active work; it must not hide terminal
+    # truth from another runtime. A local sidecar opening a project whose last
+    # attempt failed on Railway still needs that error row, otherwise its WS
+    # worker snapshot becomes empty and overwrites the gateway's correct failed
+    # state with a synthetic "still generating" status fallback.
+    rows = [
+        row
+        for row in rows
+        if str(row.get("status") or "").strip().lower()
+        in {"complete", "completed", "success", "succeeded", "error", "failed", "cancel_requested", "cancelled"}
+        or deps.queue_job_matches_current_worker_origin(row)
+    ]
     rows = filter_superseded_pipeline_error_rows(rows)
 
     if not queue_execution_enabled:

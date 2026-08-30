@@ -30,7 +30,10 @@ from dotenv import load_dotenv
 _APP_DIR_FOR_ENV = Path(__file__).resolve().parents[1]
 if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
     load_dotenv(_APP_DIR_FOR_ENV / ".env")
-    load_dotenv(_APP_DIR_FOR_ENV / ".env.local", override=True)
+    # Explicit process configuration must remain authoritative.  Overriding it
+    # here can silently point the gateway at a different projects root than the
+    # worker, making healthy jobs appear stalled after a restart.
+    load_dotenv(_APP_DIR_FOR_ENV / ".env.local", override=False)
     os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
 
 # The legacy MORPHEUSWIRE_* env-var compat layer (core/env_compat.py) was

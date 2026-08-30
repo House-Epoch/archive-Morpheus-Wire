@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,19 @@ LOGGER = logging.getLogger(__name__)
 
 SCHEMA = "morpheus.production_state/v1"
 REL_PATH = Path("graph") / "production_state.json"
+
+
+def _replace_state_file(source: str, destination: Path) -> None:
+    """Atomically promote state, tolerating brief Windows reader locks."""
+    attempts = 20 if os.name == "nt" else 1
+    for attempt in range(attempts):
+        try:
+            os.replace(source, destination)
+            return
+        except PermissionError:
+            if attempt + 1 >= attempts:
+                raise
+            time.sleep(0.05 * (attempt + 1))
 
 
 def _row_updated_at(row: dict[str, Any] | None) -> datetime | None:
@@ -645,7 +659,7 @@ def save_production_state(project_dir: Path | str, state: dict[str, Any]) -> Pat
                 stream.write("\n")
                 stream.flush()
                 os.fsync(stream.fileno())
-            os.replace(temporary, path)
+            _replace_state_file(temporary, path)
         except BaseException:
             Path(temporary).unlink(missing_ok=True)
             raise
@@ -681,7 +695,7 @@ def remove_production_artifacts(
                 stream.write("\n")
                 stream.flush()
                 os.fsync(stream.fileno())
-            os.replace(temporary, path)
+            _replace_state_file(temporary, path)
         except BaseException:
             Path(temporary).unlink(missing_ok=True)
             raise

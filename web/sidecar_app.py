@@ -121,6 +121,7 @@ from web.workspace_sources import _build_source_documents, _read_source_document
 from persistence import (
     get_assets_persistence,
     get_graph_snapshots_persistence,
+    get_economy_persistence,
     get_persistence_bundle,
     get_pipeline_events_persistence,
     get_pipeline_jobs_persistence,
@@ -4490,20 +4491,46 @@ async def _spawn_pipeline_phase_job(
     except Exception:
         _legacy_takeover = False
     _prelaunch_only_unbilled = job_name == "media_style_change"
-    if _legacy_takeover or _prelaunch_only_unbilled:
+    # A first frame/video claim with no package family is authoring-only.  The
+    # bridge exits before any media provider call, the worker persists the new
+    # package revision, and the media-only requeue takes an exact hold from
+    # that package.  Taking a media hold here prices the graph-floor ceiling
+    # (for video, one worst-case clip per frame) and can reject a solvent
+    # project before Story Atom has authored the real cut.  No hold is safer:
+    # the transition handler is already fail-closed and cannot launch paid
+    # media until the exact post-authoring plan is authorized and held.
+    _authoring_only_claim_without_media_hold = (
+        _sidecar_queue_jobs.is_authoring_only_deferred_claim(
+            job_name,
+            deferred_authoring_spend_binding=_deferred_authoring_spend_binding,
+        )
+    )
+    if (
+        _legacy_takeover
+        or _prelaunch_only_unbilled
+        or _authoring_only_claim_without_media_hold
+    ):
         log_event(
             logging.getLogger('EconomyGate'),
             logging.INFO,
             (
                 'media_style_change_prelaunch_unbilled'
                 if _prelaunch_only_unbilled
-                else 'legacy_takeover_unbilled'
+                else (
+                    'deferred_authoring_claim_without_media_hold'
+                    if _authoring_only_claim_without_media_hold
+                    else 'legacy_takeover_unbilled'
+                )
             ),
             project_id=project_id,
             job_key=job_name,
             target_phase=target_phase,
         )
-    if not _legacy_takeover and not _prelaunch_only_unbilled:
+    if (
+        not _legacy_takeover
+        and not _prelaunch_only_unbilled
+        and not _authoring_only_claim_without_media_hold
+    ):
         try:
             from core.economy import (
                 economy_preflight_gate,
@@ -5976,6 +6003,7 @@ app.include_router(
             project_workers_payload=_project_workers_payload_async,
             get_pipeline_events_persistence=lambda: get_pipeline_events_persistence(supabase_http_client),
             get_pipeline_jobs_persistence=lambda: get_pipeline_jobs_persistence(supabase_http_client),
+            get_economy_persistence=get_economy_persistence,
             pipeline_events_table=MORPHEUSWIRE_PIPELINE_EVENTS_TABLE,
             log_exception=log_exception_with_context,
             queue_execution_enabled=_queue_execution_enabled,

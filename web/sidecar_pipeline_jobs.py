@@ -626,6 +626,10 @@ _REASON_COPY = {
         "A generated project path exceeded the local Windows path limit. "
         "Restart local development with a shorter data directory, then retry."
     ),
+    "provider_configuration_missing": (
+        "A required generation provider is not configured. Add the missing "
+        "provider credential to the worker, then retry this step."
+    ),
     "project_files_missing": (
         "This operation could not find a required project file. Verify the "
         "project's durable data, then retry."

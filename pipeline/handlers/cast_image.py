@@ -27,6 +27,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import tempfile
 import time
 from contextlib import suppress
 from pathlib import Path
@@ -278,7 +280,30 @@ class CastImageHandler(BaseHandler):
                 elapsed_s=time.monotonic() - t0,
             )
 
-        staging = output_path.with_name(f"{output_path.stem}.gen-staging{output_path.suffix}")
+        # Multiple package aliases can legitimately resolve to one canonical
+        # output during a healer pass.  A deterministic staging filename lets
+        # concurrent downloads delete or promote each other's temporary file
+        # on Windows.  Give every provider response its own sibling instead;
+        # canonical promotion remains the single atomic replace below.
+        revision_staged = (
+            "morpheus-revision-staged" in output_path.name
+            or output_path.name.startswith(".mwrs.")
+        )
+        if revision_staged:
+            # The reference workflow already supplied a unique, non-canonical
+            # sibling for this provider call.  Adding another promotion layer
+            # here creates a redundant Windows rename race and gains no
+            # authority protection.
+            staging = output_path
+        else:
+            descriptor, staging_name = tempfile.mkstemp(
+                dir=str(output_path.parent),
+                prefix=f".{output_path.stem}.gen-staging.",
+                suffix=output_path.suffix,
+            )
+            os.close(descriptor)
+            staging = Path(staging_name)
+            staging.unlink(missing_ok=True)
         await self.download_output(output_url, staging)
         blocked_after = refuse_overwrite(inp.output_dir, output_path)
         if blocked_after:
@@ -301,7 +326,8 @@ class CastImageHandler(BaseHandler):
                 image_path=output_path if output_path.is_file() else None,
                 elapsed_s=time.monotonic() - t0,
             )
-        staging.replace(output_path)
+        if staging != output_path:
+            staging.replace(output_path)
         # PNG normalization is part of the output contract: silently keeping
         # non-PNG bytes behind a .png name made
         # downstream consumers (and checkpoint exists() skips) trust a
