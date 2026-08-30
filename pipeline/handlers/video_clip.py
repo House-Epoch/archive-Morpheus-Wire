@@ -95,6 +95,10 @@ XAI_VIDEO_RESOLUTION = "480p"
 XAI_VIDEO_PROMPT_MAX_CHARS = 4096
 SEEDANCE_VIDEO_RESOLUTION = "480p"
 SEEDANCE_VIDEO_PROMPT_MAX_CHARS = 2000
+SEEDANCE_MIN_DURATION_S = 4
+SEEDANCE_MAX_DURATION_S = 30
+SEEDANCE_TRANSIENT_RETRIES = 3
+SEEDANCE_TRANSIENT_RETRY_BASE_S = 5.0
 XAI_VIDEO_OVERFLOW_NOTICE = (
     "\n\nAdditional instructions continue in the final reference image prompt.png."
 )
@@ -143,6 +147,21 @@ def _seedance_video_prompt(prompt: str) -> str:
     return encoded[: SEEDANCE_VIDEO_PROMPT_MAX_CHARS - 3].decode(
         "utf-8", errors="ignore"
     ).rstrip() + "..."
+
+
+def _seedance_retryable_failure(body: dict[str, Any]) -> bool:
+    """Return whether a terminal prediction miss is safe to resubmit."""
+    error = str(body.get("error") or "").lower()
+    return any(
+        marker in error
+        for marker in (
+            "service is currently unavailable",
+            "service unavailable",
+            "high demand",
+            "please try again later",
+            "(e003)",
+        )
+    )
 
 
 def _xai_error_text(body: dict[str, Any]) -> str:
@@ -635,6 +654,11 @@ class VideoClipHandler(BaseHandler):
         if planned <= 0:
             planned = 5
         duration = max(MIN_DURATION_S, min(MAX_DURATION_S, planned))
+        provider_duration = (
+            max(SEEDANCE_MIN_DURATION_S, min(SEEDANCE_MAX_DURATION_S, duration))
+            if is_seedance
+            else duration
+        )
 
         # A Story Atom opening frame is always semantic context. Its rendered
         # image is optional and appears here only when the package selected it.
@@ -822,7 +846,9 @@ class VideoClipHandler(BaseHandler):
                     elapsed_s=time.monotonic() - t0,
                 )
             pred_input = self.seedance_video_payload(
-                prompt=provider_prompt, image_uri=reference_uris[0], duration=duration
+                prompt=provider_prompt,
+                image_uri=reference_uris[0],
+                duration=provider_duration,
             )
         else:
             pred_input = self.xai_video_payload(
@@ -945,18 +971,36 @@ class VideoClipHandler(BaseHandler):
                 output_asset_path=str(output_path.relative_to(inp.output_dir)),
             ):
                 if is_seedance:
-                    completed = await self._replicate_predict(
-                        model, pred_input, extra_headers=request_headers
-                    )
-                    if str(completed.get("status") or "").lower() != "succeeded":
-                        prediction_id = str(completed.get("id") or "").strip()
-                        if not prediction_id:
-                            raise RuntimeError("Seedance prediction returned no id")
-                        completed = await self._poll_prediction(
-                            prediction_id, extra_headers=request_headers
+                    for submit_attempt in range(1, SEEDANCE_TRANSIENT_RETRIES + 2):
+                        completed = await self._replicate_predict(
+                            model, pred_input, extra_headers=request_headers
                         )
-                    if str(completed.get("status") or "").lower() != "succeeded":
-                        raise RuntimeError(f"Seedance prediction failed: {_tail_text(completed)}")
+                        if str(completed.get("status") or "").lower() != "succeeded":
+                            prediction_id = str(completed.get("id") or "").strip()
+                            if not prediction_id:
+                                raise RuntimeError("Seedance prediction returned no id")
+                            completed = await self._poll_prediction(
+                                prediction_id, extra_headers=request_headers
+                            )
+                        if str(completed.get("status") or "").lower() == "succeeded":
+                            break
+                        if (
+                            submit_attempt > SEEDANCE_TRANSIENT_RETRIES
+                            or not _seedance_retryable_failure(completed)
+                        ):
+                            raise RuntimeError(
+                                f"Seedance prediction failed: {_tail_text(completed)}"
+                            )
+                        delay = SEEDANCE_TRANSIENT_RETRY_BASE_S * submit_attempt
+                        logger.warning(
+                            "seedance_transient_prediction_retry frame=%s attempt=%s "
+                            "max_retries=%s delay_s=%.1f",
+                            inp.frame_id,
+                            submit_attempt,
+                            SEEDANCE_TRANSIENT_RETRIES,
+                            delay,
+                        )
+                        await asyncio.sleep(delay)
                     output_url = self.extract_output_url(completed) or ""
                 else:
                     pred_input, completed = await self._xai_video_generate(

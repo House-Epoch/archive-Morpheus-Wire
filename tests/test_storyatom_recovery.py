@@ -6,7 +6,20 @@ from pathlib import Path
 
 import persistence
 from pipeline.storyatom.graph_handle import PictureUnit
-from pipeline.storyatom.recovery import compact_recovery, reconcile_storyatom_production
+from pipeline.storyatom.recovery import (
+    _clip_model_mismatch,
+    compact_recovery,
+    reconcile_storyatom_production,
+)
+
+
+def test_clip_model_mismatch_invalidates_wrong_animation_provider() -> None:
+    production = {
+        "provider_result": {"model_used": "grok-imagine-video-1.5"}
+    }
+    assert _clip_model_mismatch(production, "bytedance/seedance-2.5")
+    assert not _clip_model_mismatch(production, "grok-imagine-video-1.5")
+    assert not _clip_model_mismatch({}, "bytedance/seedance-2.5")
 from web.workspace_workers import (
     STATUS_UNAVAILABLE_WORKER_ID,
     _failed_items_from_row,

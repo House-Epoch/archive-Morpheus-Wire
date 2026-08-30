@@ -25,6 +25,7 @@ from pipeline.storyatom.graph_handle import (
     open_story_atom_graph,
 )
 from pipeline.storyatom.production_state import get_artifact
+from pipeline.handlers.models import video_model_for_media_style
 
 
 _BAD_STATUSES = {
@@ -71,6 +72,19 @@ def _readiness_reason_code(readiness: str, reason: str = "") -> str:
     ):
         return "authored_package_contract_invalid"
     return _READINESS_REASON_CODES.get(readiness, "artifact_missing")
+
+
+def _clip_model_mismatch(production: dict[str, Any], expected_model: str) -> bool:
+    """Invalidate a durable clip rendered by the wrong style/provider route."""
+    provider_result = production.get("provider_result")
+    if not isinstance(provider_result, dict):
+        provider_result = {}
+    actual_model = _text(
+        provider_result.get("model_used")
+        or provider_result.get("model")
+        or production.get("model")
+    )
+    return bool(actual_model and expected_model and actual_model != expected_model)
 
 
 def _safe_execution_contract(
@@ -378,6 +392,10 @@ def _clips_from_packages(sa: StoryAtomGraph) -> ProductionSetStatus | None:
         return None
     if not records:
         return None
+    config = read_onboarding_config(sa.project_dir)
+    expected_model = video_model_for_media_style(
+        str(config.get("media_style") or config.get("mediaStyle") or "")
+    )
     complete: list[str] = []
     missing: list[str] = []
     failed: list[str] = []
@@ -412,11 +430,13 @@ def _clips_from_packages(sa: StoryAtomGraph) -> ProductionSetStatus | None:
         )
         production = dict(getattr(item, "production", {}) or {})
         alias_of = _text(production.get("artifact_alias_of"))
+        model_mismatch = _clip_model_mismatch(production, expected_model)
         durable_video = any(
             sa._artifact_available(key, "video_artifact_id") for key in lookup_keys
         )
         if (
             durable_video
+            and not model_mismatch
             and readiness
             in {
                 "waiting_for_story_atom",
@@ -447,6 +467,9 @@ def _clips_from_packages(sa: StoryAtomGraph) -> ProductionSetStatus | None:
         if status in {"failed", "error", *_DIALOGUE_FAIL_STATUSES}:
             failed.append(clip_id)
             readiness = "failed"
+        elif model_mismatch:
+            stale.append(clip_id)
+            readiness = "stale"
         elif alias_of and readiness == "complete":
             # ``artifact_alias_of`` rows exist for lookup compatibility only.
             # They can never certify the logical package complete, even when
@@ -489,6 +512,8 @@ def _clips_from_packages(sa: StoryAtomGraph) -> ProductionSetStatus | None:
             and input_revision != package_revision
         ):
             reason_code = "authoring_revision_mismatch"
+        elif model_mismatch and readiness == "stale":
+            reason_code = "provider_model_changed"
         elif alias_of and readiness == "stale":
             reason_code = "artifact_alias_not_authoritative"
         elif readiness == "stale":

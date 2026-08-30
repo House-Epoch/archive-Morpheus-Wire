@@ -545,8 +545,10 @@ def _video_v2_contract_status(
     ordered_frames = sorted(
         frames,
         key=lambda record: (
+            str(record.package.get("container_id") or ""),
             record.sequence is None,
             record.sequence if record.sequence is not None else 0,
+            record.identity,
         ),
     )
     expected_ids = [

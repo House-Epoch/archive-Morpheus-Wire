@@ -8237,11 +8237,11 @@ async def _storyatom_job_prerequisite_issues(
     of readiness: the durable producer row must not be active, and the
     current Story Atom checkpoint must carry the fact that producer owes.
 
-    A terminal producer failure blocks its immediate consumer even if a
-    separately-derived graph fact looks ready.  The producer's own gate
-    contract is the authority for whether that phase completed; allowing a
-    downstream phase to reinterpret the output recreated the exact
-    reference-error -> script-start race this guard exists to prevent.
+    A terminal producer row may lag its own durable gate fact when the final
+    artifact publish succeeds immediately before a process/postcondition
+    failure.  In that narrow case reconcile the producer row to complete before
+    admitting the consumer.  Active producers still block, and an error row
+    with a false fact still fails closed.
     Projects retained without historical queue rows are accepted when their
     graph fact is current.
     """
@@ -8284,7 +8284,68 @@ async def _storyatom_job_prerequisite_issues(
             if status in _ACTIVE_UPSTREAM_JOB_STATUSES:
                 issues.append(f"{producer_key} status is {status or 'unknown'}")
             elif status in _TERMINAL_FAILURE_JOB_STATUSES:
-                issues.append(f"{producer_key} status is {status or 'unknown'}")
+                recovered = False
+                update_pipeline_job = getattr(persistence, "update_pipeline_job", None)
+                if fact_ready and callable(update_pipeline_job):
+                    try:
+                        payload = (
+                            dict(row.get("payload") or {})
+                            if isinstance(row.get("payload"), dict)
+                            else {}
+                        )
+                        payload.update(
+                            {
+                                "recoveredFromTerminalProducer": True,
+                                "recoveryReason": "durable_gate_fact_complete",
+                                "priorProducerStatus": status,
+                            }
+                        )
+                        await update_pipeline_job(
+                            project_id=project_id,
+                            job_key=producer_key,
+                            status="complete",
+                            progress=100,
+                            message=(
+                                "Recovered producer completion from its current "
+                                f"durable Story Atom fact ({required_fact})."
+                            ),
+                            active_phase=int(row.get("active_phase") or 0) or None,
+                            target_phase=int(row.get("target_phase") or 0) or None,
+                            payload=payload,
+                            result={
+                                "recovered": True,
+                                "gate_fact": required_fact,
+                            },
+                        )
+                        recovered = True
+                        with suppress(Exception):
+                            await persistence.append_pipeline_event(
+                                project_id=project_id,
+                                event="worker_prerequisite_producer_reconciled",
+                                level="warning",
+                                job_key=producer_key,
+                                message=(
+                                    "Reconciled a failed producer row from its "
+                                    "complete durable gate fact."
+                                ),
+                                details={
+                                    "consumer_job_key": job_key,
+                                    "required_fact": required_fact,
+                                    "prior_status": status,
+                                },
+                            )
+                    except Exception as exc:  # fail closed if ledger repair fails
+                        log_exception(
+                            LOGGER,
+                            "worker_prerequisite_producer_reconcile_failed",
+                            exc,
+                            level=logging.WARNING,
+                            project_id=project_id,
+                            job_key=producer_key,
+                            consumer_job_key=job_key,
+                        )
+                if not recovered:
+                    issues.append(f"{producer_key} status is {status or 'unknown'}")
 
     if not fact_ready:
         issues.append(f"current Story Atom fact {required_fact} is false")

@@ -583,10 +583,18 @@ def _write_storyatom_comic(project_dir: Path) -> None:
 class _ProducerRows:
     def __init__(self, statuses: dict[str, str]) -> None:
         self.statuses = statuses
+        self.updates: list[dict[str, object]] = []
 
     async def get_pipeline_job(self, _project_id: str, job_key: str):
         status = self.statuses.get(job_key)
         return {"job_key": job_key, "status": status} if status else None
+
+    async def update_pipeline_job(self, **kwargs):
+        self.updates.append(kwargs)
+        self.statuses[str(kwargs["job_key"])] = str(kwargs["status"])
+
+    async def append_pipeline_event(self, **_kwargs):
+        return None
 
 
 @pytest.mark.asyncio
@@ -626,7 +634,7 @@ async def test_video_worker_accepts_a_current_comic_after_both_producers_finish(
 
 
 @pytest.mark.asyncio
-async def test_script_worker_blocks_reference_error_even_when_fact_is_true(
+async def test_script_worker_reconciles_reference_error_when_fact_is_true(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -643,14 +651,20 @@ async def test_script_worker_blocks_reference_error_even_when_fact_is_true(
         lambda _project_dir: _Ready(),
     )
 
+    persistence = _ProducerRows({"reference_build": "error"})
     issues = await worker._storyatom_job_prerequisite_issues(
-        _ProducerRows({"reference_build": "error"}),
+        persistence,
         "proj",
         "script_generation",
         tmp_path,
     )
 
-    assert issues == ["reference_build status is error"]
+    assert issues == []
+    assert persistence.statuses["reference_build"] == "complete"
+    assert persistence.updates[0]["result"] == {
+        "recovered": True,
+        "gate_fact": "references_complete",
+    }
 
 
 @pytest.mark.asyncio

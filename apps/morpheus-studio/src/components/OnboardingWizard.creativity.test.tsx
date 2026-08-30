@@ -88,4 +88,23 @@ describe('OnboardingWizard creative freedom', () => {
     expect((toggle.querySelector('input') as HTMLInputElement).checked).toBe(false);
     expect((toggle.querySelector('input') as HTMLInputElement).disabled).toBe(true);
   });
+
+  it('keeps the typed frame budget and slider synchronized within 1–200', () => {
+    render(<OnboardingWizard />);
+    goToCreativityStep();
+
+    const number = screen.getByTestId('onboarding-frame-budget-input') as HTMLInputElement;
+    const slider = screen.getByTestId('onboarding-frame-budget-slider') as HTMLInputElement;
+    expect(number.value).toBe('24');
+    expect(slider.value).toBe('24');
+
+    fireEvent.change(number, { target: { value: '137' } });
+    expect(number.value).toBe('137');
+    expect(slider.value).toBe('137');
+
+    fireEvent.change(slider, { target: { value: '200' } });
+    expect(number.value).toBe('200');
+    fireEvent.change(number, { target: { value: '999' } });
+    expect(number.value).toBe('200');
+  });
 });

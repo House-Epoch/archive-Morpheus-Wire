@@ -2032,6 +2032,7 @@ async def execute_planned_item(
             reference_images=refs,
             owned_frame_images=owned_later,
             authoritative_reference_plan=spec.is_v2,
+            media_style=style,
             suggested_duration=provider_request_seconds(float(provider_primary_s)),
             output_dir=root,
         )

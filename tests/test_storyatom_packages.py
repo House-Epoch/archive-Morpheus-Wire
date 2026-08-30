@@ -1520,7 +1520,21 @@ async def test_supplied_cast_does_not_reconstruct_identity(tmp_path: Path) -> No
 
 @pytest.mark.asyncio
 async def test_frame_uses_package_prompt_and_bound_refs(tmp_path: Path) -> None:
-    project = _project_with_handoff(tmp_path, _manifest(FRAME))
+    frame = {
+        **FRAME,
+        "prompt": (
+            "Shot: wide\n\n[extra] xtr_second_clerk\n"
+            "[crowd] crd_counting_house_customers\n\n"
+            "Living environment:\n"
+            "xtr_second_clerk, crd_counting_house_customers: "
+            "The clerk serves the waiting customers around Ren."
+        ),
+        "reference_bindings": {
+            **FRAME["reference_bindings"],
+            "presence": ["xtr_second_clerk", "crd_counting_house_customers"],
+        },
+    }
+    project = _project_with_handoff(tmp_path, _manifest(frame))
     still = project / "cast" / "variants" / "oilskin.png"
     still.parent.mkdir(parents=True)
     still.write_bytes(b"ref")
@@ -1530,6 +1544,11 @@ async def test_frame_uses_package_prompt_and_bound_refs(tmp_path: Path) -> None:
     prop = project / "props" / "ledger.png"
     prop.parent.mkdir(parents=True)
     prop.write_bytes(b"prop")
+    crowd = project / "cast" / "composites" / "crd_counting_house_customers_ref.png"
+    crowd.parent.mkdir(parents=True, exist_ok=True)
+    crowd.write_bytes(b"crowd")
+    extra = project / "cast" / "composites" / "xtr_second_clerk_ref.png"
+    extra.write_bytes(b"extra")
     state = empty_state()
     stamp_package_execution(
         state, "state_ren_oilskin", package_id="s", package_kind="cast_variant",
@@ -1542,6 +1561,14 @@ async def test_frame_uses_package_prompt_and_bound_refs(tmp_path: Path) -> None:
     stamp_package_execution(
         state, "prop_ledger", package_id="p", package_kind="prop",
         input_package_hash="x", status="complete", artifact=prop.relative_to(project).as_posix(),
+    )
+    stamp_package_execution(
+        state, "crd_counting_house_customers", package_id="c", package_kind="cast_base",
+        input_package_hash="x", status="complete", artifact=crowd.relative_to(project).as_posix(),
+    )
+    stamp_package_execution(
+        state, "xtr_second_clerk", package_id="x", package_kind="cast_base",
+        input_package_hash="x", status="complete", artifact=extra.relative_to(project).as_posix(),
     )
     save_production_state(project, state)
     seen: dict[str, object] = {}
@@ -1557,8 +1584,12 @@ async def test_frame_uses_package_prompt_and_bound_refs(tmp_path: Path) -> None:
 
     report = await execute_packages(project, generate=generate, kinds=["frame"], scope="short-film")
     assert not report.failed
-    assert "Ren over the ledger." in str(seen["prompt"])
+    assert "[extra] xtr_second_clerk" in str(seen["prompt"])
+    assert "[crowd] crd_counting_house_customers" in str(seen["prompt"])
+    assert "The clerk serves the waiting customers around Ren." in str(seen["prompt"])
     assert still in seen["refs"]
+    assert extra in seen["refs"]
+    assert crowd in seen["refs"]
 
 
 def _continuation_frame(**reuse: object) -> dict[str, object]:
@@ -1798,6 +1829,9 @@ async def test_clip_consumes_frames_in_authored_order(tmp_path: Path, monkeypatc
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("WHISPER_API_KEY", raising=False)
     project = _project_with_handoff(tmp_path, _manifest(CLIP))
+    config = project / "source_files" / "onboarding_config.json"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(json.dumps({"mediaStyle": "2d_animation"}), encoding="utf-8")
     f1 = project / "frames" / "composed" / "a.png"
     f2 = project / "frames" / "composed" / "b.png"
     f1.parent.mkdir(parents=True)
@@ -1822,6 +1856,7 @@ async def test_clip_consumes_frames_in_authored_order(tmp_path: Path, monkeypatc
         seen["owned"] = list(payload.owned_frame_images)
         seen["prompt"] = payload.motion_prompt
         seen["dialogue"] = payload.dialogue_text
+        seen["media_style"] = payload.media_style
         out = project / "video" / "clips" / "clip_scene_0001_0001.mp4"
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(b"mp4")
@@ -1834,6 +1869,7 @@ async def test_clip_consumes_frames_in_authored_order(tmp_path: Path, monkeypatc
     assert seen["owned"] == [f2]
     assert "Stay." in str(seen["prompt"])
     assert seen["dialogue"] == "cast_ren: Stay."
+    assert seen["media_style"] == "2d_animation"
 
 
 @pytest.mark.asyncio

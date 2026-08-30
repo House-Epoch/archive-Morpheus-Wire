@@ -70,15 +70,14 @@ const VISUAL_REFERENCE_TYPES: Array<{ value: Exclude<VisualReferenceType, ''>; l
   { value: 'cast', label: 'Cast' },
 ];
 
-/** Still-frame produce targets shown on the scope step. */
-const FRAME_BUDGET_OPTIONS: Array<{ value: 'auto' | number; label: string; hint: string }> = [
-  { value: 'auto', label: 'Auto', hint: 'Let the pipeline size the cut from your story.' },
-  { value: 24, label: '24', hint: 'Short sample / proof.' },
-  { value: 48, label: '48', hint: 'Compact short.' },
-  { value: 72, label: '72', hint: 'Typical short film.' },
-  { value: 120, label: '120', hint: 'Longer short / pilot cut.' },
-  { value: 240, label: '240', hint: 'Feature-scale sample.' },
-];
+const MIN_FRAME_BUDGET = 1;
+const MAX_FRAME_BUDGET = 200;
+
+function clampFrameBudget(value: unknown): number {
+  const parsed = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(parsed)) return 24;
+  return Math.min(MAX_FRAME_BUDGET, Math.max(MIN_FRAME_BUDGET, Math.round(parsed)));
+}
 
 interface UploadedFile {
   id: string;
@@ -156,7 +155,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
   // next sets it, and once they have, nothing overrides them.
   const [mediaStyleTouched, setMediaStyleTouched] = useState(false);
   // Produce target for Story Atom --frame-budget / ensemble frameBudget.
-  const [frameBudget, setFrameBudget] = useState<'auto' | number>('auto');
+  const [frameBudget, setFrameBudget] = useState<number>(24);
   // Local like scope/style: the store row still says `balanced` until submit,
   // and a same-project rebind used to snap Surprise me back to Balanced.
   const [selectedCreativity, setSelectedCreativity] = useState<CreativityLevel>(
@@ -762,31 +761,34 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
                 How many frames?
               </span>
               <p className="wizard-field-hint">
-                Still pictures the cut will aim for. Auto lets Story Atom size from the story.
+                Set the still-picture budget for this cut, from 1 to 200 frames.
               </p>
-              <div
-                className="frame-budget-grid"
-                role="radiogroup"
-                aria-labelledby="onboarding-frame-budget-label"
-              >
-                {FRAME_BUDGET_OPTIONS.map((option) => {
-                  const selected = frameBudget === option.value;
-                  return (
-                    <button
-                      key={String(option.value)}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      data-testid={`onboarding-frame-budget-${option.value}`}
-                      className={`frame-budget-card ${selected ? 'selected' : ''}`}
-                      onClick={() => setFrameBudget(option.value)}
-                      title={option.hint}
-                    >
-                      <strong>{option.label}</strong>
-                      <span>{option.hint}</span>
-                    </button>
-                  );
-                })}
+              <div className="frame-budget-control">
+                <input
+                  className="frame-budget-slider"
+                  type="range"
+                  min={MIN_FRAME_BUDGET}
+                  max={MAX_FRAME_BUDGET}
+                  step={1}
+                  value={frameBudget}
+                  aria-labelledby="onboarding-frame-budget-label"
+                  data-testid="onboarding-frame-budget-slider"
+                  onChange={(event) => setFrameBudget(clampFrameBudget(event.target.value))}
+                />
+                <label className="frame-budget-number-wrap">
+                  <input
+                    className="frame-budget-number"
+                    type="number"
+                    min={MIN_FRAME_BUDGET}
+                    max={MAX_FRAME_BUDGET}
+                    step={1}
+                    value={frameBudget}
+                    aria-label="Frame budget"
+                    data-testid="onboarding-frame-budget-input"
+                    onChange={(event) => setFrameBudget(clampFrameBudget(event.target.value))}
+                  />
+                  <span>frames</span>
+                </label>
               </div>
             </div>
 

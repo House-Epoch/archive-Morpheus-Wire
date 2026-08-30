@@ -43,6 +43,7 @@ from tenacity import (
 from core.logging import log_event, log_exception
 from core.media_safety import prediction_has_safety_flag, safety_flag_error
 from core.telemetry import build_request_headers
+from core.windows_path import path_write_bytes_atomic
 
 from .models import MODEL_ROUTES, ModelRoute
 
@@ -1252,16 +1253,9 @@ class BaseHandler(ABC):
 
     async def download_output(self, url: str, output_path: Path) -> Path:
         """Download a Replicate output URL to a local file."""
-        output_path.parent.mkdir(parents=True, exist_ok=True)
         resp = await self.client.get(url, follow_redirects=True)
         resp.raise_for_status()
-        tmp_path = output_path.with_name(f".{output_path.name}.{os.getpid()}.tmp")
-        try:
-            tmp_path.write_bytes(resp.content)
-            os.replace(tmp_path, output_path)
-        finally:
-            if tmp_path.exists():
-                tmp_path.unlink()
+        path_write_bytes_atomic(output_path, resp.content)
         return output_path
 
     # ── Fallback Chain Execution ───────────────────────────────

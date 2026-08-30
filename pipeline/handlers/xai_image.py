@@ -19,6 +19,7 @@ from typing import Any
 
 import httpx
 
+from core.windows_path import path_write_bytes_atomic
 from pipeline.llm.xai_client import XAI_BASE_URL
 
 from .base import BaseHandler, _tail_text, _trace_fields
@@ -298,14 +299,7 @@ class XAIImageHandler(BaseHandler):
             # Temp-file + os.replace so an interrupted write never leaves a
             # truncated image behind the final name (matches the atomic
             # pattern in BaseHandler.download_output).
-            output_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp_path = output_path.with_name(f".{output_path.name}.{os.getpid()}.tmp")
-            try:
-                tmp_path.write_bytes(base64.b64decode(b64_json))
-                os.replace(tmp_path, output_path)
-            finally:
-                if tmp_path.exists():
-                    tmp_path.unlink()
+            path_write_bytes_atomic(output_path, base64.b64decode(b64_json))
             return True
         if isinstance(url, str) and url:
             await self.download_output(url, output_path)

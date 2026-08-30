@@ -979,6 +979,63 @@ def test_stage_video_authored_is_true_when_waiting_clips_remain(
     assert stage_video_complete(project, engine) is False
 
 
+def test_stage_video_authored_orders_scene_local_frame_sequences_like_clips(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pipeline.storyatom.packages.reader import HANDOFF_FORMAT
+
+    project = _make_project(tmp_path)
+    sandbox = _stage4_ready_sandbox(project)
+    revision = "sha256:multi-scene-video-agents-done"
+    frame_ids = [
+        "frame_scene_0001_0001",
+        "frame_scene_0001_0002",
+        "frame_scene_0002_0001",
+        "frame_scene_0002_0002",
+    ]
+    frames = [
+        {
+            "package_kind": "frame",
+            "package_id": frame_id,
+            "frame_id": frame_id,
+            "container_id": frame_id.removeprefix("frame_").rsplit("_", 1)[0],
+            "sequence": int(frame_id.rsplit("_", 1)[1]),
+            "provider_ready": True,
+        }
+        for frame_id in frame_ids
+    ]
+    clips = [
+        {
+            **_video_v2_clip(frame_id.replace("frame_", "clip_", 1), provider_ready=True),
+            "container_id": frame_id.removeprefix("frame_").rsplit("_", 1)[0],
+            "sequence": int(frame_id.rsplit("_", 1)[1]),
+            "logical_sequence": logical_sequence,
+        }
+        for logical_sequence, frame_id in enumerate(frame_ids, start=1)
+    ]
+    (sandbox / "graph" / "generation_packages.feature-length.json").write_text(
+        json.dumps(
+            {
+                "format": HANDOFF_FORMAT,
+                "scope": "feature-length",
+                "authoring_revision": revision,
+                "families": ["frame", "clip"],
+                "package_count": len(frames) + len(clips),
+                "gaps": [],
+                "packages": [*frames, *clips],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        SubprocessStoryAtomEngine,
+        "current_authoring_revision",
+        lambda self, **kwargs: revision,
+    )
+
+    assert stage_video_authored(project, SubprocessStoryAtomEngine()) is True
+
+
 def test_run_stage_video_skips_waves_when_agents_already_finished(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -10,6 +10,7 @@ normal paths for display and use these helpers only at the filesystem boundary.
 from __future__ import annotations
 
 import os
+import tempfile
 from pathlib import Path
 
 
@@ -53,10 +54,39 @@ def path_read_text(path: Path | str, *, encoding: str = "utf-8") -> str:
     return path_for_io(path).read_text(encoding=encoding)
 
 
+def path_write_bytes_atomic(path: Path | str, payload: bytes) -> None:
+    """Atomically publish bytes without repeating a long destination basename.
+
+    Media outputs commonly have descriptive names.  Building a temporary name
+    from that basename (``.{name}.{pid}.tmp``) can cross legacy ``MAX_PATH``
+    even when the final path itself is valid.  Use a compact sibling and the
+    extended-length namespace for every filesystem operation instead.
+    """
+    destination = Path(path)
+    parent = path_for_io(destination.parent)
+    parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary_name = tempfile.mkstemp(
+        dir=os.fspath(parent), prefix=".mwa.", suffix=".tmp"
+    )
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(os.fspath(path_for_io(temporary)), os.fspath(path_for_io(destination)))
+    finally:
+        try:
+            path_for_io(temporary).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 __all__ = [
     "path_for_io",
     "path_is_dir",
     "path_is_file",
     "path_read_text",
     "path_stat",
+    "path_write_bytes_atomic",
 ]

@@ -7,6 +7,7 @@ from pathlib import Path
 from PIL import Image
 
 import web.sidecar_app as server
+from core.windows_path import path_for_io
 from pipeline.handlers import XAIImageHandler, XAIImageInput
 
 
@@ -46,6 +47,34 @@ def test_xai_image_handler_writes_generation_b64(tmp_path: Path) -> None:
     assert captured["payload"]["aspect_ratio"] == "9:16"  # type: ignore[index]
     assert captured["payload"]["model"] == "grok-imagine-image-pro"  # type: ignore[index]
     assert captured["headers"]["X-MorpheusWire-Frame-Id"] == "f_001"  # type: ignore[index]
+
+
+def test_xai_image_handler_uses_compact_atomic_name_for_long_output(
+    tmp_path: Path, monkeypatch
+) -> None:
+    output = tmp_path / ("descriptive_location_" * 8 + ".png")
+    observed: dict[str, str] = {}
+    real_replace = __import__("os").replace
+
+    def capture_replace(source: str, destination: str) -> None:
+        observed["source"] = str(source)
+        observed["destination"] = str(destination)
+        real_replace(source, destination)
+
+    monkeypatch.setattr("core.windows_path.os.replace", capture_replace)
+    handler = XAIImageHandler(replicate_token="", xai_key="xai-test")
+
+    wrote = asyncio.run(
+        handler._write_response_image(
+            {"data": [{"b64_json": base64.b64encode(b"image").decode("ascii")}]},
+            output,
+        )
+    )
+
+    assert wrote is True
+    assert path_for_io(output).read_bytes() == b"image"
+    assert Path(observed["source"]).name.startswith(".mwa.")
+    assert output.name not in Path(observed["source"]).name
 
 
 def test_xai_image_handler_uses_edits_with_reference_sheet(tmp_path: Path) -> None:
