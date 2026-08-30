@@ -700,7 +700,9 @@ async def call_agent(
             )
             images = video_images or None
 
-    if spec.name == "chrono_agent" and isinstance(client_pool, ClientPool):
+    if spec.name == "chrono_agent" and callable(
+        getattr(client_pool, "explicit_client", None)
+    ):
         result = await chat_json_chrono(
             client_pool,
             payload.system,

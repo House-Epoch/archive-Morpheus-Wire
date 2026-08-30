@@ -38,7 +38,14 @@ PROVIDERS_REJECTING_IMAGES: frozenset[str] = frozenset({"deepseek"})
 # Other agents still fail closed on their named provider.
 CHRONO_OPENAI_EFFORT = "medium"
 CHRONO_FALLBACK_MODEL = "grok-4.6"
-CHRONO_FALLBACK_EFFORT = "xhigh"
+CHRONO_FALLBACK_EFFORT = "low"
+# Chrono authors the whole chronological index in one large reasoning call.
+# Three short transport attempts repeatedly discard legitimate provider work at
+# the 180-second boundary.  Give each provider lane one bounded, continuous
+# window instead; the OpenAI -> xAI tree still finishes inside the embedding
+# worker's 1,206-second subprocess lease.
+CHRONO_REQUEST_TIMEOUT_SECONDS = 540.0
+CHRONO_SINGLE_LANE_TIMEOUT_SECONDS = 1_100.0
 
 # Keep the transport's complete retry tree comfortably inside the embedding
 # pipeline's durable execution window. Chrono may traverse two sequential
@@ -367,15 +374,18 @@ async def chat_json_with_retry(
             # peer that keeps making partial progress can therefore remain
             # inside that transport indefinitely. The outer deadline makes an
             # attempt a real wall-clock unit in the recovery tree.
-            async with asyncio.timeout(max(0.001, client.timeout)):
-                return await client.chat_json(
-                    system,
-                    user,
-                    temperature=temperature,
-                    max_tokens=max_tokens,
-                    images=images,
-                    reasoning_effort=reasoning_effort,
-                )
+            deadline = float(
+                getattr(client, "timeout", DEFAULT_REQUEST_TIMEOUT_SECONDS)
+            )
+            async with asyncio.timeout(max(0.001, deadline)):
+                call_kwargs: dict[str, Any] = {
+                    "temperature": temperature,
+                    "max_tokens": max_tokens,
+                    "images": images,
+                }
+                if reasoning_effort is not None:
+                    call_kwargs["reasoning_effort"] = reasoning_effort
+                return await client.chat_json(system, user, **call_kwargs)
         except Exception as err:
             if attempt == attempts or not _is_retryable(err):
                 raise
@@ -413,7 +423,18 @@ async def chat_json_chrono(
     after retry (or immediately on payment) and a 5xx after retry do not.
     """
     cfg = pool.config
+    chrono_retry = replace(retry, attempts=1)
     openai_key = (getattr(cfg, "openai_api", None) or "").strip()
+    # When OpenAI is unavailable there is only one provider lane. Give that
+    # lane nearly the whole embedding lease instead of preserving time for a
+    # fallback that cannot run. xAI documents high as the default production
+    # reasoning level; xhigh is explicitly its maximum-latency mode and proved
+    # unable to finish this feature-length index inside a nine-minute window.
+    lane_timeout = (
+        CHRONO_REQUEST_TIMEOUT_SECONDS
+        if openai_key
+        else CHRONO_SINGLE_LANE_TIMEOUT_SECONDS
+    )
     openai_model = (getattr(cfg, "openai_model", None) or "gpt-5.6-sol").strip()
     fallback_reason = ""
     if openai_key:
@@ -423,6 +444,7 @@ async def chat_json_chrono(
             api_key=openai_key,
             base_url=getattr(cfg, "openai_base_url", "https://api.openai.com/v1"),
             max_output_tokens=int(getattr(cfg, "openai_max_output_tokens", 128_000)),
+            timeout=CHRONO_REQUEST_TIMEOUT_SECONDS,
         )
         try:
             return await chat_json_with_retry(
@@ -433,7 +455,7 @@ async def chat_json_chrono(
                 max_tokens=max_tokens,
                 images=images,
                 reasoning_effort=CHRONO_OPENAI_EFFORT,
-                retry=retry,
+                retry=chrono_retry,
             )
         # ``chat_json_with_retry`` wraps every attempt in ``asyncio.timeout``.
         # When that wall-clock deadline wins it raises the built-in
@@ -459,6 +481,7 @@ async def chat_json_chrono(
         api_key=cfg.xai_api_key,
         base_url=cfg.xai_base_url,
         max_output_tokens=cfg.xai_max_output_tokens,
+        timeout=lane_timeout,
     )
     result = await chat_json_with_retry(
         fallback,
@@ -468,7 +491,7 @@ async def chat_json_chrono(
         max_tokens=max_tokens,
         images=images,
         reasoning_effort=CHRONO_FALLBACK_EFFORT,
-        retry=retry,
+        retry=chrono_retry,
     )
     return _stamp_fallback(result, reason=fallback_reason)
 
@@ -529,9 +552,10 @@ class ClientPool:
         base_url: str,
         max_output_tokens: int,
         service_tier: str | None = None,
+        timeout: float = DEFAULT_REQUEST_TIMEOUT_SECONDS,
     ) -> OpenAICompatClient:
         """A client for a concrete provider+model, outside the wave-spec tier map."""
-        cache_key = f"{provider}:{model}"
+        cache_key = f"{provider}:{model}:{float(timeout):g}"
         cached = self._clients.get(cache_key)
         if cached is not None:
             return cached
@@ -543,6 +567,7 @@ class ClientPool:
             conv_id=self.conv_id,
             service_tier=service_tier,
             max_output_tokens=max_output_tokens,
+            timeout=timeout,
         )
         self._clients[cache_key] = client
         return client

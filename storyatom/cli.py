@@ -1290,7 +1290,16 @@ def _dump_patch(patch: Any) -> dict:
     """
     from storyatom.assistant import ABSENT, UNRESOLVED
 
-    out: dict[str, Any] = {"cid": patch.cid, "field": patch.field, "why": patch.why}
+    out: dict[str, Any] = {
+        "cid": patch.cid,
+        "field": patch.field,
+        "why": patch.why,
+        # Identity is (project, cid, scope).  Dropping scope while persisting an
+        # ask made the reviewed proposal impossible to apply in multi-medium
+        # projects: apply looked for the node at scope=None and failed after the
+        # UI had already shown the exact scoped target.
+        "scope": patch.scope,
+    }
     if patch.before is ABSENT:
         out["before_absent"] = True
     else:
@@ -1313,6 +1322,7 @@ def _read_ask(stored: dict) -> Any:
             before=ABSENT if row.get("before_absent") else row.get("before"),
             after=UNRESOLVED if row.get("after_unresolved") else row.get("after"),
             why=row.get("why", ""),
+            scope=row.get("scope"),
         )
 
     return PatchSet(

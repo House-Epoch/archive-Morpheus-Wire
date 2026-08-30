@@ -694,6 +694,34 @@ class AskApplyTest(_SandboxCase):
         finally:
             store.close()
 
+    def test_ask_round_trip_preserves_scoped_identity(self) -> None:
+        store = Store.open(self.project.root, self.project.project_id)
+        try:
+            store.write_node(
+                cid="scene_0001", type="scene", wave="5", authored_by="scene_agent",
+                run="seed", scope="feature-length", fields={"name": "Feature scene"},
+            )
+        finally:
+            store.close()
+
+        self._ask("scene_0001 name", field="name", value="Revised feature scene")
+        stored = self.project.read_json(P.ask("ask_0001"))
+        self.assertEqual(stored["patches"][0]["scope"], "feature-length")
+
+        code = cli.cmd_apply(
+            self.cfg,
+            _Args(project_id=self.project.project_id, patchset="ask_0001", by="nik"),
+        )
+        self.assertEqual(code, 0)
+        store = Store.open(self.project.root, self.project.project_id)
+        try:
+            self.assertEqual(
+                store.node("scene_0001", scope="feature-length").fields["name"],
+                "Revised feature scene",
+            )
+        finally:
+            store.close()
+
     def test_a_human_edit_survives_the_agent_rewriting_the_node(self) -> None:
         """The whole point of locking. Without it, editing is theatre."""
         self._ask("cast_ren build", field="build", value="stocky")

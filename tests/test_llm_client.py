@@ -32,6 +32,8 @@ from storyatom.llm.client import (  # noqa: E402
     CHRONO_FALLBACK_EFFORT,
     CHRONO_FALLBACK_MODEL,
     CHRONO_OPENAI_EFFORT,
+    CHRONO_REQUEST_TIMEOUT_SECONDS,
+    CHRONO_SINGLE_LANE_TIMEOUT_SECONDS,
     ClientPool,
     LlmError,
     LlmResult,
@@ -568,6 +570,32 @@ class ChronoFallbackTests(unittest.IsolatedAsyncioTestCase):
         raw = result.usage_raw or {}
         self.assertEqual(raw["fallback_from"], "openai")
         self.assertIn("OPENAI_API is not set", raw["fallback_reason"])
+
+    async def test_chrono_uses_one_continuous_bounded_provider_attempt(self) -> None:
+        pool = ClientPool(
+            make_config(openai_api=""),
+            retry=RetryPolicy(attempts=3),
+            conv_id="chrono-test",
+        )
+        answer = LlmResult(
+            content='{"nodes": []}',
+            model=CHRONO_FALLBACK_MODEL,
+            finish_reason="stop",
+            input_tokens=1,
+            output_tokens=1,
+            provider="xai",
+            usage_raw={},
+        )
+        with mock.patch.object(
+            client_module,
+            "chat_json_with_retry",
+            new=mock.AsyncMock(return_value=answer),
+        ) as call:
+            await chat_json_chrono(pool, "system", "user")
+
+        client = call.await_args.args[0]
+        self.assertEqual(client.timeout, CHRONO_SINGLE_LANE_TIMEOUT_SECONDS)
+        self.assertEqual(call.await_args.kwargs["retry"].attempts, 1)
 
     async def test_both_providers_failing_raises_the_grok_error(self) -> None:
         transport = _ScriptedTransport(
