@@ -465,8 +465,8 @@ class FreedomPolicy:
     prevention: str
     directive: str
     # Atmosphere is a separate permission from entities: a strict run may not
-    # invent a lantern, and may not invent the weather either. `atmosphere_agent`
-    # at wave 7 is the consumer.
+    # invent ambient population or living-world activity merely to make a
+    # picture busy. `atmosphere_agent` at wave 7 is the consumer.
     may_invent_atmosphere: bool = True
 
     @property
