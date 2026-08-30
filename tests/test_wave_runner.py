@@ -2442,8 +2442,8 @@ class TestOutputMandate(unittest.TestCase):
         text = roles.output_mandate("atmosphere_agent")
         self.assertIn('"patches"', text)
         self.assertIn("living_world", text)
-        self.assertNotIn("light", text)
-        self.assertNotIn("weather", text)
+        self.assertIn("Never patch:\n\n- `light`", text)
+        self.assertIn("- `weather`", text)
         self.assertNotIn('"nodes"', text)
 
     def test_an_agent_outside_the_roster_raises(self) -> None:
