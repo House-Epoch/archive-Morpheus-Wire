@@ -388,7 +388,11 @@ def picture_reference_bindings(picture: dict[str, Any]) -> dict[str, Any]:
             _append_unique(props, {"prop_id": prop_id, "mode_id": mode_id})
 
     presence = _ids(
-        [picture.get("presence"), picture.get("subjects"), picture.get("cast_age_state")],
+        [
+            picture.get("presence"), picture.get("subjects"),
+            picture.get("cast_age_state"), picture.get("extras"),
+            picture.get("crowds"),
+        ],
         "xtr_", "crd_",
     )
     places = _ids([picture.get("location"), picture.get("sublocation")], "loc_", "subloc_")
@@ -430,6 +434,41 @@ def _visual_patch(frame: dict[str, Any]) -> tuple[dict[str, Any], str, str]:
     scene_condition = str(chunk.get("scene_condition") or weather_chunk.get("scene_condition") or frame.get("scene_condition") or "")
     progression = str(chunk.get("progression") or weather_chunk.get("progression") or frame.get("progression") or "")
     return light, weather_text, "\n".join(value for value in (scene_condition, progression) if value)
+
+
+def _living_world_prose(value: Any) -> list[str]:
+    """Serialize Atmosphere's authored living-world field without inference."""
+    if not isinstance(value, dict):
+        text = str(value or "").strip()
+        return [text] if text else []
+    lines = [
+        str(value.get(name) or "").strip()
+        for name in (
+            "world_condition", "social_context", "population_density",
+            "depth_balance", "relationship_to_foreground", "continuity",
+        )
+        if str(value.get(name) or "").strip()
+    ]
+    for row in _as_list(value.get("background_activity")):
+        if not isinstance(row, dict):
+            continue
+        subjects = ", ".join(_ids(row.get("subjects"), "xtr_", "crd_"))
+        source = str(row.get("source") or "").strip()
+        actor = subjects or source
+        activity = str(row.get("activity") or "").strip()
+        if not activity:
+            continue
+        detail = "; ".join(
+            str(row.get(name) or "").strip()
+            for name in (
+                "depth", "area", "attention", "event_relation",
+                "continuity", "prominence",
+            )
+            if str(row.get(name) or "").strip()
+        )
+        line = f"{actor}: {activity}" if actor else activity
+        lines.append(f"{line}; {detail}" if detail else line)
+    return lines
 
 
 def _blocking_prose(blocking: Any) -> list[str]:
@@ -501,6 +540,8 @@ def frame_prompt(frame: dict[str, Any]) -> str:
     if rendered: lines.extend(["", "Lighting:", *rendered])
     if weather: lines.extend(["", "Weather:", weather])
     if chunk_text: lines.extend(["", chunk_text])
+    living_world = _living_world_prose(frame.get("living_world"))
+    if living_world: lines.extend(["", "Living environment:", *living_world])
     return "\n".join(lines).strip() + ("\n" if lines else "")
 
 

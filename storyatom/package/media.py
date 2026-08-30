@@ -497,7 +497,10 @@ def _build_image_leaf(
         elif str(subj.get("raw") or "").startswith("crd_"):
             crowds.append(str(subj["raw"]).split()[0])
 
-    for raw in _ids(fields.get("subjects")):
+    for raw in _presence_ids(
+        fields.get("subjects"), fields.get("presence"),
+        fields.get("extras"), fields.get("crowds"),
+    ):
         if raw.startswith("xtr_") and raw not in extras:
             extras.append(raw)
         elif raw.startswith("crd_") and raw not in crowds:
@@ -516,6 +519,7 @@ def _build_image_leaf(
     staging_s = _staging_block(fields.get("position"), resolve)
     light_s = _light_field_line(fields.get("light"))
     weather_s = _weather_field_line(fields.get("weather"))
+    living_world_s = _living_world_field_line(fields.get("living_world"))
     palette_s = _palette_prose(fields.get("palette_roles"))
     props = _prop_tags(fields.get("props"), resolve)
 
@@ -543,6 +547,7 @@ def _build_image_leaf(
         place_line=place_line,
         light=light_s,
         weather=weather_s,
+        living_world=living_world_s,
         palette=palette_s,
         comic=comic,
     )
@@ -563,6 +568,7 @@ def _build_image_leaf(
         "view": view_s,
         "light": light_s,
         "weather": weather_s,
+        "living_world": living_world_s,
         "palette_roles": palette_s,
     }
     if comic:
@@ -680,6 +686,15 @@ def _build_video_leaf(
         elif cid.startswith("crd_"):
             crowds.append(cid)
 
+    for raw in _presence_ids(
+        fields.get("subjects"), fields.get("presence"),
+        fields.get("extras"), fields.get("crowds"),
+    ):
+        if raw.startswith("xtr_") and raw not in extras:
+            extras.append(raw)
+        elif raw.startswith("crd_") and raw not in crowds:
+            crowds.append(raw)
+
     motion = fields.get("motion_phase")
     if motion in (None, "", "null", "None"):
         motion = ""
@@ -708,9 +723,10 @@ def _build_video_leaf(
     composition_s = _resolve_prose(fields.get("composition"), resolve)
     focus_s = _resolve_prose(fields.get("focus"), resolve)
     staging_s = _staging_block(fields.get("position"), resolve)
-    # Atmosphere (atmosphere_agent → frame.light / frame.weather)
+    # Authored picture environment; legacy light/weather remain readable.
     light_s = _light_field_line(fields.get("light"))
     weather_s = _weather_field_line(fields.get("weather"))
+    living_world_s = _living_world_field_line(fields.get("living_world"))
 
     delivery_order = fields.get("delivery_order")
     evt_id = str(fields.get("evt_id") or fields.get("of") or chain.get("evt") or "")
@@ -764,6 +780,7 @@ def _build_video_leaf(
         place_line=place_line,
         light=light_s,
         weather=weather_s,
+        living_world=living_world_s,
         edges=edges,
         sound=sound_block,
         dialogue=dialogue,
@@ -787,6 +804,7 @@ def _build_video_leaf(
         "place": place_line,
         "light": light_s,
         "weather": weather_s,
+        "living_world": living_world_s,
         "edges": edges,
         "sound": sound_block,
         "dialogue": dialogue,
@@ -825,6 +843,7 @@ def _format_image_prompt(
     place_line: str,
     light: str,
     weather: str,
+    living_world: str,
     palette: str,
     comic: list[str],
 ) -> str:
@@ -892,6 +911,11 @@ def _format_image_prompt(
         lines.append("")
         lines.append("weather")
         lines.append(weather)
+
+    if living_world:
+        lines.append("")
+        lines.append("living environment")
+        lines.append(living_world)
 
     if palette:
         lines.append("")
@@ -975,6 +999,7 @@ def _format_video_prompt(
     place_line: str,
     light: str = "",
     weather: str = "",
+    living_world: str = "",
     edges: list[str],
     sound: dict[str, Any],
     dialogue: list[str],
@@ -1085,7 +1110,12 @@ def _format_video_prompt(
         lines.append("place")
         lines.append(place_line)
 
-    # Atmosphere (atmosphere_agent patches light / weather on the picture)
+    if living_world:
+        lines.append("")
+        lines.append("living environment")
+        lines.append(living_world)
+
+    # Legacy authored light/weather remain available on older graphs.
     if light or weather:
         lines.append("")
         lines.append("atmosphere")
@@ -1281,6 +1311,47 @@ def _weather_field_line(value: Any) -> str:
     return ""
 
 
+def _living_world_field_line(value: Any) -> str:
+    """Renderer prose plus exact xtr_/crd_ identities authored by Atmosphere."""
+    if value in (None, "", [], {}):
+        return ""
+    if isinstance(value, str):
+        return _one_line_str(value)
+    if not isinstance(value, dict):
+        return ""
+    parts = [
+        _one_line_str(value.get(key))
+        for key in (
+            "world_condition", "social_context", "population_density",
+            "depth_balance", "relationship_to_foreground", "continuity",
+        )
+        if value.get(key) not in (None, "", [], {})
+    ]
+    for row in value.get("background_activity") or []:
+        if not isinstance(row, dict):
+            continue
+        subjects = [
+            cid for cid in _ids(row.get("subjects"))
+            if cid.startswith(("xtr_", "crd_"))
+        ]
+        source = str(row.get("source") or "").strip()
+        activity = str(row.get("activity") or "").strip()
+        if not activity:
+            continue
+        actor = ", ".join(subjects) or source
+        detail = "; ".join(
+            _one_line_str(row.get(key))
+            for key in (
+                "depth", "area", "attention", "event_relation",
+                "continuity", "prominence",
+            )
+            if row.get(key) not in (None, "", [], {})
+        )
+        sentence = f"{actor}: {activity}" if actor else activity
+        parts.append(f"{sentence}; {detail}" if detail else sentence)
+    return " | ".join(part for part in parts if part)
+
+
 def _palette_prose(value: Any) -> str:
     if value in (None, "", [], {}):
         return ""
@@ -1345,6 +1416,30 @@ def _ids(value: Any) -> list[str]:
     if isinstance(value, (list, tuple)):
         return [str(item).strip() for item in value if isinstance(item, str) and item.strip()]
     return []
+
+
+def _presence_ids(*values: Any) -> list[str]:
+    """Exact authored xtr_/crd_ ids across the accepted picture shapes."""
+    out: list[str] = []
+
+    def visit(value: Any) -> None:
+        if isinstance(value, str):
+            cid = value.strip().split()[0] if value.strip() else ""
+            if cid.startswith(("xtr_", "crd_")) and cid not in out:
+                out.append(cid)
+            return
+        if isinstance(value, dict):
+            for key in ("xtr_id", "crd_id", "cast_id", "cid", "id"):
+                if key in value:
+                    visit(value.get(key))
+            return
+        if isinstance(value, (list, tuple)):
+            for item in value:
+                visit(item)
+
+    for value in values:
+        visit(value)
+    return out
 
 
 def _base(store: Store) -> Store:

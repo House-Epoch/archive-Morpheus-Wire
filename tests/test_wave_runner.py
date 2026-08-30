@@ -848,6 +848,66 @@ class TestVerbatim(RunnerTestCase):
         self.assertNotIn("sound", node.fields)
         self.assertTrue(any("owns position" in problem for problem in report.problems))
 
+    def test_atmosphere_patches_living_world_and_writes_background_edges(self) -> None:
+        self.store.write_node(
+            cid="frame_0001", type="frame", wave="6", authored_by="frame_agent",
+            run="run1", scope="full-feature",
+            fields={
+                "shot": "wide",
+                "presence": [
+                    {"xtr_id": "xtr_vendor", "band": "adult"},
+                    {"crd_id": "crd_commuters"},
+                ],
+            },
+        )
+        self.store.write_node(
+            cid="scene_0001", type="scene", wave="4", authored_by="scene_agent",
+            run="run1", fields={"events": []}, scope="full-feature",
+        )
+        payload = json.dumps({
+            "patches": [{
+                "cid": "frame_0001",
+                "field": "living_world",
+                "value": {
+                    "world_condition": "A working street carries on around the exchange.",
+                    "background_activity": [
+                        {"subjects": ["xtr_vendor"], "activity": "serves the curb queue"},
+                        {"subjects": ["crd_commuters"], "activity": "divides around the pair"},
+                    ],
+                },
+            }],
+            "edges": [
+                {
+                    "from": "frame_0001",
+                    "to": "xtr_vendor",
+                    "type": "includes_background",
+                },
+                {
+                    "from": "frame_0001",
+                    "to": "crd_commuters",
+                    "type": "includes_background",
+                },
+            ],
+            "has_more": False,
+        })
+        runner = self.runner(lambda n, user: payload)
+        report = self.run_async(runner.run_agent(AGENTS["atmosphere_agent"]))
+
+        node = self.store.node("frame_0001")
+        self.assertEqual(
+            node.fields["living_world"]["world_condition"],
+            "A working street carries on around the exchange.",
+        )
+        self.assertEqual(report.problems, [])
+        edges = {
+            (edge.to_cid, edge.type)
+            for edge in self.store.edges_from("frame_0001")
+        }
+        self.assertEqual(edges, {
+            ("xtr_vendor", "includes_background"),
+            ("crd_commuters", "includes_background"),
+        })
+
 
 # --------------------------------------------------------------------------- #
 # 4b · Wave 7 — the chunk's frames, and where they are allowed to ride
@@ -856,7 +916,7 @@ class TestVerbatim(RunnerTestCase):
 class TestWaveSevenSlice(RunnerTestCase):
     """The defect a live run stopped on, and the property that stops it again.
 
-    Wave 7's four lenses fan out per chunk and their load-bearing input is *the
+    Wave 7's three lenses fan out per chunk and their load-bearing input is *the
     chunk's frames* — Context Assembly §2, and every one of their role prompts
     promises them at segment 9. Nothing carried them: `frame_` is absent from
     the registries at segments 3..6 on purpose, and the slice held only the
@@ -1069,7 +1129,7 @@ class TestWaveSevenSlice(RunnerTestCase):
 class TestChunkHandoff(RunnerTestCase):
     """Field ownership answers who may write; data dependency answers when.
 
-    Wave 7 patches three disjoint fields (position/bearing, light/weather, sound).
+    Wave 7 patches disjoint fields (position/bearing, living_world, sound).
     P10 removed `state_tracker_agent`; appearance continuity is derived via
     `state_.cause` / `applies` → `applies_over` → `chr_`.     Blocking chains on the predecessor chunk's exit state; atmosphere and sfx
     remain pure-parallel.
@@ -2381,8 +2441,9 @@ class TestOutputMandate(unittest.TestCase):
     def test_a_wave_seven_mandate_is_a_patch_shape_and_names_its_field(self) -> None:
         text = roles.output_mandate("atmosphere_agent")
         self.assertIn('"patches"', text)
-        self.assertIn("light", text)
-        self.assertIn("weather", text)
+        self.assertIn("living_world", text)
+        self.assertIn("Never patch:\n\n- `light`", text)
+        self.assertIn("- `weather`", text)
         self.assertNotIn('"nodes"', text)
 
     def test_an_agent_outside_the_roster_raises(self) -> None:

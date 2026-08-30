@@ -230,6 +230,59 @@ class PrimitiveTests(unittest.TestCase):
         self.assertTrue(found.packages[0]["prompt"])
         self.assertEqual(found.gaps, [])
 
+    def test_explicit_extras_and_crowds_reach_frame_presence_bindings(self) -> None:
+        frame = {
+            "cid": "frame_festival_0001",
+            "subjects": ["cast_mira"],
+            "extras": [{"xtr_id": "xtr_lantern_vendor"}],
+            "crowds": ["crd_festival_parade"],
+            "cast_age_state": [{
+                "cast_id": "cast_mira",
+                "age_id": "age_mira_adult",
+                "state_id": "state_mira_raincoat",
+            }],
+        }
+
+        bindings = picture_reference_bindings(frame)
+
+        self.assertEqual(
+            bindings["presence"],
+            ["xtr_lantern_vendor", "crd_festival_parade"],
+        )
+        self.assertEqual([row["cast_id"] for row in bindings["cast"]], ["cast_mira"])
+
+    def test_living_world_prose_and_subject_tags_reach_frame_package(self) -> None:
+        frame = {
+            "cid": "frame_festival_0002",
+            "shot": "wide",
+            "presence": ["xtr_lantern_vendor", "crd_festival_parade"],
+            "living_world": {
+                "world_condition": "The lantern market continues around the reunion.",
+                "social_context": "A public festival nearing its closing hour.",
+                "population_density": "busy",
+                "background_activity": [{
+                    "subjects": ["xtr_lantern_vendor", "crd_festival_parade"],
+                    "activity": "The vendor serves the parade as it streams past.",
+                    "depth": "middle_background",
+                    "area": "subloc_lantern_lane",
+                    "attention": "the passing customers",
+                    "event_relation": "ordinary work continues around the foreground",
+                    "continuity": "continues",
+                    "prominence": "readable",
+                }],
+            },
+        }
+
+        package = frame_package([frame]).packages[0]
+
+        self.assertEqual(
+            package["reference_bindings"]["presence"],
+            ["xtr_lantern_vendor", "crd_festival_parade"],
+        )
+        self.assertIn("Living environment:", package["prompt"])
+        self.assertIn("xtr_lantern_vendor, crd_festival_parade", package["prompt"])
+        self.assertIn("The vendor serves the parade", package["prompt"])
+
     def test_dialogue_without_canonical_speaker_cannot_be_provider_ready(self) -> None:
         found = clip_package(
             {"clip_id": "clip_1", "frame_ids": ["frame_scene_0001_0001"]},
