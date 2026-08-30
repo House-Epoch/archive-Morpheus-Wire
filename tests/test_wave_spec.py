@@ -185,7 +185,7 @@ class PatchAuthorityTests(unittest.TestCase):
                 seen[field] = name
         self.assertEqual(seen, {
             "position": "blocking_agent", "bearing": "blocking_agent",
-            "light": "atmosphere_agent", "weather": "atmosphere_agent",
+            "living_world": "atmosphere_agent",
             "sound": "sfx_agent",
         })
         self.assertEqual(set(PATCH_FIELDS), set(seen))
