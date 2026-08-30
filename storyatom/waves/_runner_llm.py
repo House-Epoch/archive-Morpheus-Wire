@@ -1549,7 +1549,7 @@ class WaveRunner:
         if spec.wave not in WORKING_SET_WAVES:
             return []
         # Wave 7 withholds sibling patch fields from the join. Wave 9 needs
-        # light/weather/sound on frames (atmosphere + sfx already landed).
+        # living-world/sound context on frames (atmosphere + sfx already landed).
         exclude = patch_targets_for(self.policy)
         withhold: tuple[str, ...] = PATCH_FIELDS
         prefixes = working_set.prefixes_for(
@@ -1818,7 +1818,7 @@ class WaveRunner:
     def _handoff_lines(self, spec: AgentSpec, chunk: Any) -> list[str]:
         """What the chunk before this one hands this call — segment 9, per spec.
 
-        The second axis, rendered. Field ownership said four lenses may write at
+        The second axis, rendered. Field ownership said three lenses may write at
         once; it never said anything about one of them needing another chunk's
         answer, and three role prompts were promising material the slice builder
         did not carry. `AgentSpec.chunk_handoff` is what each lens actually gets:
@@ -1859,7 +1859,7 @@ class WaveRunner:
                 "Say so rather than assuming continuity across it.)",
             ]
         boundary = frames[-1]
-        # Everything the four lenses write is withheld, except — for a chained
+        # Everything the three lenses write is withheld, except — for a chained
         # lens — its own field, which is the whole of the declared handoff. The
         # siblings' writes are withheld here for the same reason they are on this
         # chunk's own frames: they are being written now, by calls this one is
