@@ -249,7 +249,18 @@ def _frame_continuity_key(frame: FrameNode) -> tuple[str, str, str, str]:
 def _is_continuous(prev: FrameNode | None, cur: FrameNode) -> bool:
     if prev is None:
         return False
-    return _frame_continuity_key(prev) == _frame_continuity_key(cur)
+    # Frame continuity is never inferred from camera/place adjacency or a
+    # video-prompt flag. Story Atom's explicit position.reuse edge is the sole
+    # authority for passing a still chain into video planning.
+    reuse_of = str(getattr(cur, "reuse_of_frame_id", "") or "").strip()
+    same = int(getattr(cur, "reuse_same", 0) or 0)
+    difference = str(getattr(cur, "reuse_difference", "") or "").strip()
+    if not reuse_of or same < 75 or not difference:
+        return False
+    return reuse_of in {
+        str(getattr(prev, "frame_id", "") or "").strip(),
+        str(getattr(prev, "source_frame_id", "") or "").strip(),
+    }
 
 
 def _cast_states_for_frame(frame: FrameNode) -> list[EntityStateBinding]:
@@ -464,18 +475,11 @@ def pack_frames_into_clips(
             durations[fid] = seg_dur
 
         sa_key = _sa_group_key(frame)
-        if pack and sa_key is not None and prev_sa_group_id is not None:
-            # SA continuous group membership is authoritative when both known.
-            continuous = sa_key == prev_sa_group_id
-        else:
-            continuous = _is_continuous(prev_frame, frame) if pack else False
-            # SA continuous_with_prev when only current beat known
-            if pack and not continuous:
-                sa_beat = _sa_beat_for_frame(frame, beats_index)
-                if sa_beat is not None and bool(
-                    getattr(sa_beat, "continuous_with_prev", False)
-                ):
-                    continuous = True
+        # Video is deliberately one clip per authored frame. Any visual
+        # continuity is handled upstream by that frame's position.reuse input
+        # still; video groups/continuous_with_prev never merge clips or create
+        # video-to-video chaining.
+        continuous = False
 
         would_exceed = pack_duration + seg_dur > max_clip_seconds + 1e-9
         if pack and (not continuous or would_exceed):

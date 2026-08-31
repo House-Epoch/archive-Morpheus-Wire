@@ -227,9 +227,14 @@ def test_pack_prefers_sa_event_motion_and_source_field() -> None:
     )
     clips = pack_frames_into_clips(graph, sa_docs=[doc])
     assert clips
-    # First two frames continuous under SA group → one clip
+    # Video is intentionally one clip per authored frame. SA continuity is
+    # consumed by still generation, never used to merge video clips.
+    assert [clip.frame_ids for clip in clips] == [
+        ["frame_a"],
+        ["frame_b"],
+        ["frame_c"],
+    ]
     first = clips[0]
-    assert first.frame_ids[:2] == ["frame_a", "frame_b"]
     assert first.source_sa_video_prompt
     assert "video_prompt container=scene_0001" in first.source_sa_video_prompt
     # Granular phases → more than one segment for frame_a
