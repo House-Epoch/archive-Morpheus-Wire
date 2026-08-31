@@ -22,6 +22,7 @@ from pipeline.storyatom.adapter import (
     StoryAtomError,
     StoryAtomStageError,
     SubprocessStoryAtomEngine,
+    execution_frontier_plan_waves,
     execution_frontier_waves,
     package_wiki,
     run_stage1,
@@ -183,7 +184,11 @@ def main(argv: list[str] | None = None) -> int:
 
                 allowed_waves = None
                 if args.stage == 1:
-                    allowed_waves = execution_frontier_waves(
+                    requested_waves = execution_frontier_waves(
+                        sandbox_root(project_dir) / project_id,
+                        expected_project_id=project_id,
+                    )
+                    allowed_waves = execution_frontier_plan_waves(
                         sandbox_root(project_dir) / project_id,
                         expected_project_id=project_id,
                     )
@@ -191,12 +196,12 @@ def main(argv: list[str] | None = None) -> int:
                         project_dir, project_id=project_id
                     )
                     has_new_provider_calls = bool(usage_after - usage_before)
-                    if allowed_waves is None and has_new_provider_calls:
+                    if (requested_waves is None or allowed_waves is None) and has_new_provider_calls:
                         raise StoryAtomStageError(
                             "Story Atom stage 1 usage cannot be settled without a valid "
                             "execution-frontier receipt"
                         )
-                    if allowed_waves is None:
+                    if requested_waves is None or allowed_waves is None:
                         # Intake can fail before paid wave dispatch and before a
                         # frontier exists. With no new provider calls there is
                         # nothing to authorize or settle.

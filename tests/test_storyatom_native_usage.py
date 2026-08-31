@@ -554,7 +554,7 @@ def test_stage1_cli_fails_closed_on_execution_frontier_violation(
 
     def fake_stage1(_project_dir, _engine):
         _write_usage(
-            sandbox, [{**_call(0), "response_id": "replayed", "wave": "1"}]
+            sandbox, [{**_call(0), "response_id": "outside-plan", "wave": "9"}]
         )
         return StoryAtomRunResult(
             ok=True,
@@ -571,7 +571,7 @@ def test_stage1_cli_fails_closed_on_execution_frontier_violation(
     )
     monkeypatch.setattr(
         "pipeline.storyatom.observability._record_storyatom_billing_row",
-        lambda *_args, **_kwargs: pytest.fail("replayed wave must not be billed"),
+        lambda *_args, **_kwargs: pytest.fail("outside-plan wave must not be billed"),
     )
 
     code = cli.main(
@@ -579,6 +579,51 @@ def test_stage1_cli_fails_closed_on_execution_frontier_violation(
     )
 
     assert code == 2
+
+
+def test_stage1_cli_settles_checkpointed_prefix_from_receipted_plan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pipeline.storyatom import cli
+    from pipeline.storyatom.adapter import _write_execution_frontier
+
+    project, sandbox = _project(tmp_path)
+    (sandbox / "graph" / "project_graph.json").write_text(
+        '{"nodes": [{"cid": "beat_0001"}]}', encoding="utf-8"
+    )
+    _write_execution_frontier(
+        sandbox,
+        project_id="sa-a",
+        wave_plan=("1", "3"),
+        requested_waves=("3",),
+    )
+    monkeypatch.setattr(cli, "_build_engine", lambda _args: object())
+
+    def fake_stage1(_project_dir, _engine):
+        _write_usage(
+            sandbox, [{**_call(0), "response_id": "checkpoint-prefix", "wave": "1"}]
+        )
+        return StoryAtomRunResult(
+            ok=True,
+            returncode=0,
+            phases=("3",),
+            sandbox_dir=sandbox,
+            project_id="sa-a",
+        )
+
+    monkeypatch.setattr(cli, "run_stage1", fake_stage1)
+    recorded: list[str] = []
+    monkeypatch.setattr(
+        "pipeline.storyatom.observability._record_storyatom_billing_row",
+        lambda _raw, *, identity, **_kwargs: recorded.append(identity),
+    )
+
+    code = cli.main(
+        ["--project-dir", str(project), "--stage", "1", "--engine", "fixture"]
+    )
+
+    assert code == 0
+    assert recorded == ["checkpoint-prefix"]
 
 
 @pytest.mark.asyncio

@@ -1198,6 +1198,38 @@ def execution_frontier_waves(
     return tuple(str(wave) for wave in payload.get("requestedWaves") or ())
 
 
+def execution_frontier_plan_waves(
+    sandbox_dir: Path,
+    *,
+    expected_project_id: str | None = None,
+) -> tuple[str, ...] | None:
+    """Return the receipted logical wave plan for settlement authorization.
+
+    ``requestedWaves`` is the subprocess execution suffix.  Billing settlement
+    operates over the cumulative logical stage, so a timeout retry must also
+    accept completed prefix calls named by the signed/durable ``wavePlan``.
+    """
+    try:
+        payload = json.loads(
+            _execution_frontier_path(sandbox_dir).read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError, TypeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    if payload.get("format") != "morpheuswire.storyatom_execution_frontier.v1":
+        return None
+    if expected_project_id is not None and str(payload.get("projectId") or "") != str(
+        expected_project_id
+    ):
+        return None
+    plan = tuple(str(wave) for wave in payload.get("wavePlan") or ())
+    requested = tuple(str(wave) for wave in payload.get("requestedWaves") or ())
+    if not plan or not any(plan[index:] == requested for index in range(len(plan) + 1)):
+        return None
+    return plan
+
+
 def _checkpointed_waves(sandbox_dir: Path, waves: Sequence[str]) -> tuple[str, ...]:
     """Return only the unfinished suffix recorded by a timed-out subprocess."""
     ordered = tuple(str(wave) for wave in waves)
@@ -1533,6 +1565,7 @@ __all__ = [
     "StoryAtomUnavailableError", "SubprocessStoryAtomEngine", "WIRE_FREEDOM_TO_STORYATOM", "WIRE_SCOPE_TO_STORYATOM",
     "installed_story_atom_ref", "load_generation_packages", "intake_complete", "map_creative_freedom", "map_scope",
     "EXPAND_PROMPT_WAVE", "project_expand_prompt", "stage1_waves_for_config",
+    "execution_frontier_waves", "execution_frontier_plan_waves",
     "package_wiki", "project_frame_budget_int", "project_scope", "project_wiki_slug", "stage_phases", "stage_waves",
     "stage1_complete", "stage3_complete", "stage4_complete", "stage4_package_complete", "run_stage1", "run_stage3",
     "wrap_bags_unpaid",
