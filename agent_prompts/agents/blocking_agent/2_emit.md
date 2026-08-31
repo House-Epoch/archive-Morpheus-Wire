@@ -29,7 +29,7 @@ Patch envelope row: `{cid, field, value}` where `field` is `position` or `bearin
 |------|-----|----------|
 | `staging` | yes | prose: open on `view`/wedge, then every **visible** body/prop pose |
 | `mark[]` | yes | one short entry per visible subject |
-| `reuse` | no | piggyback earlier same-chunk frame if >=75% same picture |
+| `reuse` | no | piggyback the **nearest earlier eligible** same-chunk frame in delivery order if >=75% same picture |
 
 ### Each `mark[]` row
 
@@ -46,11 +46,16 @@ Patch envelope row: `{cid, field, value}` where `field` is `position` or `bearin
 
 | Field | Req | Contents |
 |------|-----|----------|
-| `of` | yes | earlier `frame_` / `panel_` in this chunk |
+| `of` | yes | the nearest earlier eligible `frame_` / `panel_` in this chunk by delivery order |
 | `same` | yes | integer 75-100 |
 | `difference` | yes | what changed -- not a restatement of what stayed |
 
 Stage only who this camera sees. No `as before`. No light/sound.
+
+Never emit a bare continuity flag. Continuity is an exact authored pointer: scan
+backward in delivery order and choose the first earlier picture that clears the
+75% visible-picture gate. If none clears it, omit `reuse`. Do not skip a nearer
+eligible picture for an older one, and do not point forward or across chunks.
 
 ## A worked answer — `blocking_agent`
 
