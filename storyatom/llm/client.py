@@ -236,6 +236,12 @@ class OpenAICompatClient:
             "max_tokens": max_tokens,
             "response_format": {"type": "json_object"},
         }
+        if self.provider == "xai" and self.service_tier in {"standard", "priority"}:
+            # Persisting the configured lane on the client/usage record is not
+            # enough: xAI selects priority only when this request field is
+            # present.  Keep the transport and the later billing evidence in
+            # agreement.
+            body["service_tier"] = self.service_tier
         # DeepSeek: prefer non-thinking for structured JSON agents unless overridden
         if self.provider == "deepseek":
             body["thinking"] = {"type": "disabled"}

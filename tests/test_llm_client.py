@@ -558,11 +558,13 @@ class ChronoFallbackTests(unittest.IsolatedAsyncioTestCase):
     async def test_missing_openai_key_uses_the_recorded_fallback(self) -> None:
         result, transport = await self._chrono(
             [_Response(200, _ok_payload('{"nodes": []}'))],
+            xai_service_tier="priority",
         )
         self.assertEqual(result.provider, "xai")
         self.assertEqual(len(transport.requests), 1)
         self.assertIn("api.x.ai", transport.requests[0]["url"])
         self.assertEqual(transport.requests[0]["body"]["model"], CHRONO_FALLBACK_MODEL)
+        self.assertEqual(transport.requests[0]["body"]["service_tier"], "priority")
         self.assertEqual(
             transport.requests[0]["body"]["reasoning_effort"],
             CHRONO_FALLBACK_EFFORT,
