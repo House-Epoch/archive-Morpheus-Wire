@@ -481,6 +481,11 @@ async def chat_json_chrono(
         api_key=cfg.xai_api_key,
         base_url=cfg.xai_base_url,
         max_output_tokens=cfg.xai_max_output_tokens,
+        # Chrono uses an explicit provider client rather than the ordinary
+        # tier resolver.  Carry the configured service lane across that seam;
+        # otherwise STORYATOM_XAI_SERVICE_TIER=priority affects every xAI
+        # agent except the one long-running call that needs it most.
+        service_tier=getattr(cfg, "xai_service_tier", "standard"),
         timeout=lane_timeout,
     )
     result = await chat_json_with_retry(

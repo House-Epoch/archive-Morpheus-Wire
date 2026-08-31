@@ -595,7 +595,32 @@ class ChronoFallbackTests(unittest.IsolatedAsyncioTestCase):
 
         client = call.await_args.args[0]
         self.assertEqual(client.timeout, CHRONO_SINGLE_LANE_TIMEOUT_SECONDS)
+        self.assertEqual(client.service_tier, "standard")
         self.assertEqual(call.await_args.kwargs["retry"].attempts, 1)
+
+    async def test_chrono_carries_configured_xai_service_tier(self) -> None:
+        pool = ClientPool(
+            make_config(openai_api="", xai_service_tier="priority"),
+            retry=self._retry,
+            conv_id="chrono-test",
+        )
+        answer = LlmResult(
+            content='{"nodes": []}',
+            model=CHRONO_FALLBACK_MODEL,
+            finish_reason="stop",
+            input_tokens=1,
+            output_tokens=1,
+            provider="xai",
+            usage_raw={},
+        )
+        with mock.patch.object(
+            client_module,
+            "chat_json_with_retry",
+            new=mock.AsyncMock(return_value=answer),
+        ) as call:
+            await chat_json_chrono(pool, "system", "user", retry=self._retry)
+
+        self.assertEqual(call.await_args.args[0].service_tier, "priority")
 
     async def test_both_providers_failing_raises_the_grok_error(self) -> None:
         transport = _ScriptedTransport(
