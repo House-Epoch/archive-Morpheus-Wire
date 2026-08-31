@@ -87,6 +87,8 @@ def _write_agent_usage(
                 "provider": call["provider"],
                 "model": call["model"],
                 "response_id": call.get("response_id"),
+                "target": call.get("target"),
+                "prefix_hash": call.get("prefix_hash"),
                 "input_tokens": call["input_tokens"],
                 "output_tokens": call["output_tokens"],
                 "raw": {
@@ -320,6 +322,29 @@ def test_matching_agent_row_enriches_aggregate_without_duplicate_call(
     assert usage is not None
     assert len(usage["calls"]) == 1
     assert usage["calls"][0]["provider_cost_ticks"] == ticks
+
+
+def test_legacy_aggregate_without_optional_request_fields_merges_agent_receipt(
+    tmp_path: Path,
+) -> None:
+    project, sandbox = _project(tmp_path)
+    agent = {
+        **_call(0),
+        "target": "source_rows_0001_0024",
+        "prefix_hash": "durable-prefix",
+    }
+    aggregate = dict(agent)
+    aggregate.pop("target")
+    aggregate.pop("prefix_hash")
+    _write_usage(sandbox, [aggregate])
+    _write_agent_usage(sandbox, agent, ticks=333_444_555)
+
+    usage = load_usage(project)
+
+    assert usage is not None
+    assert len(usage["calls"]) == 1
+    assert usage["calls"][0]["target"] == "source_rows_0001_0024"
+    assert usage["calls"][0]["provider_cost_ticks"] == 333_444_555
 
 
 def test_fingerprint_matches_when_only_agent_row_has_external_id(

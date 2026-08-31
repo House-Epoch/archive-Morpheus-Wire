@@ -176,6 +176,35 @@ def _usage_call_fingerprint(raw: dict[str, Any]) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _usage_call_core_fingerprint(raw: dict[str, Any]) -> str:
+    """Fingerprint fields shared by vendor aggregate and per-agent receipts.
+
+    Older Story Atom aggregate rows omit ``target`` and ``prefix_hash`` while
+    the durable ``agents/**/main.usage.json`` receipt contains both.  Requiring
+    those optional fields made one provider call look like two after a timeout
+    checkpoint was hydrated, which in turn made the resumed invocation appear
+    to have replayed every completed wave.  This reduced key is used only when
+    it selects exactly one remaining receipt, so genuinely repeated calls keep
+    their multiplicity and cannot be collapsed accidentally.
+    """
+    provider = str(raw.get("provider") or "").strip().lower()
+    model = str(raw.get("model") or raw.get("tier") or "").strip().lower()
+    if "/" in model:
+        model_provider, _, model_name = model.partition("/")
+        provider = provider or model_provider.strip().lower()
+        model = model_name.strip().lower() or model
+    fields = {
+        "role": str(raw.get("role") or raw.get("agent") or "").strip().lower(),
+        "wave": _storyatom_call_wave(raw),
+        "provider": provider,
+        "model": model,
+        "input_tokens": int(raw.get("input_tokens") or raw.get("prompt_tokens") or 0),
+        "output_tokens": int(raw.get("output_tokens") or raw.get("completion_tokens") or 0),
+    }
+    encoded = json.dumps(fields, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
 def _reconcile_usage_calls(
     aggregate_calls: list[dict[str, Any]],
     agent_rows: list[dict[str, Any]],
@@ -212,11 +241,31 @@ def _reconcile_usage_calls(
                 ),
                 None,
             )
+        if match_index is None:
+            # Story Atom v3 aggregate rows did not carry target/prefix_hash.
+            # Fall back to the common provider/token identity only when the
+            # match is unambiguous; repeated identical calls remain separate.
+            core = _usage_call_core_fingerprint(aggregate)
+            core_matches = [
+                index
+                for index, row in enumerate(available)
+                if _usage_call_core_fingerprint(row) == core
+                and not (
+                    aggregate_external
+                    and _external_id(row)
+                    and _external_id(row) != aggregate_external
+                )
+            ]
+            if len(core_matches) == 1:
+                match_index = core_matches[0]
         agent = available.pop(match_index) if match_index is not None else None
         if agent is None:
             merged.append(dict(aggregate))
             continue
         combined = {**agent, **aggregate}
+        for key in ("target", "prefix_hash"):
+            if not aggregate.get(key) and agent.get(key):
+                combined[key] = agent[key]
         for key in (
             "response_id",
             "request_id",
