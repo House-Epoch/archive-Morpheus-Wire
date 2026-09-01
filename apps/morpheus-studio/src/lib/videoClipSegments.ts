@@ -24,6 +24,8 @@ export interface VideoClipSegment {
   status: 'queued' | 'generating' | 'ready' | 'failed';
   posterUrl?: string;
   shape: 'single' | 'bundle';
+  /** Set when the clip was delivered but its spoken line did not verify. */
+  dialogueWarning?: string;
 }
 
 export function roundClipTiming(value: number): number {
@@ -152,6 +154,9 @@ export function buildVideoClipSegments(
             : 'queued',
       posterUrl: clipPosterUrl(anchor) || clipPosterUrl(segmentFrames.find((frame) => clipPosterUrl(frame))),
       shape: span > 1 || anchor.videoShape === 'bundle' ? 'bundle' : 'single',
+      ...(anchor.videoUrl && anchor.videoDialogueWarning
+        ? { dialogueWarning: anchor.videoDialogueWarning }
+        : {}),
     });
 
     cursor = end;

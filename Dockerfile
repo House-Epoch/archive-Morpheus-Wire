@@ -15,7 +15,11 @@ RUN npm ci
 COPY apps/morpheus-studio/ ./
 RUN npm run build:web
 
-FROM python:3.11-slim AS runtime
+# One interpreter everywhere (docs/Architecture/PIPELINE_RELIABILITY.md rule 7):
+# the worker, the sidecar, the Story Atom subprocess and the local test suite
+# all run CPython 3.12. Live 0823 lost two atom_outline jobs to a 3.12-only
+# f-string that this image, then on 3.11, refused to parse.
+FROM python:3.12-slim AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

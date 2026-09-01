@@ -280,9 +280,12 @@ def _merge_hydrated_production_state(target: Path, remote: bytes) -> bytes:
                 # A local web replica may still say ``status=complete`` solely
                 # because the MP4 exists, while the durable row already carries
                 # the newer Whisper verdict. Preserve local media pointers, but
-                # never let that stale availability bit erase an authoritative
-                # dialogue-review gate and then get uploaded back to Storage.
-                merged_row["status"] = dialogue_status
+                # never let that stale availability bit erase the verdict and
+                # then get uploaded back to Storage. The verdict is advisory
+                # (docs/Architecture/PIPELINE_RELIABILITY.md rule 2): the
+                # delivered clip carries it as a warning, and a legacy
+                # ``dialogue_incomplete`` row is lifted the same way.
+                merged_row["status"] = "complete_with_dialogue_verification_warning"
             artifacts[str(cid)] = merged_row
 
     merged = {**remote_state, **local_state, "artifacts": artifacts}

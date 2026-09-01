@@ -1472,9 +1472,17 @@ def _dialogue_frame_nodes() -> list[dict]:
     ]
 
 
-def test_native_clip_stays_incomplete_when_whisper_extension_makes_no_progress(
+def test_native_clip_is_delivered_with_a_warning_when_whisper_makes_no_progress(
     monkeypatch, tmp_path: Path
 ) -> None:
+    """The verifier is advisory (docs/Architecture/PIPELINE_RELIABILITY.md rule 2).
+
+    Live 0901: seven video jobs failed on ``dialogue_incomplete`` after every
+    clip already existed, and the breaker then quarantined the retries. The
+    inline extension budget has already run by the time this outcome arrives;
+    the paid clip is delivered with the verdict attached, and the job does not
+    fail.
+    """
     import pipeline.ensemble.clip_dialogue as clip_dialogue
 
     project = _project(tmp_path, _dialogue_frame_nodes())
@@ -1503,20 +1511,18 @@ def test_native_clip_stays_incomplete_when_whisper_extension_makes_no_progress(
     # Existing Story Atom packages carry the old 2s cut; the runtime prices
     # and requests the 4s dialogue floor even before wave 9 is regenerated.
     assert handler.calls[0].suggested_duration == 4.0
-    assert report.failed == [
-        {
-            "id": "frame_0001",
-            "error": (
-                "dialogue_incomplete: "
-                "no_transcript_progress: needs_extension"
-            ),
-        }
-    ]
+    assert report.failed == []
+    assert report.complete
+    assert any(
+        "frame_0001: delivered with dialogue warning" in note for note in report.notes
+    )
     state = json.loads((project / "graph/production_state.json").read_text(encoding="utf-8"))
     record = state["artifacts"]["video_frame_0001"]
-    assert record["status"] == "dialogue_incomplete"
+    assert record["status"] == "complete_with_dialogue_verification_warning"
     assert record["dialogue_status"] == "dialogue_incomplete"
-    assert open_story_atom_graph(project).gate_facts()["rendered_clip_count"] == 0
+    assert record["dialogue_verified"] is False
+    assert "no_transcript_progress" in record["dialogue_detail"]
+    assert open_story_atom_graph(project).gate_facts()["rendered_clip_count"] == 1
 
 
 def test_native_clip_promotes_only_a_whisper_verified_extension(

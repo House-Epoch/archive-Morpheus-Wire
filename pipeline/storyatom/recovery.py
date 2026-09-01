@@ -142,6 +142,13 @@ def _safe_execution_contract(
         state, action, message = "generating", "wait", "Generation is in progress."
     elif readiness == "complete":
         state, action, message = "complete", "none", "This output is current."
+    elif readiness == "deferred":
+        state, action, message = (
+            "deferred",
+            "none",
+            "Story Atom authored no renderable instruction for this variant; "
+            "frames use its parent identity.",
+        )
     else:
         state, action, message = (
             "idle",
@@ -807,10 +814,12 @@ def reference_package_status(sa: StoryAtomGraph) -> ProductionSetStatus | None:
     decisions: list[dict[str, Any]] = []
     package_ids = {record.identity for record in records}
     from pipeline.storyatom.packages.planner import (
+        deferrable_variant_placeholder,
         recoverable_sublocation_placeholder,
         sublocation_placeholder_entity_id,
     )
 
+    deferred: list[str] = []
     for item in planned:
         readiness = _text(item.readiness) or "ready_for_generation"
         identity = item.identity
@@ -853,6 +862,27 @@ def reference_package_status(sa: StoryAtomGraph) -> ProductionSetStatus | None:
             sa._artifact_available(identity, "image_artifact_id")
             or sa._artifact_available(identity, "video_artifact_id")
         )
+        if not rendered and deferrable_variant_placeholder(item):
+            # Story Atom declared this variant (cast state/age, prop mode,
+            # location variant) with no renderable instruction. Its parent
+            # identity renders and frames fall back to that still, so the
+            # gate defers it instead of blocking on it
+            # (docs/Architecture/PIPELINE_RELIABILITY.md rule 6). Live 0825
+            # The Orchid's Gambit wedged at 122/134 on twelve of these.
+            deferred.append(identity)
+            decisions.append(
+                {
+                    "packageId": identity,
+                    "detail": f"{identity}: deferred, not provider_ready; frames use the parent still",
+                    **_safe_execution_contract(
+                        lane="references",
+                        readiness="deferred",
+                        reason_code="package_not_provider_ready",
+                        retryable=False,
+                    ),
+                }
+            )
+            continue
         if (
             rendered
             and readiness
@@ -943,7 +973,10 @@ def reference_package_status(sa: StoryAtomGraph) -> ProductionSetStatus | None:
                 ),
             }
         )
-    expected = tuple(record.identity for record in records)
+    deferred_ids = set(deferred)
+    expected = tuple(
+        record.identity for record in records if record.identity not in deferred_ids
+    )
     return ProductionSetStatus(
         lane="references",
         expected_ids=expected,
@@ -957,6 +990,7 @@ def reference_package_status(sa: StoryAtomGraph) -> ProductionSetStatus | None:
         details={
             "source": "generation_packages",
             "packageAuthoringRevision": manifest_revision or None,
+            "deferredIds": list(deferred),
             "decisions": decisions,
         },
     )

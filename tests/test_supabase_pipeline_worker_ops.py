@@ -2418,3 +2418,31 @@ async def test_unspent_postpaid_recovery_rebinds_a_to_b(
 
     assert result and result["output_authoring_revision"] == "rev-b"
     assert persistence.replans[0]["payload"]["expectedAuthoringRevision"] == "rev-b"
+
+
+def test_classify_story_atom_exit_2_problem_as_authoring_problem() -> None:
+    """Story Atom exit 2 with ``problem [agent]`` lines is needs-input, never unknown.
+
+    Live 0901 Atmosphere Presence Proof: ``Pipeline job failed (exit 2, unknown)``
+    while the vendor had printed exactly what was wrong (states_agent had no
+    cast_ to fan out over). docs/Architecture/PIPELINE_RELIABILITY.md rule 4.
+    """
+    stdout = [
+        "4 waves - 73 writes",
+        "  problem [states_agent] states_agent fans out one call per cast_ and "
+        "nothing is declared in cast_. No calls were made.",
+        "  detail  run_report.json",
+        "Packaged sw_lg_example - all media",
+    ]
+    stderr = [
+        '{"level": "WARNING", "message": "usage_pricing_miss provider=xai model=grok-4.6"}',
+    ]
+    assert worker._classify_failure_cause(stderr, 2, stdout) == "storyatom_authoring_problem"
+    problems = worker._story_atom_problem_lines(stderr, stdout)
+    assert len(problems) == 1
+    assert problems[0].startswith("problem [states_agent]")
+    assert "nothing is declared in cast_" in problems[0]
+    # The same text at any other exit code is not a vendor problem stop.
+    assert worker._classify_failure_cause(stderr, 1, stdout) == "unknown"
+    # An argparse usage error is exit 2 without problem lines and stays distinct.
+    assert worker._classify_failure_cause(["usage: storyatom run [-h]"], 2, []) == "unknown"

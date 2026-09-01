@@ -1217,6 +1217,17 @@ def _package_cast_plan(
     return authority, planned, executable
 
 
+def _deferrable_variant_placeholder(item: Any) -> bool:
+    """True for a declared variant Story Atom left without a renderer instruction.
+
+    Shared with gate accounting via pipeline.storyatom.packages.planner so
+    "skipped here" and "deferred at the gate" can never disagree.
+    """
+    from pipeline.storyatom.packages.planner import deferrable_variant_placeholder
+
+    return deferrable_variant_placeholder(item)
+
+
 def _recoverable_sublocation_placeholder(item: Any) -> bool:
     """True only for Story Atom's non-executable named-room placeholder.
 
@@ -1512,6 +1523,14 @@ async def run_reference_generation(
                 report.notes.append(
                     f"{item.identity}: rendering as an exact parent-image sublocation edit"
                 )
+                continue
+            if _deferrable_variant_placeholder(item):
+                # Story Atom declared this variant without a renderable
+                # instruction. Its parent identity renders; frames fall back
+                # to that still. Deferred, never failed
+                # (docs/Architecture/PIPELINE_RELIABILITY.md rule 6).
+                report.skipped.append(item.identity)
+                report.notes.append(f"{item.identity}: deferred ({item.reason})")
                 continue
             if item.readiness == "complete":
                 report.skipped.append(item.identity)

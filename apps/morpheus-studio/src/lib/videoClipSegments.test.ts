@@ -259,3 +259,39 @@ describe('videoClipSegments', () => {
     expect(segments[0].duration).toBe(2);
   });
 });
+
+describe('dialogue verification warning', () => {
+  it('carries the advisory Whisper verdict onto a delivered clip segment', () => {
+    const frames: TimelineFrame[] = [
+      frame({
+        id: 'frame_a',
+        sequence: 1,
+        videoUrl: 'https://cdn.example/clip_a.mp4',
+        videoPath: 'video/clips/clip_a.mp4',
+        videoDialogueStatus: 'dialogue_incomplete',
+        videoDialogueWarning: 'no_transcript_progress: needs_extension',
+      }),
+      frame({
+        id: 'frame_b',
+        sequence: 2,
+        videoUrl: 'https://cdn.example/clip_b.mp4',
+        videoPath: 'video/clips/clip_b.mp4',
+      }),
+      frame({
+        id: 'frame_c',
+        sequence: 3,
+        videoPath: 'video/clips/clip_c.mp4',
+        videoGenerationStatus: 'rendering',
+        videoDialogueWarning: 'stale warning without a clip',
+      }),
+    ];
+
+    const segments = buildVideoClipSegments(frames);
+
+    expect(segments.map((segment) => segment.status)).toEqual(['ready', 'ready', 'generating']);
+    expect(segments[0].dialogueWarning).toBe('no_transcript_progress: needs_extension');
+    expect(segments[1].dialogueWarning).toBeUndefined();
+    // A warning only means something on a delivered clip.
+    expect(segments[2].dialogueWarning).toBeUndefined();
+  });
+});

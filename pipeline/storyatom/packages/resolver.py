@@ -237,6 +237,38 @@ def _supplied_source_pointer(
     return pointer if pointer["exists"] else None
 
 
+def _cast_artifact_pointer(
+    project_dir: Path,
+    state: dict[str, Any],
+    keys: dict[str, str],
+) -> dict[str, str]:
+    """Resolve a cast binding to the most specific durable still that exists.
+
+    A frame binds the exact state (``state_*``) it was authored against. When
+    Story Atom declared that state without a renderable instruction
+    (``provider_ready: false``), the references gate defers it instead of
+    blocking (docs/Architecture/PIPELINE_RELIABILITY.md rule 6) and the frame
+    must still render: fall back to the age identity, then the cast base, and
+    say so on the pointer so the binding hash and the audit both carry it.
+    """
+    exact = _pick_cast_cid(keys)
+    candidates: list[str] = [exact]
+    for key in ("age_id", "cast_id"):
+        value = str(keys.get(key) or "").strip()
+        if value and value not in candidates:
+            candidates.append(value)
+    empty = {"cid": exact, "path": "", "digest": "", "exists": False, "status": ""}
+    for target in candidates:
+        if not target:
+            continue
+        found = _artifact_pointer(project_dir, state, target)
+        if found.get("exists") and found.get("path"):
+            if target != exact:
+                found = {**found, "fallback": "parent", "requested_cid": exact}
+            return found
+    return empty
+
+
 def _pick_cast_cid(binding: dict[str, Any]) -> str:
     return str(
         binding.get("cid")
@@ -619,7 +651,7 @@ def resolve_bindings(project_dir: Path | str, package: dict[str, Any], *, state:
             ):
                 continue
         elif req.role == "cast":
-            found = _artifact_pointer(root, production, _pick_cast_cid(req.keys)); pointer = {"role": "cast", **req.keys, **found}
+            found = _cast_artifact_pointer(root, production, req.keys); pointer = {"role": "cast", **req.keys, **found}
         elif req.role == "extra":
             found = _artifact_pointer(root, production, req.keys.get("cid") or ""); pointer = {"role": "extra", **req.keys, **found}
         elif req.role == "prop":
