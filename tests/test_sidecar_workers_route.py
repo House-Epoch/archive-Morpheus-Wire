@@ -679,7 +679,11 @@ def test_phase6_retry_forces_clip_regeneration(tmp_path: Path) -> None:
         (
             "video_generation",
             6,
-            {"display_name": "video_generation:6", "force_phase6_regeneration": True},
+            {
+                "display_name": "video_generation:6",
+                "force_phase6_regeneration": True,
+                "pin_dispatch_revision": False,
+            },
         ),
     ) in queue_calls
 
@@ -699,7 +703,11 @@ def test_phase6_retry_forces_clip_regeneration(tmp_path: Path) -> None:
         (
             "video_generation",
             6,
-            {"display_name": "video_generation:6", "force_phase6_regeneration": True},
+            {
+                "display_name": "video_generation:6",
+                "force_phase6_regeneration": True,
+                "pin_dispatch_revision": False,
+            },
         ),
     ) in local_calls
 
@@ -726,7 +734,11 @@ def test_local_retry_recovers_persisted_failure_after_sidecar_restart(tmp_path: 
     assert response.json()["targetPhase"] == 3
     assert (
         "spawn",
-        ("preproduction_build", 3, {"display_name": "preproduction_build:3"}),
+        (
+            "preproduction_build",
+            3,
+            {"display_name": "preproduction_build:3", "pin_dispatch_revision": False},
+        ),
     ) in calls
 
 
@@ -760,7 +772,11 @@ def test_local_retry_recovers_blocked_manifest_without_persistence(tmp_path: Pat
     assert response.json()["targetPhase"] == 3
     assert (
         "spawn",
-        ("preproduction_build", 3, {"display_name": "preproduction_build:3"}),
+        (
+            "preproduction_build",
+            3,
+            {"display_name": "preproduction_build:3", "pin_dispatch_revision": False},
+        ),
     ) in calls
 
 
@@ -913,6 +929,7 @@ def test_retry_of_a_paid_worker_records_spend_consent_before_spawning(tmp_path: 
             {
                 "display_name": "frame_generation:5",
                 "retry_targets": ("frame-a",),
+                "pin_dispatch_revision": False,
             },
         ),
     ) in calls

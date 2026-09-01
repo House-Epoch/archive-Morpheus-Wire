@@ -117,7 +117,7 @@ describe('AnimatedLogo infinite loop', () => {
 
   it('studio project chrome mounts the live icon, not the still snapshot', () => {
     const nav = readFileSync(join(__dirname, 'Navigation.tsx'), 'utf8');
-    expect(nav).toContain('<AnimatedLogo');
+    expect(nav).toContain('<Wordmark');
     expect(nav).not.toContain('morpheus-icon-canonical.svg');
   });
 });

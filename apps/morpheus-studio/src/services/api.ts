@@ -2616,23 +2616,14 @@ export const WorkersAPI = {
     fetchApi(`/api/projects/${projectId}/workers/${workerId}/clear-failure`, { method: 'POST' }),
 
   // POST /api/projects/:id/workers/:workerId/retry - Retry a failed worker
-  // Approving/retrying a paid worker is also the spend yes for the stages it
-  // renders. A stage this project's scopes do not render answers plan:null and
-  // authorizeStage no-ops, so listing both video lanes costs nothing.
+  // The retry route owns paid-stage authorization and queueing as one server-side
+  // operation. Do not pre-authorize here: video_generation can map to both clips
+  // and pages, and the old client loop synchronously rebuilt each spend plan
+  // before the real retry was even sent. On a hydrated 48-frame project that
+  // added 49+ seconds per lane and left the button apparently stuck on
+  // "retrying". Keeping one authoritative call also prevents authorization
+  // state from being written without a matching queue transition.
   retry: async (projectId: string, workerId: string): Promise<void> => {
-    const paidStages = PAID_STAGES_BY_WORKER[String(workerId || '').trim()] ?? [];
-    for (const paidStage of paidStages) {
-      try {
-        await MediaSpendAPI.authorizeStage(projectId, paidStage);
-      } catch (err) {
-        console.warn(`Spend authorize before retry of ${workerId} failed:`, err);
-        // Retry authorization is server-owned and atomic with re-queueing.
-        // This client preflight is only a fast-path audit write; making it a
-        // prerequisite stranded recoverable jobs whenever a cold replica had
-        // not hydrated its Story Atom graph yet.  Always let /retry make the
-        // authoritative spend-or-no-spawn decision.
-      }
-    }
     const retryEndpoint = `/api/projects/${projectId}/workers/${workerId}/retry`;
     try {
       await fetchApi(retryEndpoint, { method: 'POST' });

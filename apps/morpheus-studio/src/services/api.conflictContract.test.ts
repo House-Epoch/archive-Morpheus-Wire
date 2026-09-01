@@ -99,6 +99,16 @@ afterEach(() => {
 });
 
 describe('a 409 reaches the caller with its own code', () => {
+  it('sends the retry directly without redundant spend preflights', async () => {
+    respondInOrder([OK]);
+
+    await API.workers.retry(projectId, 'video_generation');
+
+    expect(requests.map((request) => request.path)).toEqual([
+      `/runtime/${projectId}/api/projects/${projectId}/workers/video_generation/retry`,
+    ]);
+  });
+
   it('recovers a dead-lettered job by clearing the failure and re-issuing', async () => {
     respondInOrder([DEAD_LETTERED, OK, OK]);
 
