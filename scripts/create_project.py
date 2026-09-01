@@ -90,6 +90,32 @@ def normalize_project_scopes(
     return list(dict.fromkeys(str(item or "").strip().lower() for item in raw if str(item or "").strip()))
 
 
+def copy_project_template(source: Path, destination: Path) -> None:
+    """Copy the scaffold without letting ``shutil.copytree`` drop Win32 paths.
+
+    ``copytree`` accepts an extended-length destination at its entry point, but
+    Python's recursive implementation derives normal child paths internally.
+    A real user id plus ULID can therefore fail halfway through a perfectly
+    valid scaffold on Windows.  Keep display paths normal and apply the
+    extended namespace at every individual filesystem boundary instead.
+    """
+    source_io = path_for_io(source)
+    destination_io = path_for_io(destination)
+    destination_io.mkdir(parents=True, exist_ok=False)
+    with os.scandir(source_io) as entries:
+        for entry in entries:
+            source_child = source / entry.name
+            destination_child = destination / entry.name
+            if entry.is_dir(follow_symlinks=False):
+                copy_project_template(source_child, destination_child)
+            else:
+                shutil.copy2(
+                    os.fspath(path_for_io(source_child)),
+                    os.fspath(path_for_io(destination_child)),
+                    follow_symlinks=False,
+                )
+
+
 def create_project(
     project_id: str,
     project_name: str,
@@ -159,10 +185,7 @@ def create_project(
     # A user/ULID scoped project directory can cross Win32's legacy MAX_PATH
     # during the initial template copy.  Scaffold creation must use the same
     # extended-length boundary handling as later project writes.
-    shutil.copytree(
-        os.fspath(path_for_io(TEMPLATE_DIR)),
-        os.fspath(path_for_io(project_dir)),
-    )
+    copy_project_template(TEMPLATE_DIR, project_dir)
     save_production_state(project_dir, empty_state())
 
     # Fill manifest placeholders

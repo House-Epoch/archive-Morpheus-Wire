@@ -158,6 +158,9 @@ def test_create_project_copies_the_scaffold_at_a_long_windows_path(
     project_dir = module.create_project(project_id, "Long Windows Project")
 
     assert path_for_io(project_dir / "graph" / "production_state.json").is_file()
+    # Proves recursive scaffold entries past the legacy boundary were copied,
+    # rather than only the first-level directories being created.
+    assert path_for_io(project_dir / "source_files" / "onboarding_config.json").is_file()
     assert json.loads(
         path_for_io(project_dir / "project_manifest.json").read_text(encoding="utf-8")
     )["projectId"] == f"sw_lg_{project_id}"
