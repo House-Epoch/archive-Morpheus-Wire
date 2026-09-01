@@ -31,6 +31,7 @@ from typing import Any
 
 import httpx
 from core.logging import configure_logging, log_event
+from core.windows_path import path_for_io, path_is_dir
 from media.paths import (
     KIND_BY_PREFIX,
     MIRRORABLE_SUFFIXES,
@@ -478,18 +479,30 @@ def _iter_project_files(local_dir: Path) -> list[tuple[Path, str]]:
     under `local_dir`, respecting the ignore lists above."""
     out: list[tuple[Path, str]] = []
     local_dir = local_dir.resolve()
-    if not local_dir.exists() or not local_dir.is_dir():
+    if not path_is_dir(local_dir):
         return out
-    for path in local_dir.rglob("*"):
-        if not path.is_file():
-            continue
-        rel = path.relative_to(local_dir)
-        parts = set(rel.parts[:-1])
-        if parts & _TREE_IGNORE_NAMES:
-            continue
-        if path.suffix.lower() in _TREE_IGNORE_SUFFIXES:
-            continue
-        out.append((path, rel.as_posix()))
+
+    def visit(directory: Path) -> None:
+        # pathlib.rglob normalizes its recursive child paths, which loses the
+        # Win32 extended namespace even when the project root was valid.
+        # Apply it at each scan boundary instead.
+        with os.scandir(path_for_io(directory)) as entries:
+            for entry in entries:
+                path = directory / entry.name
+                if entry.is_dir(follow_symlinks=False):
+                    visit(path)
+                    continue
+                if not entry.is_file(follow_symlinks=False):
+                    continue
+                rel = path.relative_to(local_dir)
+                parts = set(rel.parts[:-1])
+                if parts & _TREE_IGNORE_NAMES:
+                    continue
+                if path.suffix.lower() in _TREE_IGNORE_SUFFIXES:
+                    continue
+                out.append((path, rel.as_posix()))
+
+    visit(local_dir)
     return out
 
 
@@ -616,7 +629,7 @@ async def upload_project_tree(
         nonlocal uploaded, skipped, total_bytes
         object_key = f"{prefix}/{rel_path}"
         try:
-            data = abs_path.read_bytes()
+            data = path_for_io(abs_path).read_bytes()
         except FileNotFoundError:
             skipped += 1
             return

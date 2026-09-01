@@ -167,6 +167,10 @@ def test_create_project_copies_the_scaffold_at_a_long_windows_path(
     assert json.loads(
         path_for_io(project_dir / "source_files" / "onboarding_config.json").read_text(encoding="utf-8")
     )["initialDescription"] == "A description written by the live gateway."
+    from media.mirror import _iter_project_files
+
+    mirrored = {relative for _, relative in _iter_project_files(project_dir)}
+    assert "source_files/onboarding_config.json" in mirrored
     assert json.loads(
         path_for_io(project_dir / "project_manifest.json").read_text(encoding="utf-8")
     )["projectId"] == f"sw_lg_{project_id}"
