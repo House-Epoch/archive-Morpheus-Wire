@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from core.file_lock import advisory_path_lock
+from core.windows_path import path_for_io
 
 LOGGER = logging.getLogger(__name__)
 
@@ -34,7 +35,7 @@ def _replace_state_file(source: str, destination: Path) -> None:
     attempts = 20 if os.name == "nt" else 1
     for attempt in range(attempts):
         try:
-            os.replace(source, destination)
+            os.replace(os.fspath(path_for_io(source)), os.fspath(path_for_io(destination)))
             return
         except PermissionError:
             if attempt + 1 >= attempts:
@@ -93,10 +94,11 @@ def _normalized_state(payload: Any) -> dict[str, Any]:
 
 
 def _load_state_file(path: Path) -> dict[str, Any] | None:
-    if not path.is_file():
+    io_path = path_for_io(path)
+    if not io_path.is_file():
         return None
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = json.loads(io_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         LOGGER.warning(
             "production_state_unreadable path=%s error=%s: %s",
@@ -605,7 +607,8 @@ def reconcile_dialogue_audits(project_dir: Path | str, state: dict[str, Any]) ->
 
 def save_production_state(project_dir: Path | str, state: dict[str, Any]) -> Path:
     path = production_state_path(project_dir)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    io_path = path_for_io(path)
+    io_path.parent.mkdir(parents=True, exist_ok=True)
     with advisory_path_lock(path):
         incoming = _normalized_state(state)
         disk = _load_state_file(path) or empty_state()
@@ -649,7 +652,7 @@ def save_production_state(project_dir: Path | str, state: dict[str, Any]) -> Pat
         ) + 1
         payload["artifacts"] = merged_artifacts
         descriptor, temporary = tempfile.mkstemp(
-            dir=str(path.parent),
+            dir=os.fspath(io_path.parent),
             prefix="production_state_",
             suffix=".tmp",
         )
@@ -661,7 +664,7 @@ def save_production_state(project_dir: Path | str, state: dict[str, Any]) -> Pat
                 os.fsync(stream.fileno())
             _replace_state_file(temporary, path)
         except BaseException:
-            Path(temporary).unlink(missing_ok=True)
+            path_for_io(temporary).unlink(missing_ok=True)
             raise
     state.clear()
     state.update(payload)
@@ -678,7 +681,8 @@ def remove_production_artifacts(
     running row must not survive.
     """
     path = production_state_path(project_dir)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    io_path = path_for_io(path)
+    io_path.parent.mkdir(parents=True, exist_ok=True)
     targets = {str(value).strip() for value in artifact_ids if str(value).strip()}
     with advisory_path_lock(path):
         payload = _load_state_file(path) or empty_state()
@@ -687,7 +691,7 @@ def remove_production_artifacts(
             artifacts.pop(artifact_id, None)
         payload["revision"] = int(payload.get("revision") or 0) + 1
         descriptor, temporary = tempfile.mkstemp(
-            dir=str(path.parent), prefix="production_state_", suffix=".tmp"
+            dir=os.fspath(io_path.parent), prefix="production_state_", suffix=".tmp"
         )
         try:
             with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
@@ -697,7 +701,7 @@ def remove_production_artifacts(
                 os.fsync(stream.fileno())
             _replace_state_file(temporary, path)
         except BaseException:
-            Path(temporary).unlink(missing_ok=True)
+            path_for_io(temporary).unlink(missing_ok=True)
             raise
     return path
 

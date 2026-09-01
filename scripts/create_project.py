@@ -28,6 +28,7 @@ from core.morpheuswire_contracts import (
     creative_freedom_contract,
     default_dialogue_workflow,
 )
+from core.windows_path import path_for_io
 from pipeline.source_normalization import persist_normalized_source
 from pipeline.ensemble.spec import PIPELINE_ENGINE
 from pipeline.storyatom.production_state import empty_state, save_production_state
@@ -155,12 +156,19 @@ def create_project(
         sys.exit(1)
 
     # Copy template
-    shutil.copytree(TEMPLATE_DIR, project_dir)
+    # A user/ULID scoped project directory can cross Win32's legacy MAX_PATH
+    # during the initial template copy.  Scaffold creation must use the same
+    # extended-length boundary handling as later project writes.
+    shutil.copytree(
+        os.fspath(path_for_io(TEMPLATE_DIR)),
+        os.fspath(path_for_io(project_dir)),
+    )
     save_production_state(project_dir, empty_state())
 
     # Fill manifest placeholders
     manifest_path = project_dir / "project_manifest.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest_io_path = path_for_io(manifest_path)
+    manifest = json.loads(manifest_io_path.read_text(encoding="utf-8"))
     now = datetime.now(timezone.utc).isoformat()
     slug = slugify(project_name)
 
@@ -168,7 +176,7 @@ def create_project(
     manifest["projectName"] = project_name
     manifest["slug"] = slug
     manifest["phases"]["phase_0"]["completedAt"] = now
-    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    manifest_io_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
     # Resolve source files
     source_files = []
@@ -206,7 +214,8 @@ def create_project(
         "sourceFiles": source_files,
     }
     onboarding_path = project_dir / "source_files" / "onboarding_config.json"
-    onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
+    onboarding_io_path = path_for_io(onboarding_path)
+    onboarding_io_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
 
     # Copy seed file if provided
     if seed_file:
@@ -215,14 +224,14 @@ def create_project(
             print(f"WARNING: Seed file not found: {seed_path}")
         else:
             dest = project_dir / "source_files" / seed_path.name
-            shutil.copy2(seed_path, dest)
+            shutil.copy2(os.fspath(path_for_io(seed_path)), os.fspath(path_for_io(dest)))
             if seed_path.suffix.lower() in {".txt", ".md", ".markdown", ".fountain"}:
                 try:
                     record = persist_normalized_source(
-                        project_dir, dest, dest.read_text(encoding="utf-8")
+                        project_dir, dest, path_for_io(dest).read_text(encoding="utf-8")
                     )
                     onboarding["normalizedSources"] = [record]
-                    onboarding_path.write_text(
+                    onboarding_io_path.write_text(
                         json.dumps(onboarding, indent=2) + "\n", encoding="utf-8"
                     )
                 except (OSError, UnicodeError, ValueError) as exc:

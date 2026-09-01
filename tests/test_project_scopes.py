@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from pipeline.project_runtime_config import (
     project_scopes_from_config,
     read_project_scopes,
 )
+from core.windows_path import path_for_io
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -138,6 +140,27 @@ def test_create_project_initializes_empty_production_state(tmp_path: Path, monke
     assert state["revision"] == 1
     assert state["artifacts"] == {}
     assert "gates" not in state
+
+
+@pytest.mark.skipif(os.name != "nt", reason="exercises the Win32 MAX_PATH boundary")
+def test_create_project_copies_the_scaffold_at_a_long_windows_path(
+    tmp_path: Path, monkeypatch
+) -> None:
+    module = _create_project_module()
+    projects_root = tmp_path / ("project-root-" * 11)
+    path_for_io(projects_root).mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(module, "PROJECTS_DIR", projects_root)
+    monkeypatch.setattr(module, "TEMPLATE_DIR", REPO_ROOT / "pipeline" / "project_template")
+    project_id = "long-project-" * 5
+    target = projects_root / project_id
+    assert len(str(target / "creative_output" / "scenes")) >= 260
+
+    project_dir = module.create_project(project_id, "Long Windows Project")
+
+    assert path_for_io(project_dir / "graph" / "production_state.json").is_file()
+    assert json.loads(
+        path_for_io(project_dir / "project_manifest.json").read_text(encoding="utf-8")
+    )["projectId"] == f"sw_lg_{project_id}"
 
 
 def test_create_project_rejects_unknown_scope_in_list(tmp_path: Path, monkeypatch) -> None:
