@@ -8,6 +8,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
+from core.windows_path import path_for_io
+
 
 @contextmanager
 def advisory_path_lock(
@@ -22,8 +24,14 @@ def advisory_path_lock(
     """
     path = Path(target)
     lock_path = path.with_name(f".{path.name}.lock")
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+    # The lock is one basename longer than its protected target.  A fresh
+    # project can therefore copy its scaffold successfully and then fail at
+    # the very first production-state write on Windows once the sibling lock
+    # crosses MAX_PATH.  Keep display paths normal, but use the shared
+    # extended-length helper at the actual filesystem boundary.
+    lock_io_path = path_for_io(lock_path)
+    lock_io_path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(os.fspath(lock_io_path), os.O_RDWR | os.O_CREAT, 0o600)
     deadline = time.monotonic() + max(0.0, float(timeout_seconds))
     try:
         if os.name == "nt":

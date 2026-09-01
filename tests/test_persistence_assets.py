@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from core.file_lock import advisory_path_lock
+from core.windows_path import path_for_io
 from pipeline.storyatom.graph_handle import open_story_atom_graph
 from pipeline.storyatom.production_state import load_production_state, save_production_state
 from persistence.assets import (
@@ -617,6 +618,19 @@ def test_production_storage_stamp_waits_for_shared_lock_and_preserves_newer_rows
     assert final["artifacts"]["prop_key"]["storage_object_path"] == (
         "project/props/grids/prop_key.png"
     )
+
+
+@pytest.mark.skipif(os.name != "nt", reason="exercises the Win32 MAX_PATH boundary")
+def test_advisory_lock_supports_a_long_project_state_path(tmp_path: Path) -> None:
+    """The lock filename must not make a new deep project scaffold fail."""
+    project_dir = tmp_path / ("segment_" * 12) / ("project_" * 12)
+    state_path = project_dir / "graph" / "production_state.json"
+    lock_path = state_path.with_name(f".{state_path.name}.lock")
+    assert len(str(lock_path)) >= 260
+
+    path_for_io(state_path.parent).mkdir(parents=True, exist_ok=True)
+    with advisory_path_lock(state_path):
+        assert os.path.isfile(os.fspath(path_for_io(lock_path)))
 
 
 def test_story_atom_asset_path_detection_is_scoped_to_authored_package() -> None:
