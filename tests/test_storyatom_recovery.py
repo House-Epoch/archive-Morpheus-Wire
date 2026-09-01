@@ -760,3 +760,114 @@ def test_authored_contract_violation_is_not_displayed_as_waiting() -> None:
         )["displayMessage"]
         == "Waiting for the current story package."
     )
+
+
+def test_unrenderable_variant_package_is_deferred_not_blocked(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    """A declared variant with no renderer instruction defers; it never wedges phase 4.
+
+    Live 2026-08-25 (The Orchid's Gambit): 122/134 references rendered, twelve
+    cast-state and prop-mode packages were ``provider_ready: false`` because
+    Story Atom authored no description for them, the lane graded them blocked,
+    the gate never opened, and the breaker quarantined reference_build. The
+    parent identities were rendered; frames fall back to those stills
+    (docs/Architecture/PIPELINE_RELIABILITY.md rule 6).
+    """
+    from types import SimpleNamespace
+
+    import pipeline.storyatom.packages as packages_module
+    from pipeline.storyatom.recovery import reference_package_status
+
+    parent = SimpleNamespace(
+        identity="pkg_cast_mei",
+        kind="cast_base",
+        readiness="complete",
+        package={"package_kind": "cast_base", "cast_id": "cast_mei"},
+        why=lambda: "pkg_cast_mei: complete (fingerprints match)",
+    )
+    state_variant = SimpleNamespace(
+        identity="pkg_cast_mei_state_mei_escape_bridal",
+        kind="cast_variant",
+        readiness="waiting_for_story_atom",
+        reason="package is not provider_ready",
+        package={
+            "package_kind": "cast_variant",
+            "variant_kind": "state",
+            "cast_id": "cast_mei",
+            "parent_package_id": "pkg_cast_mei_age_mei_adult",
+            "provider_ready": False,
+        },
+        why=lambda: (
+            "pkg_cast_mei_state_mei_escape_bridal: waiting_for_story_atom "
+            "(package is not provider_ready)"
+        ),
+    )
+    unauthored_base = SimpleNamespace(
+        identity="pkg_prop_lantern",
+        kind="prop_base",
+        readiness="waiting_for_story_atom",
+        reason="package is not provider_ready",
+        package={"package_kind": "prop_base", "prop_id": "prop_lantern", "provider_ready": False},
+        why=lambda: "pkg_prop_lantern: waiting_for_story_atom (package is not provider_ready)",
+    )
+    records = [
+        SimpleNamespace(identity="pkg_cast_mei"),
+        SimpleNamespace(identity="pkg_cast_mei_state_mei_escape_bridal"),
+        SimpleNamespace(identity="pkg_prop_lantern"),
+    ]
+    registry = SimpleNamespace(
+        manifest=SimpleNamespace(authoring_revision="sha256:authored"),
+        is_current=True,
+        of_kind=lambda *_kinds: records,
+    )
+    monkeypatch.setattr(packages_module, "packages_available", lambda _root: True)
+    monkeypatch.setattr(
+        packages_module.PackageRegistry, "load", classmethod(lambda _cls, _root: registry)
+    )
+    monkeypatch.setattr(
+        packages_module,
+        "plan_packages",
+        lambda *_args, **_kwargs: [parent, state_variant, unauthored_base],
+    )
+
+    class _SA:
+        project_dir = tmp_path
+        production: dict = {"artifacts": {}}
+
+        def _artifact_available(self, cid: str, key: str) -> bool:
+            record = (self.production.get("artifacts") or {}).get(cid) or {}
+            return bool(record.get(key))
+
+    sa = _SA()
+    status = reference_package_status(sa)
+    assert status is not None
+    # The variant is deferred out of the expected set; the base identity with
+    # nothing to render from still blocks, because nothing can stand in for it.
+    assert "pkg_cast_mei_state_mei_escape_bridal" not in status.expected_ids
+    assert status.details["deferredIds"] == ["pkg_cast_mei_state_mei_escape_bridal"]
+    assert status.blocked_ids == ("pkg_prop_lantern",)
+    deferred_row = next(
+        row
+        for row in status.details["decisions"]
+        if row["packageId"] == "pkg_cast_mei_state_mei_escape_bridal"
+    )
+    assert deferred_row["state"] == "deferred"
+    assert deferred_row["reasonCode"] == "package_not_provider_ready"
+    assert deferred_row["retryable"] is False
+
+    # Without the unauthored base, the lane is ready with the variant deferred.
+    monkeypatch.setattr(
+        packages_module, "plan_packages", lambda *_args, **_kwargs: [parent, state_variant]
+    )
+    registry.of_kind = lambda *_kinds: records[:2]
+    sa.production["artifacts"]["pkg_cast_mei"] = {
+        "image_artifact_id": "cast/primary/cast_mei.png",
+        "status": "complete",
+    }
+    ready = reference_package_status(sa)
+    assert ready is not None
+    assert ready.ready is True
+    assert ready.expected_ids == ("pkg_cast_mei",)
+    assert ready.blocked_ids == ()

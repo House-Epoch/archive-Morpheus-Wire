@@ -395,7 +395,7 @@ def test_damaged_scope_config_fails_story_atom_authoring_facts_closed(
     assert derive_storyatom_status(project) is None
 
 
-def test_whisper_no_progress_audit_reconciles_complete_clip_to_incomplete(
+def test_whisper_no_progress_audit_reconciles_clip_to_dialogue_warning(
     tmp_path: Path,
 ) -> None:
     project = _project(tmp_path, _film_nodes(1))
@@ -438,13 +438,16 @@ def test_whisper_no_progress_audit_reconciles_complete_clip_to_incomplete(
     reconciled = load_production_state(project)
     record = reconciled["artifacts"]["video_frame_0001"]
 
-    assert record["status"] == "dialogue_incomplete"
+    # The audit is advisory (docs/Architecture/PIPELINE_RELIABILITY.md rule 2):
+    # the durable clip stays delivered and carries the verdict as a warning.
+    assert record["status"] == "complete_with_dialogue_verification_warning"
+    assert record["dialogue_status"] == "dialogue_incomplete"
     assert record["dialogue_verified"] is False
     assert record["dialogue_detail"] == "no_transcript_progress"
     assert record["dialogue_audit_path"].endswith("_dialogue_extension.json")
     # Storage hydration enriches the same record; it must not erase the
-    # authoritative dialogue review state merely because an MP4 exists. The
-    # stale status assignment reproduces a web replica written before dialogue
+    # authoritative dialogue verdict merely because an MP4 exists. The stale
+    # status assignment reproduces a web replica written before dialogue
     # reconciliation; the explicit dialogue verdict is the stronger fact.
     reconciled["artifacts"]["video_frame_0001"]["status"] = "complete"
     stamp_indexed_asset(
@@ -455,9 +458,14 @@ def test_whisper_no_progress_audit_reconciles_complete_clip_to_incomplete(
         storage_bucket="project-assets",
         storage_object_path=f"project/{clip_rel}",
     )
-    assert reconciled["artifacts"]["video_frame_0001"]["status"] == "dialogue_incomplete"
+    assert (
+        reconciled["artifacts"]["video_frame_0001"]["status"]
+        == "complete_with_dialogue_verification_warning"
+    )
+    # Delivered with a warning is still delivered: the next run must not
+    # silently re-bill the clip. A re-roll is an explicit per-clip action.
     sa = open_story_atom_graph(project)
-    assert sa.unit_is_current(sa.frames()[0], video=True) is False
+    assert sa.unit_is_current(sa.frames()[0], video=True) is True
 
 
 def test_indexed_asset_preserves_locked_reference_status() -> None:

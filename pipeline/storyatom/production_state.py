@@ -521,6 +521,7 @@ _DIALOGUE_REVIEW_STATUSES = {
     "dialogue_incomplete",
     "dialogue_unverified",
     "dialogue_check_failed",
+    "complete_with_dialogue_verification_warning",
 }
 
 _LOCKED_REFERENCE_STATUSES = {
@@ -560,14 +561,22 @@ def reconcile_dialogue_audits(project_dir: Path | str, state: dict[str, Any]) ->
         completion = last.get("completion") if isinstance(last.get("completion"), dict) else {}
         transcript_failed = bool(last.get("transcription_failed"))
         is_green = bool(completion.get("is_green"))
+        # The audit is evidence about the spoken performance, and it is
+        # advisory (docs/Architecture/PIPELINE_RELIABILITY.md rule 2): a
+        # non-green audit keeps the durable clip delivered and attaches the
+        # verdict as a warning instead of parking the clip in a review state
+        # that held the whole project at generating_video.
         if transcript_failed:
-            status = "dialogue_unverified"
+            status = "complete_with_dialogue_verification_warning"
+            dialogue_status = "dialogue_unverified"
             detail = "transcription_failed"
         elif is_green:
             status = "complete"
+            dialogue_status = "complete"
             detail = str(completion.get("status") or "green")
         else:
-            status = "dialogue_incomplete"
+            status = "complete_with_dialogue_verification_warning"
+            dialogue_status = "dialogue_incomplete"
             detail = (
                 "no_transcript_progress"
                 if last.get("no_progress")
@@ -592,7 +601,7 @@ def reconcile_dialogue_audits(project_dir: Path | str, state: dict[str, Any]) ->
             row.update(
                 {
                     "status": status,
-                    "dialogue_status": status,
+                    "dialogue_status": dialogue_status,
                     "dialogue_verified": is_green,
                     "dialogue_detail": detail,
                     "dialogue_audit_path": audit_rel,
@@ -1352,7 +1361,11 @@ def stamp_indexed_asset(
         # Hydrated replicas created before dialogue reconciliation can retain a
         # stale ``status=complete`` alongside the newer dialogue verdict. An
         # indexed MP4 proves availability, not that its authored line fits.
-        row["status"] = dialogue_status
+        # The verdict is advisory (docs/Architecture/PIPELINE_RELIABILITY.md
+        # rule 2): the delivered clip carries it as a warning. Legacy rows that
+        # still say ``dialogue_incomplete`` are lifted the same way so an old
+        # project stops being held at generating_video by them.
+        row["status"] = "complete_with_dialogue_verification_warning"
     elif locked_reference_status:
         # Storage indexing proves that the bytes are durable, but it does not
         # change who supplied them. Package binding hashes use this status to

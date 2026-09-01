@@ -15937,6 +15937,26 @@ button.outline-section-item {
   display: block;
 }
 
+.timeline-video-segment-warning {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  z-index: 4;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: #f5b942;
+  color: #1a1200;
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 1;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  cursor: help;
+}
+
 .timeline-video-segment-play {
   position: absolute;
   left: 12px;

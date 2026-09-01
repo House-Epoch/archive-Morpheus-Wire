@@ -2162,30 +2162,25 @@ async def execute_planned_item(
                     "dialogue_segments": outcome.segments + transport_segments,
                 }
             )
-            # A verifier outage is not evidence that the generated media is
-            # bad.  Preserve and publish the canonical clip with an explicit
-            # warning so a transient Whisper failure cannot strand an entire
-            # project after paid generation has already succeeded.  Actual
-            # transcript incompleteness still fails closed and routes through
-            # the bounded tail-extension recovery path.
+            # The verifier is advisory (docs/Architecture/PIPELINE_RELIABILITY.md
+            # rule 2).  A verifier outage is not evidence that the generated
+            # media is bad, and neither is an incomplete transcript after the
+            # bounded inline extension budget: the paid clip is durable, so it
+            # is delivered with an explicit warning and a per-clip re-roll.
+            # Live 0901: seven video jobs died here after every clip already
+            # existed, then the breaker quarantined the retries.
             if outcome.status == "unverified":
                 status = "complete_with_dialogue_verification_warning"
                 dialogue_extra["dialogue_verification_pending"] = True
             elif outcome.status in {"incomplete", "failed"}:
-                status = {
+                status = "complete_with_dialogue_verification_warning"
+                dialogue_extra["dialogue_status"] = {
                     "incomplete": "dialogue_incomplete",
                     "failed": "dialogue_check_failed",
                 }[outcome.status]
-                _stamp_clip_aliases(
-                    state,
-                    item,
-                    spec,
-                    status=status,
-                    artifact=rel,
-                    extra=dialogue_extra,
-                )
-                raise RuntimeError(
-                    f"{status}: {outcome.detail or 'see transcript audit'}"
+                dialogue_extra["dialogue_verified"] = False
+                dialogue_extra["dialogue_warning"] = (
+                    outcome.detail or "see transcript audit"
                 )
         elif transport_segments:
             dialogue_extra["dialogue_segments"] = transport_segments

@@ -6816,12 +6816,42 @@ def _classify_failure_cause(
         )
     ):
         return "storyatom_wrap_incomplete"
+    # Story Atom exits 2 when an authoring wave found a problem it refuses to
+    # paper over (an empty namespace, a refused node, a rejected argument) and
+    # prints each one as ``problem [agent] ...``. That is a needs-input stop,
+    # never an unclassified crash (docs/Architecture/PIPELINE_RELIABILITY.md
+    # rule 4). Live 0901: three atom_outline jobs died as ``exit 2, unknown``.
+    # Sits after the specific vendor buckets (wrap refusals, unreadable
+    # authoring calls, missing provider keys) so their own recovery routes win.
+    if return_code == 2 and _story_atom_problem_lines(stderr_tail, stdout_tail):
+        return "storyatom_authoring_problem"
     # Deterministic pipeline.runtime.log.fail() abort. Last-resort but distinct
     # from "unknown" so the UI can render the FAIL line as a known
     # actionable cause and the breaker can fingerprint it.
     if any(marker in joined_all for marker in _FAILURE_PIPELINE_FAIL_MARKERS):
         return "pipeline_fail"
     return "unknown"
+
+
+_STORYATOM_PROBLEM_LINE_RE = re.compile(r"^\s*problem\s+\[[^\]]+\]\s*(.+)$")
+
+
+def _story_atom_problem_lines(
+    stderr_tail: list[str] | None,
+    stdout_tail: list[str] | None,
+    *,
+    limit: int = 6,
+) -> list[str]:
+    """The ``problem [agent] ...`` lines Story Atom printed, oldest first."""
+    found: list[str] = []
+    for stream in (stdout_tail or [], stderr_tail or []):
+        for raw in stream[-80:]:
+            match = _STORYATOM_PROBLEM_LINE_RE.match(_ANSI_RE.sub("", str(raw)))
+            if match:
+                line = match.group(0).strip()
+                if line not in found:
+                    found.append(line)
+    return [_redact_secrets(line)[:400] for line in found[:limit]]
 
 
 def _story_atom_status_failure_line(project_dir: Path) -> str:
@@ -11773,6 +11803,14 @@ async def _run_claimed_job_body(
                         "The story package was not ready for this step. "
                         "Retry after Story Atom finishes authoring it."
                     )
+                elif failure_cause == "storyatom_authoring_problem":
+                    problems = _story_atom_problem_lines(stderr_tail, stdout_tail)
+                    failure_payload["storyAtomProblems"] = problems
+                    failure_message = (
+                        "Story Atom could not finish authoring this stage: "
+                        + (" | ".join(problems) if problems else "see the failure excerpt")
+                        + ". Adjust the story or its onboarding and retry."
+                    )
                 elif failure_cause in {"dialogue_check_failed", "dialogue_incomplete"}:
                     failure_message = (
                         detail
@@ -11824,15 +11862,14 @@ async def _run_claimed_job_body(
                     )
                 if detail_summary and detail_summary.strip(" {}[]()"):
                     failure_message = f"{failure_message}: {detail_summary}"
-                # An unclassified failure is the one case where the sha256
-                # fingerprints below cannot help anybody: they prove two
-                # failures match without saying what either was. Persist a
-                # bounded, redacted tail so the next one is diagnosable from
-                # the job row instead of needing a live reproduction.
-                if failure_cause == "unknown":
-                    excerpt = _failure_excerpt(stderr_tail, stdout_tail)
-                    if excerpt:
-                        failure_payload["stderr_excerpt"] = excerpt
+                # The sha256 fingerprints below prove two failures match
+                # without saying what either was. Persist a bounded, redacted
+                # tail on every failure so the job row is diagnosable without
+                # a live reproduction (docs/Architecture/PIPELINE_RELIABILITY.md
+                # rule 8). Operational logs stay content-free.
+                excerpt = _failure_excerpt(stderr_tail, stdout_tail)
+                if excerpt:
+                    failure_payload["stderr_excerpt"] = excerpt
             repeated_failure_alert = _should_alert_repeated_failure(new_signature, same_count)
             if repeated_failure_alert:
                 failure_payload["repeated_failure_alert"] = {

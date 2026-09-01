@@ -28,12 +28,11 @@ ref_stamp="${story_atom_dir}/.story_atom_ref"
 # right commit?"; none answers "does this parse on the interpreter that will
 # run it?".
 #
-# Story Atom is developed on 3.12 (see its AGENTS.md) and this image is 3.11.
-# 3.12 accepts f-string syntax that 3.11 rejects outright (PEP 701), so a
-# vendor that is fully green in its own repo can still SyntaxError at import
-# here. It has, more than once: a pin reintroducing a backslash inside an
-# f-string expression took down every atom_outline job at
-# `import storyatom.package.outline`.
+# Story Atom is developed on 3.12 (see its AGENTS.md) and, since
+# docs/Architecture/PIPELINE_RELIABILITY.md rule 7, so is this image. While the
+# image was on 3.11, 3.12-only f-string syntax (PEP 701) took down every
+# atom_outline job at `import storyatom.package.outline` more than once. The
+# compile check stays: it is the only honest guard if the two ever drift again.
 #
 # This cannot be caught from a 3.12 machine. ast.parse(feature_version=(3,11))
 # does NOT reject it -- 3.12 changed the f-string tokenizer, not the grammar,
@@ -45,7 +44,7 @@ verify_story_atom_compiles() {
   echo "checking story_atom parses on $(python -V 2>&1)"
   if ! python -m compileall -q "${story_atom_dir}/storyatom"; then
     echo "FATAL: story_atom ${story_atom_ref} does not compile on $(python -V 2>&1)." >&2
-    echo "The vendor is developed on 3.12; this image is 3.11. Fix it upstream and re-pin." >&2
+    echo "The vendor must parse on this image's interpreter. Fix it upstream and re-pin." >&2
     exit 1
   fi
 }

@@ -2566,3 +2566,112 @@ def test_runner_stage1_does_not_require_v5_file(tmp_path: Path) -> None:
     # the cut before the operator ever saw the story it was cut from.
     assert authored.get("scene_") == []
     assert 1 in pipeline.completed_phases
+
+
+def test_cast_binding_falls_back_to_parent_still_when_state_is_deferred(tmp_path: Path) -> None:
+    """A frame bound to an unrendered cast state renders from the identity it has.
+
+    The references gate defers a ``provider_ready: false`` state variant
+    (docs/Architecture/PIPELINE_RELIABILITY.md rule 6); the frame that bound it
+    must not then wait forever on ``waiting_for_reference``. Fall back to the
+    age still, then the cast base, and say so on the pointer.
+    """
+    project = _project_with_handoff(tmp_path, _manifest(FRAME))
+    base = project / "cast" / "primary" / "cast_ren.png"
+    base.parent.mkdir(parents=True)
+    base.write_bytes(b"ren-base")
+    state = empty_state()
+    stamp_package_execution(
+        state,
+        "cast_ren",
+        package_id="pkg_cast_ren",
+        package_kind="cast_base",
+        input_package_hash="abc",
+        artifact=base.relative_to(project).as_posix(),
+        status="complete",
+    )
+
+    resolved = resolve_bindings(project, FRAME, state=state)
+    cast = next(row for row in resolved.items if row["role"] == "cast")
+    assert cast["exists"] is True
+    assert cast["path"].endswith("cast_ren.png")
+    assert cast["fallback"] == "parent"
+    assert cast["requested_cid"] == "state_ren_oilskin"
+    assert not any(row["role"] == "cast" for row in resolved.missing)
+
+    # The exact state still wins once it exists, and the binding hash moves
+    # with it so the frame is re-planned against the specific reference.
+    fallback_digest = resolved.digest
+    still = project / "cast" / "variants" / "state_ren_oilskin.png"
+    still.parent.mkdir(parents=True)
+    still.write_bytes(b"ren-oilskin")
+    stamp_package_execution(
+        state,
+        "state_ren_oilskin",
+        package_id="pkg_cast_ren_state_ren_oilskin",
+        package_kind="cast_variant",
+        input_package_hash="abc",
+        artifact=still.relative_to(project).as_posix(),
+        status="complete",
+    )
+    exact = resolve_bindings(project, FRAME, state=state)
+    cast = next(row for row in exact.items if row["role"] == "cast")
+    assert cast["path"].endswith("state_ren_oilskin.png")
+    assert "fallback" not in cast
+    assert exact.digest != fallback_digest
+
+
+def test_deferrable_variant_placeholder_requires_a_parent_and_a_variant_kind() -> None:
+    from types import SimpleNamespace
+
+    from pipeline.storyatom.packages.planner import deferrable_variant_placeholder
+
+    def item(identity: str, package: dict, readiness: str = "waiting_for_story_atom"):
+        return SimpleNamespace(
+            identity=identity,
+            readiness=readiness,
+            reason="package is not provider_ready",
+            package=package,
+            why=lambda: f"{identity}: {readiness} (package is not provider_ready)",
+        )
+
+    variant = {
+        "package_kind": "cast_variant",
+        "parent_package_id": "pkg_cast_ren",
+        "provider_ready": False,
+    }
+    assert deferrable_variant_placeholder(item("pkg_cast_ren_state_x", variant)) is True
+    assert (
+        deferrable_variant_placeholder(
+            item("pkg_prop_x_mode_y", {"package_kind": "prop_variant", "parent_package_id": "pkg_prop_x"})
+        )
+        is True
+    )
+    # A base identity is never deferrable: nothing downstream can stand in for it.
+    assert (
+        deferrable_variant_placeholder(item("pkg_cast_ren", {"package_kind": "cast_base"})) is False
+    )
+    # A variant without a declared parent has nothing to fall back to.
+    assert (
+        deferrable_variant_placeholder(
+            item("pkg_cast_ren_state_x", {"package_kind": "cast_variant"})
+        )
+        is False
+    )
+    # A ready variant is simply ready.
+    assert (
+        deferrable_variant_placeholder(
+            item("pkg_cast_ren_state_x", variant, readiness="ready_for_generation")
+        )
+        is False
+    )
+    # The named-room placeholder keeps its own recovery path.
+    assert (
+        deferrable_variant_placeholder(
+            item(
+                "pkg_subloc_room",
+                {"package_kind": "location_variant", "parent_package_id": "pkg_loc_house"},
+            )
+        )
+        is False
+    )

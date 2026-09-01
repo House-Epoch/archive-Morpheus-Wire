@@ -2197,6 +2197,15 @@ export function TimelineBar() {
                   <Play size={14} fill="currentColor" />
                 </span>
               ) : null}
+              {segment.dialogueWarning ? (
+                <span
+                  className="timeline-video-segment-warning"
+                  title={`Dialogue did not fully verify: ${segment.dialogueWarning}. Re-roll this clip if the line matters.`}
+                  aria-label="Dialogue verification warning"
+                >
+                  !
+                </span>
+              ) : null}
               <span className="timeline-video-segment-number">{segmentLabel}</span>
               {stillFrames.length > 1 ? (
                 <div className="timeline-video-segment-stills" aria-hidden="true">

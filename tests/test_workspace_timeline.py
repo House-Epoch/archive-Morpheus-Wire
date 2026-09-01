@@ -740,3 +740,77 @@ def test_v2_package_duration_reaches_timeline_before_media_is_ready() -> None:
 
     assert timeline[0]["videoPushDuration"] == 2.0
     assert timeline[0]["videoGenerationStatus"] == "pending"
+
+
+def test_timeline_frame_carries_the_advisory_dialogue_warning(tmp_path):
+    """A delivered clip whose line did not verify is badged, not hidden or failed.
+
+    docs/Architecture/PIPELINE_RELIABILITY.md rule 2: the Whisper verdict is
+    advisory. The timeline payload must expose it so the Studio can badge the
+    clip and offer a re-roll; a clean clip carries no warning.
+    """
+    _write_json(
+        tmp_path / "story_atom/sw/graph/project_graph.json",
+        {
+            "schema": "storyatom.graph/v1.5",
+            "nodes": [
+                {"cid": "frame_scene_0001_0001", "fields": {"delivery_order": 1}},
+                {"cid": "frame_scene_0001_0002", "fields": {"delivery_order": 2}},
+                {
+                    "cid": "image_frame_scene_0001_0001",
+                    "fields": {"of": "frame_scene_0001_0001", "prompt": "a"},
+                },
+                {
+                    "cid": "image_frame_scene_0001_0002",
+                    "fields": {"of": "frame_scene_0001_0002", "prompt": "b"},
+                },
+                {
+                    "cid": "video_frame_scene_0001_0001",
+                    "fields": {"of": "frame_scene_0001_0001", "prompt": "push"},
+                },
+                {
+                    "cid": "video_frame_scene_0001_0002",
+                    "fields": {"of": "frame_scene_0001_0002", "prompt": "pull"},
+                },
+            ],
+        },
+    )
+    warned_rel = "video/clips/translated_frame_scene_0001_0001.mp4"
+    clean_rel = "video/clips/translated_frame_scene_0001_0002.mp4"
+    _touch(tmp_path / warned_rel)
+    _touch(tmp_path / clean_rel)
+    state = empty_state()
+    state["artifacts"] = {
+        "video_frame_scene_0001_0001": {
+            "kind": "video",
+            "status": "complete_with_dialogue_verification_warning",
+            "video_artifact_id": warned_rel,
+            "dialogue_status": "dialogue_incomplete",
+            "dialogue_verified": False,
+            "dialogue_warning": "no_transcript_progress: needs_extension",
+        },
+        "video_frame_scene_0001_0002": {
+            "kind": "video",
+            "status": "complete",
+            "video_artifact_id": clean_rel,
+            "dialogue_status": "complete",
+            "dialogue_verified": True,
+        },
+    }
+    save_production_state(tmp_path, state)
+
+    frames = workspace_timeline._build_timeline_frames(
+        tmp_path,
+        {},
+        media_surface=surface_for_project(tmp_path, "media"),
+        script_surface=surface_for_project(tmp_path, "script"),
+    )
+    by_id = {frame["id"]: frame for frame in frames}
+    warned = by_id["frame_scene_0001_0001"]
+    clean = by_id["frame_scene_0001_0002"]
+
+    assert warned_rel in warned["videoUrl"]
+    assert warned["videoDialogueStatus"] == "dialogue_incomplete"
+    assert warned["videoDialogueWarning"] == "no_transcript_progress: needs_extension"
+    assert clean_rel in clean["videoUrl"]
+    assert clean["videoDialogueWarning"] == ""

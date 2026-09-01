@@ -257,7 +257,11 @@ def test_production_state_hydrate_keeps_dialogue_gate_over_stale_complete(
     merged = json.loads(_merge_hydrated_production_state(target, remote))
     row = merged["artifacts"]["video_frame_0002"]
 
-    assert row["status"] == "dialogue_incomplete"
+    # The verdict survives hydration, as a warning on the delivered clip
+    # (docs/Architecture/PIPELINE_RELIABILITY.md rule 2); a bare ``complete``
+    # must not erase it, and a legacy review status must not revive a stop.
+    assert row["status"] == "complete_with_dialogue_verification_warning"
+    assert row["dialogue_status"] == "dialogue_incomplete"
     assert row["dialogue_detail"] == "no_transcript_progress"
     assert row["storage_object_path"] == "project/video/frame_0002.mp4"
 

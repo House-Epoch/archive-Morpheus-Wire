@@ -113,6 +113,35 @@ def recoverable_sublocation_placeholder(item: Any) -> bool:
     )
 
 
+_DEFERRABLE_VARIANT_KINDS = frozenset({"cast_variant", "prop_variant", "location_variant"})
+
+
+def deferrable_variant_placeholder(item: Any) -> bool:
+    """True for a variant package Story Atom declared but did not make renderable.
+
+    ``provider_ready: false`` on a cast state, cast age, prop mode or location
+    variant means the vendor authored no renderer instruction for it. The
+    parent identity still exists, so nothing downstream is lost by rendering
+    without the variant: frames bind the parent still instead (see
+    ``resolver._cast_artifact_pointer``). The references gate therefore grades
+    it ``deferred`` rather than ``blocked``
+    (docs/Architecture/PIPELINE_RELIABILITY.md rule 6). Live 0825 The Orchid's
+    Gambit: twelve such packages held reference_build at 122/134 until the
+    breaker quarantined it. Base identities are never deferrable.
+    """
+    if recoverable_sublocation_placeholder(item):
+        return False
+    package = getattr(item, "package", None) or {}
+    if not isinstance(package, dict):
+        return False
+    return (
+        str(package.get("package_kind") or "") in _DEFERRABLE_VARIANT_KINDS
+        and bool(str(package.get("parent_package_id") or "").strip())
+        and str(getattr(item, "readiness", "") or "") == WAITING_FOR_STORY_ATOM
+        and "not provider_ready" in str(item.why())
+    )
+
+
 def sublocation_placeholder_entity_id(item: Any) -> str:
     """The authored ``subloc_*`` CID a recoverable placeholder renders as."""
     package = getattr(item, "package", None) or {}

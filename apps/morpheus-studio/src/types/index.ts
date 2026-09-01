@@ -658,6 +658,10 @@ export interface TimelineFrame {
   videoUrl?: string;
   imagePath?: string | null;
   videoPath?: string | null;
+  // Advisory Whisper verdict on a delivered clip (backend rule: the verifier
+  // never fails a job). Present only when the clip was delivered with a warning.
+  videoDialogueStatus?: string;
+  videoDialogueWarning?: string;
   mediaShape?: 'image_frame' | string;
   videoShape?: 'single' | 'bundle' | string;
   videoPushId?: string;

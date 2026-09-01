@@ -1000,11 +1000,16 @@ async def _render_clips(
                         dialogue_status = "unverified"
                         artifact_status = "complete_with_dialogue_verification_warning"
                     elif outcome.status in {"incomplete", "failed"}:
+                        # The verifier is advisory
+                        # (docs/Architecture/PIPELINE_RELIABILITY.md rule 2).
+                        # The inline extension budget already ran; the paid
+                        # clip is durable, so deliver it with the verdict as
+                        # a warning instead of failing the job.
                         dialogue_status = {
                             "incomplete": "dialogue_incomplete",
                             "failed": "dialogue_check_failed",
                         }[outcome.status]
-                        artifact_status = dialogue_status
+                        artifact_status = "complete_with_dialogue_verification_warning"
                 rel = _rel(sa.project_dir, target)
                 sa.stamp_video(
                     f"video_{unit.cid}",
@@ -1017,12 +1022,13 @@ async def _render_clips(
                     dialogue_detail=dialogue_detail or None,
                     dialogue_segments=dialogue_segments,
                     dialogue_verification_pending=(dialogue_status == "unverified"),
+                    dialogue_verified=(dialogue_status == "complete"),
                 )
                 report.rendered.append(rel)
                 if dialogue_status in {"dialogue_incomplete", "dialogue_check_failed"}:
-                    report.fail(
-                        unit.cid,
-                        f"{dialogue_status}: {dialogue_detail or 'see transcript audit'}",
+                    report.notes.append(
+                        f"{unit.cid}: delivered with dialogue warning "
+                        f"({dialogue_status}: {dialogue_detail or 'see transcript audit'})"
                     )
                 if publish is not None:
                     publish(rel)

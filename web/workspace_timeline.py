@@ -346,6 +346,17 @@ def _materialized_socket_frames(
                 "storage_bucket": image_row.get("storage_bucket") or "",
                 "video_storage_object_path": video_row.get("storage_object_path") or "",
                 "video_storage_bucket": video_row.get("storage_bucket") or "",
+                "videoDialogueStatus": str(video_row.get("dialogue_status") or ""),
+                "videoDialogueWarning": (
+                    str(
+                        video_row.get("dialogue_warning")
+                        or video_row.get("dialogue_detail")
+                        or "dialogue did not verify"
+                    )
+                    if str(video_row.get("status") or "")
+                    == "complete_with_dialogue_verification_warning"
+                    else ""
+                ),
                 "castBlocking": item.get("cast_blocking") or [],
                 "propBlocking": item.get("prop_blocking") or [],
                 "timeOfDay": item.get("time_of_day") or "",
@@ -491,6 +502,21 @@ def _merge_story_atom_pictures(
                 "storage_bucket": image_row.get("storage_bucket") or "",
                 "video_storage_object_path": video_row.get("storage_object_path") or "",
                 "video_storage_bucket": video_row.get("storage_bucket") or "",
+                # Advisory dialogue verdict (docs/Architecture/PIPELINE_RELIABILITY.md
+                # rule 2): a delivered clip whose spoken line did not verify
+                # carries the reason so the Studio can badge it and offer a
+                # per-clip re-roll instead of the job failing.
+                "videoDialogueStatus": str(video_row.get("dialogue_status") or ""),
+                "videoDialogueWarning": (
+                    str(
+                        video_row.get("dialogue_warning")
+                        or video_row.get("dialogue_detail")
+                        or "dialogue did not verify"
+                    )
+                    if str(video_row.get("status") or "")
+                    == "complete_with_dialogue_verification_warning"
+                    else ""
+                ),
                 "castBlocking": fields.get("cast_blocking") or [],
                 "propBlocking": fields.get("prop_blocking") or [],
                 "timeOfDay": fields.get("time_of_day") or "",
@@ -935,6 +961,8 @@ def _build_timeline_frames(
             "videoUrl": _project_file_url(project_dir, video_rel),
             "imagePath": image_display_rel,
             "videoPath": video_rel,
+            "videoDialogueStatus": str(frame.get("videoDialogueStatus") or ""),
+            "videoDialogueWarning": str(frame.get("videoDialogueWarning") or ""),
             "mediaShape": "image_frame",
             "prompt": (
                 image_prompt.get("prompt")
