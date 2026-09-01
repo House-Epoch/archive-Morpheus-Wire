@@ -746,7 +746,17 @@ def _current_renderer_contract_error(
             return ""
         from pipeline.storyatom.packages.instruction import package_instruction
 
-        if not package_instruction(package).strip():
+        # Age-branch instructions are conditional on the cast's complete
+        # age lineage.  Calling the serializer without the lineage makes a
+        # non-primary branch look like a single/primary-age passthrough and
+        # incorrectly parks a valid package as ``waiting_for_story_atom``.
+        # Keep the exact lineage that was already resolved for the provider
+        # preset above; this is mechanical validation, not prompt synthesis.
+        if not package_instruction(
+            package,
+            primary_age_id=primary_age_id,
+            age_variant_ids=age_variant_ids,
+        ).strip():
             return f"{record.kind}_authored_renderer_instruction_missing"
     except Exception as exc:
         return f"{record.kind}_authored_renderer_contract_invalid: {exc}"

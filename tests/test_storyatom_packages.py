@@ -1136,6 +1136,41 @@ def test_non_primary_age_branch_may_alter_from_primary() -> None:
     ).lower()
 
 
+def test_non_primary_age_package_is_not_misclassified_as_waiting_for_storyatom(
+    tmp_path: Path,
+) -> None:
+    """Planner validation must receive the lineage used by the renderer.
+
+    A prior call omitted the resolved primary/age IDs when it checked the
+    authored instruction.  That made every non-primary age branch appear to
+    be a no-op primary plate, then report a false missing-instruction blocker.
+    """
+    primary = {
+        **CAST_AGE,
+        "package_id": "pkg_cast_ren_age_ren_adult",
+        "target_age_id": "age_ren_adult",
+    }
+    child = {
+        **CAST_AGE,
+        "package_id": "pkg_cast_ren_age_ren_child",
+        "target_age_id": "age_ren_child",
+        "delta": {"build": "shorter, rounder"},
+    }
+    base = {
+        **CAST_BASE,
+        "primary_age_id": "age_ren_adult",
+        "age_variant_ids": [primary["package_id"], child["package_id"]],
+    }
+    project = _project_with_handoff(tmp_path, _manifest(base, primary, child))
+    registry = PackageRegistry.load(project, scope="short-film")
+
+    planned = plan_packages(project, registry, kinds={"cast_variant"})
+    age_child = next(item for item in planned if item.identity == child["package_id"])
+
+    assert age_child.readiness == "waiting_for_parent"
+    assert age_child.reason != "cast_variant_authored_renderer_instruction_missing"
+
+
 @pytest.mark.asyncio
 async def test_prop_modes_and_location_views_batch_into_single_composite_calls(
     tmp_path: Path,
