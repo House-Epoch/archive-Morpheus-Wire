@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from core.windows_path import path_for_io, path_is_dir, path_is_file, path_stat
 from pipeline.project_runtime_config import (
     project_scopes_from_config,
     reconcile_project_selection,
@@ -36,10 +37,10 @@ class GatewayProjectSummaryDependencies:
 
 
 def read_json_if_exists(path: Path, fallback: Any) -> Any:
-    if not path.exists():
+    if not path_is_file(path):
         return fallback
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(path_for_io(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return fallback
 
@@ -114,7 +115,9 @@ def update_onboarding_description(project_dir: Path, description: str) -> None:
     onboarding = read_json_if_exists(onboarding_path, {})
     if isinstance(onboarding, dict):
         onboarding["initialDescription"] = normalized
-        onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
+        path_for_io(onboarding_path).write_text(
+            json.dumps(onboarding, indent=2) + "\n", encoding="utf-8"
+        )
 
 
 def count_completed_reference_assets(manifest: dict[str, Any], graph: dict[str, Any]) -> int:
@@ -305,7 +308,7 @@ def project_cover_url(project_id: str, cover_path: Path) -> str | None:
     )
     for candidate in candidates:
         try:
-            mtime_ns = candidate.stat().st_mtime_ns
+            mtime_ns = path_stat(candidate).st_mtime_ns
         except OSError:
             continue
         return f"/bridge/projects/{project_id}/cover?v={mtime_ns}"
@@ -320,7 +323,7 @@ def build_project_summary_scoped(
     deps: GatewayProjectSummaryDependencies,
 ) -> dict[str, Any]:
     project_dir = deps.user_project_dir(owner_user_id, project_id)
-    if not project_dir.exists() or not project_dir.is_dir():
+    if not path_is_dir(project_dir):
         raise HTTPException(status_code=404, detail="Project not found.")
     return build_project_summary_from_dir(project_id, project_dir, user_project_row=user_project_row, deps=deps)
 
@@ -396,7 +399,7 @@ def build_project_summary_from_dir(
         deps=deps,
     )
     phase_summary = derive_workflow_status(project_dir, manifest, graph, workspace_state, deps=deps)
-    project_stat = project_dir.stat()
+    project_stat = path_stat(project_dir)
     created_at = (
         ((manifest.get("phases") or {}).get("phase_0") or {}).get("completedAt")
         or latest_completed_at(manifest)
@@ -447,18 +450,18 @@ def build_project_summary_from_dir(
 
 def build_project_summary(project_id: str, *, deps: GatewayProjectSummaryDependencies) -> dict[str, Any]:
     project_dir = deps.projects_root / project_id
-    if not project_dir.exists() or not project_dir.is_dir():
+    if not path_is_dir(project_dir):
         raise HTTPException(status_code=404, detail="Project not found.")
     return build_project_summary_from_dir(project_id, project_dir, deps=deps)
 
 
 def list_projects(*, deps: GatewayProjectSummaryDependencies) -> list[dict[str, Any]]:
-    if not deps.projects_root.exists():
+    if not path_is_dir(deps.projects_root):
         return []
 
     projects = []
     for project_dir in deps.projects_root.iterdir():
-        if not project_dir.is_dir() or project_dir.name == "_template":
+        if not path_is_dir(project_dir) or project_dir.name == "_template":
             continue
         try:
             projects.append(build_project_summary(project_dir.name, deps=deps))
