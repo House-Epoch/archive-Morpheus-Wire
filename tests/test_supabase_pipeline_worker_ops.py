@@ -1238,10 +1238,11 @@ def test_new_activity_identity_gets_a_new_start_time(monkeypatch) -> None:
 def test_automatic_checkpoint_retry_policy_is_bounded_for_every_transient() -> None:
     assert worker._AUTOMATIC_CHECKPOINT_RETRY_LIMITS == {
         "storyatom_timeout": 2,
-        "provider_transport_timeout": 2,
+        "provider_transport_timeout": 4,
         "supabase_timeout": 3,
         "replicate_api": 2,
         "xai_api": 2,
+        "dialogue_check_failed": 2,
     }
     for cause, limit in worker._AUTOMATIC_CHECKPOINT_RETRY_LIMITS.items():
         counter_key = f"{cause}_retry_count"

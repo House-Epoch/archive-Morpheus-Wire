@@ -91,7 +91,7 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
   const [, setTeams] = useState<TeamSummary[]>([]);
   const [teamId, setTeamId] = useState<string | null>(null);
   const [members, setMembers] = useState<MemberGrant[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [roleFilter, setRoleFilter] = useState<string>('');
 
@@ -370,7 +370,11 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
         <div className="admin-console-section-heading">
           <div>
             <p className="admin-console-eyebrow">Active grants</p>
-            <h3>{activeMembers.length} whitelisted member{activeMembers.length !== 1 ? 's' : ''}</h3>
+            <h3>
+              {loading
+                ? 'Loading members…'
+                : `${activeMembers.length} whitelisted member${activeMembers.length !== 1 ? 's' : ''}`}
+            </h3>
           </div>
         </div>
         {activeMembers.length === 0 && !loading ? (

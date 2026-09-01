@@ -3335,6 +3335,31 @@
   font-weight: 700;
 }
 
+/* Native form controls default to a white canvas in Chromium. Admin forms
+   inherit the shell's light text, so an unstyled input/select becomes
+   white-on-white (member, staff, trial, and cross-console search forms all
+   hit this path). Keep every textual control on the same explicit dark
+   surface; checkboxes/ranges retain their native affordances. */
+.admin-console-shell input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+.admin-console-shell textarea,
+.admin-console-shell select {
+  background-color: var(--bg-elevated, rgba(15, 23, 35, 0.96));
+  color: var(--text-primary, #eff6ff);
+  border-color: var(--border-hover, rgba(215, 234, 255, 0.18));
+  color-scheme: dark;
+}
+
+.admin-console-shell input::placeholder,
+.admin-console-shell textarea::placeholder {
+  color: var(--text-secondary, #a4b5c8);
+  opacity: 1;
+}
+
+.admin-console-shell select option {
+  background-color: #0f1723;
+  color: #eff6ff;
+}
+
 .admin-console-content {
   display: grid;
   gap: 18px;

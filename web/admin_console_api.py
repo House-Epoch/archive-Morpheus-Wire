@@ -751,21 +751,20 @@ async def team_operations_snapshot(
     if now - cached_at < _SNAPSHOT_TTL_SECONDS and payload is not None:
         return JSONResponse({"snapshot": payload, "cached": True})
 
-    # 1. Projects visible to the viewer (RLS-scoped), then filter to this team.
-    # We do NOT filter by team_id in PostgREST because morpheuswire_projects RLS
-    # only checks project membership, not team membership. A user can be a team
-    # member without being a direct project member.
-    projects = await _pgrest_get(
-        "morpheuswire_projects",
-        token=viewer["token"],
+    # 1. Canonical platform registry. The Pipeline registry and Studio both use
+    # user_projects; reading the legacy morpheuswire_projects mirror here made
+    # Overview disagree with Pipeline (140 vs 154 live on 2026-08-31). This is
+    # an admin-only endpoint, so use the same service-scoped source as the
+    # all-projects operator view.
+    projects = await _pgrest_service_get(
+        "user_projects",
         params={
-            "select": "id,name,status,created_at,updated_at,team_id",
+            "select": "id,name,status,created_at,updated_at",
             "order": "updated_at.desc",
+            "limit": "2000",
         },
     )
-    projects = [p for p in projects if p.get("team_id") == team_id]
     project_ids = [p["id"] for p in projects if p.get("id")]
-    project_map = {p["id"]: p for p in projects}
 
     # 2. Recent jobs for those projects (delta-aware)
     recent_jobs: list[dict[str, Any]] = []
@@ -811,16 +810,31 @@ async def team_operations_snapshot(
         except HTTPException:
             recent_events = []
 
-    # 4. Summary stats (computed from the job list)
-    active_jobs = sum(1 for j in recent_jobs if j.get("status") == "running")
-    queued_jobs = sum(1 for j in recent_jobs if j.get("status") == "queued")
-    error_jobs = sum(1 for j in recent_jobs if j.get("status") == "error")
+    # 4. Summary stats must not be derived from the display-limited recent list.
+    # A limit of 25 made active jobs disappear whenever newer terminal rows
+    # displaced them. Fetch the small status-only frontier independently.
+    summary_jobs: list[dict[str, Any]] = []
+    if project_ids:
+        try:
+            summary_jobs = await _pgrest_service_get(
+                "morpheuswire_pipeline_jobs",
+                params={
+                    "status": "in.(running,queued,error)",
+                    "select": "id,project_id,status",
+                    "limit": "5000",
+                },
+            )
+        except HTTPException:
+            summary_jobs = []
+    active_jobs = sum(1 for j in summary_jobs if j.get("status") == "running")
+    queued_jobs = sum(1 for j in summary_jobs if j.get("status") == "queued")
+    error_jobs = sum(1 for j in summary_jobs if j.get("status") == "error")
     total_projects = len(projects)
 
     # 5. Job stats per project (lightweight aggregation)
     job_stats: dict[str, dict[str, int]] = {}
     for pid in project_ids:
-        pid_jobs = [j for j in recent_jobs if j.get("project_id") == pid]
+        pid_jobs = [j for j in summary_jobs if j.get("project_id") == pid]
         job_stats[pid] = {
             "total": len(pid_jobs),
             "running": sum(1 for j in pid_jobs if j.get("status") == "running"),

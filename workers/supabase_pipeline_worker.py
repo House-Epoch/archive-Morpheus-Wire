@@ -6845,10 +6845,14 @@ def _story_atom_status_failure_line(project_dir: Path) -> str:
 # declare its retry budget and recovery route here.
 _AUTOMATIC_CHECKPOINT_RETRY_LIMITS: dict[str, int] = {
     "storyatom_timeout": 2,
-    "provider_transport_timeout": 2,
+    "provider_transport_timeout": 4,
     "supabase_timeout": 3,
     "replicate_api": 2,
     "xai_api": 2,
+    # A missing/temporarily unavailable transcription executable or provider
+    # must not strand an otherwise durable generated clip. The checkpoint is
+    # safe to resume, and another healthy worker may satisfy the dependency.
+    "dialogue_check_failed": 2,
 }
 
 _RECOVERY_HISTORY_LIMIT = 12
