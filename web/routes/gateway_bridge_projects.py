@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
+from core.windows_path import path_is_file
+
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
@@ -750,7 +752,7 @@ async def bridge_create_project(
 
     project_dir = deps.user_project_dir(owner_user_id, project_id)
     required_rel_paths = ("project_manifest.json", "source_files/onboarding_config.json")
-    scaffold_complete = all((project_dir / rel_path).is_file() for rel_path in required_rel_paths)
+    scaffold_complete = all(path_is_file(project_dir / rel_path) for rel_path in required_rel_paths)
     if not scaffold_complete and project_dir.exists():
         # A crashed create may leave a partial exact-target directory. It has
         # never passed the required-file boundary, so replace only that
@@ -893,7 +895,7 @@ async def bridge_create_project(
 
     for rel_path in required_rel_paths:
         local_path = project_dir / rel_path
-        if not local_path.is_file():
+        if not path_is_file(local_path):
             deps.gateway_log(
                 logging.ERROR,
                 "required_asset_sync_failed",
