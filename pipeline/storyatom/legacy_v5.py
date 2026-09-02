@@ -168,6 +168,13 @@ def ensure_legacy_v5_frozen(project_dir: Path | str) -> dict[str, Any] | None:
     no v5 file to freeze.
     """
     root = Path(project_dir)
+    existing = load_story_source_record(root)
+    if existing.get("source") == SOURCE_STORY_ATOM and existing.get("writable") is False:
+        # Already sealed. This used to rewrite the record with a fresh
+        # updated_at on every graph open, so each directory read or status
+        # poll touched every project's tree and re-parsed its graph to decide
+        # to write the same sentence again.
+        return existing
     if is_story_atom_ready(root) or story_atom_owns_project(root):
         record = {
             "source": SOURCE_STORY_ATOM,

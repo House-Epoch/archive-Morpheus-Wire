@@ -126,6 +126,10 @@ def test_default_worker_origin_is_railway_prod(monkeypatch) -> None:
     ):
         monkeypatch.delenv(name, raising=False)
 
+    # A bare process is isolated; only a hosted runtime joins production by
+    # default (live 2026-09-02: laptop workers claimed production jobs).
+    assert server._resolve_worker_origin() == "local-dev"
+    monkeypatch.setenv("RAILWAY_SERVICE_NAME", "web")
     assert server._resolve_worker_origin() == "railway-prod"
 
 

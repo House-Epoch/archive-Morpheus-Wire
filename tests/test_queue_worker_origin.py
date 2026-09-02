@@ -20,20 +20,42 @@ def _with_stubbed_project(monkeypatch) -> None:
     )
 
 
+_HOSTED_MARKERS = (
+    "RAILWAY_DEPLOYMENT_ID",
+    "RAILWAY_SERVICE_ID",
+    "RAILWAY_SERVICE_NAME",
+    "RAILWAY_PROJECT_ID",
+    "RAILWAY_ENVIRONMENT_ID",
+    "RAILWAY_ENVIRONMENT_NAME",
+    "RAILWAY_REPLICA_ID",
+    "K_SERVICE",
+    "FLY_APP_NAME",
+    "RENDER_SERVICE_ID",
+    "AWS_EXECUTION_ENV",
+)
+
+
+def test_a_bare_process_never_joins_the_production_lane_by_default(monkeypatch) -> None:
+    # Live 2026-09-02: two laptop workers (revision "dev") claimed fifteen of
+    # the last forty production jobs because the bare default was the prod lane.
+    monkeypatch.delenv("MORPHEUSWIRE_WORKER_ORIGIN", raising=False)
+    monkeypatch.delenv("MORPHEUSWIRE_LOCAL_DEV", raising=False)
+    for name in _HOSTED_MARKERS:
+        monkeypatch.delenv(name, raising=False)
+
+    assert server._resolve_worker_origin() == "local-dev"
+    assert not server._queue_job_matches_current_worker_origin({"payload": {}})
+    assert not server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "railway-prod"}})
+    assert server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "local-dev"}})
+
+
 def test_untagged_queue_rows_match_the_prod_worker(monkeypatch) -> None:
     monkeypatch.delenv("MORPHEUSWIRE_WORKER_ORIGIN", raising=False)
     monkeypatch.delenv("MORPHEUSWIRE_LOCAL_DEV", raising=False)
-    for name in (
-        "RAILWAY_DEPLOYMENT_ID",
-        "RAILWAY_SERVICE_ID",
-        "RAILWAY_SERVICE_NAME",
-        "RAILWAY_PROJECT_ID",
-        "K_SERVICE",
-        "FLY_APP_NAME",
-        "RENDER_SERVICE_ID",
-        "AWS_EXECUTION_ENV",
-    ):
+    for name in _HOSTED_MARKERS:
         monkeypatch.delenv(name, raising=False)
+    # A hosted runtime (Railway stamps these on every container) is production.
+    monkeypatch.setenv("RAILWAY_SERVICE_NAME", "worker")
 
     assert server._resolve_worker_origin() == "railway-prod"
     assert server._queue_job_matches_current_worker_origin({"payload": {}})
@@ -60,6 +82,8 @@ def test_local_dev_queue_origin_stays_isolated(monkeypatch) -> None:
 def test_project_worker_payload_filters_foreign_origin_rows(monkeypatch) -> None:
     monkeypatch.delenv("MORPHEUSWIRE_WORKER_ORIGIN", raising=False)
     monkeypatch.delenv("MORPHEUSWIRE_LOCAL_DEV", raising=False)
+    # the production gateway is a hosted runtime
+    monkeypatch.setenv("RAILWAY_SERVICE_NAME", "web")
     monkeypatch.setattr(server, "_local_project_workers_payload", lambda: [])
 
     class FakePersistence:
@@ -161,6 +185,8 @@ def test_queued_worker_payload_uses_slot_available_copy() -> None:
 def test_project_worker_payload_marks_claimable_queued_rows(monkeypatch) -> None:
     monkeypatch.delenv("MORPHEUSWIRE_WORKER_ORIGIN", raising=False)
     monkeypatch.delenv("MORPHEUSWIRE_LOCAL_DEV", raising=False)
+    # the production gateway is a hosted runtime
+    monkeypatch.setenv("RAILWAY_SERVICE_NAME", "web")
     monkeypatch.setenv("MORPHEUSWIRE_WORKER_MAX_CONCURRENT_JOBS", "4")
     monkeypatch.setattr(server, "_local_project_workers_payload", lambda: [])
 

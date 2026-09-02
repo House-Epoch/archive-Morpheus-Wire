@@ -209,3 +209,25 @@ def test_ensemble_save_graph_skips_when_story_atom_owns_the_project(tmp_path: Pa
 
     EnsemblePipeline._save_graph(_Stub())
     assert (tmp_path / "graph" / "narrative_graph.v5.json").is_file()
+
+
+def test_a_sealed_story_atom_record_is_not_rewritten_on_every_open(tmp_path: Path) -> None:
+    """Live 2026-09-02: every graph open rewrote story_source.json with a new timestamp."""
+    from pipeline.storyatom.legacy_v5 import load_story_source_record, story_source_path
+
+    sandbox = tmp_path / "story_atom" / "sw_test"
+    (sandbox / "graph").mkdir(parents=True)
+    (sandbox / "graph" / "project_graph.json").write_text(
+        json.dumps({"nodes": [{"cid": "scene_0001", "type": "scene", "fields": {}}]}), encoding="utf-8"
+    )
+    first = ensure_legacy_v5_frozen(tmp_path)
+    assert first is not None and first["source"] == SOURCE_STORY_ATOM and first["writable"] is False
+    path = story_source_path(tmp_path)
+    stamp = path.stat().st_mtime_ns
+    text = path.read_text(encoding="utf-8")
+
+    second = ensure_legacy_v5_frozen(tmp_path)
+
+    assert second == load_story_source_record(tmp_path)
+    assert path.stat().st_mtime_ns == stamp
+    assert path.read_text(encoding="utf-8") == text

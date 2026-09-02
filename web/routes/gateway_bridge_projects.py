@@ -743,6 +743,132 @@ async def _list_storage_object_keys(
     return keys
 
 
+# Directory summaries built from disk, keyed by owner:project. A card only
+# changes when the worker moves the project, and the durable row's updated_at
+# moves with it, so a summary is reused while that stamp is unchanged and the
+# entry is young. Bounded so a wide directory cannot grow the map forever.
+_SUMMARY_CACHE_TTL_SECONDS = max(
+    1.0, float(os.getenv("MORPHEUSWIRE_LIST_SUMMARY_CACHE_TTL_SECONDS") or "20")
+)
+_SUMMARY_BUILD_TIMEOUT_SECONDS = max(
+    0.5, float(os.getenv("MORPHEUSWIRE_LIST_SUMMARY_BUILD_TIMEOUT_SECONDS") or "4")
+)
+_SUMMARY_BUILD_CONCURRENCY = max(
+    1, int(os.getenv("MORPHEUSWIRE_LIST_SUMMARY_BUILD_CONCURRENCY") or "3")
+)
+_SUMMARY_CACHE_MAX_SIZE = 400
+_summary_cache: dict[str, tuple[float, str, dict[str, Any]]] = {}
+
+
+_SUMMARY_STAMP_FILES = (
+    "project_manifest.json",
+    "logs/ui_workspace_state.json",
+    "graph/production_state.json",
+    "reports/project_cover_meta.json",
+)
+
+
+def _summary_stamp(row: dict[str, Any], project_dir: Path) -> str:
+    """What a card depends on: the durable row's stamp and the replica files that move it."""
+    parts = [str(row.get("updated_at") or ""), str(project_dir)]
+    for relative in _SUMMARY_STAMP_FILES:
+        try:
+            parts.append(str(os.stat(project_dir / relative).st_mtime_ns))
+        except OSError:
+            parts.append("-")
+    return "|".join(parts)
+
+
+def _cached_disk_summary(owner_user_id: str, row: dict[str, Any], project_dir: Path) -> dict[str, Any] | None:
+    key = f"{owner_user_id}:{row.get('id') or ''}"
+    entry = _summary_cache.get(key)
+    if entry is None:
+        return None
+    expires_at, stamp, summary = entry
+    if time.monotonic() >= expires_at or stamp != _summary_stamp(row, project_dir):
+        _summary_cache.pop(key, None)
+        return None
+    return dict(summary)
+
+
+def _remember_disk_summary(
+    owner_user_id: str, row: dict[str, Any], project_dir: Path, summary: dict[str, Any]
+) -> None:
+    if len(_summary_cache) >= _SUMMARY_CACHE_MAX_SIZE:
+        for key in sorted(_summary_cache, key=lambda item: _summary_cache[item][0])[: _SUMMARY_CACHE_MAX_SIZE // 4]:
+            _summary_cache.pop(key, None)
+    _summary_cache[f"{owner_user_id}:{row.get('id') or ''}"] = (
+        time.monotonic() + _SUMMARY_CACHE_TTL_SECONDS,
+        _summary_stamp(row, project_dir),
+        dict(summary),
+    )
+
+
+async def _disk_summaries_off_loop(
+    owner_user_id: str,
+    rows: list[dict[str, Any]],
+    *,
+    deps: GatewayBridgeProjectDependencies,
+) -> dict[str, dict[str, Any]]:
+    """Build each project's disk summary in a thread, bounded, cached; skip what fails."""
+    out: dict[str, dict[str, Any]] = {}
+    pending: list[dict[str, Any]] = []
+    for row in rows:
+        project_id = str(row.get("id") or "")
+        if not project_id:
+            continue
+        project_dir = deps.user_project_dir(owner_user_id, project_id)
+        cached = _cached_disk_summary(owner_user_id, row, project_dir)
+        if cached is not None:
+            out[project_id] = cached
+            continue
+        if project_dir.exists() and project_dir.is_dir():
+            pending.append((row, project_dir))
+    if not pending:
+        return out
+
+    semaphore = asyncio.Semaphore(_SUMMARY_BUILD_CONCURRENCY)
+
+    async def _one(row: dict[str, Any], project_dir: Path) -> None:
+        project_id = str(row.get("id") or "")
+        async with semaphore:
+            try:
+                summary = await asyncio.wait_for(
+                    asyncio.to_thread(
+                        deps.build_project_summary_scoped,
+                        owner_user_id,
+                        project_id,
+                        user_project_row=row,
+                    ),
+                    timeout=_SUMMARY_BUILD_TIMEOUT_SECONDS,
+                )
+            except HTTPException:
+                return
+            except (TimeoutError, asyncio.TimeoutError):
+                deps.gateway_log(
+                    logging.WARNING,
+                    "bridge_list_projects_summary_timeout",
+                    project_id=project_id,
+                    timeout_s=_SUMMARY_BUILD_TIMEOUT_SECONDS,
+                )
+                return
+            except Exception as exc:  # noqa: BLE001 - the row is the fallback for any summary fault
+                deps.gateway_log(
+                    logging.WARNING,
+                    "bridge_list_projects_summary_failed",
+                    project_id=project_id,
+                    error_type=type(exc).__name__,
+                    error=str(exc)[:200],
+                )
+                return
+        if isinstance(summary, dict):
+            _remember_disk_summary(owner_user_id, row, project_dir, summary)
+            out[project_id] = summary
+
+    await asyncio.gather(*(_one(row, project_dir) for row, project_dir in pending))
+    return out
+
+
 def summary_from_row(
     row: dict[str, Any],
     *,
@@ -1434,23 +1560,24 @@ async def bridge_list_projects(
                 project_count=len(hydrate_targets),
             )
 
+    # A disk summary opens the project's Story Atom graph (about 2 MB) and its
+    # production state (about 3 MB), derives gate facts and reconciles
+    # production for every card. Live 2026-09-02 that ran on the event loop
+    # for sixteen projects per directory read: the loop watchdog logged
+    # 12-36 s stalls in build_project_summary_scoped, /healthz took as long,
+    # and Railway answered "Application failed to respond" right after sign
+    # in. Summaries are now built in worker threads, a few at a time, each
+    # bounded by a wall clock, and reused for a short while; a slow or
+    # missing replica falls back to the durable row, which the worker keeps
+    # current on its own.
+    disk_summaries = await _disk_summaries_off_loop(owner_user_id, page_rows, deps=deps)
     summaries: list[dict[str, Any]] = []
     for row in page_rows:
         project_id = str(row.get("id") or "")
         if not project_id:
             continue
         project_dir = deps.user_project_dir(owner_user_id, project_id)
-        if project_dir.exists() and project_dir.is_dir():
-            try:
-                summary = deps.build_project_summary_scoped(
-                    owner_user_id,
-                    project_id,
-                    user_project_row=row,
-                )
-            except HTTPException:
-                summary = summary_from_row(row, deps=deps)
-        else:
-            summary = summary_from_row(row, deps=deps)
+        summary = disk_summaries.get(project_id) or summary_from_row(row, deps=deps)
         # Cloud-first cold pods often have a scaffold dir without
         # reports/project_cover.png, so disk summary returns null cover even
         # when user_projects.cover_image_url is durable. Prefer the row URL

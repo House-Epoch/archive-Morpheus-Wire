@@ -2181,3 +2181,78 @@ def test_bridge_set_project_notify_writes_project_flag(tmp_path: Path) -> None:
     assert method == "PATCH"
     assert table == "morpheuswire_projects"
     assert calls["writes"][0][1]["body"] == {"gate_notify_opt_in": False}
+
+
+def test_bridge_list_projects_builds_disk_summaries_off_the_loop_and_reuses_them(tmp_path: Path) -> None:
+    """Live 2026-09-02: sixteen graph opens on the loop stalled the gateway 12-36 s."""
+    import threading
+    import time as _time
+
+    calls: dict[str, Any] = {}
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+    row = {"id": "project_1", "name": "Project One", "status": "ready", "progress": 80, "updated_at": "2026-09-02T00:00:00Z"}
+    builds: list[str] = []
+    loop_thread = threading.get_ident()
+
+    async def fetch_user_projects_rows(_owner_user_id: str):
+        return [row]
+
+    def build_project_summary_scoped(_owner_user_id: str, project_id: str, **_kwargs: Any):
+        builds.append(f"{project_id}@{threading.get_ident() != loop_thread}")
+        return {"id": project_id, "name": "From disk", "status": "ready", "progress": 80}
+
+    deps = _deps(tmp_path, calls, fetch_user_projects_rows=fetch_user_projects_rows, build_project_summary_scoped=build_project_summary_scoped)
+    gateway_bridge_projects._summary_cache.clear()
+
+    first = asyncio.run(gateway_bridge_projects.bridge_list_projects(object(), deps=deps))
+    second = asyncio.run(gateway_bridge_projects.bridge_list_projects(object(), deps=deps))
+    assert first["items"][0]["name"] == "From disk"
+    assert second["items"][0]["name"] == "From disk"
+    # built once, in a worker thread, then served from the cache
+    assert builds == ["project_1@True"]
+
+    # a replica change (an approval landing in the workspace state) invalidates the entry
+    _time.sleep(0.01)
+    (project_dir / "logs").mkdir()
+    (project_dir / "logs" / "ui_workspace_state.json").write_text("{}", encoding="utf-8")
+    asyncio.run(gateway_bridge_projects.bridge_list_projects(object(), deps=deps))
+    assert len(builds) == 2
+    gateway_bridge_projects._summary_cache.clear()
+
+
+def test_bridge_list_projects_falls_back_to_the_row_when_a_disk_summary_is_slow(tmp_path: Path, monkeypatch) -> None:
+    import time as _time
+
+    calls: dict[str, Any] = {}
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+    row = {"id": "project_1", "name": "Row name", "status": "entity_review", "progress": 42, "updated_at": "x"}
+
+    async def fetch_user_projects_rows(_owner_user_id: str):
+        return [row]
+
+    def build_project_summary_scoped(_owner_user_id: str, project_id: str, **_kwargs: Any):
+        _time.sleep(0.5)
+        return {"id": project_id, "name": "Too late", "status": "ready", "progress": 100}
+
+    monkeypatch.setattr(gateway_bridge_projects, "_SUMMARY_BUILD_TIMEOUT_SECONDS", 0.05)
+    logs: list[str] = []
+    deps = _deps(
+        tmp_path,
+        calls,
+        fetch_user_projects_rows=fetch_user_projects_rows,
+        build_project_summary_scoped=build_project_summary_scoped,
+        gateway_log=lambda _level, event, **_fields: logs.append(event),
+    )
+    gateway_bridge_projects._summary_cache.clear()
+
+    result = asyncio.run(gateway_bridge_projects.bridge_list_projects(object(), deps=deps))
+    item = result["items"][0]
+    assert item["name"] == "Row name"
+    assert item["status"] == "entity_review"
+    assert item["progress"] == 42
+    assert "bridge_list_projects_summary_timeout" in logs
+    gateway_bridge_projects._summary_cache.clear()

@@ -54,6 +54,9 @@ def test_resolve_worker_origin_defaults_by_environment(monkeypatch) -> None:
     assert resolve_worker_origin() == "local-dev"
 
     monkeypatch.delenv("MORPHEUSWIRE_LOCAL_DEV", raising=False)
+    # Not hosted and not told otherwise: stay off the production lane.
+    assert resolve_worker_origin() == "local-dev"
+    monkeypatch.setenv("RAILWAY_DEPLOYMENT_ID", "dep_1")
     assert resolve_worker_origin() == "railway-prod"
 
 
