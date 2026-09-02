@@ -109,6 +109,16 @@ deterministic error until the breaker quarantined the job.
    window. Live 2026-09-01: a six-line, six-frame film spoke two lines and
    reported nothing.
 
+10. **Gate approve hydrates the worker graph before measuring facts.** The web
+    pod's disk is not the worker's disk. Script and timeline approval read
+    `beats_compiled` / `frames_rendered` from Story Atom on this pod. Those
+    facts must be taken after a forced scaffold hydrate (`force=True`) so a
+    completed producer job cannot 409 as `approval_gate_producer_incomplete`
+    against the previous gate's files. Live 2026-09-02
+    (`ops_ready_proof_20260902t065412z`): `script_generation` completed and
+    `POST /approve` still 409'd because the web pod had last hydrated during
+    references approve.
+
 ## Where the contract is enforced
 
 | Rule | Code |
@@ -119,6 +129,7 @@ deterministic error until the breaker quarantined the job.
 | 6 | `pipeline/storyatom/packages/planner.py` (`deferrable_variant_placeholder`, `leftover_video_v2_clip_ids`), `pipeline/storyatom/recovery.py` (`_references`, `_clips_from_packages`), `pipeline/media/reference_workflow.py`, `pipeline/storyatom/packages/resolver.py` (parent fallback), `pipeline/media/workflow.py` (leftover clip delivery), `web/sidecar_queue_jobs.py` (clips spend defer), `pipeline/ensemble/spend.py` (`bind_spend_authorization_for_authoring_transition`) |
 | 7 | `Dockerfile` (`python:3.12-slim`), `tests/test_runtime_interpreter_parity.py` |
 | 9 | `pipeline/storyatom/dialogue_coverage.py`, `web/workspace_snapshot.py` (`_build_dialogue_coverage`), `pipeline/storyatom/packages/clip_runtime.py` (`format_v2_provider_prose`), vendor `storyatom/package/video_contract.py` (`unwrapped_chrono_ids_in_span`) |
+| 10 | `web/sidecar_app.py` (`_continue_workflow_gate` forced scaffold hydrate) |
 
 ## What this deliberately changes
 
@@ -136,10 +147,13 @@ deterministic error until the breaker quarantined the job.
   tripped.
 - `atom_outline` failures name the Story Atom problem instead of
   `exit 2, unknown`.
+- Script and timeline approve force-hydrate the worker's Story Atom graph
+  before reading gate facts, so a completed producer job cannot 409 against
+  the previous gate's disk.
 
 ## Verification
 
-- `pytest -q tests/test_media_workflow.py tests/test_storyatom_native_runtime.py tests/test_storyatom_recovery.py tests/test_supabase_pipeline_worker_ops.py tests/test_storyatom_packages.py tests/test_runtime_interpreter_parity.py tests/test_package_revision_authority.py tests/test_sidecar_queue_jobs.py`
+- `pytest -q tests/test_media_workflow.py tests/test_storyatom_native_runtime.py tests/test_storyatom_recovery.py tests/test_supabase_pipeline_worker_ops.py tests/test_storyatom_packages.py tests/test_runtime_interpreter_parity.py tests/test_package_revision_authority.py tests/test_sidecar_queue_jobs.py tests/test_comic_frames_lane.py`
 - Live: a fresh credit project driven through every gate on
   `app.morpheuswire.io` must reach `video_review` and export without a job
   entering `error`; warnings may appear on clips.

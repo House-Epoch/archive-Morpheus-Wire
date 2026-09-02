@@ -460,6 +460,129 @@ def test_script_approval_waits_for_the_script_generation_job(
     ]
 
 
+def test_script_approval_409s_when_complete_job_has_not_landed_beats(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    """Live 2026-09-02: script_generation was complete, web disk had no beats.
+
+    A leftover `or not fact_true` check 409s even when blockers is empty.
+    """
+    project_dir, _empty_v5 = _story_atom_comic_with_empty_v5(tmp_path)
+    approvals = {
+        "skeletonApprovedAt": "one",
+        "preAssetsApprovedAt": "two",
+        "referencesApprovedAt": "three",
+    }
+
+    class StoryAtom:
+        ready = True
+
+        @staticmethod
+        def gate_facts():
+            return {"beats_compiled": False}
+
+    class Jobs:
+        async def get_pipeline_job(self, _project_id, job_key):
+            return {"job_key": job_key, "status": "complete"}
+
+    async def refresh(_project_id, _state):
+        return {"approvals": approvals}
+
+    async def noop(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(server, "_assert_project", lambda _pid: project_dir)
+    monkeypatch.setattr(server, "_workspace_state", lambda: {"approvals": approvals})
+    monkeypatch.setattr(server, "_queue_execution_enabled", lambda: True)
+    monkeypatch.setattr(server, "_refresh_checkpoint_state_from_supabase", refresh)
+    monkeypatch.setattr(server, "_refresh_project_scaffold", noop)
+    monkeypatch.setattr(server, "get_pipeline_jobs_persistence", lambda _client: Jobs())
+    monkeypatch.setattr(
+        "pipeline.storyatom.graph_handle.open_story_atom_graph",
+        lambda _project_dir: StoryAtom(),
+    )
+
+    with pytest.raises(server.HTTPException) as caught:
+        asyncio.run(server._continue_workflow_gate(project_dir.name, "script"))
+
+    assert caught.value.status_code == 409
+    assert caught.value.detail["error"] == "approval_gate_producer_incomplete"
+    assert caught.value.detail["required_fact"] == "beats_compiled"
+    assert caught.value.detail["fact_true"] is False
+    assert caught.value.detail["blockers"] == []
+
+
+def test_script_approval_hydrates_worker_graph_before_measuring_beats(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    project_dir, _empty_v5 = _story_atom_comic_with_empty_v5(tmp_path)
+    approvals = {
+        "skeletonApprovedAt": "one",
+        "preAssetsApprovedAt": "two",
+        "referencesApprovedAt": "three",
+    }
+    order: list[str] = []
+    spawned: list[str] = []
+    landed = {"beats": False}
+
+    class StoryAtom:
+        ready = True
+
+        @staticmethod
+        def gate_facts():
+            order.append("facts")
+            return {"beats_compiled": landed["beats"]}
+
+    class Jobs:
+        async def get_pipeline_job(self, _project_id, job_key):
+            return {"job_key": job_key, "status": "complete"}
+
+    async def hydrate(project_id, *, force=False, hydrate_timeout_seconds=None, **_kwargs):
+        order.append("hydrate")
+        assert force is True
+        assert hydrate_timeout_seconds == server._GATE_APPROVE_HYDRATE_TIMEOUT_SECONDS
+        landed["beats"] = True
+
+    async def refresh(_project_id, _state):
+        return {"approvals": approvals}
+
+    async def noop(*_args, **_kwargs):
+        return None
+
+    async def spawn(job_name, *_args, **_kwargs):
+        spawned.append(job_name)
+
+    async def snapshot(_project_id):
+        return {"id": project_dir.name}
+
+    monkeypatch.setattr(server, "PROJECT_DIR", project_dir)
+    monkeypatch.setattr(server, "_assert_project", lambda _pid: project_dir)
+    monkeypatch.setattr(server, "_workspace_state", lambda: {"approvals": approvals})
+    monkeypatch.setattr(server, "_queue_execution_enabled", lambda: True)
+    monkeypatch.setattr(server, "_refresh_checkpoint_state_from_supabase", refresh)
+    monkeypatch.setattr(server, "_refresh_project_scaffold", hydrate)
+    monkeypatch.setattr(server, "_sync_checkpoint_state_to_supabase", noop)
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", spawn)
+    monkeypatch.setattr(server, "_workspace_snapshot_async", snapshot)
+    monkeypatch.setattr(server, "_apply_gate_approval", lambda _state, _gate: approvals)
+    monkeypatch.setattr(server, "get_pipeline_jobs_persistence", lambda _client: Jobs())
+    monkeypatch.setattr(
+        "pipeline.storyatom.graph_handle.open_story_atom_graph",
+        lambda _project_dir: StoryAtom(),
+    )
+    monkeypatch.setattr(server, "_authorize_paid_stage_spend", noop)
+
+    result = asyncio.run(server._continue_workflow_gate(project_dir.name, "script"))
+
+    assert order[0] == "hydrate"
+    assert "facts" in order
+    assert order.index("hydrate") < order.index("facts")
+    assert result["id"] == project_dir.name
+    assert spawned == ["frame_generation"]
+
+
 def test_script_approval_continues_when_running_job_is_only_retracking(
     tmp_path: Path,
     monkeypatch,
