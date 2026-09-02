@@ -118,6 +118,10 @@ function TabWaitSurface({ message }: { message: string }) {
  * that placed everything it wrote.
  */
 function DialogueCoverageNotice({ report }: { report?: DialogueCoverageReport | null }) {
+  // A structured report (authored/spoken/missing) is drawn by the Script
+  // surface itself as a banner with the lines named; this notice only covers
+  // the vendor's prose-only hop count so the two never stack.
+  if (report?.authored != null) return null;
   const losses = report?.losses ?? [];
   if (!losses.length) return null;
   return (

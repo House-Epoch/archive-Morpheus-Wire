@@ -29,6 +29,8 @@ interface OnboardingSummaryProps {
   projectId: string;
   projectDetails?: {
     scenes: number;
+    /** Chronicle moments Story Atom authored; scenes are cut later, at the script. */
+    moments?: number;
     cast: number;
     locations: number;
     props: number;
@@ -309,7 +311,13 @@ export function OnboardingSummary({ projectId, projectDetails }: OnboardingSumma
         ) : null}
         {projectDetails ? (
           <>
-            <div><dt>Scenes</dt><dd>{projectDetails.scenes}</dd></div>
+            {projectDetails.moments ? (
+              <div><dt>Moments</dt><dd>{projectDetails.moments}</dd></div>
+            ) : null}
+            {/* Scenes are cut at the script wave; a zero before then is not a fact about the story. */}
+            {projectDetails.scenes ? (
+              <div><dt>Scenes</dt><dd>{projectDetails.scenes}</dd></div>
+            ) : null}
             <div><dt>Cast</dt><dd>{projectDetails.cast}</dd></div>
             <div><dt>Locations</dt><dd>{projectDetails.locations}</dd></div>
             <div><dt>Props</dt><dd>{projectDetails.props}</dd></div>
