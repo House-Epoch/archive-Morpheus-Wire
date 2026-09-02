@@ -39,6 +39,7 @@ from pipeline.ensemble.edit_presets import (
     age_of_life_label,
     outfit_change_prompt,
 )
+from pipeline.graph.progress_markers import emit_activity
 from pipeline.handlers.models import CastImageInput, FrameInput, LocationGridInput, VideoClipInput
 from pipeline.handlers.reference_pack import cast_reference_sheet
 from pipeline.media_style import compose_generation_prompt
@@ -112,6 +113,32 @@ class ExecutionReport:
     notes: list[str] = field(default_factory=list)
     authoring_revision: str = ""
     execution_lane: str = ""
+
+
+def _emit_clip_activity(report: ExecutionReport, item: PlannedItem) -> None:
+    """Point the worker's live ``currentActivity`` at the clip about to render.
+
+    A clip render is the longest silent stretch in the pipeline: one provider
+    call per clip, minutes each, no per-item output.  Story Atom waves and the
+    frame lanes already publish ``[ACTIVITY]`` markers, so the worker's
+    ``JobProgressState`` had nothing to absorb here and the job row carried a
+    null ``currentActivity`` for the whole render -- Studio's progress button
+    fell back to "waiting to start" while clips were actually landing.
+
+    Content-free by design: package ids and counts only, never prompt text.
+    ``done`` follows the marker convention used by ``_RenderProgress`` -- the
+    number of clips already finished before this one -- so the UI derives
+    "clip 3/7" while the third clip renders.
+    """
+    planned = [row.identity for row in report.planned if row.kind == "clip"]
+    done = sum(1 for identity in planned if identity in report.completed)
+    emit_activity(
+        kind="clip",
+        id=item.identity,
+        action="render",
+        done=done,
+        total=len(planned),
+    )
 
 
 _REFERENCE_RENDER_ATTEMPTS = 2
@@ -2458,6 +2485,8 @@ async def execute_packages(
                     and remaining.identity not in report.blocked_ids
                 )
                 break
+        if item.kind == "clip":
+            _emit_clip_activity(report, item)
         executing = [item]
         try:
             executing, artifacts = await _execute_one_or_grid(item)

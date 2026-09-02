@@ -1954,15 +1954,8 @@ async def test_clip_passes_cast_state_references(tmp_path: Path, monkeypatch: py
     assert extra in seen["owned"]
 
 
-@pytest.mark.asyncio
-async def test_video_v2_requires_the_opening_frame_as_image1(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.delenv("REPLICATE_API_TOKEN", raising=False)
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    monkeypatch.delenv("WHISPER_API_KEY", raising=False)
-    clip = {
+def _text_only_v2_clip() -> dict:
+    return {
         "schema": "storyatom.video_generation.v2",
         "package_kind": "clip",
         "package_id": "clip_scene_0001_text_only",
@@ -1987,7 +1980,11 @@ async def test_video_v2_requires_the_opening_frame_as_image1(
         "references": {"required": [], "optional": []},
         "provider_ready": True,
     }
-    project = _project_with_handoff(tmp_path, _manifest(clip))
+
+
+def _stage_text_only_clip_project(tmp_path: Path) -> tuple[Path, str]:
+    """A short-film handoff with one v2 clip whose opening still is on disk."""
+    project = _project_with_handoff(tmp_path, _manifest(_text_only_v2_clip()))
     opening = project / "frames" / "composed" / "frame_scene_0001_0001.png"
     opening.parent.mkdir(parents=True, exist_ok=True)
     opening.write_bytes(b"opening")
@@ -2003,6 +2000,19 @@ async def test_video_v2_requires_the_opening_frame_as_image1(
     )
     save_production_state(project, state)
     revision = PackageRegistry.load(project, scope="short-film").authoring_revision
+    return project, revision
+
+
+@pytest.mark.asyncio
+async def test_video_v2_requires_the_opening_frame_as_image1(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("REPLICATE_API_TOKEN", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("WHISPER_API_KEY", raising=False)
+    project, revision = _stage_text_only_clip_project(tmp_path)
+    opening = project / "frames" / "composed" / "frame_scene_0001_0001.png"
     seen: dict[str, object] = {}
 
     async def generate(name: str, payload: object) -> object:
@@ -2033,6 +2043,46 @@ async def test_video_v2_requires_the_opening_frame_as_image1(
     assert "The door opens and orchids stir in the breeze." in str(seen["prompt"])
     assert "A florist opens the shop in soft morning light." not in str(seen["prompt"])
     assert "frames[0] -> image1" not in str(seen["prompt"])
+
+
+@pytest.mark.asyncio
+async def test_clip_execution_emits_a_content_free_activity_marker(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The worker only learns what a job is doing from ``[ACTIVITY]`` lines on
+    stdout.  Clip renders emitted none, so a 13-minute video_generation job
+    carried a null currentActivity and Studio read "waiting to start"."""
+    monkeypatch.delenv("REPLICATE_API_TOKEN", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("WHISPER_API_KEY", raising=False)
+    project, revision = _stage_text_only_clip_project(tmp_path)
+
+    async def generate(name: str, payload: object) -> object:
+        out = project / "provider-stage" / "clip.mp4"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"mp4")
+        return SimpleNamespace(video_path=out)
+
+    report = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["clip"],
+        scope="short-film",
+        expected_authoring_revision=revision,
+        current_authoring_revision=revision,
+    )
+
+    assert report.rendered
+    markers = [
+        line for line in capsys.readouterr().out.splitlines() if line.startswith("[ACTIVITY]")
+    ]
+    assert markers == [
+        "[ACTIVITY] kind=clip id=clip_scene_0001_text_only action=render done=0 total=1"
+    ]
+    # Ids and counts only -- authored motion text never rides the marker.
+    assert "orchids" not in markers[0]
 
 
 def test_v2_ordered_frame_paths_refuse_a_missing_declared_still(tmp_path: Path) -> None:

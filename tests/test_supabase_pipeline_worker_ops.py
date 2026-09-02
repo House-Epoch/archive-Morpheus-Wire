@@ -2446,3 +2446,66 @@ def test_classify_story_atom_exit_2_problem_as_authoring_problem() -> None:
     assert worker._classify_failure_cause(stderr, 1, stdout) == "unknown"
     # An argparse usage error is exit 2 without problem lines and stays distinct.
     assert worker._classify_failure_cause(["usage: storyatom run [-h]"], 2, []) == "unknown"
+
+
+def test_parse_marker_reads_clip_render_activity_counter() -> None:
+    parsed = worker._parse_marker(
+        "[ACTIVITY] kind=clip id=clip_scene_0003 action=render done=2 total=7"
+    )
+
+    assert parsed is not None
+    marker_kind, fields = parsed
+    assert marker_kind == "ACTIVITY"
+    assert fields == {
+        "kind": "clip",
+        "id": "clip_scene_0003",
+        "action": "render",
+        "done": "2",
+        "total": "7",
+    }
+
+
+async def test_clip_render_activity_marker_populates_current_activity() -> None:
+    """Live 2026-09-01: video_generation ran 13 minutes with currentActivity
+    null because no lane emitted a marker per clip.  The stdout stream is the
+    only channel into ``JobProgressState``, so the whole path is exercised:
+    ANSI-wrapped subprocess line -> marker parse -> payload snapshot."""
+    import asyncio
+    import logging
+
+    state = worker.JobProgressState(target_phase=6)
+    reader = asyncio.StreamReader()
+    reader.feed_data(b"Rendering video clips...\n")
+    reader.feed_data(
+        b"\x1b[2m[ACTIVITY] kind=clip id=clip_scene_0003 action=render "
+        b"done=2 total=7\x1b[0m\n"
+    )
+    reader.feed_eof()
+    tail: list[str] = []
+
+    await worker._stream_subprocess_output(
+        reader,
+        level=logging.INFO,
+        event="worker_pipeline_stdout",
+        project_id="proj",
+        job_key="video_generation",
+        progress_state=state,
+        tail_buffer=tail,
+    )
+
+    activity = state.current_activity
+    assert activity is not None
+    assert (activity["kind"], activity["id"], activity["action"]) == (
+        "clip",
+        "clip_scene_0003",
+        "render",
+    )
+    assert (activity["done"], activity["total"]) == (2, 7)
+    assert activity["startedAt"]
+
+    payload = state.snapshot_payload(target_phase=6)
+    assert payload["currentActivity"]["done"] == 2
+    assert payload["currentActivity"]["total"] == 7
+    # Marker lines are structured progress, not log text: they must not reach
+    # the stderr/stdout tail that a failure excerpt is built from.
+    assert tail == ["Rendering video clips..."]
