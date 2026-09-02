@@ -53,9 +53,15 @@ def resolve_worker_origin() -> str:
         "on",
     }:
         return "local-dev"
-    # Hosted and bare non-local defaults share one prod lane so web + workers
-    # cannot disagree the way deploy-hermetic-v2 vs railway-prod did live.
-    return PROD_WORKER_ORIGIN
+    # Only a hosted runtime joins the production lane by default. A bare
+    # process used to default to it too, and on 2026-09-02 two worker
+    # processes on a developer laptop (build revision "dev", .env.local
+    # credentials) claimed and executed fifteen of the last forty production
+    # jobs. A laptop that really must serve production says so explicitly
+    # with MORPHEUSWIRE_WORKER_ORIGIN=railway-prod.
+    if hosted_worker_runtime_detected():
+        return PROD_WORKER_ORIGIN
+    return "local-dev"
 
 
 def normalize_job_worker_origin(raw: str | None) -> str:
