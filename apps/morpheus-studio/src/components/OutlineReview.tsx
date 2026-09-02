@@ -128,6 +128,7 @@ export function OutlineReview() {
           projectId={currentProject.id}
           projectDetails={{
             scenes: scenes.length,
+            moments: socketMoments.length || (outlinePackage?.events?.length ?? 0),
             cast: castCount,
             locations: locationCount,
             props: propCount,
