@@ -1,0 +1,70 @@
+"""The watchdog names a blocking call on the loop and stays silent otherwise."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+
+from core import loop_watchdog
+
+
+def _block_the_loop(seconds: float) -> None:
+    time.sleep(seconds)
+
+
+def test_a_synchronous_call_on_the_loop_is_reported_with_its_frame(caplog) -> None:
+    caplog.set_level(logging.WARNING, logger="LoopWatchdog")
+
+    async def scenario() -> None:
+        watchdog = loop_watchdog.LoopWatchdog(
+            asyncio.get_running_loop(), service="test", interval_s=0.05, threshold_s=0.2
+        ).start()
+        try:
+            await asyncio.sleep(0.2)  # one clean beat so the loop thread is known
+            _block_the_loop(0.6)
+            await asyncio.sleep(0.3)
+        finally:
+            watchdog.stop()
+        assert watchdog.stalls_reported == 1
+
+    asyncio.run(scenario())
+    stall = next(r for r in caplog.records if getattr(r, "event", "") == "event_loop_stall")
+    fields = stall.fields
+    assert fields["diagnosis"] == "blocking_call_on_loop"
+    assert any("test_loop_watchdog.py" in frame and "_block_the_loop" in frame for frame in fields["loop_frames"])
+    assert fields["lag_s"] >= 0.2
+    recovered = [r for r in caplog.records if getattr(r, "event", "") == "event_loop_stall_recovered"]
+    assert recovered and recovered[0].fields["stall_s"] >= 0.5
+
+
+def test_a_healthy_loop_reports_nothing(caplog) -> None:
+    caplog.set_level(logging.WARNING, logger="LoopWatchdog")
+
+    async def scenario() -> None:
+        watchdog = loop_watchdog.LoopWatchdog(
+            asyncio.get_running_loop(), service="test", interval_s=0.05, threshold_s=0.2
+        ).start()
+        try:
+            for _ in range(6):
+                await asyncio.sleep(0.05)
+        finally:
+            watchdog.stop()
+        assert watchdog.stalls_reported == 0
+
+    asyncio.run(scenario())
+    assert not [r for r in caplog.records if getattr(r, "event", "") == "event_loop_stall"]
+
+
+def test_install_is_idempotent_and_honours_the_kill_switch(monkeypatch) -> None:
+    async def scenario() -> None:
+        loop_watchdog._installed.clear()
+        first = loop_watchdog.install_loop_watchdog("svc")
+        second = loop_watchdog.install_loop_watchdog("svc")
+        assert first is second and first is not None
+        first.stop()
+        loop_watchdog._installed.clear()
+        monkeypatch.setenv("MORPHEUSWIRE_LOOP_WATCHDOG", "0")
+        assert loop_watchdog.install_loop_watchdog("svc") is None
+
+    asyncio.run(scenario())

@@ -2420,6 +2420,11 @@ async def startup_event() -> None:
     _require_env("SUPABASE_SERVICE_ROLE_KEY", SUPABASE_SERVICE_ROLE_KEY)
     _require_env("SUPABASE_ANON_KEY", SUPABASE_ANON_KEY)
     PROJECTS_ROOT.mkdir(parents=True, exist_ok=True)
+    # Live 2026-09-02: /healthz took 3-12 s and Railway answered "Application
+    # failed to respond" while Supabase was fast. Log what holds the loop.
+    from core.loop_watchdog import install_loop_watchdog
+
+    install_loop_watchdog("web-gateway")
     gateway_log(
         logging.INFO,
         "gateway_startup",

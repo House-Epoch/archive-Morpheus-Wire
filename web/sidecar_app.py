@@ -694,6 +694,12 @@ async def lifespan(app: FastAPI):
         install_pipeline_event_sink()
     except Exception:  # pragma: no cover - defensive, should never block boot  # noqa: bare-except-ok
         pass
+    try:
+        from core.loop_watchdog import install_loop_watchdog
+
+        install_loop_watchdog("runtime")
+    except Exception:  # pragma: no cover - a diagnostic must never block boot  # noqa: bare-except-ok
+        pass
 
     # Admin Console usage tracker: drains usage_jobs + token_usage writes
     # on this event loop so /internal/generate-* endpoints and downstream
