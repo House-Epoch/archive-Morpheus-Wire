@@ -277,10 +277,10 @@ class TestChronoWorkingSet(RunnerTestCase):
         self.assertIn("Required speech-tag claim checklist", slice_text)
         self.assertIn("spk_dlg_0001_0001 parent=dlg_0001", slice_text)
         self.assertIn("every spk_ id printed above must occur exactly once", slice_text)
-        self.assertIn("candidate for its own chr_", slice_text)
+        self.assertIn("its own dedicated chr_", slice_text)
         self.assertIn("parallel happening", slice_text)
         self.assertIn("spk_ speech tag", self.client.asks()[0])
-        self.assertIn("candidate chr_", self.client.asks()[0])
+        self.assertIn("dedicated chr_", self.client.asks()[0])
 
 
 class TestStateAndBeatIdentityWorkingSets(RunnerTestCase):

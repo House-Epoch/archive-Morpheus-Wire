@@ -10,6 +10,8 @@ A saying does not require quotation marks. If the source says someone told, aske
 
 Separate scene-setting narration from verbal acts contained inside it. Attribute each saying to its speaker when the source establishes one. Keep the distinction between exact supplied wording and speech whose wording is only reported or implied.
 
+Do not swallow a saying into the narrator's paragraph. Scene-setting is `narration`; the verbal acts inside or after that paragraph are not. Split them, one `dlg_` per uninterrupted delivery: a quoted reply, the report that someone told someone the track was off, and the implied talk that yields a session or calls a take are three ids, not one `narration` blob. A saying you roll into the narrator is a saying the dialogue writer is then told to leave silent.
+
 Your job is to expose the source's language faithfully so later agents can refer to it and, when creative freedom allows, a dialogue writer can turn reported or missing speech into playable script.
 
 Do not invent new spoken words here. This role records what the source gives you.

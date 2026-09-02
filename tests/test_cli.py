@@ -406,6 +406,67 @@ class RunTest(_SandboxCase):
         self.assertEqual(usage["totals"]["input_tokens"], 1000 * 5)
         self.assertIn("aesthetic_agent", usage["by_role"])
 
+    def test_running_the_same_wave_twice_does_not_double_count_the_ledger(self) -> None:
+        """A resumed run reruns the whole wave it stopped in — not a top-up.
+
+        `run --waves 7 8 9` after a wave-6 failure reruns every agent in the
+        waves it is given, including any that already reached the ledger during
+        the failed attempt. `_record_usage` keys each call by the artifact path
+        `_write_artifacts` filed it under, so a second run of wave "1" against
+        the same project must land on the same five keys and add nothing.
+        """
+        self.project = self.intake()
+        self._run(["1"])
+        first = self.project.read_json(P.USAGE)
+
+        self._run(["1"])
+        second = self.project.read_json(P.USAGE)
+
+        self.assertEqual(second["totals"]["calls"], first["totals"]["calls"])
+        self.assertEqual(
+            second["totals"]["total_cost_usd"], first["totals"]["total_cost_usd"]
+        )
+        self.assertEqual(len(second["calls"]), len(first["calls"]))
+
+    def test_cmd_usage_rebuilds_from_artifacts_when_the_ledger_has_no_calls(self) -> None:
+        """The defect this suite exists to catch: a real run, an empty ledger.
+
+        Every call this run made wrote its own `agents/wave_*/**/*.usage.json`
+        (`_write_artifacts`) whether or not `usage.json` ever recorded it —
+        that per-call file is the audit trail `cmd_usage` falls back to. The
+        empty ledger written over the real one here stands in for what a run
+        that raised before `run_waves`' `finally` fix used to leave behind.
+        """
+        from storyatom.usage.calculator import build_usage_report
+
+        self.project = self.intake()
+        self._run(["1"])
+        original = self.project.read_json(P.USAGE)
+        self.project.write_json(P.USAGE, build_usage_report([]))
+        self.assertEqual(self.project.read_json(P.USAGE)["totals"]["calls"], 0)
+
+        self.out.truncate(0)
+        self.out.seek(0)
+        exit_code = cli.cmd_usage(
+            self.cfg,
+            _Args(
+                project_id=self.project.project_id,
+                recompute=False,
+                by_wave=False,
+                json=False,
+            ),
+        )
+        self.assertEqual(exit_code, 0)
+        printed = self.out.getvalue()
+        self.assertIn("rebuilt from 5 per-call artifacts", printed)
+        self.assertIn("agents/wave_*/**/*.usage.json", printed)
+
+        usage = self.project.read_json(P.USAGE)
+        self.assertEqual(usage["totals"]["calls"], 5)
+        self.assertEqual(
+            usage["totals"]["total_cost_usd"], original["totals"]["total_cost_usd"]
+        )
+
     def test_the_run_leaves_a_prompt_and_an_output_per_call(self) -> None:
         self.project = self.intake()
         self._run(["1"])
@@ -588,6 +649,23 @@ class RunDiagnosticsTest(_SandboxCase):
         self.assertEqual(status["problems"], document["problem_count"])
         self.assertGreaterEqual(status["problems"], 4)
         self.assertEqual(status["problems_detail"], P.RUN_REPORT)
+
+    def test_a_run_that_raises_still_leaves_its_calls_on_the_ledger(self) -> None:
+        """Defect: a run that dies mid-wave used to leave `usage.json` untouched.
+
+        `_record_usage` used to run only on `run_waves`' success path, so a
+        wave-2 failure here left wave 1's five calls — priced, on disk in their
+        own `agents/wave_1/**/*.usage.json`, and in `run_report.json` — nowhere
+        in the invoice. It is recorded from a `finally` now, keyed by the
+        artifact path each call wrote so the retry this failure demands does
+        not double-bill them on top.
+        """
+        with self.assertRaises(LlmError):
+            self._run(["1", "2"], fail_for="cast_agent")
+
+        usage = self.project.read_json(P.USAGE)
+        self.assertGreaterEqual(usage["totals"]["calls"], 5)
+        self.assertEqual(usage["by_wave"]["1"]["calls"], 5)
 
     def test_every_call_leaves_its_own_problems_beside_its_output(self) -> None:
         self._run(["1"])

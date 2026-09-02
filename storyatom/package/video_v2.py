@@ -487,6 +487,66 @@ def _authored_references(
     return preserved, gaps
 
 
+def _clip_binds_cast(
+    store: Any,
+    entities: list[dict[str, Any]],
+    frame_ids: list[str],
+    frame_by_id: dict[str, Any],
+) -> bool:
+    """Whether a cast subject is bound to this clip.
+
+    Read from the resolved ``entities`` first — it is already the aggregate of
+    every owned frame's ``picture_reference_bindings`` — and, only if that is
+    empty, from the opening frame's own bindings directly. The second read is
+    not a fallback for a different answer; ``entities`` is derived from exactly
+    these bindings, so it exists to stay correct even if a caller ever passes
+    an ``entities`` list assembled a different way.
+    """
+    if any(isinstance(entity, dict) and entity.get("kind") == "cast" for entity in entities):
+        return True
+    if not frame_ids:
+        return False
+    opening_frame = frame_by_id.get(frame_ids[0])
+    if opening_frame is None:
+        return False
+    return bool(_frame_bindings(store, opening_frame).get("cast"))
+
+
+def _clip_reference_advisories(
+    store: Any,
+    clip_id: str,
+    references: Any,
+    entities: list[dict[str, Any]],
+    frame_ids: list[str],
+    frame_by_id: dict[str, Any],
+) -> list[dict[str, str]]:
+    """Advisory only: a clip authored with no image conditioning at all.
+
+    Never a :class:`Gap` and never folded into ``blocking_findings`` or
+    ``provider_ready`` — an empty reference plan is a legitimate authored
+    decision on plenty of clips (a wide establishing shot, an unpeopled
+    cutaway). It is only worth flagging when the clip's own cast binding says
+    a subject is on screen and the provider still has nothing to condition
+    that subject's likeness on. The take is still playable; this is a
+    prompt-tuning signal for whoever authored ``references``, the same way
+    Motion's advisory findings are.
+    """
+    required = references.get("required") if isinstance(references, dict) else None
+    optional = references.get("optional") if isinstance(references, dict) else None
+    if required or optional:
+        return []
+    if not _clip_binds_cast(store, entities, frame_ids, frame_by_id):
+        return []
+    return [{
+        "kind": "clip_references_empty",
+        "where": clip_id,
+        "detail": (
+            f"{clip_id} authored no references.required or references.optional "
+            "though a cast subject is bound to this clip"
+        ),
+    }]
+
+
 def compile_container_v2(
     store: Any,
     container_id: str,
@@ -927,6 +987,9 @@ def compile_container_v2(
             },
         )
         local_gaps.extend(reference_gaps)
+        advisories = _clip_reference_advisories(
+            store, clip_id, references, entities, frame_ids, frame_by_id,
+        )
         primary_dialogue = [item for item in owned_acting if item["segment"] == "primary"]
         extension_dialogue = [item for item in owned_acting if item["segment"] == "extension"]
 
@@ -974,6 +1037,7 @@ def compile_container_v2(
                 "timeline": extension_timeline,
             },
             "references": references,
+            "advisories": advisories,
             "tail_state": tail_state,
             "provider_ready": provider_ready,
             "blocking_findings": [

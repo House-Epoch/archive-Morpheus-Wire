@@ -524,17 +524,28 @@ async def run_waves(
         # healthy retry displayed yesterday's traceback until it completed.
         project.update_status(status="running", error="", run=run_id, waves=list(waves))
         try:
-            report = await runner.run(waves)
-        except BaseException as exc:
-            # The runner has already flushed `run_report.json` in its own
-            # `finally`; this is `status.json` learning the same thing. Without
-            # it a crashed run leaves the count from the run *before* it, which
-            # is worse than no count — it reads as current and is not.
-            _update_status_failed(
-                project, runner.report, waves=waves, run_id=run_id, error=exc
-            )
-            raise
-        _record_usage(project, report)
+            try:
+                report = await runner.run(waves)
+            except BaseException as exc:
+                # The runner has already flushed `run_report.json` in its own
+                # `finally`; this is `status.json` learning the same thing. Without
+                # it a crashed run leaves the count from the run *before* it, which
+                # is worse than no count — it reads as current and is not.
+                _update_status_failed(
+                    project, runner.report, waves=waves, run_id=run_id, error=exc
+                )
+                raise
+        finally:
+            # The invoice, even for a run that raised. `runner.report` is the
+            # same live object `run()` hands back on success — it does not go
+            # away when a wave raises, and the calls made before the failure are
+            # already on it. Recorded here, ahead of the success-only status
+            # update below, so a run that dies at wave 6 still leaves waves
+            # 1..5 (and whatever of wave 6 finished) on the ledger instead of
+            # losing them until a resume happens to finish clean. `_record_usage`
+            # is keyed per call, so the retry that follows does not double-bill
+            # what this attempt already recorded.
+            _record_usage(project, runner.report)
         _update_status(project, report, waves=waves, run_id=run_id)
         if not report.stopped_at and "8" in waves:
             _package(project, store, policy, grid)
@@ -776,37 +787,68 @@ def _print_persisted_report(project: SandboxProject) -> None:
 
 
 def _record_usage(project: SandboxProject, report: Any) -> None:
-    """Append every call to the project's invoice.
+    """Append every call this run made to the project's invoice.
 
     The wave runner writes a usage file per call under `agents/`, which is the
     audit trail; this is the ledger the invoice is built from. Recorded as the
     provider reported it — `role` is the agent name, so `by_role` reads as
     by-agent and a wave's cost is the sum of its lens rows.
+
+    Idempotent per call, keyed by `request_meta.call_key` — the same relative
+    path `_write_artifacts` filed that call's `.usage.json` under
+    (`call_artifact_key`). This matters because the caller now runs this from a
+    `finally`: a wave that fails partway is retried from scratch on resume,
+    which reruns every agent in the wave, and without a key the calls that
+    already reached the ledger during the failed attempt would be billed again
+    when the retry's report is recorded.
+
+    Reads the ledger once up front and writes it once at the end, rather than
+    the read-append-write-per-call `project.append_usage` used to do — a run of
+    eighty calls no longer re-prices the whole file eighty times over.
     """
+    from storyatom.usage.calculator import build_usage_report, compact_usage_summary
+    from storyatom.usage.calculator import ledger_call_from_usage
+    from storyatom.waves._runner_llm import call_artifact_key
+
+    existing = project.read_json(P.USAGE) if project.exists(P.USAGE) else {}
+    calls = list(existing.get("calls") or [])
+    seen = {
+        meta.get("call_key")
+        for c in calls
+        if isinstance(c.get("request_meta"), dict)
+        for meta in (c["request_meta"],)
+        if meta.get("call_key")
+    }
+
+    added = False
     for wave in report.waves:
         for agent in wave.agents:
             for call in agent.calls:
-                usage = call.usage or {}
-                project.append_usage(
-                    {
-                        "role": usage.get("agent") or agent.agent,
-                        "provider": usage.get("provider") or "",
-                        "model": usage.get("model") or "",
-                        "usage_raw": usage.get("raw")
-                        or {
-                            "prompt_tokens": usage.get("input_tokens"),
-                            "completion_tokens": usage.get("output_tokens"),
-                        },
-                        "finish_reason": usage.get("finish_reason"),
-                        "request_meta": {
-                            "wave": call.wave,
-                            "tier": usage.get("tier"),
-                            "target": call.target,
-                            "priming": call.priming,
-                            "prefix_hash": call.prefix_hash,
-                        },
-                    }
+                key = call_artifact_key(
+                    call.wave, agent.agent, agent.scope or None, call.target
                 )
+                if key in seen:
+                    continue
+                usage = dict(call.usage or {})
+                usage["agent"] = usage.get("agent") or agent.agent
+                usage["wave"] = usage.get("wave") or call.wave
+                usage["target"] = call.target
+                usage["priming"] = call.priming
+                usage["prefix_hash"] = usage.get("prefix_hash") or call.prefix_hash
+                entry = ledger_call_from_usage(usage)
+                entry["request_meta"]["call_key"] = key
+                calls.append(entry)
+                seen.add(key)
+                added = True
+
+    if not added:
+        # Nothing new: either the run made no calls, or every call it made was
+        # already on the ledger from an earlier attempt. Either way the file on
+        # disk already says everything this call would write.
+        return
+    doc = build_usage_report(calls)
+    project.write_json(P.USAGE, doc)
+    project.update_status(usage_summary=compact_usage_summary(doc))
 
 
 def _update_status(
@@ -1569,6 +1611,41 @@ def _print_problem_summary(project: SandboxProject) -> None:
 # Usage — carried over from v1, unchanged in behaviour
 # --------------------------------------------------------------------------- #
 
+def _rebuild_usage_from_artifacts(project: SandboxProject) -> tuple[dict[str, Any], int]:
+    """A usage ledger built from the per-call artifacts a run left on disk.
+
+    `usage.json` is a ledger appended to as a run goes; the per-call
+    `<slug>.usage.json` beside each call's prompt and output is the audit trail
+    it is built from (`storyatom/waves/_runner_llm.py`'s module docstring,
+    behaviour 6), and it is written for every call whether or not the run that
+    made it ever reached the point of recording an invoice line — a run that
+    raised before this module's fix existed, a `usage.json` deleted or
+    hand-edited, a sandbox copied without it. Walked directly rather than
+    through a single `SandboxProject` read, because there is no bound on how
+    many `agents/wave_*/<agent>[/<scope>]/*.usage.json` files a run can leave.
+
+    Returns the rebuilt report and how many artifacts it was built from, so the
+    caller can say so rather than silently presenting a rebuilt number as if it
+    had been there all along.
+    """
+    from storyatom.usage.calculator import build_usage_report, ledger_call_from_usage
+
+    calls: list[dict[str, Any]] = []
+    root = project.resolve(P.AGENTS_DIR)
+    if root.is_dir():
+        for path in sorted(root.glob("wave_*/**/*.usage.json")):
+            try:
+                record = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if not isinstance(record, dict):
+                continue
+            entry = ledger_call_from_usage(record)
+            entry["request_meta"]["call_key"] = path.relative_to(project.root).as_posix()
+            calls.append(entry)
+    return build_usage_report(calls), len(calls)
+
+
 def cmd_usage(cfg: Config, args: Any) -> int:
     from storyatom.usage.calculator import format_usage_summary, format_wave_agent_table
 
@@ -1592,6 +1669,26 @@ def cmd_usage(cfg: Config, args: Any) -> int:
             # still on it, so rebuilding costs nothing and reprinting a table
             # with no rows would read as a run that cost nothing per wave.
             report = project.recompute_usage()
+
+    if not (report.get("calls") or []):
+        # `recompute_usage` above only ever rebuilds from `usage.json`'s own
+        # stored `calls` — so a run that stopped before its calls reached the
+        # ledger (see `_record_usage`) still reads as zero after a recompute.
+        # The per-call artifacts on disk are the audit trail that survives
+        # that; fall back to them rather than reporting a run that cost
+        # nothing when the artifacts say otherwise.
+        artifact_report, artifact_count = _rebuild_usage_from_artifacts(project)
+        if artifact_count:
+            from storyatom.usage.calculator import compact_usage_summary
+
+            report = artifact_report
+            project.write_json(P.USAGE, report)
+            project.update_status(usage_summary=compact_usage_summary(report))
+            print(
+                f"usage.json had no calls; rebuilt from {artifact_count} "
+                "per-call artifacts (agents/wave_*/**/*.usage.json)"
+            )
+            print()
 
     if getattr(args, "by_wave", False):
         print("\n".join(format_wave_agent_table(report)))

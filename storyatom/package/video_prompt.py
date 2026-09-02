@@ -1,8 +1,9 @@
 """Legacy v1 clip-plan intake and structural validation.
 
 Reads ``video_prompt`` / ``video_extension_prompts`` / ``video_prompt_plan`` when
-those fields are already on a container. Live Wave 9–11 authorship is the v2
-trio (``clip_planner_agent``, ``video_acting_agent``, ``video_motion_agent``).
+those fields are already on a container. Live Wave 9–10 authorship is the v2
+pair (``clip_planner_agent``, ``video_performance_agent``); wave 11 is reserved
+and dispatches nobody.
 Callers may pass already-read frames/plan so a container is not rescanned
 simply to validate the same facts twice.
 """

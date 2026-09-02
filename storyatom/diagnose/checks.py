@@ -2627,6 +2627,111 @@ def _unreferenced(run: Run) -> list[Finding]:
 
 
 # --------------------------------------------------------------------------- #
+# Speech placement — wave 3
+# --------------------------------------------------------------------------- #
+
+SPEECH_TAG_UNPLACED = "speech_tag_unplaced"
+SPEECH_TAG_DUPLICATED = "speech_tag_duplicated"
+SPEECH_TAGS_SHARE_HAPPENING = "speech_tags_share_happening"
+SPEECH_BARE_DLG = "speech_bare_dlg"
+
+
+def check_speech_placement(run: Run) -> list[Finding]:
+    """Every `spk_` the store holds sits on exactly one `chr_`, alone, as a `spk_`.
+
+    The chrono contract says it and the ask repeats it, and the live cost of
+    nobody reading it back was a short film whose one quoted line was never
+    spoken: Chrono put the parent `dlg_` on a happening no scene cited, and
+    every layer downstream faithfully carried nothing. A speech tag that is
+    placed nowhere, placed twice, or placed beside a second tag is a line the
+    package cannot time, and `problems.json` said `[]`.
+
+    **Silent without a store.** `run.known` is where the `spk_` registry comes
+    from; with no store there is nothing to reconcile against, and a check that
+    reported every tag missing would be reporting its own blindness.
+    """
+    tally = _Tally()
+    expected = sorted(cid for cid in run.known if cid.startswith("spk_"))
+    if not expected:
+        return []
+    chrono = [a for a in run.agents if a.agent == "chrono_agent"]
+    if not chrono:
+        return []
+    placed: dict[str, list[str]] = {}
+    for agent_run in chrono:
+        wave = agent_run.spec.wave if agent_run.spec else "3"
+        for call in agent_run.calls:
+            for index, node in _nodes(call):
+                cid = node.get(CID_KEY)
+                label = cid if isinstance(cid, str) and cid else f"{NODES_KEY}[{index}]"
+                dialogue = node.get("dialogue")
+                if not isinstance(dialogue, list):
+                    continue
+                tags = [t for t in dialogue if isinstance(t, str) and t.strip()]
+                for tag in tags:
+                    if tag.startswith("dlg_"):
+                        tally.add(
+                            agent="chrono_agent", check=SPEECH_BARE_DLG, wave=wave,
+                            what=(
+                                f"`{label}` holds the parent `{tag}` on dialogue[]; a "
+                                "happening holds spk_ speech tags, never the dlg_"
+                            ),
+                            offending=tag,
+                            where=f"{call.path} · {NODES_KEY}[{index}].dialogue",
+                            costs=(
+                                "no clip, panel or acting ledger resolves a dlg_ on a "
+                                "happening: the line is recorded as extracted and is "
+                                "never spoken"
+                            ),
+                            prompt=_prompt_at("chrono_agent", SECTION_EMIT),
+                            fix_class=FIX_PROMPT_WORDING,
+                        )
+                speech = [t for t in tags if t.startswith("spk_")]
+                if len(speech) > 1:
+                    tally.add(
+                        agent="chrono_agent", check=SPEECH_TAGS_SHARE_HAPPENING, wave=wave,
+                        what=f"`{label}` holds {len(speech)} speech tags; each spk_ is its own happening",
+                        offending=", ".join(speech),
+                        where=f"{call.path} · {NODES_KEY}[{index}].dialogue",
+                        costs=(
+                            "two bounded speech units share one temporal slot, so acting "
+                            "timing and clip duration cannot separate them"
+                        ),
+                        prompt=_prompt_at("chrono_agent", SECTION_EMIT),
+                        fix_class=FIX_PROMPT_WORDING,
+                        group="shared",
+                    )
+                for tag in speech:
+                    placed.setdefault(tag, []).append(f"{call.path} · {NODES_KEY}[{index}]")
+    wave = chrono[0].spec.wave if chrono[0].spec else "3"
+    for tag in expected:
+        holders = placed.get(tag, [])
+        if not holders:
+            tally.add(
+                agent="chrono_agent", check=SPEECH_TAG_UNPLACED, wave=wave,
+                what=f"`{tag}` is in the speech-tag registry and on no happening's dialogue[]",
+                offending=tag,
+                where=chrono[0].calls[0].path if chrono[0].calls else "(no chrono artifact)",
+                costs="the line exists in the store and is never spoken in the finished piece",
+                prompt=_prompt_at("chrono_agent", SECTION_EMIT),
+                fix_class=FIX_PROMPT_WORDING,
+                group="unplaced",
+            )
+        elif len(holders) > 1:
+            tally.add(
+                agent="chrono_agent", check=SPEECH_TAG_DUPLICATED, wave=wave,
+                what=f"`{tag}` is placed on {len(holders)} happenings; it must occur exactly once",
+                offending=tag,
+                where="; ".join(holders),
+                costs="the acting ledger sees the line twice and refuses both placements",
+                prompt=_prompt_at("chrono_agent", SECTION_EMIT),
+                fix_class=FIX_PROMPT_WORDING,
+                group="duplicated",
+            )
+    return tally.findings()
+
+
+# --------------------------------------------------------------------------- #
 # Everything, in one pass
 # --------------------------------------------------------------------------- #
 
@@ -2639,6 +2744,7 @@ CHECKS: tuple[Any, ...] = (
     check_tags,
     check_patches,
     check_coverage,
+    check_speech_placement,
 )
 
 

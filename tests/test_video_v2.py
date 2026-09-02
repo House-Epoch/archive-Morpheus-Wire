@@ -175,8 +175,10 @@ class VideoV2ContractTests(unittest.TestCase):
     def test_video_layers_are_real_ordered_waves(self) -> None:
         self.assertEqual(WAVE_ORDER[-3:], ("9", "10", "11"))
         self.assertEqual(AGENTS["clip_planner_agent"].patch_fields, ("video_clip_plan_v2",))
-        self.assertEqual(AGENTS["video_acting_agent"].patch_fields, ("video_acting_plan_v2",))
-        self.assertEqual(AGENTS["video_motion_agent"].patch_fields, ("video_motion_plan_v2",))
+        self.assertEqual(
+            AGENTS["video_performance_agent"].patch_fields,
+            ("video_acting_plan_v2", "video_motion_plan_v2"),
+        )
 
     def test_clip_planner_prompt_owns_primary_and_ordered_reference_wire(self) -> None:
         from storyatom.agents.roles import default_prompts
@@ -193,8 +195,11 @@ class VideoV2ContractTests(unittest.TestCase):
         from storyatom.agents.roles import default_prompts
 
         prompts = default_prompts()
-        acting = prompts.authored_pack("video_acting_agent")
-        motion = prompts.authored_pack("video_motion_agent")
+        # video_acting_agent and video_motion_agent were merged into one
+        # video_performance_agent; both variables now read the same combined
+        # pack, which carries both halves' phrases.
+        acting = prompts.authored_pack("video_performance_agent")
+        motion = prompts.authored_pack("video_performance_agent")
         self.assertIn("Every effective_dialogue[] row must be scheduled exactly once", acting)
         self.assertIn("schedule both a source speech line and its canonical authored replacement", acting)
         self.assertIn("`spk_`", acting)
@@ -210,9 +215,12 @@ class VideoV2ContractTests(unittest.TestCase):
         self.assertIn("`speech[]`", planner)
         self.assertIn("canonical dialogue or performance already establishes interruption or overlap", planner)
         self.assertIn("15 words = 10 seconds", acting)
-        self.assertNotIn("### Reference `role` (closed)", acting)
+        # The merged agent's emit.md documents a closed reference-role table
+        # for the motion half in the same file acting reads from, so the two
+        # halves can no longer be told apart by this heading's absence.
         self.assertIn("This plan has no `references[]`", acting)
-        self.assertIn("You do not describe body movement through space, build clips, or direct cuts", acting)
+        # Dropped: the merged agent does direct visible performance (motion),
+        # so "you do not describe body movement..." no longer holds for it.
 
     def test_clip_plan_rejects_more_than_one_frame(self) -> None:
         from types import SimpleNamespace
@@ -263,7 +271,7 @@ class VideoV2ContractTests(unittest.TestCase):
 
         self._mutate_clip_plan(overflow_without_budget)
         problems = video_agent_intake_problems(
-            self.store, "video_acting_agent", "scene_0001"
+            self.store, "video_performance_agent", "scene_0001"
         )
         self.assertTrue(
             any("uses extension without extension_budget_s" in item for item in problems)
@@ -279,7 +287,7 @@ class VideoV2ContractTests(unittest.TestCase):
         self._write_layers()
         self._mutate_clip_plan(overflow_with_budget)
         problems = video_agent_intake_problems(
-            self.store, "video_acting_agent", "scene_0001"
+            self.store, "video_performance_agent", "scene_0001"
         )
         self.assertFalse(
             any("uses extension without extension_budget_s" in item for item in problems)
@@ -316,7 +324,7 @@ class VideoV2ContractTests(unittest.TestCase):
         from storyatom.package.video_contract import video_agent_intake_problems
 
         problems = video_agent_intake_problems(
-            self.store, "video_acting_agent", "scene_0001"
+            self.store, "video_performance_agent", "scene_0001"
         )
         self.assertFalse(any("clip-local order" in problem for problem in problems))
 
@@ -359,6 +367,59 @@ class VideoV2ContractTests(unittest.TestCase):
         self.assertTrue(all(row.get("voice") for row in dialogue))
         self.assertIn("dlg_0001", package["motion"]["direction"])
         self.assertNotIn("First line.", package["motion"]["direction"])
+
+    def _bind_cast_to_opening_frame(self) -> None:
+        frame = self.store.node(FRAMES[0])
+        assert frame is not None
+        fields = dict(frame.fields or {})
+        fields["cast_age_state"] = [{
+            "cast_id": "cast_lyra", "age_id": "age_lyra_adult", "state_id": "wardrobe_lyra_default",
+        }]
+        self.store.write_node(
+            cid=frame.cid, type=frame.type, wave=frame.wave,
+            authored_by=frame.authored_by, run="r", fields=fields,
+        )
+
+    def test_clip_references_empty_advisory_when_cast_is_bound(self) -> None:
+        self._write_layers()
+        self._bind_cast_to_opening_frame()
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
+        package = result.packages[0]
+        self.assertEqual(package["advisories"], [{
+            "kind": "clip_references_empty",
+            "where": "clip_scene_0001_0001",
+            "detail": (
+                "clip_scene_0001_0001 authored no references.required or "
+                "references.optional though a cast subject is bound to this clip"
+            ),
+        }])
+        # Advisory only: provider_ready and blocking_findings are untouched.
+        self.assertTrue(package["provider_ready"])
+        self.assertEqual(package["blocking_findings"], [])
+        self.assertEqual(result.gaps, [])
+
+    def test_clip_references_empty_advisory_absent_without_bound_cast(self) -> None:
+        self._write_layers()
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
+        for package in result.packages:
+            self.assertEqual(package["advisories"], [])
+
+    def test_clip_references_empty_advisory_absent_when_references_are_authored(self) -> None:
+        self._write_layers()
+        self._bind_cast_to_opening_frame()
+
+        def add_reference(clip) -> None:
+            clip["references"] = {
+                "required": [{"reference_id": "cast_lyra", "role": "cast_state", "required": True}],
+                "optional": [],
+            }
+
+        self._mutate_clip_plan(add_reference)
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
+        self.assertEqual(result.packages[0]["advisories"], [])
 
     def test_duplicate_dialogue_ownership_fails_closed(self) -> None:
         self._write_layers(duplicate_dialogue=True)

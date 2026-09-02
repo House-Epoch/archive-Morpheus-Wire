@@ -171,8 +171,8 @@ flowchart TD
 
     W7 --> PK[Wave 8 · Package · mechanical · no LLM dispatch]
     PK --> W9[Wave 9 · clip_planner_agent · grok-4.3]
-    W9 --> W10[Wave 10 · video_acting_agent · grok-4.3]
-    W10 --> W11[Wave 11 · video_motion_agent · grok-4.3]
+    W9 --> W10[Wave 10 · video_performance_agent · grok-4.3<br/>spoken ledger + timestamped direction]
+    W10 --> W11[Wave 11 · reserved · dispatches nobody]
 
     AS[assistant_agent<br/>outside the waves · edits the graph] -.-> W3
     PK -.-> AS

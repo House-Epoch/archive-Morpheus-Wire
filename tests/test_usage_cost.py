@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
 from storyatom.usage.calculator import (
     build_usage_report,
     enrich_call_record,
+    ledger_call_from_usage,
     normalize_provider_usage,
     price_call,
 )
@@ -381,6 +382,107 @@ class ReportTests(unittest.TestCase):
         self.assertTrue(any(r["sku"] == "tool.web_search" for r in snap["invoice_sku_totals"]))
 
 
+class LedgerCallFromUsageTests(unittest.TestCase):
+    """`ledger_call_from_usage` — the runner's flat call record, as a ledger line.
+
+    This is the shape `_write_artifacts` writes verbatim to
+    `agents/wave_*/<agent>[/<scope>]/*.usage.json` (plus `target`/`priming`),
+    and the shape `CallRecord.usage` carries in memory. Both `cli._record_usage`
+    (a live run) and `cli._rebuild_usage_from_artifacts` (a dead run's artifacts
+    read back off disk) hand this function that shape and get the same ledger
+    line out, which is the whole point: a resumed run's ledger and a rebuilt
+    run's ledger must price identically.
+    """
+
+    def test_maps_the_runners_flat_record_onto_a_ledger_line(self):
+        # The literal shape written to one call's `<slug>.usage.json`.
+        artifact = {
+            "agent": "aesthetic_agent",
+            "wave": "1",
+            "tier": "grok-4.3",
+            "model": "grok-4.3",
+            "provider": "xai",
+            "finish_reason": "stop",
+            "input_tokens": 12953,
+            "output_tokens": 417,
+            "prefix_hash": "deadbeef",
+            "raw": {"prompt_tokens": 12953, "completion_tokens": 417},
+            "target": None,
+            "priming": True,
+            "has_more": False,
+            "parsed": True,
+            "writes": ["aes_main"],
+            "problems": [],
+        }
+        entry = ledger_call_from_usage(artifact)
+        self.assertEqual(entry["role"], "aesthetic_agent")
+        self.assertEqual(entry["provider"], "xai")
+        self.assertEqual(entry["model"], "grok-4.3")
+        self.assertEqual(entry["finish_reason"], "stop")
+        self.assertEqual(entry["usage_raw"], artifact["raw"])
+        self.assertEqual(
+            entry["request_meta"],
+            {
+                "wave": "1",
+                "tier": "grok-4.3",
+                "target": None,
+                "priming": True,
+                "prefix_hash": "deadbeef",
+            },
+        )
+
+        # And it prices — `build_usage_report` reads it the same as any other
+        # ledger line, attributing it to wave "1" and agent "aesthetic_agent".
+        report = build_usage_report([entry])
+        self.assertEqual(report["totals"]["calls"], 1)
+        self.assertEqual(report["totals"]["input_tokens"], 12953)
+        self.assertIn("1", report["by_wave"])
+        self.assertIn("aesthetic_agent", report["by_agent"])
+
+    def test_falls_back_to_bare_token_counts_when_raw_is_missing(self):
+        entry = ledger_call_from_usage(
+            {"agent": "x", "provider": "xai", "model": "grok-4.3",
+             "input_tokens": 10, "output_tokens": 5}
+        )
+        self.assertEqual(
+            entry["usage_raw"], {"prompt_tokens": 10, "completion_tokens": 5}
+        )
+
+
+class CallArtifactKeyTests(unittest.TestCase):
+    """`call_artifact_key` — the ledger's dedup key, and the artifact path.
+
+    It has to agree with `_write_artifacts`' own `_agent_dir` + `_call_slug`
+    byte for byte: this is what `_record_usage` uses to recognise a retried
+    wave's calls as the *same* calls rather than new ones, so a mismatch here
+    would silently turn the fix for defect (double-billed resumes) back on.
+    """
+
+    def test_matches_the_directory_and_slug_write_artifacts_uses(self):
+        from storyatom.waves._runner_llm import call_artifact_key
+
+        self.assertEqual(
+            call_artifact_key("1", "aesthetic_agent", None, None),
+            "agents/wave_1/aesthetic_agent/main",
+        )
+        self.assertEqual(
+            call_artifact_key("3", "chrono_agent", "comic", "scene_0002"),
+            "agents/wave_3/chrono_agent/comic/scene_0002",
+        )
+        # Falsy scope in every form is the same as no scope, matching
+        # `agent_dir`'s own contract.
+        self.assertEqual(
+            call_artifact_key("3", "chrono_agent", "", "scene_1"),
+            call_artifact_key("3", "chrono_agent", None, "scene_1"),
+        )
+        # A target with characters unsafe in a filename is sanitised the same
+        # way `_call_slug` sanitises it.
+        self.assertEqual(
+            call_artifact_key("1", "a", None, "weird/target:name"),
+            "agents/wave_1/a/weird_target_name",
+        )
+
+
 class WaveAgentRollupTests(unittest.TestCase):
     """`by_wave`, `by_agent` and the nested `by_wave_agent` — the invoice read
     the way the pipeline is run rather than the way the provider bills."""
@@ -442,18 +544,21 @@ class WaveAgentRollupTests(unittest.TestCase):
 
     def test_wave_order_comes_from_the_roster_not_from_the_text(self):
         p = _table()
-        # "2.7" is not a wave. Sorted as text it belongs between 2.5 and 3;
-        # ordered by the pipeline it is unplaceable and goes last, which is how
-        # you can see that the column is not being sorted as strings.
+        # "2.6" is not a wave (the roster's own "2.7" is real, since
+        # thematic_agent/choreography_agent run there — "2.6" is the closest
+        # unplaceable value that still text-sorts between 2.5 and 3).
+        # Sorted as text it belongs between 2.5 and 3; ordered by the
+        # pipeline it is unplaceable and goes last, which is how you can see
+        # that the column is not being sorted as strings.
         calls = [
             self._ledger_call("chrono_agent", "3"),
             self._ledger_call("dialogue_agent", "2.5"),
             {"role": "ghost_agent", "provider": "xai", "model": "grok-4.3",
              "usage_raw": {"prompt_tokens": 10, "completion_tokens": 1},
-             "request_meta": {"wave": "2.7"}},
+             "request_meta": {"wave": "2.6"}},
         ]
         order = list(build_usage_report(calls, pricing=p)["by_wave"])
-        self.assertEqual(order, ["2.5", "3", "2.7"])
+        self.assertEqual(order, ["2.5", "3", "2.6"])
         self.assertNotEqual(order, sorted(order))
 
     def test_unknown_wave_sorts_last_and_is_not_dropped(self):

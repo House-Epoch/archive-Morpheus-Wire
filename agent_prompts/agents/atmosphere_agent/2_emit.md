@@ -6,7 +6,7 @@ Output only correct, syntax-parsable JSON of this demanded output. No other text
 
 Agent: `atmosphere_agent`.
 
-## Naming and identity
+## Naming and tags
 
 - Mint nothing.
 - Copy every existing `cid`, name, band, species reference, culture reference, location reference, prop reference, and mode reference byte-for-byte.
@@ -40,7 +40,9 @@ Never patch:
 
 Never patch `scene_`, `page_`, `cut_`, `beat_`, `evt_`, `chr_`, `xtr_`, or `crd_` nodes.
 
-## Patch envelope
+## Structure
+
+### Patch envelope
 
 Each patch row is:
 
@@ -48,7 +50,7 @@ Each patch row is:
 {"cid": "frame_scene_0012_0001", "field": "living_world", "value": {}}
 ```
 
-## `living_world` value
+### `living_world` value
 
 | Field | Req | Contents |
 |---|---|---|
@@ -62,7 +64,7 @@ Each patch row is:
 | `gaps[]` | yes | Missing declared identities or context that prevented a needed living-world claim; empty when none. |
 | `chunk` | first picture only | `{world_baseline, population_logic, social_state, progression}` for the complete chunk. |
 
-## Each `background_activity[]` row
+### Each `background_activity[]` row
 
 | Field | Req | Contents |
 |---|---|---|
@@ -77,7 +79,7 @@ Each patch row is:
 | `continuity` | yes | `enters`, `continues`, `changes`, `reacts`, `exits`, `begins_here`, `ends_here`, or `contained_in_this_picture`, followed by a short concrete explanation. |
 | `prominence` | yes | `ambient`, `readable`, or `story_relevant`; background activity may not become foreground without supplied story cause. |
 
-## Graph edges
+### Graph edges
 
 Emit a top-level edge for every unique `xtr_` or `crd_` visibly represented by each picture:
 
@@ -97,7 +99,7 @@ Rules:
 - Do not edge a subject that is only possible, off-screen, remembered, implied, or mentioned in a gap.
 - Do not emit new `belongs_to`, `depicts`, `views`, `delivers`, or `cites` edges; existing picture ownership remains untouched.
 
-## Identity rules
+### Identity rules
 
 - A distinguishable background individual or recurring ambient figure uses `xtr_`.
 - A collective population behaving as a group uses `crd_`.
@@ -108,7 +110,7 @@ Rules:
 - Do not add an otherwise declared `xtr_` or `crd_` when Frame did not include it in this picture's `presence[]`; record the missing picture presence as a gap.
 - Non-entity processes such as an escalator carrying no visible rider, automatic doors cycling, machinery operating, vegetation moving under an already-established condition, or traffic signals changing may use an empty `subjects[]` only when `source` names the declared place, prop, or mode producing the activity.
 
-## Worked answer — `atmosphere_agent`
+## A worked answer — `atmosphere_agent`
 
 ```json
 {

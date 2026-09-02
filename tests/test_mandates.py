@@ -169,7 +169,7 @@ class EmitSliceReadsTheContract(unittest.TestCase):
 
     def test_the_slice_reaches_the_field_table(self) -> None:
         self.assertIn("sound", emit_names("sfx_agent"))
-        self.assertIn("video_acting_plan_v2", emit_names("video_acting_agent"))
+        self.assertIn("video_acting_plan_v2", emit_names("video_performance_agent"))
 
     def test_every_emit_opens_with_json_only_demand(self) -> None:
         needle = "Output only correct, syntax-parsable JSON of this demanded output"

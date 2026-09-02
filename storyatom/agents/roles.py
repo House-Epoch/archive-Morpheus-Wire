@@ -117,7 +117,7 @@ TAGS_KEY = "tags"
 ROSTER_KEY = "roster"
 _JOIN = "\n\n"
 _LAYERED_VIDEO_PATCHERS = frozenset(
-    {"clip_planner_agent", "video_acting_agent", "video_motion_agent"}
+    {"clip_planner_agent", "video_performance_agent"}
 )
 _SCOPE_PACK = {
     "comic": "comic",
@@ -546,13 +546,22 @@ def _patch_target_labels(spec: AgentSpec) -> str:
 
 def _layered_video_patch_mandate(spec: AgentSpec) -> str:
     fields = ", ".join(f"`{name}`" for name in spec.patch_fields) or "your own field"
-    field = spec.patch_fields[0] if spec.patch_fields else "<your_field>"
+    names = list(spec.patch_fields) or ["<your_field>"]
+    rows = ",\n".join(
+        "    {\n"
+        f'      "{CID_KEY}": "video_{{first approved picture cid}}",\n'
+        f'      "field": "{name}",\n'
+        '      "value": { "...": "the complete authored object required by your emit contract" }\n'
+        "    }"
+        for name in names
+    )
+    one_or_each = "one patch" if len(names) == 1 else f"one patch per field ({len(names)} patches)"
     return f"""# OUTPUT — your emit contract
 
 This segment is the **contract for this call**. It is special to you. The
 shared prefix is source, prior-agent registries, and job labels — not a
-contract. This is how you must express your answer. Layered Video v2: one
-patch on the canonical opening `video_` leaf.
+contract. This is how you must express your answer. Layered Video v2:
+{one_or_each} on the canonical opening `video_` leaf.
 
 **This is the only allowed output.** Return **one** JSON object and nothing else:
 no markdown fence, no commentary, no preface, no trailer, no second object.
@@ -566,11 +575,7 @@ sibling `video_` leaf.
 ```json
 {{
   "{PATCHES_KEY}": [
-    {{
-      "{CID_KEY}": "video_{{first approved picture cid}}",
-      "field": "{field}",
-      "value": {{ "...": "the complete authored object required by your emit contract" }}
-    }}
+{rows}
   ],
   "{HAS_MORE_KEY}": false
 }}
@@ -582,8 +587,8 @@ Emit **only** this patch envelope and the value fields your emit contract names.
 
 {_EXISTING_IDENTITY}
 
-`cid` and `field` are required. `field` is one of {fields} and nothing else.
-There is one patch for this layer because the complete container is one
+`cid` and `field` are required. `field` is one of {fields} and nothing else,
+and each of those fields is patched exactly once. The complete container is one
 scene-wide directing decision. Author every value yourself. Nothing downstream
 fills a missing key, moves a line, invents motion, renumbers a clip, or changes
 an authored value.

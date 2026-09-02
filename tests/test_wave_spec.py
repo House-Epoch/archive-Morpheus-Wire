@@ -46,8 +46,12 @@ class TableShapeTests(unittest.TestCase):
                 self.assertIn(spec.chunk_handoff, CHUNK_HANDOFFS)
 
     def test_every_pipeline_wave_has_a_declared_stage(self) -> None:
+        # Wave 11 stays in WAVE_ORDER (the consumer still passes
+        # `--waves 9 10 11`) but dispatches nobody now that the performance
+        # agent authors both video fields at wave 10 — the same shape as
+        # wave 8, the package wave.
         for wave in WAVE_ORDER:
-            if wave == PACKAGE_WAVE:
+            if wave in (PACKAGE_WAVE, VIDEO_WAVES[-1]):
                 self.assertEqual(agents_at(wave), [])
                 continue
             self.assertTrue(agents_at(wave), wave)
@@ -196,10 +200,12 @@ class PatchAuthorityTests(unittest.TestCase):
 
     def test_video_layers_are_terminal_and_do_not_read_choreo(self) -> None:
         self.assertEqual(WAVE_ORDER[-3:], VIDEO_WAVES)
+        # video_acting_agent (wave 10) and video_motion_agent (wave 11) were
+        # merged into one video_performance_agent at wave 10, which owns both
+        # patch fields. Wave 11 stays declared but dispatches nobody.
         expected = {
             "clip_planner_agent": "9",
-            "video_acting_agent": "10",
-            "video_motion_agent": "11",
+            "video_performance_agent": "10",
         }
         for name, wave in expected.items():
             video = AGENTS[name]
@@ -207,8 +213,10 @@ class PatchAuthorityTests(unittest.TestCase):
             self.assertNotIn("cho_", video.load_bearing)
             self.assertTrue({"frame_", "mov_", "arc_", "cast_", "age_"}.issubset(video.load_bearing))
         self.assertEqual(AGENTS["clip_planner_agent"].patch_fields, ("video_clip_plan_v2",))
-        self.assertEqual(AGENTS["video_acting_agent"].patch_fields, ("video_acting_plan_v2",))
-        self.assertEqual(AGENTS["video_motion_agent"].patch_fields, ("video_motion_plan_v2",))
+        self.assertEqual(
+            AGENTS["video_performance_agent"].patch_fields,
+            ("video_acting_plan_v2", "video_motion_plan_v2"),
+        )
 
     def test_blocking_chains_on_exit_state(self) -> None:
         self.assertEqual(

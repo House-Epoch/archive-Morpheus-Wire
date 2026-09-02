@@ -37,6 +37,7 @@ from storyatom.llm.client import (
     chat_json_chrono,
     chat_json_with_retry,
 )
+from storyatom.package.speech_emit import speech_emit_problems
 from storyatom.package.video_contract import (
     VIDEO_LAYER_FORMATS,
     canonical_video_context,
@@ -44,6 +45,7 @@ from storyatom.package.video_contract import (
     effective_dialogue_rows,
     effective_speech_tags,
     ensure_video_plan_mailbox,
+    video_agent_emit_notes,
     video_agent_emit_problems,
 )
 from storyatom.store.db import LockedFieldError, Store
@@ -80,10 +82,11 @@ _KIND_TAG = "kind"
 _AUTHOR_TAG = "authored_by"
 _SCOPE_TAG = "scope"
 _FREEDOM_TAG = "freedom"
-_VIDEO_PATCH_FIELDS = {
-    "clip_planner_agent": "video_clip_plan_v2",
-    "video_acting_agent": "video_acting_plan_v2",
-    "video_motion_agent": "video_motion_plan_v2",
+_VIDEO_PATCH_FIELDS: dict[str, tuple[str, ...]] = {
+    "clip_planner_agent": ("video_clip_plan_v2",),
+    # One performance call authors the spoken ledger and the timestamped
+    # direction together; the two value formats are unchanged for the consumer.
+    "video_performance_agent": ("video_acting_plan_v2", "video_motion_plan_v2"),
 }
 _VIDEO_IMAGE_AGENT_NAMES = frozenset(VIDEO_AGENT_NAMES)
 _VIDEO_CONTEXT_REL = Path("video_context") / "rendered_frames.json"
@@ -122,6 +125,9 @@ class AgentResult:
     patch_writes: list[str] = field(default_factory=list)
     roster: list = field(default_factory=list)
     truncated: bool = False
+    # Advisory findings: recorded beside the call, never a reason to refuse a
+    # write or to mark the call unreadable.
+    notes: list[str] = field(default_factory=list)
 
 
 def _planner_ordered_pictures(
@@ -281,18 +287,11 @@ def _video_execution_ledger(
         "effective_dialogue:",
         json.dumps(dialogue_rows, ensure_ascii=False, sort_keys=False),
     ]
-    if agent_name in {"video_acting_agent", "video_motion_agent"}:
+    if agent_name == "video_performance_agent":
         lines.extend(
             [
                 "clip_budgets:",
                 json.dumps(clip_budgets, ensure_ascii=False, sort_keys=False),
-            ]
-        )
-    if agent_name == "video_motion_agent":
-        lines.extend(
-            [
-                "acting_ownership:",
-                json.dumps(acting_ownership, ensure_ascii=False, sort_keys=False),
             ]
         )
     if agent_name == "clip_planner_agent":
@@ -302,22 +301,22 @@ def _video_execution_ledger(
             "prefer 2 seconds for quick visual beats. Place spk_/dlgx_ tags evenly "
             "in speech[] and use extension only for speech/performance overflow."
         )
-    elif agent_name == "video_acting_agent":
+    elif agent_name == "video_performance_agent":
         lines.append(
-            "Acting invariant: dialogue_ownership ids must equal effective_dialogue ids "
-            "exactly once. Spoken end_s may run past the planner duration. Every "
-            "effective_dialogue id already sits in exactly one clip_budgets[].speech[]; "
-            "a speech row marked carried_from is a line spoken during that clip "
-            "although no picture depicts its moment (its event was not selected for a "
-            "frame). Own it in that clip, in order, as off-screen or reaction-covered "
-            "speech; never omit it."
+            "Performance invariant, spoken ledger: dialogue_ownership ids must equal "
+            "effective_dialogue ids exactly once. Spoken end_s may run past the planner "
+            "duration. Every effective_dialogue id already sits in exactly one "
+            "clip_budgets[].speech[]; a speech row marked carried_from is a line spoken "
+            "during that clip although no picture depicts its moment (its event was not "
+            "selected for a frame). Own it in that clip, in order, as off-screen or "
+            "reaction-covered speech; never omit it."
         )
-    elif agent_name == "video_motion_agent":
         lines.append(
-            "Motion invariant: emit every listed clip exactly once and use only its "
-            "listed acting ids/times inside the corresponding local budget. "
-            "Duration is already on clip_budgets[].primary_duration_s; fill that "
-            "clock. Do not lengthen it."
+            "Performance invariant, direction: emit every listed clip exactly once and "
+            "stage its performance around the spoken spans you scheduled, inside the "
+            "corresponding local budget. Duration is already on "
+            "clip_budgets[].primary_duration_s; fill that clock from 0.00. Do not "
+            "lengthen it."
         )
     return lines
 
@@ -340,13 +339,13 @@ def _video_graph_context(
             "\n\n# VIDEO V2 CONTAINER CONTEXT\n"
             f"Could not resolve container pictures: {type(exc).__name__}: {exc}"
         )
-    if agent_name in {"video_acting_agent", "video_motion_agent"}:
+    if agent_name == "video_performance_agent":
         pictures = _planner_ordered_pictures(pictures, opener)
     lines = [
         "# VIDEO V2 CONTAINER CONTEXT — complete, "
         + (
             "clip-planner ordered"
-            if agent_name in {"video_acting_agent", "video_motion_agent"}
+            if agent_name == "video_performance_agent"
             else "delivery ordered"
         ),
         f"Container: `{subject}`. These are the approved pictures and package leaves "
@@ -762,6 +761,7 @@ async def call_agent(
 
     truncated = result.finish_reason == TRUNCATED_FINISH_REASON
     problems: list[str] = []
+    notes: list[str] = []
     try:
         raw = json.loads(result.content)
     except json.JSONDecodeError as exc:
@@ -798,6 +798,7 @@ async def call_agent(
                 scope=scope,
                 problems=problems,
                 subject=subject,
+                notes=notes,
             )
         )
     else:
@@ -822,6 +823,12 @@ async def call_agent(
         owner=None,
         problems=problems,
     )
+    if spec.emits != PATCHES:
+        # Read the three speech emits back against their own contracts. Reports
+        # only: the nodes above are already written verbatim.
+        problems.extend(
+            speech_emit_problems(spec.name, raw, store=store, scope=scope, call=call)
+        )
     return AgentResult(
         cid_writes,
         raw,
@@ -835,6 +842,7 @@ async def call_agent(
         patch_writes,
         list(roster or []),
         truncated,
+        notes,
     )
 
 
@@ -1068,23 +1076,21 @@ def _validate_v2_patch_batch(
     store: Store,
     scope: str | None,
     subject: str | None,
-    expected_field: str,
+    expected_fields: tuple[str, ...],
     problems: list[str],
+    notes: list[str] | None = None,
 ) -> bool:
-    """Validate one layered Video emit atomically before any patch is stored."""
-    candidates = [
-        item
-        for item in patches
-        if isinstance(item, dict) and item.get("field") == expected_field
-    ]
-    if len(candidates) != 1:
-        problems.append(
-            f"{spec.name}: expected exactly one {expected_field} patch for "
-            f"{subject or '(no container)'}; got {len(candidates)}"
-        )
-        return False
+    """Validate one layered Video emit atomically before any patch is stored.
+
+    An agent that owns several fields (the performance agent owns the spoken
+    ledger and the direction) patches each exactly once on the same opener; a
+    fault in any of them refuses the whole emit, so the store never holds half
+    a layer.
+    """
     if not subject:
-        problems.append(f"{spec.name}: {expected_field} cannot be written without a container subject")
+        problems.append(
+            f"{spec.name}: {', '.join(expected_fields)} cannot be written without a container subject"
+        )
         return False
     try:
         _view, pictures, _opener = canonical_video_context(store, subject, scope)
@@ -1092,43 +1098,67 @@ def _validate_v2_patch_batch(
         problems.append(f"{spec.name}: could not resolve canonical opener for {subject}: {exc}")
         return False
     expected_cid = f"video_{pictures[0].cid}" if pictures else ""
-    item = candidates[0]
-    cid = item.get(CID_KEY)
-    if not isinstance(cid, str) or cid != expected_cid:
-        problems.append(
-            f"{spec.name}: {expected_field} must live on canonical opener "
-            f"{expected_cid or '(missing)'}, got {cid!r}"
+    valid = True
+    accepted: list[tuple[str, dict]] = []
+    for expected_field in expected_fields:
+        candidates = [
+            item
+            for item in patches
+            if isinstance(item, dict) and item.get("field") == expected_field
+        ]
+        if len(candidates) != 1:
+            problems.append(
+                f"{spec.name}: expected exactly one {expected_field} patch for "
+                f"{subject}; got {len(candidates)}"
+            )
+            valid = False
+            continue
+        item = candidates[0]
+        cid = item.get(CID_KEY)
+        if not isinstance(cid, str) or cid != expected_cid:
+            problems.append(
+                f"{spec.name}: {expected_field} must live on canonical opener "
+                f"{expected_cid or '(missing)'}, got {cid!r}"
+            )
+            valid = False
+            continue
+        value = item.get("value")
+        if not isinstance(value, dict):
+            problems.append(f"{spec.name}: {cid}.{expected_field} must be an object; patch refused")
+            valid = False
+            continue
+        expected_format = VIDEO_LAYER_FORMATS.get(expected_field)
+        actual_format = str(value.get("format") or "").strip()
+        if expected_format and actual_format != expected_format:
+            problems.append(
+                f"{spec.name}: {cid}.{expected_field} format {actual_format!r} != "
+                f"{expected_format!r}; patch refused"
+            )
+            valid = False
+            continue
+        authored_container = str(value.get("container_id") or "").strip()
+        if authored_container != subject:
+            problems.append(
+                f"{spec.name}: {cid}.{expected_field} container "
+                f"{authored_container or '(none)'} != {subject}; patch refused"
+            )
+            valid = False
+            continue
+        emit_problems = video_agent_emit_problems(
+            store, spec.name, subject, value, scope, field=expected_field
         )
+        if emit_problems:
+            problems.extend(emit_problems)
+            valid = False
+            continue
+        accepted.append((expected_field, value))
+    if not valid:
         return False
-    value = item.get("value")
-    if not isinstance(value, dict):
-        problems.append(f"{spec.name}: {cid}.{expected_field} must be an object; patch refused")
-        return False
-    expected_format = VIDEO_LAYER_FORMATS.get(expected_field)
-    actual_format = str(value.get("format") or "").strip()
-    if expected_format and actual_format != expected_format:
-        problems.append(
-            f"{spec.name}: {cid}.{expected_field} format {actual_format!r} != "
-            f"{expected_format!r}; patch refused"
-        )
-        return False
-    authored_container = str(value.get("container_id") or "").strip()
-    if authored_container != subject:
-        problems.append(
-            f"{spec.name}: {cid}.{expected_field} container "
-            f"{authored_container or '(none)'} != {subject}; patch refused"
-        )
-        return False
-    emit_problems = video_agent_emit_problems(
-        store,
-        spec.name,
-        subject,
-        value,
-        scope,
-    )
-    if emit_problems:
-        problems.extend(emit_problems)
-        return False
+    if notes is not None:
+        for expected_field, value in accepted:
+            notes.extend(
+                video_agent_emit_notes(store, spec.name, subject, value, scope, field=expected_field)
+            )
     return True
 
 
@@ -1141,6 +1171,7 @@ def _write_patches(
     scope: str | None,
     problems: list[str],
     subject: str | None = None,
+    notes: list[str] | None = None,
 ) -> list[str]:
     patches = raw.get(PATCHES_KEY)
     if patches is None:
@@ -1153,17 +1184,18 @@ def _write_patches(
     owned = spec.patch_fields
     allowed = _patch_targets(spec)
     written: list[str] = []
-    v2_expected_field = _VIDEO_PATCH_FIELDS.get(spec.name)
+    v2_expected_fields = _VIDEO_PATCH_FIELDS.get(spec.name, ())
     v2_batch_valid = True
-    if v2_expected_field:
+    if v2_expected_fields:
         v2_batch_valid = _validate_v2_patch_batch(
             spec,
             patches,
             store=store,
             scope=scope,
             subject=subject,
-            expected_field=v2_expected_field,
+            expected_fields=v2_expected_fields,
             problems=problems,
+            notes=notes,
         )
 
     for index, item in enumerate(patches):
@@ -1188,14 +1220,14 @@ def _write_patches(
         if "value" not in item:
             problems.append(f"{spec.name}: patch to {cid}.{name} has no value")
             continue
-        if v2_expected_field and name == v2_expected_field and not v2_batch_valid:
+        if name in v2_expected_fields and not v2_batch_valid:
             continue
 
         stored_name = name
         stored_value = item["value"]
         if spec.name == "presence_agent" and name == "applies":
             stored_name, stored_value = _presence_patch(store, cid, item["value"], scope)
-        elif spec.name == "clip_planner_agent" and name == v2_expected_field:
+        elif spec.name == "clip_planner_agent" and name == "video_clip_plan_v2":
             stored_value = _complete_stored_clip_plan(store, scope, subject, stored_value)
         try:
             store.patch_field(

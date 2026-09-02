@@ -33,7 +33,7 @@ Agent: `chrono_agent`.
 | `grain` | yes | run event-grain directive, identical phrase on every bullet |
 | `extent` | cond | source range for source-backed happening; omit on graph-authored-only happening |
 | `participants[]` | yes | declared `cast_` / `xtr_` / `crd_` / `loc_` / `subloc_` / `prop_` / `mode_` actually participating in this happening |
-| `dialogue[]` | yes | `spk_` speech tags this happening holds; prefer one tag; empty on verbal cues for later `dlgx_` |
+| `dialogue[]` | yes | the one `spk_` speech tag this happening holds — exactly one per speech-bearing `chr_`, never two, never a parent `dlg_` id; every registry `spk_` placed exactly once; empty on verbal cues for later `dlgx_` |
 | `lane_seq` | yes | position within its lane in story order |
 | `grain_check` | no | semantic consistency note when useful; record a `cho_` place/path divergence here; never rows-per-event arithmetic as a quality target |
 | `sweep_close` | last | source-coverage + canonical-story-completeness attestation |

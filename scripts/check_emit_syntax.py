@@ -1,8 +1,18 @@
-"""Loop every agent's 2_emit.md: section order, envelope, and example syntax.
+"""Loop every agent's 2_emit.md: JSON-only demand, section order, envelope, example.
 
 Read-only. Prints one line per agent and a summary. Exit 1 if anything failed.
 Does not judge content — only whether the document is in the shape the runner
 and the mandate actually read.
+
+The shape every emit must have:
+
+    # OUTPUT ONLY
+    <the JSON-only demand sentence>
+    ## What you emit          -> the line  Agent: `<name>`.
+    ## Naming and tags
+    ## You mint | ## You patch  (matches the roster's `emits`)
+    ## Structure              (### subsections allowed)
+    ## A worked answer — `<name>`   last H2; one ```json fence; parses; correct envelope
 """
 from __future__ import annotations
 
@@ -28,14 +38,17 @@ from storyatom.waves.spec import AGENTS, NODES, PATCHES  # noqa: E402
 PROMPTS = default_prompts()
 AGENTS_DIR = ROOT / "agent_prompts" / "agents"
 
+H1_DEMAND = "# OUTPUT ONLY"
+DEMAND_SENTENCE = "Output only correct, syntax-parsable JSON of this demanded output"
 REQUIRED_HEADINGS = (
     "What you emit",
-    "Only output",
+    "Naming and tags",
     "You mint|You patch",
-    "Field contract",
-    "Fail conditions",
+    "Structure",
     "A worked answer —",
 )
+_CORE = ("What you emit", "Naming and tags", "You mint", "You patch", "Structure")
+_FENCE = re.compile(r"^```json\s*$", re.MULTILINE)
 _HEADING = re.compile(r"^## (.+)$", re.MULTILINE)
 _AGENT_LINE = re.compile(r"^Agent: `([^`]+)`\.\s*$")
 _WORKED = re.compile(r"^## A worked answer — `([^`]+)`\s*$")
@@ -78,28 +91,31 @@ def emit_names(text: str) -> set[str]:
 
 def check_order(agent: str, text: str, spec) -> list[str]:
     faults: list[str] = []
+    lines = text.splitlines()
+    nonblank = [ln for ln in lines if ln.strip()]
+
+    # The document opens with the JSON-only demand, before any contract text.
+    if not nonblank or nonblank[0].strip() != H1_DEMAND:
+        faults.append(f"does not open with `{H1_DEMAND}`")
+    if DEMAND_SENTENCE not in "\n".join(lines[:6]):
+        faults.append("JSON-only demand sentence missing from the opening")
+
     found = headings(text)
     if not found:
-        return ["no ## headings"]
+        faults.append("no ## headings")
+        return faults
     if found[0] != "What you emit":
-        faults.append(f"opens with {found[0]!r}, not 'What you emit'")
+        faults.append(f"first section is {found[0]!r}, not 'What you emit'")
 
-    lines = text.splitlines()
-    if len(lines) < 3 or not _AGENT_LINE.match(lines[2] if len(lines) > 2 else ""):
-        # Agent line sits on line 3 after the blank after the first heading.
-        agent_lines = [ln for ln in lines[:6] if ln.startswith("Agent:")]
-        if not agent_lines:
-            faults.append("missing `Agent: \\`name\\`.` line")
-        else:
-            match = _AGENT_LINE.match(agent_lines[0])
-            if match is None:
-                faults.append(f"agent line is {agent_lines[0]!r}")
-            elif match.group(1) != agent:
-                faults.append(f"agent line names {match.group(1)!r}")
+    agent_lines = [ln for ln in lines if ln.startswith("Agent:")]
+    if not agent_lines:
+        faults.append("missing the `Agent: <name>.` line")
     else:
-        named = _AGENT_LINE.match(lines[2]).group(1)
-        if named != agent:
-            faults.append(f"agent line names {named!r}")
+        match = _AGENT_LINE.match(agent_lines[0])
+        if match is None:
+            faults.append(f"agent line is {agent_lines[0]!r}")
+        elif match.group(1) != agent:
+            faults.append(f"agent line names {match.group(1)!r}")
 
     if spec is None:
         want_mint = "You mint" in found
@@ -113,71 +129,42 @@ def check_order(agent: str, text: str, spec) -> list[str]:
     elif spec is not None and spec.emits == PATCHES and mint_or_patch[0] != "You patch":
         faults.append("roster emits patches but heading is 'You mint'")
 
-    sequence = [
-        h
-        for h in found
-        if h
-        in {
-            "What you emit",
-            "Only output",
-            "You mint",
-            "You patch",
-            "Field contract",
-            "Fail conditions",
-        }
-        or h.startswith("A worked answer")
-    ]
-    expected = [
-        "What you emit",
-        "Only output",
-        "You mint" if want_mint else "You patch",
-        "Field contract",
-        "Fail conditions",
-    ]
-    core = [h for h in sequence if not h.startswith("A worked answer")]
-    if core[:5] != expected:
+    core = [h for h in found if h in _CORE]
+    expected = ["What you emit", "Naming and tags", "You mint" if want_mint else "You patch", "Structure"]
+    if core != expected:
         faults.append(f"core order {core} != {expected}")
 
-    if not any(h.startswith("A worked answer") for h in found):
-        faults.append("missing worked-answer heading")
+    worked = [h for h in found if h.startswith("A worked answer")]
+    if not worked:
+        faults.append("missing `## A worked answer — `<agent>`` heading")
     else:
-        last = next(h for h in reversed(found) if h.startswith("A worked answer"))
+        last = worked[-1]
         match = _WORKED.match(f"## {last}")
         if match is None:
             faults.append(f"worked-answer heading is {last!r}")
         elif match.group(1) != agent:
             faults.append(f"worked-answer names {match.group(1)!r}")
-        if found[-1] != last and found[-1] not in OPTIONAL_AFTER_CONTRACT:
-            # The worked answer must be the last H2; nothing after the example
-            # is read into the mandate.
-            after = found[found.index(last) + 1 :]
-            if after:
-                faults.append(f"headings after worked answer: {after}")
+        if found[-1] != last:
+            # The worked answer must be the last H2; the runner reads the first
+            # ```json fence after it as the example.
+            faults.append(f"headings after worked answer: {found[found.index(last) + 1:]}")
+        tail = text[text.index(f"## {last}"):]
+        fences = len(_FENCE.findall(tail))
+        if fences == 0:
+            faults.append("no ```json fence under the worked answer")
+        elif fences > 1:
+            faults.append(f"{fences} ```json fences under the worked answer; exactly one is the example")
 
-    extras = [
-        h
-        for h in found
-        if h
-        not in {
-            "What you emit",
-            "Only output",
-            "You mint",
-            "You patch",
-            "Field contract",
-            "Fail conditions",
-        }
-        and not h.startswith("A worked answer")
-    ]
+    extras = [h for h in found if h not in _CORE and not h.startswith("A worked answer")]
     for extra in extras:
         if extra not in OPTIONAL_AFTER_CONTRACT:
             faults.append(f"unexpected heading {extra!r}")
         else:
-            # Optional procedure sits between Field contract and Fail conditions.
-            i_contract = found.index("Field contract") if "Field contract" in found else -1
-            i_fail = found.index("Fail conditions") if "Fail conditions" in found else -1
-            i_extra = found.index(extra)
-            if not (i_contract < i_extra < i_fail):
-                faults.append(f"{extra!r} is not between Field contract and Fail conditions")
+            # An optional procedure sits between Structure and the worked answer.
+            i_struct = found.index("Structure") if "Structure" in found else -1
+            i_worked = found.index(worked[-1]) if worked else len(found)
+            if not (i_struct < found.index(extra) < i_worked):
+                faults.append(f"{extra!r} is not between Structure and the worked answer")
     return faults
 
 

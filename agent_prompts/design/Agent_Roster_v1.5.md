@@ -136,7 +136,7 @@ Generation handoff compilation is deterministic and separate from semantic waves
 
 ## Waves 9–11 — layered Video directing
 
-`clip_planner_agent` (9), `video_acting_agent` (10), and `video_motion_agent` (11) each patch one field on the container's opening `video_` mailbox: `video_clip_plan_v2`, `video_acting_plan_v2`, `video_motion_plan_v2`.
+`clip_planner_agent` (9) and `video_performance_agent` (10; both performance fields in one call, wave 11 reserved and empty) each patch one field on the container's opening `video_` mailbox: `video_clip_plan_v2`, `video_acting_plan_v2`, `video_motion_plan_v2`.
 
 Direct grounding includes ordered Frame anchors, `mov_`, active `arc_`, exact dialogue, canonical cast/age voice, state/reference bindings, frame-manifested `xtr_/crd_`, atmosphere and sound. They do **not** consume raw `cho_` or raw Theme.
 

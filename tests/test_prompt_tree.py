@@ -177,7 +177,7 @@ class LoaderReadsTheNewTreeTests(unittest.TestCase):
         ):
             with self.subTest(agent=agent):
                 self.assertIn(freedom_line, self.prompts.role_prompt(agent, self.policy))
-        for agent in ("frame_agent", "blocking_agent", "video_motion_agent"):
+        for agent in ("frame_agent", "blocking_agent", "video_performance_agent"):
             with self.subTest(agent=agent):
                 self.assertNotIn(freedom_line, self.prompts.role_prompt(agent, self.policy))
 
@@ -209,8 +209,7 @@ class LoaderReadsTheNewTreeTests(unittest.TestCase):
         """
         for agent in (
             "clip_planner_agent",
-            "video_acting_agent",
-            "video_motion_agent",
+            "video_performance_agent",
         ):
             with self.subTest(agent=agent):
                 thinking = (
@@ -224,7 +223,7 @@ class LoaderReadsTheNewTreeTests(unittest.TestCase):
                 self.assertIn("Nothing you author is on-screen text", thinking)
                 self.assertIn("timestamp", thinking.lower())
                 self.assertIn("on-screen text", role)
-                if agent == "video_motion_agent":
+                if agent == "video_performance_agent":
                     self.assertIn("numbered scene grid", thinking)
                     self.assertIn("primary_duration_s", role)
 

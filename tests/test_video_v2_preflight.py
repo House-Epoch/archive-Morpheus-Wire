@@ -96,7 +96,7 @@ def test_motion_is_called_when_acting_omits_canonical_dialogue() -> None:
             client = _CapturingClient()
             payload = Payload(system="system", user="user", segments=[], prefix_hash="hash", images=[])
             result = asyncio.run(call_agent(
-                spec=AGENTS["video_motion_agent"], payload=payload, client=client,
+                spec=AGENTS["video_performance_agent"], payload=payload, client=client,
                 store=store, run="r", subject=scene,
             ))
             assert client.calls == 1

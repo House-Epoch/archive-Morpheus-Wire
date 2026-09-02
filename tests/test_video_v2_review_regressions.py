@@ -10,7 +10,11 @@ from storyatom.agents.runner import _rendered_video_context, call_agent
 from storyatom.context.assembly import Payload
 from storyatom.llm.client import LlmResult
 from storyatom.package.speech_tags import assemble_speech_tags
-from storyatom.package.video_contract import canonical_video_context, video_agent_intake_problems
+from storyatom.package.video_contract import (
+    canonical_video_context,
+    video_agent_emit_problems,
+    video_agent_intake_problems,
+)
 from storyatom.store.db import Store
 from storyatom.waves.spec import AGENTS
 
@@ -233,32 +237,25 @@ def _seed_two_dialogue_acting(store: Store, frame_id: str) -> tuple[str, dict]:
 
 
 def test_acting_overlap_requires_explicit_authored_overlap_metadata(tmp_path) -> None:
+    """Acting and Motion merged into one performance-agent call, so the
+    overlap check that used to run as Motion's *intake* of a stored Acting
+    emit now runs as the performance agent's own *emit* validation of the
+    `video_acting_plan_v2` value it is about to patch (`video_clip_plan_v2`
+    is the only field video_performance_agent still requires as intake)."""
     store = Store(tmp_path / "store.sqlite", "overlap-video")
     try:
         frame_id = _seed_scene(store)
-        opener, acting = _seed_two_dialogue_acting(store, frame_id)
-        store.patch_field(
-            opener,
-            "video_acting_plan_v2",
-            acting,
-            author="video_acting_agent",
-            run="r",
-        )
-        problems = video_agent_intake_problems(
-            store, "video_motion_agent", "scene_0001"
+        _opener, acting = _seed_two_dialogue_acting(store, frame_id)
+        problems = video_agent_emit_problems(
+            store, "video_performance_agent", "scene_0001", acting,
+            field="video_acting_plan_v2",
         )
         assert not any("overlap in" in item for item in problems)
 
         acting["dialogue_ownership"][0].pop("overlap_with")
-        store.patch_field(
-            opener,
-            "video_acting_plan_v2",
-            acting,
-            author="video_acting_agent",
-            run="r",
-        )
-        problems = video_agent_intake_problems(
-            store, "video_motion_agent", "scene_0001"
+        problems = video_agent_emit_problems(
+            store, "video_performance_agent", "scene_0001", acting,
+            field="video_acting_plan_v2",
         )
         assert any("overlap in" in item for item in problems)
     finally:
@@ -269,17 +266,11 @@ def test_nonfinite_acting_timestamp_fails_closed_without_crashing(tmp_path) -> N
     store = Store(tmp_path / "store.sqlite", "nonfinite-video")
     try:
         frame_id = _seed_scene(store)
-        opener, acting = _seed_two_dialogue_acting(store, frame_id)
+        _opener, acting = _seed_two_dialogue_acting(store, frame_id)
         acting["dialogue_ownership"][0]["start_s"] = float("nan")
-        store.patch_field(
-            opener,
-            "video_acting_plan_v2",
-            acting,
-            author="video_acting_agent",
-            run="r",
-        )
-        problems = video_agent_intake_problems(
-            store, "video_motion_agent", "scene_0001"
+        problems = video_agent_emit_problems(
+            store, "video_performance_agent", "scene_0001", acting,
+            field="video_acting_plan_v2",
         )
         assert any("finite authored JSON numbers" in item for item in problems)
     finally:

@@ -161,6 +161,7 @@ __all__ = [
     "WaveReport",
     "WaveRunner",
     "WORKING_SET_WAVES",
+    "call_artifact_key",
     "run_report_document",
 ]
 
@@ -239,6 +240,7 @@ class CallRecord:
     patch_writes: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
     usage: dict = field(default_factory=dict)
+    notes: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -803,9 +805,13 @@ class WaveRunner:
             has_more=result.has_more, parsed=result.parsed,
             cid_writes=list(result.cid_writes), patch_writes=list(result.patch_writes),
             problems=list(result.problems), usage=dict(result.usage),
+            notes=list(getattr(result, "notes", []) or []),
         )
         ctx.report.calls.append(record)
         ctx.report.problems.extend(result.problems)
+        ctx.report.notes.extend(
+            f"{ctx.spec.name}:{target or 'main'} — {note}" for note in record.notes
+        )
         self._write_artifacts(ctx, payload, result, record)
         self._emit(
             "call.done", wave=ctx.spec.wave, agent=ctx.spec.name, target=target,
@@ -1328,11 +1334,11 @@ class WaveRunner:
                 ],
                 "",
                 "Closure obligation: every spk_ id printed above must occur exactly "
-                "once across the chrono index's dialogue[] fields. Treat each spk_ as "
-                "a candidate for its own chr_ whose line describes the parallel "
+                "once across the chrono index's dialogue[] fields. Give each spk_ "
+                "its own dedicated chr_ whose line describes the parallel "
                 "happening while those words are spoken. Distinct spk_ records remain "
-                "distinct claims even when their parent dlg_ extents overlap; share "
-                "one chr_ only when the parallel happening is one inseparable motion.",
+                "distinct claims even when their parent dlg_ extents overlap; never "
+                "place two spk_ on one chr_, and never place a parent dlg_ id.",
             ]
         )
         return "\n".join(lines).rstrip()
@@ -2016,8 +2022,8 @@ class WaveRunner:
                 f"or omitted claim. The dialogue[] arrays must contain exactly "
                 f"{speech_count} total spk_ entries because the mechanical speech-tag "
                 "registry contains that many distinct ids. Overlapping parent extents do "
-                "not merge records: preserve every distinct spk_ id and treat each as a "
-                "candidate chr_ with a parallel-happening line. Use every entity id with its exact "
+                "not merge records: preserve every distinct spk_ id and give each its own "
+                "dedicated chr_ with a parallel-happening line. Use every entity id with its exact "
                 "declared prefix and spelling. This is your only call; there is no "
                 "second one, and no code repairs the answer."
             )
@@ -2656,6 +2662,7 @@ def _call_problems(slug: str, record: CallRecord) -> dict[str, Any]:
         "output": f"{slug}.output.json",
         "writes": record.cid_writes + record.patch_writes,
         "problems": list(record.problems),
+        "notes": list(record.notes),
     }
 
 
@@ -2882,6 +2889,24 @@ def _call_slug(record: CallRecord) -> str:
     """
     body = record.target or "main"
     return _UNSAFE.sub("_", body)
+
+
+def call_artifact_key(
+    wave: str, agent: str, scope: str | None, target: str | None
+) -> str:
+    """`agents/wave_<w>/<agent>[/<scope>]/<slug>` — one call's identity on disk.
+
+    The same directory-plus-slug `_write_artifacts` derives from a `CallRecord`
+    via `_agent_dir`/`_call_slug`, rebuilt here from primitives alone so a caller
+    that only has the fields a usage ledger entry carries — wave, agent, scope,
+    target, none of them a `CallRecord` — can name the exact
+    `<slug>.usage.json` that call wrote, without importing the runner's private
+    context. That is the ledger's own dedup key: a wave retried after a failed
+    attempt reruns every agent in it, and the calls that already landed on disk
+    the first time must be recognised as the same calls, not counted twice.
+    """
+    slug = _UNSAFE.sub("_", (target or "main"))
+    return f"{P.agent_dir(wave, agent, scope)}/{slug}"
 
 
 def _sandbox(store: Any) -> Path | None:

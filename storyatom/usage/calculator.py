@@ -800,6 +800,41 @@ def enrich_call_record(
     }
 
 
+def ledger_call_from_usage(usage: dict[str, Any]) -> dict[str, Any]:
+    """One `usage.json` ledger entry, from a call's own flat usage record.
+
+    `usage` is the shape the runner attaches to every call: `agent`, `wave`,
+    `tier`, `model`, `provider`, `finish_reason`, `prefix_hash`, `raw` — written
+    verbatim, plus `target`/`priming` merged in, to
+    `agents/wave_*/**/*.usage.json`. `CallRecord.usage` in a live run carries the
+    same fields before those two extra keys are added, so a live caller passes
+    them in on the dict alongside it (see `cli._record_usage`).
+
+    This is the one place that shape becomes a ledger line, so a call recorded
+    while a run is live and a call rebuilt from the artifact it left on disk
+    price identically — `cmd_usage`'s fallback reads the artifact straight off
+    disk and hands it to this function unchanged.
+    """
+    return {
+        "role": usage.get("agent") or "",
+        "provider": usage.get("provider") or "",
+        "model": usage.get("model") or "",
+        "usage_raw": usage.get("raw")
+        or {
+            "prompt_tokens": usage.get("input_tokens"),
+            "completion_tokens": usage.get("output_tokens"),
+        },
+        "finish_reason": usage.get("finish_reason"),
+        "request_meta": {
+            "wave": usage.get("wave"),
+            "tier": usage.get("tier"),
+            "target": usage.get("target"),
+            "priming": usage.get("priming"),
+            "prefix_hash": usage.get("prefix_hash"),
+        },
+    }
+
+
 def build_usage_report(calls: list[dict[str, Any]], pricing: PricingTable | None = None) -> dict[str, Any]:
     """Aggregate call list into totals / by_provider / by_model / by_role,
     and into by_wave / by_agent / by_wave_agent.

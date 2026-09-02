@@ -8,6 +8,7 @@ prior-layer shape; they do not block packing or the provider call.
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter
 from typing import Any
 
@@ -16,10 +17,11 @@ from storyatom.package.scoped import scoped
 from storyatom.package.speech_tags import speech_tags_for_dialogue
 from storyatom.package.video_prompt import frames_for_container
 
-VIDEO_LAYER_FIELDS: dict[str, str] = {
-    "clip_planner_agent": "video_clip_plan_v2",
-    "video_acting_agent": "video_acting_plan_v2",
-    "video_motion_agent": "video_motion_plan_v2",
+VIDEO_LAYER_FIELDS: dict[str, tuple[str, ...]] = {
+    "clip_planner_agent": ("video_clip_plan_v2",),
+    # One performance call owns both the spoken ledger and the direction; the
+    # two value formats below are unchanged, which is what the consumer reads.
+    "video_performance_agent": ("video_acting_plan_v2", "video_motion_plan_v2"),
 }
 VIDEO_LAYER_FORMATS: dict[str, str] = {
     "video_clip_plan_v2": "storyatom.video_clip_plan.v2",
@@ -28,8 +30,7 @@ VIDEO_LAYER_FORMATS: dict[str, str] = {
 }
 VIDEO_LAYER_REQUIRES: dict[str, tuple[str, ...]] = {
     "clip_planner_agent": (),
-    "video_acting_agent": ("video_clip_plan_v2",),
-    "video_motion_agent": ("video_clip_plan_v2", "video_acting_plan_v2"),
+    "video_performance_agent": ("video_clip_plan_v2",),
 }
 _ANCHOR_ROLES = frozenset({"opening_anchor", "intermediate_anchor", "terminal_anchor"})
 _REFERENCE_ROLES = _ANCHOR_ROLES | frozenset({
@@ -968,14 +969,250 @@ def video_agent_intake_problems(
     return problems
 
 
+_STAMP = re.compile(r"(\d+(?:\.\d+)?)\s*[\u2013\u2014-]\s*(\d+(?:\.\d+)?)\s*s\b")
+_CUT_VOCAB = re.compile(
+    r"\b(cut to|smash cut|jump cut|hard cut|match cut|dissolve to|wipe to|fade to black|cut:)",
+    re.IGNORECASE,
+)
+_BEARING_TOKEN = re.compile(r"\brad_\d+\b")
+
+
+def _direction_problems(
+    clip_id: str,
+    label: str,
+    direction: Any,
+    clock: float | int | None,
+    advisory: list[str] | None = None,
+) -> list[str]:
+    """One timestamped direction string, read back as provider prose.
+
+    Timing is **blocking**: a direction that starts late, ends off the clock
+    the Planner authored, or is missing cannot be timed against the acting
+    ledger, so the patch is refused. Graph ids, internal bearing tokens and cut
+    vocabulary are **advisory**: every role prompt forbids them and the provider
+    cannot resolve them, but the take is still playable, so they are recorded
+    in `advisory` (when given) and the patch stands. Morpheus passes this prose
+    to the provider verbatim, so an advisory note is a prompt-tuning signal, not
+    a repair.
+    """
+    if not isinstance(direction, str) or not direction.strip():
+        return [f"{clip_id}: {label} direction is missing"]
+    problems: list[str] = []
+    stamps = [(float(a), float(b)) for a, b in _STAMP.findall(direction)]
+    if not stamps:
+        problems.append(f"{clip_id}: {label} direction carries no `0.00-1.20s` timestamps")
+    else:
+        if abs(stamps[0][0]) > 0.005:
+            problems.append(
+                f"{clip_id}: {label} direction starts at {stamps[0][0]:.2f}s, not 0.00s"
+            )
+        for start, end in stamps:
+            if end <= start:
+                problems.append(f"{clip_id}: {label} stamp {start:.2f}–{end:.2f}s runs backwards")
+        last = max(end for _, end in stamps)
+        if clock is not None and abs(last - float(clock)) > 0.05:
+            problems.append(
+                f"{clip_id}: {label} direction ends at {last:.2f}s; the authored clock is {clock}s"
+            )
+    cids = sorted({cid for _, _, cid in canon.find_cids(direction)})
+    bearings = sorted(set(_BEARING_TOKEN.findall(direction)))
+    leaked = cids + bearings
+    soft = problems if advisory is None else advisory
+    if leaked:
+        soft.append(
+            f"{clip_id}: {label} direction names graph ids in provider prose: "
+            + ", ".join(leaked)
+        )
+    match = _CUT_VOCAB.search(direction)
+    if match:
+        soft.append(
+            f"{clip_id}: {label} direction uses cut vocabulary ({match.group(0)!r}); "
+            "a clip is one continuous take"
+        )
+    return problems
+
+
+def _motion_plan_problems(
+    motion: dict[str, Any],
+    clip_plan: dict[str, Any],
+    *,
+    advisory: list[str] | None = None,
+) -> list[str]:
+    """Prove Motion covers every Planner clip once, on the Planner's clocks.
+
+    Returns the blocking problems. Advisory findings (ids in prose, cut
+    vocabulary) go to `advisory` when a list is given and are otherwise folded
+    into the blocking list, which is what the standalone checker wants.
+    """
+    problems: list[str] = []
+    plan_rows = (
+        [row for row in clip_plan.get("clips") if isinstance(row, dict)]
+        if isinstance(clip_plan.get("clips"), list)
+        else []
+    )
+    clocks: dict[str, tuple[float | int | None, float | int | None]] = {}
+    for row in plan_rows:
+        clip_id = _text(row.get("clip_id"))
+        if clip_id:
+            clocks[clip_id] = (
+                _number(row.get("primary_duration_s")),
+                _number(row.get("extension_budget_s")),
+            )
+    rows = motion.get("clips")
+    if not isinstance(rows, list):
+        return ["video_motion_plan_v2.clips must be an authored JSON list"]
+    seen: Counter[str] = Counter()
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            problems.append(f"video_motion_plan_v2.clips[{index}] is not an object")
+            continue
+        clip_id = _text(row.get("clip_id"))
+        if not clip_id:
+            problems.append(f"video_motion_plan_v2.clips[{index}] has no authored string clip_id")
+            continue
+        seen[clip_id] += 1
+        if clip_id not in clocks:
+            problems.append(f"{clip_id} is not a clip the Planner emitted")
+            continue
+        primary_s, extension_s = clocks[clip_id]
+        primary = row.get("primary")
+        if not isinstance(primary, dict):
+            problems.append(f"{clip_id}: primary must be an authored object")
+        else:
+            problems.extend(
+                _direction_problems(clip_id, "primary", primary.get("direction"), primary_s, advisory)
+            )
+        extension = row.get("extension")
+        if extension_s and extension_s > 0:
+            if not isinstance(extension, dict):
+                problems.append(
+                    f"{clip_id}: Planner budgeted a {extension_s}s extension and Motion authored none"
+                )
+            else:
+                problems.extend(
+                    _direction_problems(
+                        clip_id, "extension", extension.get("direction"), extension_s, advisory
+                    )
+                )
+        elif isinstance(extension, dict) and _text(extension.get("direction")):
+            problems.append(f"{clip_id}: extension authored but the Planner budgeted no extension")
+    for clip_id in clocks:
+        if seen[clip_id] == 0:
+            problems.append(f"{clip_id}: Motion authored no row for this Planner clip")
+        elif seen[clip_id] > 1:
+            problems.append(f"{clip_id}: Motion authored {seen[clip_id]} rows; exactly one is the contract")
+    return problems
+
+
+def motion_plan_notes(motion: dict[str, Any], clip_plan: dict[str, Any]) -> list[str]:
+    """The advisory findings only: ids or cut vocabulary in provider prose."""
+    advisory: list[str] = []
+    _motion_plan_problems(motion, clip_plan, advisory=advisory)
+    return advisory
+
+
+_ACTING_PACE_FAST_WPS = 4.5
+_ACTING_PACE_SLOW_WPS = 0.9
+_ACTING_PACE_SLOW_MIN_WORDS = 3
+
+
+def acting_pace_notes(acting: dict[str, Any], texts: dict[str, str]) -> list[str]:
+    """Advisory pace findings: words-per-second implied by each ownership span.
+
+    A ``dialogue_ownership`` row's ``start_s``/``end_s`` is Acting's claim about
+    how long a line takes to speak. Read against the line's own word count that
+    claim can be checked for plausibility: too many words too fast cannot be
+    spoken, and a short line stretched far past a natural pace usually means
+    the span is wrong, not the delivery. Never a refusal — pace is a
+    prompt-tuning signal for Motion/Whisper, not a structural fault, so this
+    only ever returns notes.
+    """
+    notes: list[str] = []
+    rows = acting.get("dialogue_ownership")
+    if not isinstance(rows, list):
+        return notes
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        dialogue_id = _text(row.get("dialogue_id"))
+        if not dialogue_id:
+            continue
+        start = _number(row.get("start_s"))
+        end = _number(row.get("end_s"))
+        if start is None or end is None:
+            continue
+        span = float(end) - float(start)
+        if span <= 0:
+            continue
+        text = texts.get(dialogue_id, "")
+        words = len([part for part in text.split() if part])
+        if words == 0:
+            continue
+        pace = words / span
+        if pace > _ACTING_PACE_FAST_WPS:
+            notes.append(
+                f"{dialogue_id}: {words} words over {span:.1f}s is {pace:.1f} w/s — "
+                "too fast to be spoken"
+            )
+        elif words >= _ACTING_PACE_SLOW_MIN_WORDS and pace < _ACTING_PACE_SLOW_WPS:
+            notes.append(
+                f"{dialogue_id}: {words} words over {span:.1f}s is {pace:.1f} w/s — "
+                "slower than speech; check the span"
+            )
+    return notes
+
+
+def video_agent_emit_notes(
+    store: Any,
+    agent_name: str,
+    subject: str | None,
+    value: dict[str, Any],
+    scope: str | None = None,
+    field: str | None = None,
+) -> list[str]:
+    """Advisory findings on a Video layer emit that has already passed validation.
+
+    Recorded beside the call, never a reason to refuse the patch. `field` names
+    which owned field `value` is; it defaults to the agent's first field.
+    """
+    if field is None:
+        owned = VIDEO_LAYER_FIELDS.get(agent_name, ())
+        field = owned[0] if owned else None
+    if field not in {"video_motion_plan_v2", "video_acting_plan_v2"} or not subject:
+        return []
+    try:
+        view, frames, opener = canonical_video_context(store, subject, scope)
+    except Exception:  # noqa: BLE001 - validation already reported this
+        return []
+    if field == "video_motion_plan_v2":
+        opener_fields = dict(opener.fields or {}) if opener is not None else {}
+        clip_plan = opener_fields.get("video_clip_plan_v2")
+        if not isinstance(clip_plan, dict):
+            return []
+        return [f"{agent_name}: {note}" for note in motion_plan_notes(value, clip_plan)]
+    texts = {
+        row["dialogue_id"]: row["text"]
+        for row in effective_dialogue_rows(view, subject, frames)
+    }
+    return [f"{agent_name}: {note}" for note in acting_pace_notes(value, texts)]
+
+
 def video_agent_emit_problems(
     store: Any,
     agent_name: str,
     subject: str | None,
     value: dict[str, Any],
     scope: str | None = None,
+    field: str | None = None,
 ) -> list[str]:
-    """Validate a candidate Video layer before it becomes predecessor state."""
+    """Validate a candidate Video layer before it becomes predecessor state.
+
+    `field` names which of the agent's owned fields this value is; it defaults
+    to the agent's first (only, for the planner) field.
+    """
+    if field is None:
+        owned = VIDEO_LAYER_FIELDS.get(agent_name, ())
+        field = owned[0] if owned else None
     if not subject:
         return [f"{agent_name}: layered video emit has no container subject"]
     try:
@@ -986,12 +1223,12 @@ def video_agent_emit_problems(
             f"{subject}: {type(exc).__name__}: {exc}"
         ]
 
-    if agent_name == "clip_planner_agent":
+    if field == "video_clip_plan_v2":
         return [
             f"{agent_name}: {problem}"
             for problem in _clip_plan_problems(value, frames)
         ]
-    if agent_name == "video_acting_agent":
+    if field == "video_acting_plan_v2":
         opener_fields = dict(opener.fields or {}) if opener is not None else {}
         clip_plan = opener_fields.get("video_clip_plan_v2")
         if not isinstance(clip_plan, dict):
@@ -1004,11 +1241,26 @@ def video_agent_emit_problems(
                 value, clip_plan, view, subject, frames
             )
         ]
+    if field == "video_motion_plan_v2":
+        opener_fields = dict(opener.fields or {}) if opener is not None else {}
+        clip_plan = opener_fields.get("video_clip_plan_v2")
+        if not isinstance(clip_plan, dict):
+            return [
+                f"{agent_name}: video_clip_plan_v2 is missing on the canonical opener"
+            ]
+        return [
+            f"{agent_name}: {problem}"
+            for problem in _motion_plan_problems(value, clip_plan, advisory=[])
+        ]
     return []
 
 
 __all__ = [
     "VIDEO_LAYER_FIELDS",
+    "_motion_plan_problems",
+    "acting_pace_notes",
+    "motion_plan_notes",
+    "video_agent_emit_notes",
     "VIDEO_LAYER_FORMATS",
     "VIDEO_LAYER_REQUIRES",
     "canonical_video_context",
