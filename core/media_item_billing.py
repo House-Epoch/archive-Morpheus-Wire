@@ -52,6 +52,11 @@ def _current_revision(project_dir: Path | str) -> str:
         return ""
 
 
+def _current_fence_token() -> str:
+    """The project execution fence token the worker handed this attempt."""
+    return str(os.getenv("MORPHEUSWIRE_PROJECT_FENCE_TOKEN") or "").strip()
+
+
 def _pipeline_job_id(project_id: str) -> str:
     context = get_current_context()
     job_key = (
@@ -457,9 +462,16 @@ async def reserve_media_item(
         root,
         durable_artifact_path,
     )
+    # The project execution fence token names this claim attempt. Only one
+    # attempt runs per project at a time, so a lease stamped with a different
+    # token was taken by an attempt that no longer runs (a redeploy killed it
+    # mid-render, live 2026-09-02 frame 14/18). That lease is recoverable at
+    # once; the 15-minute clock below stays for leases with no token.
+    fence_token = _current_fence_token()
     billing_metadata = {
         "authoring_revision": revision,
         "billing_mode": PER_ITEM_BILLING_MODE,
+        **({"fence_token": fence_token} if fence_token else {}),
         **({"artifact_path": artifact_path} if artifact_path else {}),
         **(
             {"preexisting_artifact_hash": preexisting_artifact_hash}
@@ -557,11 +569,20 @@ async def reserve_media_item(
                 }
             )
             return reserved
+        stored_token = str(stored_metadata.get("fence_token") or "").strip()
+        held_by_dead_attempt = bool(
+            fence_token and stored_token and stored_token != fence_token
+        )
         if not _stale_retry and (
             recover_interrupted_reservation
+            or held_by_dead_attempt
             or _reservation_is_stale(result.get("reserved_at"))
         ):
-            await reserved.release("stale_reservation_recovered")
+            await reserved.release(
+                "dead_attempt_reservation_recovered"
+                if held_by_dead_attempt
+                else "stale_reservation_recovered"
+            )
             return await reserve_media_item(
                 project_dir=root,
                 stage=stage,

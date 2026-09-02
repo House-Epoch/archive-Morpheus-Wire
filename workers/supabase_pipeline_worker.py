@@ -6735,6 +6735,11 @@ def _classify_failure_cause(
     # quarantined the job instead of naming the missing authorization.
     if "media execution authorization missing:" in joined_all:
         return "media_authorization_missing"
+    # A media item lease still held by an earlier attempt of this same job
+    # (the worker was redeployed mid-render). The lease is provably dead once
+    # the project fence has moved on; the retry recovers it. Never terminal.
+    if "mediaitemreservationbusy" in joined_all or "media item already reserved:" in joined_all:
+        return "media_reservation_busy"
     # Story Atom validates every provider tier needed by the selected waves
     # before making a call.  Keep missing credentials distinct from transient
     # provider/API failures: retries cannot heal configuration, and classifying
@@ -6883,6 +6888,11 @@ _AUTOMATIC_CHECKPOINT_RETRY_LIMITS: dict[str, int] = {
     # must not strand an otherwise durable generated clip. The checkpoint is
     # safe to resume, and another healthy worker may satisfy the dependency.
     "dialogue_check_failed": 2,
+    # Live 2026-09-02: a redeploy interrupted frame_generation at 14/18; the
+    # resumed attempt found one frame's lease still held by the killed
+    # attempt and the job ended `unknown`. The lease belongs to a fence token
+    # that no longer runs, so the retry reclaims it.
+    "media_reservation_busy": 2,
 }
 
 _RECOVERY_HISTORY_LIMIT = 12

@@ -1243,6 +1243,7 @@ def test_automatic_checkpoint_retry_policy_is_bounded_for_every_transient() -> N
         "replicate_api": 2,
         "xai_api": 2,
         "dialogue_check_failed": 2,
+        "media_reservation_busy": 2,
     }
     for cause, limit in worker._AUTOMATIC_CHECKPOINT_RETRY_LIMITS.items():
         counter_key = f"{cause}_retry_count"
