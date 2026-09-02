@@ -211,6 +211,32 @@ def _compact_storyatom_recovery(
     return compact_recovery(recovery)
 
 
+def _outline_lanes(project_dir: Path) -> list[dict[str, str]]:
+    """The authored ``lane_`` nodes: id, name and relation, in id order."""
+    try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        sa = open_story_atom_graph(project_dir)
+    except Exception:  # noqa: BLE001 - lanes are decoration on the outline
+        return []
+    lanes: list[dict[str, str]] = []
+    for node in sa.nodes("lane_"):
+        if not isinstance(node, dict):
+            continue
+        cid = str(node.get("cid") or node.get("id") or "").strip()
+        if not cid:
+            continue
+        lanes.append(
+            {
+                "cid": cid,
+                "name": str(node.get("name") or "").strip(),
+                "relation": str(node.get("relation") or "").strip(),
+            }
+        )
+    lanes.sort(key=lambda row: row["cid"])
+    return lanes
+
+
 def _build_dialogue_coverage(project_dir: Path) -> dict[str, Any] | None:
     """Story Atom's hop-by-hop line count, as something the studio can show.
 
@@ -226,6 +252,22 @@ def _build_dialogue_coverage(project_dir: Path) -> dict[str, Any] | None:
     one whose phase wrote no coverage) so the field simply stays empty rather
     than inventing a clean bill of health.
     """
+    # A Story Atom project answers from its packaged graph: every performable
+    # line, which picture delivers it, which clip owns it, and what was lost
+    # at which hop (pipeline/storyatom/dialogue_coverage.py). The vendor's
+    # hop-count file below only measured scene->panel->frame and shipped
+    # ``lost: 0`` for a film whose clips spoke two of six lines.
+    try:
+        from pipeline.storyatom.dialogue_coverage import coverage_for_project
+
+        coverage = coverage_for_project(project_dir)
+    except Exception:  # noqa: BLE001 - coverage is a read, never a reason to fail a snapshot
+        logger.warning("workspace_dialogue_coverage_failed dir=%s", project_dir, exc_info=True)
+        coverage = None
+    if coverage is not None and coverage.authored:
+        report = coverage.as_report()
+        report["url"] = _project_file_url(project_dir, _DIALOGUE_COVERAGE_REL)
+        return report
     path = project_dir / _DIALOGUE_COVERAGE_REL
     payload = load_json(path, None)
     if not isinstance(payload, dict) or not payload:
@@ -338,6 +380,11 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             scripts_packet = load_scripts_package(project_dir)
             outline_package = packet_snapshot(outline_packet)
             scripts_package = packet_snapshot(scripts_packet)
+            if outline_package is not None:
+                # Chronicle events name their lane by id; the lane's authored
+                # name ("present storm night", relation "prior") lives on the
+                # lane_ node. Carry it so the Outline can head each timeline.
+                outline_package["lanes"] = _outline_lanes(project_dir)
             outline_sockets = overlay_outline_sockets(outline_sockets, outline_packet)
         except Exception:  # noqa: BLE001 - packets must never blank the workspace
             logger.warning("storyatom_presentation_failed dir=%s", project_dir, exc_info=True)

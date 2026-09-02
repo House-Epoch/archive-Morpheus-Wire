@@ -1159,12 +1159,32 @@ export interface WorkspaceReports {
  * that can say it happened. `losses` carries one sentence per hop that lost or
  * duplicated lines, already severity-prefixed by the vendor.
  */
+export interface DialogueCoverageLine {
+  id: string;
+  parentId?: string;
+  speaker: string;
+  text: string;
+  clipId?: string;
+}
+
+/**
+ * Where every authored spoken line stands (pipeline/storyatom/dialogue_coverage.py):
+ * `authored` performable lines, `spoken` placed at `stage` ("frames" before video
+ * packaging, "clips" after), the `missing` ones nothing delivers, and `carried`
+ * lines a clip speaks off-screen because no frame delivered them.
+ */
 export interface DialogueCoverageReport {
   losses: string[];
   lost: number;
   stage: string;
   phase: string;
   url?: string | null;
+  authored?: number;
+  spoken?: number;
+  missing?: DialogueCoverageLine[];
+  carried?: DialogueCoverageLine[];
+  frameByLine?: Record<string, string>;
+  clipByLine?: Record<string, string>;
 }
 
 // GET /api/projects/:id/output — Stage 6 read model (web/workspace_output.py).
@@ -1477,6 +1497,12 @@ export interface OutlinePackageEvent {
 }
 
 /** Wave-3.5 `graph/outline_package.json` as the snapshot already loaded it. */
+export interface OutlinePackageLane {
+  cid?: string;
+  name?: string;
+  relation?: string;
+}
+
 export interface OutlinePackageSnapshot {
   available: boolean;
   format?: string;
@@ -1486,6 +1512,8 @@ export interface OutlinePackageSnapshot {
   synopsis?: StoryAtomPacketRecord[];
   arcs?: StoryAtomPacketRecord[];
   events?: OutlinePackageEvent[];
+  /** Authored `lane_` nodes: the timelines the chronicle events name. */
+  lanes?: OutlinePackageLane[];
   gaps?: StoryAtomPacketGap[];
 }
 

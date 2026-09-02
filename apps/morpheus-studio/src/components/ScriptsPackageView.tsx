@@ -1,152 +1,241 @@
-import { formatPacketValue, scriptsContainerTitle, scriptsFrameTitle } from '../lib/storyAtomPackets';
+import { humanizeStoryText } from '../lib/humanizeStoryText';
+import { formatPacketValue, scriptsContainerTitle } from '../lib/storyAtomPackets';
 import { useMorpheusStore } from '../store';
-import type { ScriptsPackageContainer, ScriptsPackageFrame, ScriptsPackageSnapshot } from '../types';
+import type {
+  DialogueCoverageReport,
+  ScriptsPackageContainer,
+  ScriptsPackageFrame,
+  ScriptsPackageSnapshot,
+  StoryAtomPacketRecord,
+} from '../types';
 import { PacketDialogueList } from './PacketDialogueList';
 import { PacketEntityPillRail } from './PacketEntityPillRail';
 import { PacketFields, PacketGaps, PacketPlain, PacketRecordList } from './PacketFields';
 
+/**
+ * The Script, read like a shooting script.
+ *
+ * Each scene is a heading; each frame is a numbered card whose headline is
+ * the picture's composition, followed by who is in it, the lines spoken on
+ * it as a script prints them, and the technical fields (staging, marks,
+ * bearing, light, weather, sound, motion) folded away until asked for.
+ * Ids in prose become names; ids stay on the elements as data.
+ */
+
+const PICTURE_LEAD_KEYS = ['composition', 'description', 'focus'];
+const PICTURE_HIDDEN = new Set([
+  'cid', 'tags', 'grain', 'extent', 'lane', 'lane_seq', 'run', 'guid', 'wave', 'authored_by',
+  'chr_id', 'evt_id', 'container_id', 'delivery_order', 'edges', 'composition', 'description',
+  'focus', 'shot', 'angle', 'view', 'location', 'cast_age_state', 'presence', 'prop_state',
+  'dialogue', 'palette_roles', 'position', 'living_world', 'sound', 'motion_phase',
+]);
+
+function packetNames(
+  containers: ScriptsPackageContainer[],
+  orphans: ScriptsPackageFrame[],
+  base: Record<string, string>,
+): Record<string, string> {
+  const names: Record<string, string> = {};
+  const frames = [...containers.flatMap((container) => container.frames || []), ...orphans];
+  for (const frame of frames) {
+    for (const row of [...(frame.bodies || []), ...(frame.extras || []), ...(frame.props || []), ...(frame.places || [])]) {
+      const cid = String(row.cid || '').trim();
+      const name = formatPacketValue(row.strings?.name);
+      if (cid && name && !names[cid]) names[cid] = name;
+    }
+  }
+  return { ...names, ...base };
+}
+
+function frameHeadline(frame: ScriptsPackageFrame, names: Record<string, string>): string {
+  const strings = frame.picture?.strings || {};
+  for (const key of PICTURE_LEAD_KEYS) {
+    const text = humanizeStoryText(formatPacketValue(strings[key]), names);
+    if (text) return text;
+  }
+  return humanizeStoryText(String(frame.cid || 'Frame'), names);
+}
+
+function frameShotLabel(frame: ScriptsPackageFrame): string {
+  const strings = frame.picture?.strings || {};
+  const shot = formatPacketValue(strings.shot);
+  const angle = formatPacketValue(strings.angle);
+  return [shot, angle].filter(Boolean).join(' · ');
+}
+
+function hasFields(value: Record<string, unknown> | undefined | null): boolean {
+  return Boolean(value && Object.keys(value).length);
+}
+
+export function DialogueCoverageBanner({ report }: { report?: DialogueCoverageReport | null }) {
+  if (!report || !report.authored) return null;
+  const lost = report.lost || 0;
+  const spoken = report.spoken ?? Math.max(0, report.authored - lost);
+  const carried = report.carried || [];
+  const stageCopy = report.stage === 'clips' ? 'spoken in clips' : 'placed on frames';
+  return (
+    <section
+      className={`dialogue-coverage-banner${lost ? ' dialogue-coverage-banner--lost' : ''}`}
+      data-testid="dialogue-coverage-banner"
+      data-lost={lost}
+    >
+      <div className="dialogue-coverage-summary">
+        <strong>{report.authored} lines authored</strong>
+        <span>{spoken} {stageCopy}</span>
+        {carried.length ? <span>{carried.length} carried off-screen</span> : null}
+        {lost ? <span className="dialogue-coverage-lost">{lost} not placed</span> : <span className="dialogue-coverage-ok">every line placed</span>}
+      </div>
+      {lost ? (
+        <ul className="dialogue-coverage-missing">
+          {(report.missing || []).map((row) => (
+            <li key={row.id}>
+              <span className="dialogue-coverage-speaker">{row.speaker}</span>
+              <span className="dialogue-coverage-text">“{row.text}”</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
+}
+
 function FrameCard({
   frame,
-  entityNames,
+  index,
+  names,
 }: {
   frame: ScriptsPackageFrame;
-  entityNames: Record<string, string>;
+  index: number;
+  names: Record<string, string>;
 }) {
   const chrEventId = formatPacketValue(frame.picture?.strings?.evt_id)
     || formatPacketValue(frame.picture?.strings?.chr_id);
+  const order = formatPacketValue(frame.picture?.strings?.delivery_order) || String(index + 1);
+  const shot = frameShotLabel(frame);
+  const technical: Array<[string, StoryAtomPacketRecord[] | Record<string, unknown> | string | null | undefined]> = [
+    ['Motion', frame.motion],
+    ['Staging', frame.staging],
+    ['Marks', frame.marks],
+    ['Bearing', frame.bearing],
+    ['Light', frame.light],
+    ['Weather', frame.weather],
+    ['Sound', frame.sound],
+  ];
+  const technicalRows = technical.filter(([, value]) =>
+    Array.isArray(value) ? value.length > 0 : typeof value === 'string' ? Boolean(value.trim()) : hasFields(value as Record<string, unknown>),
+  );
 
   return (
-    <article className="packet-frame" data-testid="scripts-package-frame" data-cid={frame.cid || ''}>
+    <article
+      className="packet-frame packet-frame--script"
+      data-testid="scripts-package-frame"
+      data-cid={frame.cid || ''}
+      data-chr-event={chrEventId}
+    >
       <header className="packet-frame-head">
         <div className="packet-frame-headline">
-          <span className="outline-artifact-kicker">{frame.kind || 'frame'}</span>
-          {chrEventId ? (
-            <span className="packet-chr-event packet-chr-event--head" data-testid="packet-chr-event">
-              {chrEventId}
-            </span>
-          ) : null}
+          <span className="packet-frame-number">F{order}</span>
+          {shot ? <span className="packet-frame-shot">{shot}</span> : null}
         </div>
-        <h4 className="packet-frame-title">{scriptsFrameTitle(frame)}</h4>
-        {frame.cid ? <p className="packet-cid">{frame.cid}</p> : null}
+        <h4 className="packet-frame-title">{frameHeadline(frame, names)}</h4>
       </header>
-      <PacketFields strings={frame.picture?.strings} />
+      <PacketFields strings={frame.picture?.strings} names={names} hide={PICTURE_HIDDEN} />
       <PacketEntityPillRail
         bodies={frame.bodies}
         extras={frame.extras}
         props={frame.props}
         places={frame.places}
-        names={entityNames}
+        names={names}
       />
-      <PacketDialogueList
-        rows={frame.dialogue}
-        names={entityNames}
-        chrEventId={chrEventId || undefined}
-      />
-      <PacketRecordList title="Motion" rows={frame.motion} />
-      {frame.staging ? (
-        <section className="packet-group" data-testid="packet-group-staging">
-          <h3 className="packet-group-title">Staging</h3>
-          <p className="story-brief-field-text">{frame.staging}</p>
-        </section>
+      <PacketDialogueList rows={frame.dialogue} names={names} chrEventId={chrEventId || undefined} compact />
+      {technicalRows.length ? (
+        <details className="packet-technical" data-testid="scripts-package-technical">
+          <summary>Technical · {technicalRows.map(([label]) => label.toLowerCase()).join(', ')}</summary>
+          <div className="packet-technical-body">
+            {technicalRows.map(([label, value]) => (
+              <section key={label} className="packet-group" data-testid={`packet-group-${label.toLowerCase()}`}>
+                <h3 className="packet-group-title">{label}</h3>
+                {Array.isArray(value) ? (
+                  <PacketRecordList title={label} rows={value} names={names} />
+                ) : (
+                  <PacketPlain value={value as Record<string, unknown> | string} names={names} />
+                )}
+              </section>
+            ))}
+          </div>
+        </details>
       ) : null}
-      <PacketRecordList title="Marks" rows={frame.marks} />
-      {frame.bearing && Object.keys(frame.bearing).length ? (
-        <section className="packet-group" data-testid="packet-group-bearing">
-          <h3 className="packet-group-title">Bearing</h3>
-          <PacketPlain value={frame.bearing} />
-        </section>
-      ) : null}
-      {frame.light && Object.keys(frame.light).length ? (
-        <section className="packet-group" data-testid="packet-group-light">
-          <h3 className="packet-group-title">Light</h3>
-          <PacketPlain value={frame.light} />
-        </section>
-      ) : null}
-      {frame.weather && Object.keys(frame.weather).length ? (
-        <section className="packet-group" data-testid="packet-group-weather">
-          <h3 className="packet-group-title">Weather</h3>
-          <PacketPlain value={frame.weather} />
-        </section>
-      ) : null}
-      {frame.sound && Object.keys(frame.sound).length ? (
-        <section className="packet-group" data-testid="packet-group-sound">
-          <h3 className="packet-group-title">Sound</h3>
-          <PacketPlain value={frame.sound} />
-        </section>
-      ) : null}
-      <PacketGaps gaps={frame.gaps} />
+      <PacketGaps gaps={frame.gaps} names={names} />
     </article>
   );
 }
 
 function ContainerCard({
   container,
-  entityNames,
+  names,
 }: {
   container: ScriptsPackageContainer;
-  entityNames: Record<string, string>;
+  names: Record<string, string>;
 }) {
+  const frames = container.frames || [];
   return (
     <article
-      className="packet-container"
+      className="packet-container packet-container--script"
       data-testid="scripts-package-container"
       data-cid={container.cid || ''}
     >
       <header className="packet-container-head">
-        <span className="outline-artifact-kicker">{container.kind || 'scene'}</span>
-        <h3 className="packet-container-title">{scriptsContainerTitle(container)}</h3>
-        {container.cid ? <p className="packet-cid">{container.cid}</p> : null}
+        <h3 className="packet-container-title">{humanizeStoryText(scriptsContainerTitle(container), names)}</h3>
+        <span className="packet-lane-count">{frames.length} frame{frames.length === 1 ? '' : 's'}</span>
       </header>
-      <PacketFields strings={container.strings} />
-      {(container.frames || []).map((frame, index) => (
-        <FrameCard
-          key={frame.cid || `${container.cid || 'container'}-${index}`}
-          frame={frame}
-          entityNames={entityNames}
-        />
-      ))}
-      <PacketGaps gaps={container.gaps} />
+      <PacketFields strings={container.strings} names={names} />
+      <div className="packet-frame-list">
+        {frames.map((frame, index) => (
+          <FrameCard
+            key={frame.cid || `${container.cid || 'container'}-${index}`}
+            frame={frame}
+            index={index}
+            names={names}
+          />
+        ))}
+      </div>
+      <PacketGaps gaps={container.gaps} names={names} />
     </article>
   );
 }
 
 export function ScriptsPackageView({ packet }: { packet: ScriptsPackageSnapshot }) {
   const entities = useMorpheusStore((state) => state.entities);
-  const entityNames = Object.fromEntries(
-    entities.map((entity) => [entity.id, entity.name || entity.id]),
+  const coverage = useMorpheusStore((state) => state.reports?.dialogueCoverage);
+  const containers = packet.containers || [];
+  const orphans = packet.orphans || [];
+  const names = packetNames(
+    containers,
+    orphans,
+    Object.fromEntries(entities.map((entity) => [entity.id, entity.name || entity.id])),
   );
 
   return (
-    <div className="packet-package" data-testid="scripts-package">
-      <header className="packet-package-head">
-        <span className="outline-artifact-kicker">Scripts package</span>
-        <h2 className="packet-package-title">Frame prompts</h2>
-        <p className="packet-package-copy">
-          Story Atom wrote these picture fields after the script waves. Each frame shows tagged entities, edged dialogue, and its source chronicle event.
-        </p>
-      </header>
-      <PacketRecordList title="Synopsis" rows={packet.synopsis} />
-      <PacketRecordList title="Arcs" rows={packet.arcs} />
-      {(packet.containers || []).map((container, index) => (
+    <div className="packet-package packet-package--script" data-testid="scripts-package">
+      <DialogueCoverageBanner report={coverage} />
+      {containers.map((container, index) => (
         <ContainerCard
           key={container.cid || `container-${index}`}
           container={container}
-          entityNames={entityNames}
+          names={names}
         />
       ))}
-      {(packet.orphans || []).length ? (
+      {orphans.length ? (
         <section className="packet-group" data-testid="scripts-package-orphans">
           <h3 className="packet-group-title">Unassigned pictures</h3>
-          {(packet.orphans || []).map((frame, index) => (
-            <FrameCard
-              key={frame.cid || `orphan-${index}`}
-              frame={frame}
-              entityNames={entityNames}
-            />
-          ))}
+          <div className="packet-frame-list">
+            {orphans.map((frame, index) => (
+              <FrameCard key={frame.cid || `orphan-${index}`} frame={frame} index={index} names={names} />
+            ))}
+          </div>
         </section>
       ) : null}
-      <PacketGaps gaps={packet.gaps} />
+      <PacketGaps gaps={packet.gaps} names={names} />
     </div>
   );
 }
