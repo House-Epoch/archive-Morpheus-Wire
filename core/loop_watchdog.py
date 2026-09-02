@@ -121,6 +121,9 @@ class LoopWatchdog:
         self._loop_thread_ident = threading.get_ident()
         self._last_beat_serviced = self._clock()
         self._pending_since = None
+        # CPU is measured from the last serviced beat, so a report says what
+        # the process burned during the lag itself, not since the last report.
+        self._cpu_at_last_beat = _cpu_seconds()
         if self._stall_reported_at is not None:
             log_event(
                 self._logger,

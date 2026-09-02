@@ -753,8 +753,13 @@ _SUMMARY_CACHE_TTL_SECONDS = max(
 _SUMMARY_BUILD_TIMEOUT_SECONDS = max(
     0.5, float(os.getenv("MORPHEUSWIRE_LIST_SUMMARY_BUILD_TIMEOUT_SECONDS") or "4")
 )
+# Summary builds are CPU-bound JSON work that holds the GIL; two at a time
+# keeps the event loop responsive (the watchdog saw the loop starve at three).
 _SUMMARY_BUILD_CONCURRENCY = max(
-    1, int(os.getenv("MORPHEUSWIRE_LIST_SUMMARY_BUILD_CONCURRENCY") or "3")
+    1, int(os.getenv("MORPHEUSWIRE_LIST_SUMMARY_BUILD_CONCURRENCY") or "2")
+)
+_SUMMARY_LIST_BUDGET_SECONDS = max(
+    0.5, float(os.getenv("MORPHEUSWIRE_LIST_SUMMARY_BUDGET_SECONDS") or "5")
 )
 _SUMMARY_CACHE_MAX_SIZE = 400
 _summary_cache: dict[str, tuple[float, str, dict[str, Any]]] = {}
@@ -829,17 +834,21 @@ async def _disk_summaries_off_loop(
 
     semaphore = asyncio.Semaphore(_SUMMARY_BUILD_CONCURRENCY)
 
+    def _build(row: dict[str, Any], project_id: str, project_dir: Path) -> dict[str, Any]:
+        summary = deps.build_project_summary_scoped(owner_user_id, project_id, user_project_row=row)
+        if isinstance(summary, dict):
+            # Whether durable Story Atom gates may correct this row is decided
+            # here, in the same thread, so the listing loop never opens a
+            # graph on the event loop (the second stall the watchdog named).
+            summary["_storyAtomActive"] = _active_story_atom_project(project_dir)
+        return summary
+
     async def _one(row: dict[str, Any], project_dir: Path) -> None:
         project_id = str(row.get("id") or "")
         async with semaphore:
             try:
                 summary = await asyncio.wait_for(
-                    asyncio.to_thread(
-                        deps.build_project_summary_scoped,
-                        owner_user_id,
-                        project_id,
-                        user_project_row=row,
-                    ),
+                    asyncio.to_thread(_build, row, project_id, project_dir),
                     timeout=_SUMMARY_BUILD_TIMEOUT_SECONDS,
                 )
             except HTTPException:
@@ -865,8 +874,21 @@ async def _disk_summaries_off_loop(
             _remember_disk_summary(owner_user_id, row, project_dir, summary)
             out[project_id] = summary
 
-    await asyncio.gather(*(_one(row, project_dir) for row, project_dir in pending))
-    return out
+    # One wall clock for the whole page. Cards not built in time render from
+    # their durable rows now; their builds keep running to warm the cache for
+    # the next poll instead of being cancelled and started over.
+    tasks = [asyncio.ensure_future(_one(row, project_dir)) for row, project_dir in pending]
+    done, still_running = await asyncio.wait(tasks, timeout=_SUMMARY_LIST_BUDGET_SECONDS)
+    if still_running:
+        deps.gateway_log(
+            logging.INFO,
+            "bridge_list_projects_summary_budget_exhausted",
+            owner_user_id=owner_user_id,
+            built=len(done),
+            deferred=len(still_running),
+            budget_s=_SUMMARY_LIST_BUDGET_SECONDS,
+        )
+    return dict(out)
 
 
 def summary_from_row(
@@ -1610,7 +1632,7 @@ async def bridge_list_projects(
         # apply the same rule to the response so the customer-facing status
         # never trails the authoritative checkpoint.
         reconcile_revoked_storyatom_checkpoint = (
-            _active_story_atom_project(project_dir)
+            bool(summary.pop("_storyAtomActive", False))
             and not _row_checkpoint_matches_approval_frontier(row)
         )
         if reconcile_revoked_storyatom_checkpoint:

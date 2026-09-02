@@ -2737,3 +2737,57 @@ def test_deferrable_variant_placeholder_requires_a_parent_and_a_variant_kind() -
         )
         is False
     )
+
+
+@pytest.mark.asyncio
+async def test_a_line_the_pictures_carry_is_spoken_even_when_the_package_forgot_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The chronicle owns the words; a package with empty acting rows must not silence them."""
+    monkeypatch.delenv("REPLICATE_API_TOKEN", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("WHISPER_API_KEY", raising=False)
+    project, revision = _stage_text_only_clip_project(tmp_path)
+    graph_dir = project / "story_atom" / "handoff" / "graph"
+    (graph_dir / "project_graph.json").write_text(
+        json.dumps(
+            {
+                "nodes": [
+                    {"cid": "cast_ren", "type": "cast", "fields": {"cid": "cast_ren", "name": "Ren"}},
+                    {"cid": "dlg_0001", "type": "dlg", "fields": {"cid": "dlg_0001", "speaker": "cast_ren", "line": "Stay.", "mode": "quoted"}},
+                    {
+                        "cid": "spk_dlg_0001_0001",
+                        "type": "speech_tag",
+                        "fields": {"parent": "dlg_0001", "speaker": "cast_ren", "text": "Stay.", "chunk_index": 1, "chunk_count": 1},
+                    },
+                    {
+                        "cid": "frame_scene_0001_0001",
+                        "type": "frame",
+                        "fields": {"cid": "frame_scene_0001_0001", "container_id": "scene_0001", "dialogue": ["spk_dlg_0001_0001"]},
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    seen: dict[str, object] = {}
+
+    async def generate(name: str, payload: object) -> object:
+        seen["dialogue"] = payload.dialogue_text
+        out = project / "provider-stage" / "clip.mp4"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"mp4")
+        return SimpleNamespace(video_path=out)
+
+    report = await execute_packages(
+        project,
+        generate=generate,
+        kinds=["clip"],
+        scope="short-film",
+        expected_authoring_revision=revision,
+        current_authoring_revision=revision,
+    )
+
+    assert report.rendered
+    assert seen["dialogue"] == 'Ren: "Stay."'

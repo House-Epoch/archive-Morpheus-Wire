@@ -46,6 +46,11 @@ from pipeline.handlers.reference_pack import cast_reference_sheet
 from pipeline.media_style import compose_generation_prompt
 from pipeline.video_clip_preset import lead_with_video_clip_prefix
 from pipeline.storyatom.graph_operations import execute_graph_reference_operations
+from pipeline.storyatom.packages.dialogue_fallback import (
+    GraphLine,
+    append_graph_lines,
+    graph_dialogue_gap,
+)
 from pipeline.storyatom.packages.clip_runtime import (
     VIDEO_V2_PROVIDER_PRESET,
     _direction_is_timestamped_prose,
@@ -1088,6 +1093,20 @@ def _primary_clip_duration(package: dict[str, Any]) -> int:
     return clip_runtime_spec(package).duration_s
 
 
+def _graph_dialogue_gap_for_clip(root: Path, spec: Any) -> list[GraphLine]:
+    """Authored lines on the clip's pictures that the package does not own."""
+    try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        graph = open_story_atom_graph(root)
+        if not graph.ready:
+            return []
+        return graph_dialogue_gap(graph, spec.frame_ids, spec.dialogue_ids)
+    except Exception as exc:  # noqa: BLE001 - the package still renders; the gap read is advisory
+        LOGGER.warning("clip_dialogue_graph_fallback_unavailable clip=%s error=%s", spec.clip_id, exc)
+        return []
+
+
 def _enrich_clip_package(
     root: Path,
     package: dict[str, Any],
@@ -2058,6 +2077,17 @@ async def execute_planned_item(
                 v2=True,
                 voices_by_cast=_voices_by_cast(package),
                 include_performance=True,
+            )
+        if spec.is_v2:
+            # The chronicle is the authority on which words a picture carries.
+            # A package whose acting rows own fewer lines than its pictures
+            # deliver would render a silent clip for a scripted line; append
+            # the authored words, and log that the package fell short.
+            primary_dialogue = append_graph_lines(
+                primary_dialogue,
+                _graph_dialogue_gap_for_clip(root, spec),
+                project_dir=root,
+                clip_id=spec.clip_id,
             )
         payload = VideoClipInput(
             frame_id=spec.primary_frame_id,
