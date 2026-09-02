@@ -1021,3 +1021,125 @@ __all__ = [
     "video_agent_emit_problems",
     "video_agent_intake_problems",
 ]
+
+
+# --------------------------------------------------------------------------- #
+# Carried speech placement
+# --------------------------------------------------------------------------- #
+
+def _chrono_position_index(view: Any) -> dict[str, tuple[int, int]]:
+    """``chr_`` id -> (lane index, position in lane), from authored lane order."""
+    index: dict[str, tuple[int, int]] = {}
+    for lane_index, ordered in enumerate(_lane_ordered_chronology(view).values()):
+        for position, cid in enumerate(ordered):
+            index.setdefault(cid, (lane_index, position))
+    return index
+
+
+def _line_chrono_ids(view: Any) -> dict[str, str]:
+    """Speech id -> the ``chr_`` whose ``dialogue[]`` carries it (wave 3 closure)."""
+    out: dict[str, str] = {}
+    for node in view.nodes(prefix="chr_"):
+        fields = dict(node.fields or {})
+        for cid in _ids([fields.get("dialogue"), fields.get("dialogue_ids")], "spk_", "dlg_", "dlgx_"):
+            out.setdefault(cid, node.cid)
+    for node in view.nodes(prefix="dlgx_"):
+        chr_id = _text(dict(node.fields or {}).get("chr_id"))
+        if chr_id:
+            out.setdefault(node.cid, chr_id)
+    return out
+
+
+def _frame_chrono_ids(view: Any, frame: Any) -> list[str]:
+    """The ``chr_`` events a picture depicts: its own citation, or its beat's source events."""
+    fields = dict(getattr(frame, "fields", None) or {})
+    found = list(_cited_chrono_ids(fields))
+    phase = _text(fields.get("motion_phase"))
+    if phase.startswith("mov_chr_"):
+        found.append("chr_" + phase.split("mov_chr_", 1)[1].split("_", 1)[0])
+    evt_id = _text(fields.get("evt_id"))
+    event = view.node(evt_id) if evt_id else None
+    if event is not None:
+        event_fields = dict(event.fields or {})
+        found.extend(_cited_chrono_ids(event_fields))
+        for edge in event_fields.get("edges") or []:
+            if isinstance(edge, dict) and _text(edge.get("type")) == "belongs_to":
+                beat = view.node(_text(edge.get("to")))
+                if beat is not None:
+                    beat_fields = dict(beat.fields or {})
+                    found.extend(_ids([beat_fields.get("source_events"), beat_fields.get("chr_ids")], "chr_"))
+                    found.extend(_cited_chrono_ids(beat_fields))
+    seen: set[str] = set()
+    return [cid for cid in found if cid.startswith("chr_") and not (cid in seen or seen.add(cid))]
+
+
+def complete_clip_speech(
+    view: Any,
+    subject: str,
+    frames: list[Any],
+    clip_rows: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Return the planner clips with every effective line placed in exactly one.
+
+    Clip Planner reads the pictures, and a picture only names the speech its
+    own event delivers, so the lines carried into this container from
+    unwrapped events (see :func:`unwrapped_chrono_ids_in_span`) reached
+    ``effective_dialogue`` but no ``speech[]``. Acting then honoured the clip
+    ledger and left them unowned, and the container failed intake for the
+    very lines the carry existed to save (live 2026-09-02, wave 10, 17 lines).
+
+    This is mechanical placement of a pointer the chronicle already wrote:
+    each missing line goes to the clip whose depicted moment is the latest one
+    at or before the line's own moment in lane order, or the first clip when
+    nothing precedes it. Rows are marked ``carried_from`` so the actors know
+    the line is spoken during that clip though no picture depicts its moment.
+    Existing rows are never moved, reordered or duplicated.
+    """
+    speech_ids = list(effective_speech_tags(view, subject, frames))
+    if not speech_ids or not clip_rows:
+        return clip_rows
+    placed: set[str] = set()
+    for row in clip_rows:
+        for entry in row.get("speech") or []:
+            if isinstance(entry, dict):
+                placed.add(_text(entry.get("dialogue_id")))
+            elif isinstance(entry, str):
+                placed.add(entry.strip())
+    missing = [cid for cid in speech_ids if cid not in placed]
+    if not missing:
+        return clip_rows
+
+    positions = _chrono_position_index(view)
+    line_chr = _line_chrono_ids(view)
+    frames_by_id = {getattr(frame, "cid", ""): frame for frame in frames}
+
+    def clip_position(row: dict[str, Any]) -> tuple[int, int] | None:
+        best: tuple[int, int] | None = None
+        for entry in row.get("frames") or []:
+            frame_id = _text(entry.get("frame_id")) if isinstance(entry, dict) else _text(entry)
+            frame = frames_by_id.get(frame_id)
+            if frame is None:
+                continue
+            for chr_id in _frame_chrono_ids(view, frame):
+                position = positions.get(chr_id)
+                if position is not None and (best is None or position > best):
+                    best = position
+        return best
+
+    clip_positions = [clip_position(row) for row in clip_rows]
+    completed = [dict(row, speech=list(row.get("speech") or [])) for row in clip_rows]
+    for cid in missing:
+        line_position = positions.get(line_chr.get(cid, ""))
+        target = 0
+        if line_position is not None:
+            for index, position in enumerate(clip_positions):
+                if position is not None and position[0] == line_position[0] and position <= line_position:
+                    target = index
+        completed[target]["speech"].append(
+            {
+                "dialogue_id": cid,
+                "segment": "primary",
+                "carried_from": line_chr.get(cid, ""),
+            }
+        )
+    return completed

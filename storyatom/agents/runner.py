@@ -40,6 +40,7 @@ from storyatom.llm.client import (
 from storyatom.package.video_contract import (
     VIDEO_LAYER_FORMATS,
     canonical_video_context,
+    complete_clip_speech,
     effective_dialogue_rows,
     effective_speech_tags,
     ensure_video_plan_mailbox,
@@ -207,6 +208,11 @@ def _video_execution_ledger(
             ),
         )
     ]
+    # Lines carried in from unwrapped events reached effective_dialogue but no
+    # picture named them, so Clip Planner speech[] left them out and Acting
+    # then honoured that ledger. Place them mechanically before either actor
+    # reads the budgets, so ownership and effective_dialogue can agree.
+    clip_rows = complete_clip_speech(view, subject, pictures, clip_rows)
     clip_budgets = [
         {
             "clip_id": row.get("clip_id"),
@@ -299,7 +305,12 @@ def _video_execution_ledger(
     elif agent_name == "video_acting_agent":
         lines.append(
             "Acting invariant: dialogue_ownership ids must equal effective_dialogue ids "
-            "exactly once. Spoken end_s may run past the planner duration."
+            "exactly once. Spoken end_s may run past the planner duration. Every "
+            "effective_dialogue id already sits in exactly one clip_budgets[].speech[]; "
+            "a speech row marked carried_from is a line spoken during that clip "
+            "although no picture depicts its moment (its event was not selected for a "
+            "frame). Own it in that clip, in order, as off-screen or reaction-covered "
+            "speech; never omit it."
         )
     elif agent_name == "video_motion_agent":
         lines.append(
