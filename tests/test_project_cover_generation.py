@@ -2127,6 +2127,27 @@ def test_project_cover_retries_then_keeps_a_valid_png(tmp_path: Path) -> None:
     assert (tmp_path / "reports" / "project_cover.png").stat().st_size >= MIN_VALID_SIZE
 
 
+def test_project_cover_normalizes_provider_jpeg_bytes_to_png(tmp_path: Path) -> None:
+    def jpeg_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        out_path = Path(cmd[cmd.index("--out") + 1])
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (768, 1024), (70, 40, 20)).save(out_path, format="JPEG", quality=95)
+        return subprocess.CompletedProcess(cmd, returncode=0, stdout="ok", stderr="")
+
+    generate_project_cover_art(
+        tmp_path,
+        dry_run=False,
+        context=_cover_context(tmp_path, jpeg_stream_subprocess),
+    )
+
+    cover_path = tmp_path / "reports" / "project_cover.png"
+    with Image.open(cover_path) as image:
+        assert image.format == "PNG"
+        assert image.size == (768, 1024)
+    meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
+    assert meta["generationStatus"] == "generated"
+
+
 def test_sync_project_cover_outputs_stamps_listing_url(tmp_path: Path, monkeypatch) -> None:
     cover = tmp_path / "reports" / "project_cover.png"
     cover.parent.mkdir(parents=True)

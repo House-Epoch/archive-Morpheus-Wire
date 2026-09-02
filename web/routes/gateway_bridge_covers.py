@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -14,6 +15,7 @@ from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from PIL import Image, ImageDraw, ImageFont
 
+from media.image_formats import normalize_png_file
 from web.sidecar_upload_helpers import record_cover_upload_meta, save_cover_upload_as_png
 
 
@@ -77,6 +79,95 @@ def bridge_cover_is_valid(project_dir: Path) -> bool:
         return True
     except (OSError, ValueError):
         return False
+
+
+async def normalize_stored_bridge_cover(
+    project_id: str,
+    project_dir: Path,
+    persistence: Any,
+    *,
+    deps: GatewayBridgeCoverDependencies,
+) -> bool:
+    """Hydrate and repair a legacy cover whose extension and bytes disagree.
+
+    Older image-provider responses could contain JPEG bytes at the canonical
+    ``reports/project_cover.png`` path. On the first read from a fresh web pod,
+    pull just that object, normalize it atomically, and replace the stored
+    object before issuing a signed URL. Healthy local PNGs take the fast path.
+    """
+    rel_path = "reports/project_cover.png"
+    cover_path = project_dir / rel_path
+    if not cover_path.is_file():
+        try:
+            row = await persistence.get_asset_by_rel_path(project_id, rel_path)
+            if not isinstance(row, dict):
+                return False
+            bucket = str(row.get("storage_bucket") or "").strip()
+            object_path = str(row.get("storage_object_path") or "").strip()
+            if not bucket or not object_path:
+                return False
+            content = await persistence.download_storage_object(bucket, object_path)
+            cover_path.parent.mkdir(parents=True, exist_ok=True)
+            temp_path: Path | None = None
+            try:
+                with tempfile.NamedTemporaryFile(
+                    dir=cover_path.parent,
+                    prefix=f".{cover_path.name}.",
+                    suffix=".download",
+                    delete=False,
+                ) as handle:
+                    handle.write(content)
+                    temp_path = Path(handle.name)
+                os.replace(temp_path, cover_path)
+                temp_path = None
+            finally:
+                if temp_path is not None:
+                    temp_path.unlink(missing_ok=True)
+        except Exception as exc:  # noqa: BLE001 - signed-url fallback remains available
+            deps.gateway_log(
+                logging.WARNING,
+                "bridge_cover_format_hydrate_failed",
+                project_id=project_id,
+                error=str(exc)[:300],
+            )
+            return False
+
+    try:
+        normalized = normalize_png_file(cover_path)
+    except (OSError, ValueError) as exc:
+        deps.gateway_log(
+            logging.WARNING,
+            "bridge_cover_format_invalid",
+            project_id=project_id,
+            error=str(exc)[:300],
+        )
+        return False
+    if not normalized:
+        return False
+
+    try:
+        await persistence.ensure_asset_synced(
+            project_dir,
+            rel_path,
+            local_path=cover_path,
+            metadata={"source": "bridge_cover_format_repair", "status": "normalized_png"},
+        )
+    except Exception as exc:  # noqa: BLE001 - local FileResponse remains safe and correct
+        deps.gateway_log(
+            logging.WARNING,
+            "bridge_cover_format_sync_failed",
+            project_id=project_id,
+            error=str(exc)[:300],
+        )
+        return False
+
+    deps.gateway_log(
+        logging.INFO,
+        "bridge_cover_format_repaired",
+        project_id=project_id,
+        cover_path=str(cover_path),
+    )
+    return True
 
 
 def bridge_cover_heal_allowed(project_dir: Path, *, deps: GatewayBridgeCoverDependencies) -> bool:
@@ -614,6 +705,21 @@ async def bridge_project_cover(
 
     persistence = deps.get_assets_persistence(None)
     if persistence is not None:
+        cover_was_normalized = await normalize_stored_bridge_cover(
+            project_id,
+            project_dir,
+            persistence,
+            deps=deps,
+        )
+        if cover_was_normalized:
+            # Serve the repaired local bytes for this request. Even if the
+            # best-effort Storage replacement failed, the browser receives a
+            # real PNG rather than being redirected to the stale JPEG object.
+            return FileResponse(
+                project_dir / "reports" / "project_cover.png",
+                media_type="image/png",
+                headers={"Cache-Control": COVER_REDIRECT_CACHE_CONTROL},
+            )
         try:
             signed_url = await persistence.get_signed_url_for_rel_path(
                 project_dir,

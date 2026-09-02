@@ -394,3 +394,43 @@ def test_bridge_project_cover_missing_returns_empty_response(tmp_path: Path) -> 
     )
 
     assert response.status_code == 204
+
+
+def test_bridge_project_cover_repairs_stored_jpeg_before_response(tmp_path: Path) -> None:
+    calls: dict[str, Any] = {}
+    deps = _deps(tmp_path, calls)
+    raw = BytesIO()
+    Image.new("RGB", (896, 1200), (25, 55, 85)).save(raw, format="JPEG", quality=92)
+
+    class _Persistence:
+        async def get_asset_by_rel_path(self, project_id, rel_path):
+            assert project_id == "project_1"
+            assert rel_path == "reports/project_cover.png"
+            return {"storage_bucket": "projects", "storage_object_path": "covers/project_1.png"}
+
+        async def download_storage_object(self, bucket, object_path):
+            assert (bucket, object_path) == ("projects", "covers/project_1.png")
+            return raw.getvalue()
+
+        async def ensure_asset_synced(self, project_dir, rel_path, **kwargs):
+            calls["synced"] = (project_dir, rel_path, kwargs)
+
+        async def get_signed_url_for_rel_path(self, project_dir, rel_path):
+            return "https://storage.example/repaired-cover"
+
+    deps = replace(deps, get_assets_persistence=lambda _client: _Persistence())
+
+    import asyncio
+
+    response = asyncio.run(
+        gateway_bridge_covers.bridge_project_cover("project_1", object(), deps=deps)
+    )
+
+    assert response.status_code == 200
+    assert response.media_type == "image/png"
+    cover_path = tmp_path / "owner_1" / "project_1" / "reports" / "project_cover.png"
+    with Image.open(cover_path) as image:
+        assert image.format == "PNG"
+        assert image.size == (896, 1200)
+    assert calls["synced"][1] == "reports/project_cover.png"
+    assert calls["synced"][2]["metadata"]["status"] == "normalized_png"

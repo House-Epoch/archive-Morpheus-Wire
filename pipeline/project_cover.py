@@ -17,6 +17,7 @@ from typing import Any, Callable
 
 from PIL import Image, ImageDraw, ImageFont
 
+from media.image_formats import normalize_png_file
 from media.paths import (
     cast_composite_candidates,
     cast_variant_path,
@@ -2553,6 +2554,11 @@ def generate_project_cover_art(
                 if str(part or "").strip()
             )
             cover_valid = cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE
+            if cover_valid:
+                try:
+                    normalize_png_file(cover_path)
+                except (OSError, ValueError):
+                    cover_valid = False
             if cover_valid:
                 break
             if attempt < PROJECT_COVER_GENERATE_ATTEMPTS:
