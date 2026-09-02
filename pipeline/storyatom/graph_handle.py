@@ -1520,8 +1520,20 @@ class StoryAtomGraph:
         except Exception:  # noqa: BLE001 - unpackaged projects keep the graph walk
             packaged_clip_ids = None
 
+        leftover_clip_ids: set[str] = set()
+        try:
+            from pipeline.storyatom.packages.planner import leftover_video_v2_clip_ids
+
+            leftover_clip_ids = leftover_video_v2_clip_ids(self.project_dir)
+        except Exception:  # noqa: BLE001 - leftover exclusion is advisory
+            leftover_clip_ids = set()
+
         if packaged_clip_ids is not None:
-            clip_units = list(packaged_clip_ids)
+            clip_units = [
+                clip_id
+                for clip_id in packaged_clip_ids
+                if clip_id not in leftover_clip_ids
+            ]
             rendered_clip_units = [
                 clip_id
                 for clip_id in clip_units

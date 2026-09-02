@@ -153,7 +153,19 @@ def main(argv: list[str] | None = None) -> int:
         report = asyncio.run(_run(args))
         print(json.dumps(report, indent=2, ensure_ascii=False), flush=True)
         leftover = report.get("leftover") if isinstance(report.get("leftover"), list) else []
-        return 0 if not report.get("failed") and not leftover else 1
+        failed = report.get("failed") if isinstance(report.get("failed"), list) else []
+        leftover_ids = {
+            str(item).strip() for item in leftover if str(item).strip()
+        }
+        genuine_failed = [
+            item
+            for item in failed
+            if not (
+                isinstance(item, dict)
+                and str(item.get("id") or "").strip() in leftover_ids
+            )
+        ]
+        return 0 if not genuine_failed else 1
     finally:
         try:
             from core.usage_tracking import flush_usage_tracker_sync

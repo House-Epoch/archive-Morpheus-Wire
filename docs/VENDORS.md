@@ -113,13 +113,20 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Tracks **`main`** @ `bea10177974c728a9229947e09636665d2b00c7f`. Bump via
+- Tracks **`main`** @ `8d933f78a118e957351e9d37472587ab99ab1b7a`. Bump via
   `python scripts/bump_story_atom.py` after checking out the vendor sha.
 
-  `bea1017` (current story-atom main) makes the video plan frame aligned:
+  `8d933f7` (current story-atom main) merges Clip Acting and Motion into one
+  `video_performance_agent`, validates Motion/speech contracts, and keeps the
+  on-screen-text clause in the performance reasoning seat. Live video_generation
+  no longer dies on a structurally unreadable `video_acting_agent` wave while
+  Motion is a separate call. Morpheus still consumes packaged leaves and does
+  not invent story meaning.
+
+  `bea1017` makes the video plan frame aligned:
   exactly one ordered clip per approved frame, 2–10 second primary durations,
-  and a 2-second preference for quick visual beats. Planner, Acting, and Motion
-  receive the same rendered storyboard context; validation fails closed on
+  and a 2-second preference for quick visual beats. Planner and the performance
+  agent receive the same rendered storyboard context; validation fails closed on
   multi-frame clips. Morpheus still consumes packaged leaves and does not
   invent story meaning.
 

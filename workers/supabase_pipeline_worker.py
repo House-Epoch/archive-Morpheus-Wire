@@ -11643,6 +11643,11 @@ async def _run_claimed_job_body(
                         "resolutionAction": "top_up_and_retry",
                     }
                 )
+            if failure_cause == "waiting_for_story_atom":
+                # Leftover clip waits are not a repeating crash. Counting them
+                # toward the breaker quarantined live video jobs after two
+                # sibling-safe produces (2026-09-02 dialogue_stress_0902).
+                failure_payload["circuit_breaker"] = existing_breaker
             if failure_cause in {
                 "authoring_revision_mismatch",
                 "authoring_revision_replan_required",

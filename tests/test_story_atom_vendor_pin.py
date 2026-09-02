@@ -326,7 +326,7 @@ def test_video_agents_refuse_on_screen_text() -> None:
     """The pin must carry the no-overlay clause on every video thinking file.
 
     The clip preset forbids burned-in type at the provider boundary. That is
-    not enough if the motion agent is still allowed to write ``during dlg_``
+    not enough if the performance agent is still allowed to write ``during dlg_``
     timestamps as if they belong in the picture. Production clones the pin,
     so a bump that drops this section ships the leak again.
     """
@@ -337,19 +337,16 @@ def test_video_agents_refuse_on_screen_text() -> None:
         / "agent_prompts"
         / "agents"
     )
-    if not (prompts / "video_motion_agent" / "3_thinking.md").is_file():
+    if not (prompts / "video_performance_agent" / "3_thinking.md").is_file():
         pytest.skip("story-atom submodule is not checked out in this tree")
     for agent in (
         "clip_planner_agent",
-        "video_acting_agent",
-        "video_motion_agent",
+        "video_performance_agent",
     ):
         thinking = (prompts / agent / "3_thinking.md").read_text(encoding="utf-8")
         role = (prompts / agent / "1_role.md").read_text(encoding="utf-8")
         combined = f"{role}\n{thinking}".lower()
         assert "timestamp" in combined, agent
-        # Planner kept the original heading. Motion and Acting #3dfd617
-        # moved the no-overlay rule into role text or a labels rewrite.
         has_heading = "Nothing you author is on-screen text" in thinking
         has_motion_rewrite = (
             "timestamps as visible content" in thinking
@@ -358,6 +355,7 @@ def test_video_agents_refuse_on_screen_text() -> None:
         has_role_firewall = (
             "never on-screen content" in role.lower()
             or "scheduling metadata is never on-screen" in role.lower()
+            or "nothing you author is on-screen text" in role.lower()
         )
         assert has_heading or has_motion_rewrite or has_role_firewall, agent
     planner = (prompts / "clip_planner_agent" / "3_thinking.md").read_text(encoding="utf-8")
@@ -368,7 +366,8 @@ def test_video_agents_refuse_on_screen_text() -> None:
     assert "location_reference" in emit
     assert "exactly one frame" in planner.lower()
     assert "exactly one" in emit.lower() and "frame" in emit.lower()
-    acting_role = (prompts / "video_acting_agent" / "1_role.md").read_text(encoding="utf-8")
-    assert "never on-screen content" in acting_role.lower()
-    motion_role = (prompts / "video_motion_agent" / "1_role.md").read_text(encoding="utf-8")
-    assert "scheduling metadata is never on-screen" in motion_role.lower()
+    performance_role = (prompts / "video_performance_agent" / "1_role.md").read_text(
+        encoding="utf-8"
+    )
+    assert "nothing you author is on-screen text" in performance_role.lower()
+    assert "scheduling metadata is never on-screen" in performance_role.lower()

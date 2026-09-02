@@ -525,20 +525,20 @@ class EnsembleMediaRuntime:
                 preflight.expected.append(item.identity)
         if chargeable:
             for item in waiting_items:
-                # Live 0824: four clips bound orb_* as location_reference.
-                # Story Atom correctly left them not provider_ready. Ready
-                # siblings still render. Produce leftover-errors after the
-                # payable set so the video gate stays closed.
+                # Live 0824/0902: leftover Video v2 clips stay not
+                # provider_ready. Ready siblings still render. The leftover is
+                # a warning, not a job failure, so the video gate can open on
+                # the rendered set.
                 preflight.skipped.append(item.identity)
                 preflight.deferred.append(item.identity)
                 preflight.notes.append(item.why())
-                if operation == "video_generation":
-                    preflight.fail(
-                        item.identity,
-                        f"waiting_for_story_atom ({item.reason})",
-                    )
         else:
+            delivered_siblings = bool(preflight.skipped)
             for item in waiting_items:
+                if operation == "video_generation" and delivered_siblings:
+                    preflight.deferred.append(item.identity)
+                    preflight.notes.append(item.why())
+                    continue
                 preflight.fail(
                     item.identity,
                     (

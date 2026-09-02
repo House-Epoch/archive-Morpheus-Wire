@@ -33,6 +33,17 @@ def stage_allows_deferred_authoring_spend(
     )
     # Unreadable/unpriceable authority is not evidence that a family is absent.
     verdict.raise_if_unpriceable(stage)
+    if str(stage or "").strip() == "clips":
+        # Incomplete clip packages often exist before waves 9-11 finish. Binding
+        # the clips voucher to that revision then fail-closes when the authoring
+        # child publishes a new fingerprint (live 2026-09-02 dialogue_stress).
+        # Keep the first-run defer until every current clip is provider-ready.
+        from pipeline.storyatom.adapter import stage_video_complete
+
+        try:
+            return not stage_video_complete(project_dir)
+        except Exception:
+            return True
     return str(verdict.source or "").strip() != "storyatom.packages"
 
 

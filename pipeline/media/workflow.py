@@ -227,7 +227,9 @@ class WorkflowReport:
 
     @property
     def complete(self) -> bool:
-        return not self.failed and not self.leftover
+        # Leftover Story Atom clip waits are warnings on a delivered sibling
+        # set. A genuine provider/package failure still keeps the run incomplete.
+        return not self.failed
 
     def fail(self, item_id: str, error: str) -> None:
         self.failed.append({"id": item_id, "error": error})
@@ -256,25 +258,23 @@ class WorkflowReport:
                     and str(item.get("id") or "").strip() not in leftover_ids
                 )
             ]
-            payload["failedItemIds"] = list(
-                dict.fromkeys([*self.leftover, *failed_ids])
-            )
-            # Keep the two recovery routes disjoint.  A package-authoring gap
-            # must go back through Story Atom; a provider failure is an exact
-            # media retry after that contract is healthy.  Flattening both to
-            # an empty retry list made the failed clip disappear forever.
             payload["reauthorTargets"] = list(dict.fromkeys(self.leftover))
             payload["retryTargets"] = list(dict.fromkeys(failed_ids))
-            payload["blockerClasses"] = [
-                "authored_package_incomplete",
-                *(["provider_item_failed"] if failed_ids else []),
-            ]
-            payload["resolutionAction"] = "reauthor_then_retry_media"
-            payload["failure_cause"] = (
-                "phase_6_composite_blockers"
-                if failed_ids
-                else "waiting_for_story_atom"
-            )
+            if failed_ids:
+                payload["failedItemIds"] = list(
+                    dict.fromkeys([*self.leftover, *failed_ids])
+                )
+                payload["blockerClasses"] = [
+                    "authored_package_incomplete",
+                    "provider_item_failed",
+                ]
+                payload["resolutionAction"] = "reauthor_then_retry_media"
+                payload["failure_cause"] = "phase_6_composite_blockers"
+            else:
+                payload["failedItemIds"] = []
+                payload["blockerClasses"] = []
+                payload["resolutionAction"] = "wait_story_atom"
+                payload["warning_cause"] = "waiting_for_story_atom"
         return payload
 
 
@@ -1273,14 +1273,18 @@ async def _run_package_family(
         for item in waiting_items:
             if kind == "clip":
                 report.leftover.append(item.identity)
-                report.fail(item.identity, f"waiting_for_story_atom ({item.reason})")
+                report.notes.append(item.why())
                 continue
             report.skipped.append(item.identity)
             report.notes.append(item.why())
     else:
+        delivered_siblings = bool(report.skipped)
         for item in waiting_items:
-            if kind == "clip":
+            if kind == "clip" and delivered_siblings:
                 report.leftover.append(item.identity)
+                report.notes.append(item.why())
+                continue
+            if kind == "clip":
                 report.fail(item.identity, f"waiting_for_story_atom ({item.reason})")
                 continue
             report.fail(item.identity, item.why())

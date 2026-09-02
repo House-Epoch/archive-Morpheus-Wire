@@ -418,9 +418,14 @@ def test_leftover_video_v2_clip_waits_while_ready_sibling_is_payable(
     assert planned["clip_0001"].reason.startswith("leftover_video_v2_gap:") is False
     assert planned["clip_scene_0002_0002"].readiness == "waiting_for_story_atom"
     assert planned["clip_scene_0002_0002"].reason.startswith("leftover_video_v2_gap:")
+    from pipeline.storyatom.packages.planner import leftover_video_v2_clip_ids
+
+    leftover_ids = leftover_video_v2_clip_ids(project, registry, planned.values())
+    assert "clip_scene_0002_0002" in leftover_ids
+    assert "clip_0001" not in leftover_ids
 
 
-def test_clip_family_leftover_errors_after_ready_siblings_render(
+def test_clip_family_leftover_does_not_fail_after_ready_siblings_render(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from pipeline.media import workflow as media_workflow
@@ -496,8 +501,78 @@ def test_clip_family_leftover_errors_after_ready_siblings_render(
     )
     assert report.rendered == ["clip_0001"]
     assert report.leftover == ["clip_scene_0002_0002"]
-    assert report.to_dict()["failure_cause"] == "waiting_for_story_atom"
+    assert report.failed == []
+    assert report.complete
+    payload = report.to_dict()
+    assert payload.get("failure_cause") is None
+    assert payload.get("warning_cause") == "waiting_for_story_atom"
+    assert payload.get("retryTargets") == []
     assert any("VIDEO_PRODUCE" in note for note in report.notes)
+
+
+def test_leftover_only_clip_family_still_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from pipeline.media import workflow as media_workflow
+    from pipeline.storyatom.packages import planner as planner_mod
+    from pipeline.storyatom.packages import clip_runtime as clip_runtime_mod
+
+    leftover = _v2_clip()
+    leftover["package_id"] = "clip_scene_0002_0002"
+    leftover["clip_id"] = "clip_scene_0002_0002"
+    leftover["provider_ready"] = False
+    leftover["frames_consumed"] = ["frame_0002"]
+    leftover["frames"] = [
+        {"frame_id": "frame_0002", "role": "opening_anchor", "order": 1}
+    ]
+    leftover["references"]["required"][0]["reference_id"] = "frame_0002"
+    project, graph = _project(tmp_path)
+    payload = _manifest(leftover, revision=REV_A)
+    payload["gaps"] = [
+        {
+            "kind": "video_v2_dialogue_cross_clip_duplicate",
+            "where": "clip_scene_0002_0002",
+            "detail": "dialogue already claimed by another clip",
+        }
+    ]
+    _write(graph, payload)
+
+    real_plan = planner_mod.plan_packages
+
+    def fake_plan(project_dir, registry, **kwargs):
+        planned = real_plan(project_dir, registry, **kwargs)
+        for item in planned:
+            item.readiness = planner_mod.WAITING_FOR_STORY_ATOM
+            item.reason = "leftover_video_v2_gap: video_v2_dialogue_cross_clip_duplicate"
+        return planned
+
+    monkeypatch.setattr(planner_mod, "plan_packages", fake_plan)
+    monkeypatch.setattr(
+        clip_runtime_mod,
+        "clip_runtime_spec",
+        lambda package, **kwargs: SimpleNamespace(
+            clip_id=str(package.get("clip_id") or "clip_scene_0002_0002")
+        ),
+    )
+    monkeypatch.setattr(
+        media_workflow,
+        "_authorized_plan",
+        lambda *args, **kwargs: SimpleNamespace(plan_hash="p", estimated_max_usd=0),
+    )
+    import asyncio
+
+    report = asyncio.run(
+        media_workflow.run_clip_generation(
+            project,
+            handler=object(),
+            require_spend=False,
+            expected_authoring_revision=REV_A,
+        )
+    )
+    assert report.rendered == []
+    assert report.leftover == []
+    assert report.failed
+    assert not report.complete
+    assert report.failed[0]["id"] == "clip_scene_0002_0002"
+    assert "waiting_for_story_atom" in report.failed[0]["error"]
 
 
 def test_unversioned_handoff_consume_uses_derived_fingerprint(tmp_path: Path) -> None:
@@ -1135,6 +1210,49 @@ def test_unbound_first_run_voucher_binds_once_to_transition_output(
         output_authoring_revision=REV_B,
     )
     assert replay["authorizationId"] == record["authorizationId"]
+
+
+def test_a_bound_clips_voucher_rolls_forward_to_transition_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan_a = finalize_spend_plan(
+        project_id="project",
+        stage="clips",
+        authoring_hash=REV_A,
+        authoring_revision=REV_A,
+        items=("clip:clip_0001",),
+    )
+    plan_b = finalize_spend_plan(
+        project_id="project",
+        stage="clips",
+        authoring_hash=REV_B,
+        authoring_revision=REV_B,
+        items=("clip:clip_0001", "clip:clip_0002"),
+    )
+    record_gate_spend_approval(
+        tmp_path,
+        stage="clips",
+        actor_id="00000000-0000-0000-0000-000000000001",
+        max_usd=max(plan_a.estimated_max_usd, plan_b.estimated_max_usd),
+        gate="video",
+        plan=plan_a,
+    )
+    monkeypatch.setattr(
+        "pipeline.storyatom.adapter.current_authoring_revision",
+        lambda _project_dir: REV_B,
+    )
+
+    record = bind_spend_authorization_for_authoring_transition(
+        tmp_path,
+        plan_b,
+        input_authoring_revision=REV_A,
+        output_authoring_revision=REV_B,
+    )
+
+    assert record["authoringRevision"] == REV_B
+    voucher = load_gate_spend_approval(tmp_path, "clips")
+    assert voucher is not None
+    assert voucher["authoringRevisionAtApproval"] == REV_B
 
 
 def test_normal_authoring_gate_can_defer_revision_and_plan_authorization(
