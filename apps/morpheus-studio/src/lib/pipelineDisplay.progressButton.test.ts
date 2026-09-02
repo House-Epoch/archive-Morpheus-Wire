@@ -434,3 +434,67 @@ describe('sliceFillPercent — each wave owns the word', () => {
     expect(sliceFillPercent({ wave: 'scripting', measured: 64 })).toBe(50);
   });
 });
+
+describe('currentActivity clip counter', () => {
+  // The worker row observed live on 2026-09-01: message "Rendering video
+  // clips... - artifacts 2/7", progress 85, no subProgress. With the per-clip
+  // [ACTIVITY] marker the row now also carries this pointer.
+  const clipActivity = {
+    kind: 'clip',
+    id: 'clip_scene_0003',
+    action: 'render',
+    done: 2,
+    total: 7,
+  };
+
+  it('labels the clip in flight when the lane has no subProgress counter', () => {
+    expect(progressDetailLabels({ subProgress: null, currentActivity: clipActivity }).counter).toBe(
+      'clip 3/7',
+    );
+  });
+
+  it('lets an enumerable subProgress counter win over the activity pointer', () => {
+    const detail = progressDetailLabels({
+      subProgress: { kind: 'clips_rendered', done: 2, expected: 7 },
+      currentActivity: clipActivity,
+    });
+    expect(detail.counter).toBe('2/7 clips');
+  });
+
+  it('ignores activity markers that carry no total', () => {
+    const liveness = { kind: 'storyatom', id: 'vendor', action: 'running', done: 0, total: 0 };
+    expect(progressDetailLabels({ currentActivity: liveness }).counter).toBeNull();
+    expect(progressDetailLabels({ currentActivity: { kind: 'frame', id: 'f_1', action: 'generate' } }).counter).toBeNull();
+  });
+
+  it('never reports a position past the total', () => {
+    expect(progressDetailLabels({ currentActivity: { ...clipActivity, done: 7 } }).counter).toBe(
+      'clip 7/7',
+    );
+  });
+
+  it('drives the produce fill from the clip counter instead of reading indeterminate', () => {
+    const state = progressButtonState({
+      status: 'generating_video',
+      projectProgress: 85,
+      workerProgress: 85,
+      hasActiveWorkers: true,
+      activeTargetPhase: 6,
+      currentActivity: clipActivity,
+    });
+    expect(state.wave).toBe('produce');
+    expect(state.indeterminate).toBe(false);
+    expect(state.fillPercent).toBeGreaterThan(20);
+    expect(state.fillPercent).toBeLessThan(40);
+
+    const silent = progressButtonState({
+      status: 'generating_video',
+      projectProgress: 85,
+      workerProgress: 85,
+      hasActiveWorkers: true,
+      activeTargetPhase: 6,
+      currentActivity: null,
+    });
+    expect(silent.indeterminate).toBe(true);
+  });
+});

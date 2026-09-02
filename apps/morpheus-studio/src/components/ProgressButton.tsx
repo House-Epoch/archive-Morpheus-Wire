@@ -117,6 +117,7 @@ export function ProgressButton({
   const detail = progressDetailLabels({
     subProgress: detailWorker?.subProgress ?? null,
     etaSeconds: detailWorker?.etaSeconds ?? null,
+    currentActivity: detailWorker?.currentActivity ?? null,
   });
   // "17/26 frames" reads better than an ETA on a narrow pill, so the counter
   // wins the rotation slot; the title/aria copy carries both.
@@ -148,6 +149,7 @@ export function ProgressButton({
     // atom_outline (phase 1) vs preproduction_build (phase 3+).
     activeTargetPhase: detailWorker?.targetPhase ?? null,
     subProgress: detailWorker?.subProgress ?? null,
+    currentActivity: detailWorker?.currentActivity ?? null,
   });
 
   const scriptWaitMinutes: ScriptWaitMinutes = scriptWaitMinutesForProjectSize({

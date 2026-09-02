@@ -1,4 +1,9 @@
-import type { ExecutionState, ProjectStatus, WorkerSubProgress } from '../types';
+import type {
+  ExecutionState,
+  ProjectStatus,
+  WorkerCurrentActivity,
+  WorkerSubProgress,
+} from '../types';
 
 export type WorkflowGate = 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video';
 
@@ -736,9 +741,41 @@ export interface ProgressDetailLabels {
   eta: string | null;
 }
 
+/**
+ * Live fan-out position from the worker's `[ACTIVITY]` marker: the item in
+ * flight and how many the lane owes ("clip 3/7"). Only markers that carry a
+ * done/total counter qualify -- liveness pings (Story Atom's elapsed marker)
+ * and single-item activities have no total and must not invent one.
+ */
+export function activityCounter(activity?: WorkerCurrentActivity | null): {
+  done: number;
+  total: number;
+} | null {
+  if (!activity) return null;
+  if (!String(activity.kind ?? '').trim()) return null;
+  const done = Number(activity.done);
+  const total = Number(activity.total);
+  if (!Number.isFinite(done) || !Number.isFinite(total) || total <= 0) return null;
+  return { done: Math.max(0, Math.round(done)), total: Math.round(total) };
+}
+
+/** "clip 3/7": the item in flight (done + 1) over the lane total. */
+export function activityCounterLabel(activity?: WorkerCurrentActivity | null): string | null {
+  const counter = activityCounter(activity);
+  if (!counter || !activity) return null;
+  const position = Math.min(counter.done + 1, counter.total);
+  return `${String(activity.kind).trim().replace(/_/g, ' ')} ${position}/${counter.total}`;
+}
+
 export function progressDetailLabels(input: {
   subProgress?: WorkerSubProgress | null;
   etaSeconds?: number | null;
+  /**
+   * The worker's live "currently doing" pointer. Fills the counter slot when
+   * the lane has no enumerable subProgress -- the clip render lane is the
+   * observed case: 13 minutes of "waiting to start" with seven clips landing.
+   */
+  currentActivity?: WorkerCurrentActivity | null;
 }): ProgressDetailLabels {
   const sub = input.subProgress ?? null;
   const kind = String(sub?.kind ?? '').trim();
@@ -751,7 +788,7 @@ export function progressDetailLabels(input: {
     Number.isFinite(expected) &&
     expected > 0
       ? `${Math.max(0, Math.round(done))}/${Math.round(expected)} ${subProgressKindLabel(kind)}`
-      : null;
+      : activityCounterLabel(input.currentActivity);
   const rawEta = input.etaSeconds;
   const eta =
     rawEta != null && Number.isFinite(Number(rawEta)) ? formatEtaCompact(Number(rawEta)) : null;
@@ -806,6 +843,12 @@ export function progressButtonState(input: {
    * is the slice fill (17 of 26 frames), not the global staircase.
    */
   subProgress?: WorkerSubProgress | null;
+  /**
+   * Live `[ACTIVITY]` pointer from the running worker. When it carries a
+   * done/total counter and subProgress does not, it is the lane counter: the
+   * fill becomes the honest 2/7 and the button stops reading indeterminate.
+   */
+  currentActivity?: WorkerCurrentActivity | null;
 }): ProgressButtonViewState {
   const status = String(input.status || '').trim().toLowerCase();
   const wave = progressWaveForStatus(status, input.activeTargetPhase);
@@ -817,17 +860,21 @@ export function progressButtonState(input: {
   const subKind = String(sub?.kind ?? '').trim();
   const subDone = Number(sub?.done);
   const subExpected = Number(sub?.expected);
-  const hasLaneCounter =
+  const hasSubCounter =
     Boolean(subKind) &&
     !SUB_PROGRESS_SENTINEL_KINDS.has(subKind) &&
     Number.isFinite(subDone) &&
     Number.isFinite(subExpected) &&
     subExpected > 0;
+  const fromActivity = hasSubCounter ? null : activityCounter(input.currentActivity);
+  const hasLaneCounter = hasSubCounter || fromActivity != null;
+  const laneDone = hasSubCounter ? subDone : (fromActivity?.done ?? null);
+  const laneExpected = hasSubCounter ? subExpected : (fromActivity?.total ?? null);
   const sliced = sliceFillPercent({
     wave,
     measured,
-    done: hasLaneCounter ? subDone : null,
-    expected: hasLaneCounter ? subExpected : null,
+    done: laneDone,
+    expected: laneExpected,
   });
   const frameOrVideo = isFrameOrVideoStage(status);
   const outliningStartup =

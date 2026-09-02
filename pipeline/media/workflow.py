@@ -53,6 +53,7 @@ from pipeline.ensemble.spend import (
     require_spend_authorization,
     spend_authorization_required,
 )
+from pipeline.graph.progress_markers import emit_activity
 from pipeline.storyatom.graph_handle import (
     PictureUnit,
     StoryAtomGraph,
@@ -882,7 +883,10 @@ async def _render_clips(
     out_dir.mkdir(parents=True, exist_ok=True)
 
     async with handler:
-        for unit in units:
+        for index, unit in enumerate(units):
+            # Same marker the package lane emits (see execute._emit_clip_activity):
+            # ids and counts only, so the worker row shows a live clip pointer.
+            emit_activity(kind="clip", id=unit.cid, action="render", done=index, total=len(units))
             target = out_dir / f"{unit.cid}.mp4"
             motion = sa.video_generation_prompt(unit)
             extension_prompts = sa.video_extension_generation_prompts(unit)

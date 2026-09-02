@@ -965,6 +965,11 @@ export interface WorkerCurrentActivity {
   action: string;
   model?: string;
   detail?: string;
+  // Fan-out position from the marker's done/total keys. `done` counts items
+  // already finished before this one (worker convention), so the item in
+  // flight is done + 1. 0/0 when the marker carried no counter.
+  done?: number;
+  total?: number;
   startedAt?: string;
 }
 
