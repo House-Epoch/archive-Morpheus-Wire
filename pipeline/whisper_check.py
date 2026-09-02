@@ -57,6 +57,41 @@ except (TypeError, ValueError):
 
 WORD_TOKEN_RE = re.compile(r"[A-Za-z0-9']+")
 SPEAKER_LABEL_RE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9 _.'-]{0,48})\s*:\s*(.+)$")
+# Story Atom v2 acting rows are printed as
+#   Riko (cast_riko; pitch=medium-high; tone=playful; performance=teasing): "line" [pause 0.4s before]
+# The parenthesised voice card and the bracketed performance notes are
+# direction for the provider, never words to be spoken. Live 2026-09-02 the
+# tracker took the whole label as authored speech: a clip that said the line
+# perfectly scored zero prefix progress, every extension re-prompted the voice
+# card as the "remaining dialogue", and the verdict was dialogue_incomplete.
+V2_SPEAKER_LABEL_RE = re.compile(
+    r"^\s*(?P<speaker>[^\"\u201c\u201d():\[\]]{0,60}?)\s*\((?P<meta>[^()]*(?:\([^()]*\)[^()]*)*)\)\s*:\s*(?P<spoken>.+)$"
+)
+PERFORMANCE_NOTE_SUFFIX_RE = re.compile(r"\s*\[[^\]]*\]\s*$")
+
+
+def split_speaker_label(line: str) -> tuple[str, str] | None:
+    """Return ``(speaker, spoken)`` for an attributed line, else ``None``.
+
+    Handles the plain ``Name: words`` form and the v2 ``Name (voice card):
+    "words" [performance note]`` form. The spoken part keeps its quotes; the
+    performance note is dropped because it is never spoken.
+    """
+    text = str(line or "").strip()
+    if not text:
+        return None
+    v2 = V2_SPEAKER_LABEL_RE.match(text)
+    if v2:
+        speaker = v2.group("speaker").strip()
+        spoken = PERFORMANCE_NOTE_SUFFIX_RE.sub("", v2.group("spoken")).strip()
+        if not speaker:
+            cast = re.match(r"\s*(cast_[A-Za-z0-9_]+)", v2.group("meta"))
+            speaker = cast.group(1) if cast else ""
+        return speaker, spoken
+    plain = SPEAKER_LABEL_RE.match(text)
+    if plain and _looks_like_speaker_label(plain.group(1)):
+        return plain.group(1).strip(), PERFORMANCE_NOTE_SUFFIX_RE.sub("", plain.group(2)).strip()
+    return None
 PROMPT_SECTION_RE = re.compile(r"(?m)^([A-Z][A-Z /_-]+):\n")
 PROMPT_SHEET_VIDEO_SECTIONS: set[str] = {
     "POSITION BLOCKS",
@@ -130,11 +165,16 @@ def quote_dialogue_for_video_request(dialogue_text: str) -> str:
             if formatted_lines and formatted_lines[-1] != "":
                 formatted_lines.append("")
             continue
-        label_match = SPEAKER_LABEL_RE.match(line)
-        if label_match and _looks_like_speaker_label(label_match.group(1)):
-            speaker = label_match.group(1).strip()
-            spoken = _straight_quote_wrapped_text(label_match.group(2))
-            formatted_lines.append(f"{speaker}: {spoken}")
+        split = split_speaker_label(line)
+        if split is not None:
+            speaker, spoken_raw = split
+            v2 = V2_SPEAKER_LABEL_RE.match(line)
+            # Keep the v2 voice card on the label: it is direction the
+            # provider reads, and the tracker now knows to ignore it.
+            meta = v2.group("meta").strip() if v2 else ""
+            label = f"{speaker} ({meta})" if meta else speaker
+            spoken = _straight_quote_wrapped_text(spoken_raw)
+            formatted_lines.append(f"{label}: {spoken}" if label else spoken)
         else:
             formatted_lines.append(_straight_quote_wrapped_text(line))
     return "\n".join(formatted_lines).strip()
@@ -147,9 +187,9 @@ def dialogue_speaker_from_text(dialogue_text: str) -> str:
         line = raw_line.strip()
         if not line:
             continue
-        label_match = SPEAKER_LABEL_RE.match(line)
-        if label_match and _looks_like_speaker_label(label_match.group(1)):
-            speaker = re.sub(r"\s+", " ", label_match.group(1)).strip().strip(":")
+        split = split_speaker_label(line)
+        if split is not None:
+            speaker = re.sub(r"\s+", " ", split[0]).strip().strip(":")
             if speaker and speaker not in speakers:
                 speakers.append(speaker)
     return ", ".join(speakers)
@@ -168,9 +208,11 @@ def clean_dialogue_for_tracking(text: str) -> str:
             line,
             flags=re.IGNORECASE,
         ).strip()
-        label_match = SPEAKER_LABEL_RE.match(line)
-        if label_match and _looks_like_speaker_label(label_match.group(1)):
-            line = label_match.group(2).strip()
+        split = split_speaker_label(line)
+        if split is not None:
+            line = split[1].strip()
+        else:
+            line = PERFORMANCE_NOTE_SUFFIX_RE.sub("", line).strip()
         if line:
             cleaned_lines.append(line)
     cleaned = " ".join(cleaned_lines)

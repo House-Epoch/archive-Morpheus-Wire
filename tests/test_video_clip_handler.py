@@ -12,6 +12,7 @@ from typing import Any
 import pipeline.handlers.base as handler_base
 from pipeline.handlers.models import VideoClipInput
 from pipeline.handlers.video_clip import (
+    VIDEO_DIALOGUE_LEAD,
     XAI_VIDEO_PROMPT_MAX_CHARS,
     VideoClipHandler,
     _slim_motion_prompt,
@@ -205,7 +206,9 @@ async def test_video_clip_handler_quotes_dialogue_in_the_video_prompt(tmp_path: 
     assert result.success is True
     assert pred_inputs
     assert pred_inputs[0]["prompt"].startswith(VIDEO_CLIP_MECHANICAL_PREFIX)
-    assert f'\n\nDanny: "We wait here."' in pred_inputs[0]["prompt"]
+    # the words lead, named as speech, right after the mechanical prefix
+    assert f'\n\n{VIDEO_DIALOGUE_LEAD}\nDanny: "We wait here."' in pred_inputs[0]["prompt"]
+    assert pred_inputs[0]["prompt"].index(VIDEO_DIALOGUE_LEAD) < pred_inputs[0]["prompt"].index("Camera holds steady.")
     assert pred_inputs[0]["prompt"].count(VIDEO_CLIP_MECHANICAL_PREFIX) == 1
     assert "\n\nCamera holds steady." in pred_inputs[0]["prompt"]
     assert pred_inputs[0]["duration"] == 1
@@ -323,7 +326,7 @@ async def test_video_clip_handler_drops_duplicate_dialogue_sections_when_prefixi
     assert result.success is True
     prompt = pred_inputs[0]["prompt"]
     assert prompt.startswith(VIDEO_CLIP_MECHANICAL_PREFIX)
-    assert f'\n\nDanny: "first short chunk."' in prompt
+    assert f'\n\n{VIDEO_DIALOGUE_LEAD}\nDanny: "first short chunk."' in prompt
     assert "DIALOGUE:" not in prompt
     assert "entire remaining line" not in prompt
     assert "MOTION:\n- Camera holds steady." in prompt
