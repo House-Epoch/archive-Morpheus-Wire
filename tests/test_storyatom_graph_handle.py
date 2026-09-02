@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -355,8 +357,15 @@ def test_windows_state_promotion_retries_transient_reader_lock(
             raise PermissionError("brief reader lock")
         return real_replace(src, dst)
 
-    monkeypatch.setattr(production_state_module.os, "name", "nt")
-    monkeypatch.setattr(production_state_module.os, "replace", flaky_replace)
+    # Patch the module's own ``os`` reference rather than the global module:
+    # setting the real ``os.name`` to "nt" on POSIX makes ``pathlib.Path()``
+    # resolve to WindowsPath, which also breaks pytest's failure formatting
+    # and aborts the whole session with an INTERNALERROR.
+    monkeypatch.setattr(
+        production_state_module,
+        "os",
+        SimpleNamespace(name="nt", replace=flaky_replace, fspath=os.fspath),
+    )
     monkeypatch.setattr(production_state_module.time, "sleep", lambda _seconds: None)
 
     production_state_module._replace_state_file(str(source), destination)
