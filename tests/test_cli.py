@@ -609,6 +609,22 @@ class RunDiagnosticsTest(_SandboxCase):
         status = self.project.read_json(P.STATUS)
         self.assertEqual(status.get("error"), "")
 
+    def test_success_terminal_write_clears_error_restored_mid_run(self) -> None:
+        original = self.project.update_status
+
+        def restore_error_after_running(**values):
+            result = original(**values)
+            if values.get("status") == "running":
+                result = original(error="rehydrated old failure")
+            return result
+
+        self.project.update_status = restore_error_after_running
+        self._run(["1"])
+
+        status = self.project.read_json(P.STATUS)
+        self.assertEqual(status["status"], "completed")
+        self.assertEqual(status.get("error"), "")
+
     def test_the_status_count_agrees_with_the_detail_it_points_at(self) -> None:
         self._run(["1"])
 

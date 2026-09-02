@@ -862,6 +862,10 @@ def _update_status(
         status="gated" if report.stopped_at else "completed",
         phase=reached,
         progress_pct=int(done * 100 / len(WAVE_ORDER)),
+        # Hydration may restore the prior failed status after the attempt's
+        # initial `running` write. A successful terminal transition must be
+        # self-contained and clear that stale failure again.
+        error="",
         run=run_id,
         waves=list(waves),
         stopped_at=report.stopped_at,

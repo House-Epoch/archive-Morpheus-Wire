@@ -2872,6 +2872,26 @@ def _id_space(spec: AgentSpec, target: str | None) -> str:
 
 
 _UNSAFE = re.compile(r"[^A-Za-z0-9._-]")
+_SOURCE_ROWS_CALL = re.compile(
+    r"^source_rows_(\d{4})_(\d{4})_dlg_(\d{4})_(\d{4})$"
+)
+
+
+def _target_slug(target: str | None) -> str:
+    """Return the deterministic on-disk name for one call target.
+
+    Dialogue source slices are deliberately verbose in prompts and reports,
+    where the labels explain the row and id allocation. Repeating that entire
+    label in each of four artifact filenames crosses Windows ``MAX_PATH`` for
+    an ordinary owner-scoped Morpheus project. Compact only the filename; the
+    call record, prompt text, graph ids, and ledger identity remain exact.
+    """
+    body = target or "main"
+    source_rows = _SOURCE_ROWS_CALL.fullmatch(body)
+    if source_rows:
+        row_lo, row_hi, dialogue_lo, dialogue_hi = source_rows.groups()
+        return f"sr_{row_lo}_{row_hi}_d_{dialogue_lo}_{dialogue_hi}"
+    return _UNSAFE.sub("_", body)
 
 
 def _call_slug(record: CallRecord) -> str:
@@ -2887,8 +2907,7 @@ def _call_slug(record: CallRecord) -> str:
     files without holding the spec that produced them. Two answers to what a call
     is called would be two names for one file on disk.
     """
-    body = record.target or "main"
-    return _UNSAFE.sub("_", body)
+    return _target_slug(record.target)
 
 
 def call_artifact_key(
@@ -2905,7 +2924,7 @@ def call_artifact_key(
     attempt reruns every agent in it, and the calls that already landed on disk
     the first time must be recognised as the same calls, not counted twice.
     """
-    slug = _UNSAFE.sub("_", (target or "main"))
+    slug = _target_slug(target)
     return f"{P.agent_dir(wave, agent, scope)}/{slug}"
 
 

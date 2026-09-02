@@ -482,6 +482,15 @@ class CallArtifactKeyTests(unittest.TestCase):
             "agents/wave_1/a/weird_target_name",
         )
 
+    def test_dialogue_source_slice_uses_windows_safe_artifact_slug(self):
+        from storyatom.waves._runner_llm import call_artifact_key
+
+        target = "source_rows_0001_0004_dlg_0001_1000"
+        self.assertEqual(
+            call_artifact_key("2.5", "dialogue_agent", None, target),
+            "agents/wave_2.5/dialogue_agent/sr_0001_0004_d_0001_1000",
+        )
+
 
 class WaveAgentRollupTests(unittest.TestCase):
     """`by_wave`, `by_agent` and the nested `by_wave_agent` — the invoice read
