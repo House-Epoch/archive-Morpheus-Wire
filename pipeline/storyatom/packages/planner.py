@@ -93,6 +93,14 @@ class PlannedItem:
     def why(self) -> str:
         return f"{self.identity}: {self.readiness} ({self.reason})"
 
+    def is_leftover_video_v2_wait(self) -> bool:
+        """True when Story Atom declared this clip unrenderable with a v2 gap."""
+        return (
+            self.kind == "clip"
+            and self.readiness == WAITING_FOR_STORY_ATOM
+            and str(self.reason or "").startswith("leftover_video_v2_gap:")
+        )
+
 
 def recoverable_sublocation_placeholder(item: Any) -> bool:
     """True only for Story Atom's non-executable named-room placeholder.
@@ -114,6 +122,36 @@ def recoverable_sublocation_placeholder(item: Any) -> bool:
 
 
 _DEFERRABLE_VARIANT_KINDS = frozenset({"cast_variant", "prop_variant", "location_variant"})
+
+
+def leftover_video_v2_clip_ids(
+    project_dir: Path | str,
+    registry: PackageRegistry | None = None,
+    planned: Iterable[PlannedItem] | None = None,
+) -> set[str]:
+    """Package and clip ids Story Atom marked leftover, not provider-ready.
+
+    Ready siblings still render. These ids are warnings, not a video-gate
+    debt (docs/Architecture/PIPELINE_RELIABILITY.md).
+    """
+    items = planned
+    if items is None:
+        loaded = registry
+        if loaded is None:
+            try:
+                loaded = PackageRegistry.load(project_dir)
+            except Exception:
+                return set()
+        items = plan_packages(project_dir, loaded, kinds=["clip"])
+    ids: set[str] = set()
+    for item in items:
+        if not item.is_leftover_video_v2_wait():
+            continue
+        ids.add(item.identity)
+        clip_id = str(item.package.get("clip_id") or "").strip()
+        if clip_id:
+            ids.add(clip_id)
+    return ids
 
 
 def deferrable_variant_placeholder(item: Any) -> bool:

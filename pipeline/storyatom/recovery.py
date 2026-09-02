@@ -409,6 +409,7 @@ def _clips_from_packages(sa: StoryAtomGraph) -> ProductionSetStatus | None:
     stale: list[str] = []
     blocked: list[str] = []
     in_flight: list[str] = []
+    deferred: list[str] = []
     decisions: list[dict[str, Any]] = []
     expected: list[str] = []
     for record in records:
@@ -424,13 +425,30 @@ def _clips_from_packages(sa: StoryAtomGraph) -> ProductionSetStatus | None:
         clip_id = _text(record.identity)
         if spec is not None:
             clip_id = spec.clip_id
-        expected.append(clip_id)
         lookup_keys = [clip_id, f"video_{clip_id}", f"clip_{clip_id}"]
         if spec is not None:
             for frame_id in spec.frame_ids:
                 lookup_keys.extend((f"video_{frame_id}", frame_id, f"clip_{frame_id}"))
         status = _clip_record_status(sa, *lookup_keys)
         item = planned_by_identity.get(record.identity)
+        if item is not None and item.is_leftover_video_v2_wait():
+            deferred.append(clip_id)
+            decisions.append(
+                {
+                    "packageId": record.identity,
+                    "itemId": clip_id,
+                    "detail": _text(getattr(item, "reason", ""))
+                    or f"{clip_id}: leftover Video v2 gap; ready siblings still render",
+                    **_safe_execution_contract(
+                        lane="clips",
+                        readiness="deferred",
+                        reason_code="leftover_video_v2_gap",
+                        retryable=False,
+                    ),
+                }
+            )
+            continue
+        expected.append(clip_id)
         readiness = str(
             getattr(item, "readiness", "ready_for_generation")
             or "ready_for_generation"
@@ -571,6 +589,7 @@ def _clips_from_packages(sa: StoryAtomGraph) -> ProductionSetStatus | None:
                 getattr(registry.manifest, "authoring_revision", "")
             )
             or None,
+            "deferredIds": list(deferred),
             "decisions": decisions,
         },
     )

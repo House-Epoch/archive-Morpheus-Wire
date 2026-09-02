@@ -11,8 +11,9 @@ It replaces the prior accumulated notes with the current rebuild contract.
 4. `../Architecture/NATIVE_3D_ENGINE.md` — native renderer guidance
 5. `../Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`
 6. `../Architecture/PRODUCTION_OPERATIONS.md`
-7. `TERMINAL_PIPELINE_TESTBED.md`
-8. `FINANCIAL_RECONCILIATION.md`
+7. `../Architecture/PIPELINE_RELIABILITY.md` — how jobs terminate, recover, and report
+8. `TERMINAL_PIPELINE_TESTBED.md`
+9. `FINANCIAL_RECONCILIATION.md`
 
 Historical rebuild notes are not active runtime authority. Do not use legacy
 manifest/node-REP orchestration where it conflicts with v0.2.1.
@@ -27,6 +28,8 @@ manifest/node-REP orchestration where it conflicts with v0.2.1.
   `docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`
 - Production, privacy, deployment, and staff-operations contract:
   `docs/Architecture/PRODUCTION_OPERATIONS.md`
+- Pipeline termination, leftover packages, and failure classes:
+  `docs/Architecture/PIPELINE_RELIABILITY.md`
 - Terminal-only live driver and staged PDF evidence contract:
   `docs/AGENT_READ_HERE_FIRST/TERMINAL_PIPELINE_TESTBED.md`
 - REP-Box UI verification rules: the root `AGENTS.md` and the REP-WEB quick

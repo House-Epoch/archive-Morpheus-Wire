@@ -15,7 +15,11 @@ from pipeline.storyatom.packages.authority import (
     is_leftover_video_v2_gap,
     resolve_package_authority,
 )
-from pipeline.storyatom.packages.planner import PlannedItem, plan_packages
+from pipeline.storyatom.packages.planner import (
+    PlannedItem,
+    leftover_video_v2_clip_ids,
+    plan_packages,
+)
 from pipeline.storyatom.packages.reader import (
     HANDOFF_FORMAT,
     PackageAmbiguousError,
@@ -87,4 +91,5 @@ __all__ = [
     "FRAME_CONSUME_ALLOWED_GAP_KINDS",
     "VIDEO_CONSUME_ALLOWED_GAP_KINDS",
     "is_leftover_video_v2_gap",
+    "leftover_video_v2_clip_ids",
 ]

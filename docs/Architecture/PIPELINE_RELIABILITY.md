@@ -74,10 +74,16 @@ deterministic error until the breaker quarantined the job.
    gate grades it `deferred`: the references gate opens, the package is listed
    under `deferredItemIds` with the vendor's reason, and any frame that binds
    it resolves to the parent's still with a `fallback: parent` pointer. A
-   *base* package (cast, prop, location identity) with no renderable
+   leftover Video v2 clip (`leftover_video_v2_gap:*`) is the same class: ready
+   siblings render, the job completes, the leftover is listed under
+   `deferredIds` / `leftover`, and the video gate opens on the rendered set.
+   A *base* package (cast, prop, location identity) with no renderable
    instruction and no supplied asset still blocks, because nothing downstream
    can stand in for it. A stage whose only remaining items are deferred
    completes; a deferred item is never counted by the circuit breaker.
+   The clips spend voucher stays unbound until every current clip is
+   provider-ready, so waves 9-11 can publish a new `authoring_revision`
+   without a "re-approve before financing" stop.
 
 7. **One interpreter everywhere.** The image, the worker, the sidecar, the
    Story Atom subprocess, and the local test suite run the same CPython
@@ -110,7 +116,7 @@ deterministic error until the breaker quarantined the job.
 | 1, 2 | `pipeline/media/workflow.py` (`run_clip_generation`), `pipeline/storyatom/packages/execute.py` (clip execution), `pipeline/storyatom/production_state.py` (`reconcile_dialogue_audits`) |
 | 3, 4, 8 | `workers/supabase_pipeline_worker.py` (`_classify_failure_cause`, failure handler) |
 | 5 | `pipeline/storyatom/recovery.py`, `pipeline/storyatom/progression.py` |
-| 6 | `pipeline/storyatom/packages/planner.py` (`deferrable_variant_placeholder`), `pipeline/storyatom/recovery.py` (`_references`), `pipeline/media/reference_workflow.py`, `pipeline/storyatom/packages/resolver.py` (parent fallback) |
+| 6 | `pipeline/storyatom/packages/planner.py` (`deferrable_variant_placeholder`, `leftover_video_v2_clip_ids`), `pipeline/storyatom/recovery.py` (`_references`, `_clips_from_packages`), `pipeline/media/reference_workflow.py`, `pipeline/storyatom/packages/resolver.py` (parent fallback), `pipeline/media/workflow.py` (leftover clip delivery), `web/sidecar_queue_jobs.py` (clips spend defer), `pipeline/ensemble/spend.py` (`bind_spend_authorization_for_authoring_transition`) |
 | 7 | `Dockerfile` (`python:3.12-slim`), `tests/test_runtime_interpreter_parity.py` |
 | 9 | `pipeline/storyatom/dialogue_coverage.py`, `web/workspace_snapshot.py` (`_build_dialogue_coverage`), `pipeline/storyatom/packages/clip_runtime.py` (`format_v2_provider_prose`), vendor `storyatom/package/video_contract.py` (`unwrapped_chrono_ids_in_span`) |
 
@@ -133,7 +139,7 @@ deterministic error until the breaker quarantined the job.
 
 ## Verification
 
-- `pytest -q tests/test_media_workflow.py tests/test_storyatom_native_runtime.py tests/test_storyatom_recovery.py tests/test_supabase_pipeline_worker_ops.py tests/test_storyatom_packages.py tests/test_runtime_interpreter_parity.py`
+- `pytest -q tests/test_media_workflow.py tests/test_storyatom_native_runtime.py tests/test_storyatom_recovery.py tests/test_supabase_pipeline_worker_ops.py tests/test_storyatom_packages.py tests/test_runtime_interpreter_parity.py tests/test_package_revision_authority.py tests/test_sidecar_queue_jobs.py`
 - Live: a fresh credit project driven through every gate on
   `app.morpheuswire.io` must reach `video_review` and export without a job
   entering `error`; warnings may appear on clips.

@@ -1690,14 +1690,14 @@ def bind_spend_authorization_for_authoring_transition(
     input_authoring_revision: str,
     output_authoring_revision: str,
 ) -> dict[str, Any]:
-    """Bind an unbound first-run gate voucher to authored output ``B``.
+    """Bind a first-run gate voucher to authored output ``B``.
 
-    This is the narrow bridge between a non-provider Story Atom child and a
-    separately claimed paid-media job. It deliberately cannot roll an A-bound
-    approval forward: only the graph-floor voucher written before the package
-    family existed (empty ``authoringRevisionAtApproval``) may bind once. The
-    output plan must fit the already approved ceiling; the ordinary soft
-    ceiling growth behavior is not used for this cross-claim transition.
+    An unbound graph-floor voucher binds once. An A-bound voucher may roll
+    forward to B only when it is the transition input and the output plan
+    still fits the approved ceiling — the clips gate used to bind to A when
+    incomplete packages already existed, then waves 9-11 published B.
+    A voucher bound to any other revision still fail-closes. The ordinary
+    soft ceiling growth behavior is not used for this cross-claim transition.
     """
     before = str(input_authoring_revision or "").strip()
     after = str(output_authoring_revision or "").strip()
@@ -1722,18 +1722,46 @@ def bind_spend_authorization_for_authoring_transition(
             f"{plan.stage} awaits an approved gate voucher for revision {after!r}"
         )
     bound = str(voucher.get("authoringRevisionAtApproval") or "").strip()
+    rolled_forward = False
     if bound and bound != after:
-        raise SpendAuthorizationError(
-            f"{plan.stage} gate voucher is already bound to Story Atom revision "
-            f"{bound!r}; re-approve before financing {after!r}"
+        if bound != before:
+            raise SpendAuthorizationError(
+                f"{plan.stage} gate voucher is already bound to Story Atom revision "
+                f"{bound!r}; re-approve before financing {after!r}"
+            )
+        # The clips/video gate can bind to A when incomplete packages already
+        # exist, then waves 9-11 publish B. The same unspent ceiling may
+        # finance B; a different bound revision still fail-closes.
+        ceiling = float(voucher.get("authorizedMaxUsd") or 0.0)
+        if ceiling < plan.estimated_max_usd:
+            raise SpendAuthorizationError(
+                f"{plan.stage} output-revision plan ${plan.estimated_max_usd:.2f} "
+                f"exceeds the ${ceiling:.2f} gate ceiling; re-approve before paid media"
+            )
+        actor_id = str(voucher.get("approvedBy") or "").strip()
+        if not actor_id:
+            raise SpendAuthorizationError(
+                f"{plan.stage} gate voucher has no approver; re-approve before "
+                f"financing {after!r}"
+            )
+        voucher = record_gate_spend_approval(
+            project_dir,
+            stage=plan.stage,
+            actor_id=actor_id,
+            max_usd=ceiling,
+            gate=str(voucher.get("gate") or plan.stage),
+            plan=plan,
+            defer_authoring_binding=False,
         )
+        bound = str(voucher.get("authoringRevisionAtApproval") or "").strip()
+        rolled_forward = True
     ceiling = float(voucher.get("authorizedMaxUsd") or 0.0)
     if ceiling < plan.estimated_max_usd:
         raise SpendAuthorizationError(
             f"{plan.stage} output-revision plan ${plan.estimated_max_usd:.2f} "
             f"exceeds the ${ceiling:.2f} gate ceiling; re-approve before paid media"
         )
-    if bound == after:
+    if bound == after and not rolled_forward:
         # A worker may crash after the local voucher write but before the DB
         # hold/job transaction. Retrying the same A->B receipt is safe and must
         # return the same immutable authorization rather than look like B->B.

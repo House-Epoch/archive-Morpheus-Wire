@@ -211,6 +211,55 @@ def test_recovery_uses_clip_packages_and_owned_dialogue_failures(tmp_path: Path)
     assert clips["retryTargets"] == ["clip_scene_0001_0002", "clip_scene_0001_0001"]
 
 
+def test_leftover_video_v2_clip_is_deferred_not_blocking(tmp_path: Path) -> None:
+    from pipeline.storyatom.packages.reader import HANDOFF_FORMAT
+
+    _write_scope(tmp_path, "short_story")
+    sandbox = tmp_path / "story_atom" / "handoff" / "graph"
+    sandbox.mkdir(parents=True)
+    (sandbox / "generation_packages.short-film.json").write_text(
+        json.dumps(
+            {
+                "format": HANDOFF_FORMAT,
+                "families": ["clip"],
+                "package_count": 2,
+                "gaps": [
+                    {
+                        "kind": "video_v2_dialogue_cross_clip_duplicate",
+                        "where": "clip_scene_0001_0002",
+                        "detail": "dialogue already claimed by another clip",
+                    }
+                ],
+                "packages": [
+                    {
+                        "package_kind": "clip",
+                        "clip_id": "clip_scene_0001_0001",
+                        "frames_consumed": ["frame_scene_0001_0001"],
+                        "duration_s": 4,
+                        "provider_ready": True,
+                    },
+                    {
+                        "package_kind": "clip",
+                        "clip_id": "clip_scene_0001_0002",
+                        "frames_consumed": ["frame_scene_0001_0002"],
+                        "duration_s": 4,
+                        "provider_ready": False,
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    sa = _FakeStoryAtom(tmp_path, frame_count=2)
+    clips = reconcile_storyatom_production(tmp_path, graph=sa)["clips"]
+
+    assert clips["expectedIds"] == ["clip_scene_0001_0001"]
+    assert clips["details"]["deferredIds"] == ["clip_scene_0001_0002"]
+    assert "clip_scene_0001_0002" not in clips["blocked"]
+    assert "clip_scene_0001_0002" not in clips["missing"]
+    assert clips["missing"] == ["clip_scene_0001_0001"]
+
+
 def test_recovery_reports_fulfilled_gates(tmp_path: Path) -> None:
     _write_scope(tmp_path)
     sa = _FakeStoryAtom(tmp_path)

@@ -24,6 +24,7 @@ from web.sidecar_queue_jobs import (
     queue_job_is_user_paused,
     queue_job_stop_phase_and_approvals,
     release_unattached_spawn_hold,
+    stage_allows_deferred_authoring_spend,
 )
 
 
@@ -102,6 +103,37 @@ def test_deferred_authoring_spend_requires_package_family_absence(
     # settled and the classifier says SKIP. This is a rerun, not a first run.
     sources["frames"] = "storyatom.packages"
     assert not job_allows_deferred_authoring_spend(tmp_path, "frame_generation")
+
+
+def test_clips_defer_until_video_packages_are_provider_ready(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import pipeline.ensemble.spend as spend
+    import pipeline.media.items as media_items
+    import pipeline.storyatom.adapter as adapter
+
+    class Verdict:
+        source = "storyatom.packages"
+
+        def raise_if_unpriceable(self, _stage: str) -> None:
+            return None
+
+    monkeypatch.setattr(
+        spend,
+        "classify_stage_spend",
+        lambda *_args, **_kwargs: Verdict(),
+    )
+    monkeypatch.setattr(
+        media_items,
+        "paid_stage_scopes_for_job",
+        lambda *_args, **_kwargs: (("clips", None),),
+    )
+    monkeypatch.setattr(adapter, "stage_video_complete", lambda _project_dir: False)
+    assert stage_allows_deferred_authoring_spend(tmp_path, "clips")
+    assert job_allows_deferred_authoring_spend(tmp_path, "video_generation")
+    monkeypatch.setattr(adapter, "stage_video_complete", lambda _project_dir: True)
+    assert stage_allows_deferred_authoring_spend(tmp_path, "clips") is False
 
 
 def test_deferred_authoring_spend_classifier_failure_is_not_absence(
