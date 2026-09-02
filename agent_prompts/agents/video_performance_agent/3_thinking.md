@@ -10,6 +10,8 @@ The output should be detailed enough that both the vocal performance and the phy
 
 ---
 
+Nothing you author is on-screen text. Timestamps, ids, labels, and the ledger rows coordinate generation; none of it is ever rendered as visible type.
+
 # PART ONE — THE SPOKEN LEDGER
 
 ## THE DIALOGUE LEDGER IS CLOSED
