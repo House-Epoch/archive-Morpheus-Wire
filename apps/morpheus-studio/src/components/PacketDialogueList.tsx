@@ -1,13 +1,15 @@
 import { displayName } from '../lib/entityDisplayNames';
+import { humanizeStoryText } from '../lib/humanizeStoryText';
 import { formatPacketValue } from '../lib/storyAtomPackets';
 import type { StoryAtomPacketRecord } from '../types';
 
-function dialogueLineText(row: StoryAtomPacketRecord): string {
+function dialogueLineText(row: StoryAtomPacketRecord, names?: Record<string, string>): string {
   const strings = row.strings || {};
-  return (
+  return humanizeStoryText(
     formatPacketValue(strings.text)
-    || formatPacketValue(strings.line)
-    || formatPacketValue(strings.dialogue)
+      || formatPacketValue(strings.line)
+      || formatPacketValue(strings.dialogue),
+    names,
   );
 }
 
@@ -19,48 +21,57 @@ function dialogueSpeaker(row: StoryAtomPacketRecord, names?: Record<string, stri
   return displayName(raw, names);
 }
 
-function dialogueMeta(row: StoryAtomPacketRecord): string[] {
+/** The parenthetical a script would print: delivery first, then tone. */
+function dialogueParenthetical(row: StoryAtomPacketRecord): string {
   const strings = row.strings || {};
-  return ['mode', 'tone', 'delivery', 'performance']
-    .map((key) => {
-      const value = formatPacketValue(strings[key]);
-      return value ? `${key}: ${value}` : '';
-    })
-    .filter(Boolean);
+  const delivery = formatPacketValue(strings.delivery) || formatPacketValue(strings.performance);
+  const tone = formatPacketValue(strings.tone);
+  const mode = formatPacketValue(strings.mode).toLowerCase();
+  const parts = [delivery, tone && tone !== delivery ? tone : ''].filter(Boolean);
+  if (mode && !['quoted', 'spoken', ''].includes(mode)) parts.push(mode);
+  return parts.join(', ');
 }
 
+/**
+ * Lines as a script prints them: SPEAKER, an optional (parenthetical), the
+ * line. The speech-tag ids stay on the element as data for tests and tools,
+ * not on the page.
+ */
 export function PacketDialogueList({
   title = 'Dialogue',
   rows,
   names,
   chrEventId,
+  compact = false,
 }: {
   title?: string;
   rows?: StoryAtomPacketRecord[] | null;
   names?: Record<string, string>;
   chrEventId?: string;
+  compact?: boolean;
 }) {
   const lines = (rows || [])
     .map((row) => ({
       row,
-      text: dialogueLineText(row),
+      text: dialogueLineText(row, names),
       speaker: dialogueSpeaker(row, names),
-      meta: dialogueMeta(row),
+      parenthetical: dialogueParenthetical(row),
     }))
     .filter((line) => line.text);
 
   if (!lines.length) return null;
 
   return (
-    <section className="packet-group packet-dialogue-group" data-testid="packet-group-dialogue">
-      <div className="packet-dialogue-head">
-        <h3 className="packet-group-title">{title}</h3>
-        {chrEventId ? (
-          <span className="packet-chr-event" data-testid="packet-chr-event">
-            {chrEventId}
-          </span>
-        ) : null}
-      </div>
+    <section
+      className={`packet-group packet-dialogue-group${compact ? ' packet-dialogue-group--compact' : ''}`}
+      data-testid="packet-group-dialogue"
+      data-chr-event={chrEventId || ''}
+    >
+      {!compact ? (
+        <div className="packet-dialogue-head">
+          <h3 className="packet-group-title">{title}</h3>
+        </div>
+      ) : null}
       <div className="packet-dialogue-block" data-testid="packet-dialogue-block">
         <div className="packet-dialogue-lines">
           {lines.map((line, index) => (
@@ -73,16 +84,14 @@ export function PacketDialogueList({
             >
               <div className="packet-dialogue-speaker-edge">
                 <span className="packet-dialogue-speaker">{line.speaker}</span>
-                {line.row.kind ? <span className="packet-kind">{line.row.kind}</span> : null}
-                {line.row.cid ? <span className="packet-dialogue-id">{line.row.cid}</span> : null}
+                {line.parenthetical ? (
+                  <span className="packet-dialogue-parenthetical">({line.parenthetical})</span>
+                ) : null}
               </div>
               <div className="packet-dialogue-copy">
                 <p className="packet-dialogue-text">{line.text}</p>
                 {line.row.replaces ? (
-                  <p className="packet-replaces">Rewords {String(line.row.replaces)}</p>
-                ) : null}
-                {line.meta.length ? (
-                  <p className="packet-dialogue-meta">{line.meta.join(' · ')}</p>
+                  <p className="packet-replaces">Rewords {humanizeStoryText(String(line.row.replaces), names)}</p>
                 ) : null}
               </div>
             </article>

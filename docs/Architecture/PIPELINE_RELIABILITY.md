@@ -90,6 +90,19 @@ deterministic error until the breaker quarantined the job.
    content-free (line hashes only); the job row is the one place the excerpt
    lives, and it is visible only to the project owner and staff.
 
+9. **Every authored line is spoken once, and a loss is named.** Story Atom
+   tags each performable line on exactly one chronicle event. A numeric frame
+   budget may leave events unwrapped, but never their speech: the vendor
+   carries an unwrapped event's lines into the scene whose chronological
+   span holds it (Story Atom PR #95), and Morpheus reads the packaged graph
+   to say, at the script and video gates, how many lines were authored, how
+   many are placed on frames or owned by clips, and exactly which ones nothing
+   delivers (`pipeline/storyatom/dialogue_coverage.py`, shown in the Script
+   tab). A spoken line that runs past a provider window is started inside
+   that window and finished by the completion path, never omitted from every
+   window. Live 2026-09-01: a six-line, six-frame film spoke two lines and
+   reported nothing.
+
 ## Where the contract is enforced
 
 | Rule | Code |
@@ -99,6 +112,7 @@ deterministic error until the breaker quarantined the job.
 | 5 | `pipeline/storyatom/recovery.py`, `pipeline/storyatom/progression.py` |
 | 6 | `pipeline/storyatom/packages/planner.py` (`deferrable_variant_placeholder`), `pipeline/storyatom/recovery.py` (`_references`), `pipeline/media/reference_workflow.py`, `pipeline/storyatom/packages/resolver.py` (parent fallback) |
 | 7 | `Dockerfile` (`python:3.12-slim`), `tests/test_runtime_interpreter_parity.py` |
+| 9 | `pipeline/storyatom/dialogue_coverage.py`, `web/workspace_snapshot.py` (`_build_dialogue_coverage`), `pipeline/storyatom/packages/clip_runtime.py` (`format_v2_provider_prose`), vendor `storyatom/package/video_contract.py` (`unwrapped_chrono_ids_in_span`) |
 
 ## What this deliberately changes
 

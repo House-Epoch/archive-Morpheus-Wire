@@ -25338,3 +25338,361 @@ button.outline-section-item {
     display: none;
   }
 }
+
+/* ── Outline and Script as documents (Story Atom packets, read by a person) ── */
+
+.packet-synopsis {
+  display: grid;
+  gap: 16px;
+  padding: 20px 22px;
+  border-radius: 20px;
+  background: rgba(18, 25, 36, 0.92);
+  border: 1px solid rgba(178, 193, 214, 0.26);
+}
+
+.packet-synopsis-lead {
+  margin: 0;
+  color: rgba(238, 242, 249, 0.94);
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.packet-definition-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px 24px;
+  margin: 0;
+}
+
+.packet-definition {
+  display: grid;
+  gap: 4px;
+}
+
+.packet-definition dt {
+  color: rgba(177, 194, 216, 0.72);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.packet-definition dd {
+  margin: 0;
+  color: rgba(238, 242, 249, 0.8);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.packet-fields {
+  margin: 0;
+}
+
+.packet-fields dd {
+  margin: 0;
+}
+
+.packet-arc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.packet-arc {
+  display: grid;
+  gap: 10px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: rgba(13, 19, 29, 0.72);
+  border: 1px solid rgba(178, 193, 214, 0.2);
+}
+
+.packet-arc-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.packet-arc-name {
+  margin: 0;
+  color: rgba(238, 242, 249, 0.94);
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.packet-arc-shape {
+  color: rgba(101, 211, 255, 0.85);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.packet-arc-journey {
+  display: grid;
+  gap: 6px;
+}
+
+.packet-arc-journey p,
+.packet-arc-note {
+  margin: 0;
+  color: rgba(238, 242, 249, 0.8);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.packet-arc-label {
+  display: inline-block;
+  min-width: 58px;
+  margin-right: 6px;
+  color: rgba(177, 194, 216, 0.7);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.packet-arc-progression {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding-left: 18px;
+  color: rgba(238, 242, 249, 0.72);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.packet-progression {
+  margin: 0;
+  color: rgba(238, 242, 249, 0.76);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.packet-progression-span {
+  margin-right: 8px;
+  color: rgba(101, 211, 255, 0.85);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.packet-lane {
+  display: grid;
+  gap: 12px;
+}
+
+.packet-lane-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.packet-lane-relation {
+  color: rgba(255, 196, 132, 0.9);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.packet-lane-count {
+  margin-left: auto;
+  color: rgba(177, 194, 216, 0.6);
+  font-size: 12px;
+}
+
+.packet-moments {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.packet-moment {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 14px;
+  padding: 14px 16px 14px 12px;
+  border-radius: 16px;
+  background: rgba(18, 25, 36, 0.86);
+  border: 1px solid rgba(178, 193, 214, 0.2);
+}
+
+.packet-moment-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: rgba(101, 211, 255, 0.1);
+  color: rgba(101, 211, 255, 0.95);
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.packet-moment-body {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.packet-moment-line {
+  margin: 0;
+  color: rgba(238, 242, 249, 0.92);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.packet-moment .packet-entity-rail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.packet-moment .packet-entity-rail-label {
+  display: none;
+}
+
+.packet-moment .packet-entity-rail-section {
+  display: contents;
+}
+
+.packet-moment .packet-entity-pill small {
+  display: none;
+}
+
+.packet-dialogue-group--compact {
+  gap: 0;
+}
+
+.packet-dialogue-group--compact .packet-dialogue-block {
+  padding: 10px 14px;
+}
+
+.packet-dialogue-parenthetical {
+  color: rgba(177, 194, 216, 0.68);
+  font-size: 12px;
+  font-style: italic;
+  line-height: 1.3;
+}
+
+.packet-technical {
+  border-radius: 12px;
+  border: 1px solid rgba(178, 193, 214, 0.14);
+  background: rgba(4, 8, 14, 0.5);
+}
+
+.packet-technical summary {
+  padding: 8px 12px;
+  color: rgba(177, 194, 216, 0.72);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.packet-technical[open] summary {
+  border-bottom: 1px solid rgba(178, 193, 214, 0.14);
+}
+
+.packet-technical-body,
+.packet-motion-list {
+  display: grid;
+  gap: 12px;
+  padding: 12px 14px;
+  margin: 0;
+}
+
+.packet-motion-list {
+  padding-left: 30px;
+  color: rgba(238, 242, 249, 0.74);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.packet-frame-list {
+  display: grid;
+  gap: 12px;
+}
+
+.packet-frame-number {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: rgba(101, 211, 255, 0.12);
+  color: rgba(101, 211, 255, 0.95);
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.packet-frame-shot {
+  color: rgba(177, 194, 216, 0.72);
+  font-size: 12px;
+  text-transform: capitalize;
+}
+
+.packet-frame--script .packet-frame-title {
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.dialogue-coverage-banner {
+  display: grid;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: rgba(24, 48, 40, 0.55);
+  border: 1px solid rgba(120, 220, 170, 0.28);
+}
+
+.dialogue-coverage-banner--lost {
+  background: rgba(58, 40, 18, 0.55);
+  border-color: rgba(245, 185, 66, 0.4);
+}
+
+.dialogue-coverage-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: baseline;
+  color: rgba(238, 242, 249, 0.82);
+  font-size: 13px;
+}
+
+.dialogue-coverage-summary strong {
+  color: rgba(238, 242, 249, 0.96);
+}
+
+.dialogue-coverage-lost {
+  color: rgba(245, 185, 66, 0.95);
+  font-weight: 650;
+}
+
+.dialogue-coverage-ok {
+  color: rgba(120, 220, 170, 0.95);
+}
+
+.dialogue-coverage-missing {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+  color: rgba(238, 242, 249, 0.78);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.dialogue-coverage-speaker {
+  margin-right: 8px;
+  font-weight: 650;
+}

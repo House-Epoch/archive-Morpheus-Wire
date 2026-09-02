@@ -846,8 +846,16 @@ def format_v2_provider_prose(
             origin = 0.0 if window_start is None else window_start
             if end <= origin or start >= window_end:
                 continue
-            if include_spoken and (start < origin or end > window_end):
+            if include_spoken and start < origin:
+                # Already begun in the previous provider window; the Whisper
+                # completion path continues it from the rendered tail.
                 continue
+            if include_spoken and end > window_end:
+                # Acting may carry a delivery past the planner's cut
+                # (allow_dialogue_overflow). Dropping the whole line here left
+                # it unspoken in every window; the provider must at least start
+                # it inside this one, and the completion path finishes it.
+                end = window_end
             start = start - origin
             end = end - origin
         text = _acting_prompt_chunk(
