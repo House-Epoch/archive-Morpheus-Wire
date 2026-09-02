@@ -86,9 +86,16 @@ class _ProjectFeed:
 
     @staticmethod
     def _checkpoint_signature(workers: list[dict[str, Any]] | None) -> tuple[tuple[Any, ...], ...]:
+        # A worker's status is a checkpoint too. Frame/clip jobs bump
+        # `completedCount` as they go, so their completion always refreshed
+        # the snapshot; script_generation reports no per-item counter, so its
+        # running -> complete flip only pushed a worker_snapshot and the gate
+        # waited for the idle 30 s cadence (live 2026-09-01: "Scripting in
+        # progress" for two minutes after the queue row completed).
         return tuple(
             (
                 worker.get("id"),
+                str(worker.get("status") or "").lower(),
                 worker.get("completedCount"),
                 (worker.get("lastCompleted") or {}).get("completedAt")
                 if isinstance(worker.get("lastCompleted"), dict)

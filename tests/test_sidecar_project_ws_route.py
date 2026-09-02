@@ -182,3 +182,25 @@ def test_project_feed_uses_active_snapshot_cadence_only_while_work_is_in_flight(
 
     feed.workers = [{"id": "worker-1", "status": "error"}]
     assert feed._snapshot_poll_interval() == 30.0
+
+
+def test_worker_status_flip_is_a_checkpoint_change() -> None:
+    """A running -> complete flip must refresh the snapshot immediately.
+
+    script_generation never reports ``completedCount``/``lastCompleted``, so
+    before this the signature was identical on both sides of completion and
+    the feed only pushed a worker_snapshot; the project status (and with it
+    the script gate) waited for the idle 30 s snapshot cadence.
+    """
+    running = [{"id": "script_generation", "status": "running", "completedCount": 0}]
+    complete = [{"id": "script_generation", "status": "complete", "completedCount": 0}]
+    assert project_ws._ProjectFeed._checkpoint_signature(
+        running
+    ) != project_ws._ProjectFeed._checkpoint_signature(complete)
+
+    # Progress-only churn on an unchanged status is still not a checkpoint.
+    early = [{"id": "script_generation", "status": "running", "progress": 10}]
+    later = [{"id": "script_generation", "status": "running", "progress": 40}]
+    assert project_ws._ProjectFeed._checkpoint_signature(
+        early
+    ) == project_ws._ProjectFeed._checkpoint_signature(later)
