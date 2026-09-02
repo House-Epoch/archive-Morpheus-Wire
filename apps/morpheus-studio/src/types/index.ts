@@ -1165,6 +1165,8 @@ export interface DialogueCoverageLine {
   speaker: string;
   text: string;
   clipId?: string;
+  // Before packaging: the scene whose chronological span will carry the line into a clip.
+  sceneId?: string;
 }
 
 /**

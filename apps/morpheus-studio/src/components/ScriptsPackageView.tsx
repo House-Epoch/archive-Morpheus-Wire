@@ -67,33 +67,65 @@ function hasFields(value: Record<string, unknown> | undefined | null): boolean {
   return Boolean(value && Object.keys(value).length);
 }
 
-export function DialogueCoverageBanner({ report }: { report?: DialogueCoverageReport | null }) {
+/**
+ * Where every authored line stands, in the words of the gate being read.
+ *
+ * Before video packaging the pictures are budgeted and the words are not:
+ * a line no frame delivers is still spoken if its scene's chronological span
+ * carries it into a clip, so those lines count as carried, not lost. Only a
+ * line no scene span reaches is "not placed". After packaging the clips'
+ * ownership is the final word. Speaker ids read as names.
+ */
+export function DialogueCoverageBanner({
+  report,
+  names,
+}: {
+  report?: DialogueCoverageReport | null;
+  names?: Record<string, string>;
+}) {
   if (!report || !report.authored) return null;
   const lost = report.lost || 0;
   const spoken = report.spoken ?? Math.max(0, report.authored - lost);
   const carried = report.carried || [];
-  const stageCopy = report.stage === 'clips' ? 'spoken in clips' : 'placed on frames';
+  const atClips = report.stage === 'clips';
+  const stageCopy = atClips ? 'spoken on camera' : 'placed on frames';
+  const carriedCopy = atClips ? 'spoken off-screen' : 'carried into clips off-screen';
+  const speakerName = (speaker: string) => humanizeStoryText(speaker, names) || speaker;
   return (
     <section
       className={`dialogue-coverage-banner${lost ? ' dialogue-coverage-banner--lost' : ''}`}
       data-testid="dialogue-coverage-banner"
       data-lost={lost}
+      data-carried={carried.length}
     >
       <div className="dialogue-coverage-summary">
         <strong>{report.authored} lines authored</strong>
         <span>{spoken} {stageCopy}</span>
-        {carried.length ? <span>{carried.length} carried off-screen</span> : null}
-        {lost ? <span className="dialogue-coverage-lost">{lost} not placed</span> : <span className="dialogue-coverage-ok">every line placed</span>}
+        {carried.length ? <span>{carried.length} {carriedCopy}</span> : null}
+        {lost ? <span className="dialogue-coverage-lost">{lost} not placed</span> : <span className="dialogue-coverage-ok">every line spoken</span>}
       </div>
       {lost ? (
         <ul className="dialogue-coverage-missing">
           {(report.missing || []).map((row) => (
-            <li key={row.id}>
-              <span className="dialogue-coverage-speaker">{row.speaker}</span>
+            <li key={row.id} data-line-id={row.id}>
+              <span className="dialogue-coverage-speaker">{speakerName(row.speaker)}</span>
               <span className="dialogue-coverage-text">“{row.text}”</span>
             </li>
           ))}
         </ul>
+      ) : null}
+      {carried.length ? (
+        <details className="dialogue-coverage-carried">
+          <summary>{carried.length} {carriedCopy}</summary>
+          <ul className="dialogue-coverage-missing">
+            {carried.map((row) => (
+              <li key={row.id} data-line-id={row.id} data-scene-id={row.sceneId || undefined} data-clip-id={row.clipId || undefined}>
+                <span className="dialogue-coverage-speaker">{speakerName(row.speaker)}</span>
+                <span className="dialogue-coverage-text">“{row.text}”</span>
+              </li>
+            ))}
+          </ul>
+        </details>
       ) : null}
     </section>
   );
@@ -217,7 +249,7 @@ export function ScriptsPackageView({ packet }: { packet: ScriptsPackageSnapshot 
 
   return (
     <div className="packet-package packet-package--script" data-testid="scripts-package">
-      <DialogueCoverageBanner report={coverage} />
+      <DialogueCoverageBanner report={coverage} names={names} />
       {containers.map((container, index) => (
         <ContainerCard
           key={container.cid || `container-${index}`}
