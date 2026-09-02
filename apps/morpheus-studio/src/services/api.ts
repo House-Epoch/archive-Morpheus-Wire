@@ -701,6 +701,28 @@ async function flushMediaSignedUrlBatch(projectId: string): Promise<void> {
   }
 }
 
+/**
+ * A `reports` entry is usually a media URL, but not always: `dialogueCoverage`
+ * is a structured report whose own `url` points at the vendor file. Routing
+ * every entry through the media resolver threw `startsWith is not a function`
+ * on the first structured report and blanked the whole workspace (live
+ * 2026-09-02). Strings resolve as before; objects pass through with only
+ * their `url` field resolved.
+ */
+export async function resolveReportValue(value: unknown): Promise<unknown> {
+  if (typeof value === 'string' || value === null || value === undefined) {
+    return resolveProjectMediaUrl(value as string | null | undefined);
+  }
+  if (typeof value === 'object' && !Array.isArray(value)) {
+    const record = value as Record<string, unknown>;
+    if (typeof record.url === 'string') {
+      return { ...record, url: await resolveProjectMediaUrl(record.url) };
+    }
+    return record;
+  }
+  return value;
+}
+
 async function resolveProjectMediaUrl(
   url: string | null | undefined,
   transform?: MediaTransformOptions,
@@ -1532,7 +1554,7 @@ async function normalizeWorkspace(snapshot: WorkspaceSnapshot): Promise<Workspac
     Promise.all((snapshot.comicPages || []).map(normalizeComicPageAsync)),
     snapshot.reports
       ? Promise.all(
-          Object.entries(snapshot.reports).map(async ([key, value]) => [key, await resolveProjectMediaUrl(value)] as const)
+          Object.entries(snapshot.reports).map(async ([key, value]) => [key, await resolveReportValue(value)] as const)
         ).then((entries) => Object.fromEntries(entries))
       : Promise.resolve(snapshot.reports),
   ]);
