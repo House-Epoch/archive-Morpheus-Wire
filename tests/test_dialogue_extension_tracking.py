@@ -468,3 +468,35 @@ def test_dialogue_extension_continues_past_planned_count_until_green(tmp_path) -
         'Sarah: "work, I will pick up the dry cleaning."\n\nContinue the shot.'
     )
     assert out_path.exists()
+
+
+V2_LINE = (
+    "Riko (cast_riko; pitch=medium-high, lively; timbre=bright, carries easily; "
+    "tone=playful and teasing; delivery=interrupts herself with laughter or questions; "
+    "line_tone=teasing, playful; performance=casual and playful): "
+    "\"Are we taking the scenic route again, or are you avoiding your homework?\" [pause 0.4s before]"
+)
+
+
+def test_a_v2_voice_card_label_is_direction_not_speech() -> None:
+    """Live 2026-09-02: the transcript matched the line word for word and the verdict was incomplete."""
+    spoken = "Are we taking the scenic route again, or are you avoiding your homework?"
+    assert clean_dialogue_for_tracking(V2_LINE) == spoken
+    assert whisper_check.dialogue_speaker_from_text(V2_LINE) == "Riko"
+    assert whisper_check.default_dialogue_ending_phrase(V2_LINE) == "or are you avoiding your homework"
+    completion = dialogue_completion_after_transcript(
+        V2_LINE, "Are we taking the scenic route again or are you avoiding your homework?"
+    )
+    assert completion["is_green"] is True
+    assert completion["remaining_dialogue"] == ""
+    # the provider still receives the voice card, with the words quoted
+    quoted = quote_dialogue_for_video_request(V2_LINE)
+    assert quoted.startswith("Riko (cast_riko; pitch=medium-high")
+    assert quoted.endswith(": \"" + spoken + "\"")
+    assert "[pause" not in quoted
+
+
+def test_a_label_without_a_name_falls_back_to_the_cast_id() -> None:
+    line = "(cast_mina; pitch=medium, even): \"The river is quieter than my apartment.\""
+    assert clean_dialogue_for_tracking(line) == "The river is quieter than my apartment."
+    assert whisper_check.dialogue_speaker_from_text(line) == "cast_mina"

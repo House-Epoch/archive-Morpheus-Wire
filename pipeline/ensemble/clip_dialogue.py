@@ -600,11 +600,30 @@ def complete_clip_dialogue(
             f"  {frame_id}: dialogue extension failed (exit={result.returncode}) — "
             "keeping the rendered clip"
         )
+        # A provider or ffmpeg continuation that exits non-zero often says
+        # nothing on stderr; live 2026-09-02 every failed anime clip carried
+        # the empty detail "see transcript audit". Name what the transcript
+        # had established before the continuation died.
+        stderr_text = str(getattr(result, "stderr", "") or "").strip()[:300]
+        completion = getattr(result, "dialogue_completion", None)
+        heard = ""
+        if isinstance(completion, dict):
+            matched = completion.get("matched_word_count")
+            total = completion.get("total_word_count")
+            if isinstance(matched, int) and isinstance(total, int) and total:
+                heard = f"heard {matched}/{total} words before the continuation failed"
+        attempted = getattr(result, "dialogue_extensions_attempted", None)
+        parts = [
+            f"extension_failed exit={result.returncode}",
+            heard,
+            f"segment {attempted}" if isinstance(attempted, int) else "",
+            stderr_text,
+        ]
         return ClipDialogueOutcome(
             "failed",
             clip_path,
             segments=segments,
-            detail=str(getattr(result, "stderr", "") or "").strip()[:300],
+            detail="; ".join(part for part in parts if part),
         )
     if result is not None and getattr(result, "dialogue_complete", None) is False:
         stop_reason = str(

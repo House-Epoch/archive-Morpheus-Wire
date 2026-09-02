@@ -93,6 +93,12 @@ XAI_VIDEO_RESOLUTION = "480p"
 # provider contract at the final request boundary so every caller (including
 # resumed Story Atom checkpoints) gets the same deterministic protection.
 XAI_VIDEO_PROMPT_MAX_CHARS = 4096
+# Heads the dialogue block, which is the first authored content after the
+# mechanical prefix. Kept to one line so it costs nothing against the
+# provider prompt limits and never outranks the words themselves.
+VIDEO_DIALOGUE_LEAD = (
+    "DIALOGUE (spoken aloud on camera, exact words, in this order, lip-synced):"
+)
 SEEDANCE_VIDEO_RESOLUTION = "480p"
 SEEDANCE_VIDEO_PROMPT_MAX_CHARS = 2000
 SEEDANCE_MIN_DURATION_S = 4
@@ -706,7 +712,13 @@ class VideoClipHandler(BaseHandler):
         # prompt-sheet PNG can do its job.
         prompt_parts: list[str] = []
         if inp.dialogue_text and inp.dialogue_text.strip():
-            prompt_parts.append(quote_dialogue_for_video_request(inp.dialogue_text))
+            # The words come first and are named as speech. A bare quoted line
+            # under the still-image prefix reads as caption text to a video
+            # model; the lead tells it these are lines to be spoken aloud, in
+            # this order, by these characters, before any motion is read.
+            prompt_parts.append(
+                VIDEO_DIALOGUE_LEAD + "\n" + quote_dialogue_for_video_request(inp.dialogue_text)
+            )
         if inp.motion_prompt and inp.motion_prompt.strip():
             slim = _slim_motion_prompt(
                 inp.motion_prompt.strip(),
