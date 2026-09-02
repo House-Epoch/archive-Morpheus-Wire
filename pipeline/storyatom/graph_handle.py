@@ -195,6 +195,11 @@ class StoryAtomGraph:
     production: dict[str, Any]
     media_style: str = ""
     media_style_prefix: str = ""
+    # Per-handle projection memo, used when no read scope is active. The
+    # runtime resolves every picture's leaves through nodes(prefix); without
+    # a memo each call re-merges the whole node list, and the loop watchdog
+    # logged 1-5 s stalls in _nodes_by_prefix under pictures() (2026-09-02).
+    _projection: dict[tuple[str, int, int], list[dict[str, Any]]] = field(default_factory=dict, repr=False, compare=False)
 
     # ── construction ────────────────────────────────────────────────────
 
@@ -243,7 +248,19 @@ class StoryAtomGraph:
         }
 
     def nodes(self, prefix: str) -> list[dict[str, Any]]:
-        return _nodes_by_prefix(self.graph, prefix)
+        from pipeline.storyatom.v15_graph import _NODE_PROJECTION_CACHE
+
+        if _NODE_PROJECTION_CACHE.get() is not None:
+            return _nodes_by_prefix(self.graph, prefix)
+        node_list = self.graph.get("nodes") or []
+        key = (str(prefix), id(node_list), len(node_list))
+        rows = self._projection.get(key)
+        if rows is None:
+            rows = _nodes_by_prefix(self.graph, prefix)
+            self._projection[key] = rows
+        # Same ownership as the uncached path: fresh top-level dicts whose
+        # nested values still belong to the graph.
+        return [dict(row) for row in rows]
 
     def _store_has_prefix(self, prefix: str) -> bool:
         if self.sandbox_dir is None:
