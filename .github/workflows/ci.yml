@@ -135,8 +135,14 @@ jobs:
         # without the backend stack. Full suite requires local-dev harness.
         run: npx playwright test --grep "app loads and access portal renders"
       - name: Run frozen package gate walkthrough
+        # The runner has no Supabase secrets. The gateway's startup guard
+        # normally exits on a missing SUPABASE_URL / key; the opt-in below
+        # downgrades that to a warning so the real gateway boots in
+        # auth-disabled mode. The walkthrough it serves is the frozen Story
+        # Atom fixture: zero provider calls, zero billing writes.
         env:
           MORPHEUSWIRE_ENABLE_PACKAGE_SMOKE: '1'
+          MORPHEUSWIRE_ALLOW_UNCONFIGURED_SUPABASE: '1'
           MORPHEUSWIRE_ALLOW_NETWORK_TESTS: '0'
           MORPHEUSWIRE_PROJECTS_ROOT: /tmp/projects
           MORPHEUSWIRE_LOG_DIR: /tmp/logs
@@ -153,6 +159,11 @@ jobs:
             fi
             sleep 1
           done
+          # Warm the frozen walkthrough: the first build replans every package
+          # against the full Story Atom graph (tens of seconds of CPU) and the
+          # gateway caches the result, so the browser's request is served from
+          # memory instead of racing the spec's response timeout.
+          curl --fail --silent --show-error --max-time 900 -o /dev/null -w 'package smoke warmed in %{time_total}s (%{size_download} bytes)' http://127.0.0.1:3000/api/dev/storyatom-package-smoke && echo
           npx playwright test e2e/package-smoke.spec.ts --project=chromium
       - name: Upload Playwright report
         if: failure()

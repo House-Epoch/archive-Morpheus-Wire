@@ -16,14 +16,14 @@ test('frozen Story Atom graph walks every Studio gate without provider work @pac
   expect(response.ok()).toBeTruthy();
   const payload = await response.json();
   expect(payload).toMatchObject({
-    packageCount: 327,
+    packageCount: 328,
     providerCalls: 0,
     billingWrites: 0,
     mediaExecution: 'disabled',
   });
 
   await expect(page.getByTestId('package-smoke-studio')).toBeVisible();
-  await expect(page.getByText('327')).toBeVisible();
+  await expect(page.getByText('328')).toBeVisible();
   await expect(page.getByText('0', { exact: true })).toHaveCount(2);
 
   const next = page.getByTestId('package-smoke-next');
