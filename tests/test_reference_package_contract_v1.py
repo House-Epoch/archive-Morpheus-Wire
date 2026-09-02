@@ -31,6 +31,20 @@ def _png(path: Path, color: tuple[int, int, int] = (42, 84, 126)) -> Path:
     return path
 
 
+def test_image_tagger_success_output_is_windows_console_safe(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    upload = _png(tmp_path / "uploads" / "mei.png")
+
+    assert tag_image(upload, "Mei", tmp_path, force=True)
+
+    output = capsys.readouterr().out
+    output.encode("cp1252", errors="strict")
+    assert " -> \"Mei\"" in output
+    assert _load_tag_manifest(tmp_path)["uploads/mei.png"]["label"] == "Mei"
+
+
 @pytest.mark.asyncio
 async def test_package_native_generated_cast_reference_keeps_identity_tag(
     tmp_path: Path,

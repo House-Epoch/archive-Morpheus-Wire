@@ -12,7 +12,13 @@ from fastapi.responses import Response
 from fastapi.testclient import TestClient
 from starlette.requests import ClientDisconnect
 
-from web.proxy import RuntimeProxyContext, proxy_runtime_http, register_runtime_proxy_routes
+from web.proxy import (
+    RuntimeProxyContext,
+    _claim_runtime_request,
+    _release_runtime_request,
+    proxy_runtime_http,
+    register_runtime_proxy_routes,
+)
 
 
 class _FakeHttpClient:
@@ -296,3 +302,65 @@ def test_runtime_proxy_bounds_control_reads_and_recycles_stalled_backend(tmp_pat
     assert response.headers["retry-after"] == "1"
     assert recycled == ["project-a"]
     assert any(args == (logging.WARNING, "proxy_runtime_http_upstream_timeout") for args, _ in log_calls)
+
+
+def test_runtime_proxy_does_not_recycle_backend_under_concurrent_download(
+    tmp_path: Path,
+) -> None:
+    """A timed-out workspace poll must not kill a film export using the runtime."""
+    recycled: list[str] = []
+    log_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    async def require_authenticated_user(_request: Request) -> dict[str, str]:
+        return {"id": "user-a", "email": "user@example.com"}
+
+    async def resolve_authorized_project_dir(_owner_user_id: str, _project_id: str) -> Path:
+        return tmp_path
+
+    async def ensure_runtime_backend(*_args: Any, **_kwargs: Any) -> int:
+        return 4321
+
+    async def stop_runtime_backend(project_id: str) -> None:
+        recycled.append(project_id)
+
+    context = RuntimeProxyContext(
+        require_authenticated_user=require_authenticated_user,
+        session_id_from_request=lambda _request: "session-a",
+        implicit_session_id=lambda user_id: f"implicit-{user_id}",
+        resolve_authorized_project_dir=resolve_authorized_project_dir,
+        ensure_runtime_backend=ensure_runtime_backend,
+        get_http_client=lambda: _TimeoutHttpClient(),  # type: ignore[return-value]
+        current_correlation_id=lambda: "cid-busy-timeout",
+        runtime_workspace_request=lambda _project_id, path, method: (
+            method == "GET" and path.endswith("/workspace")
+        ),
+        runtime_mutation_request=lambda _method: False,
+        upsert_write_lease=lambda *_args, **_kwargs: None,
+        writer_lease_conflict_response=lambda *_args: Response(status_code=409),
+        write_lease_headers=lambda *_args: {},
+        gateway_log=lambda *args, **kwargs: log_calls.append((args, kwargs)),
+        hop_by_hop_headers=set(),
+        stop_runtime_backend=stop_runtime_backend,
+        control_read_timeout_seconds=0.01,
+    )
+    app = FastAPI()
+    register_runtime_proxy_routes(app, lambda: context)
+
+    # Represents the already-running export request. The workspace request
+    # below is the second in-flight request for the same shared sidecar.
+    _claim_runtime_request("project-a")
+    try:
+        response = TestClient(app).get(
+            "/runtime/project-a/api/projects/project-a/workspace"
+        )
+    finally:
+        _release_runtime_request("project-a")
+
+    assert response.status_code == 504
+    assert response.json()["detail"] == "Project runtime is busy. Try again."
+    assert recycled == []
+    assert any(
+        args == (logging.INFO, "proxy_runtime_timeout_recycle_deferred")
+        and kwargs["in_flight"] == 2
+        for args, kwargs in log_calls
+    )

@@ -302,6 +302,7 @@ def test_pipeline_job_status_from_row_projects_cached_queue_row() -> None:
             "state": "paused",
             "readiness": None,
             "reasonCode": "job_cancelled",
+            "failureOwner": None,
             "displayMessage": "Generation is paused.",
             "action": "resume",
             "retryable": True,
@@ -350,6 +351,7 @@ def test_pipeline_job_status_converts_authoring_revision_failure_to_replanning()
         "state": "replanning",
         "readiness": "stale",
         "reasonCode": "authoring_revision_mismatch",
+        "failureOwner": "morpheus",
         "displayMessage": REVISION_RETRACK_WAIT_COPY,
         "action": "wait",
         "retryable": False,
@@ -573,6 +575,21 @@ def test_leftover_story_atom_clips_wait_without_try_again() -> None:
     assert execution["action"] == "wait"
     assert execution["resolutionAction"] == "wait_story_atom"
     assert execution["retryable"] is False
+    assert execution["failureOwner"] == "story_atom"
+
+
+def test_media_authorization_failure_is_owned_by_morpheus() -> None:
+    row = {
+        "job_key": "frame_generation",
+        "status": "error",
+        "payload": {"failure_cause": "media_authorization_missing"},
+    }
+
+    execution = pipeline_job_status_from_row(row)["execution"]
+
+    assert execution["state"] == "failed"
+    assert execution["failureOwner"] == "morpheus"
+    assert "Morpheus received the authored package" in execution["displayMessage"]
 
 
 def test_payable_leftover_clips_wait_without_retry() -> None:

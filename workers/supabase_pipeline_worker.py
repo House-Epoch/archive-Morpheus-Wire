@@ -6879,6 +6879,11 @@ def _story_atom_status_failure_line(project_dir: Path) -> str:
 # through the failure handler: a newly classified transient must deliberately
 # declare its retry budget and recovery route here.
 _AUTOMATIC_CHECKPOINT_RETRY_LIMITS: dict[str, int] = {
+    # Windows may report a deep Story Atom artifact as FileNotFoundError at
+    # the legacy MAX_PATH boundary. The Morpheus subprocess adapter corrects
+    # the transport path; retain one bounded checkpoint retry for stale workers
+    # crossing a deploy so no operator has to press Retry.
+    "project_path_too_long": 1,
     "storyatom_timeout": 2,
     "provider_transport_timeout": 4,
     "supabase_timeout": 3,
@@ -10205,6 +10210,20 @@ async def _run_claimed_job_body(
                         # Conditional like the main heartbeat: if ownership was
                         # lost mid-sync the stamp must not land. The next poll
                         # tick (2s away) detects the loss and aborts the run.
+                        # Keep the artifact census attached here too. Media
+                        # subprocesses do not always emit CHECKPOINT markers,
+                        # so ``JobProgressState`` can legitimately contain
+                        # zero in-memory items while the regular heartbeat has
+                        # already published 23 durable clips. A tree-sync
+                        # heartbeat used to overwrite that count with zero for
+                        # up to a minute, making Studio appear to move
+                        # backwards while a healthy run was saving.
+                        sync_payload = _merge_artifact_progress_evidence(
+                            progress_state.snapshot_payload(
+                                target_phase=target_phase
+                            ),
+                            artifact_progress,
+                        )
                         still_owned = await _heartbeat_claimed_job(
                             persistence,
                             job,
@@ -10217,7 +10236,7 @@ async def _run_claimed_job_body(
                             ),
                             active_phase=active_phase,
                             target_phase=target_phase,
-                            payload=progress_state.snapshot_payload(target_phase=target_phase),
+                            payload=sync_payload,
                         )
                         if not still_owned:
                             raise ProjectFenceOwnershipLost(
@@ -11551,9 +11570,19 @@ async def _run_claimed_job_body(
             classification_stdout = list(stdout_tail)
             if status_failure_line:
                 classification_stdout.append(status_failure_line)
+            report_failure_cause = (
+                str(media_cli_report.get("failure_cause") or "").strip()
+                if isinstance(media_cli_report, dict)
+                else ""
+            )
             failure_cause = (
                 "pipeline_fail"
                 if success_contract_failed
+                else report_failure_cause
+                if report_failure_cause in {
+                    "media_partial_failure",
+                    "phase_6_composite_blockers",
+                }
                 else _classify_failure_cause(
                     stderr_tail, effective_returncode, classification_stdout
                 )
@@ -11731,6 +11760,7 @@ async def _run_claimed_job_body(
                 "authoring_revision_mismatch",
                 "authoring_revision_replan_required",
                 "provider_output_invalid",
+                "media_partial_failure",
                 "insufficient_credits",
                 "storyatom_wrap_incomplete",
                 "waiting_for_story_atom",
@@ -11778,6 +11808,19 @@ async def _run_claimed_job_body(
                     )
                 elif failure_cause == "graph_validation":
                     failure_message = detail
+                elif failure_cause == "media_partial_failure":
+                    retry_targets = list(
+                        dict.fromkeys(
+                            str(item).strip()
+                            for item in failure_payload.get("retryTargets") or ()
+                            if str(item).strip()
+                        )
+                    )
+                    failure_message = (
+                        f"{len(retry_targets)} media item"
+                        f"{'s' if len(retry_targets) != 1 else ''} did not finish; "
+                        "Morpheus will retry only those items from the durable checkpoint."
+                    )
                 elif failure_cause == "phase_4_references_blocked":
                     failure_message = f"Reference build paused — {detail}"
                 elif failure_cause == "phase_6_video_generation_blocked":

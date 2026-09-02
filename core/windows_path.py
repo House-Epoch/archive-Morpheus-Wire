@@ -14,8 +14,13 @@ import tempfile
 from pathlib import Path
 
 
-def path_for_io(path: Path | str) -> Path:
-    """Return ``path`` in Win32 extended-length form when it is deeply nested."""
+def path_for_io(path: Path | str, *, force: bool = False) -> Path:
+    """Return ``path`` in Win32 extended-length form when it is deeply nested.
+
+    ``force`` is for directory roots whose own spelling is still short enough,
+    but whose generated descendants are not.  Applying the namespace at the
+    root ensures every later ``/ child`` operation remains long-path-safe.
+    """
     candidate = Path(path)
     if os.name != "nt":
         return candidate
@@ -25,7 +30,7 @@ def path_for_io(path: Path | str) -> Path:
     absolute = os.path.abspath(raw)
     # Leave ordinary paths untouched.  The small safety margin covers an
     # additional temporary suffix used by atomic writers.
-    if len(absolute) < 240:
+    if not force and len(absolute) < 240:
         return candidate
     if absolute.startswith("\\\\"):
         return Path("\\\\?\\UNC\\" + absolute.lstrip("\\"))

@@ -559,6 +559,7 @@ def supabase_job_to_worker_payload(
         "workerOrigin": worker_origin,
         "waitReason": execution.get("reasonCode") if execution else None,
         "failureCause": failure_cause or None,
+        "failureOwner": execution.get("failureOwner") if execution else None,
         "failureExcerpt": failure_excerpt or None,
         "execution": execution,
         "expectedAuthoringRevision": (

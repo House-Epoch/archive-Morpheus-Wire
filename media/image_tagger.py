@@ -332,7 +332,11 @@ def tag_image(
             except OSError:
                 pass
 
-    print(f"[ImageTagger] Tagged: {image_path.name} → \"{label}\"")
+    # Keep watcher output encodable by legacy Windows console code pages.  A
+    # Unicode arrow here used to raise after the atomic image replace but
+    # before the manifest write, causing the sidecar to retag the same image
+    # forever.
+    print(f"[ImageTagger] Tagged: {image_path.name} -> \"{label}\"")
 
     # Record in manifest
     if project_dir is not None:
@@ -863,7 +867,7 @@ def verify_ref_images_tagged(project_dir: Path, ref_image_paths: list[str]) -> t
         # Attempt to tag now
         label = resolve_label(ref_path, matched_type, project_dir)
         if tag_image(ref_path, label, project_dir=project_dir):
-            print(f"[ImageTagger] Late-tagged: {ref_path.name} → \"{label}\"")
+            print(f"[ImageTagger] Late-tagged: {ref_path.name} -> \"{label}\"")
         else:
             problems.append(f"TAG_FAILED: {ref}")
 

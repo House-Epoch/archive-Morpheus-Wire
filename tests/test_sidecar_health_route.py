@@ -32,6 +32,10 @@ def test_health_route_reports_ok_after_dependency_probe() -> None:
             execution_mode_label="queue",
             replicate_configured=True,
             xai_configured=False,
+            worker_origin="local-dev-test",
+            media_billing_mode="per_item",
+            local_dev=True,
+            service_role="web",
         )
     )
 
@@ -42,9 +46,13 @@ def test_health_route_reports_ok_after_dependency_probe() -> None:
         "status": "ok",
         "readinessState": "ready",
         "service": "web",
+        "serviceRole": "web",
         "dependencies": {"supabase": "ok", "internalApiAuthentication": "ok"},
         "mode": "hosted",
         "executionMode": "queue",
+        "workerOrigin": "local-dev-test",
+        "mediaBillingMode": "per_item",
+        "localDev": True,
         "supabaseConfigured": True,
         "replicateConfigured": True,
         "xaiConfigured": False,

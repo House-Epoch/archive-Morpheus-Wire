@@ -4,6 +4,20 @@ from workers.supabase_pipeline_worker import (
     _media_job_empty_progress_contract_issues,
     _merge_artifact_progress_evidence,
 )
+from pipeline.media.workflow import WorkflowReport
+
+
+def test_partial_media_report_exposes_exact_automatic_retry_scope() -> None:
+    report = WorkflowReport(kind="clip_generation", stage="clips")
+    report.rendered.extend(["clip_a", "clip_b"])
+    report.fail("clip_c", "ReadTimeout: signed artifact download timed out")
+
+    payload = report.to_dict()
+
+    assert payload["failure_cause"] == "media_partial_failure"
+    assert payload["failedItemIds"] == ["clip_c"]
+    assert payload["retryTargets"] == ["clip_c"]
+    assert payload["resolutionAction"] == "retry_failed_media"
 
 
 def test_scoped_video_empty_complete_is_rejected() -> None:

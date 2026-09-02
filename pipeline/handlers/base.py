@@ -118,6 +118,9 @@ POLL_MAX_WALL_S = 540
 # the poll loop, and upstream retries then created brand-new predictions
 # while the abandoned one kept running (and billing).
 POLL_TRANSIENT_ERROR_RETRIES = 3
+DOWNLOAD_MAX_ATTEMPTS = 4
+DOWNLOAD_RETRY_BASE_S = 1.0
+DOWNLOAD_RETRYABLE_STATUSES = {408, 409, 425, 429, 500, 502, 503, 504}
 # Legacy knob: safety-filter failures are deterministic for an unchanged
 # (model, input) pair, so re-POSTing the identical payload is never retried
 # anymore (see _replicate_predict_with_safety_retries). Kept for external
@@ -1252,11 +1255,43 @@ class BaseHandler(ABC):
         return list(await asyncio.gather(*(self.upload_to_replicate(p) for p in existing)))
 
     async def download_output(self, url: str, output_path: Path) -> Path:
-        """Download a Replicate output URL to a local file."""
-        resp = await self.client.get(url, follow_redirects=True)
-        resp.raise_for_status()
-        path_write_bytes_atomic(output_path, resp.content)
-        return output_path
+        """Download one completed provider artifact without regenerating it.
+
+        Provider output URLs are signed and occasionally stall while the CDN
+        warms.  Retrying this GET is safe and materially different from
+        retrying the generation request, which may create and bill a duplicate
+        asset.
+        """
+        for attempt in range(1, DOWNLOAD_MAX_ATTEMPTS + 1):
+            try:
+                resp = await self.client.get(url, follow_redirects=True)
+                if (
+                    resp.status_code in DOWNLOAD_RETRYABLE_STATUSES
+                    and attempt < DOWNLOAD_MAX_ATTEMPTS
+                ):
+                    resp.raise_for_status()
+                resp.raise_for_status()
+                path_write_bytes_atomic(output_path, resp.content)
+                return output_path
+            except httpx.HTTPStatusError as exc:
+                retryable = exc.response.status_code in DOWNLOAD_RETRYABLE_STATUSES
+                if not retryable or attempt >= DOWNLOAD_MAX_ATTEMPTS:
+                    raise
+            except httpx.TransportError:
+                if attempt >= DOWNLOAD_MAX_ATTEMPTS:
+                    raise
+
+            delay = DOWNLOAD_RETRY_BASE_S * (2 ** (attempt - 1))
+            logger.warning(
+                "provider_artifact_download_retry attempt=%s max_attempts=%s "
+                "delay_s=%.1f",
+                attempt,
+                DOWNLOAD_MAX_ATTEMPTS,
+                delay,
+            )
+            await asyncio.sleep(delay)
+
+        raise RuntimeError("provider artifact download exhausted retry budget")
 
     # ── Fallback Chain Execution ───────────────────────────────
 

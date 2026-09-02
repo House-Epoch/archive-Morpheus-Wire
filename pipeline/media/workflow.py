@@ -235,6 +235,16 @@ class WorkflowReport:
         self.failed.append({"id": item_id, "error": error})
 
     def to_dict(self) -> dict[str, Any]:
+        leftover_ids = set(self.leftover)
+        failed_ids = [
+            str(item.get("id") or "").strip()
+            for item in self.failed
+            if (
+                isinstance(item, dict)
+                and str(item.get("id") or "").strip()
+                and str(item.get("id") or "").strip() not in leftover_ids
+            )
+        ]
         payload: dict[str, Any] = {
             "kind": self.kind,
             "stage": self.stage,
@@ -247,17 +257,18 @@ class WorkflowReport:
             "planHash": self.plan_hash,
             "estimatedMaxUsd": self.estimated_max_usd,
         }
+        # A plain partial provider failure has no Story Atom leftovers, but it
+        # still owes the wrapper exact retry scope. Previously these fields
+        # were emitted only inside the ``self.leftover`` branch, so a healthy
+        # 23/26 video batch ended as an opaque ``unknown`` failure and the
+        # website could not safely resume just the two missing clips.
+        if failed_ids:
+            payload["retryTargets"] = list(dict.fromkeys(failed_ids))
+            payload["failedItemIds"] = list(dict.fromkeys(failed_ids))
+            payload["blockerClasses"] = ["provider_item_failed"]
+            payload["resolutionAction"] = "retry_failed_media"
+            payload["failure_cause"] = "media_partial_failure"
         if self.leftover:
-            leftover_ids = set(self.leftover)
-            failed_ids = [
-                str(item.get("id") or "").strip()
-                for item in self.failed
-                if (
-                    isinstance(item, dict)
-                    and str(item.get("id") or "").strip()
-                    and str(item.get("id") or "").strip() not in leftover_ids
-                )
-            ]
             payload["reauthorTargets"] = list(dict.fromkeys(self.leftover))
             payload["retryTargets"] = list(dict.fromkeys(failed_ids))
             if failed_ids:

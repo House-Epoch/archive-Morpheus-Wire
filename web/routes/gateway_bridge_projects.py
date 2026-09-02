@@ -58,6 +58,39 @@ _USER_PROJECT_APPROVAL_COLUMNS = {
     "videoApprovedAt": "video_approved_at",
 }
 
+# Terminal execution failures that became recoverable because the Morpheus
+# wrapper changed how it invokes Story Atom or writes wrapper-owned staging.
+# These are deliberately narrow: media failures may already have crossed a
+# paid provider boundary and must use the normal item-aware retry/settlement
+# path. Reference recovery is permitted only because the failure row carries
+# exact unresolved package ids and the worker reconciles them with durable
+# production state before it spawns.
+_WRAPPER_CHECKPOINT_RECOVERY_LIMITS = {
+    # A path repair can itself reveal a deeper descendant that also crossed
+    # MAX_PATH. Keep this bounded at two automatic attempts; the per-item
+    # production-state reconciliation prevents completed reference work from
+    # being repeated on the second pass.
+    "project_path_too_long": 2,
+    "media_authorization_missing": 1,
+    # A media batch may finish most units and return the exact misses. Resume
+    # those units from durable production state instead of asking the user to
+    # press Retry for a provider-local miss. The item ledger makes successful
+    # siblings idempotent and the bounded counter prevents a bad prompt from
+    # looping forever.
+    "media_partial_failure": 2,
+}
+_WRAPPER_CHECKPOINT_RECOVERY_JOBS_BY_CAUSE = {
+    "project_path_too_long": frozenset(
+        {"atom_outline", "preproduction_build", "reference_build", "script_generation"}
+    ),
+    "media_authorization_missing": frozenset(
+        {"reference_build", "frame_generation", "video_generation"}
+    ),
+    "media_partial_failure": frozenset(
+        {"reference_build", "frame_generation", "video_generation"}
+    ),
+}
+
 
 async def _workspace_refresh_lock(refresh_key: str) -> asyncio.Lock:
     async with _workspace_refresh_guard:
@@ -204,6 +237,354 @@ async def _overlay_worker_recovery_targets(
         worker["failedCount"] = max(int(worker.get("failedCount") or 0), len(targets))
 
 
+def _recoverable_checkpoint_cause(worker: dict[str, Any]) -> str:
+    """Return a typed recovery cause, deriving legacy partial-media rows.
+
+    Older workers wrote ``failure_cause=unknown`` even though durable
+    production state proved a partial batch and supplied exact retry targets.
+    That evidence is sufficient to classify the wrapper action without
+    guessing the provider's original error text.
+    """
+    cause = str(
+        worker.get("failureCause")
+        or worker.get("waitReason")
+        or (
+            (worker.get("execution") or {}).get("reasonCode")
+            if isinstance(worker.get("execution"), dict)
+            else ""
+        )
+    ).strip()
+    job_key = str(worker.get("id") or "").strip()
+    targets = [
+        str(item).strip()
+        for item in worker.get("retryTargets") or ()
+        if str(item).strip()
+    ]
+    if (
+        cause in {"", "unknown", "unclassified", "execution_failed"}
+        and job_key in {"reference_build", "frame_generation", "video_generation"}
+        and targets
+        and int(worker.get("failedCount") or len(targets)) > 0
+    ):
+        return "media_partial_failure"
+    return cause
+
+
+async def _recover_wrapper_checkpoint_failure(
+    project_id: str,
+    workers: list[dict[str, Any]],
+    *,
+    project_dir: Path,
+    owner_user_id: str,
+    durable_project_row: dict[str, Any] | None,
+    deps: "GatewayBridgeProjectDependencies",
+) -> bool:
+    """Requeue one pre-fix wrapper failure from its durable checkpoint.
+
+    Studio's normal workspace route is served directly by the gateway and does
+    not start a per-project sidecar. That means sidecar catch-up cannot repair
+    a terminal row left by an older worker. Recognise only wrapper failures
+    for which the current build has a bounded, checkpoint-safe repair and move
+    the same row back to ``queued``. The status predicate makes the PATCH lose
+    harmlessly to an operator retry or a concurrent workspace request.
+    """
+    candidates = [
+        worker
+        for worker in workers
+        if isinstance(worker, dict)
+        and str(worker.get("status") or "").strip().lower() == "error"
+        and str(worker.get("id") or "").strip()
+        in _WRAPPER_CHECKPOINT_RECOVERY_JOBS_BY_CAUSE.get(
+            _recoverable_checkpoint_cause(worker),
+            frozenset(),
+        )
+    ]
+    if not candidates:
+        return False
+
+    for worker in candidates:
+        job_key = str(worker.get("id") or "").strip()
+        cause = _recoverable_checkpoint_cause(worker)
+        limit = int(_WRAPPER_CHECKPOINT_RECOVERY_LIMITS[cause])
+        try:
+            rows = await deps.supabase_rest_select(
+                "morpheuswire_pipeline_jobs",
+                {
+                    "project_id": f"eq.{project_id}",
+                    "job_key": f"eq.{job_key}",
+                    "status": "eq.error",
+                    "select": (
+                        "project_id,job_key,status,payload,target_phase,active_phase,"
+                        "attempt_count,cancel_requested"
+                    ),
+                    "limit": "1",
+                },
+            )
+        except Exception as exc:  # noqa: BLE001 - workspace read must survive DB trouble
+            deps.gateway_log(
+                logging.WARNING,
+                "wrapper_checkpoint_recovery_lookup_failed",
+                project_id=project_id,
+                job_key=job_key,
+                failure_cause=cause,
+                error_type=type(exc).__name__,
+            )
+            continue
+        row = rows[0] if rows and isinstance(rows[0], dict) else None
+        if row is None or bool(row.get("cancel_requested")):
+            continue
+        payload = dict(row.get("payload") or {}) if isinstance(row.get("payload"), dict) else {}
+        durable_cause = str(payload.get("failure_cause") or cause).strip()
+        legacy_partial = (
+            cause == "media_partial_failure"
+            and durable_cause in {"", "unknown", "unclassified", "execution_failed"}
+        )
+        if durable_cause != cause and not legacy_partial:
+            continue
+        breaker = (
+            payload.get("circuit_breaker")
+            if isinstance(payload.get("circuit_breaker"), dict)
+            else {}
+        )
+        failure_total = int(breaker.get("total_count") or breaker.get("same_count") or 1)
+        retry_key = f"{cause}_retry_count"
+        retry_count = int(payload.get(retry_key) or 0)
+        if failure_total > limit or retry_count >= limit:
+            continue
+
+        if cause in {"media_authorization_missing", "media_partial_failure"}:
+            repaired = await _repair_missing_media_authorization(
+                project_id,
+                project_dir=project_dir,
+                owner_user_id=owner_user_id,
+                job_key=job_key,
+                worker=worker,
+                durable_project_row=durable_project_row,
+                require_zero_settled_job=(cause == "media_authorization_missing"),
+                deps=deps,
+            )
+            if not repaired:
+                continue
+
+        from datetime import datetime, timezone
+        from web.sidecar_worker_payloads import service_build_revision
+
+        recovered_at = datetime.now(timezone.utc).isoformat()
+        payload[retry_key] = retry_count + 1
+        payload["prior_failure_cause"] = cause
+        payload["resolutionAction"] = "automatic_wrapper_checkpoint_retry"
+        payload["wrapper_checkpoint_recovered_at"] = recovered_at
+        payload["wrapper_checkpoint_recovery_cause"] = cause
+        if job_key in {"reference_build", "frame_generation", "video_generation"}:
+            # A reference run may have paid successes beside the failed grid.
+            # Preserve only the exact unresolved ids surfaced by the durable
+            # recovery model. The worker re-reconciles this scope immediately
+            # before spawn, so a concurrent completion narrows rather than
+            # broadens the retry.
+            retry_targets = list(
+                dict.fromkeys(
+                    str(item).strip()
+                    for item in worker.get("retryTargets") or ()
+                    if str(item).strip()
+                )
+            )
+            if not retry_targets:
+                continue
+            payload["retryTargets"] = retry_targets
+            payload.pop("retry_targets", None)
+        for stale_key in (
+            "failure_cause",
+            "failure_detail",
+            "stderr_excerpt",
+            "failed_items_summary",
+            "output_fingerprints",
+            "repeated_failure_alert",
+        ):
+            payload.pop(stale_key, None)
+        # A row left by an older deploy must be claimable by this deploy. The
+        # queue RPC intentionally rejects concrete pins from a different SHA.
+        payload["dispatch_revision"] = service_build_revision()
+        payload["worker_origin"] = deps.resolve_worker_origin()
+        payload.pop("workerOrigin", None)
+        payload.pop("dispatchRevision", None)
+        payload.pop("required_worker_revision", None)
+        payload.pop("requiredWorkerRevision", None)
+
+        try:
+            updated = await deps.supabase_rest_write(
+                "PATCH",
+                "morpheuswire_pipeline_jobs",
+                params={
+                    "project_id": f"eq.{project_id}",
+                    "job_key": f"eq.{job_key}",
+                    "status": "eq.error",
+                    "cancel_requested": "eq.false",
+                },
+                body={
+                    "status": "queued",
+                    "progress": 0,
+                    "message": (
+                        "Morpheus resumed only the unfinished media items from "
+                        "the durable checkpoint."
+                        if cause == "media_partial_failure"
+                        else "Morpheus repaired a wrapper execution failure and "
+                        "reconnected the preserved Story Atom checkpoint."
+                    ),
+                    "cancel_requested": False,
+                    "completed_at": None,
+                    "next_eligible_at": None,
+                    "worker_name": None,
+                    "claimed_by": None,
+                    "payload": payload,
+                },
+            )
+        except Exception as exc:  # noqa: BLE001 - leave original failure visible
+            deps.gateway_log(
+                logging.WARNING,
+                "wrapper_checkpoint_recovery_write_failed",
+                project_id=project_id,
+                job_key=job_key,
+                failure_cause=cause,
+                error_type=type(exc).__name__,
+            )
+            continue
+        if not updated:
+            continue
+        deps.gateway_log(
+            logging.WARNING,
+            "wrapper_checkpoint_recovery_requeued",
+            project_id=project_id,
+            job_key=job_key,
+            failure_cause=cause,
+            retry_count=retry_count + 1,
+            retry_limit=limit,
+        )
+        return True
+    return False
+
+
+async def _repair_missing_media_authorization(
+    project_id: str,
+    *,
+    project_dir: Path,
+    owner_user_id: str,
+    job_key: str,
+    worker: dict[str, Any],
+    durable_project_row: dict[str, Any] | None,
+    require_zero_settled_job: bool = True,
+    deps: "GatewayBridgeProjectDependencies",
+) -> bool:
+    """Restore Morpheus' post-paid fence from an existing durable approval."""
+    gate_by_job = {
+        "reference_build": ("pre_assets", "pre_assets_approved_at"),
+        "frame_generation": ("script", "script_approved_at"),
+        "video_generation": ("timeline", "timeline_approved_at"),
+    }
+    gate = gate_by_job.get(job_key)
+    if gate is None or not isinstance(durable_project_row, dict):
+        return False
+    gate_name, approval_column = gate
+    if not str(durable_project_row.get(approval_column) or "").strip():
+        return False
+    from persistence import get_pipeline_jobs_persistence
+
+    persistence = get_pipeline_jobs_persistence(deps.get_http_client())
+    if persistence is None:
+        return False
+    retry_targets = [
+        str(item).strip()
+        for item in worker.get("retryTargets") or ()
+        if str(item).strip()
+    ]
+    if not require_zero_settled_job and not retry_targets:
+        return False
+    if require_zero_settled_job:
+        try:
+            settled = await persistence.select_rows(
+                "morpheuswire_media_item_charges",
+                filters={
+                    "project_id": f"eq.{project_id}",
+                    "pipeline_job_id": f"eq.{project_id}:{job_key}",
+                    "status": "eq.settled",
+                    "limit": "1",
+                },
+                columns="id",
+            )
+        except Exception as exc:  # noqa: BLE001 - fail closed
+            deps.gateway_log(
+                logging.WARNING,
+                "media_authorization_repair_settlement_lookup_failed",
+                project_id=project_id,
+                job_key=job_key,
+                error_type=type(exc).__name__,
+            )
+            return False
+        if settled:
+            return False
+    from pipeline.media.items import paid_stage_scopes_for_job
+    from pipeline.storyatom.adapter import current_authoring_revision
+
+    revision = str(current_authoring_revision(project_dir) or "").strip()
+    if not revision:
+        return False
+    stage_scopes = paid_stage_scopes_for_job(
+        project_dir,
+        job_key,
+        only=retry_targets or None,
+    )
+    if not stage_scopes:
+        return False
+    from core.media_item_billing import create_media_execution_authorization
+    from pipeline.ensemble.spend import build_spend_plan
+
+    try:
+        for stage, stage_only in stage_scopes:
+            plan = build_spend_plan(
+                None,
+                stage,
+                project_dir=project_dir,
+                only=stage_only,
+            )
+            if str(getattr(plan, "authoring_revision", "") or "").strip() != revision:
+                return False
+            await create_media_execution_authorization(
+                project_dir=project_dir,
+                stage=stage,
+                actor_id=owner_user_id,
+                idempotency_key=f"recovery:{gate_name}:{stage}:{revision}",
+                estimated_max_usd=float(getattr(plan, "estimated_max_usd", 0.0) or 0.0),
+                authoring_revision=revision,
+                defer_authoring_binding=False,
+                metadata={
+                    "gate": gate_name,
+                    "plan_hash": str(getattr(plan, "plan_hash", "") or ""),
+                    "billing_mode": "per_item",
+                    "recovery": "missing_authorization_handoff",
+                    "retry_targets": retry_targets,
+                },
+                persistence=persistence,
+            )
+    except Exception as exc:  # noqa: BLE001 - preserve original terminal row
+        deps.gateway_log(
+            logging.WARNING,
+            "media_authorization_handoff_repair_failed",
+            project_id=project_id,
+            job_key=job_key,
+            error_type=type(exc).__name__,
+        )
+        return False
+    deps.gateway_log(
+        logging.WARNING,
+        "media_authorization_handoff_repaired",
+        project_id=project_id,
+        job_key=job_key,
+        stages=[stage for stage, _only in stage_scopes],
+        retry_target_count=len(retry_targets),
+        authoring_revision=revision,
+    )
+    return True
+
+
 class BridgeCreateProjectRequest(BaseModel):
     name: str
     description: str = ""
@@ -295,6 +676,7 @@ class GatewayBridgeProjectDependencies:
     project_workers_payload: Callable[[str], Awaitable[list[dict[str, Any]]]] = field(
         default=_default_project_workers_payload
     )
+    resolve_worker_origin: Callable[[], str] = field(default=lambda: "railway-prod")
 
 
 _BACKGROUND_JOBS: set[asyncio.Task[Any]] = set()
@@ -1539,6 +1921,7 @@ async def bridge_project_workspace(
     snapshot = await asyncio.to_thread(build_workspace_snapshot, project_id, project_dir)
     if not isinstance(snapshot, dict):
         return snapshot
+    durable_row: dict[str, Any] | None = None
     try:
         # Approval writes and workspace opens can be back-to-back. This status
         # overlay must not reuse the directory listing's short cache or it can
@@ -1589,6 +1972,30 @@ async def bridge_project_workspace(
             project_id=project_id,
         )
         workers = [workspace_status_unavailable_worker()]
+    else:
+        # Legacy workers did not persist exact retryTargets for a plain
+        # partial-media miss. Reconcile them from durable production state
+        # before deciding whether this request can safely self-heal the row.
+        await _overlay_worker_recovery_targets(workers, project_dir)
+        if await _recover_wrapper_checkpoint_failure(
+            project_id,
+            workers,
+            project_dir=project_dir,
+            owner_user_id=owner_user_id,
+            durable_project_row=durable_row,
+            deps=deps,
+        ):
+            # Reflect the durable requeue in this same response instead of showing
+            # the stale terminal row until Studio's next polling interval.
+            try:
+                workers = await deps.project_workers_payload(project_id)
+            except Exception as exc:  # noqa: BLE001 - next poll will converge
+                deps.gateway_log(
+                    logging.WARNING,
+                    "workspace_workers_refresh_after_recovery_failed",
+                    project_id=project_id,
+                    error_type=type(exc).__name__,
+                )
     snapshot["workers"] = workers
     # Compare the row's expected Story Atom revision with the current Store
     # authority before selecting the workspace execution summary.  Without

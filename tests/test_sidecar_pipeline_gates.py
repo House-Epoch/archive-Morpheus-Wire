@@ -25,6 +25,7 @@ from web.sidecar_pipeline_gates import (
     phase_ready_for_downstream,
     phases_complete_through,
     should_route_frames_through_references,
+    submitted_outline_source_ready,
     video_approval_readiness_error,
 )
 
@@ -254,6 +255,58 @@ def test_next_pipeline_target_fail_closed_for_story_atom_owned_project(
             AssertionError("v5 fallthrough forbidden")
         ),
     )
+    assert next_pipeline_target(
+        tmp_path,
+        {"phases": {}},
+        {},
+        phase_complete=_phase_complete(set()),
+    ) is None
+
+
+def test_morpheus_self_schedules_outline_for_submitted_source(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "source_files"
+    source.mkdir(parents=True)
+    (source / "pitch.md").write_text("A long walk home.\n", encoding="utf-8")
+    (source / "onboarding_config.json").write_text(
+        '{"storyEngine":"storyatom","projectScope":"short_story",'
+        '"conceptSubmittedAt":"2026-09-02T00:00:00Z",'
+        '"sourceFiles":["source_files/pitch.md"]}',
+        encoding="utf-8",
+    )
+
+    assert submitted_outline_source_ready(tmp_path) is True
+    assert next_pipeline_target(
+        tmp_path,
+        {"phases": {}},
+        {},
+        phase_complete=_phase_complete(set()),
+    ) == ("atom_outline", 1)
+
+
+def test_morpheus_does_not_start_blank_or_unsubmitted_project(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "source_files"
+    source.mkdir(parents=True)
+    onboarding = source / "onboarding_config.json"
+    onboarding.write_text(
+        '{"storyEngine":"storyatom","projectScope":"short_story"}',
+        encoding="utf-8",
+    )
+    assert submitted_outline_source_ready(tmp_path) is False
+
+    (source / "pitch.md").write_text("Source without submit intent.\n", encoding="utf-8")
+    assert submitted_outline_source_ready(tmp_path) is False
+
+    onboarding.write_text(
+        '{"storyEngine":"storyatom","projectScope":"short_story",'
+        '"conceptSubmittedAt":"2026-09-02T00:00:00Z"}',
+        encoding="utf-8",
+    )
+    (source / "pitch.md").write_text("", encoding="utf-8")
+    assert submitted_outline_source_ready(tmp_path) is False
     assert next_pipeline_target(
         tmp_path,
         {"phases": {}},

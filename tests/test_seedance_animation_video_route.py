@@ -8,7 +8,11 @@ from PIL import Image
 from pipeline.handlers.base import adapt_input_for_model, video_model_provider
 from pipeline.handlers.models import SEEDANCE_VIDEO_MODEL, video_model_for_media_style
 from pipeline.handlers.models import VideoClipInput
-from pipeline.handlers.video_clip import VideoClipHandler, _seedance_retryable_failure
+from pipeline.handlers.video_clip import (
+    VideoClipHandler,
+    _seedance_audio_copyright_failure,
+    _seedance_retryable_failure,
+)
 
 
 def test_only_animation_styles_route_to_seedance() -> None:
@@ -53,6 +57,17 @@ def test_seedance_only_retries_capacity_failures() -> None:
     })
     assert not _seedance_retryable_failure({
         "error": "The input was invalid. Duration must be between 4 and 30 seconds. (E006)"
+    })
+
+
+def test_seedance_recognizes_generated_audio_copyright_failure() -> None:
+    assert _seedance_audio_copyright_failure({
+        "id": "prediction-1",
+        "error": "The request failed because the output audio may be related to copyright restrictions.",
+    })
+    assert not _seedance_audio_copyright_failure({
+        "id": "prediction-2",
+        "error": "The input image may be related to copyright restrictions.",
     })
 
 
@@ -149,3 +164,65 @@ async def test_seedance_resubmits_terminal_capacity_failure(monkeypatch, tmp_pat
 
     assert result.success is True
     assert submissions == 2
+
+
+@pytest.mark.asyncio
+async def test_seedance_recovers_generated_audio_copyright_failure(tmp_path: Path) -> None:
+    frame_path = tmp_path / "frame.png"
+    Image.new("RGB", (32, 18), color=(10, 20, 30)).save(frame_path)
+    handler = VideoClipHandler(replicate_token="rep-token", xai_key="xai-key")
+    submitted: list[dict] = []
+
+    async def upload_many(_paths: list[Path]) -> list[str]:
+        return ["data:image/jpeg;base64,abc"]
+
+    async def predict(_model: str, payload: dict, **_kwargs):
+        submitted.append(dict(payload))
+        if len(submitted) == 1:
+            return {
+                "id": "pred-audio-copyright",
+                "status": "failed",
+                "error": (
+                    "The request failed because the output audio may be related "
+                    "to copyright restrictions."
+                ),
+            }
+        return {
+            "id": "pred-visual-only",
+            "status": "succeeded",
+            "output": "https://example.test/video.mp4",
+        }
+
+    async def poll(_prediction_id: str, **_kwargs):
+        return {
+            "id": "pred-audio-copyright",
+            "status": "failed",
+            "error": (
+                "The request failed because the output audio may be related "
+                "to copyright restrictions."
+            ),
+        }
+
+    async def download(_url: str, output_path: Path) -> Path:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(b"video")
+        return output_path
+
+    handler.upload_many = upload_many  # type: ignore[method-assign]
+    handler._replicate_predict = predict  # type: ignore[method-assign]
+    handler._poll_prediction = poll  # type: ignore[method-assign]
+    handler.download_output = download  # type: ignore[method-assign]
+
+    result = await handler.generate(VideoClipInput(
+        frame_id="frame-audio-copyright",
+        dialogue_text="",
+        motion_prompt="A clean animated reaction shot.",
+        frame_image_path=frame_path,
+        reference_images=[],
+        media_style="2d_animation",
+        suggested_duration=4,
+        output_dir=tmp_path,
+    ))
+
+    assert result.success is True
+    assert [request["generate_audio"] for request in submitted] == [True, False]

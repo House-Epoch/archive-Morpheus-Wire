@@ -265,6 +265,24 @@ def sandbox_root(project_dir: Path | str) -> Path:
     return (Path(project_dir) / "story_atom").resolve()
 
 
+def storyatom_runtime_sandbox_root(sandbox: Path | str) -> str:
+    """Path spelling used only across the Windows subprocess boundary.
+
+    Story Atom correctly resolves its sandbox root before opening files.  On
+    Windows, however, a normal absolute spelling re-enters the legacy MAX_PATH
+    namespace and deep agent artifacts can fail as FileNotFoundError even when
+    every parent exists.  The extended-length spelling survives ``resolve()``
+    and addresses the exact same directory; the durable Morpheus project tree
+    and Story Atom project id do not change.
+    """
+    resolved = str(Path(sandbox).resolve())
+    if os.name != "nt" or resolved.startswith("\\\\?\\"):
+        return resolved
+    if resolved.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + resolved.lstrip("\\")
+    return "\\\\?\\" + resolved
+
+
 def _sandbox_identity_evidence(sandbox: Path) -> bool:
     return sandbox.is_dir() and any(
         path.is_file()
@@ -897,7 +915,10 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
         sandbox = Path(sandbox_root).resolve()
         sandbox.mkdir(parents=True, exist_ok=True)
         env = dict(os.environ)
-        env["STORYATOM_SANDBOX_ROOT"] = str(sandbox)
+        # Keep the returned/monitored path in its ordinary Morpheus spelling,
+        # but transport the sandbox through the Windows extended-length
+        # namespace so the unmodified vendor can safely resolve deep files.
+        env["STORYATOM_SANDBOX_ROOT"] = storyatom_runtime_sandbox_root(sandbox)
         env["PYTHONUTF8"] = "1"
         env["PYTHONIOENCODING"] = "utf-8"
         # Story Atom reads DEEPSEEK_API. Local .env.local commonly stores

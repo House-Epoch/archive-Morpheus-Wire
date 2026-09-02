@@ -39,6 +39,29 @@ class RuntimeProxyContext:
     control_read_timeout_seconds: float = 65.0
 
 
+# A timeout on one control read must not terminate the shared per-project
+# runtime while another request is using it.  This matters most for final-film
+# downloads: the sidecar hydrates clips and runs ffmpeg while ordinary Studio
+# workspace polling continues in parallel.  Previously, a slow workspace poll
+# hit its 65-second bound and recycled the process underneath the export,
+# turning a healthy download into a 502.
+_runtime_inflight_requests: dict[str, int] = {}
+
+
+def _claim_runtime_request(project_id: str) -> int:
+    count = _runtime_inflight_requests.get(project_id, 0) + 1
+    _runtime_inflight_requests[project_id] = count
+    return count
+
+
+def _release_runtime_request(project_id: str) -> None:
+    count = _runtime_inflight_requests.get(project_id, 0) - 1
+    if count > 0:
+        _runtime_inflight_requests[project_id] = count
+    else:
+        _runtime_inflight_requests.pop(project_id, None)
+
+
 async def proxy_bare_project_api(
     project_id: str,
     full_path: str,
@@ -205,64 +228,89 @@ async def proxy_runtime_http(
     upstream_timeout = context.control_read_timeout_seconds if is_runtime_control_read else None
     upstream = None
     last_transient: httpx.HTTPError | None = None
-    for attempt in range(max_attempts):
-        try:
-            upstream = await client.request(
-                request.method,
-                target_url,
-                headers=headers,
-                content=body,
-                timeout=upstream_timeout,
-            )
-            break
-        except transient as exc:
-            last_transient = exc
-            if attempt + 1 < max_attempts:
-                await asyncio.sleep(0.25)
-                continue
-        except httpx.TimeoutException as exc:
-            correlation_id = context.current_correlation_id()
-            context.gateway_log(
-                logging.WARNING,
-                "proxy_runtime_http_upstream_timeout",
-                project_id=project_id,
-                target_path=target_path,
-                timeout_seconds=upstream_timeout,
-                correlation_id=correlation_id,
-            )
-            if is_runtime_control_read and context.stop_runtime_backend is not None:
-                try:
-                    await context.stop_runtime_backend(project_id)
-                except Exception as stop_exc:  # noqa: BLE001 - preserve the recoverable response
+    _claim_runtime_request(project_id)
+    try:
+        for attempt in range(max_attempts):
+            try:
+                upstream = await client.request(
+                    request.method,
+                    target_url,
+                    headers=headers,
+                    content=body,
+                    timeout=upstream_timeout,
+                )
+                break
+            except transient as exc:
+                last_transient = exc
+                if attempt + 1 < max_attempts:
+                    await asyncio.sleep(0.25)
+                    continue
+            except httpx.TimeoutException as exc:
+                correlation_id = context.current_correlation_id()
+                in_flight = _runtime_inflight_requests.get(project_id, 1)
+                context.gateway_log(
+                    logging.WARNING,
+                    "proxy_runtime_http_upstream_timeout",
+                    project_id=project_id,
+                    target_path=target_path,
+                    timeout_seconds=upstream_timeout,
+                    in_flight=in_flight,
+                    correlation_id=correlation_id,
+                )
+                recycled = False
+                if (
+                    is_runtime_control_read
+                    and context.stop_runtime_backend is not None
+                    and in_flight <= 1
+                ):
+                    try:
+                        await context.stop_runtime_backend(project_id)
+                        recycled = True
+                    except Exception as stop_exc:  # noqa: BLE001 - preserve the recoverable response
+                        context.gateway_log(
+                            logging.WARNING,
+                            "proxy_runtime_timeout_recycle_failed",
+                            project_id=project_id,
+                            error_type=type(stop_exc).__name__,
+                            error=str(stop_exc)[:300],
+                            correlation_id=correlation_id,
+                        )
+                elif is_runtime_control_read and in_flight > 1:
                     context.gateway_log(
-                        logging.WARNING,
-                        "proxy_runtime_timeout_recycle_failed",
+                        logging.INFO,
+                        "proxy_runtime_timeout_recycle_deferred",
                         project_id=project_id,
-                        error_type=type(stop_exc).__name__,
-                        error=str(stop_exc)[:300],
+                        in_flight=in_flight,
                         correlation_id=correlation_id,
                     )
-            raise HTTPException(
-                status_code=504,
-                detail="Project runtime stopped responding and was restarted. Try again.",
-                headers={"x-correlation-id": correlation_id, "Retry-After": "1"},
-            ) from exc
-        except httpx.HTTPError as exc:
-            correlation_id = context.current_correlation_id()
-            context.gateway_log(
-                logging.ERROR,
-                "proxy_runtime_http_upstream_failed",
-                project_id=project_id,
-                target_path=target_path,
-                error_type=type(exc).__name__,
-                error=str(exc)[:500],
-                correlation_id=correlation_id,
-            )
-            raise HTTPException(
-                status_code=502,
-                detail="Runtime request failed.",
-                headers={"x-correlation-id": correlation_id},
-            ) from exc
+                detail = (
+                    "Project runtime stopped responding and was restarted. Try again."
+                    if recycled
+                    else "Project runtime is busy. Try again."
+                )
+                raise HTTPException(
+                    status_code=504,
+                    detail=detail,
+                    headers={"x-correlation-id": correlation_id, "Retry-After": "1"},
+                ) from exc
+            except httpx.HTTPError as exc:
+                correlation_id = context.current_correlation_id()
+                context.gateway_log(
+                    logging.ERROR,
+                    "proxy_runtime_http_upstream_failed",
+                    project_id=project_id,
+                    target_path=target_path,
+                    error_type=type(exc).__name__,
+                    error=str(exc)[:500],
+                    correlation_id=correlation_id,
+                )
+                raise HTTPException(
+                    status_code=502,
+                    detail="Runtime request failed.",
+                    headers={"x-correlation-id": correlation_id},
+                ) from exc
+    finally:
+        _release_runtime_request(project_id)
 
     if upstream is None:
         correlation_id = context.current_correlation_id()

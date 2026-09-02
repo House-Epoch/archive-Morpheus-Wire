@@ -96,6 +96,8 @@ export interface ExecutionState {
   state: ExecutionTransportState;
   readiness?: PackageReadiness | string | null;
   reasonCode?: string | null;
+  /** Typed subsystem ownership; null means the backend deliberately did not guess. */
+  failureOwner?: 'story_atom' | 'morpheus' | 'provider' | 'account' | null;
   displayMessage: string;
   action: ExecutionAction;
   retryable: boolean;
@@ -1088,6 +1090,7 @@ export interface WorkerStatus {
    * `unknown` means no marker matched and a person has to read the excerpt.
    */
   failureCause?: string | null;
+  failureOwner?: 'story_atom' | 'morpheus' | 'provider' | 'account' | null;
   /**
    * Redacted, capped tail of the failing subprocess. Written by the worker on
    * `unknown` failures precisely so a human can diagnose one without a live

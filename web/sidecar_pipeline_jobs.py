@@ -622,6 +622,14 @@ _REASON_COPY = {
     "required_reference_missing": "Waiting for required reference media.",
     "parent_artifact_missing": "Waiting for an earlier generated item.",
     "execution_failed": "This step stopped before it finished.",
+    "media_authorization_missing": (
+        "Morpheus received the authored package, but its media authorization "
+        "handoff was missing. No provider call was started."
+    ),
+    "media_partial_failure": (
+        "Some media items did not finish. Morpheus will retry only those "
+        "items from the durable checkpoint."
+    ),
     "project_path_too_long": (
         "A generated project path exceeded the local Windows path limit. "
         "Restart local development with a shorter data directory, then retry."
@@ -657,6 +665,60 @@ _REASON_COPY = {
         "Some clips are waiting for Story Atom. Ready clips already rendered."
     ),
 }
+
+_STORY_ATOM_FAILURE_REASONS = frozenset(
+    {
+        "waiting_for_story_atom",
+        "storyatom_authoring_problem",
+        "storyatom_package_incomplete",
+        "storyatom_wrap_incomplete",
+        "storyatom_timeout",
+    }
+)
+_MORPHEUS_FAILURE_REASONS = frozenset(
+    {
+        "authoring_revision_mismatch",
+        "authoring_revision_replan_required",
+        "media_authorization_missing",
+        "media_path_validation",
+        "project_execution_fence_busy",
+        "project_files_missing",
+        "project_files_unreadable",
+        "project_path_too_long",
+        "sidecar_preflight_wait",
+        "supabase_timeout",
+        "worker_build_revision_mismatch",
+        "worker_prerequisite_incomplete",
+    }
+)
+_PROVIDER_FAILURE_REASONS = frozenset(
+    {
+        "provider_configuration_missing",
+        "media_partial_failure",
+        "provider_output_invalid",
+        "provider_transient",
+        "provider_transport_timeout",
+        "replicate_api",
+        "xai_api",
+    }
+)
+_ACCOUNT_FAILURE_REASONS = frozenset(
+    {"credit_stop", "credits_exhausted", "insufficient_credits", "wallet_exhausted"}
+)
+
+
+def failure_owner_for_reason(reason_code: str) -> str | None:
+    """Return the subsystem that owns a typed failure, never guess unknowns."""
+    reason = str(reason_code or "").strip().lower()
+    if reason in _STORY_ATOM_FAILURE_REASONS:
+        return "story_atom"
+    if reason in _MORPHEUS_FAILURE_REASONS:
+        return "morpheus"
+    if reason in _PROVIDER_FAILURE_REASONS:
+        return "provider"
+    if reason in _ACCOUNT_FAILURE_REASONS:
+        return "account"
+    return None
 
 
 _SAFE_FAILURE_CLASSES: dict[str, tuple[str, str]] = {
@@ -908,6 +970,7 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
         "readiness": _payload_text(payload, "package_readiness", "packageReadiness", "readiness")
         or ("stale" if state == "replanning" else None),
         "reasonCode": reason_code or None,
+        "failureOwner": failure_owner_for_reason(reason_code),
         "displayMessage": (
             safe_failure[1]
             if safe_failure is not None

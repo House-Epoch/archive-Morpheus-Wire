@@ -27,6 +27,7 @@ from core.media_item_billing import (
     media_item_rate,
     reserve_media_item,
 )
+from core.windows_path import path_for_io
 from media.paths import (
     cast_age_identity_path, cast_composite_path, cast_state_variant_rel,
     frame_image_path, location_photo_grid_path, location_primary_path,
@@ -636,6 +637,13 @@ async def _execute_reference_grid_group(
             "\n".join(item.identity for item in items).encode("utf-8")
         ).hexdigest()[:16]
         staging_root = root / ".morpheus-staging" / "reference-grids" / staging_key
+        # Keep the canonical project path everywhere Story Atom and Studio can
+        # see it, but cross the filesystem boundary through Win32's
+        # extended-length namespace. LocationGridHandler derives its sheet,
+        # guide, provenance, and six cropped cells from output_dir, so applying
+        # this once protects the complete temporary subtree without leaking a
+        # wrapper-specific path rewrite into the authored package.
+        staging_io_root = path_for_io(staging_root, force=True)
         output = await generate(
             "location_grid",
             LocationGridInput(
@@ -648,7 +656,7 @@ async def _execute_reference_grid_group(
                 # output_dir.  Keep the entire provider result (sheet, guide,
                 # and cuts) outside canonical project paths until the generate
                 # callback has revalidated the consumed authoring revision.
-                output_dir=staging_root,
+                output_dir=staging_io_root,
                 location_seed={
                     "degree_cells": [
                         {"key": variant_id, "prose": description}

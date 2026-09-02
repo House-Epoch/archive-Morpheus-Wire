@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -900,6 +901,7 @@ def test_bridge_list_projects_includes_latest_pipeline_job_health(tmp_path: Path
             "state": "failed",
             "readiness": None,
             "reasonCode": "execution_failed",
+            "failureOwner": None,
             "displayMessage": "This step stopped before it finished.",
             "action": "retry",
             "retryable": True,
@@ -1169,6 +1171,392 @@ def test_bridge_project_workspace_attaches_queue_workers(tmp_path: Path, monkeyp
     assert result["workers"][0]["id"] == "frame_generation"
     assert result["workers"][0]["status"] == "error"
     assert "0004_0011" in result["workers"][0]["message"]
+
+
+def test_bridge_workspace_auto_recovers_pre_fix_windows_path_failure_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: dict[str, Any] = {}
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+
+    import web.workspace_snapshot as workspace_snapshot
+
+    monkeypatch.setattr(
+        workspace_snapshot,
+        "build_workspace_snapshot",
+        lambda project_id, _project_dir: {"project": {"id": project_id}, "workers": []},
+    )
+    worker_reads = 0
+
+    async def failed_then_queued(_project_id: str):
+        nonlocal worker_reads
+        worker_reads += 1
+        if worker_reads == 1:
+            return [
+                {
+                    "id": "atom_outline",
+                    "status": "error",
+                    "failureCause": "project_path_too_long",
+                    "execution": {"reasonCode": "project_path_too_long"},
+                }
+            ]
+        return [{"id": "atom_outline", "status": "queued", "progress": 0}]
+
+    async def select_job(_table: str, params: dict[str, str], **_kwargs: Any):
+        calls.setdefault("recovery_selects", []).append(params)
+        return [
+            {
+                "project_id": "project_1",
+                "job_key": "atom_outline",
+                "status": "error",
+                "target_phase": 1,
+                "active_phase": 1,
+                "attempt_count": 1,
+                "cancel_requested": False,
+                "payload": {
+                    "failure_cause": "project_path_too_long",
+                    "circuit_breaker": {"same_count": 1, "total_count": 1},
+                    "dispatch_revision": "old-revision",
+                    "required_worker_revision": "old-revision",
+                },
+            }
+        ]
+
+    async def patch_job(method: str, table: str, **kwargs: Any):
+        calls.setdefault("recovery_writes", []).append((method, table, kwargs))
+        return [{"job_key": "atom_outline", "status": "queued"}]
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        project_workers_payload=failed_then_queued,
+        supabase_rest_select=select_job,
+        supabase_rest_write=patch_job,
+    )
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_project_workspace("project_1", object(), deps=deps)
+    )
+
+    assert result["workers"] == [
+        {"id": "atom_outline", "status": "queued", "progress": 0}
+    ]
+    assert worker_reads == 2
+    method, table, kwargs = calls["recovery_writes"][0]
+    assert (method, table) == ("PATCH", "morpheuswire_pipeline_jobs")
+    assert kwargs["params"]["status"] == "eq.error"
+    assert kwargs["body"]["status"] == "queued"
+    assert kwargs["body"]["payload"]["project_path_too_long_retry_count"] == 1
+    assert kwargs["body"]["payload"]["resolutionAction"] == (
+        "automatic_wrapper_checkpoint_retry"
+    )
+    assert kwargs["body"]["payload"]["prior_failure_cause"] == "project_path_too_long"
+    assert "failure_cause" not in kwargs["body"]["payload"]
+    assert "required_worker_revision" not in kwargs["body"]["payload"]
+
+
+def test_missing_media_authorization_repairs_only_from_durable_approval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import persistence
+    from pipeline.ensemble import spend
+    from pipeline.media import items
+    from pipeline.storyatom import adapter
+
+    calls: dict[str, Any] = {}
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+
+    class FakePersistence:
+        async def select_rows(self, *_args: Any, **_kwargs: Any) -> list[dict[str, Any]]:
+            return []
+
+        async def create_media_execution_authorization(self, **kwargs: Any) -> dict[str, Any]:
+            calls.setdefault("authorizations", []).append(kwargs)
+            return {"id": kwargs["authorization_id"]}
+
+    fake = FakePersistence()
+    monkeypatch.setenv("MORPHEUSWIRE_MEDIA_BILLING_MODE", "per_item")
+    monkeypatch.setattr(persistence, "get_pipeline_jobs_persistence", lambda _client: fake)
+    monkeypatch.setattr(adapter, "current_authoring_revision", lambda _root: "rev-current")
+    monkeypatch.setattr(
+        items,
+        "paid_stage_scopes_for_job",
+        lambda *_args, **_kwargs: (("frames", ("frame_1",)),),
+    )
+    monkeypatch.setattr(
+        spend,
+        "build_spend_plan",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            authoring_revision="rev-current",
+            estimated_max_usd=0.25,
+            plan_hash="plan-current",
+        ),
+    )
+    deps = _deps(tmp_path, calls)
+
+    repaired = asyncio.run(
+        gateway_bridge_projects._repair_missing_media_authorization(
+            "project_1",
+            project_dir=project_dir,
+            owner_user_id="owner_1",
+            job_key="frame_generation",
+            worker={"retryTargets": ["frame_1"]},
+            durable_project_row={"script_approved_at": "2026-09-02T00:00:00Z"},
+            deps=deps,
+        )
+    )
+
+    assert repaired is True
+    assert calls["authorizations"][0]["actor_id"] == "owner_1"
+    assert calls["authorizations"][0]["stage"] == "frames"
+    assert calls["authorizations"][0]["authoring_revision"] == "rev-current"
+    assert calls["authorizations"][0]["defer_authoring_binding"] is False
+
+
+def test_missing_media_authorization_never_infers_unrecorded_consent(
+    tmp_path: Path,
+) -> None:
+    calls: dict[str, Any] = {}
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+    deps = _deps(tmp_path, calls)
+
+    repaired = asyncio.run(
+        gateway_bridge_projects._repair_missing_media_authorization(
+            "project_1",
+            project_dir=project_dir,
+            owner_user_id="owner_1",
+            job_key="frame_generation",
+            worker={},
+            durable_project_row={"script_approved_at": None},
+            deps=deps,
+        )
+    )
+
+    assert repaired is False
+
+
+def test_bridge_workspace_does_not_loop_exhausted_windows_path_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: dict[str, Any] = {}
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+
+    import web.workspace_snapshot as workspace_snapshot
+
+    monkeypatch.setattr(
+        workspace_snapshot,
+        "build_workspace_snapshot",
+        lambda project_id, _project_dir: {"project": {"id": project_id}, "workers": []},
+    )
+
+    async def failed_worker(_project_id: str):
+        return [
+            {
+                "id": "atom_outline",
+                "status": "error",
+                "failureCause": "project_path_too_long",
+            }
+        ]
+
+    async def exhausted_job(_table: str, _params: dict[str, str], **_kwargs: Any):
+        return [
+            {
+                "job_key": "atom_outline",
+                "status": "error",
+                "cancel_requested": False,
+                "payload": {
+                    "failure_cause": "project_path_too_long",
+                    "circuit_breaker": {"total_count": 2},
+                    "project_path_too_long_retry_count": 2,
+                },
+            }
+        ]
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        project_workers_payload=failed_worker,
+        supabase_rest_select=exhausted_job,
+    )
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_project_workspace("project_1", object(), deps=deps)
+    )
+
+    assert result["workers"][0]["status"] == "error"
+    assert calls.get("writes") is None
+
+
+def test_bridge_workspace_auto_recovers_reference_path_failure_with_exact_targets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: dict[str, Any] = {}
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+
+    import web.workspace_snapshot as workspace_snapshot
+
+    monkeypatch.setattr(
+        workspace_snapshot,
+        "build_workspace_snapshot",
+        lambda project_id, _project_dir: {"project": {"id": project_id}, "workers": []},
+    )
+    targets = ["pkg_loc_river_orb_000", "pkg_loc_river_orb_060"]
+    worker_reads = 0
+
+    async def failed_then_queued(_project_id: str):
+        nonlocal worker_reads
+        worker_reads += 1
+        if worker_reads == 1:
+            return [
+                {
+                    "id": "reference_build",
+                    "status": "error",
+                    "failureCause": "project_path_too_long",
+                    "retryTargets": targets,
+                }
+            ]
+        return [{"id": "reference_build", "status": "queued", "progress": 0}]
+
+    async def select_job(_table: str, _params: dict[str, str], **_kwargs: Any):
+        return [
+            {
+                "job_key": "reference_build",
+                "status": "error",
+                "cancel_requested": False,
+                "payload": {
+                    "failure_cause": "project_path_too_long",
+                    "circuit_breaker": {"same_count": 1, "total_count": 1},
+                },
+            }
+        ]
+
+    async def patch_job(method: str, table: str, **kwargs: Any):
+        calls.setdefault("recovery_writes", []).append((method, table, kwargs))
+        return [{"job_key": "reference_build", "status": "queued"}]
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        project_workers_payload=failed_then_queued,
+        supabase_rest_select=select_job,
+        supabase_rest_write=patch_job,
+    )
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_project_workspace("project_1", object(), deps=deps)
+    )
+
+    assert result["workers"] == [
+        {"id": "reference_build", "status": "queued", "progress": 0}
+    ]
+    payload = calls["recovery_writes"][0][2]["body"]["payload"]
+    assert payload["retryTargets"] == targets
+    assert payload["project_path_too_long_retry_count"] == 1
+
+
+def test_bridge_workspace_auto_recovers_legacy_partial_video_with_exact_targets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: dict[str, Any] = {}
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+
+    import web.workspace_snapshot as workspace_snapshot
+    from pipeline.storyatom import recovery
+
+    monkeypatch.setattr(
+        workspace_snapshot,
+        "build_workspace_snapshot",
+        lambda project_id, _project_dir: {"project": {"id": project_id}, "workers": []},
+    )
+    monkeypatch.setattr(
+        recovery,
+        "reconcile_storyatom_production",
+        lambda _project_dir: {
+            "clips": {
+                "retryTargets": ["clip_scene_0001_0001", "clip_scene_0001_0005"]
+            }
+        },
+    )
+
+    async def repair_authorization(*_args: Any, **kwargs: Any) -> bool:
+        calls["repair_authorization"] = kwargs
+        return True
+
+    monkeypatch.setattr(
+        gateway_bridge_projects,
+        "_repair_missing_media_authorization",
+        repair_authorization,
+    )
+    worker_reads = 0
+
+    async def failed_then_queued(_project_id: str):
+        nonlocal worker_reads
+        worker_reads += 1
+        if worker_reads == 1:
+            return [
+                {
+                    "id": "video_generation",
+                    "status": "error",
+                    "failureCause": "unknown",
+                    "failedCount": 2,
+                }
+            ]
+        return [{"id": "video_generation", "status": "queued", "progress": 0}]
+
+    async def select_job(_table: str, _params: dict[str, str], **_kwargs: Any):
+        return [
+            {
+                "job_key": "video_generation",
+                "status": "error",
+                "cancel_requested": False,
+                "payload": {
+                    "failure_cause": "unknown",
+                    "circuit_breaker": {"same_count": 1, "total_count": 1},
+                },
+            }
+        ]
+
+    async def patch_job(method: str, table: str, **kwargs: Any):
+        calls.setdefault("recovery_writes", []).append((method, table, kwargs))
+        return [{"job_key": "video_generation", "status": "queued"}]
+
+    async def project_rows(_owner_user_id: str, **_kwargs: Any):
+        return [
+            {
+                "id": "project_1",
+                "timeline_approved_at": "2026-09-02T00:00:00Z",
+            }
+        ]
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        fetch_user_projects_rows=project_rows,
+        project_workers_payload=failed_then_queued,
+        supabase_rest_select=select_job,
+        supabase_rest_write=patch_job,
+    )
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_project_workspace("project_1", object(), deps=deps)
+    )
+
+    assert result["workers"] == [
+        {"id": "video_generation", "status": "queued", "progress": 0}
+    ]
+    payload = calls["recovery_writes"][0][2]["body"]["payload"]
+    assert payload["retryTargets"] == [
+        "clip_scene_0001_0001",
+        "clip_scene_0001_0005",
+    ]
+    assert payload["media_partial_failure_retry_count"] == 1
+    assert calls["repair_authorization"]["require_zero_settled_job"] is False
 
 
 def test_bridge_project_workspace_exposes_typed_queue_status_failure(

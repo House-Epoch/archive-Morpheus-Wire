@@ -164,6 +164,22 @@ def _seedance_retryable_failure(body: dict[str, Any]) -> bool:
     )
 
 
+def _seedance_audio_copyright_failure(body: dict[str, Any]) -> bool:
+    """Whether Seedance rejected only its generated audio track.
+
+    The approved frame and motion direction can be entirely valid while the
+    model's stochastic native soundtrack resembles copyrighted audio.  A
+    single visual-only retry preserves the authored video request and lets the
+    ordinary Morpheus sound/dialogue lanes supply audio later.
+    """
+    error = str(body.get("error") or "").lower()
+    return (
+        "output audio" in error
+        and "copyright" in error
+        and bool(body.get("id"))
+    )
+
+
 def _xai_error_text(body: dict[str, Any]) -> str:
     """Flatten xAI's documented failure object into one line.
 
@@ -971,7 +987,9 @@ class VideoClipHandler(BaseHandler):
                 output_asset_path=str(output_path.relative_to(inp.output_dir)),
             ):
                 if is_seedance:
-                    for submit_attempt in range(1, SEEDANCE_TRANSIENT_RETRIES + 2):
+                    transient_retries = 0
+                    audio_copyright_retry = False
+                    while True:
                         completed = await self._replicate_predict(
                             model, pred_input, extra_headers=request_headers
                         )
@@ -984,19 +1002,39 @@ class VideoClipHandler(BaseHandler):
                             )
                         if str(completed.get("status") or "").lower() == "succeeded":
                             break
+
                         if (
-                            submit_attempt > SEEDANCE_TRANSIENT_RETRIES
-                            or not _seedance_retryable_failure(completed)
+                            not audio_copyright_retry
+                            and bool(pred_input.get("generate_audio"))
+                            and _seedance_audio_copyright_failure(completed)
                         ):
+                            audio_copyright_retry = True
+                            pred_input = {**pred_input, "generate_audio": False}
+                            logger.warning(
+                                "seedance_audio_copyright_retry frame=%s "
+                                "generate_audio=false",
+                                inp.frame_id,
+                            )
+                            # Preserve request observability for the corrected
+                            # provider payload as well as the initial attempt.
+                            _write_audit()
+                            continue
+
+                        if not _seedance_retryable_failure(completed):
                             raise RuntimeError(
                                 f"Seedance prediction failed: {_tail_text(completed)}"
                             )
-                        delay = SEEDANCE_TRANSIENT_RETRY_BASE_S * submit_attempt
+                        if transient_retries >= SEEDANCE_TRANSIENT_RETRIES:
+                            raise RuntimeError(
+                                f"Seedance prediction failed: {_tail_text(completed)}"
+                            )
+                        transient_retries += 1
+                        delay = SEEDANCE_TRANSIENT_RETRY_BASE_S * transient_retries
                         logger.warning(
                             "seedance_transient_prediction_retry frame=%s attempt=%s "
                             "max_retries=%s delay_s=%.1f",
                             inp.frame_id,
-                            submit_attempt,
+                            transient_retries,
                             SEEDANCE_TRANSIENT_RETRIES,
                             delay,
                         )

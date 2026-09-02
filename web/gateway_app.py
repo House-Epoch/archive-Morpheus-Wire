@@ -2811,6 +2811,8 @@ def _gateway_bridge_cover_dependencies() -> _gateway_bridge_covers.GatewayBridge
 
 
 def _gateway_bridge_project_dependencies() -> _gateway_bridge_projects.GatewayBridgeProjectDependencies:
+    from persistence.worker_origin import resolve_worker_origin
+
     return _gateway_bridge_projects.GatewayBridgeProjectDependencies(
         require_authenticated_user=require_authenticated_user,
         resolve_authorized_project_dir=resolve_authorized_project_dir,
@@ -2849,6 +2851,7 @@ def _gateway_bridge_project_dependencies() -> _gateway_bridge_projects.GatewayBr
         super_admin_emails=SUPER_ADMIN_EMAILS,
         gateway_log=gateway_log,
         project_workers_payload=_gateway_project_workers_payload,
+        resolve_worker_origin=resolve_worker_origin,
     )
 
 

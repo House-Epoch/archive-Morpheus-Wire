@@ -658,6 +658,26 @@ def test_stuck_progress_watchdog_ignores_disabled_phases() -> None:
     assert signature == ""
 
 
+def test_merge_artifact_progress_evidence_keeps_sync_count_monotonic() -> None:
+    payload = {
+        "completedCount": 0,
+        "failedCount": 2,
+        "currentActivity": {"id": "clip_scene_0006_0002"},
+    }
+    artifact_progress = {
+        "phase": 6,
+        "done": 23,
+        "expected": 26,
+    }
+
+    merged = worker._merge_artifact_progress_evidence(payload, artifact_progress)
+
+    assert merged["completedCount"] == 23
+    assert merged["failedCount"] == 2
+    assert merged["artifactProgress"] == artifact_progress
+    assert payload["completedCount"] == 0
+
+
 def test_storyatom_elapsed_liveness_does_not_mask_semantic_stall() -> None:
     watchdog = worker.StuckProgressWatchdog(
         target_phase=1,

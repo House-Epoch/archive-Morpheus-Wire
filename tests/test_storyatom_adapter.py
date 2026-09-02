@@ -34,6 +34,7 @@ from pipeline.storyatom.adapter import (
     run_stage4,
     run_stage_video,
     sandbox_root,
+    storyatom_runtime_sandbox_root,
     select_intake_files,
     stage_video_authored,
     stage_video_complete,
@@ -197,6 +198,28 @@ def test_windows_short_id_budget_covers_deep_storyatom_runtime_paths(
     ) is True
 
 
+def test_windows_runtime_sandbox_uses_extended_length_namespace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class WindowsOnly:
+        name = "nt"
+
+    monkeypatch.setattr(sa_adapter, "os", WindowsOnly())
+    runtime = storyatom_runtime_sandbox_root(tmp_path / "story_atom")
+
+    assert runtime.startswith("\\\\?\\")
+    assert runtime.endswith("story_atom")
+
+
+def test_non_windows_runtime_sandbox_keeps_normal_absolute_path(
+    tmp_path: Path,
+) -> None:
+    if os.name == "nt":
+        pytest.skip("non-Windows spelling contract")
+    expected = str((tmp_path / "story_atom").resolve())
+    assert storyatom_runtime_sandbox_root(tmp_path / "story_atom") == expected
+
+
 def test_layered_video_waves_are_produce_only_not_stage4() -> None:
     """MW video phase owns 9->10->11; frame stage 4 must not run them."""
     assert all(wave not in STAGE4_WAVES for wave in ("9", "10", "11"))
@@ -247,8 +270,9 @@ def test_run_stage1_subprocess_contract(tmp_path: Path, monkeypatch: pytest.Monk
         env = call["env"]
         sandbox = Path(env["STORYATOM_SANDBOX_ROOT"])
         assert sandbox.is_absolute()
-        assert sandbox == sandbox_root(project)
-        assert sandbox == (project / "story_atom").resolve()
+        assert env["STORYATOM_SANDBOX_ROOT"] == storyatom_runtime_sandbox_root(
+            sandbox_root(project)
+        )
         assert env["PYTHONUTF8"] == "1"
         assert env["PYTHONIOENCODING"] == "utf-8"
         assert call["cwd"] == str(vendors_root() / "story_atom")

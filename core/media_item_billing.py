@@ -207,6 +207,7 @@ async def create_media_execution_authorization(
     authoring_revision: str | None = None,
     defer_authoring_binding: bool = False,
     metadata: dict[str, Any] | None = None,
+    persistence: Any | None = None,
 ) -> dict[str, Any] | None:
     """Persist the gate/retry consent consumed by per-item reservations."""
     if not per_item_media_billing_enabled():
@@ -217,7 +218,7 @@ async def create_media_execution_authorization(
     key = str(idempotency_key or "").strip()
     if not key:
         raise MediaItemBillingError("media execution authorization requires idempotency_key")
-    persistence = get_persistence_client()
+    persistence = persistence or get_persistence_client()
     if persistence is None:
         raise MediaItemBillingError("media execution authorization persistence unavailable")
     authorization_id = str(

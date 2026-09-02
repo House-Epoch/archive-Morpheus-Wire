@@ -64,6 +64,14 @@ if ([string]::IsNullOrWhiteSpace($env:SUPABASE_URL) -or [string]::IsNullOrWhiteS
 $env:MORPHEUSWIRE_DOTENV_LOADED = '1'
 $env:MORPHEUSWIRE_LOCAL_DEV = '1'
 $env:SCREENWIRE_LOCAL_DEV = '1'
+# Local integration runs exercise the same post-paid item authorization fence
+# as production. Without this explicit parity default, a reused/legacy sidecar
+# can approve a gate without creating the database authorization that a
+# per-item production worker requires, making valid Story Atom output look like
+# a downstream render failure.
+if ([string]::IsNullOrWhiteSpace($env:MORPHEUSWIRE_MEDIA_BILLING_MODE)) {
+    $env:MORPHEUSWIRE_MEDIA_BILLING_MODE = 'per_item'
+}
 # MORPHEUSWIRE_* is canonical when both current and legacy aliases are set.
 # Normalize both names so no child process can read a conflicting value.
 $queueClaims = if (-not [string]::IsNullOrWhiteSpace($env:MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS)) {
@@ -200,6 +208,23 @@ function Start-Sidecar {
     $env:PORT = $env:SW_PORT
     Start-Role 'sidecar' $python @('-m', 'web.sidecar_app') $repo ([int]$env:SW_PORT)
     Wait-HttpService 'sidecar' "http://127.0.0.1:$($env:SW_PORT)/health"
+    $identity = Invoke-RestMethod -Uri "http://127.0.0.1:$($env:SW_PORT)/health" -TimeoutSec 5
+    $expectedOrigin = [string]$env:MORPHEUSWIRE_WORKER_ORIGIN
+    $expectedBilling = [string]$env:MORPHEUSWIRE_MEDIA_BILLING_MODE
+    if (
+        -not [bool]$identity.localDev -or
+        [string]$identity.workerOrigin -ne $expectedOrigin -or
+        [string]$identity.mediaBillingMode -ne $expectedBilling
+    ) {
+        throw (
+            "Sidecar identity mismatch on :$($env:SW_PORT). " +
+            "Expected localDev=true, workerOrigin=$expectedOrigin, " +
+            "mediaBillingMode=$expectedBilling; got localDev=$($identity.localDev), " +
+            "workerOrigin=$($identity.workerOrigin), " +
+            "mediaBillingMode=$($identity.mediaBillingMode). " +
+            "Choose a free -SidecarPort or stop the stale listener."
+        )
+    }
 }
 
 function Start-Worker {

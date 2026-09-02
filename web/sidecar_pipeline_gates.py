@@ -132,6 +132,45 @@ def dirty_phases_from_invalidations(invalidations: dict[str, Any] | None) -> set
     return dirty
 
 
+def submitted_outline_source_ready(project_dir: Path) -> bool:
+    """Whether Morpheus may autonomously start the first authoring job.
+
+    Lifecycle intent belongs to the website wrapper, not the Story Atom
+    authoring service.  Require both the durable submit marker and a non-empty
+    source so opening an empty project never starts provider work.
+    """
+    from pipeline.project_runtime_config import read_onboarding_config
+
+    try:
+        config = read_onboarding_config(project_dir)
+    except Exception:  # noqa: BLE001 - wrapper recovery fails closed
+        return False
+    if not str(config.get("conceptSubmittedAt") or "").strip():
+        return False
+
+    declared = config.get("sourceFiles")
+    if isinstance(declared, (list, tuple)):
+        for raw_path in declared:
+            relative = str(raw_path or "").strip()
+            if not relative:
+                continue
+            candidate = project_dir / relative
+            try:
+                if candidate.is_file() and candidate.stat().st_size > 0:
+                    return True
+            except OSError:
+                continue
+
+    for relative in ("source_files/story_seed.txt", "source_files/pitch.md"):
+        candidate = project_dir / relative
+        try:
+            if candidate.is_file() and candidate.stat().st_size > 0:
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def next_pipeline_target(
     project_dir: Path,
     manifest: dict[str, Any],
@@ -163,6 +202,14 @@ def next_pipeline_target(
                     project_dir,
                 )
                 return None
+        # Story Atom owns authoring truth; Morpheus owns service lifecycle.
+        # The first operation has no prior approval gate, so recover a missing
+        # queue row from the website's durable concept/source facts here.
+        if (
+            (native is None or native[0] == "onboarding")
+            and submitted_outline_source_ready(project_dir)
+        ):
+            return "atom_outline", 1
         if native is None:
             return None
         return {

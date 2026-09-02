@@ -1174,6 +1174,7 @@ def test_non_primary_age_package_is_not_misclassified_as_waiting_for_storyatom(
 @pytest.mark.asyncio
 async def test_prop_modes_and_location_views_batch_into_single_composite_calls(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     prop_base = {
         "package_kind": "prop_base",
@@ -1223,6 +1224,16 @@ async def test_prop_modes_and_location_views_batch_into_single_composite_calls(
         _manifest(prop_base, *prop_modes, location_base, *location_views),
     )
     calls: list[tuple[str, object]] = []
+    staging_boundaries: list[tuple[Path, bool]] = []
+
+    def record_staging_boundary(path: Path, *, force: bool = False) -> Path:
+        staging_boundaries.append((Path(path), force))
+        return Path(path)
+
+    monkeypatch.setattr(
+        "pipeline.storyatom.packages.execute.path_for_io",
+        record_staging_boundary,
+    )
 
     async def generate(name: str, payload: object) -> object:
         calls.append((name, payload))
@@ -1267,6 +1278,7 @@ async def test_prop_modes_and_location_views_batch_into_single_composite_calls(
     assert str(getattr(location_grid, "output_dir")).startswith(
         str(project / ".morpheus-staging" / "reference-grids")
     )
+    assert staging_boundaries == [(getattr(location_grid, "output_dir"), True)]
     assert getattr(location_grid, "grid_role") == "interior"
     assert len(getattr(location_grid, "location_seed")["degree_cells"]) == 6
     state = load_production_state(project)["artifacts"]

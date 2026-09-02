@@ -255,6 +255,17 @@ def apply_worker_revision_overlay(
                 )
             else:
                 revision_state = "current"
+        elif status in {"running", "claimed", "processing", "in_progress"} and not (
+            str(execution.get("reasonCode") or "").strip().lower()
+            == "authoring_revision_mismatch"
+            or str(worker.get("waitReason") or "").strip().lower()
+            == "authoring_revision_mismatch"
+        ):
+            # Authoring jobs legitimately change Story Atom's tree while they
+            # run.  The queue revision fences the input captured at claim time;
+            # it is not an immutable hash of the job's own outputs.  Only a
+            # mismatch persisted by the worker is actionable during execution.
+            revision_state = "current"
         elif current:
             revision_state = "current" if current == expected else "stale"
         else:

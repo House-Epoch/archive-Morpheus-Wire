@@ -1237,6 +1237,7 @@ def test_new_activity_identity_gets_a_new_start_time(monkeypatch) -> None:
 
 def test_automatic_checkpoint_retry_policy_is_bounded_for_every_transient() -> None:
     assert worker._AUTOMATIC_CHECKPOINT_RETRY_LIMITS == {
+        "project_path_too_long": 1,
         "storyatom_timeout": 2,
         "provider_transport_timeout": 4,
         "supabase_timeout": 3,

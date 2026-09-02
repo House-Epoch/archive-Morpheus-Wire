@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import os
 from pathlib import Path
 
 from PIL import Image
@@ -9,6 +10,19 @@ from PIL import Image
 import web.sidecar_app as server
 from core.windows_path import path_for_io
 from pipeline.handlers import XAIImageHandler, XAIImageInput
+
+
+def test_path_for_io_can_force_a_safe_root_for_deep_generated_children(
+    tmp_path: Path,
+) -> None:
+    root = path_for_io(tmp_path / "generated-root", force=True)
+    descendant = root / "locations" / "variants" / "cell.png"
+    descendant.parent.mkdir(parents=True, exist_ok=True)
+    descendant.write_bytes(b"cell")
+
+    assert descendant.read_bytes() == b"cell"
+    if os.name == "nt":
+        assert str(root).startswith("\\\\?\\")
 
 
 def test_xai_image_handler_writes_generation_b64(tmp_path: Path) -> None:

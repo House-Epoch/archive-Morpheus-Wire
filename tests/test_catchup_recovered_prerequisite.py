@@ -116,6 +116,75 @@ async def test_ordinary_errors_still_require_explicit_retry(
 
 
 @pytest.mark.asyncio
+async def test_windows_path_failure_gets_one_wrapper_recovery_attempt() -> None:
+    first_failure = {
+        "job_key": "atom_outline",
+        "status": "error",
+        "payload": {
+            "failure_cause": "project_path_too_long",
+            "circuit_breaker": {"total_count": 1},
+        },
+        "message": "Pipeline job failed (exit 1, project_path_too_long)",
+    }
+    repeated_failure = {
+        **first_failure,
+        "payload": {
+            "failure_cause": "project_path_too_long",
+            "circuit_breaker": {"total_count": 2},
+        },
+    }
+
+    assert not await server._failed_job_still_blocks_catchup(
+        "long-way-home", "atom_outline", first_failure
+    )
+    assert await server._failed_job_still_blocks_catchup(
+        "long-way-home", "atom_outline", repeated_failure
+    )
+
+
+@pytest.mark.asyncio
+async def test_morpheus_authorization_failure_unblocks_after_safe_repair(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def repair(project_id: str, job_key: str, failed_job: dict[str, Any]) -> bool:
+        return (
+            project_id == "long-way-home"
+            and job_key == "frame_generation"
+            and failed_job["payload"]["failure_cause"] == "media_authorization_missing"
+        )
+
+    monkeypatch.setattr(server, "_repair_media_authorization_handoff", repair)
+    failed = {
+        "job_key": "frame_generation",
+        "status": "error",
+        "payload": {"failure_cause": "media_authorization_missing"},
+    }
+
+    assert not await server._failed_job_still_blocks_catchup(
+        "long-way-home", "frame_generation", failed
+    )
+
+
+@pytest.mark.asyncio
+async def test_morpheus_authorization_failure_stays_blocked_when_repair_is_unsafe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def decline(*_args: Any, **_kwargs: Any) -> bool:
+        return False
+
+    monkeypatch.setattr(server, "_repair_media_authorization_handoff", decline)
+    failed = {
+        "job_key": "frame_generation",
+        "status": "error",
+        "payload": {"failure_cause": "media_authorization_missing"},
+    }
+
+    assert await server._failed_job_still_blocks_catchup(
+        "long-way-home", "frame_generation", failed
+    )
+
+
+@pytest.mark.asyncio
 async def test_package_wait_still_blocks_when_lane_is_blocked(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

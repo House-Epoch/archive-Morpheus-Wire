@@ -3,11 +3,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import httpx
 import pytest
 from PIL import Image
 
 from typing import Any
 
+import pipeline.handlers.base as handler_base
 from pipeline.handlers.models import VideoClipInput
 from pipeline.handlers.video_clip import (
     XAI_VIDEO_PROMPT_MAX_CHARS,
@@ -20,6 +22,73 @@ from pipeline.video_clip_preset import (
     VIDEO_CLIP_MECHANICAL_PREFIX,
     lead_with_video_clip_prefix,
 )
+
+
+@pytest.mark.asyncio
+async def test_completed_provider_artifact_download_recovers_read_timeout(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = 0
+
+    async def transport(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise httpx.ReadTimeout("cdn warmup", request=request)
+        return httpx.Response(200, content=b"completed-video", request=request)
+
+    async def no_sleep(_delay: float) -> None:
+        return None
+
+    monkeypatch.setattr(handler_base.asyncio, "sleep", no_sleep)
+    client = httpx.AsyncClient(transport=httpx.MockTransport(transport))
+    handler = VideoClipHandler(
+        replicate_token="token",
+        xai_key="xai-key",
+        http_client=client,
+    )
+    output = tmp_path / "clip.mp4"
+    try:
+        assert await handler.download_output("https://cdn.example/clip.mp4", output) == output
+    finally:
+        await client.aclose()
+
+    assert calls == 2
+    assert output.read_bytes() == b"completed-video"
+
+
+@pytest.mark.asyncio
+async def test_completed_provider_artifact_download_does_not_retry_terminal_404(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = 0
+
+    async def transport(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(404, request=request)
+
+    async def no_sleep(_delay: float) -> None:
+        raise AssertionError("terminal response must not sleep or retry")
+
+    monkeypatch.setattr(handler_base.asyncio, "sleep", no_sleep)
+    client = httpx.AsyncClient(transport=httpx.MockTransport(transport))
+    handler = VideoClipHandler(
+        replicate_token="token",
+        xai_key="xai-key",
+        http_client=client,
+    )
+    try:
+        with pytest.raises(httpx.HTTPStatusError):
+            await handler.download_output(
+                "https://cdn.example/missing.mp4", tmp_path / "clip.mp4"
+            )
+    finally:
+        await client.aclose()
+
+    assert calls == 1
 
 
 def test_clip_preset_is_exact_and_survives_provider_truncation() -> None:

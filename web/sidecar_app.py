@@ -836,6 +836,21 @@ app.include_router(
             internal_secret_configured=bool(
                 str(os.getenv("MORPHEUSWIRE_INTERNAL_SHARED_SECRET") or "").strip()
             ),
+            worker_origin=_resolve_worker_origin(),
+            media_billing_mode=str(
+                os.getenv("MORPHEUSWIRE_MEDIA_BILLING_MODE") or "legacy"
+            ).strip().lower(),
+            local_dev=str(
+                os.getenv("MORPHEUSWIRE_LOCAL_DEV")
+                or os.getenv("SCREENWIRE_LOCAL_DEV")
+                or ""
+            ).strip().lower()
+            in {"1", "true", "yes", "on"},
+            service_role=str(
+                os.getenv("MORPHEUSWIRE_SERVICE_ROLE")
+                or os.getenv("SCREENWIRE_SERVICE_ROLE")
+                or "web"
+            ).strip().lower(),
             get_observability_dropped_count=lambda: (
                 get_events_dropped_count() + PipelineEvents.events_dropped_count()
             ),
@@ -1892,6 +1907,118 @@ def _is_package_readiness_failure(cause: str, message: str) -> bool:
     return any(token in joined for token in _PACKAGE_READINESS_CAUSES)
 
 
+async def _repair_media_authorization_handoff(
+    project_id: str,
+    job_key: str,
+    failed_job: dict[str, Any],
+) -> bool:
+    """Recreate a missing wrapper authorization from a durable user gate.
+
+    This is deliberately narrower than a retry button. A missing authorization
+    proves the provider fence stopped the job before its first unapproved call,
+    but we still verify that no item for this operation settled and that the
+    corresponding approval remains present. Story Atom output is left intact;
+    Morpheus repairs only its own handoff record.
+    """
+    job_gate = {
+        "reference_build": ("pre_assets", "preAssetsApprovedAt"),
+        "frame_generation": ("script", "scriptApprovedAt"),
+        "video_generation": ("timeline", "timelineApprovedAt"),
+    }
+    gate_and_approval = job_gate.get(job_key)
+    if gate_and_approval is None:
+        return False
+    payload = (
+        failed_job.get("payload")
+        if isinstance(failed_job.get("payload"), dict)
+        else {}
+    )
+    breaker = (
+        payload.get("circuit_breaker")
+        if isinstance(payload.get("circuit_breaker"), dict)
+        else {}
+    )
+    if int(breaker.get("total_count") or breaker.get("same_count") or 1) > 1:
+        return False
+    gate_name, approval_key = gate_and_approval
+    approvals = dict((_workspace_state().get("approvals") or {}))
+    if not str(approvals.get(approval_key) or "").strip():
+        return False
+    persistence = get_pipeline_jobs_persistence(supabase_http_client)
+    if persistence is None:
+        return False
+    try:
+        settled = await persistence.select_rows(
+            "morpheuswire_media_item_charges",
+            filters={
+                "project_id": f"eq.{project_id}",
+                "pipeline_job_id": f"eq.{project_id}:{job_key}",
+                "status": "eq.settled",
+                "limit": "1",
+            },
+            columns="id",
+        )
+    except Exception as exc:  # noqa: BLE001 - fail closed; keep the error visible
+        log_exception_with_context(
+            "PipelineCatchup",
+            "media_authorization_repair_settlement_lookup_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            job_key=job_key,
+        )
+        return False
+    if settled:
+        return False
+    retry_targets = [
+        str(item).strip()
+        for item in payload.get("retryTargets") or payload.get("retry_targets") or ()
+        if str(item).strip()
+    ]
+    from pipeline.media.items import paid_stage_scopes_for_job
+
+    stage_scopes = paid_stage_scopes_for_job(
+        PROJECT_DIR,
+        job_key,
+        only=retry_targets or None,
+    )
+    if not stage_scopes:
+        return False
+    try:
+        for stage, stage_only in stage_scopes:
+            await _authorize_paid_stage_spend(
+                PROJECT_DIR,
+                stage,
+                gate_name=gate_name,
+                only=stage_only,
+                defer_authoring_binding=False,
+            )
+    except Exception as exc:  # noqa: BLE001 - catch-up must not erase original evidence
+        log_exception_with_context(
+            "PipelineCatchup",
+            "media_authorization_handoff_repair_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            job_key=job_key,
+        )
+        return False
+    log_event(
+        logging.getLogger("PipelineCatchup"),
+        logging.WARNING,
+        "media_authorization_handoff_repaired",
+        project_id=project_id,
+        job_key=job_key,
+        stages=[stage for stage, _only in stage_scopes],
+        retry_target_count=len(retry_targets),
+        authoring_revision=str(
+            (failed_job.get("expected_authoring_revision") or "")
+        ).strip()
+        or None,
+    )
+    return True
+
+
 def _package_readiness_has_recovered(job_key: str) -> bool:
     """True when the failed package fence now has work that can run.
 
@@ -1953,6 +2080,10 @@ async def _failed_job_still_blocks_catchup(
     after the producer or package later becomes ready.
     """
     cause, message = _failure_cause_and_message(failed_job)
+    if cause == "media_authorization_missing":
+        return not await _repair_media_authorization_handoff(
+            project_id, job_key, failed_job
+        )
     if _is_package_readiness_failure(cause, message):
         return not _package_readiness_has_recovered(job_key)
     from core.replicate_retry_window import (
@@ -1963,6 +2094,25 @@ async def _failed_job_still_blocks_catchup(
 
     if cause == "provider_transient" or row_is_provider_transient(failed_job) or is_provider_transient_text(message):
         return not replicate_retry_window_allows_requeue(failed_job)
+    if cause == "project_path_too_long":
+        # Morpheus transports Story Atom sandboxes through the Windows
+        # extended-length namespace. A terminal row created before that
+        # wrapper repair (or by a stale worker during rollout) is safe to
+        # resume from the vendor checkpoint exactly once. Bound this with the
+        # durable breaker total so a different path defect cannot loop on
+        # every workspace poll.
+        payload = (
+            failed_job.get("payload")
+            if isinstance(failed_job.get("payload"), dict)
+            else {}
+        )
+        breaker = (
+            payload.get("circuit_breaker")
+            if isinstance(payload.get("circuit_breaker"), dict)
+            else {}
+        )
+        failure_total = int(breaker.get("total_count") or 1)
+        return failure_total >= 2
     if (
         cause != "worker_prerequisite_incomplete"
         and "worker_prerequisite_incomplete" not in message

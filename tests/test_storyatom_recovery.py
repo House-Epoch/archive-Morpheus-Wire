@@ -508,6 +508,34 @@ def test_complete_job_is_not_marked_stale_when_web_pod_revision_lags() -> None:
     assert worker["execution"]["revisionState"] == "current"
 
 
+def test_running_job_output_drift_is_not_rewritten_as_revision_stall() -> None:
+    workers = [
+        {
+            "id": "script_generation",
+            "status": "running",
+            "message": "Writing the script.",
+            "expectedAuthoringRevision": "revision-before-output",
+            "execution": {
+                "state": "running",
+                "reasonCode": "running",
+                "displayMessage": "Writing the script.",
+                "action": "wait",
+                "retryable": False,
+            },
+        }
+    ]
+
+    apply_worker_revision_overlay(workers, current_revision="revision-with-output")
+
+    worker = workers[0]
+    assert worker["revisionState"] == "current"
+    assert worker["replanRequired"] is False
+    assert worker.get("waitReason") != "authoring_revision_mismatch"
+    assert worker["message"] == "Writing the script."
+    assert worker["execution"]["state"] == "running"
+    assert worker["execution"]["reasonCode"] == "running"
+
+
 def test_compact_recovery_keeps_stale_and_convertible_state() -> None:
     compact = compact_recovery(
         {
