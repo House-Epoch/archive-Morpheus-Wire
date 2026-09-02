@@ -137,6 +137,15 @@ export function ProjectWorkspace() {
   );
   const isActiveGeneration =
     hasInFlightWorker || (isGeneratingStatus && !hasErrorWorker);
+  // A worker has finished but the project is still parked on its generating
+  // status: the gate has not opened yet. For script_generation that is the
+  // window between the queue row completing and the pod's Story Atom copy
+  // showing `stage4_packaged` (the "keep the script wave open until pictures
+  // are packaged" rule re-evaluates on every workspace read, and nothing
+  // else moves the status). Live 2026-09-01 the button sat on "Scripting in
+  // progress" for two minutes after the job completed because the only reads
+  // in this window were the 30 s websocket-era poll.
+  const gateSettling = isGeneratingStatus && !hasInFlightWorker && !hasErrorWorker;
   const pollingAction = derivePollingAction(projectStatus, hasInFlightWorker, hasErrorWorker);
   const refreshIntervalMs = DEFAULT_POLLING_STRATEGY[pollingAction] ?? (
     isActiveGeneration ? ACTIVE_REFRESH_INTERVAL_MS : IDLE_REFRESH_INTERVAL_MS
@@ -641,6 +650,21 @@ export function ProjectWorkspace() {
   useEffect(() => {
     refreshIntervalRef.current = refreshIntervalMs;
   }, [refreshIntervalMs]);
+  // A worker completion is the moment the gate can open, so read the gate
+  // the moment it lands. The websocket delivers the completed row within
+  // its 2 s worker cadence, but nothing turned that into a workspace read:
+  // the status stayed on the wave until the next 30 s poll, or longer when
+  // the sidecar's own snapshot had not caught up. One immediate read here;
+  // the settle cadence below keeps reading until the status actually moves.
+  const previousInFlightRef = useRef<boolean>(hasInFlightWorker);
+  useEffect(() => {
+    const previous = previousInFlightRef.current;
+    previousInFlightRef.current = hasInFlightWorker;
+    if (!projectId || loadState !== 'ready') return;
+    if (previous && !hasInFlightWorker) {
+      void refreshWorkspaceRef.current?.();
+    }
+  }, [projectId, loadState, hasInFlightWorker]);
 
   useEffect(() => {
     // Polling is refresh-only. Starting it during the first hydrate means its
@@ -656,7 +680,11 @@ export function ProjectWorkspace() {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
         return Math.max(refreshIntervalRef.current, HIDDEN_REFRESH_INTERVAL_MS);
       }
-      if (wsConnectedRef.current) {
+      // The socket only pushes the sidecar's snapshot, and the gate opens on
+      // whichever pod first sees the packaged graph. While a finished worker
+      // is waiting on its gate, keep the stage cadence instead of the 30 s
+      // socket-era interval so the settle is seconds, not minutes.
+      if (wsConnectedRef.current && !gateSettling) {
         return 30000;
       }
       return refreshIntervalRef.current;
@@ -673,7 +701,10 @@ export function ProjectWorkspace() {
         window.clearTimeout(timer);
       }
     };
-  }, [projectId, loadState]);
+    // `gateSettling` flips once per worker completion and once per gate open,
+    // not per worker tick, so re-arming the timer on it keeps the C3 cadence
+    // guarantee while letting the settle interval apply at once.
+  }, [projectId, loadState, gateSettling]);
 
   // Per-frame QC spinner: while workers are active, poll the structured
   // frame_qc_status events (emitted by the Phase 5 worker around each QC
