@@ -53,6 +53,7 @@ from access.tiers import (
 from alpha_gating.routes import access as _alpha_access_routes
 from alpha_gating.routes import feedback as _alpha_feedback_routes
 from fastapi import FastAPI, HTTPException, Request, WebSocket
+from starlette.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -295,11 +296,43 @@ def gateway_log(level: int, event: str, /, **fields: Any) -> None:
     log_event(LOGGER, level, event, **fields)
 
 
+# Explicit opt-in for booting the gateway with no Supabase project attached.
+# Meant for offline harnesses only: the CI package-smoke walkthrough boots the
+# real gateway on a runner that has no secrets, and the frozen Story Atom
+# fixture it serves never touches auth, persistence, or providers. Nothing is
+# fabricated when this is set — ``auth_enabled()`` stays False, so every
+# Supabase-backed route keeps answering 503 ``auth_not_configured`` and
+# ``/healthz`` keeps reporting ``supabaseConfigured: false``.
+ALLOW_UNCONFIGURED_SUPABASE_ENV = "MORPHEUSWIRE_ALLOW_UNCONFIGURED_SUPABASE"
+
+
+def allow_unconfigured_supabase() -> bool:
+    return os.getenv(ALLOW_UNCONFIGURED_SUPABASE_ENV, "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+
 def _require_env(label: str, resolved_value: str) -> None:
-    """Abort startup if a required environment variable resolved to an empty string."""
-    if not resolved_value.strip():
-        gateway_log(logging.CRITICAL, "required_env_missing", missing_var=label)
-        sys.exit(1)
+    """Abort startup if a required environment variable resolved to an empty string.
+
+    With ``MORPHEUSWIRE_ALLOW_UNCONFIGURED_SUPABASE`` set the gap is logged at
+    WARNING and startup continues in auth-disabled mode instead of exiting.
+    """
+    if resolved_value.strip():
+        return
+    if allow_unconfigured_supabase():
+        gateway_log(
+            logging.WARNING,
+            "required_env_missing_tolerated",
+            missing_var=label,
+            opt_in=ALLOW_UNCONFIGURED_SUPABASE_ENV,
+        )
+        return
+    gateway_log(logging.CRITICAL, "required_env_missing", missing_var=label)
+    sys.exit(1)
 
 
 BridgeCreateProjectRequest = _gateway_bridge_projects.BridgeCreateProjectRequest
@@ -2115,6 +2148,31 @@ def _attach_alerts_to_registered_breakers() -> int:
 app = FastAPI(title="MorpheusWire Web Gateway", version="0.1.0")
 
 
+# The frozen walkthrough is deterministic for a given fixture, but building it
+# replans every package against the full Story Atom graph, which takes tens of
+# seconds of CPU. Build it once per process, off the event loop, and serve the
+# cached payload afterwards; the CI walkthrough warms this before Playwright
+# opens the page. Keyed on the state file's mtime so editing the fixture
+# locally still rebuilds.
+_PACKAGE_SMOKE_CACHE: dict[tuple[str, str, int], dict[str, Any]] = {}
+_PACKAGE_SMOKE_BUILD_LOCK = asyncio.Lock()
+
+
+def _build_frozen_package_smoke_payload(
+    fixture: Path, state_path: Path, *, scope: str
+) -> dict[str, Any]:
+    from pipeline.storyatom.package_smoke_studio import (
+        build_smoke_studio_walkthrough,
+    )
+
+    production_state = json.loads(state_path.read_text(encoding="utf-8"))
+    return build_smoke_studio_walkthrough(
+        fixture,
+        scope=scope,
+        production_state=production_state,
+    )
+
+
 @app.get("/api/dev/storyatom-package-smoke")
 async def frozen_storyatom_package_smoke() -> dict[str, Any]:
     """Return the canonical media-free gate walkthrough in explicit dev mode."""
@@ -2125,9 +2183,6 @@ async def frozen_storyatom_package_smoke() -> dict[str, Any]:
         "on",
     }:
         raise HTTPException(status_code=404, detail="Package smoke is disabled")
-    from pipeline.storyatom.package_smoke_studio import (
-        build_smoke_studio_walkthrough,
-    )
 
     fixture = (
         APP_DIR
@@ -2139,12 +2194,32 @@ async def frozen_storyatom_package_smoke() -> dict[str, Any]:
     state_path = fixture / "smoke_production_state.json"
     if not state_path.is_file():
         raise HTTPException(status_code=503, detail="Frozen package smoke fixture is missing")
-    production_state = json.loads(state_path.read_text(encoding="utf-8"))
-    return build_smoke_studio_walkthrough(
-        fixture,
-        scope="short-film",
-        production_state=production_state,
-    )
+    scope = "short-film"
+    cache_key = (str(fixture), scope, state_path.stat().st_mtime_ns)
+    cached = _PACKAGE_SMOKE_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    # One build at a time: a browser retry storm must not replan the graph
+    # once per request, and the planner must not block the event loop.
+    async with _PACKAGE_SMOKE_BUILD_LOCK:
+        cached = _PACKAGE_SMOKE_CACHE.get(cache_key)
+        if cached is None:
+            started = time.perf_counter()
+            cached = await run_in_threadpool(
+                _build_frozen_package_smoke_payload,
+                fixture,
+                state_path,
+                scope=scope,
+            )
+            _PACKAGE_SMOKE_CACHE.clear()
+            _PACKAGE_SMOKE_CACHE[cache_key] = cached
+            gateway_log(
+                logging.INFO,
+                "package_smoke_walkthrough_built",
+                fixture=fixture.name,
+                seconds=round(time.perf_counter() - started, 1),
+            )
+    return cached
 
 # Pillar 3.1 — Wrap every FastAPI route in an OTel span so the active
 # span context (and therefore traceparent / trace_id / span_id) is

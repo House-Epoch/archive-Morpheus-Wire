@@ -26,7 +26,7 @@ describe('frozen package smoke surface', () => {
       costMode: 'simulated_incremental',
       authoringRevision: 'sha256:revision',
       sourceTraceHash: 'trace',
-      packageCount: 327,
+      packageCount: 328,
       startingCredits: 100,
       endingCredits: 90,
       simulatedCreditsSpent: 10,
@@ -41,7 +41,7 @@ describe('frozen package smoke surface', () => {
 
     render(<PackageSmokeStudio />);
     expect(await screen.findByTestId('package-smoke-studio')).toBeTruthy();
-    expect(screen.getByText('327')).toBeTruthy();
+    expect(screen.getByText('328')).toBeTruthy();
     expect(screen.getByTestId('package-smoke-moment').textContent).toContain('Outline Ready');
     fireEvent.click(screen.getByTestId('package-smoke-next'));
     expect(screen.getByTestId('package-smoke-moment').textContent).toContain('Outline Approved');
