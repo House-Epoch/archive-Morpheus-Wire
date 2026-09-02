@@ -344,6 +344,15 @@ _GATE_APPROVE_SNAPSHOT_TIMEOUT_SECONDS = max(
     2.0,
     float(os.getenv("MORPHEUSWIRE_GATE_APPROVE_SNAPSHOT_TIMEOUT_SECONDS", "12") or 12),
 )
+# Approve reads Story Atom gate facts on this pod. The worker's latest graph
+# lives in Storage; a TTL-skipped hydrate left script approve measuring
+# beats_compiled against the pre-script disk and 409'ing while the job was
+# already complete (ops_ready_proof, 2026-09-02). Gate clicks can wait longer
+# than a workspace poll.
+_GATE_APPROVE_HYDRATE_TIMEOUT_SECONDS = max(
+    5.0,
+    float(os.getenv("MORPHEUSWIRE_GATE_APPROVE_HYDRATE_TIMEOUT_SECONDS", "45") or 45),
+)
 _APPROVAL_FRONTIER_REPAIR_TIMEOUT_SECONDS = max(
     5.0,
     float(os.getenv("MORPHEUSWIRE_APPROVAL_FRONTIER_REPAIR_TIMEOUT_SECONDS", "45") or 45),
@@ -2314,7 +2323,15 @@ async def _authoring_revision_from_completed_jobs(project_id: str) -> str:
     return best
 
 
-async def _refresh_project_scaffold(project_id: str, *, force: bool = False) -> None:
+async def _refresh_project_scaffold(
+    project_id: str,
+    *,
+    force: bool = False,
+    hydrate_timeout_seconds: float | None = None,
+) -> None:
+    kwargs: dict[str, Any] = {}
+    if hydrate_timeout_seconds is not None:
+        kwargs["hydrate_timeout_seconds"] = hydrate_timeout_seconds
     await _sidecar_scaffold_refresh.refresh_project_scaffold(
         project_id,
         state=_scaffold_refresh_state,
@@ -2326,6 +2343,7 @@ async def _refresh_project_scaffold(project_id: str, *, force: bool = False) -> 
         overlay_asset_index_onto_local_graph=_overlay_asset_index_onto_local_graph,
         ttl_seconds=_SCAFFOLD_REFRESH_TTL_SECONDS,
         force=force,
+        **kwargs,
     )
 
 
@@ -3423,6 +3441,15 @@ async def _authorize_media_restyle_job_spend(
 
 async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
     project_dir = _assert_project(project_id)
+    # The worker writes Story Atom to Storage; this web pod is often still on
+    # the previous gate's disk. Script/timeline facts (`beats_compiled`,
+    # `frames_rendered`) must be measured after a forced scaffold hydrate, or
+    # a completed producer job 409s as `approval_gate_producer_incomplete`.
+    await _refresh_project_scaffold(
+        project_id,
+        force=True,
+        hydrate_timeout_seconds=_GATE_APPROVE_HYDRATE_TIMEOUT_SECONDS,
+    )
     state = _workspace_state()
 
     # Active projects have a real human approval ladder. Story Atom's early
@@ -3503,12 +3530,23 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                     )
                 ]
                 if blockers or not fact_true:
+                    log_event(
+                        LOGGER,
+                        logging.WARNING,
+                        "approval_gate_producer_incomplete",
+                        project_id=project_id,
+                        gate=normalized_for_prerequisite,
+                        required_fact=required_fact,
+                        fact_true=fact_true,
+                        blockers=blockers,
+                    )
                     raise HTTPException(
                         status_code=409,
                         detail={
                             "error": "approval_gate_producer_incomplete",
                             "gate": normalized_for_prerequisite,
                             "required_fact": required_fact,
+                            "fact_true": fact_true,
                             "producer_jobs": list(producer_keys),
                             "blockers": blockers,
                             "message": (
