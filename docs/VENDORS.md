@@ -113,10 +113,13 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Tracks **`main`** @ `8d933f78a118e957351e9d37472587ab99ab1b7a`. Bump via
+- Tracks **`main`** @ `9bcb6ca3075d27a5b44e348310610b83c3386d88`. Bump via
   `python scripts/bump_story_atom.py` after checking out the vendor sha.
 
-  `8d933f7` (current story-atom main) merges Clip Acting and Motion into one
+  `9bcb6ca` (current story-atom main) keeps the merged Clip Acting/Motion agent,
+  clears stale hydrated failure state after a successful resumed run, and uses
+  Windows-safe filenames for long dialogue source-slice calls. The earlier
+  `8d933f7` baseline merges Clip Acting and Motion into one
   `video_performance_agent`, validates Motion/speech contracts, and keeps the
   on-screen-text clause in the performance reasoning seat. Live video_generation
   no longer dies on a structurally unreadable `video_acting_agent` wave while
