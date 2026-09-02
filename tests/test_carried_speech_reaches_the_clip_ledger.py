@@ -82,6 +82,41 @@ class CarriedSpeechPlacementTests(unittest.TestCase):
         self.assertEqual(by_clip["clip_scene_0001_0003"], ["spk_dlg_0004_0001"])
         carried = [entry for row in completed for entry in row["speech"] if entry.get("carried_from")]
         self.assertEqual([entry["carried_from"] for entry in carried], ["chr_0004", "chr_0005"])
+        # carried lines ride the extension and the clip clock grows to fit them
+        self.assertTrue(all(entry["segment"] == "extension" for entry in carried))
+        self.assertGreaterEqual(completed[1]["extension_budget_s"], 2)
+        self.assertLessEqual(completed[1]["extension_budget_s"], 15)
+        self.assertEqual(completed[1]["carried_speech_s"], completed[1]["extension_budget_s"])
+        self.assertNotIn("extension_budget_s", completed[0])
+
+    def test_compile_time_placement_never_grows_a_clock_motion_did_not_see(self) -> None:
+        frames = self._pier()
+        completed = complete_clip_speech(self.store, "scene_0001", frames, self._plan(), grow_extension=False)
+        ids = [entry["dialogue_id"] for entry in completed[1]["speech"]]
+        self.assertEqual(ids, ["spk_dlg_0001_0001", "spk_dlg_0002_0001", "spk_dlg_0003_0001"])
+        self.assertTrue(all(entry["segment"] == "primary" for entry in completed[1]["speech"]))
+        self.assertNotIn("extension_budget_s", completed[1])
+        self.assertNotIn("carried_speech_s", completed[1])
+
+    def test_the_stored_clip_plan_is_completed_when_clip_planner_writes_it(self) -> None:
+        from storyatom.agents.runner import _complete_stored_clip_plan
+
+        frames = self._pier()
+        for frame in frames:
+            self._node(f"video_{frame.cid}", "video", "9", container_id="scene_0001")
+        plan = {"format": "storyatom.video_clip_plan.v2", "container_id": "scene_0001", "clips": self._plan()}
+        stored = _complete_stored_clip_plan(self.store, None, "scene_0001", plan)
+        self.assertEqual(stored["format"], plan["format"])
+        second = stored["clips"][1]
+        self.assertEqual(
+            [entry["dialogue_id"] for entry in second["speech"]],
+            ["spk_dlg_0001_0001", "spk_dlg_0002_0001", "spk_dlg_0003_0001"],
+        )
+        self.assertGreaterEqual(second["extension_budget_s"], 2)
+        # the original planner output is untouched
+        self.assertEqual(len(plan["clips"][1]["speech"]), 1)
+        # a second pass finds nothing to do
+        self.assertIs(_complete_stored_clip_plan(self.store, None, "scene_0001", stored), stored)
 
     def test_existing_rows_are_never_moved_or_duplicated(self) -> None:
         frames = self._pier()

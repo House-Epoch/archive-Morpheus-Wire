@@ -16,7 +16,7 @@ from typing import Any
 from storyatom import canon
 from storyatom.package.contracts import Gap, PackageResult, picture_reference_bindings
 from storyatom.package.surface import surface_for_frame
-from storyatom.package.video_contract import effective_dialogue_row, effective_speech_tags
+from storyatom.package.video_contract import complete_clip_speech, effective_dialogue_row, effective_speech_tags
 
 VIDEO_SCHEMA = "storyatom.video_generation.v2"
 CLIP_PLAN_FIELD = "video_clip_plan_v2"
@@ -593,6 +593,12 @@ def compile_container_v2(
 
     clips_value = clip_plan.get("clips")
     clips = [dict(row) for row in clips_value if isinstance(row, dict)] if isinstance(clips_value, list) else []
+    if clips:
+        # The stored plan already carries every effective line (the runner
+        # completes it when Clip Planner writes). This is the safety net for
+        # plans stored before that: place any line still missing so
+        # ownership stays complete, but never grow a clock Motion never saw.
+        clips = complete_clip_speech(store, container_id, frames, clips, grow_extension=False)
     if not isinstance(clips_value, list):
         out.gaps.append(Gap("video_v2_clips_shape", container_id, "clips must be an authored JSON list"))
     else:

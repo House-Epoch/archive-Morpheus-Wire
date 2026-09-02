@@ -1073,11 +1073,33 @@ def _frame_chrono_ids(view: Any, frame: Any) -> list[str]:
     return [cid for cid in found if cid.startswith("chr_") and not (cid in seen or seen.add(cid))]
 
 
+# Mirrors video_v2.EXTENSION_MIN_S / EXTENSION_MAX_S (video_v2 imports this
+# module, so the bounds are restated here rather than imported).
+_CARRIED_EXTENSION_MIN_S = 2
+_CARRIED_EXTENSION_MAX_S = 15
+# A performed line at a natural pace, plus the breath between lines.
+_CARRIED_WORDS_PER_SECOND = 2.5
+_CARRIED_LINE_PAUSE_S = 0.6
+
+
+def _carried_speech_seconds(view: Any, cid: str) -> float:
+    node = view.node(cid)
+    fields = dict(node.fields or {}) if node is not None else {}
+    text = _text(fields.get("text")) or _text(fields.get("line"))
+    if not text:
+        parent = view.node(_text(fields.get("parent")))
+        text = _text(dict(parent.fields or {}).get("line")) if parent is not None else ""
+    words = len(text.split())
+    return words / _CARRIED_WORDS_PER_SECOND + _CARRIED_LINE_PAUSE_S
+
+
 def complete_clip_speech(
     view: Any,
     subject: str,
     frames: list[Any],
     clip_rows: list[dict[str, Any]],
+    *,
+    grow_extension: bool = True,
 ) -> list[dict[str, Any]]:
     """Return the planner clips with every effective line placed in exactly one.
 
@@ -1094,6 +1116,19 @@ def complete_clip_speech(
     nothing precedes it. Rows are marked ``carried_from`` so the actors know
     the line is spoken during that clip though no picture depicts its moment.
     Existing rows are never moved, reordered or duplicated.
+
+    Clip Planner sized each clip before the carry, so the carried rows go to
+    the clip's extension segment and its ``extension_budget_s`` grows by the
+    time those words take at a natural pace (bounded to the provider's 2..15s
+    continuation window). A four-second clip that suddenly owns four lines
+    would otherwise ask the provider for the impossible and Whisper would
+    flag it (live 2026-09-02: twelve of eighteen clips).
+
+    The clock may only grow where Motion can still author against it, which
+    is the moment Clip Planner's plan is stored (before Acting and Motion
+    run). Package compilation passes ``grow_extension=False``: it places any
+    line an older plan left out so ownership stays complete, but never adds
+    an extension no Motion object describes.
     """
     speech_ids = list(effective_speech_tags(view, subject, frames))
     if not speech_ids or not clip_rows:
@@ -1128,6 +1163,7 @@ def complete_clip_speech(
 
     clip_positions = [clip_position(row) for row in clip_rows]
     completed = [dict(row, speech=list(row.get("speech") or [])) for row in clip_rows]
+    added_seconds = [0.0 for _row in clip_rows]
     for cid in missing:
         line_position = positions.get(line_chr.get(cid, ""))
         target = 0
@@ -1138,8 +1174,19 @@ def complete_clip_speech(
         completed[target]["speech"].append(
             {
                 "dialogue_id": cid,
-                "segment": "primary",
+                "segment": "extension" if grow_extension else "primary",
                 "carried_from": line_chr.get(cid, ""),
             }
         )
+        added_seconds[target] += _carried_speech_seconds(view, cid)
+    for index, seconds in enumerate(added_seconds):
+        if seconds <= 0 or not grow_extension:
+            continue
+        current = completed[index].get("extension_budget_s")
+        current_s = int(current) if isinstance(current, int) and not isinstance(current, bool) else 0
+        raised = current_s + math.ceil(seconds)
+        completed[index]["extension_budget_s"] = max(
+            _CARRIED_EXTENSION_MIN_S, min(_CARRIED_EXTENSION_MAX_S, raised)
+        )
+        completed[index]["carried_speech_s"] = math.ceil(seconds)
     return completed

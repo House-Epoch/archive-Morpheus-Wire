@@ -1195,6 +1195,8 @@ def _write_patches(
         stored_value = item["value"]
         if spec.name == "presence_agent" and name == "applies":
             stored_name, stored_value = _presence_patch(store, cid, item["value"], scope)
+        elif spec.name == "clip_planner_agent" and name == v2_expected_field:
+            stored_value = _complete_stored_clip_plan(store, scope, subject, stored_value)
         try:
             store.patch_field(
                 cid,
@@ -1213,6 +1215,37 @@ def _write_patches(
             continue
         written.append(f"{cid}.{name}")
     return written
+
+
+def _complete_stored_clip_plan(
+    store: Store,
+    scope: str | None,
+    subject: str | None,
+    plan: Any,
+) -> Any:
+    """Store Clip Planner's plan with every effective line placed and timed.
+
+    Clip Planner reads the pictures, so its ``speech[]`` names only the lines
+    a picture delivers; lines carried in from unwrapped chronicle events
+    (``unwrapped_chrono_ids_in_span``) reach ``effective_dialogue`` but no
+    clip. Completing the plan here, once, before Acting and Motion run, means
+    every later reader (the agents' ledger, the package compiler, Morpheus)
+    sees the same rows and the same clock: carried lines ride the extension
+    and ``extension_budget_s`` grows to fit them, so Motion authors that
+    extension and Acting owns those lines in the clip that carries them.
+    """
+    if not subject or not isinstance(plan, dict):
+        return plan
+    clips = plan.get("clips")
+    if not isinstance(clips, list):
+        return plan
+    view, pictures, _opener = canonical_video_context(store, subject, scope)
+    rows = [row for row in clips if isinstance(row, dict)]
+    completed = complete_clip_speech(view, subject, pictures, rows)
+    if completed is rows:
+        return plan
+    by_id = {id(row): new for row, new in zip(rows, completed)}
+    return dict(plan, clips=[by_id.get(id(row), row) for row in clips])
 
 
 def _read_roster(spec: AgentSpec, raw: dict, *, problems: list[str]) -> list | None:
