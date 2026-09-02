@@ -50,14 +50,38 @@ def _speech_tag_cid(parent_id: str, chunk_index: int) -> str:
         return f"spk_{parent_id}_{chunk_index:04d}"
 
 
+_CLAUSE_ENDINGS = (".", "!", "?", ";", ":", ",", "—", "…")
+_MIN_CLAUSE_CHUNK_WORDS = 4
+
+
 def chunk_spoken_text(text: str, *, max_words: int = MAX_SPEECH_TAG_WORDS) -> list[str]:
-    """Split *text* into word-bounded chunks of at most *max_words* each."""
+    """Split *text* into word-bounded chunks of at most *max_words* each.
+
+    Each chunk becomes one ``spk_`` that the chronology places on its own
+    event and the acting plan may schedule in its own clip, so a cut is a
+    place the performance can pause. Within the cap, prefer the last clause
+    boundary (sentence or comma punctuation) when that still leaves a chunk
+    of a few words; otherwise cut at the cap. A 35-word order that used to
+    end one chunk on "until the beam is on the" and start the next on
+    "reef." now breaks after "you do not stop," instead.
+    """
     words = str(text or "").split()
     if not words:
         return []
     if max_words < 1:
         raise ValueError("max_words must be at least 1")
-    return [" ".join(words[index : index + max_words]) for index in range(0, len(words), max_words)]
+    chunks: list[str] = []
+    index = 0
+    while index < len(words):
+        end = min(index + max_words, len(words))
+        if end < len(words):
+            for cut in range(end, index + _MIN_CLAUSE_CHUNK_WORDS - 1, -1):
+                if words[cut - 1].rstrip("\"'”’)").endswith(_CLAUSE_ENDINGS):
+                    end = cut
+                    break
+        chunks.append(" ".join(words[index:end]))
+        index = end
+    return chunks
 
 
 def is_performable_dialogue(fields: dict[str, Any]) -> bool:

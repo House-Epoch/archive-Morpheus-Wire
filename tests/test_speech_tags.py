@@ -28,6 +28,32 @@ class SpeechTagChunkingTests(unittest.TestCase):
     def test_short_line_produces_one_tag(self) -> None:
         self.assertEqual(chunk_spoken_text("We need to move."), ["We need to move."])
 
+    def test_a_long_line_breaks_at_a_clause_not_mid_phrase(self) -> None:
+        # Live 2026-09-01: a 35-word order chunked to "... until the beam is on
+        # the" / "reef.", and each chunk sat on its own chrono event.
+        text = (
+            "Ilyas, when I say turn, you turn the housing and you do not stop, "
+            "whatever you hear, whatever I say, you keep turning until the beam is on the reef."
+        )
+        chunks = chunk_spoken_text(text, max_words=MAX_SPEECH_TAG_WORDS)
+        self.assertEqual(
+            chunks,
+            [
+                "Ilyas, when I say turn, you turn the housing and you do not stop,",
+                "whatever you hear, whatever I say,",
+                "you keep turning until the beam is on the reef.",
+            ],
+        )
+        for chunk in chunks:
+            self.assertLessEqual(len(chunk.split()), MAX_SPEECH_TAG_WORDS)
+
+    def test_a_clause_cut_never_leaves_a_fragment_shorter_than_a_breath(self) -> None:
+        # A comma right after the second word is not a place to pause a
+        # sixteen-word delivery; the cap wins.
+        text = "No, no " + " ".join(f"w{i}" for i in range(1, 15))
+        chunks = chunk_spoken_text(text, max_words=MAX_SPEECH_TAG_WORDS)
+        self.assertEqual(len(chunks[0].split()), 15)
+
 
 class SpeechTagAssemblyTests(unittest.TestCase):
     def setUp(self) -> None:

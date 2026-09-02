@@ -459,7 +459,7 @@ def effective_spoken_dialogue(view: Any, subject: str, frames: list[Any]) -> dic
     if container is not None:
         fields = dict(container.fields or {})
         values.extend((fields.get("dialogue"), fields.get("dialogue_ids")))
-        values.extend(_chrono_dialogue_values(view, fields))
+        values.extend(_container_chrono_dialogue_values(view, fields))
     for frame in frames:
         fields = dict(frame.fields or {})
         values.extend((fields.get("dialogue"), fields.get("dialogue_ids")))
@@ -515,13 +515,102 @@ def _ordered_dialogue_ids(values: list[Any]) -> list[str]:
     return out
 
 
+_CONTAINER_PREFIXES = ("scene_", "cut_", "page_")
+
+
+def _lane_ordered_chronology(view: Any) -> dict[str, list[str]]:
+    """Every ``chr_`` id per lane in authored ``lane_seq`` order."""
+    lanes: dict[str, list[tuple[int, str]]] = {}
+    for node in view.nodes(prefix="chr_"):
+        fields = dict(node.fields or {})
+        lane = _text(fields.get("lane"))
+        seq = fields.get("lane_seq")
+        if not lane or not isinstance(seq, int) or isinstance(seq, bool):
+            continue
+        lanes.setdefault(lane, []).append((seq, node.cid))
+    return {lane: [cid for _seq, cid in sorted(rows)] for lane, rows in lanes.items()}
+
+
+def _wrapped_chrono_ids(view: Any) -> set[str]:
+    """The ``chr_`` ids some delivery container cites, across every container."""
+    wrapped: set[str] = set()
+    for prefix in _CONTAINER_PREFIXES:
+        for node in view.nodes(prefix=prefix):
+            wrapped.update(_cited_chrono_ids(dict(node.fields or {})))
+    return wrapped
+
+
+def unwrapped_chrono_ids_in_span(view: Any, fields: dict[str, Any]) -> list[str]:
+    """Budget-orphaned ``chr_`` ids that fall inside this container's span.
+
+    A numeric frame budget lets ``scene_agent`` wrap only some of the
+    chronology; the unselected ``chr_`` stay unwrapped by design, and so does
+    every ``spk_`` the chronicle tagged on them. Wave 3's closure obligation
+    put each line on exactly one event; the delivery selection then dropped
+    the event and nobody carried the line. Live 2026-09-01 (a six-line pier
+    scene at a six-frame budget) shipped with two of six lines spoken.
+
+    The pictures are budgeted; the words are not. Carry each orphaned event's
+    speech to the container whose chronological span holds it: the run of
+    unwrapped events between this container's first and last cited ``chr_``
+    in a lane, plus the unwrapped run after its last citation up to the next
+    wrapped event, plus, for the first wrapping container in a lane, the run
+    before its first citation. Events another container cites are never
+    pulled in (that stays a citation walk), and events without a lane order
+    cannot be placed, so they stay out.
+    """
+    cited_here = set(_cited_chrono_ids(fields))
+    if not cited_here:
+        return []
+    wrapped = _wrapped_chrono_ids(view)
+    out: list[str] = []
+    for ordered in _lane_ordered_chronology(view).values():
+        positions = [index for index, cid in enumerate(ordered) if cid in cited_here]
+        if not positions:
+            continue
+        first, last = min(positions), max(positions)
+        end = last
+        while end + 1 < len(ordered) and ordered[end + 1] not in wrapped:
+            end += 1
+        start = first
+        if not any(ordered[index] in wrapped for index in range(first)):
+            start = 0
+        out.extend(
+            cid for cid in ordered[start : end + 1]
+            if cid not in wrapped and cid not in cited_here
+        )
+    return out
+
+
+def _container_chrono_dialogue_values(view: Any, fields: dict[str, Any]) -> list[Any]:
+    """Speech of the cited events, plus orphaned speech in the span, in lane order."""
+    cited = _cited_chrono_ids(fields)
+    carried = unwrapped_chrono_ids_in_span(view, fields)
+    if not carried:
+        return _chrono_dialogue_values(view, fields)
+    order: dict[str, tuple[int, int]] = {}
+    for lane_index, ordered in enumerate(_lane_ordered_chronology(view).values()):
+        for index, cid in enumerate(ordered):
+            order.setdefault(cid, (lane_index, index))
+    wanted = list(cited) + [cid for cid in carried if cid not in cited]
+    wanted.sort(key=lambda cid: (cid not in order, order.get(cid, (0, 0)), cid))
+    out: list[Any] = []
+    for cid in wanted:
+        event = view.node(cid)
+        if event is None:
+            continue
+        event_fields = dict(event.fields or {})
+        out.extend((event_fields.get("dialogue"), event_fields.get("dialogue_ids")))
+    return out
+
+
 def _dialogue_value_lists(view: Any, subject: str, frames: list[Any]) -> list[Any]:
     values: list[Any] = []
     container = view.node(subject)
     if container is not None:
         fields = dict(container.fields or {})
         values.extend((fields.get("dialogue"), fields.get("dialogue_ids")))
-        values.extend(_chrono_dialogue_values(view, fields))
+        values.extend(_container_chrono_dialogue_values(view, fields))
     for frame in frames:
         fields = dict(frame.fields or {})
         values.extend((fields.get("dialogue"), fields.get("dialogue_ids")))
