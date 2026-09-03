@@ -9,7 +9,11 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-from media.paths import is_cast_state_reference_path, reference_category_for_path
+from media.paths import (
+    is_cast_state_reference_path,
+    is_presence_reference_path,
+    reference_category_for_path,
+)
 
 from ._placeholders import log_missing_reference
 
@@ -20,6 +24,9 @@ LOCATION_MAX = 1024
 # par with the 4-deep prior-frame ladder; refs beyond it are dropped FIRST-N-KEPT
 # in input order and recorded as provenance drop entries, never silently.
 LOCATION_MAX_SLOTS = 4
+# Extras and crowds ship after the leads, one slot each, capped like the
+# location ladder so a crowded scene cannot push the leads' plates out.
+PRESENCE_MAX_SLOTS = 4
 DIRECTIONAL_MAX = 1024
 PREVIOUS_MAX = 1024
 PROP_CELL = 512
@@ -439,6 +446,10 @@ def build_reference_pack(
         "panel": [],
         "previous": [],
         "cast": [],
+        # Extras and crowds bound as ``presence``: their composite is their
+        # only plate, so it ships (after the leads) instead of being refused
+        # with the cast composites.
+        "presence": [],
         "location": [],
         "directional": [],
         "prop": [],
@@ -461,7 +472,9 @@ def build_reference_pack(
             bucket = _classify_ref(path)
             if page_mode and bucket == "previous":
                 bucket = "panel"
-            if bucket == "cast" and not page_mode and not _is_cast_state_ref(path):
+            if bucket == "cast" and not page_mode and is_presence_reference_path(path):
+                bucket = "presence"
+            elif bucket == "cast" and not page_mode and not _is_cast_state_ref(path):
                 log_missing_reference(
                     "cast",
                     path,
@@ -635,6 +648,25 @@ def build_reference_pack(
                 )
         packed_refs.extend(packed_cast_refs)
 
+    packed_presence_refs: list[Path] = []
+    if buckets["presence"]:
+        presence_refs = buckets["presence"][:PRESENCE_MAX_SLOTS]
+        _prov_dropped("presence", buckets["presence"][PRESENCE_MAX_SLOTS:])
+        for idx, presence_ref in enumerate(presence_refs, start=1):
+            packed_presence_refs.append(
+                _prov(
+                    _resize_to_box(
+                        presence_ref,
+                        pack_dir / f"presence_{idx:02d}.jpg",
+                        CAST_CELL,
+                        CAST_CELL,
+                    ),
+                    "presence",
+                    [presence_ref],
+                )
+            )
+        packed_refs.extend(packed_presence_refs)
+
     if buckets["prop"]:
         prop_refs = buckets["prop"]
         if len(prop_refs) == 1:
@@ -749,6 +781,13 @@ def build_reference_pack(
         for cast_ref_index, _cast_ref in enumerate(packed_cast_refs, start=1):
             protocol_lines.append(
                 f"  {idx}. cast state reference {cast_ref_index} (preserve exact state, face, wardrobe, hair, age, and body continuity)"
+            )
+            idx += 1
+        for presence_index, _presence_ref in enumerate(packed_presence_refs, start=1):
+            protocol_lines.append(
+                f"  {idx}. background presence reference {presence_index} (an extra or crowd "
+                "named in the blocking: keep their look and wardrobe; they are not a lead "
+                "and never replace a cast state reference)"
             )
             idx += 1
         if buckets["prop"]:
