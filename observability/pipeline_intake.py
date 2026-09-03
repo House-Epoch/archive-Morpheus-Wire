@@ -3,12 +3,11 @@
 This is the **single source of truth** for "what did the pipeline do" — it walks
 a project directory once and returns a structured :class:`PipelineObservability`
 covering every phase (0..7), every input, every API send/receive, every output,
-and the inter-phase handoffs. Both report renderers consume this one intake so
-they can never drift apart or develop coverage gaps:
+and the inter-phase handoffs. The report renderer consumes this one intake so
+it can never develop coverage gaps:
 
-  - ``scripts/generate_full_pipeline_outputs_log_report.py`` — the text-only PDF
-  - ``scripts/generate_test_report.py``                      — the HTML/Chromium
-    ``Test_report`` (thumbnails, strawman graph, per-frame table)
+  - ``scripts/generate_test_report.py`` — the HTML/Chromium ``Test_report``
+    (thumbnails, strawman graph, per-frame table)
 
 Artifact auto-discovery mirrors the on-disk layout the pipeline writes:
 
