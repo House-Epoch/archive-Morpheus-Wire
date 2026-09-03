@@ -124,10 +124,10 @@ current — they are what the next person reads first.
 ## WP-10 Director agents and callsheet — Status: exploration, not started · [[WP-10 Director Agents and Callsheet]]
 
 - [ ] `director.frame` / `director.clip` task routes on the specialist seat; `grok-4.3` confirmed to accept image parts with one call
-- [ ] `compose_generation_prompt` fourth `grounding` slot, inert when empty (byte-identical fixtures)
+- [ ] `enveloped_instruction(..., details_override=)` puts the director's prompt in the details slot inside the same style/preset envelope; empty override byte-identical
 - [ ] Planner orders frames within a container by `delivery_order`; `StoryAtomGraph.frames_for_scene`
 - [ ] `pipeline/media/callsheet.py`: frame-id-chipped contact sheets + legend under `reports/callsheet/`, PDF registered as `report_kind="callsheet"`; never under `frames/`, never in a provider request
-- [ ] `pipeline/media/frame_director.py` inserted at the frame seam behind `MORPHEUSWIRE_FRAME_DIRECTOR`; `FrameInput.prior_frames_allowed`; stamps and three events
+- [ ] `pipeline/media/frame_director.py` inserted at the frame seam behind `MORPHEUSWIRE_FRAME_DIRECTOR`; first frame untouched; validator (ids, shot line, cap); `FrameInput.prior_frames_allowed`; stamps with authored and submitted prompt; four events
 - [ ] `extract_last_frame` on `media/ffmpeg_runner`; `clip_plan.previous_clip`
 - [ ] `pipeline/media/clip_director.py` inserted at the clip seam behind `MORPHEUSWIRE_CLIP_DIRECTOR`; mechanical validator (quoted lines verbatim, `t=` markers monotonic, duration, cap); stamps and four events
 - [ ] Flags in worker child env, `.env.example`, [[Environment Variables]]; [[Media Layer]] director paragraph

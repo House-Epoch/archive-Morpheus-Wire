@@ -16,11 +16,15 @@ Two Grok 4.3 calls that live in Morpheus and run inside the media loop, one
 per unit, so the story renders with cinematic quality and natural progress
 from one picture to the next:
 
-- **`frame_director_agent`** — before each frame render it sees the prompt
-  that is about to go to the image model, the last rendered frame of the same
-  scene, the scene's `chr_` events, and a **callsheet** of every frame
-  rendered so far. It returns a short grounding block that is appended to the
-  prompt and a choice of prior frames to ship as references.
+- **`frame_director_agent`** — the first frame renders exactly as Story Atom
+  authored it. For every frame after that, the director sees the authored
+  prompt for the next frame, the frame that just rendered (added to the
+  **callsheet** of every frame rendered so far), the scene's `chr_` events
+  and where this frame sits in the scene's timing. It returns a corrected,
+  more specialized prompt for that next frame so it lands with the story,
+  the timing and the last frame in mind, and optionally names prior frames
+  to ship as references (no reference is a normal outcome). It never
+  regenerates anything: one authored frame, one render, better prompting.
 - **`clip_director_agent`** — before each clip render it sees the previous
   clip (its last frame and what was actually sent for it), the opening still,
   and Story Atom's motion, acting and event fields for this clip. It returns
@@ -36,12 +40,15 @@ ledger, the callsheet PDF). Nothing in the Studio's design changes.
 
 1. **Handlers do not author story.** `docs/01-architecture/Media Layer.md:9-11`:
    "If a prompt is wrong, the fix is in Story Atom's package, never a string
-   in a handler." The frame director therefore never replaces
-   `image_<picture>.prompt`. It adds a fourth chunk after style, preset and the
-   authored details, exactly the way `reuse_edit_prefix` already leads the
-   prompt (`pipeline/storyatom/packages/execute.py:2036-2042`) and
-   `compose_generation_prompt` already envelopes it (`pipeline/media_style.py:182-196`).
-   The clip prompt is a different case: for video v2 the provider prose is
+   in a handler." The frame director does not edit `image_<picture>.prompt`
+   in Story Atom, and the leaf stays the source of truth for staleness and
+   re-renders. What it returns is a Morpheus-side render instruction derived
+   from that leaf: validated to keep the authored shot (step 9), composed
+   inside the same style and preset envelope (`compose_generation_prompt`,
+   `pipeline/media_style.py:182-196`), and stamped next to the authored text
+   so the two can always be diffed. The owner chose this over an append-only
+   block on 2026-09-03: the point is a corrected prompt, not a longer one.
+   The clip prompt is the same shape: for video v2 the provider prose is
    already assembled by Morpheus from Story Atom fields
    (`clip_runtime.py:987-1009 clip_owned_prompt` → `_v2_motion_prompt`), so
    the clip director rewrites a Morpheus assembly, not Story Atom prose, and
@@ -102,14 +109,23 @@ async def direct_frame(
 ) -> FrameDirection
 ```
 
+**When it runs.** The first frame of the project renders untouched; the
+director runs from the second frame on. When a scene has no completed frame
+yet, the last completed frame of the previous scene is "the last frame": a
+scene change is exactly where the director should say what changed.
+
 **Inputs assembled by the caller** (all read-only over Story Atom):
 
 - `prompt` — the enveloped prompt exactly as it would ship (style, preset,
   authored details). The director sees the final text, not the leaf.
-- The last completed frame of the same container: highest `delivery_order`
-  below this one whose `production_state` status is in
+- The frame that just rendered: the completed frame with the highest
+  `delivery_order` below this one whose `production_state` status is in
   `_FRAME_READY_STATUSES` (`video_context.py:40`), read through
   `_artifact_path`. Full resolution.
+- Timing: this frame's position in the container (n of N by
+  `delivery_order`), its `beat_id` with the beats before and after, and
+  which of the container's `chr_` events are already visible on the
+  callsheet versus still to come.
 - The scene's events: the picture's `evt_id` and the `chr_` rows of the
   container, with their `dlg_`/`dlgx_` children resolved by
   `_dialogue_ids_on_picture`, serialized as short text lines
@@ -132,33 +148,39 @@ tokens land on the job like every other agent call.
 
 ```json
 {
-  "grounding": "string, <= 600 chars, imperative, present tense",
-  "reference_frame_ids": ["<= 4 frame ids that exist on the callsheet"],
-  "continuity": ["short facts the next frame must keep: light, lens, wardrobe, prop state"],
+  "prompt": "the corrected prompt for this frame, <= authored length + 600 chars",
+  "changes": ["one line per correction and why: light, continuity, timing, framing"],
+  "reference_frame_ids": ["0-4 frame ids from the callsheet; empty when none helps"],
   "skip": false,
   "reason": "why skip=true, else empty"
 }
 ```
 
 The system prompt states the contract in the model's terms: the authored
-prompt is the shot; the grounding block may add specificity that the last
-frame and callsheet make necessary (match the established key light, keep
-the scar on the left cheek, the lantern is already lit) and may never
-contradict the shot, add characters, change the location, or restate
-appearance that the reference plates carry (the anti-caption rule at
-`frame_prompt.py:153-160` applies to the director too).
+prompt is the shot and stays the shot; the corrected prompt may only sharpen
+it with what the last frame, the callsheet and the timing make necessary
+(match the established key light, the lantern is already lit, she is now
+standing because the previous frame ended with her rising, this is the beat
+before the reveal so hold the wide) and may never add characters, change the
+location, alter the shot type, or restate appearance that the reference
+plates carry (the anti-caption rule at `frame_prompt.py:153-160` applies to
+the director too). It is not a critic: it never asks for a re-render.
 
-**Composition.** The caller does not rewrite `prompt`. It appends a fourth
-chunk:
+**Composition.** The director's `prompt` takes the authored-details slot
+inside the same envelope: `compose_generation_prompt(style, preset,
+direction.prompt)`; style and preset stay Morpheus's. Implement as
+`packages/instruction.py::enveloped_instruction(..., details_override="")`
+so the caller substitutes the render instruction without touching the
+package dict; an empty override is byte-identical to today. The authored
+text is kept verbatim in the stamp.
 
-```
-<style>\n<preset>\n<authored details>\nDirector grounding: <grounding>
-```
-
-Implement as `compose_generation_prompt(style, preset, details, grounding=...)`
-gaining an optional fourth slot that is omitted when empty, so every existing
-caller is untouched and `instruction.py`'s "never rewrites an already-authored
-prompt string" stays literally true.
+**Validation before use (mechanical, no LLM).** Accept the director's prompt
+only if: every cast, prop and location id that `frame_reference_ids(picture)`
+names is still present; no id outside the package appears; the shot type and
+camera line of the authored slice (`assemble_storyatom_shot_prompt`,
+`frame_prompt.py:125`) are preserved; length is under the cap. Otherwise ship
+the authored prompt unchanged and log `frame_director_rejected` with the
+first failed check.
 
 **Reference selection.** `reference_frame_ids` resolve to
 `frames/composed/<id>_gen.png` and are appended to `reference_images`. They
@@ -172,11 +194,12 @@ the global ladder on for every frame. Director picks never go into
 the prompt into `reuse_edit_prefix` mode.
 
 **Recording.** `_stamp` for the frame gains `extra={"director": {...}}` with
-model id, grounding text, `reference_frame_ids`, callsheet artifact path,
-tokens and USD from the usage handle, and `skipped`/`reason`. The same dict
+model id, the authored prompt, the submitted prompt, `changes`,
+`reference_frame_ids`, callsheet artifact path, tokens and USD from the
+usage handle, and `applied`/`rejected`/`skipped` with `reason`. The same dict
 goes into the `generation_ledger` context so the API-call row carries it.
 Events, registered in `core/event_registry.py`: `frame_director_applied`,
-`frame_director_skipped`, `frame_director_failed`.
+`frame_director_rejected`, `frame_director_skipped`, `frame_director_failed`.
 
 **Failure posture.** Any exception, timeout (30 s), schema miss, or a
 `reference_frame_ids` entry that is not on the callsheet → `FrameDirection.empty()`,
@@ -329,10 +352,11 @@ needed for text calls.
    nothing new. Confirm `grok-4.3` accepts image parts with one call before
    anything else; if it does not, pin the director seat to the multimodal
    default via a `MORPHEUSWIRE_DIRECTOR_MODEL` seat.
-2. **Envelope slot.** `pipeline/media_style.py::compose_generation_prompt`
-   gains `grounding: str = ""` as an omitted-when-empty fourth chunk;
-   `packages/instruction.py::enveloped_instruction` passes it through. Test:
-   empty grounding produces byte-identical output for every existing fixture.
+2. **Envelope override.** `packages/instruction.py::enveloped_instruction`
+   gains `details_override: str = ""`; when set it is passed to
+   `compose_generation_prompt` in place of `package_instruction(package)`.
+   `compose_generation_prompt` itself does not change. Test: an empty
+   override produces byte-identical output for every existing fixture.
 3. **In-scene order.** `pipeline/storyatom/packages/planner.py:278`: within a
    container, order frame items by `delivery_order` before the authored
    sequence, and add `StoryAtomGraph.frames_for_scene(scene_id)` returning
@@ -348,8 +372,9 @@ needed for text calls.
 5. **Frame director.** `pipeline/media/frame_director.py` as in A, with the
    schema as a module constant and a pure `compose_frame_direction_messages(...)`
    that tests can assert on without a network. Insert at
-   `execute.py:2030-2046` behind the flag. `FrameInput.prior_frames_allowed`
-   and the `reference_pack` gate change. Register the three events.
+   `execute.py:2030-2046` behind the flag; skip when no completed frame
+   exists yet (the first frame). `FrameInput.prior_frames_allowed` and the
+   `reference_pack` gate change. Register the four events.
 6. **Last-frame extraction.** `media/ffmpeg_runner.extract_last_frame(clip,
    out, *, offset_s=0.05)`; move `transition_clips._extract_frame_at` onto it.
 7. **Previous clip lookup.** `pipeline/media/clip_plan.previous_clip(root,
@@ -358,10 +383,12 @@ needed for text calls.
 8. **Clip director.** `pipeline/media/clip_director.py` as in C, inserted at
    `execute.py:2199-2200` behind the flag; extend the `dialogue_extra` stamp;
    register the four events.
-9. **Validator.** `clip_director.validate(direction, *, must_keep_lines,
-   markers, duration_s, cap) -> str | None` (first failing check or `None`).
-   Unit tests for each check, including a prompt that drops one quoted line
-   and one that reorders `t=` markers.
+9. **Validators.** `frame_director.validate(direction, *, required_ids,
+   package_ids, shot_line, cap)` and `clip_director.validate(direction, *,
+   must_keep_lines, markers, duration_s, cap)`, each returning the first
+   failing check or `None`. Unit tests for each check, including a frame
+   prompt that drops a cast id or changes the shot type, a clip prompt that
+   drops one quoted line, and one that reorders `t=` markers.
 10. **Flags and docs.** Worker child env passes both flags; `.env.example`
     and [[Environment Variables]] gain them; [[Media Layer]] gets a
     "Director layer" paragraph under the leaf → handler table saying the
@@ -370,14 +397,16 @@ needed for text calls.
 
 ## Acceptance
 
-- On a film canary with both flags on, every rendered frame's
-  `production_state` entry carries `director.applied = true` or a
-  `director.reason`, and the count of provider image renders equals the
-  count of authorized frame items (the director added no render, verified
-  from `morpheuswire_api_call_logs` and `morpheuswire_media_item_charges`).
-- Every frame after the first in a scene shipped at least one `previous`
-  reference chosen by the director, visible in `input_asset_manifest`, and no
-  callsheet image appears in any provider request.
+- On a film canary with both flags on, the first frame's submitted prompt
+  equals the authored envelope byte for byte; every later frame's
+  `production_state` entry carries both the authored and the submitted
+  prompt with `director.applied`, `rejected` or `skipped` and a reason; and
+  the count of provider image renders equals the count of authorized frame
+  items (no frame rendered twice, verified from `morpheuswire_api_call_logs`
+  and `morpheuswire_media_item_charges`).
+- Where the director named prior frames they shipped as `previous`
+  references, visible in `input_asset_manifest`; where it named none, none
+  shipped; no callsheet image appears in any provider request.
 - `reports/Callsheet_<job>_<stamp>.pdf` exists, is registered as
   `report_kind="callsheet"`, lists every ready frame with its frame id as the
   heading, and contains nothing from a frame whose status is not ready.
@@ -397,10 +426,11 @@ needed for text calls.
 - Does `grok-4.3` accept image parts on the chat endpoint the client uses, or
   does the director seat need the multimodal default model? Answer with one
   call before step 5.
-- Grounding length: 600 characters is a guess. The frame prompt has no cap of
-  its own but the reference pack may spill text into a prompt-sheet image when
-  `MORPHEUSWIRE_ENABLE_PROMPT_IMAGE` is on (`reference_pack.py:428-435`);
-  measure whether grounding pushes prompts over that threshold.
+- Corrected-prompt length: authored length + 600 characters is a guess. The
+  frame prompt has no cap of its own but the reference pack may spill text
+  into a prompt-sheet image when `MORPHEUSWIRE_ENABLE_PROMPT_IMAGE` is on
+  (`reference_pack.py:428-435`); measure whether the director pushes prompts
+  over that threshold.
 - Callsheet density: 24 cells at 480 × 270 assumes the vision model reads a
   1968 × 1700 sheet reliably. If frame ids are misread, drop to 12 cells and
   lean on the legend.

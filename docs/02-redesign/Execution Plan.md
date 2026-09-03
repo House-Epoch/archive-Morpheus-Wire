@@ -116,10 +116,12 @@ Acceptance: a canary exports with generated ambience and billed audio items.
 
 Scope: two Grok 4.3 calls inside the media loop, `frame_director_agent` and
 `clip_director_agent`, that read Story Atom fields, the last rendered unit and
-a callsheet of every rendered frame, and steer the prompt about to ship: an
-additive grounding block plus director-chosen prior frames for images, one
-validated prompt under the 4096-character cap for clips. Read-only over Story
-Atom; recorded in `production_state` and the ledger; advisory and fail-open.
+a callsheet of every rendered frame, and steer the prompt about to ship: the
+first frame renders as authored, every later frame gets a corrected,
+validated prompt with optional director-chosen prior frames; clips get one
+validated prompt under the 4096-character cap. No regenerations. Read-only
+over Story Atom; recorded in `production_state` and the ledger; advisory and
+fail-open.
 Acceptance: renders equal authorized items, every quoted dialogue line
 survives verbatim, flags off is byte-identical to `main`.
 Detail: [[WP-10 Director Agents and Callsheet]] (exploration-grade handoff,
