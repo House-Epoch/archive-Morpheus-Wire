@@ -175,6 +175,29 @@ def is_cast_state_reference_path(path_value: str | Path) -> bool:
     )
 
 
+_PRESENCE_ID_PREFIXES = ("xtr_", "crd_")
+
+
+def is_presence_reference_path(path_value: str | Path) -> bool:
+    """True when a path is an extra's or crowd's identity plate.
+
+    Extras (``xtr_``) and crowds (``crd_``) have no wardrobe states: their
+    only rendered plate is the ``cast/composites/`` composite. The frame pack
+    refuses composites for cast (identity composites are Phase 4 source
+    assets), and that refusal silently dropped every publisher, engineer and
+    session musician a frame bound as ``presence`` — 13 of 43 frames on the
+    2026-09-03 Strangers in the Night run shipped without them. These plates
+    are the presence reference, not a stand-in for a missing state.
+    """
+    text = str(path_value or "").replace("\\", "/").lstrip("/")
+    # Match the directory as a whole path component: "broadcast/composites/"
+    # is not the cast composites folder.
+    if "/cast/composites/" not in f"/{text}":
+        return False
+    name = text.rsplit("/", 1)[-1]
+    return name.startswith(_PRESENCE_ID_PREFIXES)
+
+
 def cast_variant_path(cast_id: str, state_tag: str, suffix: str = ".png", *, age_tag: str = "") -> str:
     state = safe_state_tag(state_tag)
     raw_age = str(age_tag or "").strip()
