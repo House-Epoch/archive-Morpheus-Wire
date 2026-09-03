@@ -64,13 +64,28 @@ class DialogueCoverage:
     owned_by_clips: set[str] | None = None
     frame_by_line: dict[str, str] = field(default_factory=dict)
     clip_by_line: dict[str, str] = field(default_factory=dict)
+    # line id -> the scene whose chronological span will carry it into a clip
+    # (Story Atom's budget carry, read from scene events and lane order).
+    scene_carry_by_line: dict[str, str] = field(default_factory=dict)
 
     @property
     def authored(self) -> int:
         return len(self.lines)
 
     def missing_after_frames(self) -> list[SpokenLine]:
-        return [line for line in self.lines if line.line_id not in self.attached_to_frames]
+        return [
+            line
+            for line in self.lines
+            if line.line_id not in self.attached_to_frames and line.line_id not in self.scene_carry_by_line
+        ]
+
+    def pending_carry(self) -> list[SpokenLine]:
+        """Lines no picture delivers whose scene span will carry them into its clips."""
+        return [
+            line
+            for line in self.lines
+            if line.line_id not in self.attached_to_frames and line.line_id in self.scene_carry_by_line
+        ]
 
     def missing_after_clips(self) -> list[SpokenLine]:
         if self.owned_by_clips is None:
@@ -96,11 +111,11 @@ class DialogueCoverage:
         for line in missing:
             where = "no clip speaks it" if clips_known else "no frame delivers it"
             losses.append(f"lost: {line.speaker}: \"{line.text}\" ({line.line_id}; {where})")
-        carried = self.carried_by_clips()
+        carried = self.carried_by_clips() if clips_known else self.pending_carry()
         spoken = (
             len([line for line in self.lines if line.line_id in (self.owned_by_clips or set())])
             if clips_known
-            else len(self.lines) - len(missing)
+            else len([line for line in self.lines if line.line_id in self.attached_to_frames])
         )
         return {
             "authored": self.authored,
@@ -119,7 +134,13 @@ class DialogueCoverage:
                 for line in missing
             ],
             "carried": [
-                {"id": line.line_id, "speaker": line.speaker, "text": line.text, "clipId": self.clip_by_line.get(line.line_id, "")}
+                {
+                    "id": line.line_id,
+                    "speaker": line.speaker,
+                    "text": line.text,
+                    "clipId": self.clip_by_line.get(line.line_id, ""),
+                    "sceneId": self.scene_carry_by_line.get(line.line_id, ""),
+                }
                 for line in carried
             ],
             "frameByLine": dict(self.frame_by_line),
@@ -255,6 +276,52 @@ def _expand_to_lines(ids: list[str], lines: list[SpokenLine]) -> set[str]:
     return out
 
 
+def _scene_span_carry(by_id: dict[str, dict[str, Any]]) -> dict[str, str]:
+    """``chr_`` id -> the scene whose chronological span carries that unwrapped event.
+
+    The same rule Story Atom applies when it packages a container
+    (``video_contract.unwrapped_chrono_ids_in_span``), read here from the
+    packaged graph so the script gate can say which unpictured lines the
+    clips will still speak: per lane, the unwrapped run between a scene's
+    first and last cited event, the run after its last citation up to the
+    next wrapped event, and for the first wrapping scene in a lane the run
+    before its first citation. Events without a lane order cannot be placed.
+    """
+    lanes: dict[str, list[tuple[int, str]]] = {}
+    for cid, node in by_id.items():
+        if not cid.startswith("chr_"):
+            continue
+        fields = _node_fields(node)
+        lane = _text(fields.get("lane")) or "lane"
+        seq = fields.get("lane_seq")
+        if not isinstance(seq, int) or isinstance(seq, bool):
+            continue
+        lanes.setdefault(lane, []).append((seq, cid))
+    ordered_lanes = {lane: [cid for _seq, cid in sorted(rows)] for lane, rows in lanes.items()}
+    scenes: list[tuple[str, set[str]]] = []
+    for cid, node in by_id.items():
+        if cid.startswith(("scene_", "page_", "seq_")):
+            cited = set(_ids(_node_fields(node).get("events")) + _ids(_node_fields(node).get("chr_ids")))
+            if cited:
+                scenes.append((cid, cited))
+    wrapped = set().union(*(cited for _cid, cited in scenes)) if scenes else set()
+    out: dict[str, str] = {}
+    for scene_id, cited in scenes:
+        for ordered in ordered_lanes.values():
+            positions = [index for index, cid in enumerate(ordered) if cid in cited]
+            if not positions:
+                continue
+            first, last = min(positions), max(positions)
+            end = last
+            while end + 1 < len(ordered) and ordered[end + 1] not in wrapped:
+                end += 1
+            start = 0 if not any(ordered[index] in wrapped for index in range(first)) else first
+            for cid in ordered[start : end + 1]:
+                if cid not in wrapped:
+                    out.setdefault(cid, scene_id)
+    return out
+
+
 def coverage_from_graph(
     nodes: list[dict[str, Any]],
     *,
@@ -269,6 +336,13 @@ def coverage_from_graph(
         for line_id in _expand_to_lines(_frame_delivered_ids(node, by_id), lines):
             coverage.attached_to_frames.add(line_id)
             coverage.frame_by_line.setdefault(line_id, cid)
+    carry = _scene_span_carry(by_id)
+    if carry:
+        for cid, scene_id in carry.items():
+            fields = _node_fields(by_id.get(cid, {}))
+            for line_id in _expand_to_lines(_ids(fields.get("dialogue")) + _ids(fields.get("dialogue_ids")), lines):
+                if line_id not in coverage.attached_to_frames:
+                    coverage.scene_carry_by_line.setdefault(line_id, scene_id)
     if clip_packages is not None:
         owned: set[str] = set()
         for package in clip_packages:

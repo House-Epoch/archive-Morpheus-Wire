@@ -25696,3 +25696,13 @@ button.outline-section-item {
   margin-right: 8px;
   font-weight: 650;
 }
+
+.dialogue-coverage-carried summary {
+  cursor: pointer;
+  color: rgba(238, 242, 249, 0.7);
+  font-size: 12.5px;
+}
+
+.dialogue-coverage-carried[open] summary {
+  margin-bottom: 6px;
+}
