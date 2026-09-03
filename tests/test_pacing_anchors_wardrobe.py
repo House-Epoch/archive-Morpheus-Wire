@@ -39,10 +39,10 @@ class SpeechFloorTests(unittest.TestCase):
         rows = [{"clip_id": "c1", "primary_duration_s": 4, "extension_budget_s": 0,
                  "speech": [{"dialogue_id": f"spk_{i}", "segment": "primary"} for i in (1, 2, 3, 4)]}]
         out = apply_speech_floor(self.store, rows)
-        # 9+4+4+7 = 24 words / 2.5 = 9.6 s + 4 x 0.6 = 12.0 -> floor 12
-        self.assertEqual(out[0]["speech_floor_s"], 12)
+        # 9+4+4+8 = 25 words / 2.5 = 10.0 s + 4 x 0.6 = 12.4 -> floor 13
+        self.assertEqual(out[0]["speech_floor_s"], 13)
         self.assertEqual(out[0]["primary_duration_s"], 10)
-        self.assertEqual(out[0]["extension_budget_s"], 2)
+        self.assertEqual(out[0]["extension_budget_s"], 3)
 
     def test_a_clip_at_or_above_its_floor_is_returned_as_is(self) -> None:
         rows = [{"clip_id": "c1", "primary_duration_s": 6, "extension_budget_s": 0, "speech": [{"dialogue_id": "spk_3", "segment": "primary"}]}]
