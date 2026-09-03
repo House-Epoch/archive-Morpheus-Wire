@@ -22,7 +22,7 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 1. [[Product]] — what the product delivers and to whom ([[Product Outline]] and [[Product Spec v0.2.1]] are the owner's original sketches).
 2. [[Architecture Shape]] — the target three-layer shape in one picture.
 3. [[Redesign Shape]] — what changes from the as-built system, and what stays.
-4. [[Execution Plan]] — ordered, acceptance-tested work packages.
+4. [[Execution Plan]] — ordered, acceptance-tested work packages; tick progress in the [[Developer Checklist]] and judge completion by the [[Definition of Done]].
 5. [[Deletion Ledger]] — what was removed on 2026-09-03 and what is still to go.
 
 ## Architecture (as designed)

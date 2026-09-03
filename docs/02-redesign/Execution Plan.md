@@ -111,6 +111,12 @@ Scope: bind `sound_<picture>.prompt` to an audio handler; add the `sound`
 stage to the spend plan and export mux.
 Acceptance: a canary exports with generated ambience and billed audio items.
 
+## Tracking and completion
+
+Progress is ticked in the [[Developer Checklist]]; a package is complete only
+when it meets the [[Definition of Done]] (local proof, CI, live canary with
+recorded evidence, vault updated, boundaries respected).
+
 ## Sequencing rule
 
 Never mix a money or schema change with a cleanup change in one PR. Every WP
