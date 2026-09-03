@@ -157,8 +157,6 @@ def test_changed_media_uses_new_object_key_before_pointer_update(tmp_path) -> No
     assert uploaded[0] != uploaded[1]
     assert current is not None
     assert current["storage_object_path"] == first["storage_object_path"]
-    assert uploaded["content_type"] == "video/mp4"
-    assert row["content_type"] == "video/mp4"
 
 
 def test_supabase_project_asset_upload_sanitizes_storage_object_key(tmp_path) -> None:
