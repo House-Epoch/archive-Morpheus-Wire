@@ -1290,77 +1290,83 @@ Never teleport her between vehicle subspaces.
 
 REUSE
 
-Use reuse only when the current picture is at least 75% the same picture as an earlier frame/panel in the same chunk.
+reuse is how consecutive pictures stay one picture.
 
-This is not merely:
+The renderer draws each frame on its own. Without reuse it draws the room, the light, the wardrobe and the bodies again from plates, and every frame of one scene comes back a little different: a wall changes colour, noon replaces a storm night, a coat changes cut. With reuse it receives the earlier still and edits it, and the scene holds.
 
-same location
+So reuse is the default inside a chunk, not the exception.
 
-or:
+WHEN A PICTURE CONTINUES
 
-same actors.
+Ask of the picture before this one in delivery order:
 
-The overall picture must genuinely remain substantially identical.
+How much of what THIS camera sees is already in that picture?
 
-If reused, specify:
+Count what the camera sees, not what the story did:
 
-of
+the same place and the same wall (same view or an adjacent wedge)
 
-same
+the same light
 
-difference
+the same people in the same wardrobe
 
-according to the contract.
+most of them on the same fixtures
 
-REUSE IS FOR PICTURE CONTINUITY
+the same major props in the same modes
 
-Good candidate:
+If that is half or more of the frame, this picture continues that one.
 
-Frame A:
-Lyra and Lyron remain at the observation window.
+Score it as same, an integer from 50 to 100.
 
-Frame B:
-same view, same positions, same subjects, but Lyra has turned her head toward him.
+90 and up: the same picture with one thing moved -- a head turned, a hand lifted, a step taken, a glance shifted.
 
-This may be strongly reusable.
+75 to 89: the same arrangement seen a little differently -- a tighter or wider framing of the same bodies, one person entered or left the edge, a prop changed hands.
 
-Example:
+50 to 74: the same room, light and people, but the bodies crossed part of the room or the camera swung to an adjacent wedge. The renderer keeps the set and the light and restages the bodies.
 
-same: 90
+Below 50 there is no reuse: a new place, a view onto a different wall, a time jump, or a picture whose subjects are all new. Then omit reuse and the renderer draws from plates.
 
-difference:
+THE CHAIN
+
+Point at the nearest earlier picture that clears 50, never at an older one that clears it by more. Chains are built link by link: frame 3 continues frame 2, frame 2 continues frame 1. If frame 2 was not a continuation of frame 1 but frame 3 continues frame 2, point frame 3 at frame 2. Never point forward, never across chunks.
+
+WRITE difference AS THE EDIT
+
+The renderer reads difference first, as an instruction to change the earlier picture. Write it as one:
 
 Lyra's head is now turned toward Lyron instead of toward the glass.
 
-Do not restate everything unchanged.
+Ren's hand is lifted off the ledger and raised toward the clerk, palm open; the clerk leans in.
 
-DO NOT ABUSE REUSE
+Pim has taken one step back from the chain and looks up at Dana; Dana's arm is raised, pointing at Ilyas.
 
-Do not use reuse merely because:
+Do not restate what stayed. Do not write the whole picture again in difference; the staging does that.
 
-location is the same
+Example:
 
-wardrobe is the same
+Frame A: Lyra and Lyron at the observation window, Lyra looking at the glass.
 
-same pair of characters appears
+Frame B: same view, same positions, Lyra has turned her head toward him.
 
-camera faces the same wall
+reuse: of frame A, same 90, difference "Lyra's head is now turned toward Lyron instead of toward the glass."
 
-If:
+Frame C: same room and light, the camera has swung to the door wedge, Lyron has crossed to the door, Lyra still at the window.
 
-bodies crossed the room
+reuse: of frame B, same 60, difference "Lyron has crossed to the door and stands with his hand on the frame; Lyra remains at the window, seen now from the door side."
 
-contact state changed substantially
+WHAT BREAKS THE CHAIN
 
-shot arrangement changed
+Omit reuse when:
 
-new major props entered
+the place changed
 
-significant subjects entered or exited
+the view shows a different wall and none of the earlier picture is in frame
 
-the image may no longer be 75% the same.
+time jumped (a later lane moment, a memory, a new day)
 
-Judge visually.
+every subject in frame is new
+
+Do not omit it merely because bodies moved, a prop changed hands, or the shot size changed. Those are the edits reuse exists to carry.
 
 NO AS BEFORE
 
