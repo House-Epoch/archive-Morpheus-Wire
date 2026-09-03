@@ -120,7 +120,7 @@ def test_settle_without_usage_rows_keeps_durable_media(
 ) -> None:
     import asyncio
 
-    import core.media_item_billing as billing
+    import pipeline.media.billing as billing
     from tests.test_media_item_billing import _Persistence, _enable
 
     persistence = _Persistence(
@@ -274,6 +274,15 @@ def test_orb_location_plate_becomes_ready_from_wave1_graph(tmp_path: Path) -> No
         "frames": [
             {"frame_id": "frame_scene_0003_0001", "role": "opening_anchor"}
         ],
+        "opening_anchor_context": {
+            "frame_id": "frame_scene_0003_0001",
+            "role": "opening_anchor",
+            "authored_frame": {"composition": "A singer holds the opening mark."},
+        },
+        "voices": [],
+        "acting": {"dialogue": []},
+        "motion": {"direction": "Hold the mark, then turn toward the light.", "timeline": []},
+        "extension": {"budget_s": 0, "dialogue": [], "motion_direction": None, "timeline": None},
         "references": {
             "required": [
                 {

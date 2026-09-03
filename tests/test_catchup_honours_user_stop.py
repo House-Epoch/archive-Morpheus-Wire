@@ -22,6 +22,7 @@ half of that contract.
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -30,7 +31,7 @@ import web.sidecar_app as server
 
 
 @pytest.fixture
-def catchup_harness(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+def catchup_harness(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     """Drive `_ensure_pipeline_catchup` down to its scheduling decision.
 
     Everything before the decision is stubbed to a no-op steady state so the
@@ -38,8 +39,10 @@ def catchup_harness(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """
     spawned: list[tuple[str, int]] = []
     logs: list[tuple[Any, ...]] = []
+    project_dir = tmp_path / "project_1"
+    project_dir.mkdir()
 
-    monkeypatch.setattr(server, "_assert_project", lambda project_id: server.PROJECT_DIR)
+    monkeypatch.setattr(server, "_assert_project", lambda project_id: project_dir)
     monkeypatch.setattr(server, "_catchup_signature_from_disk", lambda: "sig")
     monkeypatch.setattr(server, "_catchup_last_run", {})
     monkeypatch.setattr(server, "load_pipeline_invalidations", lambda project_dir: {})
@@ -82,7 +85,11 @@ def catchup_harness(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     monkeypatch.setattr(server, "_any_paused_queue_job", _no_any_paused)
 
-    return {"spawned": spawned, "logs": logs, "monkeypatch": monkeypatch}
+    token = server._set_project_context(project_dir)
+    try:
+        yield {"spawned": spawned, "logs": logs, "monkeypatch": monkeypatch}
+    finally:
+        server._project_dir_var.reset(token)
 
 
 def _set_paused(monkeypatch: pytest.MonkeyPatch, row: dict[str, Any] | None) -> None:

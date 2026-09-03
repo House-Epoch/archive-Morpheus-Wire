@@ -23,7 +23,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
-from media.paths import frame_id_from_frame_image_path
+from media.paths import frame_id_from_frame_image_path, frame_id_from_frame_video_path
 from persistence.media_revisions import (
     MAX_REVISIONS,
     REVISIONS_DIRNAME,
@@ -37,11 +37,11 @@ from web.workspace_state import invalidate_workspace_snapshot_cache
 logger = logging.getLogger("agent.operations.mass_edit.commit")
 
 
-def _refresh_graph_after_frame_edits(
+def _refresh_graph_after_media_edits(
     project_dir: Path,
     committed_pairs: list["EditPair"],
 ) -> None:
-    """Stamp every committed head into Morpheus production state.
+    """Stamp every committed image or clip head into production state.
 
     Story Atom authors the frames; Morpheus records what was drawn for them
     in ``graph/production_state.json`` keyed by the picture cid. Stamping here
@@ -57,6 +57,25 @@ def _refresh_graph_after_frame_edits(
         return
     touched = False
     for pair in committed_pairs:
+        normalized = Path(pair.head_rel_path).as_posix().lstrip("./")
+        if normalized.startswith("video/clips/"):
+            frame_id = frame_id_from_frame_video_path(normalized)
+            if not frame_id:
+                continue
+            artifact_id = (
+                frame_id
+                if frame_id.startswith(("clip_", "video_"))
+                else f"video_{frame_id}"
+            )
+            sa.stamp_video(
+                artifact_id,
+                video_artifact_id=pair.head_rel_path,
+                status="complete",
+                frame_ids=[] if frame_id.startswith("clip_") else [frame_id],
+                source="media_tools",
+            )
+            touched = True
+            continue
         frame_id = frame_id_from_frame_image_path(pair.head_rel_path)
         if not frame_id:
             continue
@@ -188,7 +207,7 @@ def commit_chunk_edits(
         )
 
     try:
-        _refresh_graph_after_frame_edits(project_dir, committed)
+        _refresh_graph_after_media_edits(project_dir, committed)
     except Exception:
         logger.exception("commit_chunk_edits: failed refreshing graph projection")
 

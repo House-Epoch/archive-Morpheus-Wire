@@ -130,6 +130,18 @@ def _reset_global_queue_snapshot_cache():
 
 
 @pytest.fixture(autouse=True)
+def _reset_usage_context():
+    """Keep request/job attribution ContextVars isolated between tests."""
+    from core.usage_tracking import CURRENT_CONTEXT, UsageContext
+
+    token = CURRENT_CONTEXT.set(UsageContext())
+    try:
+        yield
+    finally:
+        CURRENT_CONTEXT.reset(token)
+
+
+@pytest.fixture(autouse=True)
 def _deny_network_by_default(request, monkeypatch):
     """Block outbound sockets for unit tests unless live-test flag is set."""
     if _ALLOW_NETWORK:

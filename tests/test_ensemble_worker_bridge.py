@@ -9,6 +9,8 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
+import pytest
+
 import pipeline.ensemble.worker_bridge as worker_bridge
 from pipeline.ensemble.worker_bridge import build_command_plan, parse_args
 
@@ -83,6 +85,12 @@ def test_legacy_skeleton_generation_alias_maps_to_atom_outline() -> None:
 def test_preproduction_operation_runs_phase_two_only() -> None:
     plan = build_command_plan(_args("preproduction_build", target_phase=3))
     assert plan == []
+
+
+@pytest.mark.parametrize("phase", [0, 2])
+def test_phase_without_a_story_atom_stage_refuses_to_invent_an_author(phase: int) -> None:
+    with pytest.raises(ValueError, match=f"phase {phase} has no Story Atom stage"):
+        worker_bridge._phase_command(_args("atom_outline"), phase)
 
 
 def test_reference_operation_runs_native_reference_render() -> None:

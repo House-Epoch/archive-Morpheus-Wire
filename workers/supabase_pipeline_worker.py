@@ -4993,7 +4993,7 @@ async def _replan_fenced_authoring_transition(
         )
     postpaid_unspent_rebind = False
     if not economy_hold_id:
-        from core.media_item_billing import per_item_media_billing_enabled
+        from pipeline.media.billing import per_item_media_billing_enabled
 
         if per_item_media_billing_enabled():
             settled_items = await persistence.select_rows(

@@ -401,7 +401,7 @@ def create_timeline_router(deps: TimelineRouteDependencies) -> APIRouter:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(await image.read())
         await deps.sync_project_asset_if_needed(project_dir, target.relative_to(project_dir))
-        from web.routes.media_tools import attach_story_atom_frame_image
+        from web.media_tools_service import attach_story_atom_frame_image
 
         attach_story_atom_frame_image(
             project_dir,

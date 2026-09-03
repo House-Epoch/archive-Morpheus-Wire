@@ -125,7 +125,7 @@ def test_storyatom_wrap_refuse_is_classified() -> None:
 
 def test_item_credit_shortfall_is_classified_as_resumable_pause() -> None:
     stderr = [
-        "core.media_item_billing.InsufficientMediaCredits: "
+        "pipeline.media.billing.InsufficientMediaCredits: "
         "insufficient_credits: item=clip_scene_0001_0002 "
         "balance=3 required=8 shortfall=5"
     ]

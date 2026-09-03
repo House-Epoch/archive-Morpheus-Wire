@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 import core.economy
-import core.media_item_billing as billing
+import pipeline.media.billing as billing
 from core.usage_tracking import get_current_context, set_current_context
 
 

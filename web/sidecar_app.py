@@ -3316,7 +3316,7 @@ async def _authorize_paid_stage_spend(
             error.payload = payload
             raise error from exc
 
-    from core.media_item_billing import (
+    from pipeline.media.billing import (
         create_media_execution_authorization,
         per_item_media_billing_enabled,
     )

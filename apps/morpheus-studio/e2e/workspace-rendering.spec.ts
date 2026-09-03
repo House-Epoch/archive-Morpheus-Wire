@@ -57,6 +57,49 @@ async function mountNewProjectWorkspace(page: Page) {
       },
       skeletonPlan: {
         scenes: [],
+        totalScenes: 1,
+        estimatedDuration: 8,
+        scriptProjection: {
+          scenes: [
+            {
+              sceneId: 'scene-platform',
+              number: 1,
+              title: 'Transit Platform',
+              locationId: 'loc_platform',
+              frames: [
+                {
+                  localFrame: 1,
+                  frameId: 'f_001',
+                  description: 'Nova checks the signal relay.',
+                  locationId: 'loc_platform',
+                  cast: ['Nova Vale'],
+                  props: ['signal relay'],
+                  dialogueLines: [
+                    {
+                      speaker: 'Nova',
+                      line: "They're early.",
+                      dialogueId: 'dlg_f_001_01',
+                    },
+                  ],
+                },
+                {
+                  localFrame: 2,
+                  frameId: 'f_002',
+                  description: 'Orin listens from the far gate.',
+                  locationId: 'loc_platform',
+                  cast: ['Orin Kade'],
+                  dialogueLines: [
+                    {
+                      speaker: 'Nova',
+                      line: "They're early.",
+                      dialogueId: 'dlg_f_001_01',
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
         outlineSections: [
           {
             id: 'beats',
@@ -1044,6 +1087,18 @@ test.describe('@smoke landing brand animation', () => {
 
     const timelineContent = page.locator('.featured-demo-tour-timeline .timeline-bar-content').first();
     await expect(timelineContent).toBeVisible();
+    const overflow = await timelineContent.evaluate((element) => {
+      const scroller = element as HTMLElement;
+      // Edge scrolling is intentionally inactive when all cards fit. Constrain
+      // this behavior fixture so the test always exercises an overflowing rail
+      // regardless of surrounding landing-page responsive changes.
+      scroller.style.width = '280px';
+      scroller.style.maxWidth = '280px';
+      const rail = scroller.firstElementChild as HTMLElement | null;
+      if (rail) rail.style.minWidth = '900px';
+      return { clientWidth: scroller.clientWidth, scrollWidth: scroller.scrollWidth };
+    });
+    expect(overflow.scrollWidth).toBeGreaterThan(overflow.clientWidth);
     await timelineContent.scrollIntoViewIfNeeded();
 
     const box = await timelineContent.boundingBox();

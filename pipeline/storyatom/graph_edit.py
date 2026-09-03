@@ -39,7 +39,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from pipeline.storyatom.v15_graph import find_sandbox_dir
+from core.storyatom_paths import resolve_story_atom_graph_path
 
 LOGGER = logging.getLogger(__name__)
 
@@ -71,39 +71,7 @@ class GraphEdit:
         }
 
 
-def resolve_project_graph_path(project_dir: Path | str) -> Path | None:
-    """The file :func:`load_project_graph` would actually read.
-
-    Mirrors that selection exactly — prefer a package carrying ``image_`` media
-    leaves, else the first candidate that parses — because an edit written to a
-    different file than the one being read is an edit that silently does
-    nothing.
-    """
-    sandbox = find_sandbox_dir(Path(project_dir))
-    if sandbox is None:
-        return None
-    graph_dir = Path(sandbox) / "graph"
-    candidates = [graph_dir / "project_graph.json"]
-    candidates.extend(sorted(graph_dir.glob("project_graph.*.json")))
-    fallback: Path | None = None
-    for path in candidates:
-        if not path.is_file():
-            continue
-        try:
-            payload = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeError, json.JSONDecodeError):
-            continue
-        if not isinstance(payload, dict) or not payload.get("nodes"):
-            continue
-        if any(
-            str(node.get("cid") or "").startswith("image_")
-            for node in payload["nodes"]
-            if isinstance(node, dict)
-        ):
-            return path
-        if fallback is None:
-            fallback = path
-    return fallback
+resolve_project_graph_path = resolve_story_atom_graph_path
 
 
 def backup_dir(project_dir: Path | str) -> Path | None:

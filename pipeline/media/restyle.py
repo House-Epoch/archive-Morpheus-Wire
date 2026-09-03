@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Sequence
 
-from core.media_item_billing import (
+from pipeline.media.billing import (
     MediaItemBillingError,
     MediaItemLease,
     media_item_rate,

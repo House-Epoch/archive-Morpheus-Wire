@@ -422,7 +422,7 @@ async def test_a_clip_renders_through_the_native_api(tmp_path: Path) -> None:
     # The composed frame still leads the pack, exactly as on the old path.
     assert sent[0]["reference_uris"]
     assert sent[0]["prompt"].startswith(VIDEO_CLIP_MECHANICAL_PREFIX)
-    assert f'\n\nDanny: "We wait here."' in sent[0]["prompt"]
+    assert 'DIALOGUE (spoken aloud on camera, exact words, in this order, lip-synced):\nDanny: "We wait here."' in sent[0]["prompt"]
 
 
 @pytest.mark.asyncio

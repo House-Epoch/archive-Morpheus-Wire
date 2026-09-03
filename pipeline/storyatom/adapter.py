@@ -37,6 +37,7 @@ from core.vendor_pins import (
     submodule_initialized,
     vendors_root,
 )
+from core.windows_path import path_for_io
 from pipeline.project_runtime_config import read_onboarding_config
 
 logger = logging.getLogger(__name__)
@@ -323,8 +324,7 @@ def _migrate_windows_sandbox_alias(resolved: Path, configured: Path, cleaned: st
     staging = root / f".{short_id}.migrating-{migration_stamp}"
 
     def _extended(path: Path) -> str:
-        value = str(path.resolve())
-        return value if value.startswith("\\\\?\\") else f"\\\\?\\{value}"
+        return str(path_for_io(path.resolve(), force=True))
 
     try:
         shutil.copytree(_extended(configured), _extended(staging))

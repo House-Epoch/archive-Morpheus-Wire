@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -37,10 +38,14 @@ async def test_gate_approve_response_returns_ack_when_snapshot_times_out(monkeyp
 
 
 @pytest.mark.asyncio
-async def test_repair_approval_frontier_spawns_missing_next_job(monkeypatch) -> None:
+async def test_repair_approval_frontier_spawns_missing_next_job(
+    monkeypatch, tmp_path: Path
+) -> None:
     spawned: list[tuple[str, int]] = []
+    project_dir = tmp_path / "orchid_demo"
+    project_dir.mkdir()
 
-    monkeypatch.setattr(server, "_assert_project", lambda _pid: server.PROJECT_DIR)
+    monkeypatch.setattr(server, "_assert_project", lambda _pid: project_dir)
     monkeypatch.setattr(server, "_queue_execution_enabled", lambda: True)
     monkeypatch.setattr(
         server,
@@ -74,7 +79,11 @@ async def test_repair_approval_frontier_spawns_missing_next_job(monkeypatch) -> 
     monkeypatch.setattr(server, "_pipeline_spawn_kwargs", lambda *_a, **_k: {})
     monkeypatch.setattr(server, "_spawn_pipeline_phase_job", _spawn)
 
-    repaired = await server._repair_approval_frontier_if_needed("orchid_demo")
+    token = server._set_project_context(project_dir)
+    try:
+        repaired = await server._repair_approval_frontier_if_needed("orchid_demo")
+    finally:
+        server._project_dir_var.reset(token)
 
     assert repaired is True
     assert spawned == [("video_generation", 6)]

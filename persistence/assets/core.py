@@ -214,9 +214,9 @@ def _is_story_atom_store_asset_path(rel_path: str | Path) -> bool:
 
 def _local_story_atom_ready(project_dir: Path) -> bool:
     try:
-        from pipeline.storyatom.v15_graph import find_sandbox_dir
+        from core.storyatom_paths import find_story_atom_sandbox
 
-        return find_sandbox_dir(project_dir) is not None
+        return find_story_atom_sandbox(project_dir) is not None
     except Exception:  # noqa: BLE001 - callers safely retain legacy behavior
         return False
 

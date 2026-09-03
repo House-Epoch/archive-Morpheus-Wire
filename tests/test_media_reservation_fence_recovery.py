@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from core import media_item_billing as billing
+from pipeline.media import billing
 
 
 class _Persistence:

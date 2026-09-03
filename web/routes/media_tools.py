@@ -96,6 +96,7 @@ from pipeline.ensemble.edit_presets import preset_catalogue, preset_template, re
 from pipeline.storyatom.graph_handle import open_story_atom_graph
 from pipeline.storyatom.production_state import artifact_rel
 from web.media_tools_service import (
+    attach_story_atom_frame_image,
     get_assets_persistence,
     list_revision_events,
     record_revision_event,
@@ -729,29 +730,6 @@ class ReframeMediaRequest(BaseModel):
     target_aspect: str | None = None
     # ``resolve`` is retired with the narrative graphs whose previs it re-solved.
     mode: Literal["auto", "crop", "outpaint"] = "auto"
-
-
-def attach_story_atom_frame_image(
-    project_dir: Path,
-    frame_id: str,
-    rel_path: str,
-    *,
-    status: str = "complete",
-) -> bool:
-    """Stamp a committed image onto one Story Atom picture unit.
-
-    Returns False when the graph cannot be opened, so an upload route can
-    still answer with the stored file while saying nothing was attached.
-    """
-    rel = str(rel_path or "").strip().replace("\\", "/")
-    if not rel or not frame_id:
-        return False
-    graph = open_story_atom_graph(project_dir)
-    if not graph.ready:
-        return False
-    graph.stamp_image(frame_id, image_artifact_id=rel, status=status)
-    graph.save_production()
-    return True
 
 
 def _edit_preset_payloads(project_dir: Path, frame_id: str | None) -> list[dict[str, Any]]:

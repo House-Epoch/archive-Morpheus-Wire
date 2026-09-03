@@ -1456,7 +1456,7 @@ def test_missing_media_authorization_beats_stale_provider_transient_marker() -> 
     cause = worker._classify_failure_cause(
         [
             "Replicate is experiencing high demand. Please try again later.",
-            "core.media_item_billing.MediaItemBillingError: media execution "
+            "pipeline.media.billing.MediaItemBillingError: media execution "
             "authorization missing: stage=clips revision=sha256:next",
         ],
         1,

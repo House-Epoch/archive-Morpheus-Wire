@@ -2,7 +2,7 @@
 aliases: [financials, credit ratio, pricing, reconciliation]
 tags: [type/reference, area/economy, project/morpheus-wire]
 updated: 2026-09-03
-source: core/financials.py · core/cost_router.py · core/media_item_billing.py · persistence/economy.py
+source: core/financials.py · core/cost_router.py · pipeline/media/billing.py · persistence/economy.py
 ---
 # Financial Reconciliation
 
@@ -80,7 +80,7 @@ a false zero.
 ## Where it is enforced
 
 `core/financials.py` (constants, conversions) · `core/economy.py` (preflight,
-open fee, signup bonus) · `core/media_item_billing.py` (per-item lease and
+open fee, signup bonus) · `pipeline/media/billing.py` (per-item lease and
 settle) · `core/cost_router.py`, `core/cost_tracking.py`, `core/usage_tracking.py`
 (usage → credits) · `persistence/economy.py` (RPCs) · `web/economy_api.py`
 (balance, estimate, packs, Stripe) · `web/admin_console/rates.py` (operator

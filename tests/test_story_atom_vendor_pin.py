@@ -345,7 +345,8 @@ def test_video_agents_refuse_on_screen_text() -> None:
     emit = (prompts / "clip_planner_agent" / "2_emit.md").read_text(encoding="utf-8")
     assert "cast_state" in emit
     assert "location_reference" in emit
-    assert "exactly one frame" in planner.lower()
+    assert "every approved frame is owned by exactly one clip" in planner.lower()
+    assert "never own more than two frames" in planner.lower()
     assert "exactly one" in emit.lower() and "frame" in emit.lower()
     performance_role = (prompts / "video_performance_agent" / "1_role.md").read_text(
         encoding="utf-8"

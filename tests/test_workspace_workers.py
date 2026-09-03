@@ -47,4 +47,28 @@ def test_workspace_queue_workers_empty_without_persistence(monkeypatch) -> None:
     import persistence
 
     monkeypatch.setattr(persistence, "get_pipeline_jobs_persistence", lambda: None)
-    assert asyncio.run(workspace_queue_workers("orchids_gambit_short")) == []
+    workers = asyncio.run(workspace_queue_workers("orchids_gambit_short"))
+    assert workers == [
+        {
+            "id": "pipeline-queue-status",
+            "name": "Pipeline Queue",
+            "status": "error",
+            "progress": 0,
+            "message": "Pipeline queue status unavailable",
+            "cancellable": False,
+            "subProgress": {
+                "kind": "status_unavailable",
+                "retryable": False,
+                "lastFailureMessage": "Pipeline queue status is temporarily unavailable. Reconnecting…",
+            },
+            "execution": {
+                "state": "blocked",
+                "readiness": None,
+                "reasonCode": "pipeline_queue_status_unavailable",
+                "displayMessage": "Pipeline queue status is temporarily unavailable. Reconnecting…",
+                "action": "wait",
+                "retryable": False,
+                "source": "pipeline_queue",
+            },
+        }
+    ]

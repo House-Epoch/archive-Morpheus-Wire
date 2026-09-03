@@ -355,6 +355,115 @@ def _complete_entity_review_park(args: argparse.Namespace) -> int:
     return 0
 
 
+async def _main_async(args: argparse.Namespace) -> int:
+    """Run the planned authoring/media children with revision fencing."""
+    os.environ["MORPHEUSWIRE_ENSEMBLE_BRIDGE_ACTIVE"] = "1"
+    active: dict[str, asyncio.subprocess.Process] = {}
+    loop = asyncio.get_running_loop()
+    stop_requested = asyncio.Event()
+
+    def stop_child() -> None:
+        stop_requested.set()
+        process = active.get("process")
+        if process is not None and process.returncode is None:
+            asyncio.create_task(terminate_process_tree(process))
+
+    handled_signals = [signal.SIGINT, signal.SIGTERM]
+    if hasattr(signal, "SIGBREAK"):
+        handled_signals.append(signal.SIGBREAK)
+    for signum in handled_signals:
+        try:
+            loop.add_signal_handler(signum, stop_child)
+        except (NotImplementedError, RuntimeError):
+            try:
+                signal.signal(signum, lambda *_: loop.call_soon_threadsafe(stop_child))
+            except (OSError, ValueError):
+                pass
+
+    plan = build_command_plan(args)
+    operation = _operation(args) or ""
+    if not plan:
+        if operation == "frame_generation":
+            print(
+                f"SUBSTAGE phase={args.target_phase} stage={PIPELINE_ENGINE} "
+                "label=Consume_only_no_frame_render",
+                flush=True,
+            )
+            return 0
+        if operation in PARK_ONLY_OPERATIONS:
+            return _complete_entity_review_park(args)
+        if operation in FENCE_COMPLETED_OPERATIONS:
+            print(
+                f"SUBSTAGE phase={args.target_phase} stage={PIPELINE_ENGINE} "
+                "label=Fence_completed_no_child",
+                flush=True,
+            )
+            return 0
+        if not args.operation and int(args.target_phase) == 5:
+            print("FAIL: ambiguous_ui_target_phase", flush=True)
+            return 2
+        print(
+            f"FAIL: unmapped_empty_command_plan operation={operation or 'missing'} "
+            f"target_phase={args.target_phase}",
+            flush=True,
+        )
+        return 2
+
+    for index, (stage_label, command) in enumerate(plan):
+        if operation == "atom_outline":
+            stage_label = f"{stage_label}_atom_outline_story_atom_1_4"
+        print(
+            f"SUBSTAGE phase={args.target_phase} stage={PIPELINE_ENGINE} label={stage_label}",
+            flush=True,
+        )
+        future_media_child = any(
+            next_label.startswith("Native_media_")
+            for next_label, _next_command in plan[index + 1 :]
+        )
+        if stage_label.startswith("Native_media_"):
+            try:
+                _require_expected_authoring_revision(args)
+            except Exception as exc:  # noqa: BLE001 - deterministic worker signal
+                print(f"FAIL: {exc}", flush=True)
+                return 75
+        code = await _run_child(command, active)
+        if code != 0:
+            return code
+        if stage_label.startswith("Story_Atom_authoring_stage_") and future_media_child:
+            from pipeline.storyatom.consumption import resolve_presentation_revision
+
+            packaged, _source, _available = resolve_presentation_revision(
+                args.project_dir
+            )
+            new_revision = str(packaged or "").strip()
+            if not new_revision:
+                from pipeline.storyatom.adapter import current_authoring_revision
+
+                new_revision = str(
+                    current_authoring_revision(args.project_dir) or ""
+                ).strip()
+            old_revision = str(
+                getattr(args, "expected_authoring_revision", "") or ""
+            ).strip()
+            if not new_revision:
+                print(
+                    "FAIL: authoring_revision_replan_required: "
+                    f"old={old_revision} new=missing",
+                    flush=True,
+                )
+                return 75
+            if new_revision != old_revision:
+                print(
+                    "AUTHORING_REVISION_TRANSITION "
+                    f"old={old_revision or 'none'} new={new_revision}",
+                    flush=True,
+                )
+                return 75
+        if stop_requested.is_set():
+            return 130
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     return asyncio.run(_main_async(parse_args(argv)))
 
@@ -370,6 +479,7 @@ __all__ = [
     "PARK_ONLY_OPERATIONS",
     "RENDER_BY_OPERATION",
     "build_command_plan",
+    "_main_async",
     "normalize_pipeline_operation",
     "main",
     "parse_args",

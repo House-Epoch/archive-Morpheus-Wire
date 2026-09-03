@@ -1127,6 +1127,11 @@ def _v2_runtime_spec(package: dict[str, Any]) -> ClipRuntimeSpec:
             "v2 package is missing Story Atom voice card(s) for: " + ", ".join(missing)
         )
 
+    # The planner calls ``clip_runtime_spec`` before authorizing or executing
+    # media.  Validate the exact primary provider prose here as well as the
+    # timing/voice structure so an absent motion direction is a Story Atom
+    # authoring wait, never a reserved item that fails inside execution.
+    _v2_motion_prompt(package)
     primary_dialogue = primary_dialogue_from_package(package)
     extension_dialogue = extension_dialogue_from_package(package)
     extension_prompt = _v2_extension_prompt(package) if extension_duration_s else ""

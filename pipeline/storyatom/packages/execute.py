@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Mapping
 
-from core.media_item_billing import (
+from pipeline.media.billing import (
     MediaItemBillingError,
     MediaItemLease,
     media_item_rate,

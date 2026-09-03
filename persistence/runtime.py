@@ -443,9 +443,9 @@ def schedule_graph_snapshot_sync(
 
     async def _runner() -> None:
         try:
-            from pipeline.storyatom.graph_edit import resolve_project_graph_path
+            from core.storyatom_paths import resolve_story_atom_graph_path
 
-            story_graph = resolve_project_graph_path(project_dir)
+            story_graph = resolve_story_atom_graph_path(project_dir)
             if story_graph is not None:
                 targets = [story_graph, project_dir / "graph" / "production_state.json"]
                 for target in targets:
@@ -581,9 +581,9 @@ def schedule_graph_persistence(
 
     async def _runner() -> None:
         try:
-            from pipeline.storyatom.graph_edit import resolve_project_graph_path
+            from core.storyatom_paths import resolve_story_atom_graph_path
 
-            story_graph = resolve_project_graph_path(project_dir)
+            story_graph = resolve_story_atom_graph_path(project_dir)
             await persistence.ensure_project(
                 project_dir,
                 include_graph_snapshot=story_graph is None,

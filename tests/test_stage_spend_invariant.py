@@ -41,6 +41,7 @@ from pipeline.ensemble.spend import (
     classify_stage_spend,
     stage_spend_required,
 )
+from pipeline.media.workflow import MediaWorkflowError
 from pipeline.storyatom.packages.reader import HANDOFF_FORMAT
 from pipeline.storyatom.production_state import (
     empty_state,
@@ -334,11 +335,12 @@ def test_finished_packages_price_zero_instead_of_recharging(tmp_path: Path) -> N
     assert stage_spend_required(None, "clips", project_dir=project_dir) is False
 
 
-def test_references_keep_unpackaged_location_and_prop_items(tmp_path: Path) -> None:
-    """Location/prop families are not packaged, so the graph still supplies them.
+def test_partial_reference_package_blocks_unowned_base_identity(tmp_path: Path) -> None:
+    """A revisioned handoff cannot buy graph-reconstructed base identities.
 
-    Regression guard for the references lane while the census rule replaced its
-    branch: package ids and graph extras must still merge, not replace.
+    Location and prop package kinds now exist. A partial family is an
+    authoring defect, and Reliability Contract rule 6 requires a missing base
+    identity to block instead of spending from reconstructed prose.
     """
     nodes = _cast_nodes() + [
         {"cid": "loc_studio", "fields": {"name": "United Western"}},
@@ -350,21 +352,15 @@ def test_references_keep_unpackaged_location_and_prop_items(tmp_path: Path) -> N
         nodes=nodes,
         packages=[_cast_package("cast_bowen")],
     )
-    verdict = classify_stage_spend(None, "references", project_dir=project_dir)
-    assert verdict.verdict == PRICE
-    assert verdict.source == "storyatom.reference_calls"
-    joined = " ".join(verdict.items)
-    assert "cast_base:" in joined
-    assert "loc" in joined and "prop" in joined, verdict.items
+    with pytest.raises(
+        MediaWorkflowError,
+        match="prop_jacket has no exact Story Atom prop reference package",
+    ):
+        classify_stage_spend(None, "references", project_dir=project_dir)
 
 
-def test_unpackaged_locations_survive_a_fully_rendered_cast(tmp_path: Path) -> None:
-    """Locations and props have no package kind — only the graph knows them.
-
-    So "every cast package is complete" must not be read as "the references
-    lane owes nothing". Skipping here would strand a project with finished cast
-    plates and unrendered locations, unable to spend its way out.
-    """
+def test_completed_cast_does_not_hide_missing_base_packages(tmp_path: Path) -> None:
+    """A settled cast package cannot turn absent location/prop packages free."""
     project_dir = _project(
         tmp_path,
         scope="film",
@@ -377,11 +373,10 @@ def test_unpackaged_locations_survive_a_fully_rendered_cast(tmp_path: Path) -> N
         completed=("pkg_cast_bowen",),
     )
 
-    verdict = classify_stage_spend(None, "references", project_dir=project_dir)
-    assert verdict.verdict == PRICE, "locations still owe a render"
-    assert verdict.source == "storyatom.reference_calls"
-    joined = " ".join(verdict.items)
-    assert "loc" in joined and "prop" in joined
-    assert "cast_base:" not in joined, "a finished cast plate must not be re-priced"
+    with pytest.raises(
+        MediaWorkflowError,
+        match="prop_jacket has no exact Story Atom prop reference package",
+    ):
+        classify_stage_spend(None, "references", project_dir=project_dir)
 
 

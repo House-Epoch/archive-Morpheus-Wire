@@ -1,6 +1,6 @@
 ---
 aliases: [WP-8, test rebuild, coverage]
-tags: [type/workpackage, area/testing, project/morpheus-wire, status/planned]
+tags: [type/workpackage, area/testing, project/morpheus-wire, status/verification]
 updated: 2026-09-03
 depends_on: nothing; runs alongside every other package
 ---
@@ -9,9 +9,10 @@ depends_on: nothing; runs alongside every other package
 ## Where the suite stands
 
 - `main` before the cutover: 5,109 tests, 42 failing.
-- After the cutover: about 2,950 tests, 27 failing, of which 22 are the same
-  pre-existing failures. ~200 test files were deleted and ~130 pruned because
-  they pinned removed code. Coverage of Story Atom-native paths must be rebuilt.
+- PR #626's first post-cutover backend run: 2,908 passed and 29 failed. ~200
+  test files were deleted and ~130 pruned because they pinned removed code.
+  The rebuild below resolves that entire accepted-failure set and replaces the
+  removed coverage with Story Atom-native fixtures and behavior tests.
 - Guard rails added on 2026-09-03: `tests/test_conftest_guard.py` (conftest
   present, credentials stripped, outbound HTTP refused) and an httpx-transport
   network guard in `conftest.py` that works on Windows.
@@ -33,21 +34,45 @@ location/subloc, prop/mode, scene/beat, frame_/panel_ + media leaves, and
 `graph/production_state.json` with the requested cids stamped. Every new test
 starts from it instead of hand-rolled dicts.
 
-## The 22 pre-existing failures — triage
+The builder and its first consumers landed with the PR #626 rebuild.  The
+partial-render export suite uses it for film and comic shapes; subsequent
+work-package suites should extend that same fixture rather than add another
+project writer.
 
-| Test(s) | Cause | Action |
+## The 29 initial failures — triage
+
+| Area (initial count) | Cause | Resolution |
 |---|---|---|
-| `test_usage_job_cost_attribution.py` (5) | context/env/header binding of `usage_job_id` | fix `core/usage_tracking.py` context propagation; these guard billing attribution and must pass |
-| `test_module_boundaries.py` (3) | routes import persistence; core imports web; persistence imports pipeline (`pipeline.storyatom.legacy_v5` gone, others remain) | fix the layering violations they name; they are the architecture's guard rails |
-| `test_stage_spend_invariant.py` (2) | unpackaged location/prop items in the references plan | decide with the spend rewrite: plan must include unpackaged identities as `deferred`, not drop them |
-| `test_storyatom_consume_only_run.py` (2), `test_storyatom_frozen_production_rehearsal.py`, `test_storyatom_package_smoke.py` (trace hash), `test_storyatom_native_runtime.py` | fixture expectations drifted from the current package shape | regenerate `expectations.json` and re-bless the trace hash **after** diffing the trace against the blessed one ([[Vendor Pin Bump]] step 4) |
-| `test_story_atom_vendor_pin.py::test_video_agents_refuse_on_screen_text` | vendor prompt assertion | fix in Story Atom or update the assertion after confirming intent |
-| `test_scoped_deliverable_gate.py::…ignores_non_graph_v5_projects` | tests a v5 concept | delete |
-| `test_ensemble_pipeline_spec.py::…resume_phases_are_derived_from_continue_contracts` | ladder spec vs `phase_schedule` | update to the single ladder |
-| `test_sidecar_chat_route.py`, `test_retry_after_blocked_tool.py`, `test_workspace_workers.py`, `test_xai_native_video_route.py` | one each; read the assertion | fix or rewrite against the new tool surface / route |
-| `test_d089_storyatom_timeout_artifacts.py::…resets_idle_deadline…` | subprocess timing flake under load | give it a `slow` marker and a longer deadline |
+| Request and usage context (10) | project and usage `ContextVar`s leaked across ordered suite runs; two fixtures passed the context-dependent `PROJECT_DIR` proxy into its own setter | reset usage context per test and bind explicit temporary project paths in catch-up/frontier fixtures |
+| Module boundaries (3) | routes imported persistence and peer routes; core imported persistence/pipeline; persistence imported Story Atom modules | add layer-neutral Story Atom path helpers, move billing to `pipeline/media/billing.py`, and put web persistence/media access behind services |
+| Rebuilt behavior assertions (10) | assertions named the retired ladder, fallback, prompt shape, worker result shape, or pre-cutover native runtime | update each assertion to the current Story Atom contract; restore the accidentally removed worker bridge entrypoint |
+| Spend reliability (2) | tests expected graph fallback for absent location/prop packages | pin Reliability Contract rule 6: missing exact authored packages block before authorization |
+| Frozen package hashes (3) | binding diagnostics changed after authored-graph recovery and primary motion validation | diff and re-bless only the final trace hash; preserve the two historical hashes |
+| Retired v5 deliverable gate (1) | the entire file tested a removed v5-only concept | delete `tests/test_scoped_deliverable_gate.py` with this reason |
 
-## Coverage to add (behaviour, not files)
+### Frozen trace re-bless audit (2026-09-03)
+
+The new canonical hash is
+`df8ea9951fcf665c71af55020bf4a599a3768f6c0660f624d7dfae9cf9eb29e2`.
+It was compared against the trace produced from prior blessed commit
+`957d15d5` (`e4720847…`) before updating CI:
+
+- both traces have the same authoring revision, 328 package ids, package-kind
+  and readiness counts, 272 gap rows, zero drops, zero provider calls, and a
+  complete graph handoff;
+- the gap rows are byte-for-byte identical;
+- source-file hashes, coverage, drops, and graph-handoff observations are
+  identical;
+- 54 package observations changed only in binding diagnostics.  Authored
+  graph recovery resolves 59 bindings instead of 17 and reduces total missing
+  bindings from 717 to 704; package readiness and authored payloads are
+  unchanged.  The planner now also validates primary video-v2 motion prose, so
+  malformed clips remain Story Atom waits instead of reaching media execution.
+
+That is a classification/diagnostic correction, not new authored content or
+provider work, so the re-bless is intentional.
+
+## Behavior coverage
 
 1. **Gateway tenancy**: foreign project → 404; `archived_v5` → 410 and hidden
    from the list; share token read-only; internal secret required.
@@ -55,12 +80,15 @@ starts from it instead of hand-rolled dicts.
    ladder position, failure card, sweep.
 3. **Worker classifier**: each cause → exactly one terminal class; never blank.
 4. **Spend**: `build_spend_plan(None, stage, project_dir=…)` prices from the
-   package; a non-`None` graph raises; `only` is a hard ceiling; deferred
-   variants are listed, not blocked; no provider call without authorization
+   package; a non-`None` graph raises; `only` is a hard ceiling; incomplete
+   base packages block before authorization while non-renderable variants defer;
+   no provider call without authorization
    (`pipeline/media/workflow._render` is private).
-5. **Media tools**: `edit_frame`, `regenerate_frame`, `extend_clip`,
-   `revert_frame`, `transform_media` stamp production state through
-   `StoryAtomGraph.stamp_image/stamp_video`; `mass_edit` commit stamps heads.
+5. **Media tools**: `edit_frame`, `regenerate_frame`, `extend_clip`, and
+   `mass_edit` stamp committed heads through
+   `StoryAtomGraph.stamp_image/stamp_video`; `revert_frame` preserves that same
+   canonical head pointer while swapping its bytes; `transform_media` returns
+   a derived asset without falsely claiming it as an authored head.
 6. **Morpheus tools** (`pipeline/llm/project_tools.py`): each read tool
    against the fixture; `update_graph_node` receipt reflects the node after
    the write; `plan_preview` → `plan_commit` applies edits and reports render
@@ -75,12 +103,23 @@ starts from it instead of hand-rolled dicts.
     to run `workspace-rendering.spec.ts` in CI against the frozen-package
     gateway the `e2e` job already boots.
 
-Untested modules today (no test names them): `pipeline/llm/media_tools_agent.py`,
-`web/routes/gateway_profile.py`, `web/media_tools_service.py`,
-`web/project_debug_persistence.py`, `web/sidecar_video_preflight.py`,
-`web/sidecar_review_finalization.py`, `web/sidecar_review_runtime.py`,
-`core/media_safety.py`, `core/service_ports.py`, `core/storage_policy.py`,
-`persistence/media_revisions_audit.py`.
+| Behavior | Named suite(s) |
+|---|---|
+| Gateway tenancy | `tests/test_wp8_gateway_tenancy.py`, `tests/test_project_share_links.py`, `tests/test_skill_internal_secret_headers.py` |
+| Derived status | `tests/test_storyatom_progression_contract.py`, `tests/test_workspace_phase_status.py` |
+| Worker classifier | `tests/test_supabase_pipeline_worker_ops.py`, `tests/test_worker_unknown_failure_excerpt.py` |
+| Spend | `tests/test_wp8_spend_contract.py`, `tests/test_stage_spend_invariant.py`, `tests/test_spend_guard.py` |
+| Media tools | `tests/test_wp8_media_tool_stamping.py`, `tests/test_media_tools_review_regressions.py`, `tests/test_media_tools_format_transforms.py` |
+| Morpheus tools | `tests/test_wp8_morpheus_project_tools.py` |
+| Export | `tests/test_wp8_export_entries.py` |
+| Worker bridge | `tests/test_ensemble_worker_bridge.py` |
+| Persistence | `tests/test_persistence_assets.py` |
+| Frontend | `apps/morpheus-studio/e2e/workspace-rendering.spec.ts` |
+
+`tests/test_wp8_module_imports.py` additionally imports every runtime module
+under `pipeline/storyatom`, `pipeline/media`, `pipeline/llm`, and `web/routes`.
+`tests/test_docs_wikilinks.py` keeps the repository's Obsidian-only docs surface
+closed under wikilinks.
 
 ## Policy
 
@@ -91,12 +130,31 @@ Untested modules today (no test names them): `pipeline/llm/media_tools_agent.py`
 - Fixture project ids must be unmistakable (`test_fixture_<name>`), never
   `project` or `proj`, so a leak is visible in any table.
 - CI fails on a missing `tests/conftest.py` (the guard test) and on any new
-  failure relative to the recorded baseline set (`scripts/ci_compare_failures.py`
-  diffs `--junitxml` node ids against `tests/baseline_failures.txt`).
+  failure (`scripts/ci_compare_failures.py` diffs `--junitxml` node ids against
+  `tests/baseline_failures.txt`). The committed file contains only a comment,
+  so the accepted-failure set is explicitly empty.
 
 ## Acceptance
 
-- Backend CI green on `main` (0 failures, the baseline file deleted).
+- Backend CI green on `main` (0 failures, the baseline file empty).
 - Every module under `pipeline/storyatom`, `pipeline/media`, `pipeline/llm`,
   `web/routes` is imported by at least one test.
 - The ten behaviours above each have a named test file.
+
+## Proof
+
+Local proof for the PR #626 rebuild on 2026-09-03:
+
+- frozen package trace verified twice with zero provider calls and canonical
+  hash `df8ea9951fcf665c71af55020bf4a599a3768f6c0660f624d7dfae9cf9eb29e2`;
+- frontend: 456 Vitest tests passed; TypeScript and build passed; ESLint had
+  zero errors; the combined frozen-gateway Playwright suite passed 17 tests;
+- the in-app browser walked all 13 frozen gateway transitions to `Complete`,
+  with provider and billing counters remaining zero and no console errors;
+- Python compile/import checks and the Obsidian wikilink check passed;
+- the CI-equivalent backend run passed 3,077 tests, skipped 5, deselected 1,
+  and failed 0 in 925.89 seconds; the JUnit comparison confirmed 0 current
+  failures against the explicitly empty baseline.
+
+PR/main CI and production acceptance remain external merge gates; they are not
+facts inferred from the local proof above.

@@ -853,13 +853,20 @@ def make_project_tool_executor(
         result = edit_node(project_root, target, updates, reason=reason or f"morpheus edit to {target}", actor=_actor_id() or "morpheus")
         _invalidate_graph()
         after = _graph().node(target) or {}
-        fields = after.get("fields") if isinstance(after.get("fields"), dict) else {}
-        landed = all(fields.get(key) == value for key, value in updates.items())
+        # StoryAtomGraph.node() returns authored fields hoisted onto the row;
+        # tolerate an unflattened reader too so the receipt always reflects
+        # the node that was actually persisted.
+        nested = after.get("fields") if isinstance(after.get("fields"), dict) else {}
+        receipt = {
+            key: after[key] if key in after else nested.get(key)
+            for key in updates
+        }
+        landed = all(receipt.get(key) == value for key, value in updates.items())
         payload = {
             "ok": bool(landed),
             "cid": target,
             "changed": sorted(updates),
-            "receipt": {key: fields.get(key) for key in updates},
+            "receipt": receipt,
             "impact": (result.get("impact") if isinstance(result, dict) else None) or edit_impact(_graph(), target).to_dict(),
             "backup": (result.get("edit") or {}).get("backup") if isinstance(result, dict) else None,
             "note": "Edited nodes are stale by hash; their references, frames and clips redraw on the next paid run for that stage.",

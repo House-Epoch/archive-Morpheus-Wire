@@ -12,7 +12,7 @@ current — they are what the next person reads first.
 
 ## Before any work package
 
-- [ ] `tests/conftest.py` is present and `tests/test_conftest_guard.py` passes
+- [x] `tests/conftest.py` is present and `tests/test_conftest_guard.py` passes
 - [ ] The branch is cut from current `main`; the PR title names one work package
 - [ ] The WP note has been read end to end and its acceptance facts copied into the PR description as unchecked boxes
 
@@ -101,14 +101,15 @@ current — they are what the next person reads first.
 - [ ] C: charge-rate table seeded from `core/financials.py`; 7 days of `cost_router_shadow_diff = 0`; authority flipped by env
 - [ ] **Acceptance:** control totals equal across a full canary; wallet balances reconcile to the ledger for every user
 
-## WP-8 Test suite rebuild — Status: in progress (guards landed 2026-09-03) · [[WP-8 Test Suite Rebuild]]
+## WP-8 Test suite rebuild — Status: local implementation complete; PR CI/main pending · [[WP-8 Test Suite Rebuild]]
 
 - [x] `tests/test_conftest_guard.py` and the httpx transport guard in `conftest.py`
-- [ ] `tests/support/storyatom_project.py` builder
-- [ ] 22 pre-existing failures triaged per the table (fixed, re-blessed, or deleted with reason)
-- [ ] The ten behaviour suites written (tenancy, derived status, classifier, spend, media tools, Morpheus tools, export, worker bridge, persistence, frontend e2e)
-- [ ] `scripts/ci_compare_failures.py` + `tests/baseline_failures.txt`; CI fails on any new failure and on a missing conftest
-- [ ] **Acceptance:** backend CI green on `main` with an empty baseline file; every module in `pipeline/storyatom`, `pipeline/media`, `pipeline/llm`, `web/routes` imported by a test
+- [x] `tests/support/storyatom_project.py` builder
+- [x] 29 initial failures triaged per the table (fixed, re-blessed, or deleted with reason)
+- [x] The ten behaviour suites written (tenancy, derived status, classifier, spend, media tools, Morpheus tools, export, worker bridge, persistence, frontend e2e)
+- [x] `scripts/ci_compare_failures.py` + empty `tests/baseline_failures.txt`; CI fails on any new failure and on a missing conftest
+- [x] Every module in `pipeline/storyatom`, `pipeline/media`, `pipeline/llm`, `web/routes` imported by `tests/test_wp8_module_imports.py`
+- [ ] **External acceptance:** backend CI green after the PR update and on `main`
 
 ## WP-9 Sound — Status: not started · [[WP-9 Sound Handler]]
 

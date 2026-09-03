@@ -630,7 +630,7 @@ def test_location_without_multiview_skips_the_tour(tmp_path: Path) -> None:
     assert not list((project / "locations").glob("*_grid.png"))
 
 
-def test_wrap_option_without_bags_still_tours(tmp_path: Path) -> None:
+def test_wrap_option_without_authored_cells_skips_the_tour(tmp_path: Path) -> None:
     project = _project(
         tmp_path,
         [
@@ -645,8 +645,8 @@ def test_wrap_option_without_bags_still_tours(tmp_path: Path) -> None:
         run_reference_generation(project, handler=handler, require_spend=False)
     )
     assert report.failed == []
-    assert any(getattr(call, "location_id", "") == "loc_plaza" for call in handler.calls)
-    assert (project / "locations" / "loc_plaza_interior_grid.png").is_file()
+    assert [getattr(call, "location_id", "") for call in handler.calls] == [""]
+    assert not (project / "locations" / "loc_plaza_interior_grid.png").exists()
 
 
 def test_multiview_splits_grid_and_assigns_segments_to_views(tmp_path: Path) -> None:

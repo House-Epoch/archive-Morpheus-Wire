@@ -1,0 +1,111 @@
+"""Layer-neutral discovery of Story Atom project files.
+
+The persistence layer needs to locate the durable Story Atom graph without
+importing the pipeline layer.  Keeping the filesystem selection rule here also
+lets graph editing and hydration agree on the exact file they mean.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from core.windows_path import path_for_io, path_is_dir, path_is_file, path_stat
+
+
+def find_story_atom_sandbox(project_dir: Path | str) -> Path | None:
+    """Return the newest readable Story Atom sandbox for a Morpheus project."""
+    root = Path(project_dir) / "story_atom"
+    try:
+        if not path_is_dir(root):
+            return None
+    except OSError:
+        return None
+
+    def stamp(child: Path) -> float:
+        graph = child / "graph"
+        newest = 0.0
+        for name in (
+            "project_graph.json",
+            "generation_packages.json",
+            "outline_package.json",
+            "scripts_package.json",
+        ):
+            path = graph / name
+            try:
+                if path_is_file(path):
+                    newest = max(newest, path_stat(path).st_mtime)
+            except OSError:
+                continue
+        try:
+            graph_is_dir = path_is_dir(graph)
+        except OSError:
+            graph_is_dir = False
+        if graph_is_dir:
+            try:
+                package_paths = list(
+                    path_for_io(graph).glob("generation_packages*.json")
+                )
+            except OSError:
+                package_paths = []
+            for path in package_paths:
+                try:
+                    newest = max(newest, path_stat(path).st_mtime)
+                except OSError:
+                    continue
+        return newest
+
+    try:
+        children = list(root.iterdir())
+    except OSError:
+        return None
+    candidates: list[tuple[float, Path]] = []
+    for child in children:
+        try:
+            if not path_is_dir(child):
+                continue
+        except OSError:
+            continue
+        modified = stamp(child)
+        if modified > 0:
+            candidates.append((modified, child))
+    if not candidates:
+        return None
+    return max(candidates, key=lambda candidate: candidate[0])[1]
+
+
+def resolve_story_atom_graph_path(project_dir: Path | str) -> Path | None:
+    """Return the graph file consumed by Story Atom-native readers.
+
+    Prefer a package carrying ``image_`` leaves, otherwise use the first
+    readable non-empty project graph.  This mirrors the historical selection
+    rule while making it available to lower layers without an upward import.
+    """
+    sandbox = find_story_atom_sandbox(project_dir)
+    if sandbox is None:
+        return None
+    graph_dir = sandbox / "graph"
+    candidates = [graph_dir / "project_graph.json"]
+    candidates.extend(sorted(graph_dir.glob("project_graph.*.json")))
+    fallback: Path | None = None
+    for path in candidates:
+        if not path_is_file(path):
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            continue
+        if not isinstance(payload, dict) or not payload.get("nodes"):
+            continue
+        if any(
+            str(node.get("cid") or "").startswith("image_")
+            for node in payload["nodes"]
+            if isinstance(node, dict)
+        ):
+            return path
+        if fallback is None:
+            fallback = path
+    return fallback
+
+
+__all__ = ["find_story_atom_sandbox", "resolve_story_atom_graph_path"]

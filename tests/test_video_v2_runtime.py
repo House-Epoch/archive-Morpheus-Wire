@@ -132,6 +132,17 @@ def test_v2_primary_request_contains_primary_dialogue_only() -> None:
     assert "register" not in motion.casefold()
 
 
+def test_v2_runtime_spec_rejects_a_missing_primary_motion_direction() -> None:
+    package = _package()
+    package["motion"]["direction"] = None
+
+    with pytest.raises(
+        RuntimeError,
+        match="v2 motion.direction must be the authored string from Story Atom",
+    ):
+        clip_runtime_spec(package)
+
+
 def test_v2_primary_request_preserves_all_acting_performance_direction() -> None:
     package = _package()
     row = package["acting"]["dialogue"][0]

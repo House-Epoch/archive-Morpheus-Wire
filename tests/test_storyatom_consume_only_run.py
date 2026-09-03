@@ -47,7 +47,7 @@ def test_fresh_fixture_project_authors_pictures_then_frames_are_consume_only(
     assert revision_after_pictures != revision_after_beats
 
     frame_plan = worker_bridge.build_command_plan(
-        _args("frame_generation", project_dir=project)
+        _args("frame_generation", project_dir=project, media_only=True)
     )
     assert [label for label, _ in frame_plan] == ["Native_media_render_frames"]
     assert all("pipeline.storyatom" not in command for _label, command in frame_plan)
@@ -65,6 +65,7 @@ def test_fresh_fixture_project_authors_pictures_then_frames_are_consume_only(
                 "frame_generation",
                 project_dir=project,
                 expected_revision=revision_after_pictures,
+                media_only=True,
             )
         )
     )
@@ -73,7 +74,7 @@ def test_fresh_fixture_project_authors_pictures_then_frames_are_consume_only(
     assert _revision(project) == revision_after_pictures
 
 
-def test_fresh_fixture_video_adopts_packaged_stamp_without_failing(
+def test_fresh_fixture_video_replans_then_consumes_the_packaged_stamp(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
@@ -103,7 +104,7 @@ def test_fresh_fixture_video_adopts_packaged_stamp_without_failing(
         return 0
 
     monkeypatch.setattr(worker_bridge, "_run_child", run_child)
-    result = asyncio.run(
+    first_result = asyncio.run(
         worker_bridge._main_async(
             _args(
                 "video_generation",
@@ -113,7 +114,21 @@ def test_fresh_fixture_video_adopts_packaged_stamp_without_failing(
             )
         )
     )
-    assert result == 0
+    assert first_result == 75
+    assert [command[1:3] for command in children] == [["-m", "pipeline.storyatom"]]
+
+    second_result = asyncio.run(
+        worker_bridge._main_async(
+            _args(
+                "video_generation",
+                target_phase=6,
+                project_dir=project,
+                expected_revision=video_revision,
+                media_only=True,
+            )
+        )
+    )
+    assert second_result == 0
     assert [command[1:3] for command in children] == [
         ["-m", "pipeline.storyatom"],
         ["-m", "pipeline.media.cli"],

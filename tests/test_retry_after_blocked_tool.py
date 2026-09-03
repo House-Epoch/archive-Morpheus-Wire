@@ -88,7 +88,7 @@ def test_a_research_only_turn_is_retried(tmp_path: Path) -> None:
 
     assert len(client.prompts) == 2, "a turn that wrote nothing must try again"
     assert "RETRY" in client.prompts[1]
-    assert "describing it is not doing it" in client.prompts[1]
+    assert "No write tool was called, so nothing changed" in client.prompts[1]
 
 
 def test_no_retry_when_nothing_was_blocked(tmp_path: Path) -> None:

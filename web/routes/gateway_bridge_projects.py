@@ -486,9 +486,9 @@ async def _repair_missing_media_authorization(
     gate_name, approval_column = gate
     if not str(durable_project_row.get(approval_column) or "").strip():
         return False
-    from persistence import get_pipeline_jobs_persistence
+    from web.gateway_project_service import pipeline_jobs_persistence
 
-    persistence = get_pipeline_jobs_persistence(deps.get_http_client())
+    persistence = pipeline_jobs_persistence(deps.get_http_client())
     if persistence is None:
         return False
     retry_targets = [
@@ -534,7 +534,7 @@ async def _repair_missing_media_authorization(
     )
     if not stage_scopes:
         return False
-    from core.media_item_billing import create_media_execution_authorization
+    from pipeline.media.billing import create_media_execution_authorization
     from pipeline.ensemble.spend import build_spend_plan
 
     try:
