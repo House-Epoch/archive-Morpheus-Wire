@@ -66,7 +66,7 @@ Dialogue must remain in established order. Spoken slots are consecutive and non-
 
 ## PACE IS THE WORDS, NOT THE CLIP
 
-A line takes the time its words take. On camera that is about 2.5 words per second; the band you may direct within is 2.0 to 3.2. A thirteen-word line is roughly five seconds, not eight. Compute `end_s` from the count first (`start_s + words ÷ 2.5`), then widen only for pauses you author inside the line, and put the rest of the clip's time into reaction room and silence, which are their own fields. Every line on the 2026-09-02 runs sat at 1.5 to 1.8 words per second because the span was filled to the clip; the provider stretched every delivery to match. Package code refuses a span outside 1.6 to 3.6 words per second for any line of three words or more.
+A line takes the time its words take. On camera that is about 2.5 words per second; the band you may direct within is 2.0 to 3.2. A thirteen-word line is roughly five seconds, not eight. Compute `end_s` from the count first (`start_s + words ÷ 2.5`), then widen only for pauses you author inside the line, and put the rest of the clip's time into reaction room and silence, which are their own fields. Every line on the 2026-09-02 runs sat at 1.5 to 1.8 words per second because the span was filled to the clip; the provider stretched every delivery to match. Package code refuses a span outside 2.0 to 3.2 words per second for any line of three words or more; pauses belong in pause_before_s and reaction_after_s, not inside the span.
 
 ## SPACE LINES EVENLY
 

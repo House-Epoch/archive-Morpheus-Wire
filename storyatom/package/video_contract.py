@@ -1119,11 +1119,12 @@ def motion_plan_notes(motion: dict[str, Any], clip_plan: dict[str, Any]) -> list
 _ACTING_PACE_FAST_WPS = 4.5
 _ACTING_PACE_SLOW_WPS = 0.9
 # The hard band a spoken span must sit in (words per second) for a line of
-# three words or more. Natural on-camera speech is 2.0-3.2; 1.6-3.6 leaves
-# room for authored pauses and emphasis. Live 2026-09-02 every line sat at
-# 1.5-1.8 because spans were filled to the clip.
-_ACTING_PACE_HARD_MIN_WPS = 1.6
-_ACTING_PACE_HARD_MAX_WPS = 3.6
+# three words or more: natural on-camera speech is 2.0-3.2, and authored
+# pauses live in pause_before_s / reaction_after_s, not inside the span.
+# Live 2026-09-02 every line sat at 1.5-1.8 because spans were filled to
+# the clip.
+_ACTING_PACE_HARD_MIN_WPS = 2.0
+_ACTING_PACE_HARD_MAX_WPS = 3.2
 _ACTING_PACE_HARD_MIN_WORDS = 3
 _SPEECH_WORDS_PER_SECOND = 2.5
 _SPEECH_LINE_PAUSE_S = 0.6
@@ -1413,7 +1414,7 @@ def apply_speech_floor(view: Any, clip_rows: list[dict[str, Any]]) -> list[dict[
             cid = _text(entry.get("dialogue_id")) if isinstance(entry, dict) else _text(entry)
             if cid:
                 seconds += _carried_speech_seconds(view, cid)
-        floor = int(math.ceil(seconds)) if seconds > 0 else 0
+        floor = int(math.ceil(round(seconds, 3))) if seconds > 0 else 0
         primary = row.get("primary_duration_s")
         primary_s = int(primary) if isinstance(primary, int) and not isinstance(primary, bool) else 0
         extension = row.get("extension_budget_s")
