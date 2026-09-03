@@ -190,7 +190,9 @@ def is_presence_reference_path(path_value: str | Path) -> bool:
     are the presence reference, not a stand-in for a missing state.
     """
     text = str(path_value or "").replace("\\", "/").lstrip("/")
-    if "cast/composites/" not in text:
+    # Match the directory as a whole path component: "broadcast/composites/"
+    # is not the cast composites folder.
+    if "/cast/composites/" not in f"/{text}":
         return False
     name = text.rsplit("/", 1)[-1]
     return name.startswith(_PRESENCE_ID_PREFIXES)

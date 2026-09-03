@@ -27,6 +27,12 @@ LOCATION_MAX_SLOTS = 4
 # Extras and crowds ship after the leads, one slot each, capped like the
 # location ladder so a crowded scene cannot push the leads' plates out.
 PRESENCE_MAX_SLOTS = 4
+# nano-banana-2 accepts at most 14 image_input entries per request
+# (pipeline/agent/skills/sw_generate_frame). Presence plates are the only
+# optional bucket added after the leads, so they take whatever room is left
+# once the slots the pack will still fill (prop, prior frames, prompt
+# sheets) are reserved — never a 15th image.
+FRAME_MAX_INPUT_IMAGES = 14
 DIRECTIONAL_MAX = 1024
 PREVIOUS_MAX = 1024
 PROP_CELL = 512
@@ -648,10 +654,24 @@ def build_reference_pack(
                 )
         packed_refs.extend(packed_cast_refs)
 
+    prior_image_enabled = os.getenv(
+        "MORPHEUSWIRE_PRIOR_FRAME_REF", "0"
+    ).strip().lower() not in {"0", "false", "no", "off"}
+
     packed_presence_refs: list[Path] = []
     if buckets["presence"]:
-        presence_refs = buckets["presence"][:PRESENCE_MAX_SLOTS]
-        _prov_dropped("presence", buckets["presence"][PRESENCE_MAX_SLOTS:])
+        # Slots the pack will still fill after this bucket, reserved so the
+        # request stays within the provider's image budget.
+        reserved = (1 if buckets["prop"] else 0) + len(buckets["misc"])
+        if not page_mode and prior_image_enabled:
+            reserved += min(4, len(buckets["previous"]))
+        reserved += (1 if overflow_prompt else 0) + (
+            1 if prompt_sheet_nodes_image is not None else 0
+        )
+        budget = max(0, FRAME_MAX_INPUT_IMAGES - len(packed_refs) - reserved)
+        keep = min(PRESENCE_MAX_SLOTS, budget)
+        presence_refs = buckets["presence"][:keep]
+        _prov_dropped("presence", buckets["presence"][keep:])
         for idx, presence_ref in enumerate(presence_refs, start=1):
             packed_presence_refs.append(
                 _prov(
@@ -700,9 +720,6 @@ def build_reference_pack(
             )
         )
 
-    prior_image_enabled = os.getenv(
-        "MORPHEUSWIRE_PRIOR_FRAME_REF", "0"
-    ).strip().lower() not in {"0", "false", "no", "off"}
     if not page_mode and not prior_image_enabled:
         _prov_dropped("previous", buckets["previous"])
         buckets["previous"] = []
