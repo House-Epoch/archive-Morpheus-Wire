@@ -98,12 +98,28 @@ and 31 unused npm dependencies, and the "sealed v5 snapshot" takeover banner
 (a state that can no longer occur). One lint error in `TimelineBar.tsx` was
 fixed without behaviour change. Rendered output is unchanged.
 
+## Clip playback (2026-09-03, [[ADR-008 Timeline player is an editor transport]])
+
+The Video tab and the timeline's clip player share one preference in the
+store: `videoPlaybackMode` (`single` | `playthrough`) and `videoRepeat`. Both
+render `PlaybackModeToggle` (the camera that extends into two cameras joined
+by an arrow) and `RepeatToggle`. The timeline player is an editor transport:
+previous / play-pause / next, a clock, a sequence scrubber of duration-weighted
+clip blocks with the playhead inside the active block, and keyboard control
+(Space or K, arrows, R, Escape). `lib/clipPlayback.ts` decides what happens
+when a clip ends (repeat, advance, wait for a rendering clip, stop) and is unit
+tested; `DualClipPlayer` reports a blocked autoplay as the paused state instead
+of logging an error, and resumes a paused clip from where it stopped.
+
 ## Tests
 
 - Unit: Vitest (`npm test` → `vitest run src`), 68 colocated files; jsdom is
   opted into per file with `@vitest-environment jsdom`. Run from PowerShell on Windows.
-- E2E: Playwright, chromium, `e2e/`; CI runs the unauthenticated smoke and the
-  frozen Story Atom package walkthrough (`package-smoke.spec.ts`).
+- E2E: Playwright, chromium, `e2e/`; CI runs the unauthenticated smoke, the
+  frozen Story Atom package walkthrough (`package-smoke.spec.ts`), the workspace
+  rendering spec and the timeline clip player spec (`timeline-player.spec.ts`,
+  mounted by `e2e/fixtures/timeline-player.html` with three two-second webm
+  fixtures; no backend, no session).
 - CI gate: `eslint .` → `tsc -b` → `vitest` → `vite build`.
 
 Related: [[Gateway]] · [[Storage and CDN]] · [[Project Status Derivation]]

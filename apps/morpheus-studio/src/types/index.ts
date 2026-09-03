@@ -178,6 +178,9 @@ export interface ProjectPipelineJobSummary {
 
 export type MediaView = 'prompt' | 'image' | 'video';
 
+/** Clip playback preference shared by the Video tab and the timeline player. */
+export type VideoPlaybackMode = 'single' | 'playthrough';
+
 export type VisualReferenceType = '' | 'cast' | 'location' | 'prop' | 'aesthetic';
 
 export type MediaStyle =

@@ -9,7 +9,10 @@ export interface DualClipSource {
 
 export interface DualClipPlayerHandle {
   play: () => void;
+  pause: () => void;
   stop: () => void;
+  seek: (time: number) => void;
+  isPlaying: () => boolean;
   getActiveElement: () => HTMLVideoElement | null;
 }
 
@@ -24,6 +27,10 @@ interface DualClipPlayerProps {
   onEnded?: () => void;
   onPlay?: () => void;
   onPause?: () => void;
+  /** Active-slot media time, for transport clocks and scrubbers. */
+  onTimeUpdate?: (currentTime: number, duration: number) => void;
+  /** The browser refused autoplay without a gesture; the UI must show paused. */
+  onAutoplayBlocked?: () => void;
 }
 
 interface PlayerSlot {
@@ -46,6 +53,10 @@ function sameSlot(left: PlayerSlot, right: PlayerSlot): boolean {
 
 function isExpectedPlaybackInterruption(error: unknown): boolean {
   return Boolean(error && typeof error === 'object' && 'name' in error && error.name === 'AbortError');
+}
+
+function isAutoplayPolicyBlock(error: unknown): boolean {
+  return Boolean(error && typeof error === 'object' && 'name' in error && error.name === 'NotAllowedError');
 }
 
 function toSlot(source: DualClipSource | null | undefined): PlayerSlot {
@@ -72,6 +83,8 @@ export const DualClipPlayer = forwardRef<DualClipPlayerHandle, DualClipPlayerPro
     onEnded,
     onPlay,
     onPause,
+    onTimeUpdate,
+    onAutoplayBlocked,
   },
   ref,
 ) {
@@ -87,6 +100,12 @@ export const DualClipPlayer = forwardRef<DualClipPlayerHandle, DualClipPlayerPro
   const suppressPauseRef = useRef(false);
   const endingRef = useRef(false);
   const playRequestRef = useRef(0);
+  const onTimeUpdateRef = useRef(onTimeUpdate);
+  const onAutoplayBlockedRef = useRef(onAutoplayBlocked);
+  useEffect(() => {
+    onTimeUpdateRef.current = onTimeUpdate;
+    onAutoplayBlockedRef.current = onAutoplayBlocked;
+  });
   const inactiveSlot = activeSlot === 0 ? 1 : 0;
   const currentSrc = current?.src ?? '';
   const currentPoster = current?.poster ?? null;
@@ -130,15 +149,17 @@ export const DualClipPlayer = forwardRef<DualClipPlayerHandle, DualClipPlayerPro
   }, []);
 
   const applyWindow = useCallback((player: HTMLVideoElement, slot: PlayerSlot) => {
-    if (slot.startTime > 0 && Number.isFinite(player.duration) && player.duration > 0) {
-      const start = Math.min(slot.startTime, Math.max(0, player.duration - 0.05));
-      if (Math.abs(player.currentTime - start) > 0.05) {
-        player.currentTime = start;
-      }
-      return;
-    }
-    if (Number.isFinite(player.duration) && player.duration > 0 && player.currentTime >= player.duration - 0.05) {
-      player.currentTime = 0;
+    const duration = Number.isFinite(player.duration) && player.duration > 0 ? player.duration : null;
+    const start = duration !== null
+      ? Math.min(Math.max(0, slot.startTime), Math.max(0, duration - 0.05))
+      : Math.max(0, slot.startTime);
+    // A clip that reached its end (or its trimmed end) restarts from the
+    // window start. A clip paused mid-way resumes where it stopped; only a
+    // playhead sitting before the trim-in is pulled forward to it.
+    const finished = player.ended
+      || (duration !== null && player.currentTime >= duration - slot.endPadding - 0.05);
+    if (finished || player.currentTime + 0.05 < start) {
+      player.currentTime = start;
     }
   }, []);
 
@@ -162,6 +183,13 @@ export const DualClipPlayer = forwardRef<DualClipPlayerHandle, DualClipPlayerPro
       if (playRequest !== playRequestRef.current || isExpectedPlaybackInterruption(error)) {
         return;
       }
+      if (isAutoplayPolicyBlock(error)) {
+        // The browser wants a gesture first. Report the paused state so the
+        // glass play button is the truth instead of an error in the console.
+        continuePlaybackRef.current = false;
+        onAutoplayBlockedRef.current?.();
+        return;
+      }
       console.error('Failed to start clip playback:', error);
     });
   }, [applyWindow, silenceSlot]);
@@ -174,11 +202,35 @@ export const DualClipPlayer = forwardRef<DualClipPlayerHandle, DualClipPlayerPro
     silenceSlot(1);
   }, [silenceSlot]);
 
+  const pausePlayback = useCallback(() => {
+    const player = playerRefs.current[activeSlotRef.current];
+    if (player && !player.paused) {
+      player.pause();
+    }
+  }, []);
+
+  const seekActive = useCallback((time: number) => {
+    const player = playerRefs.current[activeSlotRef.current];
+    if (!player || !Number.isFinite(time)) {
+      return;
+    }
+    const duration = Number.isFinite(player.duration) && player.duration > 0 ? player.duration : null;
+    player.currentTime = duration === null ? Math.max(0, time) : Math.max(0, Math.min(duration - 0.05, time));
+  }, []);
+
+  const isPlaying = useCallback(() => {
+    const player = playerRefs.current[activeSlotRef.current];
+    return Boolean(player && !player.paused && !player.ended);
+  }, []);
+
   useImperativeHandle(ref, () => ({
     play: playActive,
+    pause: pausePlayback,
     stop: stopPlayback,
+    seek: seekActive,
+    isPlaying,
     getActiveElement: () => playerRefs.current[activeSlotRef.current],
-  }), [playActive, stopPlayback]);
+  }), [isPlaying, pausePlayback, playActive, seekActive, stopPlayback]);
 
   useEffect(() => () => {
     playRequestRef.current += 1;
@@ -256,6 +308,12 @@ export const DualClipPlayer = forwardRef<DualClipPlayerHandle, DualClipPlayerPro
   }, [inactiveSlot, silenceSlot, slots]);
 
   useEffect(() => {
+    // On a cold open the slot state lands one render after the source props,
+    // so wait for the active slot to carry a source before spending the
+    // pending resume; `slots` in the dependencies re-runs this once it does.
+    if (!slotsRef.current[activeSlotRef.current].src) {
+      return;
+    }
     if (pendingResumeRef.current) {
       pendingResumeRef.current = false;
       if (autoPlay || continuePlaybackRef.current) {
@@ -268,7 +326,7 @@ export const DualClipPlayer = forwardRef<DualClipPlayerHandle, DualClipPlayerPro
     }
     const timeoutId = window.setTimeout(playActive, 40);
     return () => window.clearTimeout(timeoutId);
-  }, [activeSlot, autoPlay, current?.src, playActive, playbackIdentity]);
+  }, [activeSlot, autoPlay, current?.src, playActive, playbackIdentity, slots]);
 
   const finishActiveClip = useCallback((slotIndex: number) => {
     if (slotIndex !== activeSlotRef.current || endingRef.current) {
@@ -331,7 +389,11 @@ export const DualClipPlayer = forwardRef<DualClipPlayerHandle, DualClipPlayerPro
               }
               const player = playerRefs.current[slotIndex];
               const windowed = slotsRef.current[slotIndex];
-              if (!player || windowed.endPadding <= 0 || !Number.isFinite(player.duration) || player.duration <= 0) {
+              if (!player) {
+                return;
+              }
+              onTimeUpdateRef.current?.(player.currentTime, player.duration);
+              if (windowed.endPadding <= 0 || !Number.isFinite(player.duration) || player.duration <= 0) {
                 return;
               }
               if (player.currentTime >= player.duration - windowed.endPadding - 0.05) {
