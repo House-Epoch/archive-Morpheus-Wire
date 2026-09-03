@@ -48,6 +48,7 @@ ledger, the callsheet PDF). Nothing in the Studio's design changes.
    `pipeline/media_style.py:182-196`), and stamped next to the authored text
    so the two can always be diffed. The owner chose this over an append-only
    block on 2026-09-03: the point is a corrected prompt, not a longer one.
+   Ratified as [[ADR-009 Director agents steer prompts on the Morpheus side]].
    The clip prompt is the same shape: for video v2 the provider prose is
    already assembled by Morpheus from Story Atom fields
    (`clip_runtime.py:987-1009 clip_owned_prompt` → `_v2_motion_prompt`), so
@@ -438,4 +439,4 @@ needed for text calls.
   contact sheet (cheap, adds one image). Left out of the first cut so the
   measured cost is the minimum.
 
-Related: [[Media Layer]] · [[Story Atom Runner]] · [[ADR-004 Verifiers are advisory]] · [[WP-9 Sound Handler]] (same insertion discipline) · [[Execution Plan]]
+Related: [[ADR-009 Director agents steer prompts on the Morpheus side]] · [[Media Layer]] · [[Story Atom Runner]] · [[ADR-004 Verifiers are advisory]] · [[WP-9 Sound Handler]] (same insertion discipline) · [[Execution Plan]]

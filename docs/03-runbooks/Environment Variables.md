@@ -73,7 +73,7 @@ Dead since the 2026-09-03 cutover (v5 engine and spatial lane removed):
 `MORPHEUSWIRE_PREFERRED_SPATIAL`, `MORPHEUSWIRE_SPATIAL_BACKEND`,
 `MORPHEUSWIRE_NATIVE3D_REQUIRED`, `MORPHEUSWIRE_FRAME_SPATIAL_REFERENCE`,
 `MORPHEUSWIRE_REQUIRE_FRAME_SPATIAL_REFERENCE`, `MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE`,
-`MORPHEUSWIRE_PRIOR_FRAME_REF`, `MORPHEUSWIRE_MAPCOG_URL`, `MORPHEUSWIRE_MAPCOG_TOKEN`,
+`MORPHEUSWIRE_MAPCOG_URL`, `MORPHEUSWIRE_MAPCOG_TOKEN`,
 `MORPHEUSWIRE_FULL_PIPELINE_OBSERVABILITY`, `MORPHEUSWIRE_FULL_PIPELINE_OUTPUTS_REPORTS`,
 `MORPHEUSWIRE_IMPROVEMENT_CAPTURE` (worker-internal only), `MORPHEUSWIRE_LLM_PROVIDER`,
 `DEEPSEEK_API`, `DEEPSEEK_API_KEY`, `MORPHEUSWIRE_DEEPSEEK_MIN_MAX_TOKENS`,
@@ -86,6 +86,16 @@ Dead since the 2026-09-03 cutover (v5 engine and spatial lane removed):
 `SCREENWIRE_SERVICE_ROLE`, `SCREENWIRE_WEB_DIST_DIR`, and the duplicated
 `SUPABASE_MORPHEUSWIRE_PROJECT_*` / `MORPHEUSWIRE_SUPABASE_*` key copies once
 code reads only the canonical `SUPABASE_*` names.
+
+## Media steering (live flag, plus WP-10)
+
+`MORPHEUSWIRE_PRIOR_FRAME_REF` (worker pins `0`): the global prior-frame
+reference ladder in `pipeline/handlers/reference_pack.py`; **kept**, it is
+live media behaviour ([[WP-2 Configuration and Schema Hygiene]] part B).
+Planned with [[WP-10 Director Agents and Callsheet]]: `MORPHEUSWIRE_FRAME_DIRECTOR` and
+`MORPHEUSWIRE_CLIP_DIRECTOR` (default `0` until the canary prices the calls),
+read by the media CLI process; with both off the submitted prompts are
+byte-identical to today ([[ADR-009 Director agents steer prompts on the Morpheus side]]).
 
 ## Local development only
 

@@ -36,3 +36,6 @@ updated: 2026-09-03
 | **Morpheus (agent)** | The Studio's assistant; a graph agent over Story Atom with the tool surface in `pipeline/llm/project_tools.py`. |
 | **Deferred item** | A variant package with `provider_ready:false`; listed, not blocking. |
 | **Operator upload** | A user-uploaded reference still that is identity truth and is never regenerated. |
+| **Director agent** | A per-unit Grok 4.3 call in Morpheus (`frame_director_agent`, `clip_director_agent`) that turns the authored leaf plus the media already rendered into the prompt actually sent; the leaf is untouched, the first frame renders as authored, nothing is regenerated. [[ADR-009 Director agents steer prompts on the Morpheus side]]. |
+| **Callsheet** | Contact sheets (JPEG + legend) and a PDF of every rendered frame, labelled by frame id, under `reports/callsheet/`; an LLM input for the frame director, never a provider input. |
+| **Render instruction** | The prompt a handler actually sends: the authored leaf inside the style/preset envelope, or from the second frame on the director's validated correction of it. Both are stamped in production state. |

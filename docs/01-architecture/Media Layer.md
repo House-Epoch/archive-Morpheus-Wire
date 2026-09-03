@@ -6,9 +6,13 @@ source: pipeline/media/* · pipeline/storyatom/packages/* · pipeline/handlers/*
 ---
 # Media Layer
 
-Handlers do not author story. They read the packaged leaves Story Atom wrote
-and spend money to turn them into pixels, sound and video. If a prompt is
-wrong, the fix is in Story Atom's package, never a string in a handler.
+Story Atom authors, Morpheus directs, handlers render. Handlers read the
+packaged leaves Story Atom wrote and spend money to turn them into pixels,
+sound and video; they never patch prose. If a leaf is wrong, the fix is in
+Story Atom's package. What Morpheus may do, per unit and between renders, is
+turn the authored leaf plus the media that already exists into the render
+instruction actually sent, with the leaf untouched and both texts stamped
+([[ADR-009 Director agents steer prompts on the Morpheus side]]; see the director layer below).
 
 ```text
 generation_packages.<scope>.json  (Story Atom)
@@ -22,6 +26,7 @@ pipeline/ensemble/spend.py  ──▶ MediaSpendPlan (item count, provider, wors
         ▼
 pipeline/media/{reference_workflow,workflow,restyle,export}.py  ──▶ packages/execute.py
         │  one provider call per item, billed per item as it lands
+        │  director layer (WP-10, flag-gated): corrected prompt + prior-frame picks per unit, leaf untouched
         ▼
 pipeline/handlers/{cast_image,location_grid,frame,video_clip,restyle_image,xai_image}.py
         │  Replicate / xAI transports, model routes, circuit breaker
@@ -43,13 +48,41 @@ argument, so no ordering a caller can choose reaches a provider without one.
 |---|---|---|
 | `cast_image` | cast identity + age/state leaves; uploaded base still is identity truth; states **edit** the base plate (outfit preset) | `cast/…` plates → `image_artifact_id` on the cast/age/state cid |
 | `location_grid` | location + sublocation leaves | multi-view grids and split cells → location cids |
-| `frame` | `image_<picture>.prompt`, inputs: location still, cast state plates, prior frame | `frames/composed/<frame>.png` → picture cid |
+| `frame` | `image_<picture>.prompt` (from the second frame on, the frame director's corrected prompt derived from it), inputs: location still, cast state plates, prior frames the director names | `frames/composed/<frame>.png` → picture cid |
 | `frame` (pages) | page layout leaves (comic) | `pages/<page>.png` → page cid |
-| `video_clip` | `video_<picture>.video_prompt` (else `.prompt`), movements/durations | `clips/<picture>.mp4` → video cid |
+| `video_clip` | `video_<picture>.video_prompt` (else `.prompt`), movements/durations; for video v2 the prose is assembled by Morpheus from the motion and acting fields, and the clip director may rewrite that assembly under validation | `clips/<picture>.mp4` → video cid |
 | `restyle_image` | media style change | re-stamped plates and frames |
 | export | production state | `exports/*.mp4 | .pdf | .zip` → `export_<scope>` |
 
 Sound (`sound_<picture>.prompt`) is packaged but unmapped; it is WP-9.
+
+## Director layer ([[ADR-009 Director agents steer prompts on the Morpheus side]])
+
+> [!todo] Designed, not built. Specification and seams: [[WP-10 Director Agents and Callsheet]].
+
+Between `packages/execute.py` resolving an item and the handler receiving
+its payload, two flag-gated Grok 4.3 calls may run, one per unit, inside the
+item's spend lease:
+
+- **`frame_director_agent`** — the first frame of a project renders exactly
+  as authored. For every later frame it reads the authored prompt, the frame
+  that just rendered, the scene's `chr_` events, the frame's position in the
+  scene's timing and a callsheet of every rendered frame, and returns a
+  corrected, more specialized prompt for that frame plus zero to four prior
+  frames to ship through the stamped `previous` reference bucket.
+- **`clip_director_agent`** — reads the previous clip's last frame and what
+  was submitted for it, the opening still and the motion, acting and event
+  fields, and returns one prompt under the 4096-character cap.
+
+A mechanical validator accepts a director's prompt only if the authored
+cast, prop and location ids, the shot line, every quoted dialogue line and
+every timing marker survive; otherwise the authored prompt ships. The leaf
+in Story Atom is never edited and stays the staleness source. Authored and
+submitted prompts are stamped side by side in production state. The
+directors are advisory and fail-open: never a failed job, never a second
+render, never a regeneration. The callsheet is an LLM input under
+`reports/` and is never a provider input (labelled images have been
+reproduced in renders).
 
 ## Providers and routes (`pipeline/handlers/models.py`)
 
@@ -94,7 +127,8 @@ deliberately disabled (`route.upscale` unset).
 Whisper dialogue checks and continuity validators annotate the delivered item
 (`status = complete_with_dialogue_verification_warning`, `dialogue_warning`)
 and offer a per-item re-roll. They never fail a job or hold a project at
-`generating_*`.
+`generating_*`. The director layer is the same class on the way in: it may
+change the prompt before a render, never the outcome after it.
 
 ## Concurrency
 
@@ -103,4 +137,4 @@ Reference, frame and page renders fan out with `MORPHEUSWIRE_REFERENCE_CONCURREN
 (`core/circuit_breaker.py`) are per process, modulated by the shared
 `worker_health_signals` table. Uploads run with `MORPHEUSWIRE_SYNC_CONCURRENCY`.
 
-Related: [[Story Atom Runner]] · [[Storage and CDN]] · [[Financial Reconciliation]] · [[Reliability Contract]]
+Related: [[Story Atom Runner]] · [[Storage and CDN]] · [[Financial Reconciliation]] · [[Reliability Contract]] · [[ADR-009 Director agents steer prompts on the Morpheus side]] · [[WP-10 Director Agents and Callsheet]]

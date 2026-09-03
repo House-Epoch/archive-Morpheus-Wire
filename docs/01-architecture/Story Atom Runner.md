@@ -52,7 +52,7 @@ Inside `<project_dir>/story_atom/<slug>/`:
 | `store.db` | **authoritative** authored graph (SQLite). Stages 3, 4 and video refuse to resume without it. Uploaded to Storage at terminal worker sync. |
 | `graph/project_graph.json`, `project_graph.<scope>.json` | read projections of the store; the scope-suffixed file carries the media leaves |
 | `graph/generation_packages*.json` | **the handoff**: what to render, with prompts, inputs and `provider_ready` flags |
-| `graph/production_state.json` | **Morpheus-owned** render state keyed by Story Atom cid (never authored by the vendor) |
+| `graph/production_state.json` | **Morpheus-owned** render state keyed by Story Atom cid (never authored by the vendor); director decisions (authored vs submitted prompt, reference picks) are stamped here, [[ADR-009 Director agents steer prompts on the Morpheus side]] |
 | `usage.json`, `agents/**/*.usage.json` | provider usage harvested into cost rows |
 | `agents/`, `map/` | reasoning trail; never hydrated to the web tier |
 

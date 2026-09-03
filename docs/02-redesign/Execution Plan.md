@@ -125,7 +125,7 @@ fail-open.
 Acceptance: renders equal authorized items, every quoted dialogue line
 survives verbatim, flags off is byte-identical to `main`.
 Detail: [[WP-10 Director Agents and Callsheet]] (exploration-grade handoff,
-2026-09-03; not sequenced until the canary cost is measured).
+2026-09-03; not sequenced until the canary cost is measured). Decision: [[ADR-009 Director agents steer prompts on the Morpheus side]].
 
 ## Tracking and completion
 

@@ -46,7 +46,11 @@ gateway enqueue ──▶ queued ──claim RPC──▶ running ──▶ comp
    its scratch dir (`hydrate_project_tree`), targeted by asset kind.
 3. **Run** — `pipeline.ensemble.worker_bridge` builds the child command plan:
    the Story Atom stage, then the renderer. Only the renderer calls a paid
-   provider, and only with an authorized spend plan ([[Media Layer]]).
+   provider, and only with an authorized spend plan ([[Media Layer]]). The
+   renderer runs units one at a time; the planned director agents
+   ([[ADR-009 Director agents steer prompts on the Morpheus side]], WP-10) sit inside
+   that loop before each provider call, add one LLM call and never a second
+   render.
 4. **Sync** — media every 30 s mid-phase; `store.db` and production state at
    terminal sync; every returned Storage pointer is stamped into production
    state **before** any local file is removed.
