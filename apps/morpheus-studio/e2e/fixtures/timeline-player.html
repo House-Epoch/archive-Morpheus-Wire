@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Timeline player harness</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script type="module">
+      import RefreshRuntime from '/@react-refresh';
+      RefreshRuntime.injectIntoGlobalHook(window);
+      window.$RefreshReg$ = () => {};
+      window.$RefreshSig$ = () => (type) => type;
+      window.__vite_plugin_react_preamble_installed__ = true;
+    </script>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: #05080d;
+        color: #f4f7fb;
+      }
+      #e2e-root {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="e2e-root"></div>
+    <script type="module">
+      // Dev-server-only harness for the timeline clip player (ADR-008). Mounts
+      // the real TimelineBar against the real store with three two-second
+      // fixture clips so play-through, repeat and the transport can be driven
+      // by Playwright or by hand without a backend or a signed-in session.
+      import * as ReactModule from '/node_modules/.vite/deps/react.js';
+      import * as ReactDOMClient from '/node_modules/.vite/deps/react-dom_client.js';
+      import '/src/App.css';
+
+      // The pre-bundled dev modules expose React and createRoot either as
+      // named exports or under `default`, depending on the optimizer pass.
+      const React = ReactModule.default || ReactModule;
+      const createRoot = ReactDOMClient.createRoot || ReactDOMClient.default?.createRoot;
+      import { TimelineBar } from '/src/components/TimelineBar.tsx';
+      import { useMorpheusStore } from '/src/store/index.ts';
+
+      window.localStorage.clear();
+      window.__morpheusStore = useMorpheusStore;
+
+      const params = new URLSearchParams(window.location.search);
+      const pendingThird = params.get('pendingThird') === '1';
+      const clip = (index, name, videoUrl) => ({
+        id: `f_00${index}`,
+        storyboardId: `f_00${index}`,
+        sceneId: 'scene-harness',
+        sequence: index,
+        prompt: `${name} clip.`,
+        status: 'complete',
+        duration: 2,
+        imageUrl: '/timeline-01.jpg',
+        thumbnailUrl: '/timeline-01.jpg',
+        videoPath: `video/clips/f_00${index}.webm`,
+        videoUrl,
+        videoPushId: `clip_00${index}`,
+        videoPushDuration: 2,
+        videoGenerationStatus: videoUrl ? 'complete' : 'rendering',
+      });
+
+      useMorpheusStore.setState({
+        currentProject: {
+          id: 'proj-e2e-timeline-player',
+          name: 'E2E Timeline Player',
+          description: 'Timeline clip player harness.',
+          status: 'video_review',
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          creativityLevel: 'balanced',
+          generationMode: 'assisted',
+          progress: 90,
+        },
+        mediaView: 'video',
+        timelineToolMode: 'select',
+        selectedFrameId: null,
+        dialogueBlocks: [],
+        selectedItems: [],
+        videoPlaybackMode: 'single',
+        videoRepeat: false,
+        timelineFrames: [
+          clip(1, 'First', '/e2e/fixtures/clips/clip-one.webm'),
+          clip(2, 'Second', '/e2e/fixtures/clips/clip-two.webm'),
+          clip(3, 'Third', pendingThird ? '' : '/e2e/fixtures/clips/clip-three.webm'),
+        ],
+      });
+
+      createRoot(document.getElementById('e2e-root')).render(React.createElement(TimelineBar));
+    </script>
+  </body>
+</html>

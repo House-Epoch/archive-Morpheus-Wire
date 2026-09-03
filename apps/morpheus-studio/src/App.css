@@ -15496,19 +15496,8 @@ button.outline-section-item {
   color: var(--text-primary);
 }
 
-.timeline-playthrough-btn {
-  width: auto;
-  padding: 0 12px;
-  gap: 6px;
-  display: inline-flex;
-  align-items: center;
-  font-size: 11px;
-  letter-spacing: 0.04em;
-}
-
-.timeline-playthrough-btn.is-active {
-  border-color: var(--accent);
-  color: var(--text-primary);
+.timeline-header-mode-toggle {
+  flex: 0 0 auto;
 }
 
 .timeline-bar-title,
@@ -16472,39 +16461,35 @@ button.outline-section-item {
 
 .timeline-clip-modal-header {
   position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: center;
+  gap: 12px;
   min-height: 38px;
+}
+
+.timeline-clip-modal-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.timeline-clip-modal-status {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .timeline-clip-modal-header h3 {
   font-size: 16px;
   line-height: 1.1;
   letter-spacing: 0.02em;
-}
-
-.timeline-clip-playthrough-btn {
-  position: absolute;
-  top: 0;
-  left: 0;
-  min-height: 38px;
-  padding: 0 14px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  border-radius: 999px;
-  border: 1px solid var(--border-subtle);
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text-primary);
-  cursor: pointer;
-}
-
-.timeline-clip-playthrough-btn:hover,
-.timeline-clip-playthrough-btn.is-active {
-  border-color: var(--accent-border);
-  background: rgba(101, 211, 255, 0.12);
-  color: var(--accent-strong);
 }
 
 .timeline-clip-nav-btn,
@@ -16523,9 +16508,7 @@ button.outline-section-item {
 }
 
 .timeline-clip-close-btn {
-  position: absolute;
-  top: 0;
-  right: 0;
+  justify-self: end;
   width: 38px;
   padding: 0;
 }
@@ -25674,4 +25657,185 @@ button.outline-section-item {
 
 .dialogue-coverage-carried[open] summary {
   margin-bottom: 6px;
+}
+
+/* ---------------------------------------------------------------------------
+   Shared clip playback controls (Video tab + timeline player), ADR-008.
+   --------------------------------------------------------------------------- */
+
+.video-panel-playthrough-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.video-panel-mode-toggle.is-compact {
+  height: 34px;
+  min-width: 46px;
+  padding: 0 8px;
+  box-shadow: none;
+}
+
+.video-panel-mode-toggle.is-compact.is-playthrough {
+  min-width: 96px;
+}
+
+.video-panel-mode-toggle.is-compact .video-panel-mode-track {
+  height: 16px;
+}
+
+.playback-repeat-toggle {
+  min-width: 42px;
+}
+
+.playback-repeat-toggle.is-compact {
+  min-width: 34px;
+  width: 34px;
+  padding: 0;
+}
+
+.playback-repeat-toggle.is-active {
+  background: rgba(130, 216, 255, 0.14);
+  border-color: rgba(160, 230, 255, 0.26);
+  color: var(--accent-strong);
+}
+
+.timeline-clip-transport {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 2px 4px 0;
+}
+
+.timeline-clip-transport-buttons {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.timeline-clip-transport-btn {
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.timeline-clip-transport-btn.is-primary {
+  width: 40px;
+  height: 40px;
+  background: linear-gradient(135deg, var(--accent-strong), var(--accent));
+  border-color: transparent;
+  color: #061019;
+}
+
+.timeline-clip-transport-btn:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  background: rgba(101, 211, 255, 0.12);
+}
+
+.timeline-clip-transport-btn.is-primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, var(--accent-strong), var(--accent));
+  filter: brightness(1.08);
+}
+
+.timeline-clip-transport-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.timeline-clip-scrubber {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 22px;
+}
+
+.timeline-clip-scrubber-segment {
+  position: relative;
+  flex: var(--segment-weight, 1) 1 0;
+  min-width: 10px;
+  height: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  cursor: pointer;
+  transition: height 120ms ease, background 120ms ease;
+}
+
+.timeline-clip-scrubber-segment:hover:not(:disabled),
+.timeline-clip-scrubber-segment.is-active {
+  height: 12px;
+}
+
+.timeline-clip-scrubber-segment.is-done {
+  background: rgba(101, 211, 255, 0.42);
+}
+
+.timeline-clip-scrubber-segment.is-pending {
+  background: repeating-linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.08) 0 4px,
+    rgba(255, 255, 255, 0.02) 4px 8px
+  );
+  cursor: default;
+}
+
+.timeline-clip-scrubber-segment:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+.timeline-clip-scrubber-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--segment-progress, 0%);
+  background: linear-gradient(90deg, var(--accent), var(--accent-strong));
+  transition: width 200ms linear;
+}
+
+.timeline-clip-clock {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+  min-width: 88px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.timeline-clip-glass-playhead.is-finished {
+  border-color: rgba(101, 211, 255, 0.72);
+  background: linear-gradient(145deg, rgba(101, 211, 255, 0.28), rgba(255, 255, 255, 0.12));
+}
+
+@media (max-width: 760px) {
+  .timeline-clip-modal-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .timeline-clip-modal-header h3 {
+    display: none;
+  }
+
+  .timeline-clip-modal-status {
+    display: none;
+  }
+
+  .timeline-clip-transport {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .timeline-clip-clock {
+    display: none;
+  }
 }

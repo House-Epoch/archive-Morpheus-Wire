@@ -21,7 +21,7 @@ SQL and verification steps, written to be picked up cold.
 | 5 | Database cleanup — [[WP-5 Database Cleanup]] | after 4 |
 | 6 | Edge: local JWT verification, CDN, CSS split — [[WP-6 Edge - Auth, CDN, CSS]] | any time |
 | 7 | Economy consolidation — [[WP-7 Economy Consolidation]] | after 5 |
-| 8 | Test suite rebuild on Story Atom fixtures — [[WP-8 Test Suite Rebuild]] | local rebuild complete; PR CI/main pending |
+| 8 | Test suite rebuild on Story Atom fixtures — [[WP-8 Test Suite Rebuild]] | **done 2026-09-03** — CI green on `main`; coverage keeps growing with every package |
 | 9 | Sound leaf handler — [[WP-9 Sound Handler]] | later |
 
 ## WP-1 Derived status and terminal classes

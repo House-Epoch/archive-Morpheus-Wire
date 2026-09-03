@@ -29,6 +29,7 @@ import type {
   SelectedItem,
   AgentFocusItem,
   WorkflowState,
+  VideoPlaybackMode,
 } from '../types';
 
 export type BillingTab = 'wallet' | 'usage' | 'credits' | 'plan';
@@ -344,6 +345,12 @@ interface MorpheusState {
   popOverlay: (id: string) => void;
   mediaView: 'prompt' | 'image' | 'video';
   setMediaView: (view: 'prompt' | 'image' | 'video') => void;
+  // Clip playback preference shared by the Video tab and the timeline
+  // player, so the camera toggle means one thing everywhere it appears.
+  videoPlaybackMode: VideoPlaybackMode;
+  setVideoPlaybackMode: (mode: VideoPlaybackMode) => void;
+  videoRepeat: boolean;
+  setVideoRepeat: (repeat: boolean) => void;
   
   // Mobile View State
   mobileView: 'chat' | 'details';
@@ -1008,6 +1015,10 @@ export const useMorpheusStore = create<MorpheusState>()(
         ),
       mediaView: 'image',
       setMediaView: (view) => set({ mediaView: view }),
+      videoPlaybackMode: 'single',
+      setVideoPlaybackMode: (mode) => set({ videoPlaybackMode: mode }),
+      videoRepeat: false,
+      setVideoRepeat: (repeat) => set({ videoRepeat: repeat }),
       
       // Mobile View State
       mobileView: 'chat',
@@ -1175,6 +1186,7 @@ export const useMorpheusStore = create<MorpheusState>()(
         creativeConcept: state.creativeConcept,
         creativityLevel: state.creativityLevel,
         generationMode: state.generationMode,
+        videoPlaybackMode: state.videoPlaybackMode,
         skeletonPlan: state.skeletonPlan,
         scriptText: state.scriptText,
         // Observer sessions must not leak the shared project into the

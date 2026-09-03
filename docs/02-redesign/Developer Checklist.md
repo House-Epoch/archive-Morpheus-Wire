@@ -24,10 +24,11 @@ current — they are what the next person reads first.
 - [x] Vault written; old docs removed; code citations rewritten
 - [x] All live modules import; frontend tsc/eslint/vitest/build green; backend 0 new failures
 - [x] Follow-up sweep: last `narrative_graph*.json` readers and the graph-source policy removed (image tagger, admin metrics, demo, schema route, chat coordination, sidecar bootstrap) — [[Deletion Ledger]] § Follow-up sweep
-- [ ] Migration `20260903090000_archive_v5_projects.sql` applied to production
-- [ ] PR #626 merged and both Railway services healthy (`/ready` 200, `/version` pin match)
+- [ ] Migration `20260903090000_archive_v5_projects.sql` applied to production (owner: no CLI login or DB password on the dev machine)
+- [ ] Migration `20260903170000_morpheuswire_agent_plan_commits.sql` applied to production (Morpheus plan commits fail closed until then)
+- [x] PR #626 merged 2026-09-03 15:59 UTC (`cacd8d46`); both Railway services `SUCCESS`, `/ready` 200, `/version` commit and pin match
 - [ ] Production test junk removed (cleanup SQL in [[2026-09-03 Cleanup Report]]) — owner's call
-- [ ] First live canary after deploy: outline → references → script → frames → video → export, attempt 1 throughout
+- [x] First live canary after deploy: outline → references → script → frames → video → export, attempt 1 throughout — [[2026-09-03 Live Canary]]
 
 ## WP-1 Derived status and terminal classes — Status: not started · [[WP-1 Derived Status and Terminal Classes]]
 
@@ -101,7 +102,7 @@ current — they are what the next person reads first.
 - [ ] C: charge-rate table seeded from `core/financials.py`; 7 days of `cost_router_shadow_diff = 0`; authority flipped by env
 - [ ] **Acceptance:** control totals equal across a full canary; wallet balances reconcile to the ledger for every user
 
-## WP-8 Test suite rebuild — Status: local implementation complete; PR CI/main pending · [[WP-8 Test Suite Rebuild]]
+## WP-8 Test suite rebuild — Status: **done 2026-09-03**, [PR #626](https://github.com/houseepoch/morpheuse-wire/pull/626) · [[WP-8 Test Suite Rebuild]]
 
 - [x] `tests/test_conftest_guard.py` and the httpx transport guard in `conftest.py`
 - [x] `tests/support/storyatom_project.py` builder
@@ -109,7 +110,7 @@ current — they are what the next person reads first.
 - [x] The ten behaviour suites written (tenancy, derived status, classifier, spend, media tools, Morpheus tools, export, worker bridge, persistence, frontend e2e)
 - [x] `scripts/ci_compare_failures.py` + empty `tests/baseline_failures.txt`; CI fails on any new failure and on a missing conftest
 - [x] Every module in `pipeline/storyatom`, `pipeline/media`, `pipeline/llm`, `web/routes` imported by `tests/test_wp8_module_imports.py`
-- [ ] **External acceptance:** backend CI green after the PR update and on `main`
+- [x] **External acceptance:** backend CI green on the PR head `5d9e55d3` (15 m 54 s) and on `main` at `cacd8d46` (2026-09-03 15:59 UTC run)
 
 ## WP-9 Sound — Status: not started · [[WP-9 Sound Handler]]
 
