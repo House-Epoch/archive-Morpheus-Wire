@@ -67,8 +67,7 @@ allowlist replaced, `.dockerignore` and `.gitmodules` cleaned, CI Python 3.11 �
 `pipeline/phase6_video_*.py`, `pipeline/phase6_dialogue_extension.py` and `pipeline/whisper_check.py` are the live clip dialogue lane (Whisper advisory checks, tail extension, stitching); they belong under `pipeline/media/` and are renamed there in WP-2.
 
 `web/sidecar_*` and `web/proxy.py` (WP-3), `morpheuswire_project_graph_snapshots`
-and its no-op writers (WP-5), the orphan ledger tables (WP-5), `scripts/`
-report generators the worker still spawns (WP-2 review), `pipeline/spatial`
+and its no-op writers (WP-5), the orphan ledger tables (WP-5), `pipeline/spatial`
 grid vocabulary (kept; it is the location prompt contract).
 
 ## Follow-up sweep (2026-09-03, same PR)
@@ -81,6 +80,20 @@ The last readers and writers of `graph/narrative_graph*.json` outside comments:
 - `persistence/runtime.py`: the narrative-mirror sync loops, `prefer_remote_graph_source`, `sync_graph_snapshot_to_local`; `core/storage_policy.prefer_remote_graph_source` and the `MORPHEUSWIRE_GRAPH_SOURCE` reader; the sidecar's bootstrap pull-before-push; the `.env.example` line.
 - `pipeline/llm/agent_local.py::_patch_v5_nested_state`, `media/paths.graph_collection_for_asset_kind`, `observability/workflow_report._native_audit` (it imported a script deleted in WP-0).
 
-Still naming the file, deliberately: the `persistence/assets/core.py` skip-set (a stray legacy file is never synced), `pipeline/contracts/registry.py` retired stage artifacts (declarative; WP-2), `observability/pipeline_intake.py` and the two report scripts (WP-2), `scripts/live_pipeline_probe.py`, `scripts/export_featured_demo.py` and `scripts/validation/repair_location_cast_mapping.py` (operator tools to rebuild on Story Atom fixtures in WP-8), `scripts/inventory_story_sources.py` (its job is to classify v5-only projects), and the `tests/conftest.py` stray-tree guard.
+Still naming the file, deliberately: the `persistence/assets/core.py` skip-set (a stray legacy file is never synced), `pipeline/contracts/registry.py` retired stage artifacts (declarative; WP-2), `observability/pipeline_intake.py` and `scripts/generate_test_report.py` (WP-2), `scripts/live_pipeline_probe.py`, `scripts/export_featured_demo.py` and `scripts/validation/repair_location_cast_mapping.py` (operator tools to rebuild on Story Atom fixtures in WP-8), `scripts/inventory_story_sources.py` (its job is to classify v5-only projects), and the `tests/conftest.py` stray-tree guard.
+
+## WP-2 D.2 (2026-09-03): dead report generators
+
+The worker spawned three PDF generators after every completed job. Two were dead:
+
+| Removed | Why | Replaced by |
+|---|---|---|
+| Worker `phase_translation_audit` spawn of `scripts/generate_phase_comparison_report.py` (~100 lines) and its five `worker_pdf_report_*` registry events | The script was deleted in the cutover; every completed job logged `worker_pdf_report_failed` ("can't open file") and wrote a `pdf_status=failed` row | nothing — the `Test_report` covers the run |
+| Worker `full_pipeline_outputs_log` block (~140 lines), the `MORPHEUSWIRE_FULL_PIPELINE_OUTPUTS_REPORTS` reader, `_improvement_capture_still_allowed`, `scripts/generate_full_pipeline_outputs_log_report.py`, `tests/test_full_pipeline_outputs_log_report.py`, five `worker_full_pipeline_outputs_report_*` events | Behind a flag pinned to `0` in the Dockerfile; never ran in production | the `Test_report` reads the same intake |
+| `APP_DIR / "docs" / "tests"` fallback in the `Test_report` block | Local runs wrote into the repo tree and skipped registration | every run writes to the project's `reports/` (synced to Storage) and registers a `test_report` row |
+
+The Dockerfile `ENV` line, the `.env.example` entry and the Railway variable for
+`MORPHEUSWIRE_FULL_PIPELINE_OUTPUTS_REPORTS` are now unread; they go with the
+retired-flags box of [[WP-2 Configuration and Schema Hygiene]].
 
 Related: [[2026-09-03 Cleanup Report]] · [[Execution Plan]] · [[ADR-006 Retire v5 authoring and the prompt library]]

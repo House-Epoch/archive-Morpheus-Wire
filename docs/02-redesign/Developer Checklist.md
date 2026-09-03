@@ -41,7 +41,7 @@ current — they are what the next person reads first.
 - [ ] **Acceptance:** `count(generating_*) == distinct projects with a non-terminal job`, checked continuously; 0 blank causes in 7 days
 - [ ] Vault: [[Project Status Derivation]] and [[Worker and Job Lifecycle]] todos closed
 
-## WP-2 Configuration and schema hygiene — Status: not started · [[WP-2 Configuration and Schema Hygiene]]
+## WP-2 Configuration and schema hygiene — Status: in progress (D.2 dead report generators done 2026-09-03) · [[WP-2 Configuration and Schema Hygiene]]
 
 - [ ] `core/settings.py` typed dataclass; worker, gateway, sidecar, persistence client, economy, storage_policy migrated to `settings()`
 - [ ] Alias readers deleted (`SCREENWIRE_*`, `MORPHEUSWIRE_SUPABASE_*`) in code, `bin/`, Dockerfile; `tests/test_no_legacy_env_names.py` passes
@@ -50,7 +50,7 @@ current — they are what the next person reads first.
 - [ ] CI `database` job (`supabase db reset` + `supabase test db`) green; `backend` depends on it
 - [ ] `pip-audit` blocking (no `continue-on-error`)
 - [ ] Clip-dialogue helpers renamed into `pipeline/media/`; `import_all` and video tests green
-- [ ] Dead report generator and `docs/tests` fallback removed from the worker
+- [x] Dead report generator and `docs/tests` fallback removed from the worker — [[Deletion Ledger]] § WP-2 D.2
 - [ ] **Acceptance:** no retired or alias name in `railway variables --json` on either service; `import_all` 0 failures
 
 ## WP-3 Sidecar retirement — Status: not started · [[Sidecar Retirement]] · [[Gate Flow Contract]]

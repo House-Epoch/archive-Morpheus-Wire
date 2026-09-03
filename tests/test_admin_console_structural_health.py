@@ -60,7 +60,7 @@ def test_structural_health_summarizes_phase_boundary_certificates() -> None:
             },
         ],
         events=[
-            {"event": "worker_pdf_report_failed", "details": {"silent_failure": True}},
+            {"event": "worker_test_report_failed", "details": {"silent_failure": True}},
             {"event": "worker_job_completed", "details": {}},
         ],
         jobs=[],

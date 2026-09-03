@@ -2,11 +2,9 @@
 """Generate the canonical ``Test_report`` — an HTML/Chromium-rendered PDF that
 mechanically records a full pipeline run for local testing.
 
-This is the rich, image-bearing companion to the text-only
-``generate_full_pipeline_outputs_log_report.py``. Both draw from the SAME
-structured intake (``observability.pipeline_intake.collect_observability``) so
-they can never disagree or develop coverage gaps. This renderer adds what a
-text PDF cannot:
+It draws from the structured intake
+(``observability.pipeline_intake.collect_observability``) so it cannot develop
+coverage gaps. It records:
 
   * every image as a scaled-down **thumbnail** (frames, cast, locations, props);
   * the narrative graph drawn as a **strawman** (skeletal node-link diagram);

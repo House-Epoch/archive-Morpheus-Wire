@@ -160,9 +160,6 @@ MID_PHASE_SYNC_INTERVAL_SECONDS = float(
 # Cap the size of completedItems we keep in payload so the JSONB row stays
 # under Supabase's 1 MiB row limit on long projects (hundreds of frames).
 MAX_COMPLETED_ITEMS = int(os.getenv("MORPHEUSWIRE_WORKER_CHECKPOINT_HISTORY") or "200")
-FULL_PIPELINE_OUTPUTS_REPORTS_ENABLED = str(
-    os.getenv("MORPHEUSWIRE_FULL_PIPELINE_OUTPUTS_REPORTS") or "0"
-).strip().lower() not in {"0", "false", "no", "off"}
 IMPROVEMENT_POLICY_VERSION = "improvement-v1"
 
 
@@ -7745,23 +7742,6 @@ async def _job_improvement_capture_decision(
     return decision
 
 
-async def _improvement_capture_still_allowed(persistence, decision: dict[str, Any]) -> bool:
-    if not decision.get("enabled"):
-        return False
-    try:
-        allowed = await persistence.rpc(
-            "morpheuswire_improvement_capture_allowed",
-            {
-                "p_user_id": decision.get("user_id"),
-                "p_consent_event_id": decision.get("consent_event_id"),
-                "p_policy_version": decision.get("policy_version"),
-            },
-        )
-        return allowed is True
-    except Exception:  # noqa: bare-except-ok
-        return False
-
-
 def _workflow_run_uuid(job: dict[str, Any], project_id: str, job_key: str) -> str:
     candidate = str(job.get("id") or "").strip()
     try:
@@ -10204,266 +10184,21 @@ async def _run_claimed_job_body(
             # own cast/prop/location reference images first; approving the
             # entity gate spawns the render for whatever is still missing.
 
-            # Generate Phase Translation Audit PDF report.
-            # The DB row write is decoupled from the PDF subprocess: even
-            # when generate_phase_comparison_report.py crashes (broken
-            # source structure, missing graph deps, timeout), the row
-            # still lands so the Reports hub reflects "this job
-            # completed" with `pdf_status`. Pre-fix the upsert was
-            # gated on returncode==0 → silent zero rows in production.
-            report_filename = f"phase_translation_audit_{job_key}_{_utc_file_stamp()}.pdf"
+            # Reports land in the project's reports/ dir, which syncs to
+            # Storage and is what the Admin Console lists.
             report_dir = project_dir / "reports"
             report_dir.mkdir(parents=True, exist_ok=True)
-            report_path = report_dir / report_filename
-            findings_summary: dict[str, Any] = {}
-            pdf_status: str = "skipped"
-            pdf_stderr_tail: str | None = None
-            try:
-                pdf_cmd = [
-                    sys.executable,
-                    str(APP_DIR / "scripts" / "generate_phase_comparison_report.py"),
-                    "--project", str(project_dir),
-                    "--output", str(report_path),
-                ]
-                proc_pdf = subprocess.run(
-                    pdf_cmd,
-                    capture_output=True,
-                    text=True,
-                    timeout=300,
-                )
-                if proc_pdf.returncode == 0 and report_path.exists():
-                    pdf_status = "ok"
-                    for line in proc_pdf.stderr.splitlines():
-                        if "Findings:" in line:
-                            findings_summary["raw"] = line.strip()
-                            break
-                    log_event(
-                        LOGGER,
-                        logging.INFO,
-                        "worker_pdf_report_generated",
-                        project_id=project_id,
-                        job_key=job_key,
-                        report_path=str(report_path),
-                    )
-                else:
-                    pdf_status = "failed"
-                    pdf_stderr_tail = (proc_pdf.stderr or "")[-500:] or None
-                    log_event(
-                        LOGGER,
-                        logging.WARNING,
-                        "worker_pdf_report_failed",
-                        project_id=project_id,
-                        job_key=job_key,
-                        returncode=proc_pdf.returncode,
-                        stderr=pdf_stderr_tail,
-                    )
-            except subprocess.TimeoutExpired:
-                pdf_status = "timeout"
-                log_event(
-                    LOGGER,
-                    logging.WARNING,
-                    "worker_pdf_report_timeout",
-                    project_id=project_id,
-                    job_key=job_key,
-                )
-            except Exception as _pdf_exc:
-                pdf_status = "exception"
-                pdf_stderr_tail = str(_pdf_exc)[:500]
-                log_event(
-                    LOGGER,
-                    logging.WARNING,
-                    "worker_pdf_report_exception",
-                    project_id=project_id,
-                    job_key=job_key,
-                    error=str(_pdf_exc),
-                )
-
-            # Always upsert the report row on phase completion. The
-            # report_path points to the file even when PDF gen failed
-            # (the file may be partial / absent — operators can tell
-            # from pdf_status). Putting the row down means the Reports
-            # hub finally accumulates per-completed-job rows instead
-            # of staying perpetually empty.
-            findings_summary["pdf_status"] = pdf_status
-            if pdf_stderr_tail:
-                findings_summary["pdf_stderr_tail"] = pdf_stderr_tail
-            try:
-                await persistence.insert_pipeline_report(
-                    project_id=project_id,
-                    job_key=job_key,
-                    phase_completed=target_phase,
-                    report_path=str(report_path.relative_to(project_dir)),
-                    report_kind="phase_translation_audit",
-                    findings_summary=findings_summary,
-                    local_pdf_path=report_path if pdf_status == "ok" and report_path.exists() else None,
-                )
-            except Exception as _row_exc:  # pragma: no cover — best-effort
-                log_event(
-                    LOGGER,
-                    logging.WARNING,
-                    "worker_pdf_report_row_write_failed",
-                    project_id=project_id,
-                    job_key=job_key,
-                    error=str(_row_exc),
-                )
-
-            if (
-                FULL_PIPELINE_OUTPUTS_REPORTS_ENABLED
-                and await _improvement_capture_still_allowed(
-                    persistence,
-                    improvement_capture_decision or {},
-                )
-            ):
-                full_report_filename = f"full_pipeline_outputs_log_{job_key}_{_utc_file_stamp()}.pdf"
-                full_report_path = report_dir / full_report_filename
-                full_findings_summary: dict[str, Any] = {
-                    "beta_observability_enabled": bool(full_observability_enabled),
-                    "raw_api_capture_enabled": bool(full_observability_enabled),
-                }
-                full_pdf_status = "skipped"
-                full_pdf_stderr_tail: str | None = None
-                events_json_path = report_dir / f"full_pipeline_outputs_{job_key}_events.json"
-                api_json_path = report_dir / f"full_pipeline_outputs_{job_key}_api_calls.json"
-                try:
-                    event_rows = await persistence.select_rows(
-                        "morpheuswire_pipeline_events",
-                        filters={
-                            "project_id": f"eq.{project_id}",
-                            "order": "created_at.asc",
-                            "limit": "1000",
-                        },
-                        columns="id,project_id,job_key,event,level,phase,message,error_type,details,agent_context,created_at",
-                    )
-                    event_rows = [
-                        row
-                        for row in event_rows
-                        if not row.get("job_key") or str(row.get("job_key")) == job_key
-                    ]
-                except Exception:  # noqa: bare-except-ok
-                    event_rows = []
-                try:
-                    api_rows = await persistence.select_rows(
-                        "morpheuswire_api_call_logs",
-                        filters={
-                            "project_id": f"eq.{project_id}",
-                            "job_key": f"eq.{job_key}",
-                            "order": "created_at.asc",
-                            "limit": "1000",
-                        },
-                        columns=(
-                            "id,project_id,job_key,provider,api_name,method,endpoint,"
-                            "status_code,success,latency_ms,request_id,error_type,"
-                            "error_message,raw_payload_captured,created_at"
-                        ),
-                    )
-                except Exception:  # noqa: bare-except-ok
-                    api_rows = []
-                try:
-                    events_json_path.write_text(json.dumps(event_rows, default=str), encoding="utf-8")
-                    api_json_path.write_text(json.dumps(api_rows, default=str), encoding="utf-8")
-                    full_pdf_cmd = [
-                        sys.executable,
-                        str(APP_DIR / "scripts" / "generate_full_pipeline_outputs_log_report.py"),
-                        "--project", str(project_dir),
-                        "--project-id", project_id,
-                        "--job-key", job_key,
-                        "--events-json", str(events_json_path),
-                        "--api-logs-json", str(api_json_path),
-                        "--output", str(full_report_path),
-                    ]
-                    proc_full_pdf = subprocess.run(
-                        full_pdf_cmd,
-                        capture_output=True,
-                        text=True,
-                        timeout=300,
-                    )
-                    if proc_full_pdf.returncode == 0 and full_report_path.exists():
-                        full_pdf_status = "ok"
-                        with suppress(Exception):
-                            parsed = json.loads((proc_full_pdf.stdout or "{}").strip() or "{}")
-                            if isinstance(parsed, dict):
-                                full_findings_summary.update(parsed)
-                        log_event(
-                            LOGGER,
-                            logging.INFO,
-                            "worker_full_pipeline_outputs_report_generated",
-                            project_id=project_id,
-                            job_key=job_key,
-                            report_path=str(full_report_path),
-                        )
-                    else:
-                        full_pdf_status = "failed"
-                        full_pdf_stderr_tail = (proc_full_pdf.stderr or "")[-500:] or None
-                        log_event(
-                            LOGGER,
-                            logging.WARNING,
-                            "worker_full_pipeline_outputs_report_failed",
-                            project_id=project_id,
-                            job_key=job_key,
-                            returncode=proc_full_pdf.returncode,
-                            stderr=full_pdf_stderr_tail,
-                        )
-                except subprocess.TimeoutExpired:
-                    full_pdf_status = "timeout"
-                    log_event(
-                        LOGGER,
-                        logging.WARNING,
-                        "worker_full_pipeline_outputs_report_timeout",
-                        project_id=project_id,
-                        job_key=job_key,
-                    )
-                except Exception as _full_pdf_exc:
-                    full_pdf_status = "exception"
-                    full_pdf_stderr_tail = str(_full_pdf_exc)[:500]
-                    log_event(
-                        LOGGER,
-                        logging.WARNING,
-                        "worker_full_pipeline_outputs_report_exception",
-                        project_id=project_id,
-                        job_key=job_key,
-                        error=str(_full_pdf_exc),
-                    )
-                full_findings_summary["pdf_status"] = full_pdf_status
-                if full_pdf_stderr_tail:
-                    full_findings_summary["pdf_stderr_tail"] = full_pdf_stderr_tail
-                try:
-                    await persistence.insert_pipeline_report(
-                        project_id=project_id,
-                        job_key=job_key,
-                        phase_completed=target_phase,
-                        report_path=str(full_report_path.relative_to(project_dir)),
-                        report_kind="full_pipeline_outputs_log",
-                        findings_summary=full_findings_summary,
-                        local_pdf_path=full_report_path if full_pdf_status == "ok" and full_report_path.exists() else None,
-                    )
-                except Exception as _full_row_exc:  # pragma: no cover - best-effort
-                    log_event(
-                        LOGGER,
-                        logging.WARNING,
-                        "worker_full_pipeline_outputs_report_row_write_failed",
-                        project_id=project_id,
-                        job_key=job_key,
-                        error=str(_full_row_exc),
-                    )
 
             # Canonical Test_report (HTML/Chromium: thumbnails, strawman graph,
             # per-frame INPUT refs + prompt, directional-engine ops, and the
-            # Stage-2 agent-to-agent REP wave). DUAL OUTPUT, same report:
-            #   - HOSTED/web deploy -> write into the project's reports/ dir and
-            #     register via insert_pipeline_report(report_kind="test_report")
-            #     so the Admin Console "Reports" tab surfaces it.
-            #   - LOCAL run -> drop under docs/tests/ so every localhost live-API
-            #     run leaves a timestamped PDF on disk.
+            # Stage-2 agent-to-agent REP wave). Written into the project's
+            # reports/ dir and registered via
+            # insert_pipeline_report(report_kind="test_report") so the Admin
+            # Console "Reports" tab surfaces it; reports/ syncs to Storage.
             # Best-effort subprocess + fail-safe: a Chromium crash never takes
             # down the worker loop.
             try:
-                _hosted = _hosted_worker_runtime_detected()
-                if _hosted:
-                    _tr_dir = report_dir  # project reports/ (synced + admin-console visible)
-                else:
-                    _tr_dir = APP_DIR / "docs" / "tests"
-                _tr_dir.mkdir(parents=True, exist_ok=True)
-                test_report_path = _tr_dir / f"Test_report_{job_key}_{_utc_file_stamp()}.pdf"
+                test_report_path = report_dir / f"Test_report_{job_key}_{_utc_file_stamp()}.pdf"
                 test_report_cmd = [
                     sys.executable,
                     str(APP_DIR / "scripts" / "generate_test_report.py"),
@@ -10490,7 +10225,6 @@ async def _run_claimed_job_body(
                         project_id=project_id,
                         job_key=job_key,
                         report_path=str(test_report_path),
-                        destination="admin_console" if _hosted else "docs/tests",
                     )
                 else:
                     log_event(
@@ -10502,28 +10236,26 @@ async def _run_claimed_job_body(
                         returncode=proc_test_report.returncode,
                         stderr=(proc_test_report.stderr or "")[-500:] or None,
                     )
-                # On the hosted/web path, register the report so the Admin Console
-                # lists it (mirrors the full_pipeline_outputs_log registration).
-                if _hosted:
-                    try:
-                        await persistence.insert_pipeline_report(
-                            project_id=project_id,
-                            job_key=job_key,
-                            phase_completed=target_phase,
-                            report_path=str(test_report_path.relative_to(project_dir)),
-                            report_kind="test_report",
-                            findings_summary={"render": "html_chromium"},
-                            local_pdf_path=test_report_path if _tr_ok else None,
-                        )
-                    except Exception as _tr_row_exc:  # noqa: bare-except-ok - registration is best-effort
-                        log_event(
-                            LOGGER,
-                            logging.WARNING,
-                            "worker_test_report_row_write_failed",
-                            project_id=project_id,
-                            job_key=job_key,
-                            error=str(_tr_row_exc),
-                        )
+                # Register the report so the Admin Console lists it.
+                try:
+                    await persistence.insert_pipeline_report(
+                        project_id=project_id,
+                        job_key=job_key,
+                        phase_completed=target_phase,
+                        report_path=str(test_report_path.relative_to(project_dir)),
+                        report_kind="test_report",
+                        findings_summary={"render": "html_chromium"},
+                        local_pdf_path=test_report_path if _tr_ok else None,
+                    )
+                except Exception as _tr_row_exc:  # noqa: bare-except-ok - registration is best-effort
+                    log_event(
+                        LOGGER,
+                        logging.WARNING,
+                        "worker_test_report_row_write_failed",
+                        project_id=project_id,
+                        job_key=job_key,
+                        error=str(_tr_row_exc),
+                    )
             except subprocess.TimeoutExpired:
                 log_event(
                     LOGGER,
