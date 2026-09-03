@@ -5,7 +5,7 @@ this module's keys and layout.  Keeping the contract outside the image handler
 prevents a media implementation detail from becoming the only source of truth
 for persisted artifacts.
 
-Northstar (Morpheuswire.io.md location_reference_handler):
+Northstar (docs/00-overview/Product Outline.md location_reference_handler):
   * Product photo tour is a **21:9 / 2×3 even-celled** grid.
   * Cell keys are Story Atom six-direction view slices used by
     ``frame.camera_facing_direction``:
@@ -21,7 +21,7 @@ from typing import Any, Iterable, Mapping
 
 
 LOCATION_GRID_CONTRACT_VERSION = "1.1"
-# Product default — Morpheuswire.io.md location_reference_handler.
+# Product default — docs/00-overview/Product Outline.md location_reference_handler.
 SPATIAL_TOUR_2X3 = "spatial_tour_2x3"
 PHOTO_TOUR_2X3 = SPATIAL_TOUR_2X3  # alias
 SHOT_SPECTRUM_3X3 = "shot_spectrum_3x3"  # legacy

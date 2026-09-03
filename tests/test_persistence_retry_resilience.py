@@ -337,22 +337,6 @@ def test_storage_5xx_is_not_double_wrapped_by_the_reread_path(
 # ---------------------------------------------------------------------------
 
 
-def test_nonessential_sync_rel_classification() -> None:
-    assert is_nonessential_sync_rel("frames/ref_packs/f_028/previous_1.jpg")
-    assert is_nonessential_sync_rel("video/ref_packs/f_004/prompt_sheet_video.png")
-    assert is_nonessential_sync_rel("reports/phase_5_report.json")
-    assert is_nonessential_sync_rel("logs/pipeline_events.jsonl")
-    # Everything load-bearing stays fatal.
-    assert not is_nonessential_sync_rel("graph/narrative_graph.json")
-    assert not is_nonessential_sync_rel("project_manifest.json")
-    assert not is_nonessential_sync_rel("frames/composed/f_028_gen.png")
-    assert not is_nonessential_sync_rel("frames/prompts/f_028_image.json")
-    assert not is_nonessential_sync_rel("cast/composites/cast_mei.png")
-    assert not is_nonessential_sync_rel("video/clips/f_028.mp4")
-    assert not is_nonessential_sync_rel("creative_output/manifest.md")
-    assert not is_nonessential_sync_rel("source_files/onboarding_config.json")
-
-
 def _sync_tree_client(monkeypatch, handler) -> SupabasePersistence:
     client = _no_sleep_client(monkeypatch, handler, cls=SupabasePersistence)
 

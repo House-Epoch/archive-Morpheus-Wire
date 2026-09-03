@@ -185,7 +185,7 @@ class ResolutionSpec(BaseModel):
 # bump quality post-hoc when needed.
 #
 # Nano Banana 2 Lite and Pro accept the literal string "1K" in their
-# `resolution` parameter — see docs/AGENT_READ_HERE_FIRST/replicate_nano-banana-{2,pro}.md.
+# `resolution` parameter — see docs/01-architecture/Media Layer.md (provider routes).
 # The cast/prop lane keeps a portrait aspect
 # ratio because square full-body prompts tend to produce turnarounds or
 # contact sheets instead of one isolated character.
@@ -200,7 +200,7 @@ RESOLUTION_SPECS: dict[str, ResolutionSpec] = {
     # alone. Resolution matches the frame lane so the edited frame is still a
     # usable r2v conditioning image.
     "image_edit": ResolutionSpec(resolution="1K"),
-    # location_grid (Morpheuswire.io.md): product tour is 21:9 / 2×3 even cells.
+    # location_grid (docs/00-overview/Product Outline.md): product tour is 21:9 / 2×3 even cells.
     # Call site may still override for legacy spectrum/cardinal modes.
     "location_grid": ResolutionSpec(aspect_ratio="21:9", resolution="1K"),
     "frame": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),

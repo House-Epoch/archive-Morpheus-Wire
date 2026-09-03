@@ -1,0 +1,94 @@
+---
+aliases: [story atom runner, vendor subprocess, storyatom adapter]
+tags: [type/concept, area/pipeline, project/morpheus-wire, project/story-atom]
+updated: 2026-09-03
+source: pipeline/storyatom/adapter.py · pipeline/ensemble/worker_bridge.py · vendors/STORY_ATOM_REF · scripts/restore_story_atom.sh
+---
+# Story Atom Runner
+
+Story Atom is the only story model. It is a separate private repository,
+vendored as the git submodule `vendors/story_atom` and pinned by one file,
+`vendors/STORY_ATOM_REF`. Morpheus Wire never imports it. It **spawns** it:
+
+```text
+python -m storyatom <subcommand> …      cwd = vendors/story_atom
+env STORYATOM_SANDBOX_ROOT = <project_dir>/story_atom   (absolute)
+env XAI_API_KEY, DEEPSEEK_API forwarded by name; nothing else
+```
+
+`pipeline/storyatom/adapter.py` (`SubprocessStoryAtomEngine`) owns the spawn,
+the streamed stdout/stderr, a heartbeat that emits `[ACTIVITY]` markers so the
+worker's stall watchdog sees authoring progress, an idle-deadline timeout, and
+the retry checkpoint that lets a timed-out run resume at the unfinished wave.
+
+## Subcommands Morpheus uses
+
+| Subcommand | When |
+|---|---|
+| `intake <files…> --name --project-id [--scope] [--expand-prompt]` | project creation: sources, pitch, reference images |
+| `run --project <id> --waves <w…> --gate none` | every authoring stage |
+| `package --project <id>` | produce the generation packages (render manifests) |
+| `revision --project <id> [--scope]` | the authoring revision Morpheus fences paid work against |
+
+Morpheus drives **waves**, not the vendor's phase names:
+
+```text
+EXPAND_PROMPT_WAVE  0.5
+STAGE1 (outline)    1, 2, 2.2, 2.5, 2.7, 3, 3.2, 3.4, 3.5   stops before the cut
+STAGE3 (scenes)     4, 5           trailer: 4 only
+STAGE4 (frames)     6, 7, 8        comic: 7, 8 (pages, no frame wave)
+VIDEO               9, 10, 11      clip planner · acting · motion
+```
+
+Scope decides which waves run (`_SCOPE_STAGE_WAVES` in the adapter):
+feature-length / short-film, trailer, comic.
+
+## The sandbox Morpheus reads
+
+Inside `<project_dir>/story_atom/<slug>/`:
+
+| Path | Role |
+|---|---|
+| `store.db` | **authoritative** authored graph (SQLite). Stages 3, 4 and video refuse to resume without it. Uploaded to Storage at terminal worker sync. |
+| `graph/project_graph.json`, `project_graph.<scope>.json` | read projections of the store; the scope-suffixed file carries the media leaves |
+| `graph/generation_packages*.json` | **the handoff**: what to render, with prompts, inputs and `provider_ready` flags |
+| `graph/production_state.json` | **Morpheus-owned** render state keyed by Story Atom cid (never authored by the vendor) |
+| `usage.json`, `agents/**/*.usage.json` | provider usage harvested into cost rows |
+| `agents/`, `map/` | reasoning trail; never hydrated to the web tier |
+
+The media leaves that handlers read are `image_<picture>`, `sound_<picture>`,
+`video_<picture>` under `media_<picture>` for every `frame_`/`panel_`. See
+[[Media Layer]] for the leaf → handler binding.
+
+## Exit code contract ([[Reliability Contract]] rule 4)
+
+| Exit | Meaning | Class |
+|---|---|---|
+| 0 | success | — |
+| 2 | authoring problem the vendor named (`problem [agent] …` lines) | `needs_input`, message = the problem lines |
+| 75 | authoring revision changed mid-job | replan and requeue once |
+| 124 | subprocess watchdog | `retry_transient` from the wave checkpoint |
+| other | crash; stderr excerpt persisted on the job row | classified, never "unknown" |
+
+## Pin discipline
+
+- `vendors/STORY_ATOM_REF` is the single source of truth. The submodule gitlink
+  must equal it (`tests/test_story_atom_vendor_pin.py`).
+- The image restores the pin at build time (`scripts/restore_story_atom.sh`),
+  runs `compileall` under the image's interpreter, and stamps `.story_atom_ref`.
+- `bin/start-service.sh` refuses to boot on stamp ≠ pin.
+- `GET /version` reports `storyAtomRef`, `storyAtomPinnedRef`, `storyAtomPinMatches`.
+- A Railway `STORY_ATOM_REF` variable overrides the file. Keep it unset.
+- Python 3.12 everywhere; 3.11 rejects f-string syntax Story Atom uses.
+
+Bumping: [[Vendor Pin Bump]].
+
+## What was removed on 2026-09-03
+
+The v5 `NarrativeGraphV5` copy, the `translate` bridge that wrote it, the v3
+`GraphStore`, the in-process ensemble authoring engine, the Stage 0–7
+orchestrator, and the SpatialLang / native3d previz lane. Story Atom's graph
+is read directly through `pipeline/storyatom/graph_handle.py`; nothing
+translates it into a second model. [[Deletion Ledger]] lists every file.
+
+Related: [[Worker and Job Lifecycle]] · [[Media Layer]] · [[Vendor Pin Bump]]

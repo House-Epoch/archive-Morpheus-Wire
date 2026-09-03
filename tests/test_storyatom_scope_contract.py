@@ -16,7 +16,6 @@ from typing import Any
 import pytest
 
 from pipeline.storyatom.adapter import WIRE_SCOPE_TO_STORYATOM, stage_phases
-from pipeline.storyatom.translate import _atmosphere_text
 
 
 VENDOR = Path(__file__).resolve().parents[1] / "vendors" / "story_atom"
@@ -129,41 +128,3 @@ def test_all_vendor_scopes_have_stage_plans() -> None:
             assert "6" in s4
 
 
-@_SKIP
-def test_every_declared_atmosphere_channel_reaches_the_prompt() -> None:
-    """`atmosphere` is an object now; no channel may be silently dropped."""
-    rendered = _atmosphere_text(
-        {
-            "life": "dockhands haul nets",
-            "mood": "tense",
-            "light": "sodium yellow",
-            "weather": "fine rain",
-            "sound": "gulls",
-            "palette": "slate and rust",
-            "tone": "noir",
-            "register": "gritty",
-            "genre": "mystery",
-            "season": "late autumn",
-            "sensory_motifs": ["salt", "oil"],
-            "tension": {"emotional": "held breath", "pace": "slow"},
-            "time_of_day": "night",
-            "inherited_from": "world",
-        }
-    )
-    for fragment in (
-        "life:",
-        "mood:",
-        "light:",
-        "weather:",
-        "sound:",
-        "palette:",
-        "tone:",
-        "register:",
-        "genre:",
-        "season:",
-        "sensory motifs:",
-        "tension:",
-    ):
-        assert fragment in rendered
-    assert "time_of_day" not in rendered
-    assert "inherited_from" not in rendered

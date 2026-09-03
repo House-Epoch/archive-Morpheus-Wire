@@ -270,7 +270,7 @@ def _replicate_cost_shape(
     1-4MP for p-image-upscale, 1-second for grok-imagine-video); this
     helper scales it to the actual billable quantity.
 
-    Reference: docs/AGENT_READ_HERE_FIRST/replicate_*.md for the exact
+    Reference: docs/01-architecture/Media Layer.md (provider routes) for the exact
     resolution/price tiers.
     """
     lowered = (model or "").lower()

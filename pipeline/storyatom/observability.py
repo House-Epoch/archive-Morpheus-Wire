@@ -15,7 +15,7 @@ import hashlib
 import json
 import logging
 import re
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +24,35 @@ from pipeline.storyatom.adapter import storyatom_project_id
 
 logger = logging.getLogger(__name__)
 
+
+
+@dataclass(frozen=True, slots=True)
+class AgentCall:
+    """One priced provider call harvested from a Story Atom usage file.
+
+    Lived in the retired ensemble runner until 2026-09-03; the usage harvest is
+    its only remaining consumer, so the record lives with the harvester.
+    """
+
+    sequence: int
+    role: str
+    schema: str
+    stack_hash: str
+    model: str
+    attempt: int = 1
+    contract_accepted: bool = True
+    downstream_validation: str = "not_recorded"
+    output_artifact_path: str = ""
+    output_sha256: str = ""
+    input_tokens: int = 0
+    output_tokens: int = 0
+    reasoning_tokens: int = 0
+    cached_input_tokens: int = 0
+    total_tokens: int = 0
+    estimated_cost_usd: float = 0.0
+    provider_reported_cost_usd: float | None = None
+    cost_source: str = "unavailable"
+    response_id: str = ""
 
 def usage_path(project_dir: Path | str, *, project_id: str | None = None) -> Path:
     root = Path(project_dir).resolve()
@@ -466,8 +495,6 @@ def call_to_agent_call(
 ) -> Any:
     """Map one storyatom.usage/v3 call row to an ensemble :class:`AgentCall`."""
 
-    # Deferred import avoids runner <-> storyatom.observability cycles.
-    from pipeline.ensemble.runner import AgentCall
 
     raw_role = str(raw.get("role") or f"storyatom_{index}")
     role, schema = _role_and_schema(raw_role)
@@ -769,7 +796,6 @@ def harvest_storyatom_usage(
     resume runs do not double-count.
     """
 
-    from pipeline.ensemble.runner import AgentCall
 
     root = Path(project_dir).resolve()
     usage = load_usage(root, project_id=project_id)

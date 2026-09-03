@@ -22,7 +22,7 @@ _PIPELINE_EVENTS_MAX_DETAILS_LEN = 4000
 def _enrich_event_details_with_trace(details: dict[str, Any]) -> dict[str, Any]:
     enriched = dict(details)
     try:
-        bundle = importlib.import_module("pipeline.graph.api").trace_fields()
+        bundle = importlib.import_module("core.correlation").trace_fields()
     except Exception:
         bundle = {}
     if any(bundle.get(key) for key in ("correlation_id", "traceparent")):

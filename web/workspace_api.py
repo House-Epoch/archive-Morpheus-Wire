@@ -215,6 +215,5 @@ from web.workspace_graph import (
     load_review_entity_changes,
     patch_graph_node,
     record_review_entity_change,
-    save_graph,
 )
 from web.workspace_graph_data import load_workspace_graph_data as _graph_data

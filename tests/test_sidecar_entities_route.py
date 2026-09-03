@@ -184,6 +184,10 @@ def _client_for(
         if side_effects is not None:
             side_effects.append(("context", None))
 
+    async def sync_story_atom_graph_edit(_project_dir: Path) -> None:
+        if side_effects is not None:
+            side_effects.append(("graph", None))
+
     async def ensure_pipeline_catchup(project_id: str) -> None:
         if side_effects is not None:
             side_effects.append(("catchup", project_id))
@@ -208,6 +212,7 @@ def _client_for(
                 attach_entity_image=attach_entity_image,
                 attach_entity_state_image=attach_entity_state_image,
                 sync_project_asset_if_needed=sync_project_asset,
+                sync_story_atom_graph_edit=sync_story_atom_graph_edit,
                 delete_stale_project_assets_if_needed=delete_stale_project_assets,
                 queue_execution_enabled=lambda: queue_enabled,
                 active_queue_jobs=get_active_jobs,
@@ -258,7 +263,11 @@ def test_entities_read_and_create_delegate_to_graph_and_return_created_entity(tm
             "ui_create",
         )
     ]
-    assert side_effects == [("context", None), ("catchup", "project-a")]
+    assert side_effects == [
+        ("graph", None),
+        ("context", None),
+        ("catchup", "project-a"),
+    ]
 
 
 def test_entity_update_maps_cast_metadata_to_patch_fields(tmp_path: Path) -> None:

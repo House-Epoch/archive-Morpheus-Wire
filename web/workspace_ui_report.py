@@ -101,7 +101,7 @@ def _artifact_stats(project_dir: Path, graph: dict[str, Any], manifest: dict[str
     # Pre-graph (phase 1 skeleton) projects have frames only in frame_intent.json.
     # Without this fallback the UI/admin counters stay at 0 despite a valid skeleton.
     frame_count = max(graph_frame_count, manifest_frame_count, frame_intent_count)
-    # Direct graph-v5 owns the authored frame count. Do not retain a stale
+    # Story Atom owns the authored frame count. Do not retain a stale
     # legacy six-per-beat expectation after Story Atom phase 3 clears frames.
     expected_frame_count = (
         frame_count
@@ -138,10 +138,9 @@ def _artifact_stats(project_dir: Path, graph: dict[str, Any], manifest: dict[str
             or (project_dir / "creative_output" / "manifest.md").exists()
         ),
         "hasCreativeOutput": (project_dir / "creative_output" / "creative_output.md").exists(),
-        "hasGraph": (
-            (project_dir / "graph" / "narrative_graph.json").exists()
-            or (project_dir / "graph" / "narrative_graph.v5.json").exists()
-        ),
+        # A Story Atom graph the projection could actually read, not a file on
+        # disk: the graph lives inside the vendor sandbox, not at a fixed path.
+        "hasGraph": bool(graph.get("cast") or graph.get("scenes") or graph.get("frames")),
         "scriptReady": script_ready,
         "hasDialogue": (project_dir / "dialogue.json").exists(),
         "castReferenceCount": cast_reference_count,

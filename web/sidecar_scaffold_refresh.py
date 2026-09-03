@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from core.storage_policy import require_cloud_project_storage, supabase_configured
 
 SCAFFOLD_REFRESH_TTL_SECONDS = max(
     0.5,
@@ -34,6 +35,36 @@ SCAFFOLD_OVERLAY_TIMEOUT_SECONDS = max(
     1.0,
     float(os.environ.get("MORPHEUSWIRE_SCAFFOLD_OVERLAY_TIMEOUT_SECONDS", "10") or 10),
 )
+
+
+def _local_scaffold_present(
+    single_project_dir: Path | None,
+    projects_root: Path,
+    project_id: str,
+) -> bool:
+    """True when a previously hydrated scaffold for the project is on this disk.
+
+    A failed refresh may then serve that copy (stale by at most one TTL, never
+    invented) while the failure stays uncached so the next poll retries.
+    """
+    candidates: list[Path] = []
+    if single_project_dir is not None:
+        candidates.append(single_project_dir)
+    else:
+        candidates.append(projects_root / project_id)
+        try:
+            candidates.extend(
+                child / project_id for child in projects_root.iterdir() if child.is_dir()
+            )
+        except OSError:
+            pass
+    for candidate in candidates:
+        try:
+            if (candidate / "project_manifest.json").is_file():
+                return True
+        except OSError:
+            continue
+    return False
 
 
 @dataclass
@@ -61,6 +92,7 @@ async def refresh_project_scaffold(
     logger: logging.Logger | None = None,
 ) -> None:
     """Hydrate small project files and overlay indexed asset pointers."""
+    cloud_required = require_cloud_project_storage() and supabase_configured()
     if single_project_dir is not None and not spawn_owner_user_id:
         # Flat-layout local runs (project dir directly under projects_root)
         # have no cloud counterpart to refresh from — keep the historical
@@ -80,6 +112,8 @@ async def refresh_project_scaffold(
         )
     persistence = get_assets_persistence(http_client)
     if persistence is None:
+        if cloud_required:
+            raise RuntimeError("Supabase persistence is required to refresh a web project")
         return
     effective_projects_root = single_project_dir.parent if single_project_dir is not None else projects_root
     now = monotonic()
@@ -98,9 +132,9 @@ async def refresh_project_scaffold(
         last = state.refreshed_at.get(project_id)
         if not force and last is not None and now - last < ttl_seconds:
             return
-        state.refreshed_at[project_id] = monotonic()
 
     log = logger or logging.getLogger("ScaffoldRefresh")
+    refresh_completed = False
     try:
         await asyncio.wait_for(
             persistence.hydrate_project_tree(
@@ -125,6 +159,13 @@ async def refresh_project_scaffold(
                 "timeout_seconds": hydrate_timeout_seconds,
             },
         )
+        if cloud_required and not _local_scaffold_present(
+            single_project_dir, projects_root, project_id
+        ):
+            raise RuntimeError(
+                f"Supabase scaffold hydrate timed out for {project_id} "
+                "and no hydrated scaffold exists on this pod"
+            )
     except Exception as exc:
         log.warning(
             "Scaffold refresh failed for %s: %s",
@@ -132,6 +173,10 @@ async def refresh_project_scaffold(
             exc,
             extra={"event": "scaffold_refresh_failed", "project_id": project_id},
         )
+        if cloud_required and not _local_scaffold_present(
+            single_project_dir, projects_root, project_id
+        ):
+            raise
 
     try:
         await asyncio.wait_for(
@@ -142,6 +187,7 @@ async def refresh_project_scaffold(
             ),
             timeout=overlay_timeout_seconds,
         )
+        refresh_completed = True
     except asyncio.TimeoutError:
         log.warning(
             "Asset-index overlay exceeded %.1fs for %s; serving hydrated scaffold",
@@ -153,6 +199,10 @@ async def refresh_project_scaffold(
                 "timeout_seconds": overlay_timeout_seconds,
             },
         )
+        if cloud_required:
+            raise RuntimeError(
+                f"Supabase asset-index overlay timed out for {project_id}"
+            )
     except Exception as exc:
         log.warning(
             "Asset-index overlay failed for %s: %s",
@@ -160,9 +210,15 @@ async def refresh_project_scaffold(
             exc,
             extra={"event": "asset_index_overlay_failed", "project_id": project_id},
         )
+        if cloud_required:
+            raise
     finally:
         # The TTL measures freshness from completion, not from the instant the
         # refresh began. A 20-35s cold hydrate stamped at entry was already
         # expired when it returned, so the next 15s UI poll immediately began
         # another full refresh and starved ordinary Output/workers requests.
-        state.refreshed_at[project_id] = monotonic()
+        # Failed required refreshes are deliberately not cached. A later
+        # request must retry the cloud authority rather than serve a local
+        # snapshot under a misleading freshness TTL.
+        if refresh_completed:
+            state.refreshed_at[project_id] = monotonic()

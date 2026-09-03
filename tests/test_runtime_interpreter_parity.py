@@ -1,4 +1,4 @@
-"""One interpreter everywhere (docs/Architecture/PIPELINE_RELIABILITY.md rule 7).
+"""One interpreter everywhere (docs/01-architecture/Reliability Contract.md rule 7).
 
 Live 2026-08-23 lost two ``atom_outline`` jobs to ``SyntaxError: f-string
 expression part cannot include a backslash``: the vendored Story Atom code was

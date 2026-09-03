@@ -40,17 +40,6 @@ def test_withholding_the_ceremony_keeps_the_graph_writers() -> None:
     assert "update_graph_nodes" in names
 
 
-def test_withholding_the_ceremony_keeps_the_render_tools() -> None:
-    """A gate edit may still legitimately ask for a re-render.
-
-    Those carry their own spend gate, so removing the plan tools does not
-    remove the money control.
-    """
-    names = _names(allow_plan_ceremony=False)
-    assert "regenerate_frame_image" in names
-    assert "update_entity_reference_and_propagate" in names
-
-
 def test_read_only_tools_never_include_mutators_either() -> None:
     """The two flags compose rather than interfering."""
     names = _names(allow_mutations=False, allow_plan_ceremony=False)

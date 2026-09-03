@@ -22,7 +22,6 @@ from pipeline.ensemble.spend import (
     spend_authorization_rel_path,
     stage_spend_required,
 )
-from pipeline.graph.v5.models import NarrativeGraphV5
 
 
 MediaStage = Literal["references", "frames", "clips", "pages"]
@@ -103,24 +102,7 @@ async def _publish_spend_records(
             ) from _upload_error
 
 
-def _graph(project_dir: Path) -> NarrativeGraphV5 | None:
-    from pipeline.storyatom.graph_handle import open_story_atom_graph
-
-    if open_story_atom_graph(project_dir).ready:
-        return None
-    path = project_dir / "graph" / "narrative_graph.v5.json"
-    try:
-        return NarrativeGraphV5.model_validate_json(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        # Story Atom is attempted by every spend helper before this compatibility
-        # graph is used. Returning None keeps an unreadable translated copy from
-        # blocking a valid authoring graph; the planner still raises if neither
-        # source can price the stage.
-        return None
-
-
 def _dirty_scope(
-    graph: NarrativeGraphV5 | None,
     project_dir: Path,
     stage: MediaStage,
     *,
@@ -128,21 +110,16 @@ def _dirty_scope(
 ) -> tuple[bool, tuple[str, ...] | None]:
     """(nothing_to_render, only) for a dirtyOnly plan request.
 
-    ``only=None`` with rendering pending means the runtime will degrade to
-    the full operation (legacy invalidation rows with an empty graph
-    ledger), so the full-stage plan is the one it will demand.
+    Story Atom always answers with an explicit id set (possibly empty) or
+    raises, so an empty scope is the whole "nothing to render" signal.
     """
     only = dirty_only_scope(
-        graph,
+        None,
         stage,
         multi_frame_r2v_verified=multi_frame_r2v_verified,
         project_dir=project_dir,
     )
-    if only is not None:
-        return (not only, only)
-    from pipeline.graph.v5.invalidation import legacy_rows_present
-
-    return (not legacy_rows_present(project_dir, stage), None)
+    return (not only, only)
 
 
 def _public_plan(plan: Any) -> dict[str, Any]:
@@ -172,10 +149,9 @@ def create_media_spend_router(deps: MediaSpendRouteDependencies) -> APIRouter:
         dirty_only: bool = False,
     ) -> dict[str, Any]:
         project_dir = deps.assert_project(project_id)
-        graph = _graph(project_dir)
         try:
             if not stage_spend_required(
-                graph,
+                None,
                 stage,
                 multi_frame_r2v_verified=multi_frame_r2v_verified,
                 project_dir=project_dir,
@@ -187,7 +163,6 @@ def create_media_spend_router(deps: MediaSpendRouteDependencies) -> APIRouter:
             only: tuple[str, ...] | None = None
             if dirty_only:
                 nothing, only = _dirty_scope(
-                    graph,
                     project_dir,
                     stage,
                     multi_frame_r2v_verified=multi_frame_r2v_verified,
@@ -195,7 +170,7 @@ def create_media_spend_router(deps: MediaSpendRouteDependencies) -> APIRouter:
                 if nothing:
                     return {"plan": None, "spendRequired": False}
             plan = build_spend_plan(
-                graph,
+                None,
                 stage,
                 multi_frame_r2v_verified=multi_frame_r2v_verified,
                 project_dir=project_dir,
@@ -217,11 +192,9 @@ def create_media_spend_router(deps: MediaSpendRouteDependencies) -> APIRouter:
         if not actor_id:
             raise HTTPException(status_code=401, detail="Authentication is required")
         try:
-            graph = _graph(project_dir)
             only: tuple[str, ...] | None = None
             if req.dirtyOnly:
                 nothing, only = _dirty_scope(
-                    graph,
                     project_dir,
                     req.stage,
                     multi_frame_r2v_verified=req.multiFrameR2vVerified,
@@ -231,7 +204,7 @@ def create_media_spend_router(deps: MediaSpendRouteDependencies) -> APIRouter:
                         "dirtyOnly plan has nothing to render; no authorization needed"
                     )
             plan = build_spend_plan(
-                graph,
+                None,
                 req.stage,
                 multi_frame_r2v_verified=req.multiFrameR2vVerified,
                 project_dir=project_dir,

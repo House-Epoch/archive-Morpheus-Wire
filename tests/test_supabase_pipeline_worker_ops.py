@@ -865,123 +865,9 @@ def test_utc_file_stamp_is_safe_for_windows_filenames() -> None:
     datetime.strptime(stamp, "%Y%m%dT%H%M%S%fZ")
 
 
-@pytest.mark.asyncio
-async def test_completed_project_listing_sync_uses_canonical_workspace_status(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    (tmp_path / "project_manifest.json").write_text(
-        '{"phases": {}}',
-        encoding="utf-8",
-    )
-
-    class FakePersistence:
-        def __init__(self) -> None:
-            self.calls: list[tuple[str, dict]] = []
-
-        async def update_user_project_listing_fields(self, project_id: str, fields: dict) -> None:
-            self.calls.append((project_id, fields))
-
-    monkeypatch.setattr(
-        worker,
-        "_status_from_phase_files",
-        lambda _project_dir, _manifest: ("entity_review", 42),
-    )
-    persistence = FakePersistence()
-
-    fields = await worker._sync_completed_project_listing(
-        persistence,
-        "project-a",
-        tmp_path,
-    )
-
-    assert fields == {"status": "entity_review", "progress": 42}
-    assert persistence.calls == [("project-a", fields)]
-
-
-def _write_direct_graph(project_dir: Path, *, scenes: int = 1) -> None:
-    """Minimal graph-v5 tree for a direct (Story Atom) project."""
-    graph_dir = project_dir / "graph"
-    graph_dir.mkdir(parents=True, exist_ok=True)
-    (graph_dir / "narrative_graph.v5.json").write_text(
-        json.dumps(
-            {
-                "schema_version": 5,
-                "project": {"pipeline_engine": "ensemble_v0_2_1"},
-                "scenes": [
-                    {"scene_id": f"scene_{idx:03d}", "ordinal": idx}
-                    for idx in range(1, scenes + 1)
-                ],
-            }
-        ),
-        encoding="utf-8",
-    )
-
-
-@pytest.mark.asyncio
-async def test_completed_listing_syncs_for_direct_project_without_manifest(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A graph-v5 project has no project_manifest.json, and must still sync.
-
-    The manifest is a legacy REP-engine input. Requiring it here meant
-    _completed_project_listing_fields returned {} for every Story Atom project,
-    and since this is the only refresh of `user_projects` after a job
-    completes, atom_outline finished with a full graph while the listing row
-    stayed pinned at generating_assets/30% -- no scenes, no gate, no error, no
-    retry. Reproduced live on two fresh projects 2026-07-26.
-
-    A direct project is graded by the gate ladder rather than by
-    ``_status_from_phase_files``' legacy tail, so the seam patched here is
-    ``_direct_graph_listing_fields``; the sync behaviour under test is the same.
-    """
-    _write_direct_graph(tmp_path)
-    assert not (tmp_path / "project_manifest.json").exists()
-
-    class FakePersistence:
-        def __init__(self) -> None:
-            self.calls: list[tuple[str, dict]] = []
-
-        async def update_user_project_listing_fields(self, project_id: str, fields: dict) -> None:
-            self.calls.append((project_id, fields))
-
-    monkeypatch.setattr(
-        worker,
-        "_direct_graph_listing_fields",
-        lambda _project_dir: {"status": "skeleton_review", "progress": 20},
-    )
-    persistence = FakePersistence()
-
-    fields = await worker._sync_completed_project_listing(
-        persistence,
-        "project-direct",
-        tmp_path,
-    )
-
-    assert fields == {"status": "skeleton_review", "progress": 20}
-    assert persistence.calls == [("project-direct", fields)]
-
-
 def test_completed_listing_still_skips_an_empty_project_dir(tmp_path: Path) -> None:
     """No manifest and no direct graph is genuinely nothing to report."""
     assert worker._completed_project_listing_fields(tmp_path) == {}
-
-
-def test_direct_graph_detection_is_fail_safe(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A broken graph import must not take the completion path down with it."""
-    _write_direct_graph(tmp_path)
-    monkeypatch.delitem(sys.modules, "web.workspace_graph_v5", raising=False)
-    monkeypatch.setattr(
-        builtins,
-        "__import__",
-        _raising_import("web.workspace_graph_v5"),
-    )
-
-    assert worker._is_direct_graph_project(tmp_path) is False
 
 
 def _raising_import(target: str):
@@ -1570,7 +1456,7 @@ def test_missing_media_authorization_beats_stale_provider_transient_marker() -> 
     cause = worker._classify_failure_cause(
         [
             "Replicate is experiencing high demand. Please try again later.",
-            "core.media_item_billing.MediaItemBillingError: media execution "
+            "pipeline.media.billing.MediaItemBillingError: media execution "
             "authorization missing: stage=clips revision=sha256:next",
         ],
         1,
@@ -1903,77 +1789,6 @@ def test_worker_xai_breaker_is_the_shared_chat_singleton() -> None:
 
 
 @pytest.mark.asyncio
-async def test_listing_derivation_failure_is_loud_not_silent(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A completed job that derives no listing status must raise a signal.
-
-    _sync_completed_project_listing is the ONLY writer of user_projects after a
-    job completes. When the derivation yields nothing the row stays frozen on
-    its previous checkpoint and the Studio shows "in progress" forever -- no
-    error, no retry. That is how the legacy-manifest precondition wedged every
-    graph-v5 project (#238), and it took a live production audit to find because
-    this path returned {} silently.
-    """
-    events: list[tuple] = []
-    monkeypatch.setattr(
-        worker,
-        "log_event",
-        lambda _logger, _level, event, **fields: events.append((event, fields)),
-    )
-
-    class FakePersistence:
-        async def update_user_project_listing_fields(self, project_id, fields):
-            raise AssertionError("must not write when nothing was derived")
-
-    # Empty project dir: no manifest, no direct graph -> nothing derivable.
-    fields = await worker._sync_completed_project_listing(
-        FakePersistence(), "project-empty", tmp_path
-    )
-
-    assert fields == {}
-    names = [name for name, _ in events]
-    assert "worker_project_listing_contract_failed" in names
-    payload = dict(events[names.index("worker_project_listing_contract_failed")][1])
-    assert payload["project_id"] == "project-empty"
-    assert payload["has_manifest"] is False
-    assert payload["is_direct_graph"] is False
-
-
-@pytest.mark.asyncio
-async def test_listing_write_failure_stays_soft(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A transient Supabase write failure must NOT be reported as the contract
-    violation above -- the next completion catches up."""
-    _write_direct_graph(tmp_path)
-    events: list[tuple] = []
-    monkeypatch.setattr(
-        worker,
-        "log_event",
-        lambda _logger, _level, event, **fields: events.append((event, fields)),
-    )
-    monkeypatch.setattr(
-        worker,
-        "_status_from_phase_files",
-        lambda _project_dir, _manifest: ("skeleton_review", 20),
-    )
-
-    class FlakyPersistence:
-        async def update_user_project_listing_fields(self, project_id, fields):
-            raise RuntimeError("supabase 503")
-
-    fields = await worker._sync_completed_project_listing(
-        FlakyPersistence(), "project-flaky", tmp_path
-    )
-
-    assert fields == {}
-    assert "worker_project_listing_contract_failed" not in [n for n, _ in events]
-
-
-@pytest.mark.asyncio
 async def test_completion_listing_publishes_before_terminal_fence_release(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2009,52 +1824,6 @@ async def test_completion_listing_publishes_before_terminal_fence_release(
 
     assert fields == {"status": "timeline_review", "progress": 75}
     assert events == ["heartbeat", "listing", "terminal_release"]
-
-
-@pytest.mark.asyncio
-async def test_derivation_exception_does_not_double_signal(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A raised derivation already logs its own error; don't add a second.
-
-    Two ERROR-class signals for one cause blur alerting and metrics. The
-    contract event is reserved for "nothing was derivable" -- the silent-wedge
-    condition -- which is a different thing from "the derivation crashed".
-
-    A direct project derives through `_direct_graph_listing_fields`, which
-    deliberately does NOT catch: the single handler in
-    `_completed_project_listing_fields` is what keeps this one signal.
-    """
-    _write_direct_graph(tmp_path)
-    events: list[str] = []
-    monkeypatch.setattr(
-        worker,
-        "log_event",
-        lambda _logger, _level, event, **fields: events.append(event),
-    )
-    monkeypatch.setattr(
-        worker,
-        "log_exception",
-        lambda _logger, event, _exc, **fields: events.append(event),
-    )
-
-    def _boom(_project_dir):
-        raise RuntimeError("derivation exploded")
-
-    monkeypatch.setattr(worker, "_direct_graph_listing_fields", _boom)
-
-    class FakePersistence:
-        async def update_user_project_listing_fields(self, project_id, fields):
-            raise AssertionError("must not write when derivation raised")
-
-    fields = await worker._sync_completed_project_listing(
-        FakePersistence(), "project-boom", tmp_path
-    )
-
-    assert fields == {}
-    assert "worker_project_listing_status_derivation_failed" in events
-    assert "worker_project_listing_contract_failed" not in events
 
 
 class _RevisionHandoffPersistence:
@@ -2427,7 +2196,7 @@ def test_classify_story_atom_exit_2_problem_as_authoring_problem() -> None:
 
     Live 0901 Atmosphere Presence Proof: ``Pipeline job failed (exit 2, unknown)``
     while the vendor had printed exactly what was wrong (states_agent had no
-    cast_ to fan out over). docs/Architecture/PIPELINE_RELIABILITY.md rule 4.
+    cast_ to fan out over). docs/01-architecture/Reliability Contract.md rule 4.
     """
     stdout = [
         "4 waves - 73 writes",

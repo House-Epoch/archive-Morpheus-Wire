@@ -12,7 +12,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
-from pipeline.spatial.constructs import file_hash
 
 
 class ExportRuntimeError(RuntimeError):
@@ -29,6 +28,16 @@ class ExportResult:
     audio_codec: str
     resolution: str
     reused: bool = False
+
+
+
+def file_hash(path: Path | str) -> str:
+    """sha256 of a file, streamed."""
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _safe(value: str) -> str:

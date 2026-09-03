@@ -223,6 +223,102 @@ async def test_edit_media_uses_current_frame_as_source_without_duplicate_referen
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("bad_reference_kind", ["absolute", "traversal", "cross-project"])
+async def test_edit_media_rejects_reference_path_escape_before_sidecar_request(
+    tmp_path: Path,
+    bad_reference_kind: str,
+) -> None:
+    project_dir = tmp_path / "project-a"
+    head_rel = "frames/composed/f_001_gen.png"
+    head = project_dir / head_rel
+    head.parent.mkdir(parents=True)
+    head.write_bytes(b"head")
+    outside = tmp_path / "secret.png"
+    outside.write_bytes(b"secret")
+    sibling = tmp_path / "project-b" / "secret.png"
+    sibling.parent.mkdir()
+    sibling.write_bytes(b"other-project-secret")
+    bad_reference = {
+        "absolute": str(outside.resolve()),
+        "traversal": "cast/variants/../../../secret.png",
+        "cross-project": "../project-b/secret.png",
+    }[bad_reference_kind]
+    client = CapturingMediaToolClient(project_dir / "frames/composed/f_001_gen_edit.png")
+
+    with pytest.raises(ValueError, match="media path"):
+        await run_edit_media(
+            inp=EditMediaInput(
+                media_ref=MediaRef(
+                    project_id="project-a",
+                    media_id="frame:f_001",
+                    kind="image",
+                    rel_path=head_rel,
+                ),
+                user_prompt="surface edit",
+                reference_media_refs=[
+                    MediaRef(
+                        project_id="project-a",
+                        media_id="reference:untrusted",
+                        kind="image",
+                        rel_path=bad_reference,
+                    )
+                ],
+            ),
+            project_dir=project_dir,
+            sidecar_url="http://sidecar",
+            http_client=client,  # type: ignore[arg-type]
+        )
+
+    assert client.posts == []
+
+
+@pytest.mark.asyncio
+async def test_edit_media_rejects_symlink_reference_escape_before_sidecar_request(
+    tmp_path: Path,
+) -> None:
+    project_dir = tmp_path / "project-a"
+    head_rel = "frames/composed/f_001_gen.png"
+    head = project_dir / head_rel
+    head.parent.mkdir(parents=True)
+    head.write_bytes(b"head")
+    outside = tmp_path / "secret.png"
+    outside.write_bytes(b"secret")
+    link = project_dir / "cast" / "variants" / "linked.png"
+    link.parent.mkdir(parents=True)
+    try:
+        link.symlink_to(outside)
+    except OSError as exc:
+        pytest.skip(f"symlinks unavailable: {exc}")
+    client = CapturingMediaToolClient(project_dir / "frames/composed/f_001_gen_edit.png")
+
+    with pytest.raises(ValueError, match="escapes project sandbox"):
+        await run_edit_media(
+            inp=EditMediaInput(
+                media_ref=MediaRef(
+                    project_id="project-a",
+                    media_id="frame:f_001",
+                    kind="image",
+                    rel_path=head_rel,
+                ),
+                user_prompt="surface edit",
+                reference_media_refs=[
+                    MediaRef(
+                        project_id="project-a",
+                        media_id="reference:untrusted",
+                        kind="image",
+                        rel_path="cast/variants/linked.png",
+                    )
+                ],
+            ),
+            project_dir=project_dir,
+            sidecar_url="http://sidecar",
+            http_client=client,  # type: ignore[arg-type]
+        )
+
+    assert client.posts == []
+
+
+@pytest.mark.asyncio
 async def test_regenerate_media_sends_current_frame_then_chosen_assets(tmp_path: Path) -> None:
     head_rel = "frames/composed/f_001_gen.png"
     ref_rel = "cast/variants/cast_nova_rain.png"
@@ -465,50 +561,6 @@ async def test_mass_edit_resolves_cloud_backed_heads_for_evaluator(
     )
 
 
-def test_commit_chunk_edits_refreshes_graph_head_path(tmp_path: Path) -> None:
-    from pipeline.graph.schema import FrameNode, NarrativeGraph, ProjectNode
-    from pipeline.graph.schema_support import Provenance
-    from pipeline.graph.store import GraphStore
-    import persistence.runtime as persistence_runtime
-
-    original_schedule = persistence_runtime.schedule_graph_snapshot_sync
-    persistence_runtime.schedule_graph_snapshot_sync = lambda *_args, **_kwargs: None
-    provenance = Provenance(source_prose_chunk="test source", generated_by="test")
-    try:
-        graph = NarrativeGraph(
-            project=ProjectNode(project_id="project-1", title="Project 1"),
-            frames={
-                "f_001": FrameNode(
-                    frame_id="f_001",
-                    scene_id="scene-1",
-                    sequence_index=1,
-                    provenance=provenance,
-                )
-            },
-        )
-        store = GraphStore(tmp_path)
-        store.save(graph)
-        head_rel_path = "frames/composed/f_001_gen.png"
-        new_rel_path = "frames/composed/f_001_gen_edit.png"
-        head_path = tmp_path / head_rel_path
-        new_path = tmp_path / new_rel_path
-        head_path.parent.mkdir(parents=True, exist_ok=True)
-        head_path.write_text("old")
-        new_path.write_text("new")
-
-        outcome = commit_chunk_edits(
-            tmp_path,
-            [EditPair(head_rel_path=head_rel_path, new_artifact_rel_path=new_rel_path)],
-        )
-
-        assert outcome.failed_pairs == []
-        assert head_path.read_text() == "new"
-        refreshed = store.load()
-        assert refreshed.frames["f_001"].composed_image_path == head_rel_path
-    finally:
-        persistence_runtime.schedule_graph_snapshot_sync = original_schedule
-
-
 def test_commit_chunk_edits_archives_prior_head_for_revert(tmp_path: Path) -> None:
     head_rel_path = "frames/composed/f_001_gen.png"
     new_rel_path = "frames/composed/f_001_gen_edit.png"
@@ -546,76 +598,6 @@ async def test_ensure_media_head_local_hydrates_canonical_head_path(
 
 
 @pytest.mark.asyncio
-async def test_add_frame_syncs_generated_image_and_spliced_manifest(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    synced: list[str] = []
-
-    async def fake_sync(_project_dir: Path, rel_path: str) -> None:
-        synced.append(rel_path)
-
-    monkeypatch.setattr(media_tools_routes, "_sync_committed_head", fake_sync)
-
-    await media_tools_routes._sync_add_frame_outputs(
-        tmp_path,
-        output_rel_path="frames/composed/f_007_gen.png",
-        inserted_in_manifest=True,
-        inserted_in_graph=False,
-    )
-
-    assert synced == ["frames/composed/f_007_gen.png", "project_manifest.json"]
-
-
-@pytest.mark.asyncio
-async def test_add_frame_syncs_graph_projection_when_spliced(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    synced: list[str] = []
-
-    async def fake_sync(_project_dir: Path, rel_path: str) -> None:
-        synced.append(rel_path)
-
-    monkeypatch.setattr(media_tools_routes, "_sync_committed_head", fake_sync)
-
-    await media_tools_routes._sync_add_frame_outputs(
-        tmp_path,
-        output_rel_path="frames/composed/f_007_gen.png",
-        inserted_in_manifest=True,
-        inserted_in_graph=True,
-    )
-
-    assert synced == [
-        "frames/composed/f_007_gen.png",
-        "project_manifest.json",
-        "graph/narrative_graph.json",
-    ]
-
-
-@pytest.mark.asyncio
-async def test_add_frame_without_manifest_splice_syncs_only_generated_image(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    synced: list[str] = []
-
-    async def fake_sync(_project_dir: Path, rel_path: str) -> None:
-        synced.append(rel_path)
-
-    monkeypatch.setattr(media_tools_routes, "_sync_committed_head", fake_sync)
-
-    await media_tools_routes._sync_add_frame_outputs(
-        tmp_path,
-        output_rel_path="frames/composed/f_007_gen.png",
-        inserted_in_manifest=False,
-        inserted_in_graph=False,
-    )
-
-    assert synced == ["frames/composed/f_007_gen.png"]
-
-
-@pytest.mark.asyncio
 async def test_transition_output_is_synced_to_storage(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -645,7 +627,12 @@ async def test_transition_commit_syncs_promoted_heads_and_raw_transition(
     async def fake_sync(_project_dir: Path, rel_path: str) -> None:
         synced.append(rel_path)
 
+    async def fake_commit_sync(_project_dir: Path, pairs) -> None:
+        synced.extend(pair.head_rel_path for pair in pairs)
+        synced.append("graph/production_state.json")
+
     monkeypatch.setattr(media_tools_routes, "_sync_committed_head", fake_sync)
+    monkeypatch.setattr(media_tools_routes, "sync_media_commit_to_cloud", fake_commit_sync)
 
     left_head = tmp_path / "video/clips/f_001.mp4"
     right_head = tmp_path / "video/clips/f_002.mp4"
@@ -677,6 +664,7 @@ async def test_transition_commit_syncs_promoted_heads_and_raw_transition(
     assert synced == [
         "video/clips/f_001.mp4",
         "video/clips/f_002.mp4",
+        "graph/production_state.json",
         "video/transitions/f_001_to_f_002_20260525123456.mp4",
     ]
 

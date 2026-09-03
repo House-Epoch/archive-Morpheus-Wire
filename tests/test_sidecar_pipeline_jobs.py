@@ -98,40 +98,6 @@ def test_build_pipeline_job_command_requires_a_project_dir() -> None:
         )
 
 
-def test_build_pipeline_job_command_carries_phase_and_skeleton_flags(tmp_path: Path) -> None:
-    project = _ensemble_project(tmp_path / "skeleton", scope="film")
-
-    command = build_pipeline_job_command(
-        executable="/usr/bin/python",
-        project_id="project_1",
-        target_phase=1,
-        skeleton_only=True,
-        project_dir=project,
-    )
-
-    assert command[:3] == ["/usr/bin/python", "-m", "pipeline.ensemble.worker_bridge"]
-    assert command[command.index("--target-phase") + 1] == "1"
-    assert command[command.index("--project-id") + 1] == "project_1"
-    assert "--skeleton-only" in command
-
-
-def test_build_pipeline_job_command_routes_preproduction_by_target_phase(tmp_path: Path) -> None:
-    project = _ensemble_project(tmp_path / "preprod", scope="film")
-
-    for phase in (3, 4):
-        command = build_pipeline_job_command(
-            executable="/usr/bin/python",
-            project_id="project_1",
-            target_phase=phase,
-            project_dir=project,
-        )
-        assert command[:3] == ["/usr/bin/python", "-m", "pipeline.ensemble.worker_bridge"]
-        assert command[command.index("--target-phase") + 1] == str(phase)
-        # Pre-production phases never carry the phase-6 deliverable flags.
-        assert "--comic-pages" not in command
-        assert "--compat-through-export" not in command
-
-
 def test_build_pipeline_job_command_routes_v021_project_operation_through_worker_bridge(tmp_path: Path) -> None:
     project = tmp_path / "project_1"
     source_dir = project / "source_files"
@@ -153,29 +119,6 @@ def test_build_pipeline_job_command_routes_v021_project_operation_through_worker
     assert command[command.index("--project-dir") + 1] == str(project)
 
 
-def _ensemble_project(
-    tmp_path: Path,
-    *,
-    scope: str | None,
-    project_scopes: list[str] | None = None,
-) -> Path:
-    project = tmp_path / "project_1"
-    source_dir = project / "source_files"
-    source_dir.mkdir(parents=True)
-    config: dict[str, object] = {"pipelineEngine": "ensemble_v0_2_1"}
-    if project_scopes is not None:
-        config["projectScopes"] = project_scopes
-    (source_dir / "onboarding_config.json").write_text(json.dumps(config), encoding="utf-8")
-    if scope is not None:
-        graph_dir = project / "graph"
-        graph_dir.mkdir(parents=True)
-        (graph_dir / "narrative_graph.v5.json").write_text(
-            json.dumps({"schema_version": 5, "project": {"scope": scope}}),
-            encoding="utf-8",
-        )
-    return project
-
-
 def _phase6_command(project: Path) -> list[str]:
     # No orchestrator_path: the command runs the worker bridge as a module
     # (`-m pipeline.ensemble.worker_bridge`), so build_pipeline_job_command
@@ -188,73 +131,6 @@ def _phase6_command(project: Path) -> list[str]:
         operation="video_generation",
         project_dir=project,
     )
-
-
-def test_build_pipeline_job_command_gates_export_on_video_render_scopes(tmp_path: Path) -> None:
-    # Comic-only: no video deliverable, so the final-export step (which is
-    # pinned to fail for comic-only) must never be scheduled.
-    comic_only = _phase6_command(_ensemble_project(tmp_path / "comic", scope="comic"))
-    assert comic_only[:3] == ["/usr/bin/python", "-m", "pipeline.ensemble.worker_bridge"]
-    assert "--compat-through-export" not in comic_only
-
-    film = _phase6_command(_ensemble_project(tmp_path / "film", scope="film"))
-    assert "--compat-through-export" in film
-
-    # A comic primary with a trailer extra still renders video.
-    trailer_mix = _phase6_command(
-        _ensemble_project(
-            tmp_path / "mix", scope="comic", project_scopes=["comic", "trailer"]
-        )
-    )
-    assert "--compat-through-export" in trailer_mix
-
-    # Missing graph defaults the primary scope to film (export kept).
-    no_graph = _phase6_command(_ensemble_project(tmp_path / "legacy", scope=None))
-    assert "--compat-through-export" in no_graph
-
-
-def test_build_pipeline_job_command_schedules_comic_pages_for_comic_scopes(tmp_path: Path) -> None:
-    # Comic-only: the pages render (and comic export) must be scheduled or
-    # the deliverable can never exist; no clip-export compat flag.
-    comic_only = _phase6_command(_ensemble_project(tmp_path / "comic", scope="comic"))
-    assert "--comic-pages" in comic_only
-    assert "--compat-through-export" not in comic_only
-
-    # Film+comic mix: both lanes ship inside the one phase-6 job.
-    film_comic = _phase6_command(
-        _ensemble_project(
-            tmp_path / "mix", scope="film", project_scopes=["film", "comic"]
-        )
-    )
-    assert "--comic-pages" in film_comic
-    assert "--compat-through-export" in film_comic
-
-    # Pure film never schedules the pages render.
-    film = _phase6_command(_ensemble_project(tmp_path / "film", scope="film"))
-    assert "--comic-pages" not in film
-
-    # Missing graph defaults to film: no comic lane for legacy-shaped projects.
-    no_graph = _phase6_command(_ensemble_project(tmp_path / "legacy", scope=None))
-    assert "--comic-pages" not in no_graph
-
-
-def test_build_pipeline_job_command_reads_the_scope_selection_without_a_graph(
-    tmp_path: Path,
-) -> None:
-    """A comic selection routes the phase-6 ladder with no graph on this pod.
-
-    The command is built on the web pod, which may hold a replica that never
-    hydrated `graph/narrative_graph.v5.json` (the worker pod runs the phases).
-    The missing scalar used to default the primary to film and get prepended to
-    the selection, so a comic-only project was handed `--compat-through-export`
-    and the clip render lane -- the film pipeline, for a project whose only
-    deliverable is a printed page.
-    """
-    comic_only = _phase6_command(
-        _ensemble_project(tmp_path / "comic", scope=None, project_scopes=["comic"])
-    )
-    assert "--comic-pages" in comic_only
-    assert "--compat-through-export" not in comic_only
 
 
 def test_build_pipeline_job_command_accepts_v31_migration_alias(tmp_path: Path) -> None:
@@ -738,65 +614,3 @@ def test_queue_completion_covers_dirty_state() -> None:
     )
 
 
-def test_prelaunch_failure_detail_carries_the_drifted_field() -> None:
-    """The job row must name the field, not just "schema drift"."""
-    from pipeline.graph.errors import GraphSchemaDriftError
-
-    exc = GraphSchemaDriftError(
-        "NarrativeGraph schema drift during GraphStore.load",
-        schema_class="NarrativeGraph",
-        field_path="project.frame_budget",
-        error_msg="Input should be a valid integer, unable to parse string as an integer",
-    )
-
-    text = prelaunch_failure_detail(exc)
-
-    assert text.startswith("NarrativeGraph schema drift during GraphStore.load (")
-    assert "field_path=project.frame_budget" in text
-    assert "schema_class=NarrativeGraph" in text
-
-
-def test_prelaunch_failure_detail_leaves_plain_exceptions_alone() -> None:
-    assert prelaunch_failure_detail(RuntimeError("boom")) == "boom"
-    assert prelaunch_failure_detail(RuntimeError()) == "RuntimeError"
-
-
-def test_prelaunch_failure_detail_never_persists_foreign_diagnostics() -> None:
-    """The result is written to the job message AND payload.prelaunchError.
-
-    Duck-typing on to_dict() meant any unrelated exception exposing one -- an
-    HTTP or storage client carrying a token, endpoint, or email -- would have
-    had it copied into the row and shown to the user.
-    """
-
-    class LeakyClientError(Exception):
-        def to_dict(self) -> dict[str, str]:
-            return {
-                "authorization": "Bearer sk-live-SECRET",
-                "endpoint": "https://internal.example/admin",
-                "user_email": "someone@example.com",
-            }
-
-    text = prelaunch_failure_detail(LeakyClientError("upstream refused"))
-
-    assert text == "upstream refused"
-    for leaked in ("sk-live-SECRET", "internal.example", "someone@example.com", "Bearer"):
-        assert leaked not in text
-
-
-def test_prelaunch_failure_detail_omits_the_offending_input_value() -> None:
-    """Only the allowlisted structural fields are appended, never graph content."""
-    from pipeline.graph.errors import GraphSchemaDriftError
-
-    exc = GraphSchemaDriftError(
-        "NarrativeGraph schema drift during GraphStore.load",
-        schema_class="NarrativeGraph",
-        field_path="project.title",
-        error_msg="Input should be a valid integer",
-    )
-    exc.input_value = "a private working title"  # type: ignore[attr-defined]
-
-    text = prelaunch_failure_detail(exc)
-
-    assert "field_path=project.title" in text
-    assert "a private working title" not in text

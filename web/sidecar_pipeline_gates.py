@@ -6,8 +6,6 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from web.workspace_graph_v5 import load_graph_v5
-
 LOGGER = logging.getLogger(__name__)
 
 PhaseComplete = Callable[[dict[str, Any], int], bool]
@@ -184,56 +182,40 @@ def next_pipeline_target(
         if phase_blocked(manifest, blocked_phase):
             return None
 
-    from pipeline.storyatom.legacy_v5 import story_atom_owns_project
     from pipeline.storyatom.progression import next_pipeline_job
     from web.workspace_progress_storyatom import derive_storyatom_status
 
-    owned = story_atom_owns_project(project_dir)
     native = derive_storyatom_status(project_dir, approvals)
-    if owned or native is not None:
-        try:
-            job = next_pipeline_job(project_dir, approvals)
-            if job is not None:
-                return job
-        except Exception:
-            if owned:
-                LOGGER.exception(
-                    "storyatom_next_pipeline_job_failed project_dir=%s",
-                    project_dir,
-                )
-                return None
-        # Story Atom owns authoring truth; Morpheus owns service lifecycle.
-        # The first operation has no prior approval gate, so recover a missing
-        # queue row from the website's durable concept/source facts here.
-        if (
-            (native is None or native[0] == "onboarding")
-            and submitted_outline_source_ready(project_dir)
-        ):
-            return "atom_outline", 1
-        if native is None:
-            return None
-        return {
-            "generating_references": ("reference_build", 4),
-            "generating_script": ("script_generation", 5),
-            "generating_frames": ("frame_generation", 5),
-            "generating_video": ("video_generation", 6),
-            "generating_export": ("export", 7),
-        }.get(native[0])
+    # Story Atom owns authoring truth; Morpheus owns service lifecycle.
+    # The first operation has no prior approval gate, so recover a missing
+    # queue row from the website's durable concept/source facts here.
+    if (
+        (native is None or native[0] == "onboarding")
+        and submitted_outline_source_ready(project_dir)
+    ):
+        return "atom_outline", 1
+    # Nothing routes without a Story Atom graph: manifest phase rows are a
+    # legacy artifact and must never enqueue a paid stage on their own.
+    from pipeline.storyatom.agent_edit import is_story_atom_project
 
-    # Pre-migration progression retains the graph-v5 gate ladder.
-    from pipeline.project_runtime_config import read_onboarding_config
-    from web.workspace_progress_v5 import (
-        ensemble_next_operation,
-        ensemble_renders_comic,
-        ensemble_renders_video,
-    )
-
-    graph_v5 = load_graph_v5(project_dir)
-    onboarding_cfg = read_onboarding_config(project_dir)
-    return ensemble_next_operation(
-        graph_v5,
-        approvals,
-        renders_video=ensemble_renders_video(graph_v5, onboarding_cfg),
-        renders_comic=ensemble_renders_comic(graph_v5, onboarding_cfg),
-        project_dir=project_dir,
-    )
+    if not is_story_atom_project(project_dir):
+        return None
+    try:
+        job = next_pipeline_job(project_dir, approvals)
+        if job is not None:
+            return job
+    except Exception:
+        LOGGER.exception(
+            "storyatom_next_pipeline_job_failed project_dir=%s",
+            project_dir,
+        )
+        return None
+    if native is None:
+        return None
+    return {
+        "generating_references": ("reference_build", 4),
+        "generating_script": ("script_generation", 5),
+        "generating_frames": ("frame_generation", 5),
+        "generating_video": ("video_generation", 6),
+        "generating_export": ("export", 7),
+    }.get(native[0])

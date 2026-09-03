@@ -25,7 +25,6 @@ from core.vendor_pins import (
     story_vendor_status,
     vendor_lineage_summary,
 )
-from pipeline.ensemble.runner import _vendor_context
 from pipeline.storyatom.adapter import StoryAtomRunResult, installed_story_atom_ref
 
 
@@ -155,24 +154,6 @@ def test_an_unreadable_ref_is_not_reported_as_matching(tmp_path: Path, monkeypat
 # --------------------------------------------------------------------------
 # Naming the mismatch in the failure
 # --------------------------------------------------------------------------
-
-
-def test_a_stage_failure_names_the_vendor_commit() -> None:
-    assert "story_atom ref " in _vendor_context(_result(1, "boom"))
-
-
-def test_an_argparse_rejection_is_called_out_as_a_version_mismatch() -> None:
-    context = _vendor_context(_result(2, "usage: storyatom run [-h] [--name NAME]"))
-    assert "does not know these phases" in context
-    assert "STORY_ATOM_REF" in context
-
-
-def test_an_ordinary_failure_does_not_claim_a_version_mismatch() -> None:
-    assert "does not know these phases" not in _vendor_context(_result(1, "traceback"))
-    # Exit 2 without a usage block is the vendor's own "key not set" path.
-    assert "does not know these phases" not in _vendor_context(
-        _result(2, "XAI_API_KEY is not set in .env")
-    )
 
 
 # --------------------------------------------------------------------------
@@ -364,7 +345,8 @@ def test_video_agents_refuse_on_screen_text() -> None:
     emit = (prompts / "clip_planner_agent" / "2_emit.md").read_text(encoding="utf-8")
     assert "cast_state" in emit
     assert "location_reference" in emit
-    assert "exactly one frame" in planner.lower()
+    assert "every approved frame is owned by exactly one clip" in planner.lower()
+    assert "never own more than two frames" in planner.lower()
     assert "exactly one" in emit.lower() and "frame" in emit.lower()
     performance_role = (prompts / "video_performance_agent" / "1_role.md").read_text(
         encoding="utf-8"

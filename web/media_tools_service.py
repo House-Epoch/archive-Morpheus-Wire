@@ -1,6 +1,6 @@
 """Media-tools persistence service (non-route).
 
-The service-boundary cleanup is documented in docs/Architecture/README.md.
+The service-boundary cleanup is documented in docs/README.md.
 
 ``web/routes/media_tools.py`` is the route handler for the admin Media Tools
 surface (add/transform/revert frames, log revision audit events). It needs
@@ -21,13 +21,36 @@ imports from persistence. Same pattern as
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from persistence import get_assets_persistence
 from persistence.media_revisions_audit import (
     list_revision_events,
     record_revision_event,
 )
+from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+
+def attach_story_atom_frame_image(
+    project_dir: Path,
+    frame_id: str,
+    rel_path: str,
+    *,
+    status: str = "complete",
+) -> bool:
+    """Stamp a committed image onto one Story Atom picture unit."""
+    rel = str(rel_path or "").strip().replace("\\", "/")
+    if not rel or not frame_id:
+        return False
+    graph = open_story_atom_graph(project_dir)
+    if not graph.ready:
+        return False
+    graph.stamp_image(frame_id, image_artifact_id=rel, status=status)
+    graph.save_production()
+    return True
 
 __all__ = [
+    "attach_story_atom_frame_image",
     "get_assets_persistence",
     "list_revision_events",
     "record_revision_event",

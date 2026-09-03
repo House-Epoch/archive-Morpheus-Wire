@@ -15,7 +15,13 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Iterable, Iterator
 
-from core.windows_path import path_for_io, path_is_dir, path_is_file, path_stat
+from core.storyatom_paths import find_story_atom_sandbox
+from core.windows_path import path_for_io, path_is_file
+
+# Public compatibility name used throughout the Story Atom layer.  The
+# implementation lives in core so persistence can share it without importing
+# upward into the pipeline.
+find_sandbox_dir = find_story_atom_sandbox
 
 
 # A workspace snapshot consults Story Atom through several focused read-model
@@ -49,77 +55,6 @@ def story_atom_graph_read_scope() -> Iterator[None]:
     finally:
         _NODE_PROJECTION_CACHE.reset(projection_token)
         _GRAPH_READ_SCOPE_CACHE.reset(token)
-
-
-def find_sandbox_dir(project_dir: Path | str) -> Path | None:
-    """The Story Atom sandbox inside a Morpheus project, if one was intaken.
-
-    Story Atom mints the sandbox id, so it is discovered rather than derived.
-    Defined here, in the pipeline layer, so the worker's success contracts and
-    the web read models resolve it identically — two copies of this rule would
-    eventually disagree about whether a project has a story.
-    """
-    root = Path(project_dir) / "story_atom"
-    try:
-        root_is_dir = path_is_dir(root)
-    except OSError:
-        return None
-    if not root_is_dir:
-        return None
-
-    def _stamp(child: Path) -> float:
-        graph = child / "graph"
-        newest = 0.0
-        for name in (
-            "project_graph.json",
-            "generation_packages.json",
-            "outline_package.json",
-            "scripts_package.json",
-        ):
-            path = graph / name
-            try:
-                if path_is_file(path):
-                    newest = max(newest, path_stat(path).st_mtime)
-            except OSError:
-                # Supabase hydration replaces graph files atomically. A path
-                # can disappear between ``is_file`` and ``stat``; discovery is
-                # a best-effort read and must not collapse the whole workspace.
-                continue
-        try:
-            graph_is_dir = path_is_dir(graph)
-        except OSError:
-            graph_is_dir = False
-        if graph_is_dir:
-            try:
-                package_paths = list(path_for_io(graph).glob("generation_packages*.json"))
-            except OSError:
-                package_paths = []
-            for path in package_paths:
-                try:
-                    newest = max(newest, path_stat(path).st_mtime)
-                except OSError:
-                    continue
-        return newest
-
-    try:
-        children = list(root.iterdir())
-    except OSError:
-        return None
-    candidates: list[tuple[float, Path]] = []
-    for child in children:
-        try:
-            if not path_is_dir(child):
-                continue
-        except OSError:
-            continue
-        stamp = _stamp(child)
-        if stamp > 0:
-            candidates.append((stamp, child))
-    if not candidates:
-        return None
-    # Reuse the stamp captured above. Re-scanning the winning directory opens
-    # another hydration race and doubles filesystem work on every read model.
-    return max(candidates, key=lambda candidate: candidate[0])[1]
 
 
 def story_counts(project_dir: Path | str) -> dict[str, int]:

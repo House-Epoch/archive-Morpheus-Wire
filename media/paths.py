@@ -536,23 +536,6 @@ def prop_id_from_generated_path(path_value: str | Path) -> str:
     return Path(str(path_value or "")).stem
 
 
-# asset_kind values mirror `morpheuswire_project_assets.asset_kind`. Keep this
-# table aligned with `INDEXED_ASSET_KIND_BY_MEDIA_KIND` above and with the
-# graph collection names in `graph/schema.py`.
-_GRAPH_COLLECTION_BY_ASSET_KIND: dict[str, str] = {
-    "cast_asset": "cast",
-    "location_asset": "locations",
-    "prop_asset": "props",
-    "frame_image": "frames",
-    "video_clip": "frames",  # video clip patches video_* fields on the frame node
-}
-
-
-def graph_collection_for_asset_kind(asset_kind: str) -> str | None:
-    """Return the `narrative_graph.json` registry key for an asset_kind."""
-    return _GRAPH_COLLECTION_BY_ASSET_KIND.get(str(asset_kind or "").strip().lower())
-
-
 def entity_descriptor_from_relative_path(path_value: str | Path) -> tuple[str, str] | None:
     """Parse a project-relative media path into (asset_kind, entity_id).
 

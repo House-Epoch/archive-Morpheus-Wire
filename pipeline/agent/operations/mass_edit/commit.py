@@ -23,44 +23,66 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
-from media.paths import frame_id_from_frame_image_path
+from media.paths import frame_id_from_frame_image_path, frame_id_from_frame_video_path
 from persistence.media_revisions import (
     MAX_REVISIONS,
     REVISIONS_DIRNAME,
     archive_head,
     promote_artifact_to_head,
 )
-from pipeline.graph.store import GraphStore
-from pipeline.graph.runtime_state import mark_frame_composed, save_graph_projection
+from pipeline.storyatom.graph_handle import open_story_atom_graph
+from pipeline.storyatom.production_state import production_state_path
 from web.workspace_state import invalidate_workspace_snapshot_cache
 
 
 logger = logging.getLogger("agent.operations.mass_edit.commit")
 
 
-def _refresh_graph_after_frame_edits(
+def _refresh_graph_after_media_edits(
     project_dir: Path,
     committed_pairs: list["EditPair"],
 ) -> None:
+    """Stamp every committed image or clip head into production state.
+
+    Story Atom authors the frames; Morpheus records what was drawn for them
+    in ``graph/production_state.json`` keyed by the picture cid. Stamping here
+    is what makes the Studio show the edited image and what keeps a later
+    render from redrawing a frame the user just fixed.
+    """
     if not committed_pairs:
         return
-    store = GraphStore(project_dir)
-    if not store.exists():
-        return
-    graph = store.load()
+    sa = open_story_atom_graph(project_dir)
     touched = False
     for pair in committed_pairs:
+        normalized = Path(pair.head_rel_path).as_posix().lstrip("./")
+        if normalized.startswith("video/clips/"):
+            frame_id = frame_id_from_frame_video_path(normalized)
+            if not frame_id:
+                continue
+            artifact_id = (
+                frame_id
+                if frame_id.startswith(("clip_", "video_"))
+                else f"video_{frame_id}"
+            )
+            sa.stamp_video(
+                artifact_id,
+                video_artifact_id=pair.head_rel_path,
+                status="complete",
+                frame_ids=[] if frame_id.startswith("clip_") else [frame_id],
+                source="media_tools",
+            )
+            touched = True
+            continue
         frame_id = frame_id_from_frame_image_path(pair.head_rel_path)
-        mark_frame_composed(
-            graph,
-            frame_id,
-            pair.head_rel_path,
-            actor="media_tools",
-            phase="media_tools",
-        )
+        if not frame_id:
+            raise ValueError(
+                f"committed media head is not a canonical Story Atom image or clip: "
+                f"{pair.head_rel_path}"
+            )
+        sa.stamp_image(frame_id, image_artifact_id=pair.head_rel_path, status="complete", source="media_tools")
         touched = True
     if touched:
-        save_graph_projection(graph, project_dir, store=store)
+        sa.save_production()
 
 
 @dataclass(frozen=True)
@@ -121,6 +143,9 @@ def _capture_commit_state(project_dir: Path, edit_pairs: list[EditPair]) -> list
             if path not in seen:
                 seen.add(path)
                 paths.append(path)
+    state_path = production_state_path(project_dir)
+    if state_path not in seen:
+        paths.append(state_path)
     return [_capture_path(path) for path in paths]
 
 
@@ -185,9 +210,19 @@ def commit_chunk_edits(
         )
 
     try:
-        _refresh_graph_after_frame_edits(project_dir, committed)
-    except Exception:
+        _refresh_graph_after_media_edits(project_dir, committed)
+    except Exception as exc:
         logger.exception("commit_chunk_edits: failed refreshing graph projection")
+        failed.append((committed[-1], f"{type(exc).__name__}: {exc}"))
+        try:
+            _restore_commit_state(snapshots)
+        except Exception:
+            logger.exception("commit_chunk_edits: failed restoring graph-stamp state")
+        return CommitOutcome(
+            commit_id=commit_id,
+            committed_pairs=[],
+            failed_pairs=failed,
+        )
 
     # Workspace snapshot cache holds the timeline + media URLs for the
     # studio. Mutating routes that flow through commit_chunk_edits

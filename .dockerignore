@@ -37,9 +37,7 @@ dist/
 .DS_Store
 Thumbs.db
 
-# Agent / Devin artifacts
-.agents/
-AGENT_READ_HERE_FIRST/
+# Agent artifacts
 production_audit_report.md
 
 # Supabase local dev

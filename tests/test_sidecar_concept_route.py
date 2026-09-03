@@ -479,6 +479,64 @@ def test_concept_upload_writes_source_file_and_updates_onboarding(tmp_path: Path
     assert any(str(rel).startswith("source_files/.normalized/pitch_") for _root, rel in sync_calls)
 
 
+@pytest.mark.parametrize(
+    ("filename", "sentinel_rel"),
+    [
+        ("../graph/security-sentinel.json", "project-a/graph/security-sentinel.json"),
+        ("../../outside.txt", "outside.txt"),
+        (r"..\graph\security-sentinel.json", "project-a/graph/security-sentinel.json"),
+    ],
+)
+def test_concept_upload_rejects_filename_traversal_without_overwriting_sentinel(
+    tmp_path: Path,
+    filename: str,
+    sentinel_rel: str,
+) -> None:
+    project_dir = tmp_path / "project-a"
+    (project_dir / "source_files").mkdir(parents=True)
+    sentinel = tmp_path / sentinel_rel
+    sentinel.parent.mkdir(parents=True, exist_ok=True)
+    sentinel.write_bytes(b"unchanged")
+    changed_calls: list[tuple[Path, str | Path, str]] = []
+    sync_calls: list[tuple[Path, str | Path]] = []
+    client = _client_for(
+        _deps(project_dir, changed_calls=changed_calls, sync_calls=sync_calls)
+    )
+
+    response = client.post(
+        "/api/projects/project-a/concept/upload",
+        files={"file": (filename, b"overwritten", "text/plain")},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "invalid_concept_upload_filename"
+    assert sentinel.read_bytes() == b"unchanged"
+    assert changed_calls == []
+    assert sync_calls == []
+
+
+def test_concept_upload_rejects_symlink_target_outside_source_directory(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    source_dir = project_dir / "source_files"
+    source_dir.mkdir(parents=True)
+    sentinel = tmp_path / "outside.txt"
+    sentinel.write_bytes(b"unchanged")
+    link = source_dir / "linked.txt"
+    try:
+        link.symlink_to(sentinel)
+    except OSError as exc:
+        pytest.skip(f"symlinks unavailable: {exc}")
+
+    response = _client_for(_deps(project_dir)).post(
+        "/api/projects/project-a/concept/upload",
+        files={"file": ("linked.txt", b"overwritten", "text/plain")},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "invalid_concept_upload_path"
+    assert sentinel.read_bytes() == b"unchanged"
+
+
 def test_concept_update_persists_visual_references_manifest(tmp_path: Path) -> None:
     project_dir = tmp_path / "project-a"
     source_dir = project_dir / "source_files"

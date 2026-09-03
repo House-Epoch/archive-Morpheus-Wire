@@ -15,6 +15,7 @@ class FakeMorpheusResult:
     text: str
     attachments: list[dict[str, Any]]
     approval_plan: dict[str, Any] | None = None
+    settlement: dict[str, Any] | None = None
 
     def __len__(self) -> int:
         return len(self.text)

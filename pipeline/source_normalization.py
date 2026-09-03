@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from pipeline.graph.v5.models import SourceDocumentRef, SourcePoint, SourceSpan
+from pipeline.storyatom.models import SourceDocumentRef, SourcePoint, SourceSpan
 
 
 DEFAULT_TAB_WIDTH = 4

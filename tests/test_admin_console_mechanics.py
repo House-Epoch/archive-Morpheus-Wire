@@ -6,43 +6,6 @@ from pathlib import Path
 from web.admin_console_mechanics import build_mechanical_breakdown, collect_project_mechanics
 
 
-def test_collect_project_mechanics_counts_onboarding_source_and_graph(tmp_path: Path) -> None:
-    project_dir = tmp_path / "owner-a" / "project-a"
-    (project_dir / "source_files").mkdir(parents=True)
-    (project_dir / "source_files" / "onboarding_config.json").write_text(
-        json.dumps({"projectName": "Signal", "extraDetails": "A subway signal wakes up."}),
-        encoding="utf-8",
-    )
-    (project_dir / "source_files" / "story.txt").write_text("Scene one.\nScene two.\n", encoding="utf-8")
-    (project_dir / "project_manifest.json").write_text(
-        json.dumps({"frames": [{"frameId": "f_001"}, {"frameId": "f_002"}]}),
-        encoding="utf-8",
-    )
-    (project_dir / "graph").mkdir()
-    (project_dir / "graph" / "narrative_graph.json").write_text(
-        json.dumps({
-            "frames": {"f_001": {}, "f_002": {}},
-            "frame_prompt_nodes": {"f_001": {}, "f_002": {}},
-            "cast": {"cast_a": {}},
-            "locations": {"loc_a": {}},
-            "props": {"prop_a": {}},
-        }),
-        encoding="utf-8",
-    )
-    (project_dir / "frames" / "composed").mkdir(parents=True)
-    (project_dir / "frames" / "composed" / "f_001_gen.png").write_bytes(b"png")
-
-    metrics = collect_project_mechanics(project_dir)
-
-    assert metrics["local_project_available"] is True
-    assert metrics["source_file_count"] == 1
-    assert metrics["manifest_frame_count"] == 2
-    assert metrics["graph_frame_count"] == 2
-    assert metrics["frame_prompt_packet_count"] == 2
-    assert metrics["composed_frame_count"] == 1
-    assert metrics["total_input_text_bytes"] > metrics["source_text_bytes"]
-
-
 def test_build_mechanical_breakdown_joins_usage_cost_and_observability(tmp_path: Path) -> None:
     project_dir = tmp_path / "owner-a" / "project-a"
     (project_dir / "source_files").mkdir(parents=True)

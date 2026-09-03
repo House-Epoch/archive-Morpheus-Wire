@@ -5,11 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
-from pipeline.ensemble.media_runtime import EnsembleMediaRuntime
-from pipeline.graph.prompt_assembler.core import (
-    _location_world_grounding,
-    _reference_world_prompt,
-)
 from pipeline.media.reference_workflow import (
     _node_prompt,
     _pick_state_base,
@@ -18,31 +13,6 @@ from pipeline.media.reference_workflow import (
     _tasks,
 )
 from pipeline.media_style import resolve_media_style_prefix
-
-
-def test_generated_cast_prompt_does_not_inject_world_era() -> None:
-    runtime = EnsembleMediaRuntime.__new__(EnsembleMediaRuntime)
-    style = resolve_media_style_prefix(None, "live_clear")
-    runtime._style = lambda: ("live_clear", style)  # type: ignore[method-assign]
-    runtime._graph = lambda: SimpleNamespace(  # type: ignore[method-assign]
-        world=SimpleNamespace(
-            era="Ming dynasty",
-            advancements="forbidden modern dye",
-            species_records=[],
-        )
-    )
-    cast = SimpleNamespace(
-        cast_id="cast_ren",
-        name="Ren",
-        genotype={"line": "harbour"},
-        phenotype={"hair": "salt-dulled black"},
-        species="human",
-    )
-    prompt = runtime._cast_prompt(cast, kind="base")
-    assert "Era:" not in prompt
-    assert "Advancements:" not in prompt
-    assert "Ming" not in prompt
-    assert "salt-dulled black" in prompt
 
 
 def test_generated_cast_compatibility_prompt_restores_stored_base_prefix() -> None:
@@ -68,16 +38,6 @@ def test_generated_cast_compatibility_prompt_restores_stored_base_prefix() -> No
         "in safe undergarments, neutral pose."
     )
     assert prompt.splitlines() == ["live action plate.", prefix, authored]
-
-
-def test_reference_world_prompt_is_empty_for_every_identity_lane() -> None:
-    graph = SimpleNamespace(
-        project=SimpleNamespace(media_style="live_clear", media_style_prefix=""),
-        visual=SimpleNamespace(media_style=""),
-        world=SimpleNamespace(era="Ming", visuals="wet stone", technology_level="hand tools"),
-    )
-    for category in ("cast", "location", "prop", "frame"):
-        assert _reference_world_prompt(graph, category) == ""
 
 
 def test_uploaded_cast_node_prompt_omits_body_prose() -> None:
@@ -201,14 +161,6 @@ def test_subloc_tour_keeps_sa_text_when_parent_was_uploaded() -> None:
     assert "glowing bark floor" in prompt
     assert "descending stair" in prompt
     assert "Do not rewrite the object or place from prose" not in prompt
-
-
-def test_location_world_grounding_never_reads_wave1() -> None:
-    graph = SimpleNamespace(
-        world=SimpleNamespace(era="Ming dynasty", architecture_style="court lattice")
-    )
-    loc = SimpleNamespace(era="should not ship either", description="rammed earth hall")
-    assert _location_world_grounding(graph, "loc_hall", loc=loc) == ""
 
 
 def test_location_node_prompt_carries_description_not_era() -> None:

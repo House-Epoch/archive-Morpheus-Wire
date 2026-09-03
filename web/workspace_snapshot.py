@@ -293,20 +293,11 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
         graph_for_artifacts = _graph_data(project_dir)
         artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph_for_artifacts)
         project = _build_project_summary(project_id, project_dir, manifest, onboarding, completion_state=completion_state)
-        try:
-            from pipeline.storyatom.legacy_v5 import (
-                SOURCE_LEGACY_V5,
-                classify_story_source,
-                ensure_legacy_v5_frozen,
-            )
-
-            ensure_legacy_v5_frozen(project_dir)
-            story_source = classify_story_source(project_dir)
-            project["storySource"] = story_source
-            project["legacyTakeoverAvailable"] = story_source == SOURCE_LEGACY_V5
-        except Exception:  # noqa: BLE001 - snapshot must still render
-            project.setdefault("storySource", "unknown")
-            project.setdefault("legacyTakeoverAvailable", False)
+        # Story Atom is the only story model; a project that opens is a Story
+        # Atom project, so there is nothing left to classify and nothing to
+        # take over. Both keys stay so the Studio contract does not move.
+        project["storySource"] = "story_atom"
+        project["legacyTakeoverAvailable"] = False
         creative_concept = _build_creative_concept(project_dir, manifest, onboarding)
         # Outline sockets: each element points at a Story Atom field and renders
         # what is there. This does NOT pass through graph-v5 — it reads the
@@ -388,8 +379,7 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             outline_sockets = overlay_outline_sockets(outline_sockets, outline_packet)
         except Exception:  # noqa: BLE001 - packets must never blank the workspace
             logger.warning("storyatom_presentation_failed dir=%s", project_dir, exc_info=True)
-        # Script + media sockets: Story Atom graph is the authoring source.
-        # narrative_graph.v5 is no longer required for the shell to show a script.
+        # Script + media sockets: the Story Atom graph is the authoring source.
         # Prefer the wave-7 scripts packet when Story Atom has written it —
         # that is the frames-ready text the image-generation gate reviews.
         script_text = str((scripts_package or {}).get("text") or "").strip()
@@ -414,18 +404,9 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             except Exception:  # noqa: BLE001 - a script must never blank the workspace
                 logger.warning("story_atom_script_failed dir=%s", project_dir, exc_info=True)
         if not story_atom_ready and not script_sockets.get("ready") and not script_text.strip():
-            from web.workspace_graph_v5 import (
-                is_direct_graph,
-                load_graph_v5,
-                render_script_markdown,
-            )
-
-            graph_v5 = load_graph_v5(project_dir)
-            script_text = (
-                render_script_markdown(graph_v5)
-                if is_direct_graph(graph_v5)
-                else creative_output
-            )
+            # Nothing authored yet: show whatever prose the project already has
+            # rather than an empty Script tab.
+            script_text = creative_output
         report_path = project_dir / "reports" / "project_report.md"
         video_projection = project_dir / "reports" / "video_prompt_projection.md"
         final_export = _resolve_existing_rel_path(

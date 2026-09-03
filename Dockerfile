@@ -15,7 +15,7 @@ RUN npm ci
 COPY apps/morpheus-studio/ ./
 RUN npm run build:web
 
-# One interpreter everywhere (docs/Architecture/PIPELINE_RELIABILITY.md rule 7):
+# One interpreter everywhere (docs/01-architecture/Reliability Contract.md rule 7):
 # the worker, the sidecar, the Story Atom subprocess and the local test suite
 # all run CPython 3.12. Live 0823 lost two atom_outline jobs to a 3.12-only
 # f-string that this image, then on 3.11, refused to parse.
@@ -38,7 +38,6 @@ ENV MORPHEUSWIRE_SPATIAL_BACKEND=native3d
 ENV MORPHEUSWIRE_NATIVE3D_REQUIRED=0
 ENV MORPHEUSWIRE_FRAME_SPATIAL_REFERENCE=0
 ENV MORPHEUSWIRE_REQUIRE_FRAME_SPATIAL_REFERENCE=0
-ENV MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE=0
 ENV MORPHEUSWIRE_PRIOR_FRAME_REF=1
 ENV MORPHEUSWIRE_WORKFLOW_LEDGER=shadow
 ENV MORPHEUSWIRE_STAGE_CONTRACTS_REQUIRED=1

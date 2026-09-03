@@ -12,7 +12,7 @@ Features:
 - Fail-open: delivery errors are logged at DEBUG and swallowed.
 
 Environment variable names match the documented operator surface in
-``.env.example`` and ``docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md``.
+``.env.example`` and ``docs/01-architecture/Observability.md``.
 """
 
 from __future__ import annotations

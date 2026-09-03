@@ -1,0 +1,1 @@
+# Intentionally empty: PR #626 accepts zero backend failures.

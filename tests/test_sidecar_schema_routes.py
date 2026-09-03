@@ -91,35 +91,6 @@ def test_schema_refresh_returns_unapplied_result_without_persistence(tmp_path: P
     assert response.json() == {"applied": False, "project": "project-a"}
 
 
-def test_schema_refresh_syncs_graph_manifest_and_snapshot(tmp_path: Path) -> None:
-    project_dir = tmp_path / "project-a"
-    (project_dir / "graph").mkdir(parents=True)
-    graph_path = project_dir / "graph" / "narrative_graph.json"
-    manifest_path = project_dir / "project_manifest.json"
-    graph_path.write_text("{}", encoding="utf-8")
-    manifest_path.write_text("{}", encoding="utf-8")
-    persistence = _FakePersistence()
-    client = _client_for(
-        _deps(
-            project_dir,
-            refresh_schema=lambda _path: {"applied": True},
-            persistence=persistence,
-        )
-    )
-
-    response = client.post("/api/projects/project-a/schema/refresh")
-
-    assert response.status_code == 200
-    assert response.json() == {"applied": True}
-    assert persistence.assets.synced == [
-        (project_dir, "graph/narrative_graph.json", graph_path),
-        (project_dir, "project_manifest.json", manifest_path),
-    ]
-    assert persistence.graph_snapshots.upserts == [
-        (project_dir, "schema_refresh_lift")
-    ]
-
-
 def test_video_update_authorizes_before_mutation_and_queues_full_regeneration(tmp_path: Path) -> None:
     project_dir = tmp_path / "project-a"
     project_dir.mkdir(parents=True)

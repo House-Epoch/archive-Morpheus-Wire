@@ -9,6 +9,8 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
+import pytest
+
 import pipeline.ensemble.worker_bridge as worker_bridge
 from pipeline.ensemble.worker_bridge import build_command_plan, parse_args
 
@@ -51,26 +53,6 @@ def _flag_value(command: list[str], flag: str) -> str:
     return command[command.index(flag) + 1]
 
 
-def test_no_operation_ever_invokes_the_legacy_orchestrator(
-    monkeypatch,
-) -> None:
-    # This is a structural command-boundary assertion.  Restyle's optional
-    # clip child is selected from the hydrated project plan and the synthetic
-    # /projects/project_1 fixture deliberately has no project to price.
-    monkeypatch.setattr(
-        "pipeline.ensemble.spend.stage_spend_required",
-        lambda *_args, **_kwargs: False,
-    )
-    for operation in worker_bridge.DIRECT_PHASE_BY_OPERATION:
-        for _, command in build_command_plan(_args(operation, target_phase=6)):
-            assert "orchestrator.py" not in " ".join(command)
-            assert command[1:3] in (
-                ["-m", "pipeline.ensemble.cli"],
-                ["-m", "pipeline.media.cli"],
-                ["-m", "pipeline.storyatom"],
-            )
-
-
 def test_picture_clip_and_page_renders_use_the_story_atom_media_cli() -> None:
     frame = build_command_plan(_args("frame_generation", media_only=True))[0][1]
     film = build_command_plan(_args("video_generation", target_phase=6))[1][1]
@@ -103,6 +85,12 @@ def test_legacy_skeleton_generation_alias_maps_to_atom_outline() -> None:
 def test_preproduction_operation_runs_phase_two_only() -> None:
     plan = build_command_plan(_args("preproduction_build", target_phase=3))
     assert plan == []
+
+
+@pytest.mark.parametrize("phase", [0, 2])
+def test_phase_without_a_story_atom_stage_refuses_to_invent_an_author(phase: int) -> None:
+    with pytest.raises(ValueError, match=f"phase {phase} has no Story Atom stage"):
+        worker_bridge._phase_command(_args("atom_outline"), phase)
 
 
 def test_reference_operation_runs_native_reference_render() -> None:
@@ -322,58 +310,6 @@ def test_export_is_its_own_operation_not_a_phase_six_child() -> None:
     assert [label for label, _ in plan] == ["Native_media_render_export"]
     assert _flag_value(plan[0][1], "--render") == "export"
     assert plan[0][1][1:3] == ["-m", "pipeline.media.cli"]
-
-
-def test_video_authoring_hands_changed_revision_back_before_paid_media(
-    tmp_path: Path,
-    monkeypatch,
-    capsys,
-) -> None:
-    from pipeline.storyatom import consumption
-
-    monkeypatch.setattr(
-        consumption,
-        "resolve_presentation_revision",
-        lambda *_args, **_kwargs: ("rev-b", "package", True),
-    )
-    children: list[list[str]] = []
-
-    async def run_child(command, _active):
-        children.append(command)
-        return 0
-
-    monkeypatch.setattr(worker_bridge, "_run_child", run_child)
-    result = asyncio.run(
-        worker_bridge._main_async(
-            _args(
-                "video_generation",
-                target_phase=6,
-                project_dir=tmp_path,
-                expected_revision="rev-a",
-            )
-        )
-    )
-
-    assert result == 75
-    assert [command[1:3] for command in children] == [["-m", "pipeline.storyatom"]]
-    assert "AUTHORING_REVISION_TRANSITION old=rev-a new=rev-b" in capsys.readouterr().out
-
-
-def test_comic_frame_job_exits_clean_when_there_is_no_frame_lane(
-    tmp_path: Path,
-) -> None:
-    config = tmp_path / "source_files" / "onboarding_config.json"
-    config.parent.mkdir(parents=True)
-    config.write_text(
-        '{"projectScope":"comic","projectScopes":["comic"]}',
-        encoding="utf-8",
-    )
-    result = asyncio.run(
-        worker_bridge._main_async(
-            _args("frame_generation", project_dir=tmp_path, media_only=True)
-        )
-    )
-    assert result == 0
 
 
 def test_media_only_claim_is_exact_revision_bound_and_skips_authoring(

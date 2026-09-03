@@ -174,7 +174,7 @@ def current_generation_ledger() -> dict[str, Any]:
 
 def _trace_fields() -> dict[str, str]:
     try:
-        from pipeline.graph.api import trace_fields
+        from core.correlation import trace_fields
 
         bundle = trace_fields()
     except Exception:

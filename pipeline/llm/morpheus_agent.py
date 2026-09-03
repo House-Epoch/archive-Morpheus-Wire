@@ -23,9 +23,7 @@ from .xai_client import SyncXAIClient
 
 LOGGER = logging.getLogger("pipeline.llm.morpheus_agent")
 DEFAULT_MORPHEUS_AGENT_MODEL = "grok-latest"
-MORPHEUS_CORE_PROMPT_PATH = (
-    Path(__file__).resolve().parents[2] / "agent_prompts" / "morpheus" / "m_core.md"
-)
+MORPHEUS_CORE_PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "m_core.md"
 
 VISUAL_REF_RE = re.compile(r"\{\{(?P<type>frame|cast|location|prop|scene|storyboard|lighting|blocking):(?P<id>[A-Za-z0-9_.:-]+)\}\}")
 
@@ -290,23 +288,23 @@ RELIABLE WORKFLOW — lean on the mechanical tools, do not guess ids:
   search_frames, then get_frame_context. Do not dump the whole graph to hunt for a moment.
 
 MANAGE MEDIA — plates, frames, and mass edits:
-- Missing plates are holes, not opinions. list_missing_media is the backward-fill list. Fill one hole
-  with update_entity_reference_and_propagate (state_tag + regenerate_reference for an empty STATE
-  socket — never redraw the cast base for a missing wardrobe plate). Fill many holes by planning each
-  kind, then confirming a scoped regen — never silently re-render the whole title.
+- Missing plates are holes, not opinions. list_missing_media is the backward-fill list. Graph tools
+  can identify or correct the owning state, but they do not render a plate. Fill the hole with a
+  separately approved, spend-gated references run scoped to that state — never redraw the cast base
+  for a missing wardrobe plate and never silently re-render the whole title.
 - To change a look everywhere ("give Mei the indigo coat in every scene"): (1) locate_change so you
-  know which state_ owns that coat; (2) update_graph_node on THAT state_ wardrobe; (3) refresh the
-  plate with update_entity_reference_and_propagate (state_tag=that state_, edit the existing plate
-  so she stays the same person). That call realigns frames that show this state.
-  If they asked for a vision consistency pass across a range, run_mass_edit on the resolved frame_ids.
+  know which state_ owns that coat; (2) update_graph_node on THAT state_ wardrobe; (3) tell the user
+  the reference is stale and requires a separately authorized references run, followed by the affected
+  frames/pages stage. If they asked for an explicit visual consistency pass across already-rendered
+  frames, run_mass_edit on the resolved frame_ids after approval.
 - run_mass_edit can halt mid-sweep. It returns total_frames_edited plus completed and remaining_frame_ids.
   Always report what actually landed, and if it halted, offer to resume on remaining_frame_ids — never
   claim the whole sweep finished when completed is false. Prefer a frame range so a failure is cheap.
 - audit_project answers "what needs fixing across the product?" (missing frames/clips, dangling refs,
   unknown states, continuity jumps). Follow a window with audit_storyboard_continuity. Offer to fix
   only the flagged items.
-- Empty STATE sockets (state_mei_bridal_flowering has no plate, but Mei's base does): pass
-  state_tag=that state_ id AND regenerate_reference=true. That redraws ONLY that wardrobe plate.
+- Empty STATE sockets (state_mei_bridal_flowering has no plate, but Mei's base does): request a
+  spend-gated references run scoped to that state. Do not claim a graph-edit tool rendered it.
 - Storyboard continuity: audit_storyboard_continuity with user_request/frame_ids, then apply_rep_fix
   once per fix. Do not rerun broad phases when a targeted patch is enough.
 - Media tools (PREFERRED for frame/clip work): edit_frame, regenerate_frame, extend_clip, revert_frame,
@@ -562,13 +560,12 @@ OPERATIONAL:
         )
 
     def _project_is_direct_graph(self) -> bool:
-        """Does this project keep its truth in the v5 graph rather than a manifest?"""
-        try:
-            from web.workspace_graph_v5 import project_is_direct_graph
+        """Every project keeps its truth in the Story Atom graph.
 
-            return bool(project_is_direct_graph(self.project_root))
-        except Exception:  # noqa: BLE001 - unreadable graph reads as legacy
-            return False
+        The manifest/outline text pipeline and the v5 graph were retired on
+        2026-09-03; there is no second write path to choose between.
+        """
+        return True
 
     def _write_contact_point_guidance(self) -> str:
         """Which write path this project's edits actually go through.
@@ -805,21 +802,13 @@ OPERATIONAL:
             "to ask which tool; apply the confirmed change with update_graph_node, then verify_edit. (This is a "
             "node-property edit and is distinct from the storyboard image-fix path below; the rehydration caveat "
             "there does not apply to a single node-property update.)\n"
-            "  - Asset-change PROPAGATION (the user changes how a cast/location/prop LOOKS and the change must "
-            "reach the frames): call update_entity_reference_and_propagate ONCE. It updates node fields, "
-            "refreshes the reference image, finds every frame showing the entity (state_tag/scene_id scope), "
-            "and edits each frame with the new reference attached. This single call IS the whole workflow — do "
-            "not hand-chain the four underlying tools.\n"
-            "    Pass reference_edit_prompt describing ONLY what changes ('blunt platinum bob, chin-length'). "
-            "That EDITS the existing reference image, so the character stays the same person and every frame "
-            "conditioned on it stays consistent. This is the normal path for an appearance change, and it is "
-            "what 'change her hair everywhere' means: edit the reference, then the reference edits the frames.\n"
-            "    Use regenerate_reference=true ONLY when there is no usable reference image to edit. It redraws "
-            "the identity plate from text, which discards the established likeness — a redraw is a different "
-            "person wearing the same description.\n"
-            "    Empty STATE sockets (state_mei_bridal_flowering has no plate, but Mei's base does): pass "
-            "state_tag=that state_ id AND regenerate_reference=true. That redraws ONLY that wardrobe plate, "
-            "then realigns frames that show it. Do not regenerate the cast base for a missing state.\n"
+            "  - Asset-look changes: update_graph_node on the exact owning state_/age_/entity. That makes the "
+            "reference and dependent media stale by hash; it does NOT regenerate them. Explain that a separate, "
+            "spend-gated references run and then the affected frames/pages stage are still required. "
+            "update_entity_reference_and_propagate is a compatibility preflight and refuses direct paid media "
+            "work; never claim it refreshed a plate or propagated frames.\n"
+            "    Empty STATE sockets (state_mei_bridal_flowering has no plate, but Mei's base does) are filled by "
+            "a references run scoped to that state. Do not regenerate the cast base for a missing state.\n"
             "  - Storyboard continuity: audit_storyboard_continuity first with user_request/frame_ids "
             "when available. For each fix in the returned rep_storyboard_audit.fixes list, call "
             "apply_rep_fix(target_frame_id, anchor_frame_id, edit_prompt, source, severity, issue_type, mode) "
@@ -969,9 +958,8 @@ OPERATIONAL:
                         "is still available if you need to re-walk. Make the call now.\n"
                         "Pick by what the user actually asked for:\n"
                         "- Clothes/coat/dress/outfit: update_graph_node on the state_ "
-                        "(node_type=state), then update_entity_reference_and_propagate "
-                        "ONCE with state_tag=that state_ and reference_edit_prompt. "
-                        "Never write wardrobe onto the cast_.\n"
+                        "(node_type=state). Report that its reference and dependent media are now "
+                        "stale and need separately authorized stage runs. Never write wardrobe onto the cast_.\n"
                         "- They changed wording only — a name, a synopsis, a description "
                         "with no visual consequence: call "
                         "update_graph_node(node_type, node_id, updates) with the node you "

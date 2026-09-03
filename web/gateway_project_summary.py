@@ -14,10 +14,9 @@ from pipeline.project_runtime_config import (
     project_scopes_from_config,
     reconcile_project_selection,
 )
-from web.workspace_graph_v5 import direct_script_status, load_graph_v5
-
 from fastapi import HTTPException
 
+from web.workspace_graph_data import load_workspace_graph_data
 from web.workspace_api import (
     _normalize_pipeline_invalidations,
     phase_completion_state,
@@ -184,34 +183,10 @@ def derive_workflow_status(
     has_submitted_concept = bool((onboarding_cfg.get("conceptSubmittedAt") or "").strip())
     phase_1_started = (phases.get("phase_1") or {}).get("status") in {"running", "in_progress", "complete"}
 
-    # Direct v0.2.1 ensemble projects derive workflow status from the
-    # graph-v5 gate ladder + native artifact fields.
-    from web.workspace_progress_v5 import (
-        ensemble_phase_status,
-        ensemble_renders_comic,
-        ensemble_renders_video,
-    )
-
-    graph_v5 = load_graph_v5(project_dir)
-    v5_status = ensemble_phase_status(
-        graph_v5,
-        approvals,
-        concept_submitted=has_submitted_concept,
-        renders_video=ensemble_renders_video(graph_v5, onboarding_cfg),
-        renders_comic=ensemble_renders_comic(graph_v5, onboarding_cfg),
-        project_dir=project_dir,
-    )
-    if v5_status is not None:
-        return {"status": v5_status[0], "progress": v5_status[1]}
-
+    # Story Atom has authored nothing yet (pre-stage-1); the onboarding /
+    # manifest ladder is the only thing that can describe such a project.
     invalidations = _normalize_pipeline_invalidations(workspace_state.get("pipelineInvalidations"))
     artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph)
-    script_status = direct_script_status(load_graph_v5(project_dir), approvals)
-    if script_status is not None:
-        return {
-            "status": script_status,
-            "progress": max(progress, 58 if script_status == "generating_script" else 66),
-        }
     if invalidations:
         dirty_status = resolve_dirty_phase_status(
             approvals,
@@ -392,7 +367,9 @@ def build_project_summary_from_dir(
         (user_project_row or {}).get("concept"),
     )
     cover_meta = read_json_if_exists(project_dir / "reports" / "project_cover_meta.json", {})
-    graph = read_json_if_exists(project_dir / "graph" / "narrative_graph.json", {})
+    # Story Atom is the graph. The summary's registry counts and world blurb
+    # read the same projection Studio does.
+    graph = load_workspace_graph_data(project_dir)
     workspace_state = workspace_state_with_user_project_row(
         read_json_if_exists(project_dir / "logs" / "ui_workspace_state.json", {}),
         user_project_row,

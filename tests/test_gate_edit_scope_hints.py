@@ -21,39 +21,7 @@ from pathlib import Path
 import pytest
 
 from pipeline.ensemble.spec import PIPELINE_ENGINE
-from web.sidecar_chat_runtime import (
-    _DIRECT_GRAPH_GATE_SCOPE_HINTS,
-    _LEGACY_GATE_SCOPE_HINTS,
-    _gate_scope_hints,
-)
-
-
-def _write_graph(project: Path, *, direct: bool) -> Path:
-    (project / "graph").mkdir(parents=True, exist_ok=True)
-    payload = {
-        "schema_version": 5,
-        "project": {
-            "project_id": "p",
-            **({"pipeline_engine": PIPELINE_ENGINE} if direct else {}),
-        },
-    }
-    (project / "graph" / "narrative_graph.v5.json").write_text(
-        json.dumps(payload), encoding="utf-8"
-    )
-    return project
-
-
-def test_direct_graph_project_is_pointed_at_the_graph(tmp_path: Path) -> None:
-    project = _write_graph(tmp_path / "direct", direct=True)
-    hints = _gate_scope_hints(project)
-
-    assert hints == _DIRECT_GRAPH_GATE_SCOPE_HINTS
-    # The graph writers must be named, or the agent has nothing to call.
-    assert "update_graph_node" in hints
-    # And the tools that do not exist here must be named as not applying --
-    # silence let the model reach for them and then report itself blocked.
-    assert "edit_skeleton_section" in hints
-    assert "do not apply here" in hints
+from web.sidecar_chat_runtime import _DIRECT_GRAPH_GATE_SCOPE_HINTS, _gate_scope_hints
 
 
 def test_story_atom_project_uses_native_graph_tools_without_v5(tmp_path: Path) -> None:
@@ -66,24 +34,6 @@ def test_story_atom_project_uses_native_graph_tools_without_v5(tmp_path: Path) -
 
     assert hints == _DIRECT_GRAPH_GATE_SCOPE_HINTS
     assert "Story Atom native" in hints
-
-
-def test_legacy_project_keeps_the_manifest_tools(tmp_path: Path) -> None:
-    """A legacy project's outline really is a file; do not redirect it."""
-    project = _write_graph(tmp_path / "legacy", direct=False)
-    assert _gate_scope_hints(project) == _LEGACY_GATE_SCOPE_HINTS
-
-
-def test_an_unreadable_project_degrades_to_legacy(tmp_path: Path) -> None:
-    """Never claim direct-v5 on a project whose graph cannot be read.
-
-    Legacy is the safe default: its tools failing is a visible error, whereas
-    wrongly asserting direct-v5 would tell the agent the manifest tools do not
-    apply on a project where they are the only ones that do.
-    """
-    empty = tmp_path / "empty"
-    empty.mkdir()
-    assert _gate_scope_hints(empty) == _LEGACY_GATE_SCOPE_HINTS
 
 
 @pytest.mark.parametrize(

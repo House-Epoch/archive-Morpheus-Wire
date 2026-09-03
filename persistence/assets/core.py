@@ -32,7 +32,6 @@ from media.paths import (
     video_clips_dir,
 )
 from persistence.client import SupabaseRequestError
-from persistence.graph_snapshots import _lift_world_lock_pre_persist
 from persistence.economy import Economy
 from core.logging import configure_logging, log_event
 from core.morpheuswire_contracts import (
@@ -215,9 +214,9 @@ def _is_story_atom_store_asset_path(rel_path: str | Path) -> bool:
 
 def _local_story_atom_ready(project_dir: Path) -> bool:
     try:
-        from pipeline.storyatom.v15_graph import find_sandbox_dir
+        from core.storyatom_paths import find_story_atom_sandbox
 
-        return find_sandbox_dir(project_dir) is not None
+        return find_story_atom_sandbox(project_dir) is not None
     except Exception:  # noqa: BLE001 - callers safely retain legacy behavior
         return False
 
@@ -282,7 +281,7 @@ def _merge_hydrated_production_state(target: Path, remote: bytes) -> bytes:
                 # the newer Whisper verdict. Preserve local media pointers, but
                 # never let that stale availability bit erase the verdict and
                 # then get uploaded back to Storage. The verdict is advisory
-                # (docs/Architecture/PIPELINE_RELIABILITY.md rule 2): the
+                # (docs/01-architecture/Reliability Contract.md rule 2): the
                 # delivered clip carries it as a warning, and a legacy
                 # ``dialogue_incomplete`` row is lifted the same way.
                 merged_row["status"] = "complete_with_dialogue_verification_warning"
@@ -1050,11 +1049,10 @@ class Assets(Economy):
             offset += page_size
         return rows
 
-    # Asset kinds whose bytes never change once written. Frames are keyed by
-    # frame_id, video clips by frame_id, cast/prop/location composites by
-    # entity_id — any change produces a new filename. Telling Supabase Storage
-    # + its CDN that these are immutable lets the edge cache them for a year
-    # instead of the 1-hour default, which is a big win for repeat viewers.
+    # Asset kinds published under content-addressed object keys. Their logical
+    # project path is mutable, but each checksum gets a distinct Storage object;
+    # that makes year-long immutable CDN caching safe and preserves the prior
+    # bytes if the asset-row pointer update fails.
     _IMMUTABLE_ASSET_KINDS = frozenset({
         "frame_image",
         "frame_prompt",
@@ -1503,9 +1501,6 @@ class Assets(Economy):
             # same call, so re-verifying it here is redundant, not just
             # broken.
             await self.ensure_project(project_dir)
-        # Compatibility no-op for older graph persistence hooks.
-        if normalized_rel == "graph/narrative_graph.json":
-            _lift_world_lock_pre_persist(project_dir)
         row = await self.get_asset_by_rel_path(project_dir.name, normalized_rel)
         resolved_local = local_path or (project_dir / normalized_rel)
         if not _path_exists(resolved_local):
@@ -1519,7 +1514,15 @@ class Assets(Economy):
 
         asset_kind = guess_asset_kind(normalized_rel)
         bucket = self.settings.export_bucket if asset_kind == "video_export" else self.settings.asset_bucket
-        object_path = _storage_safe_object_path(f"{project_dir.name}/{normalized_rel}")
+        if asset_kind in self._IMMUTABLE_ASSET_KINDS and not is_nonessential_sync_rel(
+            normalized_rel
+        ):
+            suffix = resolved_local.suffix.lower()
+            object_path = _storage_safe_object_path(
+                f"{project_dir.name}/.objects/{asset_kind}/{checksum}{suffix}"
+            )
+        else:
+            object_path = _storage_safe_object_path(f"{project_dir.name}/{normalized_rel}")
         content_type = media_content_type(resolved_local)
         if (
             row
@@ -1868,191 +1871,6 @@ class Assets(Economy):
         "storyboard_asset",
     })
 
-    @staticmethod
-    def _patch_frame_storage_path(
-        project_dir: Path,
-        asset_kind: str,
-        rel: str,
-        asset_row: dict[str, Any],
-    ) -> None:
-        """Persist Supabase Storage keys into the on-disk graph JSON after unlink.
-
-        Called immediately after a frame_image or video_clip file is unlinked
-        so that the web pod (which hydrates with scaffold_only=True and therefore
-        never downloads the media bytes) can still discover the object key and
-        have the server sign-redirect requests for it.
-
-        Uses raw JSON patch + atomic rename to avoid importing GraphStore here
-        and to stay consistent with the store's own write discipline.  Only
-        updates existing frame nodes — silently ignores unknown frame_ids.
-        """
-        graph_path = project_dir / "graph" / "narrative_graph.json"
-        if not graph_path.exists():
-            return
-
-        storage_object_path = str(asset_row.get("storage_object_path") or "").strip()
-        storage_bucket = str(asset_row.get("storage_bucket") or "").strip()
-        if not storage_object_path:
-            return
-
-        descriptor = entity_descriptor_from_relative_path(rel)
-        if descriptor is None or descriptor[0] != asset_kind:
-            return
-        frame_id = descriptor[1]
-        if asset_kind == "frame_image":
-            obj_key = "storage_object_path"
-            bucket_key = "storage_bucket"
-        elif asset_kind == "video_clip":
-            obj_key = "video_storage_object_path"
-            bucket_key = "video_storage_bucket"
-        else:
-            return  # Other kinds not yet implemented
-
-        try:
-            raw = json.loads(graph_path.read_text(encoding="utf-8"))
-            frames = raw.get("frames")
-            if not isinstance(frames, dict) or frame_id not in frames:
-                return
-            node = frames[frame_id]
-            if not isinstance(node, dict):
-                return
-            node[obj_key] = storage_object_path
-            node[bucket_key] = storage_bucket
-
-            # Atomic write: write to a sibling temp file then rename.
-            fd, tmp_path = tempfile.mkstemp(
-                dir=str(graph_path.parent), suffix=".tmp", prefix="graph_"
-            )
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                    json.dump(raw, fh, indent=2)
-                    fh.write("\n")
-                os.replace(tmp_path, str(graph_path))
-            except Exception:
-                try:
-                    Path(tmp_path).unlink(missing_ok=True)
-                except OSError:
-                    pass
-                raise
-        except Exception as exc:
-            log_event(
-                LOGGER,
-                logging.DEBUG,
-                "patch_frame_storage_path_failed",
-                asset_kind=asset_kind,
-                rel=rel,
-                frame_id=frame_id,
-                error=str(exc),
-            )
-
-    @staticmethod
-    def _patch_entity_storage_path(
-        project_dir: Path,
-        asset_kind: str,
-        rel: str,
-        asset_row: dict[str, Any],
-    ) -> None:
-        """Persist Supabase Storage keys into the entity node in narrative_graph.json after unlink.
-
-        Mirrors _patch_frame_storage_path for cast/location/prop entity nodes so
-        that the web pod (which never downloads media bytes) can still resolve
-        imageUrl for entity cards via signed-URL redirect.
-
-        Only patches the canonical composite image — skips JSON metadata, prompts,
-        and any files that don't land in the entity's primary image subfolder.
-        """
-        _REGISTRY_KEYS: dict[str, str] = {
-            "cast_asset": "cast",
-            "location_asset": "locations",
-            "prop_asset": "props",
-        }
-
-        if asset_kind not in _REGISTRY_KEYS:
-            return
-
-        # `entity_descriptor_from_relative_path` is the single source of
-        # truth for both subfolder-gating and entity_id extraction. The
-        # overlay layer in server.py uses the same helper, so the patcher
-        # and the recovery path can never disagree on the canonical id.
-        descriptor = entity_descriptor_from_relative_path(rel)
-        if descriptor is None or descriptor[0] != asset_kind:
-            # Not the canonical image subfolder — skip JSON metadata, etc.
-            return
-        _, entity_id = descriptor
-
-        graph_path = project_dir / "graph" / "narrative_graph.json"
-        if not graph_path.exists():
-            return
-
-        storage_object_path = str(asset_row.get("storage_object_path") or "").strip()
-        storage_bucket = str(asset_row.get("storage_bucket") or "").strip()
-        if not storage_object_path:
-            return
-
-        registry_key = _REGISTRY_KEYS[asset_kind]
-
-        try:
-            raw = json.loads(graph_path.read_text(encoding="utf-8"))
-            registry = raw.get(registry_key)
-            if not isinstance(registry, dict) or entity_id not in registry:
-                log_event(
-                    LOGGER,
-                    logging.DEBUG,
-                    "patch_entity_storage_path_entity_not_found",
-                    asset_kind=asset_kind,
-                    registry_key=registry_key,
-                    entity_id=entity_id,
-                )
-                return
-            node = registry[entity_id]
-            if not isinstance(node, dict):
-                return
-            path_field = {
-                "cast_asset": "composite_path",
-                "location_asset": "primary_image_path",
-                "prop_asset": "image_path",
-            }.get(asset_kind)
-            canonical_rel = str(node.get(path_field) or "").strip() if path_field else ""
-            if canonical_rel and _normalize_rel_path(canonical_rel) != _normalize_rel_path(rel):
-                log_event(
-                    LOGGER,
-                    logging.DEBUG,
-                    "patch_entity_storage_path_skip_noncanonical",
-                    asset_kind=asset_kind,
-                    entity_id=entity_id,
-                    rel=rel,
-                    canonical_rel=canonical_rel,
-                )
-                return
-            node["storage_object_path"] = storage_object_path
-            node["storage_bucket"] = storage_bucket
-
-            # Atomic write: write to a sibling temp file then rename.
-            fd, tmp_path = tempfile.mkstemp(
-                dir=str(graph_path.parent), suffix=".tmp", prefix="graph_"
-            )
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                    json.dump(raw, fh, indent=2)
-                    fh.write("\n")
-                os.replace(tmp_path, str(graph_path))
-            except Exception:
-                try:
-                    Path(tmp_path).unlink(missing_ok=True)
-                except OSError:
-                    pass
-                raise
-        except Exception as exc:
-            log_event(
-                LOGGER,
-                logging.DEBUG,
-                "patch_entity_storage_path_failed",
-                asset_kind=asset_kind,
-                rel=rel,
-                entity_id=entity_id,
-                error=str(exc),
-            )
-
     async def sync_project_tree(
         self,
         project_dir: Path,
@@ -2276,26 +2094,6 @@ class Assets(Economy):
                             rel,
                             asset_row,
                         )
-                # Patch storage pointers onto the local graph regardless of
-                # whether we're about to unlink the local file. Previously
-                # this ran only on the unlink path, which meant local-dev
-                # runs (no unlink) and any failed/skipped unlink left the
-                # graph nodes without `storage_object_path`. Web pods then
-                # rehydrating from the cloud snapshot saw missing pointers
-                # for locations/props and surfaced incorrect "pending"
-                # entity statuses, blocking the references gate.
-                if asset_kind in ("frame_image", "video_clip"):
-                    self._patch_frame_storage_path(
-                        project_dir, asset_kind, rel, asset_row
-                    )
-                elif asset_kind in (
-                    "cast_asset",
-                    "location_asset",
-                    "prop_asset",
-                ):
-                    self._patch_entity_storage_path(
-                        project_dir, asset_kind, rel, asset_row
-                    )
                 if unlink_uploaded and asset_kind in self._UNLINK_AFTER_SYNC_KINDS:
                     try:
                         size = path.stat().st_size
@@ -2417,21 +2215,6 @@ class Assets(Economy):
                     error_type=type(exc).__name__,
                     error=str(exc)[:200],
                 )
-        # Ensure dual-write when only one side exists on disk after sync.
-        resolved = resolve_local_graph_path(project_dir)
-        if resolved is not None and resolved.name.endswith(".v5.json"):
-            legacy = project_dir / "graph" / "narrative_graph.json"
-            if not legacy.is_file():
-                try:
-                    from persistence.graph_snapshots import write_local_graph_files
-
-                    write_local_graph_files(
-                        project_dir,
-                        json.loads(resolved.read_text(encoding="utf-8")),
-                    )
-                except Exception:
-                    pass
-
         if story_atom_ready and "graph/production_state.json" not in excluded:
             # graph/production_state.json may have been uploaded before some
             # concurrent media tasks stamped their Storage pointers. Publish

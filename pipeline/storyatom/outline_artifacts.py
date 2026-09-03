@@ -10,7 +10,7 @@ The outline is the reading of the source and it stops there. Scenes are cut in
 stage 3, after the reference images are approved, so nothing here should treat a
 graph without them as unfinished.
 
-After the outline translate, the graph-v5 checkpoint is authoritative. Studio
+The Story Atom outline payload is authoritative. Studio
 still reads a markdown outline plus bible summary files for review UI; this
 module writes those from the graph so outline/skeleton surfaces always reflect
 the Story Atom outline result (never a separate legacy authoring path).
@@ -21,8 +21,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any
-
-from pipeline.graph.v5.models import NarrativeGraphV5
 
 # The only authoring plan behind atom_outline. `scenes` left this tuple when the
 # cut moved to stage 3: these names are stamped into the bible files as the
@@ -39,12 +37,9 @@ def _line(text: str) -> str:
     return str(text or "").strip()
 
 
-def atom_outline_markdown(graph: NarrativeGraphV5 | dict[str, Any]) -> str:
+def atom_outline_markdown(graph: dict[str, Any]) -> str:
     """Render a human review markdown outline from a stage-1 graph."""
-    if isinstance(graph, NarrativeGraphV5):
-        payload = graph.model_dump(mode="json")
-    else:
-        payload = dict(graph or {})
+    payload = dict(graph or {})
 
     project = payload.get("project") if isinstance(payload.get("project"), dict) else {}
     story = payload.get("story") if isinstance(payload.get("story"), dict) else {}
@@ -164,7 +159,7 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
 
 def materialize_atom_outline_artifacts(
     project_dir: Path | str,
-    graph: NarrativeGraphV5 | dict[str, Any],
+    graph: dict[str, Any],
 ) -> dict[str, Any]:
     """Write outline review artifacts from the Story Atom 1–4 graph.
 
@@ -179,10 +174,7 @@ def materialize_atom_outline_artifacts(
     atom_path.write_text(markdown, encoding="utf-8")
     legacy_path.write_text(markdown, encoding="utf-8")
 
-    if isinstance(graph, NarrativeGraphV5):
-        payload = graph.model_dump(mode="json")
-    else:
-        payload = dict(graph or {})
+    payload = dict(graph or {})
 
     cast = [item for item in (payload.get("cast") or []) if isinstance(item, dict)]
     locations = [item for item in (payload.get("locations") or []) if isinstance(item, dict)]

@@ -55,7 +55,7 @@ from core.logging import (  # noqa: E402
     log_exception as _raw_log_exception,
 )
 from core.project_paths import default_projects_root, project_template_root  # noqa: E402
-from pipeline.graph.api import (  # noqa: E402
+from core.correlation import (  # noqa: E402
     bind_correlation_id,
     current_correlation_id,
     install_correlation_log_filter,
@@ -466,7 +466,7 @@ _TRANSIENT_SUPABASE_STATUS_RE = re.compile(
 # this worker with [cid=<uuid>] while a job is active, so an operator who
 # found a truncated pipeline_events row in the UI can `grep <id>` the Railway
 # worker stdout log and reconstruct the full trace. No-op while idle (empty
-# ContextVar passes through unchanged). See docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md §1.3.
+# ContextVar passes through unchanged). See docs/01-architecture/Observability.md §1.3.
 install_correlation_log_filter(logging.getLogger())
 
 from persistence import get_persistence_client
@@ -1834,99 +1834,6 @@ from core.usage_tracking import (
 )
 from observability.api_call_logger import activate_full_pipeline_observability
 from web.workspace_api import pipeline_runtime_progress
-from web.workspace_phase_status import _status_from_phase_files
-
-
-async def sync_graph_snapshot_to_local(
-    persistence,
-    project_id: str,
-    project_dir: Path,
-    *,
-    force: bool = True,
-) -> bool:
-    """Pull the latest `morpheuswire_project_graph_snapshots` row for project_id
-    and write its payload atomically to local graph files (v5 + legacy).
-
-    The workflow ledger and graph snapshot contract is defined in
-    docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md. After the worker
-    `hydrate_project_tree` call, the asset-row download may give us a stale
-    copy of the graph if the most recent `tree_sync` had not yet finished
-    uploading individual files. The snapshot table is always written in the
-    same transaction as the graph file's atomic save, so it is the canonical
-    source of truth across a crash/redeploy.
-
-    Fails open: any Supabase error (missing row, HTTP error, IO error) is
-    logged and the worker proceeds with whatever the hydrate step produced.
-    Returns True iff a snapshot was fetched and written, False otherwise.
-    """
-    if persistence is None:
-        return False
-    try:
-        from pipeline.storyatom.v15_graph import find_sandbox_dir
-
-        if find_sandbox_dir(project_dir) is not None:
-            return False
-    except Exception:  # noqa: BLE001 - legacy jobs keep their snapshot fallback
-        pass
-    from persistence.graph_snapshots import write_local_graph_files
-
-    graph_path = project_dir / "graph" / "narrative_graph.v5.json"
-    try:
-        snapshot = await persistence.fetch_graph_snapshot(project_id)
-    except Exception as exc:  # pragma: no cover - network/transient
-        log_event(
-            LOGGER,
-            logging.WARNING,
-            "worker_graph_snapshot_fetch_failed",
-            project_id=project_id,
-            error_type=type(exc).__name__,
-            error=str(exc)[:200],
-        )
-        return False
-    if not snapshot:
-        log_event(
-            LOGGER,
-            logging.INFO,
-            "worker_graph_snapshot_missing",
-            project_id=project_id,
-            graph_path=str(graph_path),
-        )
-        return False
-    graph_payload = snapshot.get("graph") if isinstance(snapshot, dict) else None
-    if not isinstance(graph_payload, dict):
-        log_event(
-            LOGGER,
-            logging.WARNING,
-            "worker_graph_snapshot_malformed",
-            project_id=project_id,
-            snapshot_type=type(graph_payload).__name__,
-        )
-        return False
-
-    # Atomic dual-write (v5 + legacy) via shared helper.
-    try:
-        written = write_local_graph_files(project_dir, graph_payload)
-    except Exception as exc:  # pragma: no cover
-        log_event(
-            LOGGER,
-            logging.WARNING,
-            "worker_graph_snapshot_write_failed",
-            project_id=project_id,
-            error_type=type(exc).__name__,
-            error=str(exc)[:200],
-        )
-        return False
-
-    log_event(
-        LOGGER,
-        logging.INFO,
-        "worker_graph_snapshot_hydrated",
-        project_id=project_id,
-        graph_path=str(written),
-        checksum=str(snapshot.get("graph_checksum") or "")[:16],
-        forced=bool(force),
-    )
-    return True
 
 
 def _worker_health_enabled() -> bool:
@@ -2147,31 +2054,11 @@ def _project_manifest_progress(project_dir: Path, target_phase: int) -> tuple[in
     )
 
 
-def _is_direct_graph_project(project_dir: Path) -> bool:
-    """True for graph-v5 / Story Atom projects (the direct ensemble engine).
-
-    Lazy-imported and fail-safe: this only widens the listing-sync precondition,
-    so a broken import must fall back to the legacy manifest rule rather than
-    take the completion path down with it.
-    """
-    try:
-        from pipeline.storyatom.graph_handle import open_story_atom_graph
-
-        if open_story_atom_graph(project_dir).ready:
-            return True
-        from web.workspace_graph_v5 import is_direct_graph, load_graph_v5
-
-        return bool(is_direct_graph(load_graph_v5(project_dir)))
-    except Exception:  # noqa: BLE001 - completion must never depend on the import
-        return False
-
-
 def _direct_graph_listing_fields(project_dir: Path) -> dict[str, Any] | None:
-    """The listing checkpoint for a graph-v5 project, from the gate ladder only.
+    """The listing checkpoint for a project, from the Story Atom gate ladder.
 
-    Returns ``None`` when the ladder could not answer — the graph did not load,
-    or `ensemble_phase_status` declined it. The caller treats that as a
-    derivation failure and says so, rather than substituting a legacy guess.
+    Returns ``None`` when the ladder could not answer. The caller treats that
+    as a derivation failure and says so, rather than substituting a guess.
 
     Raises rather than catching: the caller already wraps every derivation in
     one try/except that logs ``worker_project_listing_status_derivation_failed``
@@ -2184,18 +2071,9 @@ def _direct_graph_listing_fields(project_dir: Path) -> dict[str, Any] | None:
     from web.workspace_progress_storyatom import derive_storyatom_status
 
     native = derive_storyatom_status(project_dir, approvals)
-    if native is not None:
-        return {"status": native[0], "progress": native[1]}
-    from web.workspace_progress_v5 import ensemble_runtime_progress
-
-    resolved = ensemble_runtime_progress(project_dir, approvals)
-    status = str((resolved or {}).get("status") or "").strip()
-    if not status:
+    if native is None:
         return None
-    return {
-        "status": status,
-        "progress": max(0, min(100, int((resolved or {}).get("progress") or 0))),
-    }
+    return {"status": native[0], "progress": native[1]}
 
 
 def _completed_project_listing_fields(project_dir: Path) -> dict[str, Any] | None:
@@ -2206,48 +2084,30 @@ def _completed_project_listing_fields(project_dir: Path) -> dict[str, Any] | Non
     result is the silent-wedge condition and earns its own error, while a raised
     derivation has already been reported here and must not be signalled twice.
     """
-    manifest = _read_json_file(project_dir / "project_manifest.json")
-    # The manifest is a LEGACY (REP-artifact engine) input. Direct graph-v5
-    # projects never write project_manifest.json, so this precondition silently
-    # returned {} for every Story Atom project -- and this function is the only
-    # thing that refreshes `user_projects` after a job completes. atom_outline
-    # went `complete` with a full 10-scene graph while the listing row stayed
-    # pinned at the concept-submit checkpoint (generating_assets / 30%)
-    # forever: no scenes on the Outline tab, no skeleton gate to approve, no
-    # error, and no retry affordance because the Studio still believed the job
-    # was running. Reproduced live on two fresh projects 2026-07-26, and it is
-    # the same shape as the four wedged `Interknotted` attempts.
+    # Every project that can open is a Story Atom project, so the Story Atom
+    # gate ladder answers or nobody does. `None` here is already the
+    # "derivation failed" signal the caller reports loudly.
     #
-    # _status_from_phase_files already resolves graph-v5 through the gate
-    # ladder and only consults `manifest` on the legacy branch, so passing an
-    # empty dict for a direct project is correct rather than merely tolerated.
-    if not manifest and not _is_direct_graph_project(project_dir):
-        return {}
-    # A project that HAS a graph-v5 artifact is graded by the gate ladder, full
-    # stop. `_status_from_phase_files` resolves that ladder first, but falls
-    # through to the legacy `resolve_clean_phase_status` heuristic whenever the
-    # v5 branch yields nothing -- and that heuristic reads approvals and
-    # artifact counts, not the facts the gate opens on. The two ladders then
-    # disagree about the same project, and this function is the writer of
-    # `user_projects`, so the disagreement becomes what the Studio directory
-    # advertises.
+    # This function is the only thing that refreshes `user_projects` after a
+    # job completes, and it used to be gated on a LEGACY (REP-artifact engine)
+    # `project_manifest.json` precondition — which no direct project writes.
+    # atom_outline went `complete` with a full 10-scene graph while the listing
+    # row stayed pinned at the concept-submit checkpoint (generating_assets /
+    # 30%) forever: no scenes on the Outline tab, no skeleton gate to approve,
+    # no error, and no retry affordance because the Studio still believed the
+    # job was running (live, two fresh projects, 2026-07-26).
     #
-    # Live on `Interknotted Issue 1` 2026-08-07: a completing frame_generation
-    # stamped the listing `timeline_review` / 75% on a graph whose ladder said
-    # `generating_frames` / 70%. The directory offered "Page Layout Approval",
-    # the Studio rendered the checkpoint off that listing row, and Accept could
-    # not be honoured -- the pages spend plan prices nothing when no page
-    # resolves to a panel. A gate no backend will accept is worse than no gate.
-    #
-    # So: for a v5 project the ladder answers or nobody does. `None` here is
-    # already the "derivation failed" signal the caller reports loudly.
-    direct = _is_direct_graph_project(project_dir) or (
-        project_dir / "graph" / "narrative_graph.v5.json"
-    ).is_file()
+    # It also used to fall through to the legacy `resolve_clean_phase_status`
+    # heuristic, which reads approvals and artifact counts rather than the
+    # facts the gate opens on. The two ladders then disagreed about the same
+    # project, and the disagreement became what the Studio directory
+    # advertised: on `Interknotted Issue 1` 2026-08-07 a completing
+    # frame_generation stamped the listing `timeline_review` / 75% on a graph
+    # whose ladder said `generating_frames` / 70%, offering a "Page Layout
+    # Approval" no backend would accept.
     try:
-        if direct:
-            return _direct_graph_listing_fields(project_dir)
-        status, progress = _status_from_phase_files(project_dir, manifest)
+        fields = _direct_graph_listing_fields(project_dir)
+        return fields if fields is not None else {}
     except Exception as exc:  # pragma: no cover - defensive completion path
         log_exception(
             LOGGER,
@@ -2259,10 +2119,6 @@ def _completed_project_listing_fields(project_dir: Path) -> dict[str, Any] | Non
         # cause already reported here. {} means "nothing was derivable", which
         # is a different (and silent-wedge) condition.
         return None
-    return {
-        "status": str(status or "").strip(),
-        "progress": max(0, min(100, int(progress))),
-    }
 
 
 async def _sync_completed_project_listing(
@@ -2309,7 +2165,6 @@ async def _sync_completed_project_listing(
                 "as still running"
             ),
             has_manifest=(project_dir / "project_manifest.json").is_file(),
-            is_direct_graph=_is_direct_graph_project(project_dir),
         )
         return {}
     updater = getattr(persistence, "update_user_project_listing_fields", None)
@@ -2395,22 +2250,14 @@ def _build_pipeline_command(
     if target_phase == 6:
         # Same per-scope flags as web/sidecar_pipeline_jobs: video scopes
         # keep the export step, the comic scope schedules the pages render
-        # (and comic export). Missing graph defaults the primary to film.
+        # (and comic export). Onboarding is the record of what the operator
+        # chose and the only one that cannot be a stale copy; a missing
+        # selection defaults the primary to film.
         from pipeline.ensemble.media_plan import VIDEO_RENDER_SCOPES
         from pipeline.project_runtime_config import active_project_scopes
 
-        graph = {}
-        if project_dir:
-            try:
-                from pipeline.storyatom.graph_handle import open_story_atom_graph
-
-                story_atom_active = open_story_atom_graph(project_dir).ready
-            except Exception:  # noqa: BLE001 - compatibility scope stays available
-                story_atom_active = False
-            if not story_atom_active:
-                graph = _read_json_file(project_dir / "graph" / "narrative_graph.v5.json")
-        project = graph.get("project") if isinstance(graph.get("project"), dict) else {}
-        scopes = set(active_project_scopes(config, str(project.get("scope") or "")))
+        primary = str(config.get("projectScope") or "").strip().lower() or "film"
+        scopes = set(active_project_scopes(config, primary))
         if VIDEO_RENDER_SCOPES & scopes:
             command.append("--compat-through-export")
         if "comic" in scopes:
@@ -2567,134 +2414,19 @@ def _artifact_progress(project_dir: Path, target_phase: int) -> dict[str, Any]:
             if authoring_progress:
                 progress.update(authoring_progress)
             return progress
-    except Exception:  # noqa: BLE001 - legacy artifact probing remains available
+    except Exception:  # noqa: BLE001 - an unreadable graph reports no evidence
         pass
 
-    try:
-        from pipeline.storyatom.legacy_v5 import story_atom_owns_project
-
-        if story_atom_owns_project(project_dir):
-            return {
-                "phase": int(target_phase),
-                "done": 0,
-                "expected": 0,
-                "fileCount": 0,
-                "bytes": 0,
-                "latestMtimeNs": 0,
-                **authoring_progress,
-            }
-    except Exception:  # noqa: BLE001 - ownership probe must not brick progress
-        pass
-
-    graph = _read_json_file(project_dir / "graph" / "narrative_graph.v5.json")
-    expected_paths: list[str] = []
-    recorded_paths: set[str] = set()
-    if target_phase == 3:
-        expected_paths.append("graph/narrative_graph.v5.json")
-    elif target_phase == 4:
-        for cast in graph.get("cast") or []:
-            if not isinstance(cast, dict):
-                continue
-            cast_id = str(cast.get("cast_id") or cast.get("castId") or "").strip()
-            states = cast.get("states") if isinstance(cast.get("states"), list) else []
-            if cast_id:
-                expected_paths.append(f"cast/composites/{cast_id}_ref.png")
-                if states and isinstance(states[0], dict):
-                    recorded_paths.update(str(item) for item in states[0].get("reference_artifact_ids") or [])
-                for state in states[1:]:
-                    if isinstance(state, dict):
-                        state_id = str(state.get("state_id") or state.get("stateId") or "").strip()
-                        age_id = str(state.get("age_id") or state.get("ageId") or "").strip()
-                        if state_id:
-                            if age_id and age_id != "default":
-                                expected_paths.append(f"cast/variants/{cast_id}_{age_id}_{state_id}.png")
-                            else:
-                                expected_paths.append(f"cast/variants/{cast_id}_{state_id}.png")
-                            recorded_paths.update(str(item) for item in state.get("reference_artifact_ids") or [])
-        for prop in graph.get("props") or []:
-            if isinstance(prop, dict):
-                prop_id = str(prop.get("prop_id") or prop.get("propId") or "").strip()
-                if prop_id:
-                    expected_paths.append(f"props/generated/{prop_id}.png")
-                    states = prop.get("states") if isinstance(prop.get("states"), list) else []
-                    if states and isinstance(states[0], dict):
-                        recorded_paths.update(str(item) for item in states[0].get("reference_artifact_ids") or [])
-        for location in graph.get("locations") or []:
-            if isinstance(location, dict):
-                location_id = str(location.get("location_id") or location.get("locationId") or "").strip()
-                if location_id:
-                    expected_paths.append(f"locations/primary/{location_id}.png")
-                    spatial = location.get("spatial") if isinstance(location.get("spatial"), dict) else {}
-                    recorded_paths.update(str(item) for item in spatial.get("grid_artifact_ids") or [])
-    elif target_phase == 5:
-        for beat in graph.get("beats") or []:
-            if not isinstance(beat, dict):
-                continue
-            slot = beat.get("timeline_slot") or beat.get("timelineSlot") or {}
-            for frame in (slot.get("frames") or []) if isinstance(slot, dict) else []:
-                if isinstance(frame, dict):
-                    frame_id = str(frame.get("frame_id") or frame.get("frameId") or "").strip()
-                    if frame_id:
-                        expected_paths.append(f"frames/composed/{frame_id}_gen.png")
-                        recorded = str(frame.get("image_artifact_id") or frame.get("imageArtifactId") or "").strip()
-                        if recorded:
-                            recorded_paths.add(recorded)
-    elif target_phase >= 6:
-        for clip in graph.get("video_clips") or []:
-            if isinstance(clip, dict):
-                artifact = str(clip.get("video_artifact_id") or clip.get("videoArtifactId") or "").strip()
-                hero = str(clip.get("hero_frame_id") or clip.get("heroFrameId") or "").strip()
-                if artifact:
-                    recorded_paths.add(artifact)
-                if hero:
-                    expected_paths.append(f"video/clips/{hero}.mp4")
-
-    expected_paths = list(dict.fromkeys(expected_paths))
-    done = 0
-    bytes_total = 0
-    latest_mtime_ns = 0
-    expected_absolute = {project_dir / relative for relative in expected_paths}
-    for relative in expected_paths:
-        path = project_dir / relative
-        if not path.is_file() and relative not in recorded_paths:
-            continue
-        done += 1
-        try:
-            if path.is_file():
-                stat = path.stat()
-                bytes_total += int(stat.st_size)
-                latest_mtime_ns = max(latest_mtime_ns, int(stat.st_mtime_ns))
-        except OSError:
-            continue
-
-    roots = {
-        3: ("graph",),
-        4: ("cast", "props", "locations"),
-        5: ("frames/composed",),
-        6: ("video/clips",),
-    }.get(target_phase, ())
-    file_count = 0
-    for root in roots:
-        directory = project_dir / root
-        if not directory.is_dir():
-            continue
-        try:
-            for path in directory.rglob("*"):
-                if not path.is_file() or path.name.startswith((".", "tmp", ".tmp")):
-                    continue
-                file_count += 1
-                stat = path.stat()
-                bytes_total += int(stat.st_size) if path not in expected_absolute else 0
-                latest_mtime_ns = max(latest_mtime_ns, int(stat.st_mtime_ns))
-        except OSError:
-            continue
+    # Story Atom is the only story model. A project whose packages and graph
+    # both declined to answer has no durable artifact evidence to report yet;
+    # the authoring counters above are the whole signal.
     return {
         "phase": int(target_phase),
-        "done": done,
-        "expected": len(expected_paths),
-        "fileCount": file_count,
-        "bytes": bytes_total,
-        "latestMtimeNs": latest_mtime_ns,
+        "done": 0,
+        "expected": 0,
+        "fileCount": 0,
+        "bytes": 0,
+        "latestMtimeNs": 0,
         **authoring_progress,
     }
 
@@ -2783,38 +2515,6 @@ def _merge_artifact_progress_evidence(
             int(evidence.get("done") or 0),
         )
     return merged
-
-
-def _project_deliverable_lanes(project_dir: Path, graph: dict) -> tuple[bool, bool]:
-    """(renders_video, renders_comic) for this project's active scope mix.
-
-    Derived exactly as the Studio derives it -- the graph's scalar primary scope
-    plus the onboarding ``projectScopes`` list -- so the phase-6 postcondition
-    and ``ensemble_phase_status`` cannot disagree about which lanes are owed.
-
-    Fails OPEN to (True, False) if the scopes cannot be read, which reproduces
-    the historical single-lane clips check rather than inventing a comic
-    requirement for a project that may not ship one; a contract that guesses
-    wrong here would fail healthy jobs.
-    """
-    try:
-        from pipeline.project_runtime_config import read_onboarding_config
-        from web.workspace_progress_v5 import ensemble_renders_comic, ensemble_renders_video
-
-        config = read_onboarding_config(project_dir)
-        return (
-            ensemble_renders_video(graph, config),
-            ensemble_renders_comic(graph, config),
-        )
-    except Exception as exc:  # noqa: BLE001 - contract must never crash the job
-        log_exception(
-            LOGGER,
-            "worker_gate_contract_scope_lookup_failed",
-            exc,
-            level=logging.WARNING,
-            project_id=Path(project_dir).name,
-        )
-        return (True, False)
 
 
 # The gate fact each OPERATION exists to make true.
@@ -2980,10 +2680,8 @@ def _reference_retry_impact_closure(
         return requested
 
 
-# Native-branch only. Deliberately NOT in _GATE_FACT_FAILURE_TEXT: the legacy
-# graph-v5 branch keys `required in _GATE_FACT_FAILURE_TEXT` to pick simple
-# facts, and deliverable_lanes there runs the Studio's per-lane predicate
-# (clips_done/pages_done) instead of one shared string.
+# deliverable_lanes is deliberately NOT in _GATE_FACT_FAILURE_TEXT: it is a
+# per-lane predicate (clips and pages), not one simple graph fact.
 _NATIVE_DELIVERABLE_GATE_FAILURE_TEXT = (
     "deliverable_lanes is still false after video_generation -- one or "
     "more canonical Story Atom clips (or comic pages) have no current "
@@ -3007,19 +2705,6 @@ _GATE_FACT_FAILURE_TEXT = {
         "never open"
     ),
 }
-
-# A comic's phase 5 lays out pages instead of rendering frames, so the shared
-# text above describes a pass it never runs. Its real failure is a page the
-# render set would drop, which would ship a silently shorter issue.
-_COMIC_GATE_FACT_FAILURE_TEXT = {
-    "frames_rendered": (
-        "frames_rendered is still false after frame_generation -- one or more "
-        "authored pages resolve to no panel, so comic_page_render_set would "
-        "drop them and the issue would be drawn short; the timeline gate can "
-        "never open"
-    ),
-}
-
 
 # Operations that own no gate fact. A restyle re-draws media the project
 # already had and re-renders the clips those frames feed; it advances nothing,
@@ -3098,8 +2783,8 @@ def _gate_fact_success_contract_issues(
     could never open. Observed live on railway-dev 2026-07-24.
 
     The criterion here is deliberately the SAME function the Studio gates on
-    (web.workspace_progress_v5._graph_facts), so "job complete" and "gate open"
-    can no longer disagree.
+    (``StoryAtomGraph.gate_facts``), so "job complete" and "gate open" can no
+    longer disagree.
 
     ``operation`` is the queue row's job_key -- the same string
     ``_build_pipeline_command`` passes as ``--operation``. It selects the fact,
@@ -3144,11 +2829,9 @@ def _gate_fact_success_contract_issues(
             issue += _native_gate_unresolved_context(project_dir, story_atom, required)
             return [issue]
         if story_atom.sandbox_dir is not None:
-            # A Story Atom package exists but is empty/unreadable.  That is an
-            # active native project with a broken authored graph, not an excuse
-            # to fall through to graph-v5 compatibility.  The old fallthrough
-            # returned [] when no v5 file existed, grading a paid empty call on
-            # exit code alone and marking script_generation complete.
+            # A Story Atom package exists but is empty/unreadable. That is an
+            # active project with a broken authored graph; grading a paid empty
+            # call on exit code alone is what marked script_generation complete.
             return [
                 "the Story Atom authored package is present but contains no "
                 f"readable nodes after {operation or f'phase {target_phase}'} -- "
@@ -3163,127 +2846,21 @@ def _gate_fact_success_contract_issues(
             level=logging.WARNING,
             target_phase=target_phase,
         )
-        try:
-            from pipeline.storyatom.legacy_v5 import story_atom_owns_project
-
-            if story_atom_owns_project(project_dir):
-                return [
-                    "Story Atom gate facts could not be evaluated after "
-                    f"{operation or f'phase {target_phase}'} "
-                    f"({type(exc).__name__}); refusing graph-v5 fallthrough"
-                ]
-        except Exception:  # noqa: BLE001 - still refuse silent success below
-            return [
-                "Story Atom authority could not be confirmed after "
-                f"{operation or f'phase {target_phase}'}; refusing graph-v5 "
-                "fallthrough"
-            ]
-
-    try:
-        from pipeline.storyatom.legacy_v5 import story_atom_owns_project
-
-        if story_atom_owns_project(project_dir):
-            return [
-                "Story Atom package is authoritative for this project but gate "
-                f"facts were unavailable after {operation or f'phase {target_phase}'}; "
-                "refusing graph-v5 fallthrough"
-            ]
-    except Exception:  # noqa: BLE001 - ensemble compatibility continues below
-        pass
-
-    try:
-        from web.workspace_graph_v5 import is_direct_graph, load_graph_v5
-        from web.workspace_progress_v5 import _deliverable_done, _graph_facts
-    except Exception as exc:  # noqa: BLE001 - contract must never crash the job
-        log_exception(
-            LOGGER,
-            "worker_gate_contract_import_failed",
-            exc,
-            level=logging.WARNING,
-            target_phase=target_phase,
-        )
-        return []
-
-    graph = load_graph_v5(project_dir)
-    if not is_direct_graph(graph):
-        # Two very different things used to share this `return []`.
-        #
-        # A LEGACY project genuinely has no graph-v5 artifact and keeps the
-        # previous exit-code contract. But `load_graph_v5` also returns `{}`
-        # for a v5 project whose graph it could not read -- file missing from
-        # this pod, malformed JSON, a `schema_version` that is not 5 -- and for
-        # one whose engine marker is missing because `onboarding_config.json`
-        # did not resolve either. In that second case the contract silently
-        # stopped asserting anything, which is precisely the hole it exists to
-        # close: the media phase is graded on exit code alone again, and a job
-        # that wrote nothing goes `complete` behind a gate that can never open.
-        #
-        # Live on `Interknotted Issue 1` 2026-08-07: frame_generation ran ten
-        # seconds and reported complete on a comic with 30 authored pages, zero
-        # panels and zero frames -- a graph state `frames_rendered` rejects on
-        # either branch, so the contract cannot have evaluated it.
-        #
-        # The graph file on disk is the discriminator, because it is the one
-        # signal that survives a failed parse.
-        if not (project_dir / "graph" / "narrative_graph.v5.json").is_file():
-            return []
         return [
-            "the graph-v5 artifact is present but did not load as a direct "
-            f"graph after {operation or f'phase {target_phase}'} -- the gate "
-            "fact could not be evaluated, so completing this job would grade a "
-            "media phase on its exit code alone"
+            "Story Atom gate facts could not be evaluated after "
+            f"{operation or f'phase {target_phase}'} "
+            f"({type(exc).__name__}); refusing to grade this media phase on "
+            "its exit code alone"
         ]
-
-    try:
-        facts = _graph_facts(graph, project_dir=project_dir)
-    except Exception as exc:  # noqa: BLE001
-        log_exception(
-            LOGGER,
-            "worker_gate_contract_eval_failed",
-            exc,
-            level=logging.WARNING,
-            target_phase=target_phase,
-        )
-        return []
-
-    required = _required_gate_fact(operation, target_phase)
-    if required is None:
-        return []
-
-    if required in _GATE_FACT_FAILURE_TEXT:
-        if not facts.get(required):
-            _, renders_comic = _project_deliverable_lanes(project_dir, graph)
-            texts = (
-                _COMIC_GATE_FACT_FAILURE_TEXT
-                if renders_comic and required in _COMIC_GATE_FACT_FAILURE_TEXT
-                else _GATE_FACT_FAILURE_TEXT
-            )
-            return [texts[required]]
-    elif required == "deliverable_lanes":
-        # Every lane the active scopes ship must have closed, not just one of
-        # them. The old `clips_done or pages_done` disagreed with the Studio's
-        # _deliverable_done for a comic+trailer mix: the worker bridge renders
-        # clips and pages as separate children, so a successful clip render plus
-        # a failed page stamp left clips_done=True / pages_done=False, the OR
-        # passed, the job went `complete` -- and the ladder stayed at
-        # generating_video forever. That is precisely the successful-job /
-        # closed-gate wedge this contract exists to prevent, so it reuses the
-        # Studio's own predicate rather than approximating it.
-        renders_video, renders_comic = _project_deliverable_lanes(project_dir, graph)
-        if not _deliverable_done(
-            facts, renders_video=renders_video, renders_comic=renders_comic
-        ):
-            owed = []
-            if renders_video and not facts.get("clips_done"):
-                owed.append("clips_done")
-            if renders_comic and not facts.get("pages_done"):
-                owed.append("pages_done")
-            return [
-                f"{' and '.join(owed) or 'the deliverable lane'} still false after "
-                "video_generation -- a deliverable lane this project ships never "
-                "closed, so the video gate can never open"
-            ]
-    return []
+    # No readable Story Atom package at all. Story Atom is the only story
+    # model, so this is a broken project rather than a legacy one, and
+    # completing the job here would grade a media phase on its exit code
+    # alone -- exactly the wedge this contract exists to prevent.
+    return [
+        "no readable Story Atom package after "
+        f"{operation or f'phase {target_phase}'} -- the gate fact could not be "
+        "evaluated, so this job cannot complete"
+    ]
 
 
 async def _current_job_row(persistence, project_id: str, job_key: str) -> dict | None:
@@ -5416,7 +4993,7 @@ async def _replan_fenced_authoring_transition(
         )
     postpaid_unspent_rebind = False
     if not economy_hold_id:
-        from core.media_item_billing import per_item_media_billing_enabled
+        from pipeline.media.billing import per_item_media_billing_enabled
 
         if per_item_media_billing_enabled():
             settled_items = await persistence.select_rows(
@@ -6122,7 +5699,7 @@ def _compute_stderr_signature(lines: list[str], *, width: int = 20) -> str:
 # tests/test_worker_failure_classification.py). The downstream consumers
 # (pipeline_jobs.payload.failure_cause + the morpheuswire_pipeline_events row
 # emitted at the failure site) use the bucket name verbatim. See
-# docs/Architecture/PRODUCTION_OPERATIONS.md and the graph-v5 contract.
+# docs/03-runbooks/Deploy.md and the graph-v5 contract.
 #
 # Precedence is EXPLICIT and ORDERED: callers rely on pydantic_validation
 # winning over replicate_api when both signatures appear in the same stderr
@@ -6824,7 +6401,7 @@ def _classify_failure_cause(
     # Story Atom exits 2 when an authoring wave found a problem it refuses to
     # paper over (an empty namespace, a refused node, a rejected argument) and
     # prints each one as ``problem [agent] ...``. That is a needs-input stop,
-    # never an unclassified crash (docs/Architecture/PIPELINE_RELIABILITY.md
+    # never an unclassified crash (docs/01-architecture/Reliability Contract.md
     # rule 4). Live 0901: three atom_outline jobs died as ``exit 2, unknown``.
     # Sits after the specific vendor buckets (wrap refusals, unreadable
     # authoring calls, missing provider keys) so their own recovery routes win.
@@ -7216,7 +6793,7 @@ async def _wait_for_internal_sidecar(
 # incremented. A DB-side solution (dedicated `attempt_count` int column +
 # `reclaim_after timestamptz`) would collapse this into one transaction; the
 # operational retry policy is documented in
-# docs/Architecture/PRODUCTION_OPERATIONS.md.
+# docs/03-runbooks/Deploy.md.
 #
 # Fail-open: any JSONB read / Supabase PATCH failure during the policy check
 # treats the row as a fresh claim and lets it proceed. The point of the cap
@@ -8757,18 +8334,6 @@ async def _run_claimed_job_body(
                 clear_pipeline_invalidations(
                     project_dir, *range(1, int(target_phase) + 1)
                 )
-    # Mission B / Fix 7 — ensure the local graph file reflects the freshest
-    # `morpheuswire_project_graph_snapshots` row before the subprocess starts.
-    # Fails open: if Supabase is unreachable or no snapshot exists yet, the
-    # pipeline falls back to whatever the asset-row hydrate produced (or
-    # rebuilds from parser in Phase 3a).
-    with suppress(Exception):
-        await sync_graph_snapshot_to_local(
-            persistence,
-            project_id,
-            project_dir,
-            force=True,
-        )
     required_paths = (
         project_dir / "project_manifest.json",
         project_dir / "source_files" / "onboarding_config.json",
@@ -11923,7 +11488,7 @@ async def _run_claimed_job_body(
                 # The sha256 fingerprints below prove two failures match
                 # without saying what either was. Persist a bounded, redacted
                 # tail on every failure so the job row is diagnosable without
-                # a live reproduction (docs/Architecture/PIPELINE_RELIABILITY.md
+                # a live reproduction (docs/01-architecture/Reliability Contract.md
                 # rule 8). Operational logs stay content-free.
                 excerpt = _failure_excerpt(stderr_tail, stdout_tail)
                 if excerpt:

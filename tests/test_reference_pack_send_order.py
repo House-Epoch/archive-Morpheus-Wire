@@ -74,7 +74,7 @@ def test_send_order_matches_northstar_from_synthetic_frame_plan(tmp_path: Path, 
         prompt_sheet_nodes_text="FRAME PACKET\npositions and camera",
     )
 
-    # Product (Morpheuswire.io.md): previs → location → cast → prop → prior → prompt_sheet.
+    # Product (docs/00-overview/Product Outline.md): previs → location → cast → prop → prior → prompt_sheet.
     assert [path.name for path in packed.reference_images] == [
         "directional.jpg",
         "location_01.jpg",

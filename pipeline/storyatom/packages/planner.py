@@ -132,7 +132,7 @@ def leftover_video_v2_clip_ids(
     """Package and clip ids Story Atom marked leftover, not provider-ready.
 
     Ready siblings still render. These ids are warnings, not a video-gate
-    debt (docs/Architecture/PIPELINE_RELIABILITY.md).
+    debt (docs/01-architecture/Reliability Contract.md).
     """
     items = planned
     if items is None:
@@ -163,7 +163,7 @@ def deferrable_variant_placeholder(item: Any) -> bool:
     without the variant: frames bind the parent still instead (see
     ``resolver._cast_artifact_pointer``). The references gate therefore grades
     it ``deferred`` rather than ``blocked``
-    (docs/Architecture/PIPELINE_RELIABILITY.md rule 6). Live 0825 The Orchid's
+    (docs/01-architecture/Reliability Contract.md rule 6). Live 0825 The Orchid's
     Gambit: twelve such packages held reference_build at 122/134 until the
     breaker quarantined it. Base identities are never deferrable.
     """

@@ -2,10 +2,10 @@
 
 ## Source of truth
 
-The active product and pipeline contract is `docs/morpheus_wire_v0.2.1.md`.
-The implemented runtime map is `docs/Architecture/GRAPH_V5_ENSEMBLE_PIPELINE.md`.
-Operational invariants live in `docs/Architecture/PRODUCTION_OPERATIONS.md` and
-`docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`.
+The active product and pipeline contract is `docs/00-overview/Product Spec v0.2.1.md`.
+The implemented runtime map is `docs/04-decisions/ADR-006 Retire v5 authoring and the prompt library.md`.
+Operational invariants live in `docs/03-runbooks/Deploy.md` and
+`docs/01-architecture/Observability.md`.
 
 The graph-v5 named-agent engine is the active path for new projects. The
 retained Stage 0–7 orchestrator, manifest language, phase-2 node-REP writer,
@@ -66,7 +66,7 @@ request; they must not be converted into local-only fallbacks.
 1. Branch from `dev`; keep `main` deployable and
    `stable-checkpoint-production` reserved for release checkpoints.
 2. Read `AGENTS.md`, `README.md`, and the relevant files in
-   `docs/AGENT_READ_HERE_FIRST/` before architectural work.
+   `docs/README.md` (the Obsidian vault) before architectural work.
 3. Keep changes scoped to one behavior or contract. Update tests with code.
 4. Do not introduce generated snapshots, PDFs, media, local projects, or
    runtime logs into commits.

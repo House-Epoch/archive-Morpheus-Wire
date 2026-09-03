@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from web.workspace_dialogue import dedupe_dialogue_records
-from web.workspace_graph_v5 import direct_outline_scenes, render_script_markdown
 
 
 def test_dedupe_dialogue_records_collapses_repeated_ids_only() -> None:
@@ -63,65 +62,3 @@ def test_machine_placeholders_are_dropped_but_the_word_no_is_not() -> None:
     assert [item["text"] for item in out] == ["No"]
 
 
-def test_outline_and_script_do_not_repeat_shared_beat_dialogue() -> None:
-    graph = {
-        "schema_version": 5,
-        "project": {"pipeline_engine": "ensemble_v0_2_1", "project_id": "p1"},
-        "cast": [{"cast_id": "cast_nova", "name": "Nova"}],
-        "locations": [{"location_id": "loc_atrium", "name": "Atrium"}],
-        "props": [],
-        "story": {"narratives": []},
-        "dialogue": [
-            {
-                "dialogue_id": "dlg_shared",
-                "speaker_id": "cast_nova",
-                "text": "The signal is here.",
-            }
-        ],
-        "scenes": [
-            {
-                "scene_id": "scene_1",
-                "ordinal": 1,
-                "title": "Arrival",
-                "event_ids": ["evt_chr_0001"],
-                "dialogue_ids": ["dlg_shared"],
-                "cast_ids": ["cast_nova"],
-                "location_ids": ["loc_atrium"],
-            }
-        ],
-        "events": [
-            {
-                "event_id": "evt_chr_0001",
-                "summary": "Nova enters.",
-                "dialogue_ids": ["dlg_shared"],
-            }
-        ],
-        "beats": [
-            {
-                "beat_id": "beat_1",
-                "scene_id": "scene_1",
-                "ordinal": 1,
-                "initial_action": "Nova enters.",
-                "dialogue_ids": ["dlg_shared"],
-            },
-            {
-                "beat_id": "beat_2",
-                "scene_id": "scene_1",
-                "ordinal": 2,
-                "initial_action": "Nova freezes.",
-                # Same line re-linked on a later beat — must not re-render in script.
-                "dialogue_ids": ["dlg_shared"],
-            },
-        ],
-        "frames": [],
-    }
-
-    scenes = direct_outline_scenes(graph)
-    assert len(scenes) == 1
-    lines = scenes[0]["dialogueLines"]
-    assert len(lines) == 1
-    assert lines[0]["text"] == "The signal is here."
-
-    script = render_script_markdown(graph)
-    assert script.count("The signal is here.") == 1
-    assert script.count("**Nova:** The signal is here.") == 1

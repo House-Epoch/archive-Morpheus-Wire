@@ -28,39 +28,6 @@ def _project(tmp_path: Path, *, scope: str, nodes: list[dict]) -> Path:
     return project
 
 
-def test_native_comic_export_builds_zip_pdf_and_production_record(tmp_path: Path) -> None:
-    project = _project(
-        tmp_path,
-        scope="comic",
-        nodes=[
-            {"cid": "page_0001", "fields": {"number": 1}},
-            {
-                "cid": "panel_page_0001_0001",
-                "fields": {"page_id": "page_0001", "delivery_order": 1},
-            },
-        ],
-    )
-    page = project / "comic/pages/page_0001.png"
-    page.parent.mkdir(parents=True, exist_ok=True)
-    Image.new("RGB", (60, 90), "white").save(page)
-    sa = open_story_atom_graph(project)
-    sa.stamp_page("page_0001", image_artifact_id="comic/pages/page_0001.png")
-    sa.save_production()
-
-    report = asyncio.run(run_native_export(project))
-
-    assert report.failed == []
-    assert report.completed == ["export:comic"]
-    assert len(report.rendered) == 2
-    state = load_production_state(project)
-    exported = state["artifacts"]["export_comic"]
-    assert exported["status"] == "complete"
-    assert exported["artifact_id"].endswith("_comic.pdf")
-    assert (project / exported["artifact_id"]).is_file()
-    assert (project / exported["archive_artifact_id"]).is_file()
-    assert "narrative_graph.v5.json" not in {p.name for p in project.rglob("*")}
-
-
 def test_native_film_export_fails_by_missing_story_atom_frame_ids(tmp_path: Path) -> None:
     project = _project(
         tmp_path,

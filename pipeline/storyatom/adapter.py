@@ -1,7 +1,7 @@
 """Subprocess adapter for the vendored story-atom authoring pipeline (v1.5 waves).
 
 Runtime code never imports from ``vendors/`` (the boundary codified in
-``core/vendor_pins.py`` and ``docs/VENDORS.md``). The vendored ``storyatom``
+``core/vendor_pins.py`` and ``docs/01-architecture/Story Atom Runner.md``). The vendored ``storyatom``
 package therefore executes as a child process: ``sys.executable -m storyatom``
 with ``cwd`` inside the submodule and an **absolute**
 ``STORYATOM_SANDBOX_ROOT`` pointing at ``<project_dir>/story_atom`` so project
@@ -37,6 +37,7 @@ from core.vendor_pins import (
     submodule_initialized,
     vendors_root,
 )
+from core.windows_path import path_for_io
 from pipeline.project_runtime_config import read_onboarding_config
 
 logger = logging.getLogger(__name__)
@@ -323,8 +324,7 @@ def _migrate_windows_sandbox_alias(resolved: Path, configured: Path, cleaned: st
     staging = root / f".{short_id}.migrating-{migration_stamp}"
 
     def _extended(path: Path) -> str:
-        value = str(path.resolve())
-        return value if value.startswith("\\\\?\\") else f"\\\\?\\{value}"
+        return str(path_for_io(path.resolve(), force=True))
 
     try:
         shutil.copytree(_extended(configured), _extended(staging))
@@ -906,7 +906,7 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
         vendor = vendors_root(self.app_dir) / STORY_SUBMODULE
         package_init = vendor / "storyatom" / "__init__.py"
         if not package_init.is_file():
-            hint = "run `git submodule update --init` (see docs/VENDORS.md)" if not submodule_initialized(vendor) else "storyatom package directory is incomplete"
+            hint = "run `git submodule update --init` (see docs/01-architecture/Story Atom Runner.md)" if not submodule_initialized(vendor) else "storyatom package directory is incomplete"
             raise StoryAtomUnavailableError(f"vendors/{STORY_SUBMODULE} is not initialized at {vendor}; {hint}")
         return vendor
 

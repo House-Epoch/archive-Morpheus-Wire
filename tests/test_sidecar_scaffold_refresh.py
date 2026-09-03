@@ -241,3 +241,36 @@ async def test_refresh_ttl_starts_when_refresh_finishes(tmp_path: Path) -> None:
     )
 
     assert state.refreshed_at["project_1"] == 25.0
+
+
+@pytest.mark.asyncio
+async def test_web_refresh_fails_closed_and_does_not_cache_cloud_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_SERVICE_ROLE", "web")
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "test-service-role")
+    persistence = FakeAssetsPersistence(
+        hydrate_error=RuntimeError("storage unavailable")
+    )
+    state = ScaffoldRefreshState()
+    overlays: list[tuple[str, Any, Path]] = []
+
+    async def overlay(*args: Any) -> None:
+        overlays.append(args)
+
+    with pytest.raises(RuntimeError, match="storage unavailable"):
+        await refresh_project_scaffold(
+            "project_1",
+            state=state,
+            single_project_dir=None,
+            spawn_owner_user_id=None,
+            projects_root=tmp_path,
+            get_assets_persistence=lambda _client: persistence,
+            http_client=object(),
+            overlay_asset_index_onto_local_graph=overlay,
+        )
+
+    assert overlays == []
+    assert "project_1" not in state.refreshed_at

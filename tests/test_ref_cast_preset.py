@@ -11,24 +11,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from pipeline.ensemble.media_runtime import EnsembleMediaRuntime
 from pipeline.ensemble.prompt_stack import read_prompt_module
 from pipeline.media_style import MEDIA_STYLE_PREFIX
-
-
-def _runtime() -> EnsembleMediaRuntime:
-    runtime = object.__new__(EnsembleMediaRuntime)
-    style = MEDIA_STYLE_PREFIX["live_clear"].strip()
-    runtime._style = lambda: ("live_clear", style)  # type: ignore[method-assign]
-    runtime._graph = lambda: SimpleNamespace(  # type: ignore[method-assign]
-        world=SimpleNamespace(
-            era="Late Ming Nanjing canal quarter",
-            advancements="Hand-poured tallow lamps",
-            species_records=[],
-        )
-    )
-    runtime._species_anatomy_line = lambda cast: ""  # type: ignore[method-assign]
-    return runtime
 
 
 def _mei() -> SimpleNamespace:
@@ -68,39 +52,3 @@ def test_ref_cast_template_still_holds_the_studio_preset() -> None:
     assert "change the outfit of the entity" in text
 
 
-def test_state_prompt_loads_the_preset_and_drops_location_and_wave1() -> None:
-    prompt = _runtime()._cast_prompt(_mei(), _bridal(), kind="state")
-    assert "Edit image: change the outfit of the entity to match this description." in prompt
-    assert "deep red bridal robes" in prompt
-    assert "jade pin" in prompt
-    assert "flower shop" not in prompt
-    assert "lane corner" not in prompt
-    assert "Min Zhu" not in prompt
-    assert "Late Ming" not in prompt
-    assert "tallow" not in prompt
-    assert "register formal" not in prompt.lower()
-    assert "Lu Xian Pavilion" not in prompt
-
-
-def test_age_prompt_uses_identity_and_genotype_preset() -> None:
-    age = SimpleNamespace(
-        label="Child",
-        years="12",
-        source_age_id="age_lana_child",
-        physiological={"stature": "shorter"},
-    )
-    prompt = _runtime()._cast_prompt(_mei(), kind="age", age=age)
-    assert "Maintain identity of the reference image" in prompt
-    assert "defined here [Child (12)]" in prompt
-    assert "genotypes" in prompt
-    assert "make the age difference clear" in prompt
-    assert "shorter" not in prompt
-    assert "Late Ming" not in prompt
-
-
-def test_base_prompt_reads_ref_cast_preset() -> None:
-    prompt = _runtime()._cast_prompt(_mei(), kind="base")
-    assert "safe undergarments" in prompt
-    assert "White gray gradient" in prompt
-    assert "Late Ming" not in prompt
-    assert "one image" in prompt.lower()

@@ -10,39 +10,6 @@ def _touch(path):
     path.write_bytes(b"media")
 
 
-def test_workspace_api_reexports_phase_status_helpers_for_compatibility():
-    helper_names = [
-        "CHECKPOINT_PROGRESS",
-        "PHASE_SEGMENTS",
-        "PHASE_WEIGHTS",
-        "_active_phase_detail",
-        "_compute_active_phase_detail",
-        "_frame_has_core_enrichment",
-        "_lookup_nested",
-        "_manifest_export_path",
-        "_phase_1_progress_value",
-        "_phase_1_scene_state",
-        "_phase_checkpoint_path",
-        "_phase_progress_value",
-        "_phase_weight_cumulative",
-        "_pipeline_job_stalled_seconds",
-        "_safe_ratio",
-        "_status_from_phase_files",
-        "_sub_progress",
-        "derive_pipeline_blocked",
-        "is_phase_artifact_complete",
-        "load_phase_checkpoint",
-        "phase_completion_state",
-        "pipeline_artifact_progress",
-        "pipeline_runtime_progress",
-        "resolve_clean_phase_status",
-        "resolve_dirty_phase_status",
-    ]
-
-    for helper_name in helper_names:
-        assert getattr(workspace_api, helper_name) is getattr(workspace_phase_status, helper_name)
-
-
 def test_phase_progress_pure_helpers():
     assert workspace_phase_status._safe_ratio(2, 4) == 0.5
     assert workspace_phase_status._safe_ratio(2, 0) == 0.0

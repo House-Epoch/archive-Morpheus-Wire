@@ -92,7 +92,7 @@ def test_worker_resume_phases_are_derived_from_continue_contracts() -> None:
     expected.update(
         {
             "preproduction_build": None,
-            "frame_generation": None,
+            "frame_generation": 4,
             "media_restyle": None,
             "media_style_change": None,
         }

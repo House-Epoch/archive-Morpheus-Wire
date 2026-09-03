@@ -518,6 +518,27 @@ def test_bridge_list_projects_does_not_touch_unchanged_rows(tmp_path: Path) -> N
     assert "touches" not in calls
 
 
+def test_bridge_list_projects_hides_archived_v5_rows(tmp_path: Path) -> None:
+    async def fetch_user_projects_rows(_owner_user_id: str):
+        return [
+            {"id": "archived", "status": "archived_v5"},
+            {"id": "current", "name": "Current", "status": "draft"},
+        ]
+
+    deps = _deps(
+        tmp_path,
+        {},
+        fetch_user_projects_rows=fetch_user_projects_rows,
+    )
+
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_list_projects(object(), deps=deps)
+    )
+
+    assert result["total"] == 1
+    assert [project["id"] for project in result["items"]] == ["current"]
+
+
 def test_bridge_list_projects_prefers_row_checkpoint_over_stale_replica(tmp_path: Path) -> None:
     """A web pod whose replica trails the worker must not report the old phase.
 

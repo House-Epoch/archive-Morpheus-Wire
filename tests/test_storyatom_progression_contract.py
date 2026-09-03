@@ -442,6 +442,31 @@ def test_storage_only_artifact_exists_without_local_file(tmp_path: Path) -> None
     assert durable_artifact_exists(tmp_path, {"image_artifact_id": "missing.png"}) is False
 
 
+def test_web_does_not_treat_a_pod_local_file_as_durable(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    local = tmp_path / "frames/frame_001.png"
+    local.parent.mkdir(parents=True)
+    local.write_bytes(b"pod cache only")
+    monkeypatch.setenv("MORPHEUSWIRE_SERVICE_ROLE", "web")
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "test-service-role")
+
+    assert durable_artifact_exists(
+        tmp_path,
+        {"image_artifact_id": "frames/frame_001.png"},
+    ) is False
+    assert durable_artifact_exists(
+        tmp_path,
+        {
+            "image_artifact_id": "frames/frame_001.png",
+            "storage_bucket": "project-media",
+            "storage_object_path": "projects/p/frames/frame_001.png",
+        },
+    ) is True
+
+
 def test_every_authored_clip_frame_is_required_in_provider_order() -> None:
     package = _v2_clip()
     reqs = binding_requirements(package)

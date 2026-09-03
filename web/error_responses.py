@@ -54,7 +54,7 @@ def _slug(status: int) -> str:
 
 def _correlation_id(request: Request) -> str | None:
     try:
-        from pipeline.graph.api import current_correlation_id
+        from core.correlation import current_correlation_id
 
         cid = current_correlation_id()
         if cid:

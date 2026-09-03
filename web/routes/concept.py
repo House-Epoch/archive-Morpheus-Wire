@@ -6,7 +6,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
@@ -41,6 +41,36 @@ class ConceptRouteDependencies:
     # is persisted on the queue row and applied only by its claimed worker
     # while that worker owns the durable project execution fence.
     active_project_jobs: Callable[[str], Awaitable[list[dict[str, Any]] | None]] | None = None
+
+
+def _concept_upload_target(project_dir: Path, filename: str | None) -> Path:
+    """Return a source-file target for a single untrusted multipart filename."""
+    raw_name = str(filename or "upload.bin").strip()
+    windows_name = PureWindowsPath(raw_name)
+    if (
+        not raw_name
+        or raw_name in {".", ".."}
+        or "\x00" in raw_name
+        or "/" in raw_name
+        or "\\" in raw_name
+        or Path(raw_name).is_absolute()
+        or windows_name.is_absolute()
+        or windows_name.drive
+    ):
+        raise HTTPException(status_code=400, detail="invalid_concept_upload_filename")
+
+    project_root = Path(project_dir).resolve()
+    source_dir = project_root / "source_files"
+    source_root = source_dir.resolve()
+    if source_root != source_dir:
+        raise HTTPException(status_code=400, detail="invalid_concept_upload_path")
+
+    target = (source_root / raw_name).resolve()
+    try:
+        target.relative_to(source_root)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="invalid_concept_upload_path") from exc
+    return target
 
 
 def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
@@ -285,10 +315,10 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
         project_dir = deps.assert_project(project_id)
         source_dir = project_dir / "source_files"
         source_dir.mkdir(parents=True, exist_ok=True)
-        target = source_dir / (file.filename or "upload.bin")
+        target = _concept_upload_target(project_dir, file.filename)
         content = await file.read()
         target.write_bytes(content)
-        rel_path = target.relative_to(project_dir)
+        rel_path = target.relative_to(project_dir.resolve())
         deps.mark_project_file_change(project_dir, rel_path, source="ui_concept_upload")
         await deps.sync_project_asset_if_needed(project_dir, rel_path)
 
@@ -381,7 +411,7 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
         if payload.get("mediaStyle"):
             style_slug = str(payload["mediaStyle"]).strip()
             onboarding["mediaStyle"] = style_slug
-            from pipeline.graph.prompt_assembler import MEDIA_STYLE_PREFIX as _STYLE_PREFIX_TABLE
+            from pipeline.media_style import MEDIA_STYLE_PREFIX as _STYLE_PREFIX_TABLE
 
             if style_slug in _STYLE_PREFIX_TABLE:
                 onboarding["mediaStylePrefix"] = _STYLE_PREFIX_TABLE[style_slug]
@@ -482,8 +512,10 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
             onboarding["dialoguePolicy"] = freedom["dialogue_policy"]
             onboarding["dialogueWorkflow"] = default_dialogue_workflow()
 
-        from pipeline.graph.prompt_assembler import MEDIA_STYLE_PREFIX as _STYLE_PREFIX_TABLE
-        from pipeline.media_style import default_media_style_for_scope
+        from pipeline.media_style import (
+            MEDIA_STYLE_PREFIX as _STYLE_PREFIX_TABLE,
+            default_media_style_for_scope,
+        )
 
         if not onboarding.get("mediaStyle"):
             # Runs after the scope block above, so the project's own form picks

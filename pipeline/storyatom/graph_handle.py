@@ -212,12 +212,6 @@ class StoryAtomGraph:
             graph = {"nodes": []}
         production = load_production_state(root)
         style, prefix = _resolve_style(root, production)
-        try:
-            from pipeline.storyatom.legacy_v5 import ensure_legacy_v5_frozen
-
-            ensure_legacy_v5_frozen(root)
-        except Exception:  # noqa: BLE001 - sealing must not block a read
-            pass
         return cls(
             project_dir=root,
             sandbox_dir=sandbox,

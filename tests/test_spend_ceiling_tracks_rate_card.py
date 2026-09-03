@@ -30,18 +30,7 @@ import pytest
 
 from core.financials import BASE_MARKUP, USD_PER_CREDIT_PAYG
 from core.usage_tracking import FALLBACK_PRICING
-from pipeline.ensemble.spend import (
-    _IMAGE_RETRY_HEADROOM,
-    _STAGE_ROUTE_KEYS,
-    _WORST_CASE_CLIP_SECONDS,
-    SpendAuthorizationError,
-    _clip_second_price,
-    _clip_seconds,
-    _item_price,
-    _model_provider,
-    _price,
-    _route_models,
-)
+from pipeline.ensemble.spend import _IMAGE_RETRY_HEADROOM, _STAGE_ROUTE_KEYS, _WORST_CASE_CLIP_SECONDS, SpendAuthorizationError, _clip_second_price, _item_price, _model_provider, _price, _route_models
 from pipeline.handlers.models import MODEL_ROUTES
 
 # The constants this replaced.
@@ -125,26 +114,6 @@ def test_the_sixty_four_frame_comic_holds_one_retry_per_frame():
     # Still a fraction of the retired flat constant that started this.
     assert _credits(frames * 0.75) == 1372
     assert _credits(quote_usd) < 200
-
-
-def test_clip_seconds_track_the_beat_not_the_clamp():
-    """A 5s beat prices 5s, not the top of the 1-10s render clamp."""
-
-    class _Beat:
-        def __init__(self, target):
-            self.duration_target = target
-
-    assert _clip_seconds(_Beat(5.0)) == 5.0
-    assert _clip_seconds(_Beat(3.25)) == 3.25
-    # Unknown duration still falls back to one provider window. A known
-    # 14s or 45s clip is priced at those seconds: Grok's 10s ceiling is a
-    # transport window, not a billing cap.
-    assert _clip_seconds(_Beat(45.0)) == 45.0
-    assert _clip_seconds(_Beat(14.0)) == 14.0
-    assert _clip_seconds(_Beat(0.1)) == 1.0
-    # No usable target falls back to the full clamp rather than free.
-    assert _clip_seconds(_Beat(0)) == _WORST_CASE_CLIP_SECONDS
-    assert _clip_seconds(_Beat("nonsense")) == _WORST_CASE_CLIP_SECONDS
 
 
 def test_clips_do_not_precharge_a_retry():

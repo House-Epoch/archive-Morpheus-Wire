@@ -7,22 +7,19 @@ runs through a Python sidecar, gateway, and worker split.
 
 ## Stack
 
-- React + Vite studio in `apps/morpheus-studio/`
+- React + Vite studio in `apps/morpheus-studio/` (design frozen; see `docs/04-decisions/ADR-005 Studio design is frozen.md`)
 - FastAPI gateway exposed through `web.gateway` with the app in `web.gateway_app`
-- FastAPI sidecar in `web.sidecar_app` for internal generation bridge routes
+- FastAPI sidecar in `web.sidecar_app` for internal generation bridge routes (being retired; see `docs/02-redesign/Sidecar Retirement.md`)
 - Supabase Auth, Postgres, Storage, job queue rows, and signed asset delivery
 - Python worker in `workers/supabase_pipeline_worker.py`
 - Docker/Railway deploy target for separate web and worker services
 
 ## Documentation
 
-- Team workflow: `CONTRIBUTING.md`
-- Agent onboarding: `docs/AGENT_READ_HERE_FIRST/README.md`
-- Architecture workflow: `docs/Architecture/README.md`
-- Current work tracking: `docs/PROJECT_STATUS/ACTIVE_OBJECTS.md`
-- Agent output contracts: `docs/Architecture/AGENT_OUTPUT_CONTRACTS.md`
-- Vendored submodules: `docs/VENDORS.md`
-- Historical documents: `docs/archive/`
+`docs/` is an Obsidian vault and the only documentation surface. Start at
+`docs/README.md`. Architecture lives in `docs/01-architecture/`, the redesign
+plan in `docs/02-redesign/`, runbooks in `docs/03-runbooks/`, decisions in
+`docs/04-decisions/`, reports in `docs/05-reports/`.
 
 ## Vendored Story Atom
 
@@ -54,7 +51,7 @@ more than once.
 | Doctor | `pipeline/testbed` | `vendor_story_atom` check plus phase-0 `vendor lineage`. |
 | Guards | `tests/test_story_atom_vendor_pin.py` | Pin agreement, restore-script invariants, vendor compiles. |
 | Dev init | `scripts/cloud-install.sh`, `bin/local-dev.ps1` | `git submodule update --init vendors/story_atom`. |
-| Prose | `docs/VENDORS.md` | Why the current pin exists and what it changed. |
+| Prose | `docs/01-architecture/Story Atom Runner.md` | The subprocess contract, waves, exit codes and pin discipline. |
 
 ### The Python version trap
 
@@ -107,14 +104,14 @@ Bumping the pin or changing anything the vendor touches:
 
 - [ ] Vendor change is **merged upstream on `main`** — never pin a branch tip or an unpushed sha.
 - [ ] `python scripts/bump_story_atom.py --check` reports `agreed`.
-- [ ] Vendor compiles on **3.11** (build gate covers this; run the Docker command above to know before you push).
+- [ ] Vendor compiles on **3.12** (build gate covers this; run the Docker command above to know before you push).
 - [ ] `pytest tests/test_story_atom_vendor_pin.py` passes.
 - [ ] `pytest tests/test_storyatom_packages.py` passes.
 - [ ] `pytest tests/test_storyatom_package_smoke.py` passes. A shifted trace
       hash is a real package-shape change — never paste in the new value.
       Diff the trace against the last blessed commit, confirm every leaf that
       moved was intended, and record what changed next to the new hash.
-- [ ] `docs/VENDORS.md` says what the new pin changes and why.
+- [ ] `docs/03-runbooks/Vendor Pin Bump.md` checklist completed.
 - [ ] Railway has **no** `STORY_ATOM_REF` service variable (it would silently beat your pin).
 - [ ] After deploy, `GET /version` shows `storyAtomPinMatches: true` and the expected sha.
 
@@ -155,7 +152,7 @@ Recommended production values:
 - `MORPHEUSWIRE_LOG_JSON=1`
 - `MORPHEUSWIRE_LOG_LEVEL=INFO`
 - `SUPABASE_SIGNED_URL_TTL_SECONDS=3600`
-- `MORPHEUSWIRE_ECONOMY_ENABLED=true` + `MORPHEUSWIRE_ECONOMY_AUDIT_MODE=false` — credit charging (see docs/Architecture/CREDIT_ECONOMY.md)
+- `MORPHEUSWIRE_ECONOMY_ENABLED=true` + `MORPHEUSWIRE_ECONOMY_AUDIT_MODE=false` — credit charging (see docs/05-reports/Financial Reconciliation.md)
 - `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, and
   `STRIPE_WEBHOOK_SECRET` on the production web service when live purchases
   are enabled

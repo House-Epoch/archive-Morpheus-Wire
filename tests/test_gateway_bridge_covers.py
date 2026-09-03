@@ -160,23 +160,6 @@ def test_bridge_regenerate_allowed_once_phase_completion_reports_references(tmp_
     assert calls["regenerated"][0] == "project_1"
 
 
-def test_bridge_cover_entities_accept_story_atom_node_lists(tmp_path: Path) -> None:
-    calls: dict[str, Any] = {}
-    deps = _deps(tmp_path, calls)
-    project_dir = tmp_path / "owner_1" / "project_1"
-    graph_dir = project_dir / "graph"
-    graph_dir.mkdir(parents=True)
-    (graph_dir / "narrative_graph.json").write_text(
-        '{"cast":[{"cast_id":"cast_nova","name":"Nova"}],'
-        '"locations":[{"location_id":"loc_atrium","name":"Atrium"}]}',
-        encoding="utf-8",
-    )
-
-    entities = gateway_bridge_covers.bridge_cover_entities(project_dir, deps=deps)
-
-    assert [item["name"] for item in entities] == ["Atrium", "Nova"]
-
-
 def test_bridge_upload_project_cover_persists_and_updates_listing_metadata(tmp_path: Path) -> None:
     calls: dict[str, Any] = {}
     deps = _deps(tmp_path, calls)

@@ -1,6 +1,6 @@
 # Morpheus Wire IO — flake8 configuration.
 #
-# Observability rule (docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md):
+# Observability rule (docs/01-architecture/Observability.md):
 # bare `except Exception` blocks without logging are blocked by the
 # in-tree AST plugin `scripts/morpheus_lint.py::BareExceptChecker`
 # (rule code: MW001).

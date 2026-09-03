@@ -67,10 +67,12 @@ def media_order_count(cost: dict[str, Any] | None, extra_items: list[dict[str, s
     counts = {"reference": 0, "frame": 0, "clip": 0, "page": 0}
     affected = cost.get("affected") if isinstance(cost, dict) else None
     if isinstance(affected, dict):
-        counts["reference"] = len(_ids(affected.get("entities")))
+        counts["reference"] = len(
+            _ids(affected.get("references") or affected.get("entities"))
+        )
         counts["frame"] = len(_ids(affected.get("frames")))
         counts["clip"] = len(_ids(affected.get("clips")))
-        counts["page"] = len(_ids(affected.get("pages")))
+        counts["page"] = len(_ids(affected.get("pages") or affected.get("panels")))
     extras = {"reference": 0, "frame": 0, "clip": 0, "page": 0}
     for row in extra_items or []:
         kind = str(row.get("kind") or "").strip().lower()
@@ -105,12 +107,17 @@ def items_from_cost(cost: dict[str, Any] | None) -> list[dict[str, str]]:
         return []
     rows: list[dict[str, str]] = []
     for kind, label in (
-        ("entities", "reference"),
+        ("references", "reference"),
         ("frames", "frame"),
         ("clips", "clip"),
         ("pages", "page"),
     ):
-        for item_id in _ids(affected.get(kind)):
+        values = affected.get(kind)
+        if kind == "references" and not values:
+            values = affected.get("entities")
+        if kind == "pages" and not values:
+            values = affected.get("panels")
+        for item_id in _ids(values):
             rows.append({"kind": label, "id": item_id})
     return rows
 

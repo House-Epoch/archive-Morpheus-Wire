@@ -4,15 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pipeline.graph.v5.models import (
-    BeatNode,
-    CastNode,
-    FrameAuthoredCamera,
-    FrameNode,
-    NarrativeGraphV5,
-    ProjectNode,
-    SceneNode,
-)
 from pipeline.storyatom.sa_video_prompt import (
     docs_from_export,
     granular_motion_windows,
@@ -20,7 +11,6 @@ from pipeline.storyatom.sa_video_prompt import (
     load_sa_video_prompt_export,
     parse_sa_video_prompt,
 )
-from pipeline.video_clip_plan import pack_frames_into_clips
 
 _REPO = Path(__file__).resolve().parents[1]
 _ORCHID = _REPO / "tests" / "fixtures" / "storyatom_sandbox" / "orchid_florist_v15"
@@ -171,78 +161,6 @@ def test_granular_phases_subdivide_frame_window() -> None:
     # Event only on first sub-window
     assert "Event:" in windows[0][2]
     assert "Event:" not in windows[1][2]
-
-
-def test_pack_prefers_sa_event_motion_and_source_field() -> None:
-    doc = parse_sa_video_prompt(SAMPLE_PROMPT)
-    assert doc is not None
-    frames = [
-        FrameNode(
-            frame_id="frame_a",
-            beat_id="beat_1",
-            scene_id="scene_1",
-            source_frame_id="frame_a",
-            source_event_id="evt_1",
-            source_ordinal=1,
-            image_prompt="still description only",
-            authored_camera=FrameAuthoredCamera(
-                angle="medium", focus="subject", facing_direction="north"
-            ),
-        ),
-        FrameNode(
-            frame_id="frame_b",
-            beat_id="beat_1",
-            scene_id="scene_1",
-            source_frame_id="frame_b",
-            source_event_id="evt_2",
-            source_ordinal=2,
-            image_prompt="still description only",
-            authored_camera=FrameAuthoredCamera(
-                angle="medium", focus="subject", facing_direction="north"
-            ),
-        ),
-        FrameNode(
-            frame_id="frame_c",
-            beat_id="beat_1",
-            scene_id="scene_1",
-            source_frame_id="frame_c",
-            source_event_id="evt_3",
-            source_ordinal=3,
-            image_prompt="still description only",
-            authored_camera=FrameAuthoredCamera(
-                angle="wide", focus="path", facing_direction="south"
-            ),
-        ),
-    ]
-    graph = NarrativeGraphV5(
-        project=ProjectNode(
-            project_id="sa_vp",
-            title="sa vp",
-            scope="short_story",
-        ),
-        scenes=[SceneNode(scene_id="scene_1", ordinal=1, number=1, title="S")],
-        beats=[BeatNode(beat_id="beat_1", scene_id="scene_1", ordinal=1)],
-        cast=[CastNode(cast_id="cast_a", name="A")],
-        frames=frames,
-    )
-    clips = pack_frames_into_clips(graph, sa_docs=[doc])
-    assert clips
-    # Video is intentionally one clip per authored frame. SA continuity is
-    # consumed by still generation, never used to merge video clips.
-    assert [clip.frame_ids for clip in clips] == [
-        ["frame_a"],
-        ["frame_b"],
-        ["frame_c"],
-    ]
-    first = clips[0]
-    assert first.source_sa_video_prompt
-    assert "video_prompt container=scene_0001" in first.source_sa_video_prompt
-    # Granular phases → more than one segment for frame_a
-    assert any("Anticipation:" in s.motion_prompt for s in first.segments)
-    assert any("Event:" in s.motion_prompt for s in first.segments)
-    # As-sent stamps present
-    assert "0.00–" in first.video_prompt
-    assert "Event:" in first.video_prompt or "Motion:" in first.video_prompt
 
 
 def test_orchid_fixture_export_is_project_relative() -> None:

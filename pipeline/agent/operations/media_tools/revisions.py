@@ -2,26 +2,57 @@ from __future__ import annotations
 
 import asyncio
 import shutil
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 import httpx
 
+from core.storage_policy import require_cloud_project_storage, supabase_configured
 from persistence import get_assets_persistence
-from persistence.assets import _normalize_rel_path
 from persistence.client import SupabaseSettings
 from persistence.media_revisions import restore_revision_at_index, revision_paths
 
 
+def resolve_project_media_path(project_dir: Path, rel_path: str) -> Path:
+    """Resolve one media path without permitting access outside its project.
+
+    Media references originate in both HTTP requests and model tool arguments,
+    so containment belongs at the shared filesystem boundary rather than only
+    in a route validator. Logical asset paths are POSIX-relative; Windows drive
+    and UNC forms are rejected explicitly so behavior stays safe on Linux too.
+    """
+    raw = str(rel_path or "").strip()
+    if not raw:
+        raise ValueError("media path is required")
+
+    windows_path = PureWindowsPath(raw)
+    logical_path = PurePosixPath(raw.replace("\\", "/"))
+    if Path(raw).is_absolute() or windows_path.is_absolute() or windows_path.drive:
+        raise ValueError(f"media path must be project-relative: {rel_path}")
+    if not logical_path.parts:
+        raise ValueError("media path is required")
+    if any(part == ".." for part in logical_path.parts):
+        raise ValueError(f"media path traversal is not allowed: {rel_path}")
+
+    project_root = Path(project_dir).resolve()
+    resolved = (project_root / Path(*logical_path.parts)).resolve()
+    try:
+        resolved.relative_to(project_root)
+    except ValueError as exc:
+        raise ValueError(f"media path escapes project sandbox: {rel_path}") from exc
+    return resolved
+
+
 def _mirror_remote_asset_to_cache_sync(project_dir: Path, rel_path: str) -> Path:
+    project_dir = Path(project_dir).resolve()
+    target = resolve_project_media_path(project_dir, rel_path)
+    normalized_rel = target.relative_to(project_dir).as_posix()
     settings = SupabaseSettings.from_env()
     if settings is None:
-        raise FileNotFoundError(rel_path)
+        raise FileNotFoundError(normalized_rel)
 
-    normalized_rel = _normalize_rel_path(rel_path)
-    local_path = project_dir / normalized_rel
-    if local_path.exists():
-        return local_path
+    if target.exists():
+        return target
 
     headers = {
         "apikey": settings.service_role_key,
@@ -64,14 +95,16 @@ async def ensure_media_head_local(
     *,
     persistence: Any | None = None,
 ) -> Path:
-    target = project_dir / rel_path
+    project_dir = Path(project_dir).resolve()
+    target = resolve_project_media_path(project_dir, rel_path)
+    normalized_rel = target.relative_to(project_dir).as_posix()
     if target.exists():
         return target
 
     assets = persistence or get_assets_persistence()
     if assets is None:
-        raise FileNotFoundError(rel_path)
-    mirrored = await assets.mirror_remote_asset_to_cache(project_dir, rel_path)
+        raise FileNotFoundError(normalized_rel)
+    mirrored = await assets.mirror_remote_asset_to_cache(project_dir, normalized_rel)
     if mirrored != target:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(mirrored, target)
@@ -79,15 +112,17 @@ async def ensure_media_head_local(
 
 
 def ensure_media_head_local_sync(project_dir: Path, rel_path: str) -> Path:
-    target = project_dir / rel_path
+    project_dir = Path(project_dir).resolve()
+    target = resolve_project_media_path(project_dir, rel_path)
+    normalized_rel = target.relative_to(project_dir).as_posix()
     if target.exists():
         return target
 
     try:
         asyncio.get_running_loop()
     except RuntimeError:
-        return asyncio.run(ensure_media_head_local(project_dir, rel_path))
-    return _mirror_remote_asset_to_cache_sync(project_dir, rel_path)
+        return asyncio.run(ensure_media_head_local(project_dir, normalized_rel))
+    return _mirror_remote_asset_to_cache_sync(project_dir, normalized_rel)
 
 
 async def sync_media_head_to_cloud(
@@ -99,18 +134,54 @@ async def sync_media_head_to_cloud(
 ) -> dict[str, Any] | None:
     assets = persistence or get_assets_persistence()
     if assets is None:
+        if require_cloud_project_storage() and supabase_configured():
+            raise RuntimeError("Supabase asset persistence is required for web media commits")
         return None
-    return await assets.ensure_asset_synced(
+    published = await assets.ensure_asset_synced(
         project_dir,
         rel_path,
         local_path=local_path or (project_dir / rel_path),
     )
+    if published is None and require_cloud_project_storage() and supabase_configured():
+        raise RuntimeError(f"Supabase did not confirm media persistence for {rel_path}")
+    return published
+
+
+async def sync_media_commit_to_cloud(
+    project_dir: Path,
+    committed_pairs: list[Any],
+    *,
+    persistence: Any | None = None,
+) -> dict[str, dict[str, Any] | None]:
+    """Publish committed heads and their Story Atom production pointer.
+
+    A media mutation is not durable until both sides of the reference are in
+    Supabase: the head bytes and ``graph/production_state.json``.  Callers must
+    await this function before returning a successful web/agent receipt.
+    """
+    rel_paths = [
+        str(getattr(pair, "head_rel_path", "") or "").strip()
+        for pair in committed_pairs
+    ]
+    rel_paths = [rel for rel in rel_paths if rel]
+    if rel_paths:
+        rel_paths.append("graph/production_state.json")
+    published: dict[str, dict[str, Any] | None] = {}
+    for rel_path in dict.fromkeys(rel_paths):
+        published[rel_path] = await sync_media_head_to_cloud(
+            project_dir,
+            rel_path,
+            persistence=persistence,
+        )
+    return published
 
 __all__ = [
     "ensure_media_head_local",
     "ensure_media_head_local_sync",
+    "resolve_project_media_path",
     "_mirror_remote_asset_to_cache_sync",
     "restore_revision_at_index",
     "revision_paths",
+    "sync_media_commit_to_cloud",
     "sync_media_head_to_cloud",
 ]

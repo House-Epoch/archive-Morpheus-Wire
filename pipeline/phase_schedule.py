@@ -91,7 +91,7 @@ class Rung:
 
 # ── the retiring v5 ladder ─────────────────────────────────────────────────
 #
-# NarrativeGraphV5 is being retired entirely (docs/V5_RETIREMENT_AUDIT.md, PR
+# NarrativeGraphV5 is being retired entirely (docs/04-decisions/ADR-001 Story Atom is the only story model.md, PR
 # #450). Its orchestrator ladder is recorded here because 72 dormant projects
 # still carry its `target_phase` values, and those numbers stay correct FOR
 # THOSE ROWS until the v5 code and data are deleted. Nothing new should be

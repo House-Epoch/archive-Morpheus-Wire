@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
+
 from pipeline.llm.agreement_form import build_agreement_form, build_job_total, quote_rewrite_credits
 from pipeline.llm.morpheus_agent import MorpheusAgent, MorpheusResult
+from tests.support.storyatom_project import make_project
 
 
 def test_rewrite_quote_is_at_least_one_credit() -> None:
@@ -57,6 +60,51 @@ def test_permission_request_attaches_the_agreement_form(tmp_path) -> None:
     assert plan["form"]["charges"]["rewrites"]["kind"] == "llm_text"
     assert plan["acceptLabel"] == "Yes, do this"
     assert plan["declineLabel"] == "No"
+
+
+def test_permission_request_uses_exact_tool_quote_for_references_and_pages(
+    tmp_path,
+) -> None:
+    project = make_project(tmp_path, scope="comic", frames=0, pages=2)
+
+    class PricingClient:
+        api_key = "test"
+
+        def __init__(self) -> None:
+            self.estimate = None
+
+        def generate_with_action_plan(self, *, tool_executor, **_kwargs):
+            self.estimate = json.loads(
+                tool_executor(
+                    "estimate_edit_cost",
+                    json.dumps({"node_id": "cast_ada"}),
+                )
+            )
+            return "Ada's reference and comic pages are affected."
+
+    client = PricingClient()
+    agent = MorpheusAgent(
+        project_root=project,
+        repo_root=tmp_path,
+        skills_dir=tmp_path,
+        client=client,  # type: ignore[arg-type]
+    )
+    response = agent._permission_request(
+        "change Ada's look",
+        type(
+            "Intent",
+            (),
+            {"execute_task": "change Ada's look", "task_steps": []},
+        )(),
+        system_prompt="",
+    )
+
+    assert client.estimate is not None
+    form = response.approval_plan["form"]
+    assert form["charges"]["jobs"]["credits_billed"] == client.estimate["credits_billed"]
+    assert form["charges"]["jobs"]["credits_billed"] > 0
+    assert form["charges"]["jobs"]["counts"]["reference"] == 1
+    assert form["charges"]["jobs"]["counts"]["page"] == 2
 
 
 def test_decline_asks_what_they_want_instead(tmp_path) -> None:

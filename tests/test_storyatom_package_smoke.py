@@ -251,21 +251,17 @@ def test_canonical_frozen_graph_is_the_complete_media_free_smoke_source() -> Non
     )
     report = trace["report"]
 
-    # Re-blessed 2026-08-23 from 29152655 (2026-08-19). The only thing that
-    # moved in the whole trace was 3903a371 "Resolve frame place views to the
-    # location still": five frames asking for view cells of loc_carriage
-    # (rad_000/060/120/180, orb_000) used to report the place unresolved,
-    # because that location is supplied as a single still with no per-view
-    # cells. They now consume the location cid, all five landing on the same
-    # supplied digest. Nineteen leaves changed, all of them that fix; inputs
-    # were byte-identical (see sourceFiles below) and every count, coverage,
-    # gap, and ordering assertion here was unaffected.
-    assert report["traceHash"] == "e4720847fa081c5d834627dabfa7ae8083c7c82e10a4cb8676fc8c180e6d4d2a"
+    # Re-blessed for PR #626 after a structural diff against 957d15d5. Package
+    # ids, readiness, inputs, coverage, gaps, drops, and graph handoff are
+    # unchanged. Binding recovery now resolves 42 more authored references and
+    # names the remaining missing roles accurately; see the WP-8 audit note.
+    assert report["traceHash"] == "df8ea9951fcf665c71af55020bf4a599a3768f6c0660f624d7dfae9cf9eb29e2"
     assert report["providerCalls"] == 0
     # Asserted explicitly so a future shift names itself instead of only
     # showing up as an opaque hash mismatch.
-    assert report["bindings"]["resolvedCount"] == 17
-    assert report["bindings"]["missingByRole"]["place"] == 129
+    assert report["bindings"]["resolvedCount"] == 59
+    assert report["bindings"]["missingCount"] == 704
+    assert report["bindings"]["missingByRole"]["place"] == 153
     assert {row["name"]: row["sha256"] for row in report["sourceFiles"]} == {
         "generation_packages.json": "c73184f635b7f536b04544affc805b21ffe03753737e98819fa5239832e7f585",
         "project_graph.json": "57bafdff70c329960d597b1c0c894bb9e39cb8a45b473e77b0f350d600f07e76",

@@ -36,7 +36,6 @@ from pipeline import (
     phase6_video_transcription,
     whisper_check,
 )
-from pipeline.graph.runtime_state import project_relative_path
 from pipeline.runtime.streaming import _stream_subprocess
 
 
@@ -45,6 +44,20 @@ LOGGER = logging.getLogger(__name__)
 
 _SKILLS_DIR = Path(__file__).resolve().parents[1] / "agent" / "skills"
 _V2_CONTINUATION_MARKER = "[CONTINUATION WINDOW]"
+
+
+
+def project_relative_path(project_dir: str | Path, path_value: str | Path | None) -> str | None:
+    """Convert a path to a project-relative POSIX string when possible."""
+    if path_value is None:
+        return None
+    path = Path(path_value)
+    if not path.is_absolute():
+        return path.as_posix()
+    try:
+        return path.relative_to(Path(project_dir)).as_posix()
+    except ValueError:
+        return str(path)
 
 
 def _default_log(message: str, *_args: Any) -> None:

@@ -141,7 +141,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-from pipeline.graph.v5.models import NarrativeGraphV5, ProjectNode, stamp_content_hash
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "graph_v5" / "smoke_project_graph.v5.json"
 
@@ -178,50 +177,6 @@ def describe_model_dump_drift(stored: Any, current: Any, path: str = "") -> list
 # different bytes, so the hash the fixture stores is not the hash the test
 # computes and the guard stays red for a reason that has nothing to do with the
 # model change being re-stamped.
-_RESTAMP_HINT = (
-    "python -c \"import json,pathlib;"
-    "from pipeline.graph.v5.models import NarrativeGraphV5,stamp_content_hash;"
-    "p=pathlib.Path('tests/fixtures/graph_v5/smoke_project_graph.v5.json');"
-    "g=stamp_content_hash(NarrativeGraphV5.model_validate_json(p.read_text(encoding='utf-8')));"
-    "p.write_text(json.dumps(json.loads(g.model_dump_json()),indent=2,ensure_ascii=False)+chr(10),encoding='utf-8')\""
-)
-
-
-def test_frozen_smoke_graph_loads_and_content_hash_verifies_after_restamp() -> None:
-    raw = FIXTURE.read_text(encoding="utf-8")
-    graph = NarrativeGraphV5.model_validate_json(raw)
-
-    restamped = stamp_content_hash(graph)
-
-    assert graph.content_hash, "fixture must carry a stored content hash"
-
-    drift = describe_model_dump_drift(
-        json.loads(raw), json.loads(restamped.model_dump_json())
-    )
-    assert restamped.content_hash == graph.content_hash, (
-        "The models no longer dump previously stored graphs byte-for-byte, so every "
-        "graph on disk now hashes differently than when it was saved — which "
-        "invalidates approved spend plans (spend.py _stage_authoring_hash).\n\n"
-        "If the model change is intended, re-stamp the fixture and record why in "
-        "this module's docstring:\n  " + _RESTAMP_HINT + "\n\n"
-        "What drifted:\n  "
-        + "\n  ".join(drift or ["(nothing in the dump — check content_hash_payload)"])
-    )
-    assert restamped.authoring_hash == graph.authoring_hash
-
-
-def test_restamping_is_idempotent() -> None:
-    # A second stamp over the first must not move the hash. If it does, the
-    # hashed payload includes something the stamp itself writes, and then no
-    # stored graph could ever verify — the failure mode the check above would
-    # report as permanent drift with nothing to point at.
-    graph = NarrativeGraphV5.model_validate_json(FIXTURE.read_text(encoding="utf-8"))
-
-    once = stamp_content_hash(graph)
-    twice = stamp_content_hash(once)
-
-    assert twice.content_hash == once.content_hash
-    assert twice.authoring_hash == once.authoring_hash
 
 
 def test_drift_reporter_names_the_field_that_moved() -> None:
@@ -240,9 +195,3 @@ def test_drift_reporter_names_the_field_that_moved() -> None:
     ]
 
 
-def test_project_node_keeps_scalar_scope_only() -> None:
-    # Decision record (Tranche 2): the multi-scope list is execution-time
-    # config, not graph schema. Growing the model instead requires a real
-    # migration that keeps the fixture test above green.
-    assert "scope" in ProjectNode.model_fields
-    assert "scopes" not in ProjectNode.model_fields

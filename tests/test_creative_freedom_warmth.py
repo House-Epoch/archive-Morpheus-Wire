@@ -68,33 +68,3 @@ def test_env_override_ignores_garbage(monkeypatch: pytest.MonkeyPatch) -> None:
     assert creative_freedom_temperature("strict") == 0.6
 
 
-def test_phase2_helper_uses_tier_and_falls_back() -> None:
-    from pipeline.graph.phase2_node_rep import _phase2_temperature, PHASE2_NODE_TEMPERATURE
-
-    assert _phase2_temperature(None) == PHASE2_NODE_TEMPERATURE
-    assert _phase2_temperature({}) == PHASE2_NODE_TEMPERATURE
-    assert _phase2_temperature({"creative_freedom": None}) == PHASE2_NODE_TEMPERATURE
-    assert _phase2_temperature({"creative_freedom": "unbounded"}) == 0.6
-    assert _phase2_temperature({"creative_freedom": "strict"}) == 0.6
-    # Flat 0.6 sits under the structured-contract ceiling, so it is unchanged.
-    assert _phase2_temperature({"creative_freedom": "unbounded"}, ceiling=0.7) == 0.6
-    assert _phase2_temperature({"creative_freedom": "balanced"}, ceiling=0.7) == 0.6
-
-
-def test_phase1_helper_reads_onboarding_tier(tmp_path: Path) -> None:
-    from pipeline.manifest_language import (
-        _phase1_manifest_temperature,
-        PHASE_1_MANIFEST_TEMPERATURE,
-    )
-
-    assert _phase1_manifest_temperature(None) == PHASE_1_MANIFEST_TEMPERATURE
-    # Missing onboarding config -> fall back to the env/default temperature.
-    assert _phase1_manifest_temperature(tmp_path) == PHASE_1_MANIFEST_TEMPERATURE
-
-    for tier, expected in [("strict", 0.6), ("creative", 0.6), ("unbounded", 0.6)]:
-        proj = tmp_path / tier
-        (proj / "source_files").mkdir(parents=True)
-        (proj / "source_files" / "onboarding_config.json").write_text(
-            json.dumps({"creativeFreedom": tier})
-        )
-        assert _phase1_manifest_temperature(proj) == expected

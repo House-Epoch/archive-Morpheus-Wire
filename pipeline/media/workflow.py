@@ -38,7 +38,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
-from core.media_item_billing import (
+from pipeline.media.billing import (
     MediaItemBillingError,
     MediaItemLease,
     media_item_rate,
@@ -381,7 +381,7 @@ def _require_plan_authorization(
 ) -> MediaSpendPlan:
     """Persist and authorize an already-finalized plan before provider access."""
     persist_spend_plan(project_dir, plan)
-    from core.media_item_billing import per_item_media_billing_enabled
+    from pipeline.media.billing import per_item_media_billing_enabled
 
     if per_item_media_billing_enabled():
         # Gate/retry consent lives in the execution-authorization table. Each
@@ -1016,7 +1016,7 @@ async def _render_clips(
                         artifact_status = "complete_with_dialogue_verification_warning"
                     elif outcome.status in {"incomplete", "failed"}:
                         # The verifier is advisory
-                        # (docs/Architecture/PIPELINE_RELIABILITY.md rule 2).
+                        # (docs/01-architecture/Reliability Contract.md rule 2).
                         # The inline extension budget already ran; the paid
                         # clip is durable, so deliver it with the verdict as
                         # a warning instead of failing the job.

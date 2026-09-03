@@ -150,6 +150,7 @@ async def check_credit_stop(
     *,
     checkpoint: str,
     floor_credits: float | None = None,
+    persistence: object | None = None,
 ) -> StopDecision:
     """Read the wallet and decide whether this checkpoint may be passed.
 
@@ -169,9 +170,6 @@ async def check_credit_stop(
             reason="economy_disabled",
         )
 
-    from persistence import get_economy_persistence
-
-    persistence = get_economy_persistence()
     if persistence is None:
         return StopDecision(
             stop=False,

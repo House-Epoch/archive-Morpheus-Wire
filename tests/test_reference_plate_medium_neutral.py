@@ -21,7 +21,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from pipeline.ensemble.media_runtime import EnsembleMediaRuntime
 from pipeline.media_style import (
     DEFAULT_MEDIA_STYLE,
     MEDIA_STYLE_PREFIX,
@@ -29,63 +28,9 @@ from pipeline.media_style import (
 )
 
 
-@pytest.fixture
-def cast_prompt():
-    """Assemble any plate of the cascade without standing up a pipeline."""
-    runtime = EnsembleMediaRuntime.__new__(EnsembleMediaRuntime)
-    style = resolve_media_style_prefix(None, "new_digital_anime")
-    runtime._style = lambda: ("new_digital_anime", style)  # type: ignore[method-assign]
-    runtime._graph = lambda: SimpleNamespace(  # type: ignore[method-assign]
-        world=SimpleNamespace(era="", advancements="", species_records=[])
-    )
-
-    cast = SimpleNamespace(
-        cast_id="cast_mara",
-        name="Mara",
-        genotype={"gender": "female"},
-        phenotype={"hair": "dark, shoulder-length"},
-        species="",
-    )
-    age = SimpleNamespace(
-        label="adult",
-        years="28",
-        age_id="age_adult",
-        source_age_id="age_adult",
-        physiological={},
-    )
-    state = SimpleNamespace(
-        state_id="state_day",
-        label="day",
-        age_id="age_adult",
-        wardrobe={"coat": "black silk"},
-        appearance_delta="",
-        description="",
-        trigger="",
-    )
-
-    def _prompt(kind: str) -> str:
-        return runtime._cast_prompt(cast, state, kind=kind, age=age)
-
-    return _prompt
-
-
 # --- the cascade agrees with itself about lighting -------------------------
 
 _PLATE_LIGHTING = "even lighting"
-
-
-@pytest.mark.parametrize("kind", ["base", "age", "state"])
-def test_every_plate_in_the_cascade_asks_for_the_same_lighting(kind, cast_prompt):
-    assert _PLATE_LIGHTING in cast_prompt(kind)
-
-
-@pytest.mark.parametrize("kind", ["base", "age", "state"])
-def test_no_plate_qualifies_the_lighting_with_a_medium(kind, cast_prompt):
-    # "soft" is a softbox; "flat" is cel illustration. The medium is the
-    # style prefix's job, and only the style prefix's job.
-    prompt = cast_prompt(kind).lower()
-    assert "soft even lighting" not in prompt
-    assert "flat even lighting" not in prompt
 
 
 # --- an unknown slug never becomes the style envelope ----------------------

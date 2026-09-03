@@ -58,7 +58,7 @@ PROJECT_SCOPES = ("film", "short_story", "comic", "trailer")
 # table so the prefix baked into onboarding_config.json matches what the
 # renderer's _resolve_style_prefix actually uses — keeping a second copy here
 # let the same media_style slug produce a different prefix per creation path.
-from pipeline.graph.prompt_assembler import MEDIA_STYLE_PREFIX
+from pipeline.media_style import MEDIA_STYLE_PREFIX
 from pipeline.media_style import default_media_style_for_scope
 
 # Display name → slug mapping for UI/CLI
@@ -278,8 +278,8 @@ def create_project(
     print(f"\nNext steps:")
     print(f"  1. Add your source material to {project_dir}/source_files/")
     print(
-        "  2. Run: python3 -m pipeline.ensemble.cli "
-        f"--project-dir \"{project_dir}\" --through-phase 1"
+        "  2. Run the outline stage: python -m pipeline.storyatom "
+        f"--project-dir \"{project_dir}\" --stage 1"
     )
 
     try:

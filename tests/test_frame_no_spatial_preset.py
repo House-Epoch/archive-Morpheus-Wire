@@ -1,4 +1,4 @@
-"""Product frame_handler spatial-off preset (Morpheuswire.io.md)."""
+"""Product frame_handler spatial-off preset (docs/00-overview/Product Outline.md)."""
 
 from __future__ import annotations
 

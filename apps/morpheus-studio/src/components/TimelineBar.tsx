@@ -361,7 +361,14 @@ export function TimelineBar() {
   const [clipPreviewPaused, setClipPreviewPaused] = useState(false);
   const [clipWaitingForNext, setClipWaitingForNext] = useState(false);
   const [notifyEnabled, setNotifyEnabled] = useState(true);
-  const [notifyReady, setNotifyReady] = useState(false);
+  // Readiness is derived from which project the notify preference was last
+  // loaded for, so a project switch reads as not-ready without a synchronous
+  // state reset inside the effect (react-hooks/set-state-in-effect).
+  const [notifyLoadedProjectId, setNotifyLoadedProjectId] = useState<string | null>(null);
+  const notifyReady =
+    Boolean(currentProject?.id) &&
+    bridgeService.isAvailable() &&
+    notifyLoadedProjectId === (currentProject?.id ?? null);
   const [measuredTimelineHeight, setMeasuredTimelineHeight] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const timelineBarRef = useRef<HTMLDivElement>(null);
@@ -396,22 +403,20 @@ export function TimelineBar() {
   useEffect(() => {
     const projectId = currentProject?.id;
     if (!projectId || !bridgeService.isAvailable()) {
-      setNotifyReady(false);
       return;
     }
     let cancelled = false;
-    setNotifyReady(false);
     void bridgeService
       .getProjectNotify(projectId)
       .then((result) => {
         if (cancelled) return;
         setNotifyEnabled(Boolean(result.enabled));
-        setNotifyReady(true);
+        setNotifyLoadedProjectId(projectId);
       })
       .catch(() => {
         if (cancelled) return;
         setNotifyEnabled(true);
-        setNotifyReady(true);
+        setNotifyLoadedProjectId(projectId);
       });
     return () => {
       cancelled = true;

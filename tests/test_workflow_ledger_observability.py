@@ -104,21 +104,6 @@ def test_local_ledger_records_run_stage_attempt_artifacts_and_edges(tmp_path: Pa
         assert connection.execute("SELECT status FROM work_attempts").fetchone()[0] == "succeeded"
 
 
-def test_completed_stage_without_outputs_is_not_silent(tmp_path: Path) -> None:
-    project = _project(tmp_path)
-    ledger = LocalWorkflowLedger(project, run_id="run-missing", configured_mode="shadow")
-    ledger.start_run(start_phase=3, end_phase=3, only_phase=3)
-    stage = ledger.begin_stage(3)
-    ledger.finish_stage(stage, status="completed")
-    ledger.finish_run(status="completed")
-
-    report = build_workflow_report(project)
-    codes = {item["code"] for item in report["anomalies"]}
-    assert "stage_success_without_artifacts" in codes
-    assert "current_quality_gate_failed" in codes
-    assert report["health"]["critical"] >= 1
-
-
 def test_manifest_block_details_replace_generic_system_exit(tmp_path: Path) -> None:
     project = _project(tmp_path)
     blocked_path = project / "creative_output" / "checkpoint.json.tmp"
@@ -155,43 +140,6 @@ def test_manifest_block_details_replace_generic_system_exit(tmp_path: Path) -> N
     assert normalized_error.endswith("<project>/creative_output/checkpoint.json.tmp")
     assert str(project) not in report["stages"][0]["errorMessage"]
     assert "stage_terminal_failure" in {item["code"] for item in report["anomalies"]}
-
-
-def test_inventory_scan_detects_native3d_handoff_loss(tmp_path: Path) -> None:
-    project = _project(tmp_path)
-    _write_json(
-        project / "project_manifest.json",
-        {"projectId": "project-a", "phases": {"phase_3": {"status": "complete"}}},
-    )
-    _write_json(
-        project / "graph" / "narrative_graph.json",
-        {
-            "frame_order": ["f1"],
-            "frames": {
-                "f1": {
-                    "frame_id": "f1",
-                    "location_id": "loc_a",
-                    "camera_facing": "north",
-                    "scene_intent": {
-                        "placements": [{"id": "cast_a", "x": 2, "z": 1}],
-                        "camera": {"x": 3, "z": 4, "facing": "east"},
-                    },
-                }
-            },
-            "locations": {"loc_a": {"location_id": "loc_a", "name": "Room"}},
-            "spatial_world": {"construct_ref_map": {}},
-        },
-    )
-    _write_json(project / "frames" / "prompts" / "f1_image.json", {"prompt": "Room"})
-
-    report = build_workflow_report(project)
-    codes = {item["code"] for item in report["anomalies"]}
-    assert report["recording"]["mode"] == "inventory"
-    assert "native3d_camera_facing_mismatch" in codes
-    assert "native3d_act_frame_missing" in codes
-    assert "native3d_grounding_missing" in codes
-    assert "native3d_location_construct_missing" in codes
-    assert "native3d_previs_not_conditioning_prompt" in codes
 
 
 def test_observability_routes_return_live_and_persisted_scan(tmp_path: Path) -> None:

@@ -23,7 +23,6 @@ from pathlib import Path
 
 import pytest
 
-from pipeline.ensemble.runner import EnsemblePipeline
 from pipeline.storyatom import adapter as sa_adapter
 from pipeline.storyatom.adapter import (
     STAGE1_PHASES,
@@ -191,53 +190,6 @@ def test_spawn_streaming_resets_idle_deadline_on_agent_progress(
 
     assert returncode == 0
     assert elapsed >= 0.7
-
-
-def test_stage1_failure_harvests_and_persists_reconciled_usage(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    project = _ensemble_project(tmp_path)
-    recorded: list[str] = []
-    monkeypatch.setattr(
-        "pipeline.storyatom.observability._record_storyatom_billing_row",
-        lambda _raw, *, identity, **_kwargs: recorded.append(identity),
-    )
-
-    class _FailingWithUsage(FixtureStoryAtomEngine):
-        def run_waves(self, *, sandbox_root, project_id, waves, frame_budget=None):
-            sandbox_dir = Path(sandbox_root).resolve() / project_id
-            if set(waves) >= set(STAGE1_PHASES):
-                _write_usage(sandbox_dir, [])
-                _write_agent_usage(sandbox_dir, _call(0), ticks=222_000_000)
-                (sandbox_dir / "status.json").write_text(
-                    json.dumps({"status": "running", "phase": "3"}),
-                    encoding="utf-8",
-                )
-                return self._result(
-                    sandbox_dir,
-                    project_id,
-                    phases=tuple(waves),
-                    ok=False,
-                    stderr="STORYATOM_SUBPROCESS_TIMEOUT timeout_seconds=17 retryable=true",
-                )
-            return super().run_waves(
-                sandbox_root=sandbox_root,
-                project_id=project_id,
-                waves=waves,
-                frame_budget=frame_budget,
-            )
-
-    pipeline = EnsemblePipeline(project, storyatom_engine=_FailingWithUsage())
-    pipeline.phase0_freeze_sources()
-
-    with pytest.raises(StoryAtomError, match=r"stage 1 .*failed"):
-        pipeline.phase1_outline()
-
-    sandbox = project / "story_atom" / "blue_door_switch"
-    disk = json.loads((sandbox / "usage.json").read_text(encoding="utf-8"))
-    assert disk["totals"]["calls"] == 1
-    assert recorded
-    assert (project / "graph" / "narrative_graph.v5.json").exists() is False
 
 
 def test_checkpoint_requeue_syncs_usage_and_status_with_retry_marker(

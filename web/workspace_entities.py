@@ -534,17 +534,6 @@ def _resolve_location_primary_rel(
     return f"locations/primary/{location_id}.png"
 
 
-def _location_spatial_previs_enabled() -> bool:
-    """Whether the runtime is configured to emit optional spatial build-ups."""
-    try:
-        from pipeline.handlers.location_grid import location_previs_enabled
-        from pipeline.spatial.preferred_path import preferred_spatial_enabled
-
-        return bool(preferred_spatial_enabled() and location_previs_enabled())
-    except Exception:
-        return False
-
-
 def _is_photo_grid_rel(rel: str) -> bool:
     name = Path(str(rel or "").replace("\\", "/")).name.lower()
     if not name or "rough_location_" in name:
@@ -854,7 +843,6 @@ def _build_location_grid_artifact(
         location_id,
         untagged_hints=untagged_asset_hints,
     )
-    spatial_previs_enabled = _location_spatial_previs_enabled()
     any_grid_available = any(bool((photo_grids.get(k) or {}).get("available")) for k in ("exterior", "interior"))
     ready_count = sum(1 for cell in cells if cell["available"])
     if cells and ready_count == len(cells) and (primary_available or any_grid_available):
@@ -872,7 +860,9 @@ def _build_location_grid_artifact(
         "status": status,
         "columns": columns,
         "rows": rows,
-        "spatialPrevisEnabled": spatial_previs_enabled,
+        # The SpatialLang / native3d previz lane is retired. The key stays so
+        # the Studio contract does not move; it is always off.
+        "spatialPrevisEnabled": False,
         "primary": {
             "relPath": primary_rel,
             "imageUrl": _project_file_url(project_dir, primary_rel),

@@ -247,7 +247,7 @@ def _cast_artifact_pointer(
     A frame binds the exact state (``state_*``) it was authored against. When
     Story Atom declared that state without a renderable instruction
     (``provider_ready: false``), the references gate defers it instead of
-    blocking (docs/Architecture/PIPELINE_RELIABILITY.md rule 6) and the frame
+    blocking (docs/01-architecture/Reliability Contract.md rule 6) and the frame
     must still render: fall back to the age identity, then the cast base, and
     say so on the pointer so the binding hash and the audit both carry it.
     """

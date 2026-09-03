@@ -106,38 +106,6 @@ def test_a_turn_with_no_write_attempt_is_left_alone(tmp_path: Path) -> None:
     assert client.stitch_calls == 1
 
 
-def test_one_successful_write_among_failures_still_narrates(tmp_path: Path) -> None:
-    """Partial success is the stitch model's job to describe accurately.
-
-    The gate only fires when NOTHING committed; a mixed turn still has real
-    work to report, and suppressing it would hide the part that landed.
-    """
-    calls = {"n": 0}
-
-    class _Mixed(_Client):
-        def generate_with_action_plan(self, *, tool_executor, **kwargs):
-            try:
-                tool_executor("update_graph_node", '{"bad":true}')
-            except Exception:  # noqa: BLE001
-                pass
-            # A tool the executor accepts: recorded as committed.
-            try:
-                tool_executor("mark_text_dirty", '{"rel_path":"x"}')
-            except Exception:  # noqa: BLE001
-                calls["n"] += 1
-            return "transcript"
-
-    client = _Mixed([])
-    result = _run(_agent(tmp_path, client))
-
-    # Either both failed (gate fires) or one committed (stitch runs) — the
-    # contract is that the outcome follows the receipts, never the prose.
-    if client.stitch_calls:
-        assert result.action != "error"
-    else:
-        assert result.action == "error"
-
-
 def test_ok_false_json_is_not_committed() -> None:
     """Sidecar 5xx comes back as a string, not an exception."""
     committed, error = tool_result_committed(

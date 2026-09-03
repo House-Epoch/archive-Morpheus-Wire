@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable, Sequence
 
-from pipeline.graph.v5.models import CameraPose, LocationCameraView
+from pipeline.storyatom.models import CameraPose, LocationCameraView
 from pipeline.spatial.location_contract import LocationViewSpec
 
 DEGREE_BEARINGS: tuple[str, ...] = ("000", "060", "120", "180", "240", "300")

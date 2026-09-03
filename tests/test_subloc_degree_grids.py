@@ -12,7 +12,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from pipeline.media.items import expected_items
-from pipeline.storyatom.entity_hydrate import hydrate_entities_from_storyatom
 from pipeline.storyatom.graph_handle import StoryAtomGraph
 from pipeline.storyatom.location_degree_views import (
     cells_from_camera_views,
@@ -63,31 +62,6 @@ def _place_nodes() -> list[dict]:
         },
         {"cid": "cast_mei", "fields": {"name": "Mei"}},
     ]
-
-
-def test_hydrate_puts_sublocations_and_degree_views_on_the_graph(tmp_path: Path) -> None:
-    project = _sa_project(tmp_path, _place_nodes())
-    graph = SimpleNamespace(cast=[], ages=[], locations=[], sublocations=[], props=[])
-
-    added = hydrate_entities_from_storyatom(graph, project)
-
-    assert added["locations"] == 1
-    assert added["sublocations"] == 1
-    sub = graph.sublocations[0]
-    assert sub.location_id == "subloc_first_courtyard"
-    assert sub.parent_location_id == "loc_residence"
-    assert sub.space_kind == "interior"
-    view_ids = [view.view_id for view in sub.camera_views]
-    assert view_ids[:6] == [
-        "rad_000",
-        "rad_060",
-        "rad_120",
-        "rad_180",
-        "rad_240",
-        "rad_300",
-    ]
-    assert "northwest" not in view_ids
-    assert any("gate you came through" in view.label for view in sub.camera_views)
 
 
 def test_spend_prices_sublocations(tmp_path: Path) -> None:
@@ -201,42 +175,6 @@ def test_extract_2x3_cuts_using_created_guide_dimensions(tmp_path: Path) -> None
     )
     first = Image.open(cells["rad_000"]["path"]).convert("RGB").getpixel((4, 4))
     assert first[0] > 200 and first[1] < 40
-
-
-def test_missing_reference_ids_see_a_socket_without_a_plate(tmp_path: Path) -> None:
-    from pipeline.ensemble.media_runtime import EnsembleMediaRuntime
-
-    project = _sa_project(tmp_path, _place_nodes())
-    graph = SimpleNamespace(cast=[], ages=[], locations=[], sublocations=[], props=[])
-    hydrate_entities_from_storyatom(graph, project)
-    runtime = object.__new__(EnsembleMediaRuntime)
-    runtime.project_dir = project
-    runtime._graph = lambda: graph  # type: ignore[method-assign]
-    missing = runtime._missing_reference_ids(graph)
-    assert "loc_residence" in missing
-    assert "subloc_first_courtyard" in missing
-    assert "cast_mei" in missing
-
-    (project / "locations" / "primary").mkdir(parents=True, exist_ok=True)
-    (project / "locations" / "primary" / "loc_residence.png").write_bytes(b"plate")
-    missing_after = runtime._missing_reference_ids(graph)
-    assert "loc_residence" not in missing_after
-    assert "subloc_first_courtyard" in missing_after
-
-
-def test_cells_from_hydrated_views_keep_bearing_order(tmp_path: Path) -> None:
-    project = _sa_project(tmp_path, _place_nodes())
-    graph = SimpleNamespace(cast=[], ages=[], locations=[], sublocations=[], props=[])
-    hydrate_entities_from_storyatom(graph, project)
-    cells = cells_from_camera_views(graph.sublocations[0])
-    assert [key for key, _ in cells] == [
-        "rad_000",
-        "rad_060",
-        "rad_120",
-        "rad_180",
-        "rad_240",
-        "rad_300",
-    ]
 
 
 def test_tour_jobs_draw_interior_and_exterior_when_both_wraps_exist() -> None:

@@ -19,7 +19,7 @@ stripe>=11.0,<13.0
 openpyxl>=3.1,<4.0
 # Pillar 3.1 — Server-owned trace IDs via OpenTelemetry. The gateway owns
 # all trace context; client X-Correlation-ID is no longer trusted (see
-# docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md "Server-owned trace IDs").
+# docs/01-architecture/Observability.md "Server-owned trace IDs").
 opentelemetry-api>=1.25,<2.0
 opentelemetry-sdk>=1.25,<2.0
 opentelemetry-exporter-otlp-proto-grpc>=1.25,<2.0

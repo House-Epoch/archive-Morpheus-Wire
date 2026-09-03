@@ -1,6 +1,6 @@
 """Centralized cost-recording entrypoint.
 
-The cost-tracking service boundary is documented in docs/Architecture/README.md.
+The cost-tracking service boundary is documented in docs/README.md.
 
 Before this module, two call sites duplicated ~100 lines of attribution
 extraction + fire-and-forget scheduling boilerplate:

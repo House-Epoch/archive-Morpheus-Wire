@@ -850,7 +850,7 @@ def test_unrenderable_variant_package_is_deferred_not_blocked(
     Story Atom authored no description for them, the lane graded them blocked,
     the gate never opened, and the breaker quarantined reference_build. The
     parent identities were rendered; frames fall back to those stills
-    (docs/Architecture/PIPELINE_RELIABILITY.md rule 6).
+    (docs/01-architecture/Reliability Contract.md rule 6).
     """
     from types import SimpleNamespace
 

@@ -12,7 +12,6 @@ from pipeline.storyatom.packages.execute import execute_packages
 from pipeline.storyatom.packages.planner import (
     COMPLETE,
     STALE,
-    WAITING_FOR_REFERENCE,
     plan_packages,
 )
 from pipeline.storyatom.packages.registry import PackageRegistry
@@ -97,7 +96,9 @@ async def test_frozen_graph_rehearses_references_restart_frames_and_failures(
     # 16 prop modes collapse to eight all-mode composites; 96 location
     # cells collapse to sixteen authored-family grids. Three supplied bases
     # materialize without provider work.
-    assert len(provider_calls) == 73
+    # Seven base references are supplied by the fixture, so only 66 calls
+    # cross the provider boundary; supplied media is adopted, never re-billed.
+    assert len(provider_calls) == 66
     assert sum(name == "location_grid" for name, _payload in provider_calls) == 16
 
     durable = load_production_state(project)
@@ -174,7 +175,9 @@ async def test_frozen_graph_rehearses_references_restart_frames_and_failures(
     assert clips.completed == []
     assert clips.failed == []
     assert len(clips.blocked_ids) == 30
-    assert all("package is not provider_ready" in row for row in clips.blocked)
+    assert all(": waiting_for_story_atom (" in row for row in clips.blocked)
+    assert any("authored_renderer_contract_invalid" in row for row in clips.blocked)
+    assert any("leftover_video_v2_gap" in row for row in clips.blocked)
     assert len(provider_calls) == before_clips
 
     registry = PackageRegistry.load(
@@ -195,9 +198,38 @@ async def test_frozen_graph_rehearses_references_restart_frames_and_failures(
     }
     assert planned["pkg_cast_aqiao"].readiness == COMPLETE
 
+    # A non-renderable state variant may defer to its exact authored age parent
+    # (Reliability Contract rule 6), but never to another state or invented
+    # prose. Because this frame already rendered with the state plate, changing
+    # that binding invalidates its fingerprint and makes it stale.
+    durable = load_production_state(project)
+    missing_state = durable["artifacts"]["state_mei_pavilion_everyday"]
+    missing_state_path = project / missing_state["image_artifact_id"]
+    missing_state_bytes = missing_state_path.read_bytes()
+    missing_state_path.unlink()
+    missing_frame = plan_packages(
+        project,
+        registry,
+        kinds={"frame"},
+        only=["frame_scene_0001_0001"],
+        state=durable,
+    )[0]
+    assert missing_frame.readiness == STALE
+    assert missing_frame.reason == "reference_binding_hash_changed"
+    fallback = next(
+        row
+        for row in missing_frame.bindings.items
+        if row.get("role") == "cast"
+        and row.get("requested_cid") == "state_mei_pavilion_everyday"
+    )
+    assert fallback["fallback"] == "parent"
+    assert fallback["cid"] == "age_mei_adult"
+    assert fallback["exists"] is True
+    missing_state_path.write_bytes(missing_state_bytes)
+
     # Replacing one supplied source invalidates only its package tree. The base
-    # rematerializes without a provider call; age/state derivatives edit the
-    # replacement parent, and dependent frames become stale by fingerprint.
+    # rematerializes without a provider call; the state derivative edits the
+    # rematerialized age plate, and dependent frames become stale by fingerprint.
     replacement = project / "smoke_assets" / "cast_aqiao.supplied.txt"
     replacement.write_bytes(b"replacement-cast-aqiao")
     replaced_plan = {
@@ -223,7 +255,8 @@ async def test_frozen_graph_rehearses_references_restart_frames_and_failures(
     )
     assert replacement_report.failed == []
     replacement_calls = provider_calls[replacement_call_start:]
-    assert len(replacement_calls) == 2
+    assert len(replacement_calls) == 1
+    assert replacement_calls[0][0] == "cast_image"
     assert all(payload.base_image is not None for _name, payload in replacement_calls)
     post_replacement_frames = plan_packages(
         project,
@@ -233,28 +266,3 @@ async def test_frozen_graph_rehearses_references_restart_frames_and_failures(
     )
     assert any(row.readiness == STALE for row in post_replacement_frames)
     assert any(row.readiness == COMPLETE for row in post_replacement_frames)
-
-    # Losing an explicitly bound state never falls back to a base, another
-    # state, another age, or prose-only generation.
-    durable = load_production_state(project)
-    missing_state = durable["artifacts"]["state_mei_pavilion_everyday"]
-    (project / missing_state["image_artifact_id"]).unlink()
-    missing_frame = plan_packages(
-        project,
-        registry,
-        kinds={"frame"},
-        only=["frame_scene_0001_0001"],
-        state=durable,
-    )[0]
-    assert missing_frame.readiness == WAITING_FOR_REFERENCE
-    assert missing_frame.reason.startswith("cast_state_reference_missing ")
-    for diagnostic in (
-        "frame_id=frame_scene_0001_0001",
-        "cast_id=cast_mei",
-        "age_id=age_mei_adult",
-        "state_id=state_mei_pavilion_everyday",
-        f"authoring_revision={REVISION}",
-        "retryable=true",
-        "upstream_operation=reference_generation",
-    ):
-        assert diagnostic in missing_frame.reason

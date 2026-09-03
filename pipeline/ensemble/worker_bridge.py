@@ -168,19 +168,6 @@ def _require_expected_authoring_revision(args: argparse.Namespace) -> str:
     return current
 
 
-def _base_command(args: argparse.Namespace) -> list[str]:
-    return [
-        sys.executable,
-        "-m",
-        "pipeline.ensemble.cli",
-        "--project-dir",
-        str(args.project_dir),
-        "--sync-ui-approvals",
-        "--approval-actor",
-        "studio-user",
-    ]
-
-
 def _phase_command(args: argparse.Namespace, phase: int) -> list[str]:
     story_atom_stage = {1: 1, 3: 3, 4: 4, 5: 5}.get(phase)
     if story_atom_stage is not None:
@@ -201,13 +188,9 @@ def _phase_command(args: argparse.Namespace, phase: int) -> list[str]:
         if story_atom_stage in {1, 3}:
             command.append("--package-wiki")
         return command
-    return [
-        *_base_command(args),
-        "--from-phase",
-        "0" if phase == 1 else str(phase),
-        "--through-phase",
-        str(phase),
-    ]
+    # Phases 0 and 2 have no Story Atom stage and no other author: the
+    # ensemble engine that used to run them was retired on 2026-09-03.
+    raise ValueError(f"phase {phase} has no Story Atom stage; nothing authors it")
 
 
 def _render_command(
@@ -358,20 +341,12 @@ async def _run_child(command: list[str], active: dict[str, asyncio.subprocess.Pr
 
 
 def _complete_entity_review_park(args: argparse.Namespace) -> int:
-    """Exit 0 only after the entity-review park is valid and will not re-queue.
+    """Exit 0 after the entity-review park.
 
-    ``spatial_ready`` is true when spatial is bypassed. Stamp the park fact
-    only if spatial is enabled, so ``ensemble_next_operation`` cannot enqueue
-    ``preproduction_build`` again. Never runs the retired phase-2 writer.
+    The spatial world build that used to gate this park was an optional lane
+    that shipped default-off and was removed on 2026-09-03; the park is now a
+    pure human gate. Never runs an authoring phase.
     """
-    from web.workspace_progress_v5 import spatial_bypassed
-
-    if not spatial_bypassed():
-        try:
-            _stamp_entity_park_fact(args.project_dir)
-        except Exception as exc:  # noqa: BLE001 - deterministic worker signal
-            print(f"FAIL: entity_review_park_unconfirmed: {exc}", flush=True)
-            return 2
     print(
         f"SUBSTAGE phase={args.target_phase} stage={PIPELINE_ENGINE} "
         "label=Entity_review_park",
@@ -380,32 +355,11 @@ def _complete_entity_review_park(args: argparse.Namespace) -> int:
     return 0
 
 
-def _stamp_entity_park_fact(project_dir: Path) -> None:
-    """Make spatial_ready true without reviving the spatial writer."""
-    import json
-
-    path = Path(project_dir) / "graph" / "narrative_graph.v5.json"
-    if not path.is_file():
-        raise RuntimeError("graph missing; cannot stamp entity-review park")
-    graph = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(graph, dict):
-        raise RuntimeError("graph unreadable; cannot stamp entity-review park")
-    world = graph.get("spatial_world")
-    world = dict(world) if isinstance(world, dict) else {}
-    if str(world.get("status") or "") not in {"built", "failed"}:
-        world["status"] = "failed"
-        graph["spatial_world"] = world
-        payload = json.dumps(graph, indent=2, ensure_ascii=False) + "\n"
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(payload, encoding="utf-8")
-        tmp.replace(path)
-
-
 async def _main_async(args: argparse.Namespace) -> int:
+    """Run the planned authoring/media children with revision fencing."""
     os.environ["MORPHEUSWIRE_ENSEMBLE_BRIDGE_ACTIVE"] = "1"
     active: dict[str, asyncio.subprocess.Process] = {}
     loop = asyncio.get_running_loop()
-
     stop_requested = asyncio.Event()
 
     def stop_child() -> None:
@@ -454,6 +408,7 @@ async def _main_async(args: argparse.Namespace) -> int:
             flush=True,
         )
         return 2
+
     for index, (stage_label, command) in enumerate(plan):
         if operation == "atom_outline":
             stage_label = f"{stage_label}_atom_outline_story_atom_1_4"
@@ -474,10 +429,7 @@ async def _main_async(args: argparse.Namespace) -> int:
         code = await _run_child(command, active)
         if code != 0:
             return code
-        if (
-            stage_label.startswith("Story_Atom_authoring_stage_")
-            and future_media_child
-        ):
+        if stage_label.startswith("Story_Atom_authoring_stage_") and future_media_child:
             from pipeline.storyatom.consumption import resolve_presentation_revision
 
             packaged, _source, _available = resolve_presentation_revision(
@@ -500,13 +452,6 @@ async def _main_async(args: argparse.Namespace) -> int:
                     flush=True,
                 )
                 return 75
-            # Story Atom just packaged the next wave. The queue claim's spend
-            # voucher is still attached to the input revision, so a changed
-            # stamp must cross the worker's atomic revision handoff before any
-            # paid media child runs. Continuing in this process used to point
-            # the CLI at B while only A was authorized; every clip then failed
-            # ``media execution authorization missing`` and the worker retried
-            # the deterministic billing error as though it were provider load.
             if new_revision != old_revision:
                 print(
                     "AUTHORING_REVISION_TRANSITION "
@@ -534,6 +479,7 @@ __all__ = [
     "PARK_ONLY_OPERATIONS",
     "RENDER_BY_OPERATION",
     "build_command_plan",
+    "_main_async",
     "normalize_pipeline_operation",
     "main",
     "parse_args",

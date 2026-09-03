@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from core.visual_references import normalize_visual_references
-from web.workspace_graph import graph_path
+from web.workspace_graph import load_graph
 from web.workspace_state import invalidate_workspace_snapshot_cache, load_json, read_text
 from web.workspace_utils import _graph_registry
 
@@ -33,7 +33,7 @@ def write_context_review_from_graph(project_dir: Path) -> Path:
     already-running projects.
     """
 
-    graph = load_json(graph_path(project_dir), {})
+    graph = load_graph(project_dir)
     onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
     starting_idea = onboarding.get("extraDetails") or read_text(project_dir / "source_files" / "pitch.md")
     out_path = project_dir / "source_files" / "context_review.md"

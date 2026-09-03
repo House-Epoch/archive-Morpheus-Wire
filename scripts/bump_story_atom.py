@@ -103,7 +103,7 @@ def main() -> int:
     print(f"staged pin {target}")
     print("  vendors/STORY_ATOM_REF")
     print("  vendors/story_atom (gitlink)")
-    print("\nNext: describe what the new vendor changes in docs/VENDORS.md, then commit.")
+    print("\nNext: describe what the new vendor changes in docs/01-architecture/Story Atom Runner.md, then commit.")
     return 0
 
 
