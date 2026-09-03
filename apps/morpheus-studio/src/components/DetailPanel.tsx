@@ -16,8 +16,6 @@ import {
   Package,
   Play,
   BookOpen,
-  Video,
-  ArrowRight,
   Download,
   Check,
   Clock,
@@ -51,9 +49,11 @@ import {
   videoClipSegmentLabel,
 } from '../lib/videoClipSegments';
 import { DualClipPlayer, type DualClipPlayerHandle } from './DualClipPlayer';
+import { PlaybackModeToggle, RepeatToggle } from './PlaybackModeToggle';
 import { buildCastAgePages, CAST_BASE_AGE_PAGE_ID } from './castAgePages';
 import type {
   CastMember,
+  VideoPlaybackMode,
   DialogueCoverageReport,
   Entity,
   Location,
@@ -310,6 +310,10 @@ export function DetailPanel() {
     isObserver,
     mediaView,
     setMediaView,
+    videoPlaybackMode,
+    setVideoPlaybackMode,
+    videoRepeat,
+    setVideoRepeat,
   } = useMorpheusStore();
 
   const [dragState, setDragState] = useState<DragState>({ isDragging: false, entityId: null });
@@ -338,7 +342,6 @@ export function DetailPanel() {
     return () => URL.revokeObjectURL(url);
   }, [pendingStateApply?.previewUrl]);
   const [isVideoPreviewPlaying, setIsVideoPreviewPlaying] = useState(false);
-  const [videoPlaybackMode, setVideoPlaybackMode] = useState<'isolate' | 'playthrough'>('isolate');
   /** Which Frames-tab export is in flight, if any (one at a time). */
   const [storyboardExportKind, setStoryboardExportKind] = useState<'zip' | 'pdf' | null>(null);
   /** Locations tab: photo generations vs spatial-previs-only (when spatial is enabled). */
@@ -581,7 +584,7 @@ export function DetailPanel() {
   }, [activeTab, cast, locations, props, storyboardFrames, timelineFrames]);
 
   useEffect(() => {
-    if (videoPlaybackMode !== 'isolate' || isolatedClipAnchors.length === 0) {
+    if (videoPlaybackMode !== 'single' || isolatedClipAnchors.length === 0) {
       return;
     }
     if (!previewClipSegment || !isolatedClipAnchors.some((frame) => frame.id === previewClipSegment.anchor.id)) {
@@ -1111,8 +1114,10 @@ export function DetailPanel() {
     videoPreviewPlayerRef.current?.play();
   };
 
-  const handleVideoPlaybackModeToggle = () => {
-    const nextMode = videoPlaybackMode === 'playthrough' ? 'isolate' : 'playthrough';
+  const handleVideoPlaybackModeChange = (nextMode: VideoPlaybackMode) => {
+    if (nextMode === videoPlaybackMode) {
+      return;
+    }
     videoPreviewPlayerRef.current?.stop();
     setVideoPlaybackMode(nextMode);
     setIsVideoPreviewPlaying(false);
@@ -1122,7 +1127,15 @@ export function DetailPanel() {
   };
 
   const handleVideoPreviewEnded = () => {
-    if (useFinalExportForPreview || currentPlaybackQueueIndex < 0 || currentPlaybackQueueIndex >= playbackQueue.length - 1) {
+    if (useFinalExportForPreview) {
+      setIsVideoPreviewPlaying(false);
+      return;
+    }
+    if (videoRepeat) {
+      videoPreviewPlayerRef.current?.play();
+      return;
+    }
+    if (currentPlaybackQueueIndex < 0 || currentPlaybackQueueIndex >= playbackQueue.length - 1) {
       setIsVideoPreviewPlaying(false);
       return;
     }
@@ -2841,6 +2854,7 @@ export function DetailPanel() {
                     setIsVideoPreviewPlaying(false);
                   }}
                   onEnded={handleVideoPreviewEnded}
+                  onAutoplayBlocked={() => setIsVideoPreviewPlaying(false)}
                 />
               ) : (
                 <div className="video-panel-empty-state">
@@ -2858,38 +2872,16 @@ export function DetailPanel() {
                 <>
                   <div className="video-panel-overlay">
                     <div className="video-panel-playthrough-control">
-                    <button
-                      type="button"
-                      className={`video-panel-mode-toggle ${videoPlaybackMode === 'playthrough' ? 'is-playthrough' : 'is-isolate'}`.trim()}
-                      aria-label={
-                        videoPlaybackMode === 'playthrough'
-                          ? 'Switch video preview to isolate mode'
-                          : 'Switch video preview to play-through mode'
-                      }
-                      title={
-                        videoPlaybackMode === 'playthrough'
-                          ? 'Play through the full clip queue'
-                          : 'Isolate playback to the selected clips'
-                      }
-                      onClick={handleVideoPlaybackModeToggle}
-                    >
-                      <span className="video-panel-mode-track" aria-hidden="true">
-                        <span className="video-panel-mode-slot video-panel-mode-slot-left">
-                          <Video size={14} />
-                        </span>
-                        <span className="video-panel-mode-slot video-panel-mode-slot-center">
-                          <span className="video-panel-mode-center-primary">
-                            <Video size={14} />
-                          </span>
-                          <span className="video-panel-mode-center-secondary">
-                            <ArrowRight size={14} />
-                          </span>
-                        </span>
-                        <span className="video-panel-mode-slot video-panel-mode-slot-right">
-                          <Video size={14} />
-                        </span>
-                      </span>
-                    </button>
+                      <PlaybackModeToggle
+                        mode={videoPlaybackMode}
+                        onChange={handleVideoPlaybackModeChange}
+                        testId="video-panel-playback-mode"
+                      />
+                      <RepeatToggle
+                        repeat={videoRepeat}
+                        onChange={setVideoRepeat}
+                        testId="video-panel-repeat"
+                      />
                     </div>
                     <div className="video-panel-actions">
                     {!isObserver && (
