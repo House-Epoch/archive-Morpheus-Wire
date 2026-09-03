@@ -7,21 +7,22 @@ updated: 2026-09-03
 
 Ordered work packages from the as-built system to the [[Redesign Shape]].
 Each has a scope, the files it touches, and an acceptance test that is a fact,
-not a feeling. WP-0 was executed on 2026-09-03; the rest are specified here in
-enough detail to be picked up cold.
+not a feeling. WP-0 was executed on 2026-09-03. Every other package has its
+own implementation note (linked in the table) with named files, functions,
+SQL and verification steps, written to be picked up cold.
 
 | WP | Name | Status |
 |---|---|---|
 | 0 | Clean cutover: remove v5, ensemble, orchestrator, spatial, dead frontend, old docs | **done 2026-09-03** — [[Deletion Ledger]], [[2026-09-03 Cleanup Report]] |
-| 1 | Derived project status + terminal-class hygiene | next |
-| 2 | Configuration and schema hygiene | next |
-| 3 | Sidecar retirement | after 1 |
-| 4 | Durable state migration | with 3 |
-| 5 | Database cleanup | after 4 |
-| 6 | Edge: local JWT verification, CDN, CSS split | any time |
-| 7 | Economy consolidation | after 5 |
-| 8 | Test suite rebuild on Story Atom fixtures | continuous |
-| 9 | Sound leaf handler | later |
+| 1 | Derived project status + terminal-class hygiene — [[WP-1 Derived Status and Terminal Classes]] | next |
+| 2 | Configuration and schema hygiene — [[WP-2 Configuration and Schema Hygiene]] | next |
+| 3 | Sidecar retirement — [[Sidecar Retirement]] | after 1 |
+| 4 | Durable state migration — [[Durable State Migration]] | with 3 |
+| 5 | Database cleanup — [[WP-5 Database Cleanup]] | after 4 |
+| 6 | Edge: local JWT verification, CDN, CSS split — [[WP-6 Edge - Auth, CDN, CSS]] | any time |
+| 7 | Economy consolidation — [[WP-7 Economy Consolidation]] | after 5 |
+| 8 | Test suite rebuild on Story Atom fixtures — [[WP-8 Test Suite Rebuild]] | continuous |
+| 9 | Sound leaf handler — [[WP-9 Sound Handler]] | later |
 
 ## WP-1 Derived status and terminal classes
 

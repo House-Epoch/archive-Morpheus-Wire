@@ -42,9 +42,8 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 ## Redesign
 
 - [[Redesign Shape]] · [[Execution Plan]] · [[Deletion Ledger]]
-- [[Sidecar Retirement]] — replacing the per-project runtime process.
-- [[Durable State Migration]] — every local-disk fact that moves to Supabase.
-- [[Project Status Derivation]] — status from durable facts, never from a cache.
+- Work packages, each cold-developer ready: [[WP-1 Derived Status and Terminal Classes]] · [[WP-2 Configuration and Schema Hygiene]] · [[Sidecar Retirement]] (WP-3) · [[Durable State Migration]] (WP-4) · [[WP-5 Database Cleanup]] · [[WP-6 Edge - Auth, CDN, CSS]] · [[WP-7 Economy Consolidation]] · [[WP-8 Test Suite Rebuild]] · [[WP-9 Sound Handler]]
+- [[Project Status Derivation]] — the status function WP-1 implements.
 
 ## Runbooks
 
