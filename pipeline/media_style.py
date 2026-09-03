@@ -32,13 +32,13 @@ from __future__ import annotations
 # blocks, acting, and camera context.
 MEDIA_STYLE_PREFIX = {
     "new_digital_anime":  "anime modern, a high-fidelity, polished 2D digital anime illustration aesthetic with clean, defined linework, smooth gradient shading, and advanced photorealistic material rendering. ",
-    "live_retro_grain":   "live action, refined fine-grain vintage analog film emulation. ",
-    "chiaroscuro_live":   "live action, high-contrast cinematic film aesthetic with crushed black levels and a subtle 35mm film grain. ",
+    "live_retro_grain":   "live action, a cinematic film still from a vintage 35mm motion picture: fine analog grain, anamorphic lens character, motivated practical light. ",
+    "chiaroscuro_live":   "live action, a cinematic film still from a high-contrast 35mm motion picture: crushed blacks, a single motivated key light, subtle grain. ",
     "chiaroscuro_3d":     "3D computer generated graphic art, unreal-style game-play render, high-contrast aesthetic with crushed black levels. ",
     "chiaroscuro_anime":  "anime modern, high-fidelity polished 2D digital anime illustration aesthetic, high-contrast rendering. ",
     "black_ink_anime":    "anime, gritty 2D cel-shaded animation aesthetic with thick, variable-weight black ink outlines, set against a stylized retro broadcast film grain. ",
-    "live_soft_light":    "live action, 35mm cinematic film aesthetic with shallow depth of field, gentle film grain, and a vintage studio grade. ",
-    "live_clear":         "live action, modern digital photography aesthetic captured with ultra-sharp clinical resolution and pristine clarity. ",
+    "live_soft_light":    "live action, a cinematic film still from a 35mm motion picture: shallow depth of field, soft motivated light, gentle grain, a warm studio grade. ",
+    "live_clear":         "live action, a cinematic film still from a modern digital motion picture: crisp large-format sensor clarity, natural motivated light, a restrained filmic grade, lived-in faces and surfaces, never a studio portrait or a product photograph. ",
     "claymation":         "claymation, handcrafted stop-motion clay animation aesthetic with sculpted plasticine surfaces, subtle thumbprint texture, and miniature practical-set depth. ",
     "2d_animation":       "2D animation, clean flat-color cel animation aesthetic with confident uniform linework, simple graphic shapes, and smooth painted backgrounds. ",
     "western_comic":      "western comic, inked comic-book illustration aesthetic with bold variable-weight outlines, expressive hatching, and flat halftone-accented color fills. ",
@@ -158,6 +158,25 @@ RESTYLE_PROMPT_TEMPLATE = (
 def restyle_prompt(style_prefix: str) -> str:
     """The p-image-edit instruction that converts one image to ``style_prefix``."""
     return RESTYLE_PROMPT_TEMPLATE.format(style=str(style_prefix or "").strip())
+
+
+# The hidden instruction every generated still carries between the style and
+# the authored subject. It is provider-facing and never authored by Story
+# Atom. Two live findings on 2026-09-02 drive it: a location plate's burned-in
+# view label ("orb 300") was reproduced in the corner of a rendered frame, and
+# every signboard and jacket carried invented lettering; and the live-action
+# frames read as studio portraits (subjects square to camera, flat clean
+# light) rather than film stills.
+FRAME_STILL_PRESET = (
+    "A single film frame captured mid-action, composed by a cinematographer: "
+    "camera at a deliberate height and lens, subjects caught inside their movement, "
+    "faces doing what the direction says. "
+    "The reference images carry identity, wardrobe, props and place; they may bear "
+    "label chips, captions, view tags such as orb_000 or rad_120, grids or frames "
+    "that are metadata for the operator: never reproduce any text, label, caption, "
+    "watermark, chip or grid line from a reference. No lettering anywhere in the "
+    "picture unless the subject description names a sign and its words."
+)
 
 
 def compose_generation_prompt(style: str, preset: str, details: str) -> str:

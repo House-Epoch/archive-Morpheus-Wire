@@ -46,6 +46,7 @@ from pipeline.handlers.reference_pack import cast_reference_sheet
 from pipeline.media_style import compose_generation_prompt
 from pipeline.video_clip_preset import lead_with_video_clip_prefix
 from pipeline.storyatom.graph_operations import execute_graph_reference_operations
+from pipeline.media_style import FRAME_STILL_PRESET
 from pipeline.storyatom.packages.dialogue_fallback import (
     GraphLine,
     append_graph_lines,
@@ -242,6 +243,66 @@ def _sequential_audit(item: PlannedItem, packed: Sequence[Path]) -> dict[str, An
             if row.get("optional_missing") or not str(row.get("path") or "").strip()
         ],
     }
+
+
+_REUSE_CHAIN_MAX_HOPS = 8
+
+
+def _package_reuse(package: Mapping[str, Any]) -> dict[str, Any]:
+    bindings = package.get("reference_bindings")
+    reuse = bindings.get("reuse") if isinstance(bindings, Mapping) else None
+    return dict(reuse) if isinstance(reuse, Mapping) and str(reuse.get("of") or "").strip() else {}
+
+
+def _frame_package_for(packages_by_id: Mapping[str, Mapping[str, Any]], frame_id: str) -> Mapping[str, Any]:
+    direct = packages_by_id.get(frame_id)
+    if isinstance(direct, Mapping) and direct.get("package_kind") == "frame":
+        return direct
+    for package in packages_by_id.values():
+        if isinstance(package, Mapping) and package.get("package_kind") == "frame" and str(package.get("frame_id") or "") == frame_id:
+            return package
+    return {}
+
+
+def _sequential_chain_fallback(
+    root: Path,
+    package: Mapping[str, Any],
+    packages_by_id: Mapping[str, Mapping[str, Any]],
+) -> tuple[list[Path], list[str]]:
+    """The closest earlier rendered still in this frame's reuse chain.
+
+    Blocking points each continued picture at the nearest earlier one, so a
+    chain runs frame 4 -> 3 -> 2 -> 1. When the named still is not on disk
+    (it failed, or this is a retry that outran it), the next link back that
+    did render is still the right base to edit; drawing from plates would
+    break the chain for every frame after this one.
+    """
+    hops: list[str] = []
+    seen: set[str] = set()
+    of = str(_package_reuse(package).get("of") or "").strip()
+    while of and of not in seen and len(hops) < _REUSE_CHAIN_MAX_HOPS:
+        seen.add(of)
+        hops.append(of)
+        candidate = root / frame_image_path(of)
+        if candidate.is_file() and candidate.stat().st_size > 32:
+            return [candidate], hops
+        of = str(_package_reuse(_frame_package_for(packages_by_id, of)).get("of") or "").strip()
+    return [], hops
+
+
+def reuse_edit_prefix(reuse: Mapping[str, Any], *, base_frame_id: str = "") -> str:
+    """The first words a continued frame's renderer reads: what to change.
+
+    The earlier still ships as image 1; Story Atom's difference sentence is
+    the edit. Placed ahead of the style envelope so no preset outranks it.
+    """
+    difference = str(reuse.get("difference") or "").strip().rstrip(".")
+    if not difference:
+        return ""
+    base = base_frame_id or str(reuse.get("of") or "").strip()
+    same = reuse.get("same")
+    kept = f"; {same}% of the picture stays as it is" if same not in (None, "") else ""
+    return f"edit image: {difference}. Edit the provided previous frame image ({base}){kept}."
 
 
 def _binding_path(root: Path, row: dict[str, Any]) -> Path | None:
@@ -1093,6 +1154,36 @@ def _primary_clip_duration(package: dict[str, Any]) -> int:
     return clip_runtime_spec(package).duration_s
 
 
+_NAME_RESOLVERS: dict[str, tuple[float, Any]] = {}
+
+
+def _named_frame_package(root: Path, package: Mapping[str, Any]) -> dict[str, Any]:
+    """The frame package with its prompt's ids read as names for the renderer."""
+    try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+        from pipeline.storyatom.packages.prompt_names import graph_name_resolver
+
+        key = str(root)
+        stamp = 0.0
+        graph_file = root / "story_atom"
+        try:
+            stamp = graph_file.stat().st_mtime
+        except OSError:
+            pass
+        cached = _NAME_RESOLVERS.get(key)
+        if cached is None or cached[0] != stamp:
+            resolver = graph_name_resolver(open_story_atom_graph(root))
+            _NAME_RESOLVERS[key] = (stamp, resolver)
+        else:
+            resolver = cached[1]
+        named = dict(package)
+        named["prompt"] = resolver(str(package.get("prompt") or ""))
+        return named
+    except Exception as exc:  # noqa: BLE001 - names are a courtesy to the renderer, ids still render
+        LOGGER.warning("frame_prompt_names_unavailable frame=%s error=%s", package.get("frame_id"), exc)
+        return dict(package)
+
+
 def _graph_dialogue_gap_for_clip(root: Path, spec: Any) -> list[GraphLine]:
     """Authored lines on the clip's pictures that the package does not own."""
     try:
@@ -1926,13 +2017,28 @@ async def execute_planned_item(
             and not package_instruction(package).strip()
         ):
             raise RuntimeError("frame package has no authored renderer instruction")
-        prompt = enveloped_instruction(package, style=style_prefix or style)
+        prompt = enveloped_instruction(
+            _named_frame_package(root, package),
+            style=style_prefix or style,
+            preset=FRAME_STILL_PRESET,
+        )
         refs = _resolved_paths(root, item)
         # Blocking marked this shot as >=75% the same picture as an earlier
         # frame and named the difference, so the named still is the base image
         # this render continues from. It ships as image1, ahead of the plates.
         # It stays in `refs` too; build_reference_pack drops the duplicate.
         sequential_refs = _resolved_paths(root, item, "sequential")
+        reuse = _package_reuse(package)
+        chain_hops: list[str] = []
+        if reuse and not sequential_refs:
+            sequential_refs, chain_hops = _sequential_chain_fallback(root, package, packages_by_id)
+        if reuse and sequential_refs:
+            # The edit leads everything, including the style envelope: the
+            # renderer is changing a picture it is given, not drawing one.
+            base_frame_id = chain_hops[-1] if chain_hops else str(reuse.get("of") or "")
+            prompt = "\n\n".join(
+                part for part in (reuse_edit_prefix(reuse, base_frame_id=base_frame_id), prompt) if part
+            )
         frame_id = (
             str(package.get("frame_id") or item.identity)
             if legacy_compat
@@ -1959,6 +2065,8 @@ async def execute_planned_item(
         provider_evidence["reference_packing"] = _reference_audit(item)
         continuation = _sequential_audit(item, sequential_refs)
         if continuation:
+            if chain_hops:
+                continuation["chain"] = chain_hops
             provider_evidence["sequential_continuation"] = continuation
         _stamp(
             state,

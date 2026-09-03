@@ -27,13 +27,13 @@ NEW_SLUGS = ("claymation", "2d_animation", "western_comic")
 # (graph/prompt_assembler.py), before the taxonomy expansion.
 EARLY_MAY_STYLE_PREFIXES = {
     "new_digital_anime": "anime modern, a high-fidelity, polished 2D digital anime illustration aesthetic with clean, defined linework, smooth gradient shading, and advanced photorealistic material rendering. ",
-    "live_retro_grain": "live action, refined fine-grain vintage analog film emulation. ",
-    "chiaroscuro_live": "live action, high-contrast cinematic film aesthetic with crushed black levels and a subtle 35mm film grain. ",
+    "live_retro_grain": "live action, a cinematic film still from a vintage 35mm motion picture: fine analog grain, anamorphic lens character, motivated practical light. ",
+    "chiaroscuro_live": "live action, a cinematic film still from a high-contrast 35mm motion picture: crushed blacks, a single motivated key light, subtle grain. ",
     "chiaroscuro_3d": "3D computer generated graphic art, unreal-style game-play render, high-contrast aesthetic with crushed black levels. ",
     "chiaroscuro_anime": "anime modern, high-fidelity polished 2D digital anime illustration aesthetic, high-contrast rendering. ",
     "black_ink_anime": "anime, gritty 2D cel-shaded animation aesthetic with thick, variable-weight black ink outlines, set against a stylized retro broadcast film grain. ",
-    "live_soft_light": "live action, 35mm cinematic film aesthetic with shallow depth of field, gentle film grain, and a vintage studio grade. ",
-    "live_clear": "live action, modern digital photography aesthetic captured with ultra-sharp clinical resolution and pristine clarity. ",
+    "live_soft_light": "live action, a cinematic film still from a 35mm motion picture: shallow depth of field, soft motivated light, gentle grain, a warm studio grade. ",
+    "live_clear": "live action, a cinematic film still from a modern digital motion picture: crisp large-format sensor clarity, natural motivated light, a restrained filmic grade, lived-in faces and surfaces, never a studio portrait or a product photograph. ",
 }
 
 
@@ -50,7 +50,7 @@ def test_all_original_slugs_survive() -> None:
     assert set(ORIGINAL_SLUGS) <= set(MEDIA_STYLE_PREFIX)
 
 
-def test_original_style_prompts_match_the_early_may_canonical_set() -> None:
+def test_original_style_prompts_match_the_canonical_set() -> None:
     assert {
         slug: MEDIA_STYLE_PREFIX[slug] for slug in ORIGINAL_SLUGS
     } == EARLY_MAY_STYLE_PREFIXES

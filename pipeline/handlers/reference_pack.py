@@ -111,10 +111,49 @@ def _load_font(size: int) -> ImageFont.ImageFont:
         return ImageFont.load_default()
 
 
-def _resize_to_box(src: Path, dst: Path, max_w: int, max_h: int) -> Path:
+# The tagger burns a label chip into the top of every cast, prop and
+# location plate so the operator can read the gallery. The chip is a
+# caption the model will copy: on 2026-09-02 a location view's "orb 300"
+# chip was reproduced in the corner of a rendered frame. The band the
+# tagger uses is the top margin plus the chip (image_tagger ratios), so the
+# packed copy the provider sees drops that band; the plate on disk is untouched.
+_LABEL_BAND_RATIO = 0.115
+
+
+def _project_dir_for_pack(pack_dir: Path) -> Path | None:
+    # <project>/frames/ref_packs/<frame_id> or <project>/video/ref_packs/<id>
+    try:
+        return pack_dir.parents[2]
+    except IndexError:
+        return None
+
+
+def _plate_is_tagged(src: Path, pack_dir: Path) -> bool:
+    project_dir = _project_dir_for_pack(pack_dir)
+    if project_dir is None:
+        return False
+    try:
+        from media.image_tagger import is_tagged
+
+        return bool(is_tagged(src, project_dir))
+    except Exception:  # noqa: BLE001 - an unreadable manifest means we keep the plate whole
+        return False
+
+
+def _strip_label_band(image: "Image.Image") -> "Image.Image":
+    width, height = image.size
+    band = int(height * _LABEL_BAND_RATIO)
+    if band <= 0 or band >= height // 2:
+        return image
+    return image.crop((0, band, width, height))
+
+
+def _resize_to_box(src: Path, dst: Path, max_w: int, max_h: int, *, strip_label: bool = False) -> Path:
     dst.parent.mkdir(parents=True, exist_ok=True)
     with Image.open(src) as image:
         converted = image.convert("RGB")
+        if strip_label:
+            converted = _strip_label_band(converted)
         fitted = ImageOps.contain(converted, (max_w, max_h))
         fitted.save(dst, format="JPEG", quality=88, optimize=True)
     return dst
@@ -544,6 +583,7 @@ def build_reference_pack(
                         pack_dir / "location.jpg",
                         LOCATION_MAX,
                         LOCATION_MAX,
+                        strip_label=_plate_is_tagged(location_refs[0], pack_dir),
                     ),
                     "location",
                     [location_refs[0]],
@@ -558,6 +598,7 @@ def build_reference_pack(
                             pack_dir / f"location_{idx:02d}.jpg",
                             LOCATION_MAX,
                             LOCATION_MAX,
+                            strip_label=_plate_is_tagged(location_ref, pack_dir),
                         ),
                         "location",
                         [location_ref],
@@ -701,7 +742,8 @@ def build_reference_pack(
         for location_ref_index, _location_ref in enumerate(packed_location_refs, start=1):
             protocol_lines.append(
                 f"  {idx}. location view reference {location_ref_index} (architecture, "
-                "materials, lighting; preserve the spatial plate's solved camera)"
+                "materials and layout only; take time of day, weather and light from the "
+                "prompt, never from this plate; preserve the spatial plate's solved camera)"
             )
             idx += 1
         for cast_ref_index, _cast_ref in enumerate(packed_cast_refs, start=1):

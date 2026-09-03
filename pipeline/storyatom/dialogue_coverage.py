@@ -306,6 +306,13 @@ def _scene_span_carry(by_id: dict[str, dict[str, Any]]) -> dict[str, str]:
                 scenes.append((cid, cited))
     wrapped = set().union(*(cited for _cid, cited in scenes)) if scenes else set()
     out: dict[str, str] = {}
+    # Scene may have named what it carries (carried_chr_ids); that authored
+    # list leads, and the lane walk below only adds what it did not name.
+    for scene_id, _cited in scenes:
+        fields = _node_fields(by_id.get(scene_id, {}))
+        for cid in _ids(fields.get("carried_chr_ids")):
+            if cid.startswith("chr_") and cid not in wrapped:
+                out.setdefault(cid, scene_id)
     for scene_id, cited in scenes:
         for ordered in ordered_lanes.values():
             positions = [index for index, cid in enumerate(ordered) if cid in cited]

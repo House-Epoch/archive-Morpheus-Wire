@@ -36,6 +36,7 @@ from media.paths import (
     prop_variant_path,
     reference_category_for_path,
 )
+from pipeline.storyatom.reuse import REUSE_MIN_SAME
 from pipeline.ensemble.media_plan import (
     FRAME_RENDER_SCOPES,
     Phase5Plan,
@@ -4716,12 +4717,12 @@ class EnsembleMediaRuntime:
                     )
                 refs.append(self.project_dir / rel)
 
-        # 5. Story Atom blocking reuse: the last known moment (≥75% the same
+        # 5. Story Atom blocking reuse: the last known moment (at least REUSE_MIN_SAME the same
         # picture). Unlinked shots generate from plates only — no invented
         # previous-frame attach.
         reuse_of = str(getattr(frame, "reuse_of_frame_id", "") or "").strip()
         reuse_same = int(getattr(frame, "reuse_same", 0) or 0)
-        if reuse_of and reuse_same >= 75:
+        if reuse_of and reuse_same >= REUSE_MIN_SAME:
             from pipeline.storyatom.reuse import resolve_reuse_frame, reuse_image_rel
 
             matched = resolve_reuse_frame(graph, reuse_of)
@@ -4747,7 +4748,7 @@ class EnsembleMediaRuntime:
         """
         reuse_of = str(getattr(frame, "reuse_of_frame_id", "") or "").strip()
         reuse_same = int(getattr(frame, "reuse_same", 0) or 0)
-        if not reuse_of or reuse_same < 75:
+        if not reuse_of or reuse_same < REUSE_MIN_SAME:
             return []
         from pipeline.storyatom.reuse import resolve_reuse_frame, reuse_image_rel
 
@@ -4881,7 +4882,7 @@ class EnsembleMediaRuntime:
         """The earlier frame this shot piggybacks, or empty if unlinked."""
         of = str(getattr(frame, "reuse_of_frame_id", "") or "").strip()
         same = int(getattr(frame, "reuse_same", 0) or 0)
-        if not of or same < 75:
+        if not of or same < REUSE_MIN_SAME:
             return ""
         from pipeline.storyatom.reuse import resolve_reuse_frame
 
@@ -5335,7 +5336,7 @@ class EnsembleMediaRuntime:
             reuse_of = str(getattr(frame, "reuse_of_frame_id", "") or "").strip()
             reuse_same = int(getattr(frame, "reuse_same", 0) or 0)
             reuse_difference = str(getattr(frame, "reuse_difference", "") or "").strip()
-            if reuse_of and reuse_same >= 75 and reuse_difference:
+            if reuse_of and reuse_same >= REUSE_MIN_SAME and reuse_difference:
                 detail += (
                     f" Continues {reuse_of} (last known moment, {reuse_same}% same). "
                     f"Change only: {reuse_difference}."
@@ -5370,7 +5371,7 @@ class EnsembleMediaRuntime:
                 continue
             of = str(getattr(frame, "reuse_of_frame_id", "") or "").strip()
             same = int(getattr(frame, "reuse_same", 0) or 0)
-            if not of or same < 75:
+            if not of or same < REUSE_MIN_SAME:
                 continue
             matched = resolve_reuse_frame(graph, of)
             if matched is None:
@@ -5409,7 +5410,7 @@ class EnsembleMediaRuntime:
                     continue
                 of = str(getattr(frame, "reuse_of_frame_id", "") or "").strip()
                 same = int(getattr(frame, "reuse_same", 0) or 0)
-                if not of or same < 75:
+                if not of or same < REUSE_MIN_SAME:
                     continue
                 matched = resolve_reuse_frame(graph, of)
                 if matched is None:

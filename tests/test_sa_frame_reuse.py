@@ -19,7 +19,7 @@ def _png(path: Path) -> Path:
 
 
 def test_parse_reuse_rejects_below_the_gate() -> None:
-    assert parse_reuse({"reuse": {"of": "frame_a", "same": 70, "difference": "closer"}}) == (
+    assert parse_reuse({"reuse": {"of": "frame_a", "same": 40, "difference": "closer"}}) == (
         "",
         0,
         "",
@@ -115,7 +115,7 @@ def test_reuse_image_is_not_attached_below_the_gate(tmp_path: Path) -> None:
         visible_entity_ids=[],
         frame_id="frame_b",
         reuse_of_frame_id="frame_scene_0002_0005",
-        reuse_same=70,
+        reuse_same=40,
         reuse_difference="closer",
         previous_frame_id="",
     )
