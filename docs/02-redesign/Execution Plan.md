@@ -23,6 +23,7 @@ SQL and verification steps, written to be picked up cold.
 | 7 | Economy consolidation — [[WP-7 Economy Consolidation]] | after 5 |
 | 8 | Test suite rebuild on Story Atom fixtures — [[WP-8 Test Suite Rebuild]] | **done 2026-09-03** — CI green on `main`; coverage keeps growing with every package |
 | 9 | Sound leaf handler — [[WP-9 Sound Handler]] | later |
+| 10 | Director agents (frame, clip) and callsheet — [[WP-10 Director Agents and Callsheet]] | exploration, unscheduled |
 
 ## WP-1 Derived status and terminal classes
 
@@ -110,6 +111,19 @@ green on `main`.
 Scope: bind `sound_<picture>.prompt` to an audio handler; add the `sound`
 stage to the spend plan and export mux.
 Acceptance: a canary exports with generated ambience and billed audio items.
+
+## WP-10 Director agents and callsheet
+
+Scope: two Grok 4.3 calls inside the media loop, `frame_director_agent` and
+`clip_director_agent`, that read Story Atom fields, the last rendered unit and
+a callsheet of every rendered frame, and steer the prompt about to ship: an
+additive grounding block plus director-chosen prior frames for images, one
+validated prompt under the 4096-character cap for clips. Read-only over Story
+Atom; recorded in `production_state` and the ledger; advisory and fail-open.
+Acceptance: renders equal authorized items, every quoted dialogue line
+survives verbatim, flags off is byte-identical to `main`.
+Detail: [[WP-10 Director Agents and Callsheet]] (exploration-grade handoff,
+2026-09-03; not sequenced until the canary cost is measured).
 
 ## Tracking and completion
 
