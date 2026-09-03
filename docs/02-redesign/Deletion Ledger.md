@@ -90,7 +90,7 @@ The worker spawned three PDF generators after every completed job. Two were dead
 |---|---|---|
 | Worker `phase_translation_audit` spawn of `scripts/generate_phase_comparison_report.py` (~100 lines) and its five `worker_pdf_report_*` registry events | The script was deleted in the cutover; every completed job logged `worker_pdf_report_failed` ("can't open file") and wrote a `pdf_status=failed` row | nothing — the `Test_report` covers the run |
 | Worker `full_pipeline_outputs_log` block (~140 lines), the `MORPHEUSWIRE_FULL_PIPELINE_OUTPUTS_REPORTS` reader, `_improvement_capture_still_allowed`, `scripts/generate_full_pipeline_outputs_log_report.py`, `tests/test_full_pipeline_outputs_log_report.py`, five `worker_full_pipeline_outputs_report_*` events | Behind a flag pinned to `0` in the Dockerfile; never ran in production | the `Test_report` reads the same intake |
-| `APP_DIR / "docs" / "tests"` fallback in the `Test_report` block | Local runs wrote into the repo tree and skipped registration | every run writes to the project's `reports/` (synced to Storage) and registers a `test_report` row |
+| `APP_DIR / "docs" / "tests"` fallback in the `Test_report` block | Local runs wrote into the repo tree and skipped registration | every worker run writes to the project's `reports/` (synced to Storage) and registers a `test_report` row; the CLI default of `generate_test_report.py` is unchanged |
 
 The Dockerfile `ENV` line, the `.env.example` entry and the Railway variable for
 `MORPHEUSWIRE_FULL_PIPELINE_OUTPUTS_REPORTS` are now unread; they go with the
