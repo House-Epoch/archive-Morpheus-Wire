@@ -252,7 +252,10 @@ def reference_provider_preset(
                 "any wording that would age, youth, or redesign the person - keep "
                 "the input person exactly. One full-body wardrobe/state reference, "
                 "same person and age as the input image, neutral pose, plain "
-                "background.",
+                "background, head to toe with both feet inside the frame. Draw the "
+                "authored footware exactly as written below; the input image's bare "
+                "feet are not wardrobe and must not survive unless the wardrobe says "
+                "bare feet.",
             )
         )
     if kind == "prop_variant":
