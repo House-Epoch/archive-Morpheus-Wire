@@ -135,6 +135,52 @@ def test_reported_speech_and_reworded_lines_follow_the_vendor_projection() -> No
     assert coverage.as_report()["lost"] == 0
 
 
+def _chr(cid: str, lane: str, seq: int, dialogue: list[str]) -> dict:
+    return {"cid": cid, "type": "chrono", "fields": {"cid": cid, "lane": lane, "lane_seq": seq, "dialogue": dialogue}}
+
+
+def test_the_script_gate_names_the_lines_a_scene_span_will_carry_into_clips() -> None:
+    # chronicle 1..8 in one lane; lines on 3,4,5,6 and one on 8; the scene
+    # wraps 1,3,6 and pictures deliver only the lines on 3 and 6.
+    nodes = [
+        *PIER,
+        *[_chr(f"chr_{n:04d}", "lane_1", n, []) for n in (1, 2, 7)],
+        _chr("chr_0003", "lane_1", 3, ["spk_dlg_0001_0001"]),
+        _chr("chr_0004", "lane_1", 4, ["spk_dlg_0002_0001"]),
+        _chr("chr_0005", "lane_1", 5, ["spk_dlg_0003_0001"]),
+        _chr("chr_0006", "lane_1", 6, ["spk_dlg_0004_0001"]),
+        _chr("chr_0008", "lane_1", 8, ["spk_dlg_0005_0001"]),
+        _dlg("dlg_0005", "cast_teo", "Hold the lantern up.", 22),
+        _spk("dlg_0005", "cast_teo", "Hold the lantern up."),
+        {"cid": "scene_0001", "type": "scene", "fields": {"cid": "scene_0001", "events": ["chr_0001", "chr_0003", "chr_0006"]}},
+    ]
+    report = coverage_from_graph(nodes).as_report()
+    assert report["stage"] == "frames"
+    # 5 authored: 2 on frames, 3 unpictured but inside the scene's span (4, 5,
+    # and the unwrapped run after 6 that reaches 8) -> carried, none lost.
+    assert (report["authored"], report["spoken"], report["lost"]) == (5, 2, 0)
+    assert [row["id"] for row in report["carried"]] == ["spk_dlg_0002_0001", "spk_dlg_0003_0001", "spk_dlg_0005_0001"]
+    assert report["carried"][0]["sceneId"] == "scene_0001"
+    assert report["missing"] == []
+
+
+def test_a_line_on_an_event_no_scene_span_reaches_is_still_lost() -> None:
+    # two scenes in one lane; the unwrapped event between them belongs to the
+    # first scene's forward run, but an event in a lane no scene wraps is lost.
+    nodes = [
+        *PIER,
+        _chr("chr_0003", "lane_1", 3, ["spk_dlg_0001_0001"]),
+        _chr("chr_0006", "lane_1", 6, ["spk_dlg_0004_0001"]),
+        _chr("chr_0101", "lane_2", 1, ["spk_dlg_0002_0001"]),
+        _chr("chr_0102", "lane_2", 2, ["spk_dlg_0003_0001"]),
+        {"cid": "scene_0001", "type": "scene", "fields": {"cid": "scene_0001", "events": ["chr_0003", "chr_0006"]}},
+    ]
+    report = coverage_from_graph(nodes).as_report()
+    assert (report["authored"], report["spoken"], report["lost"]) == (4, 2, 2)
+    assert [row["id"] for row in report["missing"]] == ["spk_dlg_0002_0001", "spk_dlg_0003_0001"]
+    assert report["carried"] == []
+
+
 def test_a_project_without_lines_reports_nothing_to_lose() -> None:
     coverage = coverage_from_graph([_frame("frame_scene_0001_0001", "evt_0001", [])])
     assert coverage.authored == 0

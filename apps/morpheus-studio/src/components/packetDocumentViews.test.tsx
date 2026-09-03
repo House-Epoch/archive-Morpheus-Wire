@@ -113,7 +113,28 @@ describe('DialogueCoverageBanner', () => {
     expect(banner.textContent).toContain('Not in this fog.');
     cleanup();
     render(<DialogueCoverageBanner report={{ losses: [], lost: 0, stage: 'clips', phase: 'video_generation', authored: 6, spoken: 6 }} />);
-    expect(screen.getByTestId('dialogue-coverage-banner').textContent).toContain('every line placed');
+    expect(screen.getByTestId('dialogue-coverage-banner').textContent).toContain('every line spoken');
+    cleanup();
+    // before packaging, a line a scene span carries is spoken off-screen, not lost; ids read as names
+    render(
+      <DialogueCoverageBanner
+        names={{ cast_teo: 'Teo' }}
+        report={{
+          losses: [],
+          lost: 0,
+          stage: 'frames',
+          phase: 'frame_generation',
+          authored: 6,
+          spoken: 4,
+          carried: [{ id: 'spk_dlg_0002_0001', speaker: 'cast_teo', text: 'It always comes around.', sceneId: 'scene_0001' }],
+        }}
+      />,
+    );
+    const carriedBanner = screen.getByTestId('dialogue-coverage-banner');
+    expect(carriedBanner.getAttribute('data-carried')).toBe('1');
+    expect(carriedBanner.textContent).toContain('1 carried into clips off-screen');
+    expect(carriedBanner.textContent).toContain('Teo');
+    expect(carriedBanner.textContent).not.toContain('cast_teo');
     cleanup();
     const { container } = render(<DialogueCoverageBanner report={null} />);
     expect(container.textContent).toBe('');
