@@ -879,6 +879,36 @@ class StoryAtomEngine(ABC):
     def package(self, *, sandbox_root: Path, project_id: str) -> StoryAtomRunResult:
         pass
 
+    def apply_patchset(
+        self,
+        *,
+        sandbox_root: Path,
+        project_id: str,
+        ask_id: str,
+        approved_by: str,
+    ) -> StoryAtomRunResult:
+        """Write one approved patch set into the store (``storyatom apply``).
+
+        ADR-010: a Morpheus story edit is a patch set under ``asks/``; the
+        vendor writes it into ``store.db``, locks the field and marks the
+        dependents stale. Engines that cannot reach a store say so.
+        """
+        raise StoryAtomError(f"{type(self).__name__} cannot apply patch sets")
+
+    def drain_story_asks(self, *, sandbox_root: Path, project_id: str) -> list[dict[str, Any]]:
+        """Apply every pending Morpheus ask before a wave runs (ADR-010).
+
+        Called by ``run_waves`` implementations. Fail-open: a broken ask is
+        logged and left pending; the wave still runs.
+        """
+        from pipeline.storyatom.story_patch import drain_pending_asks
+
+        try:
+            return drain_pending_asks(self, sandbox_root=sandbox_root, project_id=project_id)
+        except Exception:  # noqa: BLE001 - never park a wave on the proposal ledger
+            logger.warning("story_asks_drain_failed project=%s", project_id, exc_info=True)
+            return []
+
     def current_authoring_revision(
         self,
         *,
@@ -992,10 +1022,24 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
         return self._invoke(args, sandbox_root=sandbox_root, project_id=project_id)
 
     def run_waves(self, *, sandbox_root: Path, project_id: str, waves: Sequence[str], frame_budget: int | None = None) -> StoryAtomRunResult:
+        # Pending Morpheus story edits go into the store first, so this wave
+        # builds from the user's version of the story (ADR-010).
+        self.drain_story_asks(sandbox_root=Path(sandbox_root), project_id=project_id)
         args = ["run", "--project", project_id, "--waves", *[str(w) for w in waves], "--gate", "none"]
         if frame_budget is not None and int(frame_budget) > 0:
             args += ["--frame-budget", str(int(frame_budget))]
         return self._invoke(args, sandbox_root=sandbox_root, project_id=project_id, phases=waves)
+
+    def apply_patchset(
+        self,
+        *,
+        sandbox_root: Path,
+        project_id: str,
+        ask_id: str,
+        approved_by: str,
+    ) -> StoryAtomRunResult:
+        args = ["apply", "--project", project_id, "--patchset", str(ask_id), "--by", str(approved_by or "morpheus")]
+        return self._invoke(args, sandbox_root=sandbox_root, project_id=project_id, phases=("apply",))
 
     def package(self, *, sandbox_root: Path, project_id: str) -> StoryAtomRunResult:
         result = self._invoke(["package", "--project", project_id], sandbox_root=sandbox_root, project_id=project_id, phases=("package",))

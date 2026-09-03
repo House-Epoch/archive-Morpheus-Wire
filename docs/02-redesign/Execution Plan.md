@@ -23,6 +23,7 @@ SQL and verification steps, written to be picked up cold.
 | 7 | Economy consolidation — [[WP-7 Economy Consolidation]] | after 5 |
 | 8 | Test suite rebuild on Story Atom fixtures — [[WP-8 Test Suite Rebuild]] | **done 2026-09-03** — CI green on `main`; coverage keeps growing with every package |
 | 9 | Sound leaf handler — [[WP-9 Sound Handler]] | later |
+| 11 | Morpheus assistant: story edits through the store, media jobs, swap, upload commit form, vision review — [[WP-11 Morpheus Assistant]] | next, after [[Sidecar Retirement]] step 4 |
 
 ## WP-1 Derived status and terminal classes
 

@@ -66,6 +66,7 @@ from pipeline.storyatom.graph_edit import (
     restore_graph_backup,
 )
 from pipeline.storyatom.graph_handle import PictureUnit, StoryAtomGraph, open_story_atom_graph
+from pipeline.storyatom.story_patch import propose_story_edit
 
 LOGGER = logging.getLogger("pipeline.llm.project_tools")
 
@@ -453,8 +454,13 @@ def make_project_tool_executor(
         node_type: str,
         node_id: str,
         payload: dict[str, Any],
+        extra_paths: Sequence[Path] = (),
     ) -> None:
-        """Await graph, backup and operation receipt before reporting success."""
+        """Await graph, backup and operation receipt before reporting success.
+
+        ``extra_paths`` are further files the edit produced that the worker
+        must see (the ADR-010 patch set under ``asks/``).
+        """
         async def _publish() -> None:
             if persistence_backend is None:
                 from core.storage_policy import require_cloud_project_storage, supabase_configured
@@ -468,7 +474,7 @@ def make_project_tool_executor(
                 project_root,
                 include_graph_snapshot=False,
             )
-            for target in (graph_path, backup_path):
+            for target in (graph_path, backup_path, *[Path(p) for p in extra_paths]):
                 if not target.is_file() or not _is_within(target, project_root):
                     raise RuntimeError(f"graph edit persistence target is invalid: {target}")
                 result = await persistence_backend.ensure_asset_synced(
@@ -932,14 +938,26 @@ def make_project_tool_executor(
         target = str(node_id or "").strip()
         if not isinstance(updates, dict) or not updates:
             raise ValueError("updates must be a non-empty object of fields to merge")
-        result = edit_node(project_root, target, updates, reason=reason or f"morpheus edit to {target}", actor=_actor_id() or "morpheus")
+        actor = _actor_id() or "morpheus"
+        # ADR-010: the edit is a patch set first, so the worker writes it into
+        # Story Atom's store (lock + stale) before the next wave; the
+        # projection edit below is what the Studio shows in the meantime.
+        ask = propose_story_edit(
+            project_root,
+            cid=target,
+            updates=updates,
+            request=reason or f"morpheus edit to {target}",
+            actor=actor,
+        )
+        result = edit_node(project_root, ask.cids[0], updates, reason=reason or f"morpheus edit to {target}", actor=actor)
         edit_receipt = (result.get("edit") or {}) if isinstance(result, dict) else {}
         _publish_graph_edit(
             edit_receipt,
             operation="patch",
             node_type=str((result or {}).get("type") or node_type or "node"),
             node_id=target,
-            payload={"updates": updates, "graphAuthority": "story_atom"},
+            payload={"updates": updates, "graphAuthority": "story_atom", "askId": ask.ask_id},
+            extra_paths=[ask.path],
         )
         _invalidate_graph()
         after = _graph().node(target) or {}
@@ -959,6 +977,8 @@ def make_project_tool_executor(
             "receipt": receipt,
             "impact": (result.get("impact") if isinstance(result, dict) else None) or edit_impact(_graph(), target).to_dict(),
             "backup": edit_receipt.get("backup"),
+            "ask_id": ask.ask_id,
+            "store_apply": "pending: written into Story Atom's store before the next stage runs, then locked",
             "note": "Edited nodes are stale by hash; their references, frames and clips redraw on the next paid run for that stage.",
         }
         if not landed:
