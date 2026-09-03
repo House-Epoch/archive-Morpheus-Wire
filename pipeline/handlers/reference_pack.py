@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import math
 import os
 import textwrap
@@ -17,6 +18,8 @@ from media.paths import (
 
 from ._placeholders import log_missing_reference
 
+LOGGER = logging.getLogger("morpheuswire.reference_pack")
+
 CAST_CELL = 748
 LOCATION_MAX = 1024
 # Location is multi-slot (northstar Stage 4: previs -> location(s) -> cast_state
@@ -24,14 +27,10 @@ LOCATION_MAX = 1024
 # par with the 4-deep prior-frame ladder; refs beyond it are dropped FIRST-N-KEPT
 # in input order and recorded as provenance drop entries, never silently.
 LOCATION_MAX_SLOTS = 4
-# Extras and crowds ship after the leads, one slot each, capped like the
-# location ladder so a crowded scene cannot push the leads' plates out.
-PRESENCE_MAX_SLOTS = 4
 # nano-banana-2 accepts at most 14 image_input entries per request
-# (pipeline/agent/skills/sw_generate_frame). Presence plates are the only
-# optional bucket added after the leads, so they take whatever room is left
-# once the slots the pack will still fill (prop, prior frames, prompt
-# sheets) are reserved — never a 15th image.
+# (pipeline/agent/skills/sw_generate_frame). The pack never trims a bound
+# cast, presence, location, prop or continuation plate to stay under it —
+# a frame does not reach that many — but it warns when a request does.
 FRAME_MAX_INPUT_IMAGES = 14
 DIRECTIONAL_MAX = 1024
 PREVIOUS_MAX = 1024
@@ -660,19 +659,12 @@ def build_reference_pack(
 
     packed_presence_refs: list[Path] = []
     if buckets["presence"]:
-        # Slots the pack will still fill after this bucket, reserved so the
-        # request stays within the provider's image budget.
-        reserved = (1 if buckets["prop"] else 0) + len(buckets["misc"])
-        if not page_mode and prior_image_enabled:
-            reserved += min(4, len(buckets["previous"]))
-        reserved += (1 if overflow_prompt else 0) + (
-            1 if prompt_sheet_nodes_image is not None else 0
-        )
-        budget = max(0, FRAME_MAX_INPUT_IMAGES - len(packed_refs) - reserved)
-        keep = min(PRESENCE_MAX_SLOTS, budget)
-        presence_refs = buckets["presence"][:keep]
-        _prov_dropped("presence", buckets["presence"][keep:])
-        for idx, presence_ref in enumerate(presence_refs, start=1):
+        # One slot per extra or crowd, never trimmed: the frame contract is
+        # every bound cast state plate, each presence plate, the location,
+        # the props and the continuation still. A frame does not reach the
+        # provider's image limit that way; if one ever does, the warning at
+        # the end of the pack says so rather than a slot going missing.
+        for idx, presence_ref in enumerate(buckets["presence"], start=1):
             packed_presence_refs.append(
                 _prov(
                     _resize_to_box(
@@ -747,6 +739,14 @@ def build_reference_pack(
         packed_refs.append(_prov(prompt_sheet_image, "prompt_sheet", []))
     if prompt_sheet_nodes_image:
         packed_refs.append(_prov(prompt_sheet_nodes_image, "prompt_sheet_nodes", []))
+    if len(packed_refs) > FRAME_MAX_INPUT_IMAGES:
+        LOGGER.warning(
+            "frame_pack_exceeds_provider_image_limit pack_dir=%s packed=%d limit=%d buckets=%s",
+            pack_dir,
+            len(packed_refs),
+            FRAME_MAX_INPUT_IMAGES,
+            {name: len(rows) for name, rows in buckets.items() if rows},
+        )
 
     # Reference-protocol preamble (operator A/B). Nano-banana flattens
     # every `image_input` entry into one bag, so the model can't infer

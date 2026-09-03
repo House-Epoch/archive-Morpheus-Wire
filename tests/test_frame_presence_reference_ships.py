@@ -6,24 +6,25 @@ refuses composites for cast — identity composites are Phase 4 source assets �
 and that refusal also swallowed every presence plate: on the 2026-09-03
 Strangers in the Night run, 13 of 43 frames resolved a publisher, engineer or
 session-musician plate that never reached the renderer, and nothing failed
-because the strict guard is off in production. These tests pin that a
-presence composite ships in its own slot after the leads, that a real cast
-composite is still refused, that the protocol preamble names the slot, and
-that the added slots never push the request past the provider's image limit.
+because the strict guard is off in production.
+
+The frame contract is: every bound cast state plate, each presence plate,
+the location, the props and the continuation still — and the pack never
+trims one of them. These tests pin that a presence composite ships in its
+own slot after the leads, that a real cast composite is still refused, that
+the protocol preamble names the slot, that nothing is capped, and that a
+request past the provider's image limit is warned about rather than cut.
 """
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from PIL import Image
 
 from media.paths import is_presence_reference_path
-from pipeline.handlers.reference_pack import (
-    FRAME_MAX_INPUT_IMAGES,
-    PRESENCE_MAX_SLOTS,
-    build_reference_pack,
-)
+from pipeline.handlers.reference_pack import FRAME_MAX_INPUT_IMAGES, build_reference_pack
 
 
 def _img(path: Path) -> Path:
@@ -95,8 +96,7 @@ def test_cast_composite_is_still_refused_next_to_a_presence_plate(tmp_path: Path
     ), "the cast composite must not ship under any bucket"
 
 
-def test_presence_slots_are_capped_and_recorded(tmp_path: Path) -> None:
-    assert PRESENCE_MAX_SLOTS == 4
+def test_every_presence_plate_ships_uncapped(tmp_path: Path) -> None:
     plates = [_img(tmp_path / f"cast/composites/xtr_guest_{index}_ref.png") for index in range(6)]
 
     pack = build_reference_pack(
@@ -106,34 +106,29 @@ def test_presence_slots_are_capped_and_recorded(tmp_path: Path) -> None:
         reference_mode="frame",
     )
 
-    assert len(_packed(pack, "presence")) == 4
-    dropped = _dropped(pack, "presence")
-    assert dropped and len(dropped[0]["sources"]) == 2
+    assert len(_packed(pack, "presence")) == 6
+    assert not _dropped(pack, "presence")
+    assert [p.name for p in pack.reference_images] == [f"presence_{index:02d}.jpg" for index in range(1, 7)]
 
 
-def test_presence_never_pushes_the_request_past_the_provider_limit(tmp_path: Path, monkeypatch) -> None:
-    """A crowded frame that already fills the pack keeps its 14-image contract.
-
-    directional 1 + locations 4 + leads 6 = 11 shipped before presence; the
-    prop slot is reserved, so only two of three presence plates fit.
-    """
-    monkeypatch.delenv("MORPHEUSWIRE_PRIOR_FRAME_REF", raising=False)
+def test_a_request_past_the_provider_limit_is_warned_about_not_trimmed(tmp_path: Path, caplog) -> None:
+    """Nothing bound is ever cut to fit; the pack says when a frame is over."""
     assert FRAME_MAX_INPUT_IMAGES == 14
-    refs = [_img(tmp_path / "directional/act_plate.png")]
-    refs += [_img(tmp_path / f"locations/variants/subloc_hall_rad_{index:03d}.png") for index in range(4)]
-    refs += [_img(tmp_path / f"cast/variants/cast_lead{index}_age_adult_state_on_duty.png") for index in range(6)]
+    refs = [_img(tmp_path / f"locations/variants/subloc_hall_rad_{index:03d}.png") for index in range(4)]
+    refs += [_img(tmp_path / f"cast/variants/cast_lead{index}_age_adult_state_on_duty.png") for index in range(8)]
     refs += [_img(tmp_path / "props/generated/prop_baton.png")]
-    presence = [_img(tmp_path / f"cast/composites/xtr_guest_{index}_ref.png") for index in range(3)]
+    refs += [_img(tmp_path / f"cast/composites/xtr_guest_{index}_ref.png") for index in range(3)]
 
-    pack = build_reference_pack(
-        pack_dir=tmp_path / "pack",
-        prompt_text="shot",
-        reference_images=refs + presence,
-        reference_mode="frame",
-    )
+    with caplog.at_level(logging.WARNING, logger="morpheuswire.reference_pack"):
+        pack = build_reference_pack(
+            pack_dir=tmp_path / "pack",
+            prompt_text="shot",
+            reference_images=refs,
+            reference_mode="frame",
+        )
 
-    assert len(pack.reference_images) == FRAME_MAX_INPUT_IMAGES
-    assert len(_packed(pack, "presence")) == 2
-    assert len(_packed(pack, "prop")) == 1
-    dropped = _dropped(pack, "presence")
-    assert dropped and [Path(s).name for s in dropped[0]["sources"]] == ["xtr_guest_2_ref.png"]
+    assert len(pack.reference_images) == 16
+    assert len(_packed(pack, "cast")) == 8
+    assert len(_packed(pack, "presence")) == 3
+    assert not [e for e in pack.provenance if e.get("dropped")]
+    assert any("frame_pack_exceeds_provider_image_limit" in record.getMessage() for record in caplog.records)
