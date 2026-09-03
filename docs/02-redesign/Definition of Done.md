@@ -64,7 +64,7 @@ The [[Developer Checklist]] applies these criteria to each work package.
 | Storage / delivery | signed URL resolves from a cold browser; asset index row per uploaded object; `Cache-Control` headers as specified |
 | Frontend behaviour | vitest for the changed logic; pixel-identical Playwright screenshots at desktop, tablet and mobile presets when styling is touched |
 | Configuration | `railway variables --json` names diffed before/after; boot log of both services shows no deprecation warning |
-| Documentation only | link check passes (every `[[wikilink]]` resolves); `updated:` bumped |
+| Documentation only | link check passes (every double-bracket link resolves); `updated:` bumped |
 
 ## What is not done
 
