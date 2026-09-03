@@ -1,6 +1,6 @@
 ---
 aliases: [WP-8, test rebuild, coverage]
-tags: [type/workpackage, area/testing, project/morpheus-wire, status/verification]
+tags: [type/workpackage, area/testing, project/morpheus-wire, status/done]
 updated: 2026-09-03
 depends_on: nothing; runs alongside every other package
 ---
