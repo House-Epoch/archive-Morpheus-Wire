@@ -21,6 +21,7 @@ Agent: `scene_agent`.
 | `number` | yes | 1-based position matching `cid` |
 | `events[]` | yes | the `chr_` ids this scene wraps for visual planning, delivery order — **auto** = complete natural bag of every id in the sequence; **numeric frame budget** = only the budget-selected story-bearing ids in that sequence |
 | `showcase_chr_ids[]` | yes | exact copy of this scene's `events[]` (same order) |
+| `carried_chr_ids[]` | numeric budget | the unwrapped `chr_` in this scene's span whose **speech** this scene still carries into its clips, delivery order; empty under `auto` |
 | `narratives[]` | yes | primary `nar_` id(s) this sequence serves |
 | `title` | no | short human handle -- not a summary |
 | `act_position` | yes | one token/phrase from the scope act shape |
@@ -62,6 +63,7 @@ Do not emit on the scene: long summary, `dialogue[]`, `movements[]`, cast/prop i
       "title": "counting-house",
       "events": ["chr_0031", "chr_0032", "chr_0033"],
       "showcase_chr_ids": ["chr_0031", "chr_0032", "chr_0033"],
+      "carried_chr_ids": [],
       "narratives": ["nar_the_ledger"],
       "act_position": "confrontation",
       "atmosphere": {

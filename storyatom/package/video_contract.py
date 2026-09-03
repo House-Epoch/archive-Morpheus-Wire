@@ -256,10 +256,10 @@ def _clip_plan_problems(plan: dict[str, Any], frames: list[Any]) -> list[str]:
         if not isinstance(frame_rows, list) or not frame_rows:
             problems.append(f"{clip_id or f'clips[{index}]'} has no authored frames[]")
             continue
-        if len(frame_rows) != 1:
+        if len(frame_rows) not in (1, 2):
             problems.append(
                 f"{clip_id or f'clips[{index}]'} frames[] has {len(frame_rows)} "
-                "frames; every clip must own exactly one frame"
+                "frames; a clip owns its opening frame and at most one terminal frame"
             )
 
         frame_ids: list[str] = []
@@ -564,7 +564,12 @@ def unwrapped_chrono_ids_in_span(view: Any, fields: dict[str, Any]) -> list[str]
     if not cited_here:
         return []
     wrapped = _wrapped_chrono_ids(view)
-    out: list[str] = []
+    # Scene may have named what it carries. The authored list leads; the lane
+    # walk below only adds unwrapped events the scene did not name.
+    out: list[str] = [
+        cid for cid in _ids([fields.get("carried_chr_ids")], "chr_")
+        if cid not in wrapped and cid not in cited_here
+    ]
     for ordered in _lane_ordered_chronology(view).values():
         positions = [index for index, cid in enumerate(ordered) if cid in cited_here]
         if not positions:
@@ -578,7 +583,7 @@ def unwrapped_chrono_ids_in_span(view: Any, fields: dict[str, Any]) -> list[str]
             start = 0
         out.extend(
             cid for cid in ordered[start : end + 1]
-            if cid not in wrapped and cid not in cited_here
+            if cid not in wrapped and cid not in cited_here and cid not in out
         )
     return out
 
@@ -1113,6 +1118,45 @@ def motion_plan_notes(motion: dict[str, Any], clip_plan: dict[str, Any]) -> list
 
 _ACTING_PACE_FAST_WPS = 4.5
 _ACTING_PACE_SLOW_WPS = 0.9
+# The hard band a spoken span must sit in (words per second) for a line of
+# three words or more. Natural on-camera speech is 2.0-3.2; 1.6-3.6 leaves
+# room for authored pauses and emphasis. Live 2026-09-02 every line sat at
+# 1.5-1.8 because spans were filled to the clip.
+_ACTING_PACE_HARD_MIN_WPS = 1.6
+_ACTING_PACE_HARD_MAX_WPS = 3.6
+_ACTING_PACE_HARD_MIN_WORDS = 3
+_SPEECH_WORDS_PER_SECOND = 2.5
+_SPEECH_LINE_PAUSE_S = 0.6
+
+
+def acting_pace_problems(acting: dict[str, Any], texts: dict[str, str]) -> list[str]:
+    """Spans outside the hard pace band: refused, so the patch is re-authored."""
+    problems: list[str] = []
+    rows = acting.get("dialogue_ownership")
+    if not isinstance(rows, list):
+        return problems
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        dialogue_id = _text(row.get("dialogue_id"))
+        start = _number(row.get("start_s"))
+        end = _number(row.get("end_s"))
+        if not dialogue_id or start is None or end is None:
+            continue
+        span = float(end) - float(start)
+        words = len([part for part in texts.get(dialogue_id, "").split() if part])
+        if span <= 0 or words < _ACTING_PACE_HARD_MIN_WORDS:
+            continue
+        pace = words / span
+        if pace < _ACTING_PACE_HARD_MIN_WPS or pace > _ACTING_PACE_HARD_MAX_WPS:
+            natural = words / _SPEECH_WORDS_PER_SECOND
+            problems.append(
+                f"{dialogue_id}: {words} words over {span:.1f}s is {pace:.1f} w/s; a spoken "
+                f"line sits between {_ACTING_PACE_HARD_MIN_WPS} and {_ACTING_PACE_HARD_MAX_WPS} w/s "
+                f"(about {natural:.1f}s for these words). Set end_s from the word count and "
+                "put the remaining time into reaction_after_s or silence"
+            )
+    return problems
 _ACTING_PACE_SLOW_MIN_WORDS = 3
 
 
@@ -1235,10 +1279,15 @@ def video_agent_emit_problems(
             return [
                 f"{agent_name}: video_clip_plan_v2 is missing on the canonical opener"
             ]
+        texts = {
+            row["dialogue_id"]: row["text"]
+            for row in effective_dialogue_rows(view, subject, frames)
+        }
         return [
             f"{agent_name}: {problem}"
-            for problem in _acting_plan_problems(
-                value, clip_plan, view, subject, frames
+            for problem in (
+                _acting_plan_problems(value, clip_plan, view, subject, frames)
+                + acting_pace_problems(value, texts)
             )
         ]
     if field == "video_motion_plan_v2":
@@ -1343,6 +1392,49 @@ def _carried_speech_seconds(view: Any, cid: str) -> float:
         text = _text(dict(parent.fields or {}).get("line")) if parent is not None else ""
     words = len(text.split())
     return words / _CARRIED_WORDS_PER_SECOND + _CARRIED_LINE_PAUSE_S
+
+
+def apply_speech_floor(view: Any, clip_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Raise each clip's clock to the time its speech takes.
+
+    ``speech_floor_s = ceil(sum(words / 2.5 + 0.6))`` over every row in the
+    clip's ``speech[]``. The primary grows first (to 10), then the extension
+    (to 15). A plan already at or above the floor is returned as is. Live
+    2026-09-02 a four-second clip carried 24 seconds of scheduled speech.
+    """
+    out: list[dict[str, Any]] = []
+    changed = False
+    for row in clip_rows:
+        if not isinstance(row, dict):
+            out.append(row)
+            continue
+        seconds = 0.0
+        for entry in row.get("speech") or []:
+            cid = _text(entry.get("dialogue_id")) if isinstance(entry, dict) else _text(entry)
+            if cid:
+                seconds += _carried_speech_seconds(view, cid)
+        floor = int(math.ceil(seconds)) if seconds > 0 else 0
+        primary = row.get("primary_duration_s")
+        primary_s = int(primary) if isinstance(primary, int) and not isinstance(primary, bool) else 0
+        extension = row.get("extension_budget_s")
+        extension_s = int(extension) if isinstance(extension, int) and not isinstance(extension, bool) else 0
+        if floor <= primary_s + extension_s:
+            out.append(row)
+            continue
+        new_row = dict(row)
+        need = floor - primary_s - extension_s
+        raise_primary = min(need, max(0, 10 - primary_s))
+        new_primary = primary_s + raise_primary
+        need -= raise_primary
+        new_extension = extension_s
+        if need > 0:
+            new_extension = min(15, max(_CARRIED_EXTENSION_MIN_S, extension_s + need))
+        new_row["primary_duration_s"] = new_primary
+        new_row["extension_budget_s"] = new_extension
+        new_row["speech_floor_s"] = floor
+        changed = True
+        out.append(new_row)
+    return out if changed else clip_rows
 
 
 def complete_clip_speech(

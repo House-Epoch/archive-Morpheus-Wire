@@ -703,11 +703,11 @@ def compile_container_v2(
                         "video_v2_frame_row_shape", clip_id or container_id,
                         f"frames[{frame_index}] must be an authored JSON object",
                     ))
-        if len(frame_rows) != 1:
+        if len(frame_rows) not in (1, 2):
             out.gaps.append(Gap(
                 "video_v2_frame_clip_cardinality",
                 clip_id or container_id,
-                f"one logical clip must own exactly one frame; got {len(frame_rows)}",
+                f"one logical clip owns its opening frame and at most one terminal frame; got {len(frame_rows)}",
             ))
         frame_ids: list[str] = []
         roles: list[str] = []

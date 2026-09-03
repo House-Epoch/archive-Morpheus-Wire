@@ -296,6 +296,19 @@ Your task is to identify the subset that preserves the best storytelling.
 
 ---
 
+# THE WORDS ARE NOT BUDGETED, THE PICTURES ARE
+
+A numeric budget limits how many happenings get a picture. It does not limit what is said. Every `spk_` and `dlgx_` the chronicle tagged is still spoken in the film, so when you leave a happening unwrapped, its lines do not vanish: they are carried into the clips of the scene whose span holds the happening, spoken off camera or over the pictures you did select.
+
+Select with that in mind:
+
+- a happening that carries a line is worth more than a silent one of equal story weight, because a pictured line can be lip-synced and an unpictured one cannot;
+- when two happenings tie, wrap the one with more words;
+- an exchange of three or more lines should keep at least one of its happenings pictured, so the carried lines have a face to play over;
+- never leave a scene's opening or closing line unwrapped when a silent connective happening was wrapped instead.
+
+Then say what you carried. `carried_chr_ids[]` lists, in delivery order, the unwrapped happenings in this scene's span whose speech the scene carries. Package code uses that list as the authored truth; without it the carry is inferred from lane order, which is how a line of one scene ends up spoken over the next.
+
 # SELECTION IS STORY EDITING
 
 Do not select happenings by evenly sampling the chronology.

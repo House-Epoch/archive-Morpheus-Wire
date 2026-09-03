@@ -33,7 +33,7 @@ Mint nothing. Patch `video_{first approved frame cid}` — the mailbox for this 
 | `segment` | yes | `primary` / `extension` |
 | `speaker_id` | yes | canonical speaker |
 | `start_s` | yes | local start on clip/segment clock |
-| `end_s` | yes | local end; may exceed planner estimate when natural delivery requires it |
+| `end_s` | yes | local end: `start_s + words ÷ 2.5`, widened only by authored internal pauses; a spoken line lands between **2.0 and 3.2 words per second** (a shouted single word or a whispered fragment may sit outside). Never stretch a line to fill the clip; may exceed the planner estimate when the words need it |
 | `delivery` | yes | performance manner |
 | `reaction_after_s` | no | silent reaction room after the line |
 | `pause_before_s` | no | authored silent beat before the line begins, on the same local clock |
