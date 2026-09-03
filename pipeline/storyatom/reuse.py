@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-REUSE_MIN_SAME = 75
+REUSE_MIN_SAME = 50
 
 
 def parse_reuse(position: Any) -> tuple[str, int, str]:

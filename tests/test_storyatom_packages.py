@@ -2791,3 +2791,58 @@ async def test_a_line_the_pictures_carry_is_spoken_even_when_the_package_forgot_
 
     assert report.rendered
     assert seen["dialogue"] == 'Ren: "Stay."'
+
+
+@pytest.mark.asyncio
+async def test_a_continued_frame_leads_its_prompt_with_the_edit(tmp_path: Path) -> None:
+    """The renderer is changing the picture it is given; the first words say what to change."""
+    project = _project_with_handoff(tmp_path, _manifest(_continuation_frame()))
+    _stage_frame_project(project, prior_on_disk=True)
+    seen: dict[str, object] = {}
+
+    async def generate(_name: str, payload: object) -> object:
+        seen["prompt"] = payload.prompt
+        out = project / "frames" / "composed" / "frame_scene_0001_0002.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"frame")
+        return SimpleNamespace(image_path=out)
+
+    report = await execute_packages(project, generate=generate, kinds=["frame"], scope="short-film")
+    assert not report.failed
+    prompt = str(seen["prompt"])
+    assert prompt.startswith("edit image: Ren now looks up from the ledger. Edit the provided previous frame image (frame_scene_0001_0001); 90% of the picture stays as it is.")
+    assert "Ren over the ledger." in prompt
+
+
+@pytest.mark.asyncio
+async def test_a_missing_still_walks_the_reuse_chain_to_the_closest_rendered_one(tmp_path: Path) -> None:
+    """frame 3 -> frame 2 (never rendered) -> frame 1 (on disk): frame 1 is the base."""
+    second = _continuation_frame()  # frame 2 continues frame 1
+    third = dict(FRAME)
+    third["frame_id"] = "frame_scene_0001_0003"
+    third["sequence"] = 3
+    third["reference_bindings"] = {
+        **FRAME["reference_bindings"],
+        "reuse": {"of": "frame_scene_0001_0002", "same": 70, "difference": "Ren closes the ledger."},
+    }
+    project = _project_with_handoff(tmp_path, _manifest(second, third))
+    prior = _stage_frame_project(project, prior_on_disk=True)
+    seen: dict[str, object] = {}
+
+    async def generate(_name: str, payload: object) -> object:
+        if payload.frame_id == "frame_scene_0001_0002":
+            raise RuntimeError("provider refused frame 2")
+        seen["sequential"] = list(payload.sequential_reference_images)
+        seen["prompt"] = payload.prompt
+        out = project / "frames" / "composed" / f"{payload.frame_id}.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"frame")
+        return SimpleNamespace(image_path=out)
+
+    report = await execute_packages(project, generate=generate, kinds=["frame"], scope="short-film")
+    assert seen["sequential"] == [prior]
+    assert str(seen["prompt"]).startswith("edit image: Ren closes the ledger. Edit the provided previous frame image (frame_scene_0001_0001)")
+    state = load_production_state(project)
+    continuation = state["artifacts"]["frame_scene_0001_0003"]["sequential_continuation"]
+    assert continuation["chain"] == ["frame_scene_0001_0002", "frame_scene_0001_0001"]
+    assert continuation["shipped"] == [prior.name]
