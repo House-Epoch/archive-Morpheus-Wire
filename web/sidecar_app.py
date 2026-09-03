@@ -1392,6 +1392,12 @@ async def _sync_project_asset_if_needed(project_dir: Path, rel_path: str | Path)
     return await _asset_runtime.sync_project_asset_if_needed(project_dir, rel_path)
 
 
+async def _sync_story_atom_graph_edit(project_dir: Path) -> None:
+    from web.storyatom_durability import publish_story_atom_graph_edit
+
+    await publish_story_atom_graph_edit(project_dir, _sync_project_asset_if_needed)
+
+
 _state_runtime = _sidecar_state_runtime.SidecarStateRuntime(
     project_dir=_current_project_dir,
     load_json=load_json,
@@ -5887,6 +5893,7 @@ app.include_router(
             attach_entity_image=attach_entity_image,
             attach_entity_state_image=attach_entity_state_image,
             sync_project_asset_if_needed=_sync_project_asset_if_needed,
+            sync_story_atom_graph_edit=_sync_story_atom_graph_edit,
             delete_stale_project_assets_if_needed=_delete_stale_project_assets_if_needed,
             queue_execution_enabled=_queue_execution_enabled,
             active_queue_jobs=_active_queue_jobs,
@@ -5912,6 +5919,7 @@ app.include_router(
             get_graph_node=get_graph_node,
             build_frame_context=build_frame_context,
             patch_graph_node=patch_graph_node,
+            sync_story_atom_graph_edit=_sync_story_atom_graph_edit,
             sync_context_review_if_needed=_sync_context_review_if_needed,
             ensure_pipeline_catchup=_ensure_pipeline_catchup,
             workspace_snapshot=_workspace_snapshot_async,

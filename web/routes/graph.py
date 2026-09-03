@@ -20,6 +20,7 @@ class GraphRouteDependencies:
     get_graph_node: Callable[[Path, str, str], dict[str, Any] | None]
     build_frame_context: Callable[[Path, str], dict[str, Any] | None]
     patch_graph_node: Callable[..., Any]
+    sync_story_atom_graph_edit: Callable[[Path], Awaitable[None]]
     sync_context_review_if_needed: Callable[[], Awaitable[None]]
     ensure_pipeline_catchup: Callable[[str], Awaitable[None]]
     workspace_snapshot: Callable[[str], Awaitable[dict[str, Any]]]
@@ -62,6 +63,7 @@ def create_graph_router(deps: GraphRouteDependencies) -> APIRouter:
         project_dir = deps.assert_project(project_id)
         try:
             deps.patch_graph_node(project_dir, node_type, node_id, req.updates, modified_by="ui")
+            await deps.sync_story_atom_graph_edit(project_dir)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except KeyError as exc:

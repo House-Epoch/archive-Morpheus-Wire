@@ -31,6 +31,7 @@ from persistence.media_revisions import (
     promote_artifact_to_head,
 )
 from pipeline.storyatom.graph_handle import open_story_atom_graph
+from pipeline.storyatom.production_state import production_state_path
 from web.workspace_state import invalidate_workspace_snapshot_cache
 
 
@@ -50,11 +51,7 @@ def _refresh_graph_after_media_edits(
     """
     if not committed_pairs:
         return
-    try:
-        sa = open_story_atom_graph(project_dir)
-    except Exception:  # noqa: BLE001 - a project without a Story Atom graph has nothing to stamp
-        logger.warning("mass_edit_commit_no_story_atom_graph project=%s", project_dir.name)
-        return
+    sa = open_story_atom_graph(project_dir)
     touched = False
     for pair in committed_pairs:
         normalized = Path(pair.head_rel_path).as_posix().lstrip("./")
@@ -78,7 +75,10 @@ def _refresh_graph_after_media_edits(
             continue
         frame_id = frame_id_from_frame_image_path(pair.head_rel_path)
         if not frame_id:
-            continue
+            raise ValueError(
+                f"committed media head is not a canonical Story Atom image or clip: "
+                f"{pair.head_rel_path}"
+            )
         sa.stamp_image(frame_id, image_artifact_id=pair.head_rel_path, status="complete", source="media_tools")
         touched = True
     if touched:
@@ -143,6 +143,9 @@ def _capture_commit_state(project_dir: Path, edit_pairs: list[EditPair]) -> list
             if path not in seen:
                 seen.add(path)
                 paths.append(path)
+    state_path = production_state_path(project_dir)
+    if state_path not in seen:
+        paths.append(state_path)
     return [_capture_path(path) for path in paths]
 
 
@@ -208,8 +211,18 @@ def commit_chunk_edits(
 
     try:
         _refresh_graph_after_media_edits(project_dir, committed)
-    except Exception:
+    except Exception as exc:
         logger.exception("commit_chunk_edits: failed refreshing graph projection")
+        failed.append((committed[-1], f"{type(exc).__name__}: {exc}"))
+        try:
+            _restore_commit_state(snapshots)
+        except Exception:
+            logger.exception("commit_chunk_edits: failed restoring graph-stamp state")
+        return CommitOutcome(
+            commit_id=commit_id,
+            committed_pairs=[],
+            failed_pairs=failed,
+        )
 
     # Workspace snapshot cache holds the timeline + media URLs for the
     # studio. Mutating routes that flow through commit_chunk_edits

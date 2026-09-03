@@ -1049,11 +1049,10 @@ class Assets(Economy):
             offset += page_size
         return rows
 
-    # Asset kinds whose bytes never change once written. Frames are keyed by
-    # frame_id, video clips by frame_id, cast/prop/location composites by
-    # entity_id — any change produces a new filename. Telling Supabase Storage
-    # + its CDN that these are immutable lets the edge cache them for a year
-    # instead of the 1-hour default, which is a big win for repeat viewers.
+    # Asset kinds published under content-addressed object keys. Their logical
+    # project path is mutable, but each checksum gets a distinct Storage object;
+    # that makes year-long immutable CDN caching safe and preserves the prior
+    # bytes if the asset-row pointer update fails.
     _IMMUTABLE_ASSET_KINDS = frozenset({
         "frame_image",
         "frame_prompt",
@@ -1515,7 +1514,15 @@ class Assets(Economy):
 
         asset_kind = guess_asset_kind(normalized_rel)
         bucket = self.settings.export_bucket if asset_kind == "video_export" else self.settings.asset_bucket
-        object_path = _storage_safe_object_path(f"{project_dir.name}/{normalized_rel}")
+        if asset_kind in self._IMMUTABLE_ASSET_KINDS and not is_nonessential_sync_rel(
+            normalized_rel
+        ):
+            suffix = resolved_local.suffix.lower()
+            object_path = _storage_safe_object_path(
+                f"{project_dir.name}/.objects/{asset_kind}/{checksum}{suffix}"
+            )
+        else:
+            object_path = _storage_safe_object_path(f"{project_dir.name}/{normalized_rel}")
         content_type = media_content_type(resolved_local)
         if (
             row

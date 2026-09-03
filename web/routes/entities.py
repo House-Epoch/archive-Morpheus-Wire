@@ -48,6 +48,7 @@ class EntityRouteDependencies:
     attach_entity_image: Callable[..., Any]
     attach_entity_state_image: Callable[..., Any]
     sync_project_asset_if_needed: Callable[[Path, str | Path], Awaitable[dict[str, Any] | None]]
+    sync_story_atom_graph_edit: Callable[[Path], Awaitable[None]]
     delete_stale_project_assets_if_needed: Callable[[Path, list[str]], Awaitable[None]]
     queue_execution_enabled: Callable[[], bool]
     active_queue_jobs: Callable[[str], Awaitable[list[dict[str, Any]] | None]]
@@ -324,6 +325,7 @@ def create_entity_router(deps: EntityRouteDependencies) -> APIRouter:
                 },
                 modified_by="ui_create",
             )
+            await deps.sync_story_atom_graph_edit(project_dir)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         entity_id = _entity_id_from_created(created)
@@ -412,6 +414,7 @@ def create_entity_router(deps: EntityRouteDependencies) -> APIRouter:
 
         try:
             deps.patch_graph_node(project_dir, node_type, entity_id, updates, modified_by="ui_entity_update")
+            await deps.sync_story_atom_graph_edit(project_dir)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except KeyError as exc:
@@ -426,6 +429,7 @@ def create_entity_router(deps: EntityRouteDependencies) -> APIRouter:
         entity = deps.project_entity_by_id(project_id, entity_id)
         try:
             deps.delete_graph_node(project_dir, entity["type"], entity_id, modified_by="ui_delete")
+            await deps.sync_story_atom_graph_edit(project_dir)
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except KeyError as exc:

@@ -46,6 +46,10 @@ def _client_for(
         if side_effects is not None:
             side_effects.append(("context", None))
 
+    async def sync_story_atom_graph_edit(_project_dir: Path) -> None:
+        if side_effects is not None:
+            side_effects.append(("graph", None))
+
     async def ensure_pipeline_catchup(project_id: str) -> None:
         if side_effects is not None:
             side_effects.append(("catchup", project_id))
@@ -62,6 +66,7 @@ def _client_for(
                 get_graph_node=get_graph_node,
                 build_frame_context=build_frame_context,
                 patch_graph_node=patch_graph_node,
+                sync_story_atom_graph_edit=sync_story_atom_graph_edit,
                 sync_context_review_if_needed=sync_context_review,
                 ensure_pipeline_catchup=ensure_pipeline_catchup,
                 workspace_snapshot=workspace_snapshot,
@@ -114,7 +119,11 @@ def test_graph_patch_syncs_entity_context_and_returns_workspace(tmp_path: Path) 
     assert response.status_code == 200
     assert response.json() == {"projectId": "project-a", "workspace": True}
     assert patched == [("cast", "cast_nova", {"name": "Nova Prime"}, "ui")]
-    assert side_effects == [("context", None), ("catchup", "project-a")]
+    assert side_effects == [
+        ("graph", None),
+        ("context", None),
+        ("catchup", "project-a"),
+    ]
 
 
 def test_graph_patch_skips_context_sync_for_non_entity_nodes(tmp_path: Path) -> None:
@@ -126,4 +135,4 @@ def test_graph_patch_skips_context_sync_for_non_entity_nodes(tmp_path: Path) -> 
     )
 
     assert response.status_code == 200
-    assert side_effects == [("catchup", "project-a")]
+    assert side_effects == [("graph", None), ("catchup", "project-a")]

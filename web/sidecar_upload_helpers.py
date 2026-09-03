@@ -13,6 +13,7 @@ from typing import Any
 from fastapi import HTTPException
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from core.storage_policy import require_cloud_project_storage, supabase_configured
 from media.paths import entity_image_candidates
 from pipeline.media.operator_lock import lock_path_for, write_operator_lock
 from web.workspace_assets import entity_upload_path
@@ -307,20 +308,31 @@ async def sync_project_asset_if_needed(
     *,
     deps: AssetPersistenceDependencies,
 ) -> dict[str, Any] | None:
-    normalized = Path(rel_path).as_posix().lstrip("./")
+    cloud_required = require_cloud_project_storage() and supabase_configured()
+    candidate = Path(rel_path)
+    target = candidate.resolve() if candidate.is_absolute() else (project_dir / candidate).resolve()
+    try:
+        normalized = target.relative_to(project_dir.resolve()).as_posix()
+    except ValueError as exc:
+        raise ValueError(f"project asset path escapes project root: {rel_path}") from exc
     if not normalized or not deps.should_persist_rel_path(normalized):
         return None
     persistence = deps.get_assets_persistence(deps.http_client)
     if persistence is None:
+        if cloud_required:
+            raise RuntimeError("Supabase persistence is required for web project writes")
         return None
     from persistence.assets.core import _path_exists, _path_is_file
 
-    target = (project_dir / normalized).resolve()
     # Path.exists() is false at the Windows 260-char MAX_PATH ceiling, which
     # spend-auth files hit (owner uuid + project id + 64-char plan hash).
     # The local write already uses a long-path prefix; the publish check
     # must too, or the voucher never reaches Storage.
     if not _path_exists(target) or not _path_is_file(target):
+        if cloud_required:
+            raise FileNotFoundError(
+                f"required project asset is missing before publish: {normalized}"
+            )
         return None
     try:
         return await persistence.ensure_asset_synced(project_dir, normalized, local_path=target)
@@ -333,4 +345,6 @@ async def sync_project_asset_if_needed(
             project_id=project_dir.name,
             asset_path=normalized,
         )
+        if cloud_required:
+            raise
     return None

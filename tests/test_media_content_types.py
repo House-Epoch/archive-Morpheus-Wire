@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import os
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+
+import pytest
 
 os.environ["MORPHEUSWIRE_LOG_DIR"] = str(Path.cwd() / ".test-artifacts" / "runtime" / "logs")
 
@@ -95,7 +98,65 @@ def test_supabase_project_asset_upload_uses_video_content_type(tmp_path) -> None
     row = asyncio.run(client.ensure_asset_synced(project_dir, "video/clips/frame_001.mp4"))
 
     assert uploaded["bucket"] == "project-assets"
-    assert uploaded["object_path"] == "project_1/video/clips/frame_001.mp4"
+    checksum = hashlib.sha256(b"mp4 bytes").hexdigest()
+    assert uploaded["object_path"] == f"project_1/objects/video_clip/{checksum}.mp4"
+    assert row["storage_object_path"] == uploaded["object_path"]
+
+
+def test_changed_media_uses_new_object_key_before_pointer_update(tmp_path) -> None:
+    project_dir = tmp_path / "project_1"
+    rel = "video/clips/frame_001.mp4"
+    clip = project_dir / rel
+    clip.parent.mkdir(parents=True)
+    clip.write_bytes(b"first bytes")
+    client = SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="project-assets",
+            export_bucket="project-exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+    current: dict[str, object] | None = None
+    uploaded: list[str] = []
+    reject_pointer_update = False
+
+    async def fake_ensure_project(*_args, **_kwargs):
+        return {}
+
+    async def fake_get_asset(*_args):
+        return current
+
+    async def fake_upload(_bucket, object_path, _content, **_kwargs):
+        uploaded.append(object_path)
+
+    async def fake_verify(*_args, **_kwargs):
+        return None
+
+    async def fake_upsert(_table, payload, *, on_conflict):
+        nonlocal current
+        if reject_pointer_update:
+            raise RuntimeError("asset row unavailable")
+        current = dict(payload)
+        return [dict(payload)]
+
+    client.ensure_project = fake_ensure_project
+    client.get_asset_by_rel_path = fake_get_asset
+    client._upload_storage_object = fake_upload
+    client._verify_upload_cache_control = fake_verify
+    client.upsert_rows = fake_upsert
+
+    first = asyncio.run(client.ensure_asset_synced(project_dir, rel))
+    clip.write_bytes(b"second bytes")
+    reject_pointer_update = True
+    with pytest.raises(RuntimeError, match="asset row unavailable"):
+        asyncio.run(client.ensure_asset_synced(project_dir, rel))
+
+    assert len(uploaded) == 2
+    assert uploaded[0] != uploaded[1]
+    assert current is not None
+    assert current["storage_object_path"] == first["storage_object_path"]
     assert uploaded["content_type"] == "video/mp4"
     assert row["content_type"] == "video/mp4"
 

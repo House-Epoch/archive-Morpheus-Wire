@@ -53,6 +53,7 @@ from pipeline.agent.operations.media_tools.revisions import (
     ensure_media_head_local,
     restore_revision_at_index,
     revision_paths,
+    sync_media_commit_to_cloud,
     sync_media_head_to_cloud,
 )
 from pipeline.agent.operations.media_tools.sidecar import resolve_sidecar_url
@@ -96,7 +97,6 @@ from pipeline.ensemble.edit_presets import preset_catalogue, preset_template, re
 from pipeline.storyatom.graph_handle import open_story_atom_graph
 from pipeline.storyatom.production_state import artifact_rel
 from web.media_tools_service import (
-    attach_story_atom_frame_image,
     get_assets_persistence,
     list_revision_events,
     record_revision_event,
@@ -626,8 +626,7 @@ async def _commit_and_sync_transition_outputs(
     )
     if outcome.failed_pairs:
         raise RuntimeError("; ".join(reason for _, reason in outcome.failed_pairs))
-    await _sync_committed_head(project_dir, left_head_rel_path)
-    await _sync_committed_head(project_dir, right_head_rel_path)
+    await sync_media_commit_to_cloud(project_dir, outcome.committed_pairs)
     await _sync_transition_output(project_dir, transition_rel_path)
     return outcome
 
@@ -1022,7 +1021,7 @@ def register_media_tools_routes(app: FastAPI) -> None:
                 status_code=500,
                 detail=f"commit failed: {outcome.failed_pairs[0][1]}",
             )
-        await _sync_committed_head(project_dir, head_rel)
+        await sync_media_commit_to_cloud(project_dir, outcome.committed_pairs)
         await record_revision_event(
             project_id=project_id,
             media_id=f"frame:{frame_id}",
@@ -1099,7 +1098,7 @@ def register_media_tools_routes(app: FastAPI) -> None:
                 status_code=500,
                 detail=f"commit failed: {outcome.failed_pairs[0][1]}",
             )
-        await _sync_committed_head(project_dir, head_rel)
+        await sync_media_commit_to_cloud(project_dir, outcome.committed_pairs)
         await record_revision_event(
             project_id=project_id,
             media_id=f"frame:{frame_id}",
@@ -1204,7 +1203,7 @@ def register_media_tools_routes(app: FastAPI) -> None:
                 status_code=500,
                 detail=f"commit failed: {outcome.failed_pairs[0][1]}",
             )
-        await _sync_committed_head(project_dir, head_rel)
+        await sync_media_commit_to_cloud(project_dir, outcome.committed_pairs)
         await record_revision_event(
             project_id=project_id,
             media_id=f"frame:{frame_id}",
@@ -1331,8 +1330,7 @@ def register_media_tools_routes(app: FastAPI) -> None:
                 status_code=500,
                 detail=f"commit failed: {outcome.failed_pairs[0][1]}",
             )
-        await _sync_committed_head(project_dir, head_rel)
-        attach_story_atom_frame_image(project_dir, frame_id, head_rel)
+        await sync_media_commit_to_cloud(project_dir, outcome.committed_pairs)
         invalidate_workspace_snapshot_cache(project_dir)
         await record_revision_event(
             project_id=project_id,
@@ -1550,12 +1548,7 @@ def register_media_tools_routes(app: FastAPI) -> None:
                     detail=f"reframe commit failed: {outcome.failed_pairs[0][1]}",
                 )
             manifest_commit_id = outcome.commit_id
-            await _sync_committed_head(project_dir, head_rel)
-            # The committed head IS this frame's new truth. Story Atom
-            # invalidation is the per-unit input-hash comparison, so stamping
-            # the artifact is the whole write — there is no dirty ledger to
-            # plan downstream records into.
-            attach_story_atom_frame_image(project_dir, body.frame_id, head_rel)
+            await sync_media_commit_to_cloud(project_dir, outcome.committed_pairs)
             await record_revision_event(
                 project_id=project_id,
                 media_id=f"frame:{body.frame_id}",

@@ -333,6 +333,7 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
     from pipeline.agent.operations.media_tools.revisions import (
         restore_revision_at_index,
         revision_paths,
+        sync_media_commit_to_cloud,
     )
     from pipeline.agent.operations.media_tools.sidecar import (
         resolve_sidecar_url,
@@ -446,6 +447,8 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
                 project_dir,
                 [EditPair(head_rel_path=head_rel, new_artifact_rel_path=result.output_rel_path)],
             )
+            if not outcome.failed_pairs:
+                await sync_media_commit_to_cloud(project_dir, outcome.committed_pairs)
             return {
                 "frame_id": frame_id,
                 "head_rel_path": head_rel,
@@ -492,6 +495,8 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
                 project_dir,
                 [EditPair(head_rel_path=head_rel, new_artifact_rel_path=result.output_rel_path)],
             )
+            if not outcome.failed_pairs:
+                await sync_media_commit_to_cloud(project_dir, outcome.committed_pairs)
             return {
                 "frame_id": frame_id,
                 "head_rel_path": head_rel,
@@ -523,6 +528,8 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
                 project_dir,
                 [EditPair(head_rel_path=head_rel, new_artifact_rel_path=result.output_rel_path)],
             )
+            if not outcome.failed_pairs:
+                await sync_media_commit_to_cloud(project_dir, outcome.committed_pairs)
             return {
                 "frame_id": frame_id,
                 "head_rel_path": head_rel,

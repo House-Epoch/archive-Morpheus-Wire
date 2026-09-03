@@ -35,7 +35,7 @@ from pipeline.agent.evaluators.visual_consistency_chunk import (
 )
 from pipeline.agent.operations.media_tools.revisions import (
     ensure_media_head_local,
-    sync_media_head_to_cloud,
+    sync_media_commit_to_cloud,
 )
 from pipeline.agent.skills.media_tools._schema import MediaRef
 from pipeline.agent.skills.media_tools.edit_media import (
@@ -286,14 +286,18 @@ async def run_mass_edit(
                 )
             )
             result.total_frames_edited += len(outcome.committed_pairs)
-            for pair in outcome.committed_pairs:
+            if outcome.committed_pairs:
                 try:
-                    await sync_media_head_to_cloud(project_dir, pair.head_rel_path)
-                except FileNotFoundError:
-                    logger.warning(
-                        "mass_edit: committed head missing before cloud sync: %s",
-                        pair.head_rel_path,
-                    )
+                    await sync_media_commit_to_cloud(project_dir, outcome.committed_pairs)
+                except Exception as exc:
+                    chunk_status = "failed"
+                    failure_reason = f"durable_publish_failed: {type(exc).__name__}: {exc}"
+                    result.chunks[-1].status = chunk_status
+                    result.chunks[-1].failure_reason = failure_reason
+                    result.total_frames_edited -= len(outcome.committed_pairs)
+                    result.halted_at_chunk_index = chunk_index
+                    await _notify(result.chunks[-1])
+                    break
             if outcome.failed_pairs:
                 result.halted_at_chunk_index = chunk_index
                 await _notify(result.chunks[-1])

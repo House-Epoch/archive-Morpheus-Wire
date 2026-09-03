@@ -1,9 +1,8 @@
 """Localhost Morpheus-agent loop: sockets, missing media, one-state plans.
 
-The Studio agent already has ``update_entity_reference_and_propagate``.
-This module is the *fast debug* side of that tool: it runs against a
-project directory on disk, needs no Railway, and never spends unless the
-caller later fires a live regen.
+This module is the fast, read-only planning side of entity media work. It runs
+against a project directory on disk, needs no Railway, and never spends; paid
+references and dependent pictures are separate spend-gated stage runs.
 
 The inventory includes both current provider-call identities and the concrete
 cast/age/state/location/prop sockets they satisfy. That keeps this diagnostic
@@ -185,19 +184,20 @@ def plan_state(sa: StoryAtomGraph, state_id: str) -> dict[str, Any]:
         "media": media,
         "media_present": _path_present(sa.project_dir, media),
         "touching_pictures": frames,
-        "agent_tool": "update_entity_reference_and_propagate",
+        "agent_tool": "update_graph_node",
         "regen": {
             "entity_kind": "cast",
             "entity_id": cast_id,
             "state_tag": cid,
-            "regenerate_reference": True,
-            "propagate": bool(frames),
+            "stage": "references",
+            "only": [cid],
+            "dependent_pictures": frames,
             "dry_run": True,
         },
         "notes": [
             "Cause/trigger is story (where it happened). It does not enter the plate prompt.",
-            "A missing plate is a hole: regen fills this state only when state_tag is set.",
-            "propagate=true realigns frames/panels that already show this state.",
+            "A missing plate is a hole: request a spend-gated references run scoped to this state.",
+            "Dependent frames/pages require their own separately authorized stage run.",
         ],
     }
 
@@ -379,7 +379,7 @@ def plan_lineage(
             return {"ok": False, "error": "replacement_id must be a different cast"}
 
     enact = {
-        "change": "update_entity_reference_and_propagate (or update_graph_node + run_dirty_media)",
+        "change": "update_graph_node, then request the affected spend-gated media stages",
         "replace": "apply_lineage_edit then regen the listed pictures",
         "remove": "apply_lineage_edit then regen the listed pictures",
     }[verb]
@@ -424,7 +424,7 @@ def apply_lineage(
     if verb == "change":
         return {
             "ok": False,
-            "error": "change is a look/detail edit — use update_entity_reference_and_propagate",
+            "error": "change is a look/detail edit — update the owning graph node, then request the affected spend-gated media stages",
             "plan": plan,
         }
 
@@ -502,7 +502,7 @@ def apply_lineage(
         ]
         if verb == "replace"
         else contact_tree(after, old).get("error"),
-        "next": "regen the patched pictures (update_entity_reference_and_propagate / run_dirty_media / regenerate_frame)",
+        "next": "request a separately authorized rerender of the patched pictures",
         "plan": plan,
     }
 
@@ -684,13 +684,14 @@ def locate_change(
                         ),
                     },
                     "media": {
-                        "tool": "update_entity_reference_and_propagate",
-                        "entity_kind": "cast",
-                        "entity_id": who_id,
-                        "state_tag": _cid(row),
-                        "regenerate_reference": True,
-                        "reference_edit_prompt": _text(query),
-                        "propagate": True,
+                        "action": "request_spend_gated_stage",
+                        "stage": "references",
+                        "only": [_cid(row)],
+                        "dependent_pictures": [
+                            item["cid"]
+                            for item in contact_tree(sa, _cid(row)).get("pictures") or []
+                            if isinstance(item, dict) and item.get("cid")
+                        ],
                     },
                 }
             )
@@ -713,10 +714,9 @@ def locate_change(
                         "updates_hint": {field: "<new text>"},
                     },
                     "media": {
-                        "tool": "update_entity_reference_and_propagate",
-                        "entity_kind": "cast",
-                        "entity_id": who_id,
-                        "reference_edit_prompt": _text(query),
+                        "action": "request_spend_gated_stage",
+                        "stage": "references",
+                        "only": [_cid(row)],
                     },
                 }
             )
@@ -763,16 +763,14 @@ def locate_change(
         ],
         "do_not": (
             f"Do not call update_graph_node on {who_id} for clothes. "
-            "Do not call update_entity_reference_and_propagate without state_tag "
-            "when the owner is a state_."
+            "Do not claim that the graph edit rendered the state plate or dependent pictures."
             if facet in {"wardrobe", "condition", "unknown"}
             else ""
         ),
         "next": (
             "1) update_graph_node on owner.cid with the real field. "
-            "2) update_entity_reference_and_propagate with state_tag=that state_ "
-            "and regenerate_reference=true (the STATE plate, not the cast base). "
-            "Verify wardrobe.top then the variant file."
+            "2) request a spend-gated references run scoped to that state_, then the "
+            "affected frames/pages stage. Verify wardrobe.top, then the variant file."
         ),
     }
 

@@ -11,6 +11,16 @@ import json
 from pathlib import Path
 from typing import Iterable
 
+from media.paths import (
+    cast_age_identity_path,
+    cast_composite_path,
+    cast_state_variant_rel,
+    frame_image_path,
+    frame_video_path,
+    location_primary_path,
+    prop_image_path,
+    prop_variant_path,
+)
 from pipeline.storyatom.production_state import empty_state, stamp_artifact
 
 
@@ -87,7 +97,11 @@ def make_project(
     ]
 
     picture_prefix = "panel" if app_scope == "comic" else "frame"
-    picture_count = max(frames, pages if app_scope == "comic" else 0)
+    # A comic panel must always point at an authored page. ``pages`` is the
+    # explicit comic count; ``frames`` remains a convenient fallback for calls
+    # that only override the scope.
+    page_count = max(0, pages if pages > 0 else frames) if app_scope == "comic" else max(0, pages)
+    picture_count = page_count if app_scope == "comic" else max(0, frames)
     for index in range(1, picture_count + 1):
         picture_cid = f"{picture_prefix}_{index:04d}"
         fields: dict[str, object] = {
@@ -114,7 +128,7 @@ def make_project(
             ]
         )
 
-    for index in range(1, pages + 1):
+    for index in range(1, page_count + 1):
         nodes.append(
             {
                 "cid": f"page_{index:04d}",
@@ -128,23 +142,62 @@ def make_project(
     )
 
     state = empty_state()
-    known_cids = {str(node["cid"]) for node in nodes}
+    node_by_cid = {str(node["cid"]): node for node in nodes}
+    known_cids = set(node_by_cid)
     for cid in sorted({str(value) for value in rendered}):
         if cid not in known_cids:
             raise ValueError(f"rendered cid is not in fixture graph: {cid}")
-        is_video = cid.startswith("video_")
-        suffix = ".mp4" if is_video else ".png"
-        folder = "video/clips" if is_video else "frames"
-        artifact_id = f"{folder}/{cid}{suffix}"
+        node = node_by_cid[cid]
+        fields = node.get("fields") if isinstance(node.get("fields"), dict) else {}
+        stamped_cid = cid
+        kind = "image"
+        pointer = "image_artifact_id"
+        if cid.startswith("video_"):
+            picture_id = str(fields.get("of") or cid.removeprefix("video_"))
+            artifact_id = frame_video_path(picture_id)
+            kind = "video"
+            pointer = "video_artifact_id"
+        elif cid.startswith("image_"):
+            stamped_cid = str(fields.get("of") or cid.removeprefix("image_"))
+            artifact_id = frame_image_path(stamped_cid)
+        elif cid.startswith(("frame_", "panel_")):
+            artifact_id = frame_image_path(cid)
+        elif cid.startswith("page_"):
+            artifact_id = f"comic/pages/{cid}.png"
+            kind = "comic_page"
+        elif cid.startswith("cast_"):
+            artifact_id = cast_composite_path(cid)
+            kind = "cast_base"
+        elif cid.startswith("age_"):
+            artifact_id = cast_age_identity_path(str(fields.get("cast_id") or ""), cid)
+            kind = "cast_age"
+        elif cid.startswith("state_"):
+            artifact_id = cast_state_variant_rel(
+                str(fields.get("cast_id") or ""),
+                state_id=cid,
+                age_id=str(fields.get("age_id") or ""),
+            )
+            kind = "cast_state"
+        elif cid.startswith(("loc_", "subloc_")):
+            artifact_id = location_primary_path(cid)
+            kind = "location_base" if cid.startswith("loc_") else "location_variant"
+        elif cid.startswith("prop_"):
+            artifact_id = prop_image_path(cid)
+            kind = "prop_base"
+        elif cid.startswith("mode_"):
+            artifact_id = prop_variant_path(str(fields.get("prop_id") or ""), cid)
+            kind = "prop_state"
+        else:
+            raise ValueError(f"rendered cid has no canonical fixture media path: {cid}")
         artifact_path = project / artifact_id
         artifact_path.parent.mkdir(parents=True, exist_ok=True)
         artifact_path.write_bytes(b"test fixture artifact")
         stamp_artifact(
             state,
-            cid,
-            kind="video" if is_video else "image",
+            stamped_cid,
+            kind=kind,
             status="complete",
-            **({"video_artifact_id": artifact_id} if is_video else {"image_artifact_id": artifact_id}),
+            **{pointer: artifact_id},
         )
     production_path = project / "graph" / "production_state.json"
     production_path.parent.mkdir(parents=True, exist_ok=True)

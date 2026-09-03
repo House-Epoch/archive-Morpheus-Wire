@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from core.file_lock import advisory_path_lock
+from core.storage_policy import is_web_service_role, supabase_configured
 from core.windows_path import path_for_io
 
 LOGGER = logging.getLogger(__name__)
@@ -396,10 +397,11 @@ def durable_artifact_exists(
     rel: str = "",
     field: str = "",
 ) -> bool:
-    """True when the canonical artifact exists on disk or in object storage.
+    """True when the canonical artifact exists in the active storage authority.
 
-    A missing local file is not proof of absence. Callers must not independently
-    ask "is this file on my current filesystem?"
+    Workers/CLI may use their local cache. A configured web service requires an
+    indexed Storage pointer; a pod-local file can never make the Studio claim a
+    render is durably complete.
     """
     row = record if isinstance(record, dict) else {}
     pointer = str(rel or "").strip()
@@ -411,7 +413,13 @@ def durable_artifact_exists(
             or row.get("storage_object_path")
             or ""
         ).strip()
-    if pointer:
+    # Only the web role treats Storage as the sole authority. The worker also
+    # runs with MORPHEUSWIRE_REQUIRE_CLOUD_STORAGE=1, but it renders into its
+    # local cache first and stamps the Storage pointer at the end-of-stage sync
+    # (persistence.assets.sync_project_tree); judging its own fresh renders as
+    # absent would re-plan paid work.
+    cloud_is_authority = is_web_service_role() and supabase_configured()
+    if pointer and not cloud_is_authority:
         candidate = Path(pointer)
         if not candidate.is_absolute():
             candidate = Path(project_dir) / pointer

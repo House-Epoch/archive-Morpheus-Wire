@@ -33,6 +33,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -43,11 +44,13 @@ import httpx
 
 from core.financials import job_credits_billed
 from core.usage_tracking import usage_job_forward_headers
+from persistence import get_persistence_client
 from pipeline.agent.operations.edit_ledger import append_ledger_entry as _append_ledger_entry
 from pipeline.llm.media_tools_agent import (
     build_media_tools_agent_tools,
     make_media_tools_agent_handlers,
 )
+from pipeline.llm.project_plan_store import ProjectPlanStore
 from pipeline.storyatom.agent_edit import (
     EditImpact,
     edit_impact,
@@ -72,7 +75,7 @@ _TEXT_EXTENSIONS = {
 }
 # Raw writes are confined to output folders so the agent can leave notes and
 # reports without ever touching authored or generated media.
-_WRITE_ONLY_PROJECT_PREFIXES = ("notes/", "reports/", "exports/", "output/", "output_files/")
+_WRITE_ONLY_PROJECT_DIRS = frozenset({"notes", "reports", "exports", "output", "output_files"})
 
 # Node-type vocabulary the agent uses -> Story Atom cid prefix.
 _NODE_PREFIXES: dict[str, str] = {
@@ -201,7 +204,7 @@ WRITE_TOOLS: list[dict[str, Any]] = [
     _tool("delete_graph_node", "Delete an unreferenced node.", {"node_type": _STR, "node_id": _STR}, ("node_id",)),
     _tool("graph_delete", "Alias of delete_graph_node.", {"node_id": _STR}, ("node_id",)),
     _tool("restore_previous_version", "Restore the graph from a kept backup (0 = most recent).", {"version": {"type": "integer", "minimum": 0}}),
-    _tool("update_entity_reference_and_propagate", "Change an entity's look: merge updates onto the owning node (state_ for wardrobe), then re-edit the frames that show it with reference_edit_prompt. The reference plate itself is stale by hash after the edit and redraws on the next references run.", {"entity_kind": _STR, "entity_id": _STR, "updates": _OBJ, "reference_edit_prompt": _STR, "regenerate_reference": _BOOL, "state_tag": _STR, "propagate": _BOOL, "frame_edit_prompt": _STR, "scene_id": _STR, "max_frames": _INT, "dry_run": _BOOL}, ("entity_kind", "entity_id")),
+    _tool("update_entity_reference_and_propagate", "Compatibility preflight for entity-look changes. It reports impact and can apply graph fields only when propagate=false. Direct reference regeneration and frame propagation are refused; those paid operations must run through the spend-gated media stages.", {"entity_kind": _STR, "entity_id": _STR, "updates": _OBJ, "reference_edit_prompt": _STR, "regenerate_reference": _BOOL, "state_tag": _STR, "propagate": _BOOL, "frame_edit_prompt": _STR, "scene_id": _STR, "max_frames": _INT, "dry_run": _BOOL}, ("entity_kind", "entity_id")),
     _tool("approve", "Approve a human gate (outline, entity, references, script, timeline, video) and continue the pipeline. Requires an idempotency_key.", {"gate": _STR, "idempotency_key": _STR}, ("gate", "idempotency_key")),
     _tool("upload_request", "Ask the user to upload an image for a cast/location/prop/frame/cover target. Returns the route the Studio should post to.", {"target_type": _STR, "target_id": _STR, "media_kind": _STR}, ("target_type", "target_id")),
 ]
@@ -321,17 +324,35 @@ def _picture_brief(sa: StoryAtomGraph, picture: PictureUnit) -> dict[str, Any]:
     }
 
 
-def _impact_cost(impact: EditImpact) -> dict[str, Any]:
-    total_usd = (
-        len(impact.references) * _IMAGE_USD
-        + len(impact.frames) * _IMAGE_USD
-        + len(impact.panels) * _PAGE_USD
-        + len(impact.clips) * _CLIP_USD
+def _impact_cost(
+    impact: EditImpact,
+    *,
+    page_ids: list[str] | None = None,
+) -> dict[str, Any]:
+    page_count = len(page_ids) if page_ids is not None else len(impact.panels)
+    priced = (
+        ("references", "Reference re-renders", len(impact.references), _IMAGE_USD),
+        ("frames", "Frame re-renders", len(impact.frames), _IMAGE_USD),
+        ("pages", "Page re-renders", page_count, _PAGE_USD),
+        ("clips", "Clip re-renders", len(impact.clips), _CLIP_USD),
     )
+    total_usd = sum(count * unit_usd for _stage, _label, count, unit_usd in priced)
     credits = job_credits_billed(total_usd) if total_usd > 0 else 0
     return {
+        "available": True,
         "total_usd": round(total_usd, 4),
         "credits": int(credits),
+        "credits_billed": int(credits),
+        "lines": [
+            {
+                "stage": stage,
+                "label": label,
+                "count": count,
+                "credits_billed": int(job_credits_billed(count * unit_usd)),
+            }
+            for stage, label, count, unit_usd in priced
+            if count
+        ],
         "basis": "approximate per-item provider list price with the standard markup; the spend plan prices the actual run",
     }
 
@@ -374,6 +395,7 @@ def make_project_tool_executor(
     skills_dir: Path,
     api_key: str | None = None,
     blocked_tools: frozenset[str] = frozenset(),
+    persistence: Any | None = None,
 ) -> Callable[[str, str], str]:
     """Create the callable that executes project-scoped tool requests.
 
@@ -384,8 +406,8 @@ def make_project_tool_executor(
     project_root = Path(project_root).resolve()
     repo_root = Path(repo_root).resolve()
     skills_dir = Path(skills_dir).resolve()
-    preview_store: dict[str, dict[str, Any]] = {}
-    idempotency_results: dict[str, str] = {}
+    persistence_backend = persistence or get_persistence_client()
+    plan_store = ProjectPlanStore(project_root, persistence_backend)
     graph_cache: dict[str, Any] = {}
 
     # -- graph access ------------------------------------------------------
@@ -424,6 +446,57 @@ def make_project_tool_executor(
         except Exception:  # noqa: BLE001 - the ledger must never block an edit
             LOGGER.debug("morpheus_ledger_append_failed", exc_info=True)
 
+    def _publish_graph_edit(
+        edit: dict[str, Any],
+        *,
+        operation: str,
+        node_type: str,
+        node_id: str,
+        payload: dict[str, Any],
+    ) -> None:
+        """Await graph, backup and operation receipt before reporting success."""
+        async def _publish() -> None:
+            if persistence_backend is None:
+                from core.storage_policy import require_cloud_project_storage, supabase_configured
+
+                if require_cloud_project_storage() and supabase_configured():
+                    raise RuntimeError("Supabase persistence is required for Morpheus graph edits")
+                return
+            graph_path = Path(str(edit.get("path") or ""))
+            backup_path = Path(str(edit.get("backup") or ""))
+            await persistence_backend.ensure_project(
+                project_root,
+                include_graph_snapshot=False,
+            )
+            for target in (graph_path, backup_path):
+                if not target.is_file() or not _is_within(target, project_root):
+                    raise RuntimeError(f"graph edit persistence target is invalid: {target}")
+                result = await persistence_backend.ensure_asset_synced(
+                    project_root,
+                    target.relative_to(project_root).as_posix(),
+                    local_path=target,
+                )
+                if result is None:
+                    raise RuntimeError(f"Supabase did not confirm graph persistence for {target.name}")
+            await persistence_backend.record_graph_op(
+                project_id=project_root.name,
+                operation=operation,
+                node_type=node_type,
+                node_id=node_id,
+                actor=_actor_id() or "morpheus",
+                payload=payload,
+            )
+
+        try:
+            _run_sync(_publish())
+        except Exception:
+            graph_path = Path(str(edit.get("path") or ""))
+            backup_path = Path(str(edit.get("backup") or ""))
+            if graph_path.is_file() and backup_path.is_file():
+                shutil.copy2(backup_path, graph_path)
+                _invalidate_graph()
+            raise
+
     # -- file access -------------------------------------------------------
 
     def _resolve_read_path(raw_path: str) -> Path:
@@ -439,17 +512,14 @@ def make_project_tool_executor(
         if not raw_path:
             raise ValueError("path is required")
         candidate = Path(raw_path)
-        normalized = candidate.as_posix().lstrip("./")
-        if candidate.is_absolute():
-            resolved = candidate.resolve()
-            if not _is_within(resolved, project_root):
-                raise ValueError(f"write path escapes project root: {raw_path}")
-            normalized = resolved.relative_to(project_root).as_posix()
-        if not normalized.startswith(_WRITE_ONLY_PROJECT_PREFIXES):
-            raise ValueError(f"writes are only allowed inside project output folders: {normalized}")
-        resolved = (project_root / normalized).resolve()
+        resolved = candidate.resolve() if candidate.is_absolute() else (project_root / candidate).resolve()
         if not _is_within(resolved, project_root):
             raise ValueError(f"write path escapes project root: {raw_path}")
+        relative = resolved.relative_to(project_root)
+        if not relative.parts or relative.parts[0] not in _WRITE_ONLY_PROJECT_DIRS:
+            raise ValueError(
+                f"writes are only allowed inside project output folders: {relative.as_posix()}"
+            )
         return resolved
 
     def _resolve_cwd(raw_path: str | None) -> Path:
@@ -604,7 +674,19 @@ def make_project_tool_executor(
         merged = _merge_impacts(impacts)
         if max_frames:
             merged.frames = merged.frames[: int(max_frames)]
-        return _dumps({"targets": targets, "affected": merged.to_dict(), "cost": _impact_cost(merged)})
+        impacted_panels = set(merged.panels)
+        page_ids = list(
+            dict.fromkeys(
+                str(picture.fields.get("page_id") or "").strip()
+                for picture in sa.panels()
+                if picture.cid in impacted_panels
+                and str(picture.fields.get("page_id") or "").strip()
+            )
+        )
+        affected = merged.to_dict()
+        affected["pages"] = page_ids
+        cost = _impact_cost(merged, page_ids=page_ids)
+        return _dumps({"targets": targets, "affected": affected, **cost})
 
     def _preview_contact_tree(entity_id: str) -> str:
         sa = _graph()
@@ -851,6 +933,14 @@ def make_project_tool_executor(
         if not isinstance(updates, dict) or not updates:
             raise ValueError("updates must be a non-empty object of fields to merge")
         result = edit_node(project_root, target, updates, reason=reason or f"morpheus edit to {target}", actor=_actor_id() or "morpheus")
+        edit_receipt = (result.get("edit") or {}) if isinstance(result, dict) else {}
+        _publish_graph_edit(
+            edit_receipt,
+            operation="patch",
+            node_type=str((result or {}).get("type") or node_type or "node"),
+            node_id=target,
+            payload={"updates": updates, "graphAuthority": "story_atom"},
+        )
         _invalidate_graph()
         after = _graph().node(target) or {}
         # StoryAtomGraph.node() returns authored fields hoisted onto the row;
@@ -868,7 +958,7 @@ def make_project_tool_executor(
             "changed": sorted(updates),
             "receipt": receipt,
             "impact": (result.get("impact") if isinstance(result, dict) else None) or edit_impact(_graph(), target).to_dict(),
-            "backup": (result.get("edit") or {}).get("backup") if isinstance(result, dict) else None,
+            "backup": edit_receipt.get("backup"),
             "note": "Edited nodes are stale by hash; their references, frames and clips redraw on the next paid run for that stage.",
         }
         if not landed:
@@ -898,6 +988,13 @@ def make_project_tool_executor(
         fields = dict(data or {})
         cid = str(fields.pop("cid", "") or f"{prefix}{_slug(fields.get('name') or fields.get('title') or kind)}")
         edit = create_node(project_root, cid, kind, fields, reason=f"morpheus created {cid}", actor=_actor_id() or "morpheus")
+        _publish_graph_edit(
+            edit.to_dict(),
+            operation="create",
+            node_type=kind,
+            node_id=cid,
+            payload={"fields": fields, "graphAuthority": "story_atom"},
+        )
         _invalidate_graph()
         node = _graph().node(cid)
         payload = {"ok": node is not None, "cid": cid, "node": _public_node(node) if node else None, "backup": edit.backup.as_posix()}
@@ -907,6 +1004,13 @@ def make_project_tool_executor(
     def _delete_graph_node(node_id: str, node_type: str | None = None) -> str:
         target = str(node_id or "").strip()
         edit = delete_node(project_root, target, reason=f"morpheus deleted {target}", actor=_actor_id() or "morpheus")
+        _publish_graph_edit(
+            edit.to_dict(),
+            operation="delete",
+            node_type=str(node_type or "node"),
+            node_id=target,
+            payload={"graphAuthority": "story_atom"},
+        )
         _invalidate_graph()
         payload = {"ok": _graph().node(target) is None, "cid": target, "backup": edit.backup.as_posix()}
         _record("delete_graph_node", [target], payload)
@@ -918,6 +1022,13 @@ def make_project_tool_executor(
         if index < 0 or index >= len(backups):
             raise FileNotFoundError(f"no graph backup v{index}; {len(backups)} kept")
         edit = restore_graph_backup(project_root, backups[index])
+        _publish_graph_edit(
+            edit.to_dict(),
+            operation="restore",
+            node_type="graph",
+            node_id="",
+            payload={"restoredFrom": _rel(backups[index]), "graphAuthority": "story_atom"},
+        )
         _invalidate_graph()
         payload = {"ok": True, "restored_from": _rel(backups[index]), "edit": edit.to_dict()}
         _record("restore_previous_version", list(edit.changed_cids), payload)
@@ -981,6 +1092,7 @@ def make_project_tool_executor(
         preview_id = "preview_" + uuid.uuid4().hex[:12]
         preview = {
             "preview_id": preview_id,
+            "owner_user_id": _actor_id(),
             "request": request,
             "operations": ops,
             "impact": impact.to_dict(),
@@ -988,18 +1100,54 @@ def make_project_tool_executor(
             "requires_confirmation": True,
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
-        preview_store[preview_id] = preview
+        _run_sync(plan_store.save_preview(preview))
         return _dumps(preview)
 
     def _plan_commit(preview_id: str, idempotency_key: str, confirmed: bool) -> str:
         key = str(idempotency_key or "").strip()
-        if key and key in idempotency_results:
-            return idempotency_results[key]
-        preview = preview_store.get(str(preview_id or ""))
-        if preview is None:
-            raise KeyError(f"unknown preview_id {preview_id!r}; call plan_preview first")
+        if not key or len(key) > 200:
+            raise ValueError("plan_commit requires an idempotency_key of at most 200 characters")
         if not confirmed:
             return _dumps({"ok": False, "preview_id": preview_id, "error": "plan_commit requires confirmed=true after the user approved the preview"})
+        owner_user_id = _actor_id()
+        claim = _run_sync(
+            plan_store.claim_commit(
+                str(preview_id or ""),
+                owner_user_id=owner_user_id,
+                idempotency_key=key,
+            )
+        )
+        claim_status = str((claim or {}).get("status") or "")
+        if claim_status == "replay":
+            prior = claim.get("result")
+            if not isinstance(prior, dict):
+                raise RuntimeError("durable Morpheus replay is missing its result")
+            return _dumps(prior)
+        if claim_status == "in_progress":
+            return _dumps(
+                {
+                    "ok": False,
+                    "preview_id": preview_id,
+                    "idempotency_key": key,
+                    "status": "committing",
+                    "retryable": True,
+                    "error": "this plan commit is already in progress",
+                }
+            )
+        if claim_status == "missing":
+            raise KeyError(f"unknown preview_id {preview_id!r}; call plan_preview first")
+        if claim_status == "forbidden":
+            raise PermissionError("preview belongs to a different project user")
+        if claim_status != "claimed":
+            raise ValueError("preview was already claimed with different commit data")
+        preview = _run_sync(
+            plan_store.load_preview(
+                str(preview_id or ""),
+                owner_user_id=owner_user_id,
+            )
+        )
+        if preview is None:
+            raise KeyError(f"unknown preview_id {preview_id!r}; call plan_preview first")
         results = []
         for operation in preview["operations"]:
             try:
@@ -1014,11 +1162,15 @@ def make_project_tool_executor(
             "results": results,
             "cost": preview.get("cost"),
         }
-        text = _dumps(payload)
-        if key:
-            idempotency_results[key] = text
+        _run_sync(
+            plan_store.complete_commit(
+                str(preview_id or ""),
+                idempotency_key=key,
+                result=payload,
+            )
+        )
         _record("plan_commit", [str(op.get("node_id") or "") for op in preview["operations"]], payload)
-        return text
+        return _dumps(payload)
 
     # -- workflow ----------------------------------------------------------
 
@@ -1027,8 +1179,6 @@ def make_project_tool_executor(
         key = str(idempotency_key or "").strip()
         if not normalized_gate or not key:
             raise ValueError("gate and idempotency_key are required")
-        if key in idempotency_results:
-            return idempotency_results[key]
         actor = _actor_id()
         if os.getenv("RAILWAY_ENVIRONMENT_NAME") and not actor:
             raise PermissionError("authenticated actor is required for workflow approval")
@@ -1037,7 +1187,6 @@ def make_project_tool_executor(
         result = _run_sync(_continue_workflow_gate(project_root.name, normalized_gate))
         payload = {"ok": True, "approved": True, "gate": normalized_gate, "idempotency_key": key, "actor_id": actor, "workspace": result}
         text = _dumps(payload)
-        idempotency_results[key] = text
         _record("approve", [normalized_gate], payload)
         return text
 
@@ -1151,45 +1300,66 @@ def make_project_tool_executor(
         owner = sa.node(target)
         if owner is None:
             raise FileNotFoundError(f"graph node not found: {entity_kind}:{target}")
-        report: dict[str, Any] = {"ok": True, "entity_kind": entity_kind, "entity_id": entity_id, "target": target, "dry_run": bool(dry_run)}
-        if updates and not dry_run:
-            report["node_edit"] = json.loads(_update_graph_node(target, dict(updates), entity_kind))
-            sa = _graph()
         impact = edit_impact(sa, target)
-        report["impact"] = impact.to_dict()
-        report["reference_rerender"] = "stale_by_hash" if (updates or regenerate_reference) else "unchanged"
         frame_ids = [cid for cid in impact.frames + impact.panels if not scene_id or any(p.cid == cid and p.scene_id == scene_id for p in sa.pictures())]
         scoped = frame_ids[: max(0, int(max_frames))]
-        report["frames_in_scope"] = scoped
-        report["frames_beyond_max"] = frame_ids[len(scoped):]
-        if dry_run or not propagate:
-            report["propagated"] = False
+        report: dict[str, Any] = {
+            "ok": False,
+            "entity_kind": entity_kind,
+            "entity_id": entity_id,
+            "target": target,
+            "dry_run": bool(dry_run),
+            "impact": impact.to_dict(),
+            "reference_rerender": "not_performed",
+            "reference_status": "would_be_stale_by_hash" if updates else "unchanged",
+            "reference_regenerated": False,
+            "frames_in_scope": scoped,
+            "frames_beyond_max": frame_ids[len(scoped):],
+            "frames_edited": [],
+            "frames_failed": [],
+            "propagated": False,
+        }
+        unsupported: list[str] = []
+        if regenerate_reference or str(reference_edit_prompt or "").strip():
+            unsupported.append("reference_media_mutation")
+        if propagate or str(frame_edit_prompt or "").strip():
+            unsupported.append("frame_propagation")
+        if unsupported:
+            report.update(
+                {
+                    "error_code": "paid_media_mutation_unsupported",
+                    "unsupported": unsupported,
+                    "error": (
+                        "This tool does not regenerate reference plates or edit dependent "
+                        "frames. Apply graph fields separately, then request the affected "
+                        "references/frames/pages stages through the spend-gated workflow."
+                    ),
+                }
+            )
+            _record("update_entity_reference_and_propagate", [target], report)
             return _dumps(report)
-        edit_handler = tool_map.get("edit_frame")
-        prompt = str(frame_edit_prompt or reference_edit_prompt or "").strip()
-        if edit_handler is None or not prompt:
-            report["propagated"] = False
-            report["note"] = "No frame edit prompt given; frames redraw on the next frames run because their subject changed."
+        if dry_run:
+            report["ok"] = True
+            report["preview_only"] = True
             return _dumps(report)
-        edited: list[dict[str, Any]] = []
-        failed: list[dict[str, Any]] = []
-        for fid in scoped:
-            if not sa.image_available(fid):
-                continue
-            try:
-                result = edit_handler(frame_id=fid, user_prompt=prompt, reference_paths=[])
-                entry: dict[str, Any] = {"frame_id": fid}
-                if isinstance(result, dict):
-                    entry["committed"] = bool(result.get("committed"))
-                    if result.get("failure") or result.get("error"):
-                        entry["failure"] = str(result.get("failure") or result.get("error"))
-                (edited if entry.get("committed") else failed).append(entry)
-            except Exception as exc:  # noqa: BLE001 - keep sweeping, report at the end
-                failed.append({"frame_id": fid, "failure": f"{type(exc).__name__}: {exc}"})
-        report["frames_edited"] = edited
-        report["frames_failed"] = failed
-        report["propagated"] = True
-        report["ok"] = not failed
+        if not updates:
+            report.update(
+                {
+                    "error_code": "no_supported_mutation",
+                    "error": "No graph-field updates were supplied.",
+                }
+            )
+            return _dumps(report)
+        node_edit = json.loads(
+            _update_graph_node(target, dict(updates), entity_kind)
+        )
+        report["node_edit"] = node_edit
+        report["ok"] = bool(node_edit.get("ok"))
+        report["reference_status"] = "stale_by_hash"
+        report["note"] = (
+            "Graph fields landed. No reference or frame media was regenerated; "
+            "the affected stages still require a separately authorized run."
+        )
         _record("update_entity_reference_and_propagate", [target], report)
         return _dumps(report)
 

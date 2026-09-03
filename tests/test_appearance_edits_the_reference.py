@@ -1,15 +1,7 @@
-"""An appearance change edits the reference image; it does not redraw it.
+"""Appearance guidance never claims a graph tool rendered paid media.
 
-"Change her hair" means: edit the reference, then let the edited reference edit
-every frame she is in. The execute guidance said the opposite — "regenerate_
-reference after appearance-field updates" — which is the one case where a redraw
-is wrong.
-
-A redraw builds the identity plate from text and discards the established
-likeness, so it is a different person wearing the same description, and every
-frame conditioned on it drifts. It also redraws the full-body identity plate,
-which on Phycho Cheer both providers rejected with SAFETY_FILTER — so following
-that guidance produced no image at all.
+Graph edits make media stale by hash. Reference and dependent-frame renders are
+separate spend-gated work and the execute prompt must say so explicitly.
 """
 
 from __future__ import annotations
@@ -51,17 +43,18 @@ def _execute_prompt(tmp_path: Path) -> str:
     return spy.prompt
 
 
-def test_the_appearance_path_names_the_image_edit(tmp_path: Path) -> None:
+def test_the_appearance_path_names_the_spend_gated_stage(tmp_path: Path) -> None:
     prompt = _execute_prompt(tmp_path)
 
-    assert "reference_edit_prompt" in prompt
-    assert "EDITS the existing reference image" in prompt
+    assert "spend-gated references run" in prompt
+    assert "separately authorized stage runs" in prompt
 
 
-def test_a_redraw_is_marked_as_the_exception(tmp_path: Path) -> None:
+def test_graph_tools_are_not_described_as_media_renderers(tmp_path: Path) -> None:
     prompt = _execute_prompt(tmp_path)
 
-    assert "regenerate_reference=true ONLY when" in prompt
+    assert "does NOT regenerate them" in prompt
+    assert "never claim it refreshed a plate or propagated frames" in prompt
 
 
 def test_the_old_steer_toward_redrawing_is_gone(tmp_path: Path) -> None:
@@ -71,8 +64,8 @@ def test_the_old_steer_toward_redrawing_is_gone(tmp_path: Path) -> None:
     assert "regenerate_reference after appearance-field updates" not in prompt
 
 
-def test_the_propagation_is_still_one_call(tmp_path: Path) -> None:
+def test_the_false_one_call_propagation_claim_is_gone(tmp_path: Path) -> None:
     prompt = _execute_prompt(tmp_path)
 
-    assert "update_entity_reference_and_propagate ONCE" in prompt
-    assert "do not hand-chain" in prompt
+    assert "update_entity_reference_and_propagate ONCE" not in prompt
+    assert "refreshes the reference image" not in prompt
