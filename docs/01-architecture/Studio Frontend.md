@@ -66,6 +66,8 @@ and loads from Supabase's CDN — [[Storage and CDN]].
 
 ## User-visible failure states and where they come from
 
+The target replacement for this whole table is one `PipelineState` object rendered verbatim — see [[Gate Flow Contract]].
+
 | Surface | Trigger today | Design intent |
 |---|---|---|
 | Full-screen "Couldn't open {project}" + Retry (`PageLoader` error variant) | workspace hydrate threw or exceeded 75 s | Workspace is a Postgres read; p95 under 800 ms; the card appears only on a real 5xx |

@@ -42,6 +42,7 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 ## Redesign
 
 - [[Redesign Shape]] · [[Execution Plan]] · [[Deletion Ledger]]
+- [[Gate Flow Contract]] — one state object, one approve call, reads never mutate; why the gates stall today and the timing bounds they must meet.
 - Work packages, each cold-developer ready: [[WP-1 Derived Status and Terminal Classes]] · [[WP-2 Configuration and Schema Hygiene]] · [[Sidecar Retirement]] (WP-3) · [[Durable State Migration]] (WP-4) · [[WP-5 Database Cleanup]] · [[WP-6 Edge - Auth, CDN, CSS]] · [[WP-7 Economy Consolidation]] · [[WP-8 Test Suite Rebuild]] · [[WP-9 Sound Handler]]
 - [[Project Status Derivation]] — the status function WP-1 implements.
 

@@ -14,9 +14,9 @@ SQL and verification steps, written to be picked up cold.
 | WP | Name | Status |
 |---|---|---|
 | 0 | Clean cutover: remove v5, ensemble, orchestrator, spatial, dead frontend, old docs | **done 2026-09-03** — [[Deletion Ledger]], [[2026-09-03 Cleanup Report]] |
-| 1 | Derived project status + terminal-class hygiene — [[WP-1 Derived Status and Terminal Classes]] | next |
+| 1 | Derived project status + terminal-class hygiene — [[WP-1 Derived Status and Terminal Classes]]; the gate-to-gate behaviour it enables is [[Gate Flow Contract]] | next |
 | 2 | Configuration and schema hygiene — [[WP-2 Configuration and Schema Hygiene]] | next |
-| 3 | Sidecar retirement — [[Sidecar Retirement]] | after 1 |
+| 3 | Sidecar retirement — [[Sidecar Retirement]]; approve endpoint and realtime push per [[Gate Flow Contract]] | after 1 |
 | 4 | Durable state migration — [[Durable State Migration]] | with 3 |
 | 5 | Database cleanup — [[WP-5 Database Cleanup]] | after 4 |
 | 6 | Edge: local JWT verification, CDN, CSS split — [[WP-6 Edge - Auth, CDN, CSS]] | any time |
