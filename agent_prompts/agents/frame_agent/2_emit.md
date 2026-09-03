@@ -29,7 +29,8 @@ Agent: `frame_agent`.
 | `presence[]` | yes | visible extras/crowds (may be empty). Each `xtr_` is `{xtr_id, band}` copied from the `xtr_` node. Each `crd_` is `{crd_id}`. Extras have no `state_` id — Body Roster appearance/dress lives on the `xtr_` itself. Do not invent a `state_`. |
 | `prop_state[]` | yes | structured `{prop_id, mode_id}` in shot |
 | `motion_phase` | yes | `<mov_id> anticipation|execution|aftermath` |
-| `composition` | yes | frozen visible arrangement at the sampled instant; relational placement prose, not motion-through-time and not coordinates |
+| `composition` | yes | the visible arrangement at the sampled instant **with the movement written into the bodies**: weight, stride, reach, turn, cloth and hair mid-motion; relational placement prose, not coordinates, and never a sequence of actions |
+| `expression[]` | yes | one row per visible featured cast face: `{cast_id, expression, gaze}` -- the face as the renderer must draw it and what the eyes are on; may be empty only when no featured face is visible |
 | `dialogue[]` | yes | `spk_` and/or `dlgx_` ids Beat placed on this event |
 | `focus` | yes | what the eye lands on in this still |
 | `palette_roles[]` | yes | which `vis_` roles appear, and where |
@@ -70,7 +71,8 @@ Neutral base only -- no light/weather/mood/sound/blocking.
       ],
       "prop_state": [{"prop_id": "prop_ledger", "mode_id": "mode_ledger_shut"}],
       "motion_phase": "mov_chr_0031_0001 execution",
-      "composition": "cast_ren's hand fills the lower half of frame, closed over prop_ledger on the counter; his body is cropped above the wrist; xtr_clerk_harbour stands mid behind the counter edge.",
+      "composition": "cast_ren's hand fills the lower half of frame, pressed flat over prop_ledger on the counter with the fingers still spreading from the slap; the cuff has ridden up the wrist; his body is cropped above the wrist; xtr_clerk_harbour stands mid behind the counter edge, leaning back from it.",
+      "expression": [],
       "dialogue": ["dlgx_chr_0031_0001"],
       "focus": "the hand fixed on the closed ledger",
       "palette_roles": ["vis_tarnished_brass on the clasp", "vis_harbour_grey on the boards"],

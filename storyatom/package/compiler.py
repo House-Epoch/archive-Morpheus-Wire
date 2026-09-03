@@ -201,11 +201,41 @@ def _upstream_prop_modes(store: Any, row: dict[str, Any]) -> dict[str, str]:
     return modes
 
 
+def _scene_atmosphere_patch(store: Any, row: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    """The scene's authored light for a frame that carries none of its own.
+
+    Scene authors ``atmosphere`` once (time of day, weather, key light, fill,
+    visibility); a frame inherits it unless it authored its own ``light`` /
+    ``weather``. Before this every frame prompt went out without a light
+    line, and on 2026-09-02 a storm-night lamp room rendered at noon.
+    """
+    container_id = row.get("container_id")
+    if not isinstance(container_id, str) or not container_id.strip():
+        return {}, ""
+    atmosphere = _fields(store, container_id).get("atmosphere")
+    if not isinstance(atmosphere, dict):
+        return {}, ""
+    hour = str(atmosphere.get("time_of_day") or "").strip()
+    key = str(atmosphere.get("key_light") or "").strip()
+    fill = str(atmosphere.get("fill") or "").strip()
+    light_text = "; ".join(part for part in (key, f"fill: {fill}" if fill and fill.lower() != "none" else "") if part)
+    light: dict[str, Any] = {}
+    if hour: light["hour"] = hour
+    if light_text: light["light"] = light_text
+    visibility = str(atmosphere.get("visibility") or "").strip()
+    if visibility: light["air"] = visibility
+    return light, str(atmosphere.get("weather") or "").strip()
+
+
 def _picture(store: Any, row: dict[str, Any]) -> dict[str, Any]:
     enriched = dict(row)
     node = store.node(str(row.get("cid") or ""))
     if not isinstance(enriched.get("resolved_surface"), dict) and node is not None:
         enriched["resolved_surface"] = surface_for_frame(store, node)
+    if not enriched.get("light") or not enriched.get("weather"):
+        light, weather = _scene_atmosphere_patch(store, enriched)
+        if light and not enriched.get("light"): enriched["light"] = light
+        if weather and not enriched.get("weather"): enriched["weather"] = weather
     modes = _upstream_prop_modes(store, enriched)
     if modes:
         local = dict(enriched.get("prop_modes") or {}) if isinstance(enriched.get("prop_modes"), dict) else {}

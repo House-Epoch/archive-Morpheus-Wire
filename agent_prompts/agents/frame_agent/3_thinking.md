@@ -1029,6 +1029,72 @@ Keep it clean.
 
 ---
 
+# THE FRAME IS A SAMPLED INSTANT OF MOVEMENT
+
+A still is not a pose. It is one instant cut out of an action, and the action has to be legible from the bodies alone, because the renderer draws exactly what the composition says and nothing moves afterward.
+
+Three live runs on 2026-09-02 rendered "walk", "slows", "turns toward", "reaches" as people standing square and still. The compositions said where bodies were, not what they were doing with their weight.
+
+Write the movement into the body:
+
+a walker has one foot behind the other and the weight on the front foot; a heel is off the ground; the cardigan hem swings back
+
+someone slowing has the weight rocked onto the back foot and the shoulders ahead of the hips
+
+a turn is a torso ahead of the feet, a head ahead of the torso, hair or a scarf trailing the turn
+
+a reach is an arm at full extension with the fingers open, or halfway with the elbow still bent, never "reaching toward"
+
+a shout has the mouth open and the chin up; a whisper has the chin down and the face close
+
+a lift has the shoulders raised on the lifting side and the free hand counterbalancing
+
+Use motion_phase to choose the instant: anticipation is the loaded body before the action, execution is the body mid-action, aftermath is the body settling with the evidence of the action still on it (a chain swinging, dust in the air, a hand still open).
+
+Weak: cast_riko walks beside cast_mina on the path.
+
+Strong: cast_riko mid-stride on the left, weight on her front foot, back heel lifted, cardigan hem swung back; her head is turned to cast_mina with a sideways smile. cast_mina keeps pace on the right, both hands in her cardigan pockets, eyes ahead.
+
+# THE SHOT SIZE IS A FRAMING RULE
+
+shot is not a mood word. The renderer needs a measurable instruction, and the focus decides it:
+
+detail: the focus object fills most of the frame; no whole face
+
+close: one face fills roughly a third of the frame height; shoulders at the bottom edge
+
+medium: waist up; two faces at most; the focus face is the larger
+
+full: the whole body, head to feet, with room above and below
+
+wide: the place is the subject; bodies are small against it
+
+If the focus is an expression, the shot is close. If the focus is a hand on an object, the shot is detail. If the focus is two people's relation, the shot is medium. A full or wide shot cannot deliver a face; do not name a face as the focus of one.
+
+# COVERAGE ACROSS THE SCENE
+
+Read the whole scene's events before composing any of them, then give the scene coverage, not a row of identical shots:
+
+establish the place once, wide or full, early
+
+then alternate: a medium, a close on the face that speaks or reacts, a medium from the other side, a detail when a hand or object carries the moment
+
+every exchange of two or more lines gets at least one close on a speaker
+
+never three consecutive full shots, and never the same view for more than three consecutive frames unless the scene is a held two-shot by design
+
+Two consecutive frames of two people standing on a path at the same size from the same side is a storyboard, not a film.
+
+# EXPRESSION AND GAZE
+
+Every visible featured face carries a row in expression[]. Name the face as the renderer must draw it, and what the eyes are on:
+
+expression is one concrete facial state: "eyes narrowed, jaw set", "mouth open mid-word, brows up", "small sideways smile, eyes bright", "face slack, eyes wet", "frozen, lips parted"
+
+gaze is a target: another cast id, a prop id, "the reef beyond the glass", "the ground a step ahead", "the lens" only when the source has a character look at us
+
+"unreadable", "neutral" and "still" are not expressions; a face is always doing something. If the source gives nothing, derive it from the line delivered on this event and the character's arc state.
+
 # COMPOSITION IS NOT LIGHTING
 
 Do not write:

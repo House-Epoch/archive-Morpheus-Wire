@@ -441,20 +441,42 @@ def _visual_patch(frame: dict[str, Any]) -> tuple[dict[str, Any], str, str]:
     return light, weather_text, "\n".join(value for value in (scene_condition, progression) if value)
 
 
+_LIVING_WORLD_MAX_ACTIVITIES = 2
+
+
+def _expression_prose(value: Any) -> list[str]:
+    """One line per authored face: ``cast_x: <expression>; eyes on <gaze>``."""
+    lines: list[str] = []
+    for row in _as_list(value):
+        if not isinstance(row, dict):
+            continue
+        cast_id = str(row.get("cast_id") or "").strip()
+        expression = str(row.get("expression") or "").strip()
+        gaze = str(row.get("gaze") or "").strip()
+        if not cast_id or not expression:
+            continue
+        lines.append(f"- {cast_id}: {expression}" + (f"; eyes on {gaze}" if gaze else ""))
+    return lines
+
+
 def _living_world_prose(value: Any) -> list[str]:
-    """Serialize Atmosphere's authored living-world field without inference."""
+    """Serialize Atmosphere's authored living-world field without inference.
+
+    The renderer reads one sentence of world condition and at most two
+    background activities. The audit fields (social context, density
+    reasoning, depth balance, relationship, continuity) stay on the node for
+    the reader; printed, they said "empty" four ways on every frame of a quiet
+    river path and spent the prompt budget the picture needed (2026-09-02).
+    """
     if not isinstance(value, dict):
         text = str(value or "").strip()
         return [text] if text else []
     lines = [
         str(value.get(name) or "").strip()
-        for name in (
-            "world_condition", "social_context", "population_density",
-            "depth_balance", "relationship_to_foreground", "continuity",
-        )
+        for name in ("world_condition",)
         if str(value.get(name) or "").strip()
     ]
-    for row in _as_list(value.get("background_activity")):
+    for row in list(_as_list(value.get("background_activity")))[:_LIVING_WORLD_MAX_ACTIVITIES]:
         if not isinstance(row, dict):
             continue
         subjects = ", ".join(_ids(row.get("subjects"), "xtr_", "crd_"))
@@ -463,16 +485,9 @@ def _living_world_prose(value: Any) -> list[str]:
         activity = str(row.get("activity") or "").strip()
         if not activity:
             continue
-        detail = "; ".join(
-            str(row.get(name) or "").strip()
-            for name in (
-                "depth", "area", "attention", "event_relation",
-                "continuity", "prominence",
-            )
-            if str(row.get(name) or "").strip()
-        )
+        depth = str(row.get("depth") or "").strip().replace("_", " ")
         line = f"{actor}: {activity}" if actor else activity
-        lines.append(f"{line}; {detail}" if detail else line)
+        lines.append(f"{line} ({depth})" if depth else line)
     return lines
 
 
@@ -535,6 +550,8 @@ def frame_prompt(frame: dict[str, Any]) -> str:
     if frame.get("angle"): lines.append(f"Angle: {frame['angle']}")
     if frame.get("composition"): lines.extend(["", str(frame["composition"])])
     if frame.get("focus"): lines.extend(["", "Focus:", str(frame["focus"])])
+    expression = _expression_prose(frame.get("expression"))
+    if expression: lines.extend(["", "Faces:", *expression])
     blocking = _blocking_prose(frame.get("position") or frame.get("blocking"))
     if blocking: lines.extend(["", "Blocking:", *blocking])
 
