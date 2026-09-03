@@ -173,6 +173,7 @@ jobs:
           npx playwright test \
             e2e/package-smoke.spec.ts \
             e2e/workspace-rendering.spec.ts \
+            e2e/timeline-player.spec.ts \
             --project=chromium
       - name: Upload Playwright report
         if: failure()
