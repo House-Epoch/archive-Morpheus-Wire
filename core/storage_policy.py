@@ -77,38 +77,9 @@ def supabase_configured() -> bool:
     return bool(url and service_role_key)
 
 
-def prefer_remote_graph_source(*, supabase_ready: bool | None = None) -> bool:
-    """Prefer Supabase graph snapshots over local narrative_graph files.
-
-    Web role always prefers remote when Supabase is configured.
-    MORPHEUSWIRE_GRAPH_SOURCE can force remote/local for workers and tools.
-    Callers that already hold Supabase settings may inject ``supabase_ready``;
-    by default readiness is derived from the environment.
-    """
-    mode = str(os.getenv("MORPHEUSWIRE_GRAPH_SOURCE") or "auto").strip().lower()
-    if supabase_ready is None:
-        supabase_ready = supabase_configured()
-    if mode in {"local", "filesystem"}:
-        # Web service cannot prefer local graph as authority when cloud is up.
-        if is_web_service_role() and supabase_ready:
-            return True
-        return False
-    if mode in {"remote", "supabase", "sql", "cloud", "storage"}:
-        return supabase_ready
-    if is_web_service_role():
-        return supabase_ready
-    # Legacy auto behavior for worker/cli.
-    if not supabase_ready:
-        return False
-    if not str(os.getenv("PROJECT_DIR") or "").strip():
-        return True
-    return bool(str(os.getenv("MORPHEUSWIRE_OWNER_USER_ID") or "").strip())
-
-
 __all__ = [
     "env_truthy",
     "is_web_service_role",
-    "prefer_remote_graph_source",
     "require_cloud_project_storage",
     "service_role",
     "should_force_cloud_scaffold",

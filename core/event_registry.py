@@ -87,7 +87,6 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "catchup_debounced",
     "catchup_entered",
     "circuit_breaker_quarantine_event_emit_failed",
-    "chat_graph_snapshot_sync_failed",
     "checkpoint_sync_failed",
     "checkpoint_state_refresh_failed",
     "checkpoint_state_sync_failed",

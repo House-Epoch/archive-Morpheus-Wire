@@ -132,9 +132,7 @@ from persistence.pipeline_events import PipelineEvents, MORPHEUSWIRE_PIPELINE_EV
 from persistence.pipeline_jobs import MORPHEUSWIRE_PIPELINE_JOBS_TABLE
 from persistence.runtime import (
     get_events_dropped_count,
-    prefer_remote_graph_source,
     schedule_manifest_sync,
-    sync_graph_snapshot_to_local,
 )
 from web.routes.agents import AgentRouteDependencies, create_agent_router
 from web.routes.chat import ChatRouteDependencies, create_chat_router
@@ -737,16 +735,10 @@ async def lifespan(app: FastAPI):
         try:
             bootstrap_dir = _default_project_dir()
             if bootstrap_dir is not None and bootstrap_dir.exists():
-                # Pull before push. In hosted per-user mode, the worker
-                # writes authoritative graph updates to Supabase during
-                # Phase N runs while this sidecar holds a potentially-
-                # stale copy on disk. `ensure_project(include_graph_snapshot=True)`
-                # would otherwise upload our stale local copy and clobber
-                # the worker's fresh one — surfacing as composed frames
-                # disappearing from the UI right after a sidecar restart.
-                if prefer_remote_graph_source():
-                    sync_graph_snapshot_to_local(bootstrap_dir, force=True)
-                await persistence.ensure_project(bootstrap_dir, include_graph_snapshot=True)
+                # The worker syncs the Story Atom graph and production state
+                # to Storage after every save; the sidecar only registers the
+                # project row here and never uploads a graph of its own.
+                await persistence.ensure_project(bootstrap_dir, include_graph_snapshot=False)
                 log("Engine", "Supabase persistence bootstrap succeeded", project_id=bootstrap_dir.name)
             else:
                 log("Engine", "Supabase persistence enabled without a bootstrap project")

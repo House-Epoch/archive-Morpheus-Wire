@@ -137,19 +137,7 @@ def collect_project_mechanics(project_dir: Path | None) -> dict[str, Any]:
     if isinstance(frames, list):
         metrics["manifest_frame_count"] = len(frames)
 
-    graph_path = project_dir / "graph" / "narrative_graph.json"
-    graph = _read_json(graph_path)
-    metrics["graph_bytes"] = _size(graph_path)
-    if isinstance(graph, dict):
-        graph_frames = graph.get("frames")
-        metrics["graph_frame_count"] = len(graph_frames) if isinstance(graph_frames, dict) else 0
-        prompt_nodes = graph.get("frame_prompt_nodes")
-        metrics["frame_prompt_packet_count"] = len(prompt_nodes) if isinstance(prompt_nodes, dict) else 0
-        nodes = graph.get("nodes")
-        metrics["graph_node_count"] = len(nodes) if isinstance(nodes, dict) else 0
-        metrics["cast_count"] = _entity_count(graph, "cast")
-        metrics["location_count"] = _entity_count(graph, "locations")
-        metrics["prop_count"] = _entity_count(graph, "props")
+    _collect_story_atom_graph_metrics(project_dir, metrics)
 
     metrics["reference_asset_count"] = _count_files(
         project_dir,
@@ -424,13 +412,31 @@ def _count_files(project_dir: Path, rel_dirs: tuple[str, ...], extensions: set[s
     return total
 
 
-def _entity_count(graph: dict[str, Any], key: str) -> int:
-    value = graph.get(key)
-    if isinstance(value, dict):
-        return len(value)
-    if isinstance(value, list):
-        return len(value)
-    return 0
+def _collect_story_atom_graph_metrics(project_dir: Path, metrics: dict[str, Any]) -> None:
+    """Graph metrics come from the Story Atom package, the only story model.
+
+    Advisory numbers for the admin console: any failure leaves the zeroed
+    defaults in place rather than failing the whole breakdown.
+    """
+    try:
+        from pipeline.storyatom.graph_edit import resolve_project_graph_path
+        from pipeline.storyatom.graph_handle import StoryAtomGraph
+
+        graph_path = resolve_project_graph_path(project_dir)
+        metrics["graph_bytes"] = _size(graph_path) if graph_path is not None else 0
+        graph = StoryAtomGraph.open(project_dir)
+        if not graph.ready:
+            return
+        counts = graph.counts()
+        pictures = graph.pictures()
+    except Exception:  # noqa: BLE001 - metrics are advisory
+        return
+    metrics["graph_node_count"] = int(counts.get("nodes") or 0)
+    metrics["cast_count"] = int(counts.get("cast") or 0)
+    metrics["location_count"] = int(counts.get("locations") or 0)
+    metrics["prop_count"] = int(counts.get("props") or 0)
+    metrics["graph_frame_count"] = len(pictures)
+    metrics["frame_prompt_packet_count"] = sum(1 for picture in pictures if picture.image_prompt)
 
 
 def _read_json(path: Path) -> dict[str, Any]:

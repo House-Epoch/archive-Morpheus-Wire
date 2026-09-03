@@ -980,7 +980,10 @@ async def _build_public_demo_manifest(
     apply_walkthrough_filter: bool = True,
 ) -> dict[str, Any]:
     manifest = _load_json(deps, project_dir / "project_manifest.json", {})
-    graph = _load_json(deps, project_dir / "graph" / "narrative_graph.json", {})
+    # Story Atom projects carry no manifest-shaped graph file. The public demo
+    # is built from the manifest and the asset index; the graph-shaped helpers
+    # below receive an empty mapping and contribute nothing.
+    graph: dict[str, Any] = {}
     cover_meta = _load_json(deps, project_dir / "reports" / "project_cover_meta.json", {})
     cover_meta = cover_meta if isinstance(cover_meta, dict) else {}
     pitch = _read_text(project_dir / "source_files" / "pitch.md")

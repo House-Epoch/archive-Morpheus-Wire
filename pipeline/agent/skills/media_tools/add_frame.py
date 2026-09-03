@@ -256,17 +256,12 @@ async def run_add_frame(
     rolled_back = False
     error: str | None = None
     sequence_index = -1
-    # The v3 narrative graph was retired on 2026-09-03; Story Atom owns the
-    # frame list and re-authors it, so there is no second graph to splice.
-    graph_present = False
 
-    # All-or-nothing: protect the manifest (and graph file when present) with
-    # the shared transaction context so a graph-splice failure after the
-    # manifest commit rolls BOTH back, instead of leaving them disagreeing.
+    # All-or-nothing: protect the manifest with the shared transaction context
+    # so a failure after the manifest commit rolls it back. Story Atom owns the
+    # frame list and re-authors it; there is no second graph to splice.
     if manifest_path.exists():
         protected_paths: list[str] = ["project_manifest.json"]
-        if graph_present:
-            protected_paths.append("graph/narrative_graph.json")
         stage = "manifest"
         try:
             with edited_project(project_dir, protected_paths):

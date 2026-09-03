@@ -23,6 +23,7 @@ current — they are what the next person reads first.
 - [x] Frontend dead code, 42 UI primitives, 31 npm deps removed; lint clean
 - [x] Vault written; old docs removed; code citations rewritten
 - [x] All live modules import; frontend tsc/eslint/vitest/build green; backend 0 new failures
+- [x] Follow-up sweep: last `narrative_graph*.json` readers and the graph-source policy removed (image tagger, admin metrics, demo, schema route, chat coordination, sidecar bootstrap) — [[Deletion Ledger]] § Follow-up sweep
 - [ ] Migration `20260903090000_archive_v5_projects.sql` applied to production
 - [ ] PR #626 merged and both Railway services healthy (`/ready` 200, `/version` pin match)
 - [ ] Production test junk removed (cleanup SQL in [[2026-09-03 Cleanup Report]]) — owner's call

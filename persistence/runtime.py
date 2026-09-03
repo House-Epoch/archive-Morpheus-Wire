@@ -116,16 +116,6 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def prefer_remote_graph_source() -> bool:
-    """Prefer Supabase graph snapshots over local disk for web/cloud hosts.
-
-    Web service role always prefers remote. See ``core.storage_policy``.
-    """
-    from core.storage_policy import prefer_remote_graph_source as _policy
-
-    return _policy()
-
-
 class SupabasePersistence(Alpha):
     def __init__(self, settings: SupabaseSettings, *, http_client: httpx.AsyncClient | None = None) -> None:
         super().__init__(settings, http_client=http_client)
@@ -349,47 +339,6 @@ def fetch_graph_snapshot_sync(
     return rows[0] if isinstance(rows, list) and rows else None
 
 
-def sync_graph_snapshot_to_local(project_dir: Path, *, force: bool = False) -> bool:
-    """Retired: Morpheus no longer mirrors a narrative graph to local disk.
-
-    Story Atom's package and the production state are hydrated as project
-    assets (``hydrate_project_tree``). Kept as a ``False``-returning no-op for
-    callers that still probe it; removed with WP-5.
-    """
-    return False
-
-
-# ---------------------------------------------------------------------------
-# Background event loop for fire-and-forget persistence from synchronous
-# pipeline code. The pipeline subprocess runs blocking helpers (store.save,
-# checkpoint writes) many times per phase; blocking each one on
-# asyncio.run(...) of a Supabase round-trip would add minutes to a long
-# phase. A single long-lived daemon loop lets us schedule the round-trip
-# without blocking the caller. Tasks still run in order of submission per
-# project because httpx's async client pipelines per connection.
-# ---------------------------------------------------------------------------
-import threading as _bg_threading
-
-_background_loop: "asyncio.AbstractEventLoop | None" = None
-_background_loop_lock = _bg_threading.Lock()
-# Set True from shutdown_persistence() before the host loop closes.
-# Once True, _fire_and_forget becomes a no-op so we don't try to
-# schedule new HTTP work on an executor that's tearing down — the
-# observed RuntimeError("cannot schedule new futures after shutdown")
-# came from a checkpoint sync racing the worker's asyncio.run() exit.
-# All callers (schedule_graph_snapshot_sync / schedule_manifest_sync /
-# schedule_checkpoint_sync) are best-effort observability; the next
-# worker run's periodic sync_project_tree catches up.
-_shutting_down: bool = False
-# In-flight fire-and-forget futures scheduled onto the background loop. Tracked so
-# shutdown_persistence() can DRAIN them before the loop is torn down — otherwise a
-# snapshot still awaiting an httpx round-trip gets its loop closed mid-flight,
-# raising "RuntimeError: Event loop is closed" (the graph_snapshot_sync_failed x32
-# noise seen on direct orchestrator runs, which never called shutdown_persistence).
-_inflight_futures: "set" = set()
-_inflight_lock = _bg_threading.Lock()
-
-
 def _get_background_loop() -> "asyncio.AbstractEventLoop":
     """Return a long-lived daemon event loop, starting it on first use."""
     global _background_loop
@@ -480,10 +429,10 @@ def schedule_graph_snapshot_sync(
     *,
     reason: str = "pipeline_save",
 ) -> None:
-    """Fire-and-forget upsert of the graph snapshot + `_fs/graph/narrative_graph.json`
-    sync, triggered on every `GraphStore.save()` so the cloud copy is at
-    most one in-flight write behind disk — instead of up to 30 s behind
-    (the old worker mid-phase sync interval).
+    """Fire-and-forget sync of the Story Atom graph and production state to
+    Storage after a save, so the cloud copy is at most one in-flight write
+    behind the pod disk. A project without a Story Atom sandbox has nothing
+    durable on disk to sync.
 
     Safe from both sync pipeline code and async web handlers. Swallows its
     own errors; logs under `graph_snapshot_sync_failed`.
@@ -504,17 +453,7 @@ def schedule_graph_snapshot_sync(
                         rel = target.relative_to(project_dir).as_posix()
                         await persistence.ensure_asset_synced(project_dir, rel, local_path=target)
                 return
-            await persistence.upsert_graph_snapshot(project_dir, reason=reason)
-            # Narrative mirrors remain the compatibility path for old projects.
-            for rel in (
-                "graph/narrative_graph.v5.json",
-                "graph/narrative_graph.json",
-            ):
-                target = project_dir / rel
-                if target.exists() and target.is_file():
-                    await persistence.ensure_asset_synced(
-                        project_dir, rel, local_path=target
-                    )
+            # No Story Atom sandbox yet (pre-intake): nothing durable to sync.
         except Exception:
             logging.getLogger("SupabasePersistence").exception(
                 "graph_snapshot_sync_failed",
@@ -664,12 +603,10 @@ def schedule_graph_persistence(
                         rel = target.relative_to(project_dir).as_posix()
                         await persistence.ensure_asset_synced(project_dir, rel, local_path=target)
                 return
-            await persistence.upsert_graph_snapshot(project_dir, reason=operation)
-            # Sync the two coordination files that every downstream consumer
-            # (worker hydration, web scaffold refresh) needs.  This makes local
-            # dev behave identically to Railway: the graph + manifest are in
-            # Supabase Storage immediately after every mutation.
-            for rel in ("project_manifest.json", "graph/narrative_graph.json"):
+            # Sync the manifest that worker hydration and the web scaffold
+            # refresh read, so local dev behaves like Railway: the manifest is
+            # in Supabase Storage immediately after every mutation.
+            for rel in ("project_manifest.json",):
                 target = project_dir / rel
                 if target.exists() and target.is_file():
                     await persistence.ensure_asset_synced(

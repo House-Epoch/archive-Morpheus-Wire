@@ -71,4 +71,16 @@ and its no-op writers (WP-5), the orphan ledger tables (WP-5), `scripts/`
 report generators the worker still spawns (WP-2 review), `pipeline/spatial`
 grid vocabulary (kept; it is the location prompt contract).
 
+## Follow-up sweep (2026-09-03, same PR)
+
+The last readers and writers of `graph/narrative_graph*.json` outside comments:
+
+- `media/image_tagger.py`: reference-image overlay labels now come from the Story Atom graph (`StoryAtomGraph` cast / age / state / prop / location nodes) and the production-state artifact paths; the v5 and legacy label builders are gone. `resolve_entity_name` reads `StoryAtomGraph.node`.
+- `web/admin_console_mechanics.py`: admin graph metrics from `StoryAtomGraph.counts()` and its pictures.
+- `web/demo_manifest_service.py`, `web/routes/schema.py`, `web/sidecar_chat_coordination.py`: no graph file is loaded, persisted or watched; chat coordination watches the Story Atom graph path and `graph/production_state.json` instead.
+- `persistence/runtime.py`: the narrative-mirror sync loops, `prefer_remote_graph_source`, `sync_graph_snapshot_to_local`; `core/storage_policy.prefer_remote_graph_source` and the `MORPHEUSWIRE_GRAPH_SOURCE` reader; the sidecar's bootstrap pull-before-push; the `.env.example` line.
+- `pipeline/llm/agent_local.py::_patch_v5_nested_state`, `media/paths.graph_collection_for_asset_kind`, `observability/workflow_report._native_audit` (it imported a script deleted in WP-0).
+
+Still naming the file, deliberately: the `persistence/assets/core.py` skip-set (a stray legacy file is never synced), `pipeline/contracts/registry.py` retired stage artifacts (declarative; WP-2), `observability/pipeline_intake.py` and the two report scripts (WP-2), `scripts/live_pipeline_probe.py`, `scripts/export_featured_demo.py` and `scripts/validation/repair_location_cast_mapping.py` (operator tools to rebuild on Story Atom fixtures in WP-8), `scripts/inventory_story_sources.py` (its job is to classify v5-only projects), and the `tests/conftest.py` stray-tree guard.
+
 Related: [[2026-09-03 Cleanup Report]] · [[Execution Plan]] · [[ADR-006 Retire v5 authoring and the prompt library]]

@@ -127,12 +127,12 @@ def create_schema_router(deps: SchemaRouteDependencies) -> APIRouter:
 
         persistence = deps.get_persistence_bundle(deps.get_http_client())
         if persistence is not None and result.get("applied"):
-            # Legacy schema refreshes named two fixed files. Project migrations
-            # can now return the exact durable files they changed (production /
-            # gate state here; Wave 9 files are produced later by the worker).
-            # Persist those as one logical update so a web-pod restart cannot
-            # resurrect the old plan before the queued worker claims it.
-            rels = ["graph/narrative_graph.json", "project_manifest.json"]
+            # Project migrations return the exact durable files they changed
+            # (production / gate state here; Wave 9 files are produced later by
+            # the worker). Persist those plus the manifest as one logical update
+            # so a web-pod restart cannot resurrect the old plan before the
+            # queued worker claims it.
+            rels = ["project_manifest.json"]
             declared = result.get("persistPaths")
             if isinstance(declared, list):
                 rels.extend(str(item) for item in declared if str(item).strip())

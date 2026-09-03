@@ -817,47 +817,6 @@ def _patch_json_node(path: Path, node_id: str, updates: dict[str, Any]) -> bool:
     return True
 
 
-def _patch_v5_nested_state(project_dir: Path, node_id: str, updates: dict[str, Any]) -> bool:
-    path = Path(project_dir) / "graph" / "narrative_graph.v5.json"
-    if not path.is_file():
-        return False
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return False
-    want = _text(node_id)
-    changed = False
-    for age in payload.get("ages") or []:
-        if not isinstance(age, dict):
-            continue
-        if want.startswith("age_") and _text(age.get("age_id")) == want:
-            if "physiological" in updates and isinstance(age.get("physiological"), dict):
-                age["physiological"] = _merge_fields(age["physiological"], updates["physiological"])
-            else:
-                for key, value in updates.items():
-                    if key in {"hair", "face", "height", "build", "marks"}:
-                        phys = age.setdefault("physiological", {})
-                        if isinstance(phys, dict):
-                            phys[key] = value
-                            changed = True
-            changed = True
-        for state in age.get("states") or []:
-            if not isinstance(state, dict):
-                continue
-            if _text(state.get("state_id")) != want:
-                continue
-            if isinstance(updates.get("wardrobe"), dict):
-                current = state.get("wardrobe") if isinstance(state.get("wardrobe"), dict) else {}
-                state["wardrobe"] = {**current, **updates["wardrobe"]}
-            if "condition" in updates:
-                state["description"] = updates["condition"]
-            changed = True
-    if not changed:
-        return False
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return True
-
-
 def patch_owning_fields(
     project_dir: Path | str,
     node_id: str,
@@ -875,8 +834,6 @@ def patch_owning_fields(
         for path in [graph_dir / "project_graph.json", *sorted(graph_dir.glob("project_graph.*.json"))]:
             if _patch_json_node(path, want, updates):
                 written.append(str(path))
-    if _patch_v5_nested_state(root, want, updates):
-        written.append(str(root / "graph" / "narrative_graph.v5.json"))
     if not written:
         return {
             "ok": False,

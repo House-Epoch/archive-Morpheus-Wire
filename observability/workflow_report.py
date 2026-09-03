@@ -747,92 +747,6 @@ def _storyatom_execution_audit(
     )
 
 
-def _native_audit(project_dir: Path) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
-    graph_path = project_dir / "graph" / "narrative_graph.json"
-    if not graph_path.is_file():
-        return None, []
-    try:
-        from scripts.audit_native3d_handoff import audit_project
-
-        report = audit_project(project_dir)
-        report.pop("project_dir", None)
-    except Exception as exc:  # noqa: BLE001 - analysis must remain available
-        return None, [
-            _anomaly(
-                "critical",
-                "native3d_audit_failed",
-                "Native 3D handoff could not be audited",
-                f"The graph exists, but the native handoff audit failed: {type(exc).__name__}: {exc}",
-            )
-        ]
-
-    findings: list[dict[str, Any]] = []
-    frames = report.get("frames") or {}
-    total = int(frames.get("total") or 0)
-    if int((report.get("camera_facing") or {}).get("mismatch_count") or 0):
-        findings.append(
-            _anomaly(
-                "critical",
-                "native3d_camera_facing_mismatch",
-                "Authored camera facing was changed downstream",
-                f"{(report.get('camera_facing') or {}).get('mismatch_count')} frame(s) disagree with authored camera facing.",
-                evidence={"mismatches": (report.get("camera_facing") or {}).get("mismatches", [])[:25]},
-            )
-        )
-    lineage_errors = list(report.get("lineage_errors") or [])
-    if lineage_errors:
-        findings.append(
-            _anomaly(
-                "critical",
-                "native3d_lineage_invalid",
-                "ActFrame lineage is broken",
-                f"{len(lineage_errors)} ActFrame lineage error(s) were found.",
-                evidence={"errors": lineage_errors[:25]},
-            )
-        )
-    for field, code, label in (
-        ("with_act_frame", "native3d_act_frame_missing", "ActFrames"),
-        ("with_spatial_grounding", "native3d_grounding_missing", "spatial grounding"),
-    ):
-        count = int(frames.get(field) or 0)
-        if total and count < total:
-            findings.append(
-                _anomaly(
-                    "critical",
-                    code,
-                    f"Native {label} did not reach every frame",
-                    f"Only {count} of {total} frames carry {label}.",
-                    evidence={"observed": count, "expected": total},
-                )
-            )
-    locations = report.get("locations") or {}
-    missing_constructs = list(locations.get("missing_world_constructs") or [])
-    if missing_constructs:
-        findings.append(
-            _anomaly(
-                "critical",
-                "native3d_location_construct_missing",
-                "Frame locations are missing native constructs",
-                f"{len(missing_constructs)} required location construct(s) are absent from the spatial world.",
-                evidence={"locationIds": missing_constructs[:50]},
-            )
-        )
-    prompts = report.get("image_prompts") or {}
-    found = int(prompts.get("found") or 0)
-    attached = int(prompts.get("with_native_previs") or 0)
-    if found and attached < found:
-        findings.append(
-            _anomaly(
-                "critical",
-                "native3d_previs_not_conditioning_prompt",
-                "Frame prompts dropped native previs",
-                f"Only {attached} of {found} frame image prompts attach a native camera previs.",
-                evidence={"frameIds": list(prompts.get("missing_native_previs") or [])[:50]},
-            )
-        )
-    return report, findings
-
-
 def _verify_artifacts(
     project_dir: Path,
     artifacts: list[dict[str, Any]],
@@ -1246,7 +1160,8 @@ def build_workflow_report(
     _enrich_failure_context(root, ledger)
 
     telemetry = _read_jsonl(root / "logs" / "telemetry" / "events.jsonl", limit=400)
-    native_report, native_findings = _native_audit(root)
+    native_report: dict[str, Any] | None = None
+    native_findings: list[dict[str, Any]] = []
     storyatom_execution, storyatom_findings = _storyatom_execution_audit(root, ledger)
     anomalies = _integrity_anomalies(
         root,
