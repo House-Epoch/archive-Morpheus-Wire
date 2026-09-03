@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 
-from pipeline.graph.prompt_assembler.core import KINETIC_STYLE_HINT, MEDIA_STYLE_PREFIX
 from pipeline.handlers.models import LIVE_ACTION_STYLES, is_live_action
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -44,41 +43,6 @@ def _media_style_display() -> dict[str, str]:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module.MEDIA_STYLE_DISPLAY
-
-
-def test_all_original_slugs_survive() -> None:
-    assert set(ORIGINAL_SLUGS) <= set(MEDIA_STYLE_PREFIX)
-
-
-def test_original_style_prompts_match_the_canonical_set() -> None:
-    assert {
-        slug: MEDIA_STYLE_PREFIX[slug] for slug in ORIGINAL_SLUGS
-    } == EARLY_MAY_STYLE_PREFIXES
-
-
-@pytest.mark.parametrize("slug", NEW_SLUGS)
-def test_new_slugs_have_prefixes_in_house_voice(slug: str) -> None:
-    prefix = MEDIA_STYLE_PREFIX[slug]
-    # Same envelope contract as the existing entries: medium tag first,
-    # comma-separated aesthetic description, trailing space for verbatim
-    # concatenation, and no scene-content lighting/mood directives.
-    assert prefix.endswith(" ")
-    assert ", " in prefix
-    for banned in ("moonlight", "spotlight", "sunset", "crimson"):
-        assert banned not in prefix.lower()
-
-
-@pytest.mark.parametrize("slug", NEW_SLUGS)
-def test_new_slugs_have_kinetic_motion_hints(slug: str) -> None:
-    assert KINETIC_STYLE_HINT[slug].startswith("Motion physics: ")
-
-
-def test_display_names_cover_the_full_prefix_taxonomy() -> None:
-    display = _media_style_display()
-    assert set(display) == set(MEDIA_STYLE_PREFIX)
-    assert display["claymation"] == "Claymation"
-    assert display["2d_animation"] == "2d Animation"
-    assert display["western_comic"] == "Western Comic"
 
 
 @pytest.mark.parametrize("slug", NEW_SLUGS)

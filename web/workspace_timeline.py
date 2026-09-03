@@ -502,7 +502,7 @@ def _merge_story_atom_pictures(
                 "storage_bucket": image_row.get("storage_bucket") or "",
                 "video_storage_object_path": video_row.get("storage_object_path") or "",
                 "video_storage_bucket": video_row.get("storage_bucket") or "",
-                # Advisory dialogue verdict (docs/Architecture/PIPELINE_RELIABILITY.md
+                # Advisory dialogue verdict (docs/01-architecture/Reliability Contract.md
                 # rule 2): a delivered clip whose spoken line did not verify
                 # carries the reason so the Studio can badge it and offer a
                 # per-clip re-roll instead of the job failing.
@@ -1375,38 +1375,40 @@ def _build_comic_pages(
             )
         return built or _production_comic_pages(project_dir, production)
 
-    from web.workspace_progress_v5 import _page_panel_ids
+    # No media socket yet: read the authored pages straight off Story Atom.
+    try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
 
-    graph = _load_graph_data(project_dir)
-    pages = graph.get("pages") if isinstance(graph, dict) else None
-    if not isinstance(pages, list):
+        story_atom = open_story_atom_graph(project_dir)
+        if not story_atom.ready:
+            story_atom = None
+    except Exception:  # noqa: BLE001 - durable production state still renders
+        story_atom = None
+    if story_atom is None:
         return _production_comic_pages(project_dir, production)
-    beats = [item for item in (graph.get("beats") or []) if isinstance(item, dict)]
-
-    def _order(item: dict[str, Any]) -> tuple[str, int]:
-        return (str(item.get("scene_id") or ""), int(item.get("number") or 0))
 
     built: list[dict[str, Any]] = []
-    for index, page in enumerate(sorted(
-        (item for item in pages if isinstance(item, dict)), key=_order
-    ), start=1):
-        rel = str(page.get("media_artifact_id") or "").strip()
+    for index, page in enumerate(story_atom.pages(), start=1):
+        page_id = str(page.get("cid") or f"page_{index:03d}")
+        production_row = get_artifact(production, page_id)
+        rel = str(production_row.get("image_artifact_id") or "").strip()
+        # The panels the page actually draws, not just the authored list.
+        # `panels_for_page` is the single definition of what a page renders
+        # and what the pages spend plan prices; emitting a raw authored field
+        # made a beats-authored page report zero panels to the studio -- the
+        # Pages card read "0 panels" under a page that had just been drawn
+        # from six of them.
+        panels = story_atom.panels_for_page(page_id)
         built.append(
             {
-                "id": str(page.get("page_id") or f"page_{index:03d}"),
+                "id": page_id,
                 "sceneId": str(page.get("scene_id") or ""),
-                "number": int(page.get("number") or index),
+                "number": int(page.get("number") or page.get("ordinal") or index),
                 "sequence": index,
-                # The panels the page actually draws, not just the authored
-                # list. `page_panel_frame_ids` (and its `_page_panel_ids`
-                # mirror) falls back to the page's beats' timeline selections
-                # when `frame_ids` is empty, and that fallback is what the
-                # renderer draws and what the pages spend plan prices. Emitting
-                # the raw field made a beats-authored page report zero panels
-                # to the studio -- the Pages card read "0 panels" under a page
-                # that had just been drawn from six of them.
-                "frameIds": list(_page_panel_ids(page, beats)),
-                "beatIds": [str(value) for value in (page.get("beat_ids") or [])],
+                "frameIds": [panel.cid for panel in panels],
+                "beatIds": list(
+                    dict.fromkeys(panel.beat_id for panel in panels if panel.beat_id)
+                ),
                 "imageUrl": _project_file_url(project_dir, rel) if rel else None,
                 # Portrait, because a page is not a frame. project_thumbnail_url
                 # defaults to the 200x113 16:9 timeline-tile policy, and a
@@ -1421,7 +1423,7 @@ def _build_comic_pages(
                     else None
                 ),
                 "imagePath": rel,
-                "status": str(page.get("render_status") or "pending"),
+                "status": str(production_row.get("status") or "pending"),
             }
         )
     return built or _production_comic_pages(project_dir, production)

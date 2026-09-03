@@ -26,7 +26,7 @@ ALLOWED_TRACKED_TOP_LEVEL = {
     "Dockerfile",
     "LICENSE",
     "MORPHEUS_REDESIGN_CHECKLIST.md",
-    "Morpheuswire.io.md",
+    "docs/00-overview/Product Outline.md",
     "README.md",
     "SECURITY.md",
     "access",

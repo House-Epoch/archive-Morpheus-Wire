@@ -1,7 +1,7 @@
 """Subprocess adapter for the vendored story-atom authoring pipeline (v1.5 waves).
 
 Runtime code never imports from ``vendors/`` (the boundary codified in
-``core/vendor_pins.py`` and ``docs/VENDORS.md``). The vendored ``storyatom``
+``core/vendor_pins.py`` and ``docs/01-architecture/Story Atom Runner.md``). The vendored ``storyatom``
 package therefore executes as a child process: ``sys.executable -m storyatom``
 with ``cwd`` inside the submodule and an **absolute**
 ``STORYATOM_SANDBOX_ROOT`` pointing at ``<project_dir>/story_atom`` so project
@@ -906,7 +906,7 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
         vendor = vendors_root(self.app_dir) / STORY_SUBMODULE
         package_init = vendor / "storyatom" / "__init__.py"
         if not package_init.is_file():
-            hint = "run `git submodule update --init` (see docs/VENDORS.md)" if not submodule_initialized(vendor) else "storyatom package directory is incomplete"
+            hint = "run `git submodule update --init` (see docs/01-architecture/Story Atom Runner.md)" if not submodule_initialized(vendor) else "storyatom package directory is incomplete"
             raise StoryAtomUnavailableError(f"vendors/{STORY_SUBMODULE} is not initialized at {vendor}; {hint}")
         return vendor
 

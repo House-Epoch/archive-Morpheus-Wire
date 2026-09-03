@@ -1,7 +1,7 @@
 """morpheus_lint — AST-based exception-handling auditor for Morpheus Wire IO.
 
 Enforces Pillar 2.1 of
-``docs/Architecture/PRODUCTION_OPERATIONS.md``:
+``docs/03-runbooks/Deploy.md``:
 
     Block any bare ``except Exception`` / ``except BaseException`` block that
     lacks a logging call (or re-raise). Intentional swallowing requires an

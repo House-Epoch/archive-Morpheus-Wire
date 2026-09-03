@@ -1,7 +1,7 @@
 # Morpheus Wire IO — pre-commit configuration.
 #
 # Enforces the operational logging contract in
-# docs/Architecture/PRODUCTION_OPERATIONS.md:
+# docs/03-runbooks/Deploy.md:
 #   "No bare `except Exception: pass` can be merged to main without
 #    explicit suppression or logging."
 #
@@ -19,7 +19,7 @@ repos:
           AST-based check that blocks `except Exception` / `except
           BaseException` blocks lacking a logging call or explicit
           `# noqa: bare-except-ok` suppression. See
-          docs/Architecture/PRODUCTION_OPERATIONS.md.
+          docs/03-runbooks/Deploy.md.
         entry: python3 scripts/morpheus_lint.py
         language: system
         types: [python]

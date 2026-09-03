@@ -8,8 +8,6 @@ from typing import Any
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from pydantic import BaseModel
 
-from web.workspace_graph_v5 import attach_direct_frame_image
-
 
 class TimelineFrameUpdateRequest(BaseModel):
     duration: float | None = None
@@ -403,11 +401,12 @@ def create_timeline_router(deps: TimelineRouteDependencies) -> APIRouter:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(await image.read())
         await deps.sync_project_asset_if_needed(project_dir, target.relative_to(project_dir))
-        attach_direct_frame_image(
+        from web.routes.media_tools import attach_story_atom_frame_image
+
+        attach_story_atom_frame_image(
             project_dir,
             frame_id,
             target.relative_to(project_dir).as_posix(),
-            reason="timeline_frame_uploaded",
         )
         overrides = deps.timeline_overrides()
         for item in overrides.get("expandedFrames") or []:

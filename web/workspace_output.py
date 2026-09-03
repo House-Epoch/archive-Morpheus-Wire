@@ -5,8 +5,7 @@ northstar's three output forms — video (final film + clips zip),
 images (frame images zip), comic (pages zip + PDF). Every item an active
 scope can produce is always listed. Final film and clips ZIP are assembled
 on request; they are not stored project assets. Story Atom projects read
-scopes from onboarding and media from Morpheus production state;
-pre-migration projects retain the graph-v5 reader.
+scopes from onboarding and media from Morpheus production state.
 """
 
 from __future__ import annotations
@@ -15,12 +14,10 @@ from pathlib import Path
 from typing import Any
 
 from pipeline.project_runtime_config import (
-    active_project_scopes,
     project_scopes_from_config,
     read_onboarding_config,
 )
 from web.workspace_assets import project_file_url as _project_file_url
-from web.workspace_graph_v5 import is_direct_graph, load_graph_v5
 from pipeline.storyatom.production_state import load_production_state
 
 # ExportNode scopes with a final video assembly (music_video renders clips
@@ -54,46 +51,6 @@ def wiki_pdf_rel(project_dir: Path) -> str | None:
     reports = project_dir / "reports"
     matches = sorted(reports.glob("*_wiki.pdf")) if reports.is_dir() else []
     return matches[0].relative_to(project_dir).as_posix() if matches else None
-
-
-def _entity_reference_count(graph: dict[str, Any]) -> int:
-    """Rendered reference images across the bible, deduplicated by path.
-
-    Mirrors `export_archives.entity_reference_entries`: the media hangs off
-    states, cast ages and location camera views, never off the entity node.
-    """
-    seen: set[str] = set()
-
-    def take(values: Any) -> None:
-        for value in values or []:
-            text = str(value or "").strip()
-            if text:
-                seen.add(text)
-
-    def states_of(item: Any) -> list[dict[str, Any]]:
-        return [state for state in (item.get("states") or []) if isinstance(state, dict)]
-
-    for member in graph.get("cast") or []:
-        if isinstance(member, dict):
-            for state in states_of(member):
-                take(state.get("reference_artifact_ids"))
-    for age in graph.get("ages") or []:
-        if isinstance(age, dict):
-            take(age.get("reference_artifact_ids"))
-            for state in states_of(age):
-                take(state.get("reference_artifact_ids"))
-    for location in [*(graph.get("locations") or []), *(graph.get("sublocations") or [])]:
-        if isinstance(location, dict):
-            for state in states_of(location):
-                take(state.get("reference_artifact_ids"))
-            for view in location.get("camera_views") or []:
-                if isinstance(view, dict):
-                    take([view.get("asset_path")])
-    for prop in graph.get("props") or []:
-        if isinstance(prop, dict):
-            for state in states_of(prop):
-                take(state.get("reference_artifact_ids"))
-    return len(seen)
 
 
 def _production_entity_reference_count(production: dict[str, Any]) -> int:
@@ -166,31 +123,15 @@ def build_workspace_output(
     except Exception:  # noqa: BLE001 - output falls back for legacy projects
         story_atom = None
         story_atom_ready = False
-    # A v5 graph is loaded only for a genuinely pre-Story-Atom project.
-    graph = {} if story_atom_ready else load_graph_v5(project_dir)
-    project = graph.get("project") if isinstance(graph.get("project"), dict) else {}
     production = load_production_state(project_dir) if story_atom_ready else {}
-    if story_atom_ready:
-        scopes = project_scopes_from_config(config)
-    elif is_direct_graph(graph):
-        scopes = list(active_project_scopes(config, str(project.get("scope") or "")))
-    else:
-        # Legacy manifest projects predate the graph scalar; the onboarding
-        # list (defaulting to film) is the only scope authority they have.
-        scopes = project_scopes_from_config(config)
+    # Story Atom is the only story model, so onboarding is the scope authority.
+    scopes = project_scopes_from_config(config)
 
-    if story_atom_ready:
-        exports = {
-            str(cid): row
-            for cid, row in (production.get("artifacts") or {}).items()
-            if isinstance(row, dict) and str(cid).startswith("export_")
-        }
-    else:
-        exports = {
-            str(item.get("export_id") or ""): item
-            for item in graph.get("exports") or []
-            if isinstance(item, dict)
-        }
+    exports = {
+        str(cid): row
+        for cid, row in (production.get("artifacts") or {}).items()
+        if isinstance(row, dict) and str(cid).startswith("export_")
+    }
     outputs: list[dict[str, Any]] = []
 
     video_scopes = [scope for scope in scopes if scope in _VIDEO_EXPORT_SCOPES]
@@ -322,11 +263,7 @@ def build_workspace_output(
                 artifact_field="image_artifact_id",
             )
             if story_atom_ready
-            else sum(
-                1
-                for page in graph.get("pages") or []
-                if isinstance(page, dict) and page.get("render_status") == "complete"
-            )
+            else 0
         )
         pdf_rel = (
             str(comic_node.get("artifact_id") or "")
@@ -403,11 +340,7 @@ def build_workspace_output(
             url=_project_file_url(project_dir, wiki_rel),
         )
     )
-    entity_count = (
-        _production_entity_reference_count(production)
-        if story_atom_ready
-        else _entity_reference_count(graph)
-    )
+    entity_count = _production_entity_reference_count(production)
     outputs.append(
         _output_item(
             item_id="entities-zip",

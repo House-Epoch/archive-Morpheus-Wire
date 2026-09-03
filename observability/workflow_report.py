@@ -905,13 +905,10 @@ def _verify_artifacts(
 
 
 def _quality_gate_issues(project_dir: Path, phase_number: int) -> list[str]:
-    try:
-        from pipeline.phase_reuse import phase_reuse_status
-
-        reusable, issues = phase_reuse_status(phase_number, project_dir)
-        return [] if reusable else [str(item) for item in issues]
-    except Exception as exc:  # noqa: BLE001
-        return [f"quality gate check failed: {type(exc).__name__}: {exc}"]
+    # The Stage 0-7 quality gates were retired with the legacy orchestrator
+    # (2026-09-03). Story Atom stage completion is decided by durable facts in
+    # pipeline.storyatom.recovery, not by a text-artifact reuse check.
+    return []
 
 
 def _integrity_anomalies(

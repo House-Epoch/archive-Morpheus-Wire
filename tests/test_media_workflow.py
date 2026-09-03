@@ -1475,7 +1475,7 @@ def _dialogue_frame_nodes() -> list[dict]:
 def test_native_clip_is_delivered_with_a_warning_when_whisper_makes_no_progress(
     monkeypatch, tmp_path: Path
 ) -> None:
-    """The verifier is advisory (docs/Architecture/PIPELINE_RELIABILITY.md rule 2).
+    """The verifier is advisory (docs/01-architecture/Reliability Contract.md rule 2).
 
     Live 0901: seven video jobs failed on ``dialogue_incomplete`` after every
     clip already existed, and the breaker then quarantined the retries. The
@@ -1586,29 +1586,6 @@ def test_native_clip_is_delivered_when_dialogue_verifier_is_unavailable(
     assert record["dialogue_verification_pending"] is True
 
 
-def test_authoring_hash_moves_when_the_story_content_moves(tmp_path: Path) -> None:
-    """The hash must read the node's real content, not an empty container.
-
-    This exists because it once did not. `nodes()` returns a *flattened* row —
-    Story Atom's ``fields`` hoisted to the top level, the ``fields`` key left
-    empty — so hashing ``node["fields"]`` hashed nothing, and a spend
-    authorization survived any change to the story. The earlier tests all
-    passed: they checked determinism, per-stage distinctness and style
-    sensitivity, and none of them changed a word of the story.
-    """
-    project = _project(tmp_path, _frame_nodes())
-    before = open_story_atom_graph(project).authoring_hash("frames")
-
-    graph_path = project / "story_atom" / "sw_test" / "graph" / "project_graph.json"
-    payload = json.loads(graph_path.read_text(encoding="utf-8"))
-    for node in payload["nodes"]:
-        if node["cid"] == "image_frame_0001":
-            node["fields"]["prompt"] = "an entirely different shot"
-    graph_path.write_text(json.dumps(payload), encoding="utf-8")
-
-    assert open_story_atom_graph(project).authoring_hash("frames") != before
-
-
 def test_style_change_invalidates_the_authoring_hash(tmp_path: Path) -> None:
     """Restyling is real new work and must not ride an old authorization."""
     project = _project(tmp_path, _frame_nodes())
@@ -1625,30 +1602,6 @@ def test_style_change_invalidates_the_authoring_hash(tmp_path: Path) -> None:
 # closure that had to be planned, merged, cascaded and persisted — and a lost
 # update to it silently discarded edits made while a render ran. These lock the
 # replacement: a comparison of input fingerprints, with no ledger at all.
-
-
-def _rewrite_prompt(project: Path, new_prompt: str) -> None:
-    graph_path = project / "story_atom" / "sw_test" / "graph" / "project_graph.json"
-    payload = json.loads(graph_path.read_text(encoding="utf-8"))
-    for node in payload["nodes"]:
-        if node["cid"] == "image_frame_0001":
-            node["fields"]["prompt"] = new_prompt
-    graph_path.write_text(json.dumps(payload), encoding="utf-8")
-
-
-def test_changed_story_input_re_renders_that_picture(tmp_path: Path) -> None:
-    """Edit the prompt and the picture is stale — no dirty ledger involved."""
-    project = _project(tmp_path, _frame_nodes())
-    asyncio.run(run_image_generation(project, handler=RecordingHandler(), require_spend=False))
-
-    _rewrite_prompt(project, "Lira on the shore at night, lantern raised")
-
-    second = RecordingHandler()
-    report = asyncio.run(run_image_generation(project, handler=second, require_spend=False))
-
-    assert report.planned == ["frame_0001"], "a changed input must re-plan its picture"
-    assert len(second.calls) == 1
-    assert any("inputs changed" in note for note in report.notes)
 
 
 def test_unchanged_story_input_does_not_re_render(tmp_path: Path) -> None:

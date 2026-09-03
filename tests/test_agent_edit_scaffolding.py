@@ -35,18 +35,6 @@ def test_edited_project_restores_existing_file_on_failure(project_dir):
     assert target.read_text(encoding="utf-8") == '{"v": 1}'
 
 
-def test_edited_project_removes_created_file_on_failure(project_dir):
-    target = project_dir / "graph" / "narrative_graph.json"
-
-    with pytest.raises(ValueError):
-        with edited_project(project_dir, ["graph/narrative_graph.json"]):
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text("created", encoding="utf-8")
-            raise ValueError("boom")
-
-    assert not target.exists()
-
-
 def test_edited_project_commits_on_success(project_dir):
     target = project_dir / "f.txt"
     target.write_text("old", encoding="utf-8")

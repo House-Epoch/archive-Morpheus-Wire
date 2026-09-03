@@ -14,13 +14,6 @@ from web.admin_console.project_debug import (
 )
 
 
-def test_asset_stage_maps_creative_output_to_phase_1() -> None:
-    assert _asset_stage("creative_output/manifest.md") == 1
-    assert _asset_stage("creative_output/frame_intent.json") == 1
-    assert _asset_stage("source_files/ep1.txt") == 0
-    assert _asset_stage("graph/narrative_graph.json") == 3
-
-
 def test_classify_debug_media_asset_location_roles() -> None:
     rough = classify_debug_media_asset("locations/rough_location_loc_hall_grid.png")
     assert rough["media_role"] == "build_up"

@@ -192,30 +192,30 @@ def entity_type_for_asset_kind(asset_kind: str) -> str:
 
 
 def entity_reference_status(project_dir: Path, entity_type: str, entity_id: str) -> tuple[str, str]:
-    try:
-        from pipeline.graph.store import GraphStore
+    """Reference lock status and canonical path from Story Atom production state.
 
-        graph = GraphStore(project_dir).load()
-    except Exception:
+    Cast / location / prop reference occupancy all live in the same
+    ``graph/production_state.json`` artifact row, keyed by cid, so
+    ``entity_type`` no longer selects a reader. It stays on the signature
+    because every caller routes by entity type.
+    """
+    try:
+        from pipeline.storyatom.production_state import (
+            get_artifact,
+            load_production_state,
+        )
+
+        row = get_artifact(load_production_state(project_dir), entity_id)
+    except Exception:  # noqa: BLE001 - an unreadable state is "not locked"
         return "", ""
 
-    if entity_type == "cast":
-        node = graph.cast.get(entity_id)
-        return (
-            str(getattr(node, "composite_status", "") or "").strip().lower(),
-            str(getattr(node, "composite_path", "") or "").strip(),
-        )
-    if entity_type == "location":
-        node = graph.locations.get(entity_id)
-        return (
-            str(getattr(node, "image_status", "") or "").strip().lower(),
-            str(getattr(node, "primary_image_path", "") or "").strip(),
-        )
-    node = graph.props.get(entity_id)
-    return (
-        str(getattr(node, "image_status", "") or "").strip().lower(),
-        str(getattr(node, "image_path", "") or "").strip(),
-    )
+    status = str(row.get("status") or "").strip().lower()
+    if status not in LOCKED_ENTITY_IMAGE_STATUSES and row.get("user_uploaded") is True:
+        status = "user_uploaded"
+    rel_path = str(
+        row.get("image_artifact_id") or row.get("storage_object_path") or ""
+    ).strip()
+    return status, rel_path
 
 
 def entity_reference_is_locked(project_dir: Path, entity_type: str, entity_id: str, output: Path) -> bool:

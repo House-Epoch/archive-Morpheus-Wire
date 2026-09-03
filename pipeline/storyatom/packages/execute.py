@@ -2335,7 +2335,7 @@ async def execute_planned_item(
                     "dialogue_segments": outcome.segments + transport_segments,
                 }
             )
-            # The verifier is advisory (docs/Architecture/PIPELINE_RELIABILITY.md
+            # The verifier is advisory (docs/01-architecture/Reliability Contract.md
             # rule 2).  A verifier outage is not evidence that the generated
             # media is bad, and neither is an incomplete transcript after the
             # bounded inline extension budget: the paid clip is durable, so it

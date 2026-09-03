@@ -134,8 +134,9 @@ def _build_outline_bible(project_dir: Path) -> dict[str, Any]:
     cast = cast_payload.get("cast") if isinstance(cast_payload, dict) else []
     locations = locations_payload.get("locations") if isinstance(locations_payload, dict) else []
     props = props_payload.get("props") if isinstance(props_payload, dict) else []
-    graph_payload = _graph_data(project_dir)
-    graph = graph_payload.get("graph_v5") if isinstance(graph_payload.get("graph_v5"), dict) else {}
+    # Story Atom's authored projection is the only registry source; the bible
+    # files below stay as a compatibility cache.
+    graph: dict[str, Any] = {}
 
     try:
         from pipeline.storyatom.authored import outline_projection
@@ -145,14 +146,14 @@ def _build_outline_bible(project_dir: Path) -> dict[str, Any]:
         authored = None
     if authored:
         graph = {
-            "cast": authored.get("cast") or graph.get("cast") or [],
-            "locations": authored.get("locations") or graph.get("locations") or [],
-            "props": authored.get("props") or graph.get("props") or [],
+            "cast": authored.get("cast") or [],
+            "locations": authored.get("locations") or [],
+            "props": authored.get("props") or [],
             "story": {
                 "synopsis": authored.get("synopsis") or "",
                 "narratives": authored.get("narratives") or [],
             },
-            "scenes": authored.get("containers") or graph.get("scenes") or [],
+            "scenes": authored.get("containers") or [],
         }
 
     # Canonical Story Atom registries are authoritative after stage 1. Keep the
@@ -1377,8 +1378,8 @@ def _manifest_field(raw: str) -> tuple[str, list[str], str]:
 def _parse_manifest_registries(markdown: str) -> dict[str, Any]:
     """Read the ``///Section`` manifest into the registries the beat cards need.
 
-    Projects authored before graph-v5 carry their whole outline in
-    ``creative_output/manifest.md`` and no ``graph/narrative_graph*.json``.
+    Projects authored before Story Atom carry their whole outline in
+    ``creative_output/manifest.md`` and no story graph at all.
     Without this the beats registry came back empty, the beat branch below
     never ran, and the Outline tab rendered zero cards with nothing logged --
     the same silent-empty-surface failure the graph readers keep hitting.
@@ -1899,37 +1900,8 @@ def _build_skeleton_plan(
 
     graph = _graph_data(project_dir)
 
-    # Direct v0.2.1 / Story Atom projects: scene cards come from graph-v5 SCENES
-    # (title, ordinal, start/end, entity ids) with beats folded in as the
-    # scene flow — v5 beats are sub-scene units, never cards of their own.
-    graph_v5 = graph.get("graph_v5") if isinstance(graph.get("graph_v5"), dict) else {}
-    if not graph_v5 and int(graph.get("schema_version") or 0) == 5:
-        graph_v5 = graph
-    from web.workspace_graph_v5 import direct_outline_scenes, direct_script_scenes
-
-    direct_items = direct_outline_scenes(graph_v5)
-    script_items = direct_script_scenes(graph_v5)
-    if direct_items:
-        outline_markdown = _atom_outline_markdown(project_dir)
-        bible = _build_outline_bible(project_dir)
-        return {
-            "scenes": direct_items,
-            "totalScenes": len(direct_items),
-            "estimatedDuration": max(0, len(direct_items) * 8),
-            "markdown": outline_markdown,
-            "outlineSections": _attach_comic_panel_beats(
-                _build_outline_sections(outline_markdown, direct_items, bible, graph),
-                project_dir,
-            ),
-            "outlineProjection": {"scenes": direct_items},
-            "scriptProjection": {"scenes": script_items},
-            "summary": bible.get("summary") or {},
-            "bible": bible,
-            "scenePacks": [],
-            "source": "atom_outline",
-            "storyAtomPhases": list(ATOM_OUTLINE_PHASE_NAMES),
-        }
-
+    # The Story Atom-native card build is `_socket_skeleton_plan` above. Below
+    # is the manifest-era reader for a project that has not authored a graph.
     beats = graph.get("beats") if isinstance(graph.get("beats"), dict) else {}
     beat_order = graph.get("beat_order") if isinstance(graph.get("beat_order"), list) else []
     legacy_scenes = graph.get("scenes") or {}

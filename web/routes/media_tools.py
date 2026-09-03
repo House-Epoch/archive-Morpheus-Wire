@@ -42,8 +42,6 @@ from PIL import Image as PILImage
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from media.paths import frame_image_path, frame_video_path, safe_media_filename
-from pipeline.graph.reference_collector import ReferenceImageCollector
-from pipeline.graph.schema import NarrativeGraph
 from pipeline.agent.context.read_creative_brief import read_creative_brief  # noqa: F401  (kept for symmetry)
 from pipeline.agent.context.read_timeline_state import read_timeline_state
 from pipeline.agent.operations.mass_edit.commit import EditPair, commit_chunk_edits
@@ -95,7 +93,6 @@ from pipeline.agent.skills.media_tools.reframe_media import (
     run_reframe_media,
 )
 from pipeline.ensemble.edit_presets import preset_catalogue, preset_template, render_preset
-from pipeline.storyatom.agent_edit import is_story_atom_project
 from pipeline.storyatom.graph_handle import open_story_atom_graph
 from pipeline.storyatom.production_state import artifact_rel
 from web.media_tools_service import (
@@ -104,8 +101,6 @@ from web.media_tools_service import (
     record_revision_event,
 )
 from web.workspace_assets import project_file_url
-from web.workspace_graph import load_graph
-from web.workspace_graph_v5 import attach_direct_frame_image, is_direct_graph, load_graph_v5
 from web.workspace_state import invalidate_workspace_snapshot_cache
 
 
@@ -365,12 +360,12 @@ async def _active_reference_rel_paths(project_dir: Path, frame_id: str) -> list[
         rels.append(head_rel)
 
     story_atom = open_story_atom_graph(project_dir)
+    paths: list[Path] = []
     if story_atom.ready:
         picture = next(
             (item for item in story_atom.pictures() if item.cid == frame_id),
             None,
         )
-        paths = []
         if picture is not None:
             refs = story_atom.frame_reference_ids(picture)
             cids: list[str] = []
@@ -387,23 +382,6 @@ async def _active_reference_rel_paths(project_dir: Path, frame_id: str) -> list[
                 rel = artifact_rel(story_atom.production, cid, "image")
                 if rel:
                     paths.append(project_dir / rel)
-    else:
-        try:
-            raw_graph = load_graph(project_dir)
-            if not raw_graph:
-                paths = []
-            else:
-                graph = NarrativeGraph.model_validate(raw_graph)
-                refs = ReferenceImageCollector(graph, project_dir).get_frame_references(frame_id)
-                paths = []
-                if refs.previous_frame:
-                    paths.append(refs.previous_frame)
-                paths.extend(refs.cast_composites)
-                if refs.location_primary:
-                    paths.append(refs.location_primary)
-                paths.extend(refs.props)
-        except Exception:  # noqa: bare-except-ok
-            paths = []
 
     for path in paths:
         try:
@@ -619,13 +597,10 @@ async def _sync_add_frame_outputs(
     *,
     output_rel_path: str,
     inserted_in_manifest: bool,
-    inserted_in_graph: bool,
 ) -> None:
     await _sync_committed_head(project_dir, output_rel_path)
     if inserted_in_manifest:
         await _sync_committed_head(project_dir, "project_manifest.json")
-    if inserted_in_graph:
-        await _sync_committed_head(project_dir, "graph/narrative_graph.json")
 
 
 async def _sync_transition_output(project_dir: Path, output_rel_path: str) -> None:
@@ -752,22 +727,31 @@ class ReframeMediaRequest(BaseModel):
     tilt_degrees: float = Field(default=0.0, ge=-89.0, le=89.0)
     zoom_factor: float = Field(default=1.0, gt=0.0, le=8.0)
     target_aspect: str | None = None
-    mode: Literal["auto", "resolve", "crop", "outpaint"] = "auto"
+    # ``resolve`` is retired with the narrative graphs whose previs it re-solved.
+    mode: Literal["auto", "crop", "outpaint"] = "auto"
 
 
-def _direct_graph_model(project_dir: Path):
-    """Validated NarrativeGraphV5 for direct projects, else None."""
-    if is_story_atom_project(project_dir):
-        return None
-    payload = load_graph_v5(project_dir)
-    if not is_direct_graph(payload):
-        return None
-    from pipeline.graph.v5.models import NarrativeGraphV5
+def attach_story_atom_frame_image(
+    project_dir: Path,
+    frame_id: str,
+    rel_path: str,
+    *,
+    status: str = "complete",
+) -> bool:
+    """Stamp a committed image onto one Story Atom picture unit.
 
-    try:
-        return NarrativeGraphV5.model_validate(payload)
-    except Exception:  # noqa: BLE001 - degraded graph falls back to path B
-        return None
+    Returns False when the graph cannot be opened, so an upload route can
+    still answer with the stored file while saying nothing was attached.
+    """
+    rel = str(rel_path or "").strip().replace("\\", "/")
+    if not rel or not frame_id:
+        return False
+    graph = open_story_atom_graph(project_dir)
+    if not graph.ready:
+        return False
+    graph.stamp_image(frame_id, image_artifact_id=rel, status=status)
+    graph.save_production()
+    return True
 
 
 def _edit_preset_payloads(project_dir: Path, frame_id: str | None) -> list[dict[str, Any]]:
@@ -798,27 +782,6 @@ def _edit_preset_payloads(project_dir: Path, frame_id: str | None) -> list[dict[
                     or node.get("station")
                     or name
                 )
-                entities.append(
-                    {"entity_id": entity_id, "entity_name": name, "prior_description": prior}
-                )
-    else:
-        graph = _direct_graph_model(project_dir)
-    if not story_atom.ready and graph is not None and frame_id:
-        frame = next((item for item in graph.frames if item.frame_id == frame_id), None)
-        if frame is not None:
-            by_id: dict[str, tuple[str, str]] = {}
-            for cast in graph.cast:
-                phenotype = ", ".join(str(v) for v in cast.phenotype.values() if str(v).strip())
-                by_id[cast.cast_id] = (cast.name or cast.cast_id, phenotype or cast.name or cast.cast_id)
-            for prop in graph.props:
-                by_id[prop.prop_id] = (prop.name or prop.prop_id, prop.appearance or prop.name or prop.prop_id)
-            for location in [*graph.locations, *graph.sublocations]:
-                by_id[location.location_id] = (
-                    location.name or location.location_id,
-                    getattr(location, "description", "") or location.name or location.location_id,
-                )
-            for entity_id in frame.visible_entity_ids:
-                name, prior = by_id.get(entity_id, (entity_id, entity_id))
                 entities.append(
                     {"entity_id": entity_id, "entity_name": name, "prior_description": prior}
                 )
@@ -1391,12 +1354,7 @@ def register_media_tools_routes(app: FastAPI) -> None:
                 detail=f"commit failed: {outcome.failed_pairs[0][1]}",
             )
         await _sync_committed_head(project_dir, head_rel)
-        attach_direct_frame_image(
-            project_dir,
-            frame_id,
-            head_rel,
-            reason="frame_reference_uploaded",
-        )
+        attach_story_atom_frame_image(project_dir, frame_id, head_rel)
         invalidate_workspace_snapshot_cache(project_dir)
         await record_revision_event(
             project_id=project_id,
@@ -1449,7 +1407,6 @@ def register_media_tools_routes(app: FastAPI) -> None:
             project_dir,
             output_rel_path=result.output_rel_path,
             inserted_in_manifest=result.inserted_in_manifest,
-            inserted_in_graph=result.inserted_in_graph,
         )
         return {
             "frame_id": result.frame_id,
@@ -1587,7 +1544,6 @@ def register_media_tools_routes(app: FastAPI) -> None:
                         mode=body.mode,
                     ),
                     project_dir=project_dir,
-                    graph=_direct_graph_model(project_dir),
                     sidecar_url=sidecar_url,
                     http_client=http_client,
                 )
@@ -1617,26 +1573,11 @@ def register_media_tools_routes(app: FastAPI) -> None:
                 )
             manifest_commit_id = outcome.commit_id
             await _sync_committed_head(project_dir, head_rel)
-            # Route invalidation through the choke point: the frame record's
-            # clip/page downstream plus the legacy phase-row/approval
-            # projection (the timeline marker's approval clearing comes free).
-            from pipeline.graph.v5.invalidation import clear_resolved_records, mark_dirty
-
-            mark_dirty(
-                project_dir,
-                kind="frame",
-                target_id=body.frame_id,
-                reason=f"reframe_{result.path_used}",
-                source="media_tools",
-                subject_type="frame",
-                subject_id=body.frame_id,
-            )
-            # Converged consumer (mirrors project_tools frame-edit resolution):
-            # the committed head IS this frame's new truth, so its own record
-            # resolves immediately — a dirty-scoped frames render must not
-            # re-render the beat grid over the committed edit. The clip/page
-            # downstream records planned above stay for the video/pages lanes.
-            clear_resolved_records(project_dir, [("frame", body.frame_id)])
+            # The committed head IS this frame's new truth. Story Atom
+            # invalidation is the per-unit input-hash comparison, so stamping
+            # the artifact is the whole write — there is no dirty ledger to
+            # plan downstream records into.
+            attach_story_atom_frame_image(project_dir, body.frame_id, head_rel)
             await record_revision_event(
                 project_id=project_id,
                 media_id=f"frame:{body.frame_id}",

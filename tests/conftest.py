@@ -160,6 +160,36 @@ def _deny_network_by_default(request, monkeypatch):
         )
 
     monkeypatch.setattr(socket.socket, "connect", _blocked_connect)
+
+    # The socket patch does not intercept asyncio on Windows (the Proactor loop
+    # connects through overlapped ConnectEx, never socket.connect), so a bare
+    # httpx.AsyncClient still reached production on 2026-09-03. Guard the httpx
+    # transports too; MockTransport-based tests never touch these classes.
+    import httpx
+
+    _LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+
+    def _refuse(url):  # type: ignore[no-untyped-def]
+        raise RuntimeError(
+            f"Network disabled in unit tests (attempted HTTP request to {url}). "
+            "Set MORPHEUSWIRE_ALLOW_NETWORK_TESTS=1 for live tests."
+        )
+
+    real_sync_handle = httpx.HTTPTransport.handle_request
+    real_async_handle = httpx.AsyncHTTPTransport.handle_async_request
+
+    def _guarded_sync(self, request):  # type: ignore[no-untyped-def]
+        if request.url.host not in _LOOPBACK:
+            _refuse(request.url)
+        return real_sync_handle(self, request)
+
+    async def _guarded_async(self, request):  # type: ignore[no-untyped-def]
+        if request.url.host not in _LOOPBACK:
+            _refuse(request.url)
+        return await real_async_handle(self, request)
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", _guarded_sync)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", _guarded_async)
     yield
 
 # The packaged 3D scene-construction layer is the production default. Pin the
@@ -266,29 +296,8 @@ def pytest_sessionfinish(session, exitstatus):
     run_dir = Path(run_dir) if run_dir else None
     contacts = (run_dir / "continuity_contacts.jsonl") if run_dir else None
     prompts = (run_dir / "prompts.jsonl") if run_dir else None
-    try:
-        from scripts.mechanical_directional_report import build_report, DEFAULT_REPORTS_DIR
-
-        # ALWAYS emit a PDF report of all tests this session (+ any captured
-        # pipeline contacts/prompts). Reports land in Downloads. When the session
-        # produced a pipeline project, pass it through so the debrief showcases
-        # ALL assets, generated images, and directional builds for that project.
-        session_start = float(getattr(session.config, "_mw_session_start", 0.0) or 0.0)
-        debrief_project = _discover_session_project_dir(session_start) if session_start else None
-        out = DEFAULT_REPORTS_DIR / f"morpheuswire_test_debrief_{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}.pdf"
-        build_report(
-            out,
-            tests=list(_MW_TEST_OUTCOMES),
-            trace=prompts if (prompts and prompts.exists()) else None,
-            continuity=contacts if (contacts and contacts.exists()) else None,
-            project_dir=debrief_project,
-        )
-        print(f"\n[observability] test debrief ({len(_MW_TEST_OUTCOMES)} tests"
-              + (f", project {debrief_project.name}" if debrief_project else "")
-              + f") -> {out}")
-    except Exception as exc:  # noqa: bare-except-ok - observability must never break the suite
-        print(f"\n[observability] debrief skipped: {exc}")
-
+    # The mechanical-directional debrief PDF was retired with the spatial lane
+    # (2026-09-03); only the Test_report below remains.
     # Rich Test_report (HTML/Chromium): the canonical per-run observability PDF,
     # written to docs/tests/ (gitignored artifact). Emitted only when this session
     # produced a pipeline project, so unit-only runs stay fast. Fail-safe.

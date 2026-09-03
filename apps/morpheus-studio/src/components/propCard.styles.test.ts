@@ -21,7 +21,6 @@ const css = readFileSync(join(SRC, 'App.css'), 'utf8');
 const PROP_CARD_VIEWS = [
   'DetailPanel.tsx',
   'LeftPanel.tsx',
-  'MainStage.tsx',
   'FeaturedDemoPreview.tsx',
 ];
 

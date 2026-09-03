@@ -442,21 +442,3 @@ def test_gateway_summary_keeps_disk_scope_when_the_row_has_no_submission(tmp_pat
     assert summary["projectScopes"] == ["trailer"]
 
 
-def test_scene_less_direct_graph_with_submitted_concept_is_not_onboarding() -> None:
-    from tests.test_workspace_progress_v5 import _graph as _v5_graph
-    from web.workspace_progress_v5 import ensemble_phase_status
-
-    # Wizard re-entry hole: an unstarted project is onboarding, but a project
-    # whose outline has run must never reopen the wizard.
-    #
-    # "Scene-less" stopped meaning "unstarted" when the cut moved to stage 3:
-    # the outline declares a world and stops, so a graph with a cast and
-    # locations and no scenes is a *finished* outline. The unstarted case is now
-    # a world-less graph, and the scene-less one has to clear the wizard at a
-    # later rung than it used to.
-    unstarted = _v5_graph(world=False, scenes=False)
-    assert ensemble_phase_status(unstarted, {}) == ("onboarding", 2)
-
-    outlined = _v5_graph(scenes=False)
-    assert ensemble_phase_status(outlined, {})[0] != "onboarding"
-    assert ensemble_phase_status(outlined, {}, concept_submitted=True) == ("skeleton_review", 20)

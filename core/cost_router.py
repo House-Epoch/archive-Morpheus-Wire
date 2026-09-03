@@ -268,7 +268,7 @@ def route_incremental(
     wrong, and expensively so. :func:`route` sums provider cost, converts once,
     then **ceils with a one-credit floor**. Applied per unit that floor lands
     once per unit: 30 clips at 0.4 credits each bill 30 credits where the
-    aggregate is 12. ``docs/AGENT_READ_HERE_FIRST/FINANCIAL_RECONCILIATION.md``
+    aggregate is 12. ``docs/05-reports/Financial Reconciliation.md``
     forbids exactly this -- "Media and text settle from aggregate canonical job
     cost. Per-request rounding is forbidden because it makes realized margin
     drift from the model."

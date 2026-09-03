@@ -48,7 +48,7 @@ _APPROVAL_STAGE_BY_GATE = {
     "references": 4,
     # Script and timeline both approve stage-5 output at different
     # granularity: script approves the authored beats, timeline the composed
-    # frame selections (mirrors STATUS_ACTIVE_PHASE in workspace_progress_v5).
+    # frame selections (mirrors the Story Atom status ladder's active phase).
     "script": 5,
     "timeline": 5,
     "video": 6,
@@ -413,7 +413,13 @@ def _discover(project_dir: Path, patterns: Sequence[str]) -> list[Path]:
 
 
 def _graph_identity(project_dir: Path) -> tuple[str, str]:
-    graph_path = project_dir / "graph" / "narrative_graph.json"
+    """(revision, content hash) of the project's durable Story Atom state.
+
+    ``graph/production_state.json`` is the marker: it is written on every
+    render stamp, it is the file the ledger's approval fences are compared
+    against, and it exists for every project that can open.
+    """
+    graph_path = project_dir / "graph" / "production_state.json"
     if not graph_path.is_file():
         return "", ""
     try:
@@ -426,7 +432,7 @@ def _graph_identity(project_dir: Path) -> tuple[str, str]:
         or (payload.get("graph_revision") if isinstance(payload, Mapping) else "")
         or ""
     )
-    # The live v3 graph has no semantic content-hash contract. Hash the exact
+    # Production state has no semantic content-hash contract. Hash the exact
     # committed file bytes instead of trusting an optional embedded value,
     # which may be stale while still looking like a valid SHA-256 digest.
     return revision, str(digest or "")

@@ -1,0 +1,76 @@
+---
+aliases: [Home, Morpheus Wire Vault]
+tags: [type/map, project/morpheus-wire]
+updated: 2026-09-03
+---
+# Morpheus Wire — Engineering Vault
+
+This folder is an Obsidian vault and the **only** documentation surface of the
+repository. Open `docs/` as a vault in Obsidian, or read the Markdown directly.
+Every note is tracked in Git. Notes describe the system as designed on
+2026-09-03; where the code still lags the design, the note says so explicitly
+in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
+
+> [!abstract] One sentence
+> Story Atom authors the story graph and its media leaves; Morpheus Wire is the
+> multi-tenant runner, scheduler, spend gate and media layer that turns those
+> leaves into references, frames, clips, pages and exports, with **Supabase as
+> the only durable state** and a Studio front end whose design is frozen.
+
+## Start here
+
+1. [[Product]] — what the product delivers and to whom ([[Product Outline]] and [[Product Spec v0.2.1]] are the owner's original sketches).
+2. [[Architecture Shape]] — the target three-layer shape in one picture.
+3. [[Redesign Shape]] — what changes from the as-built system, and what stays.
+4. [[Execution Plan]] — ordered, acceptance-tested work packages.
+5. [[Deletion Ledger]] — what was removed on 2026-09-03 and what is still to go.
+
+## Architecture (as designed)
+
+- [[Topology and Deployment]] — Railway web + worker, one image, boot, health.
+- [[Gateway]] — the authenticated edge: routes, auth, tenancy, static serving.
+- [[Worker and Job Lifecycle]] — claim, heartbeat, state machine, terminal classes.
+- [[Story Atom Runner]] — subprocess contract, pins, exit codes, package leaves.
+- [[Media Layer]] — handlers, providers, spend authorization, artifact writeback.
+- [[Data Model]] — Supabase tables, RPCs, RLS, buckets.
+- [[Storage and CDN]] — signed URLs, transforms, caching, static assets.
+- [[Studio Frontend]] — SPA, data flow, polling and sockets, UI states.
+- [[Reliability Contract]] — the numbered rules every failure path must obey.
+- [[Security and Multi-tenancy]] — who may read and write what.
+- [[Observability]] — logs, events, traces, alerts.
+
+## Redesign
+
+- [[Redesign Shape]] · [[Execution Plan]] · [[Deletion Ledger]]
+- [[Sidecar Retirement]] — replacing the per-project runtime process.
+- [[Durable State Migration]] — every local-disk fact that moves to Supabase.
+- [[Project Status Derivation]] — status from durable facts, never from a cache.
+
+## Runbooks
+
+- [[Deploy]] · [[Environment Variables]] · [[Local Development]]
+- [[Incident Playbook]] · [[Supabase Read-only Queries]] · [[Vendor Pin Bump]]
+
+## Decisions
+
+- [[ADR-001 Story Atom is the only story model]]
+- [[ADR-002 Supabase is the only durable state]]
+- [[ADR-003 Gateway reads, worker writes, no sidecar]]
+- [[ADR-004 Verifiers are advisory]]
+- [[ADR-005 Studio design is frozen]]
+- [[ADR-006 Retire v5 authoring and the prompt library]]
+- [[ADR-007 SpatialLang lane removed from Morpheus]]
+
+## Reports
+
+- [[2026-09-03 Live Census]] — jobs, projects, failure classes on the day of the redesign.
+- [[2026-09-03 Cleanup Report]] — what this session changed, verified how.
+- [[Financial Reconciliation]] — credit ratio, provider pricing, ledger invariants.
+
+## Conventions
+
+- One fact lives in one note; other notes link to it with double-bracket wikilinks.
+- Code cites notes by path, e.g. `docs/01-architecture/Reliability Contract.md`.
+- Frontmatter `updated:` is the date the note was last verified against code.
+- `> [!todo]` marks a gap between design and code. `> [!danger]` marks a money
+  or data-safety invariant.

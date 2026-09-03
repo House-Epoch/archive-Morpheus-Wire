@@ -166,22 +166,3 @@ def test_sync_drain_does_not_swallow_process_termination(monkeypatch):
     assert caught.value.code == 17
 
 
-def test_cli_main_flushes_even_when_the_run_fails(monkeypatch):
-    """The tokens a failed phase burned are real spend and must still land."""
-    from pipeline.ensemble import cli
-
-    flushed: list[str] = []
-    monkeypatch.setattr(cli, "parse_args", lambda argv: object())
-
-    def boom(_args):
-        raise RuntimeError("phase exploded")
-
-    monkeypatch.setattr(cli, "_run", boom)
-    monkeypatch.setattr(
-        usage_tracking, "flush_usage_tracker_sync", lambda: flushed.append("flushed") or 0
-    )
-
-    with pytest.raises(RuntimeError, match="phase exploded"):
-        cli.main([])
-
-    assert flushed == ["flushed"]

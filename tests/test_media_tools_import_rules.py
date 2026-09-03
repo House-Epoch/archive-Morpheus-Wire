@@ -62,44 +62,6 @@ def _assert_forbidden(file_path: pathlib.Path, imports: set[str], forbidden: lis
 
 # -- skills/media_tools/ --
 
-SKILLS_FORBIDDEN = [
-    "pipeline.orchestrator",
-    "pipeline.manifest",
-    "pipeline.manifest_runtime",
-    "pipeline.manifest_language",
-    "pipeline.manifest_language_assembly",
-    "pipeline.phase3_graph_builder",
-    "pipeline.phase3_postprocessing",
-    "pipeline.phase3_media_snapshot",
-    "pipeline.agent.evaluators",
-    # Forbid the operations layers but ALLOW shared utility helpers
-    # under operations/media_tools/ (revisions, sidecar) — those are
-    # mechanical helpers, not the operation/runner/commit chain that
-    # owns manifest mutation.
-    "pipeline.agent.operations.mass_edit.operation",
-    "pipeline.agent.operations.mass_edit.runner",
-    "pipeline.agent.operations.mass_edit.commit",
-]
-
-
-@pytest.mark.parametrize("py_file", _module_files("pipeline/agent/skills/media_tools"), ids=lambda p: p.name)
-def test_media_tools_skill_imports(py_file: pathlib.Path) -> None:
-    if py_file.name in ("__init__.py", "_schema.py"):
-        return
-    imports = _imported_names(py_file)
-    # Skills may import from agent.context._envelope (type-only) but not
-    # the read_* modules (must receive snapshots from operations, not fetch).
-    forbidden = list(SKILLS_FORBIDDEN)
-    bad_reads = sorted(
-        n for n in imports
-        if n.startswith("pipeline.agent.context.read_")
-    )
-    assert not bad_reads, (
-        f"{py_file.relative_to(REPO_ROOT)} imports read tool(s) directly; "
-        f"snapshots must arrive via OperationContext: {bad_reads}"
-    )
-    _assert_forbidden(py_file, imports, forbidden)
-
 
 # -- context/ --
 

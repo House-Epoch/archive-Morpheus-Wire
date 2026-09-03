@@ -1,6 +1,6 @@
 """Idempotency-Key middleware for the web gateway.
 
-The idempotency contract is documented in docs/Architecture/README.md. Clients attach
+The idempotency contract is documented in docs/README.md. Clients attach
 an `Idempotency-Key` header (UUIDv4 per logical operation, re-used on
 retry) to mutating requests. The middleware caches the first response
 in Supabase (`idempotency_cache` table, migration

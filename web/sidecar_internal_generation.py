@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import shutil
 import time
 from collections.abc import Awaitable, Callable
@@ -53,8 +52,6 @@ NANO_BANANA_MEDIA_TOOL_MODEL_CHAIN = [
 class InternalGenerationUtilityDependencies:
     project_dir: Callable[[], Path]
     upload_to_replicate: Callable[[Path], Awaitable[str]]
-    refine_video_prompt: Callable[[dict[str, Any], Path], Awaitable[dict[str, Any]]] | None = None
-    refine_all_video_prompts: Callable[..., Awaitable[Any]] | None = None
 
 
 @dataclass(frozen=True)
@@ -321,55 +318,6 @@ async def upload_to_replicate(req: Any, *, deps: InternalGenerationUtilityDepend
         file_path = deps.project_dir() / file_path
     url = await deps.upload_to_replicate(file_path)
     return {"url": url}
-
-
-async def refine_video_prompts(req: Any, *, deps: InternalGenerationUtilityDependencies) -> dict[str, int] | Any:
-    project_dir = deps.project_dir()
-    with _media_cost_attribution(project_dir):
-        frame_ids = list(req.frame_ids or [])
-        if not frame_ids:
-            refine_all_video_prompts_fn = deps.refine_all_video_prompts
-            if refine_all_video_prompts_fn is None:
-                from pipeline.graph.prompt_assembler.refiner import refine_all_video_prompts
-
-                refine_all_video_prompts_fn = refine_all_video_prompts
-            return await refine_all_video_prompts_fn(
-                project_dir,
-                concurrency=req.concurrency,
-            )
-
-        refine_video_prompt_fn = deps.refine_video_prompt
-        if refine_video_prompt_fn is None:
-            from pipeline.graph.prompt_assembler.refiner import refine_video_prompt
-
-            refine_video_prompt_fn = refine_video_prompt
-
-        prompt_dir = project_dir / "video" / "prompts"
-        results = {"refined": 0, "skipped": 0, "failed": 0}
-        for frame_id in frame_ids:
-            prompt_path = prompt_dir / f"{frame_id}_video.json"
-            if not prompt_path.exists():
-                results["skipped"] += 1
-                continue
-
-            data = json.loads(prompt_path.read_text(encoding="utf-8"))
-            if data.get("refined_by") == "grok-vision":
-                results["skipped"] += 1
-                continue
-
-            refined = await refine_video_prompt_fn(data, project_dir)
-            prompt_path.write_text(
-                json.dumps(refined, indent=2, ensure_ascii=False),
-                encoding="utf-8",
-            )
-            refined_by = str(refined.get("refined_by") or "")
-            if refined_by == "grok-vision":
-                results["refined"] += 1
-            elif "failed" in refined_by:
-                results["failed"] += 1
-            else:
-                results["skipped"] += 1
-        return results
 
 
 def _is_prop_output(project_dir: Path, output: Path) -> bool:
@@ -1341,37 +1289,6 @@ async def generate_location_grid(req: Any, *, deps: InternalGenerationHandlerDep
         http_client=deps.get_http_client(),
     )
     temp_output_dir = deps.temp_handler_output_dir(project_dir, "location", req.location_id)
-    spatial_construct = getattr(req, "spatial_construct", None)
-    construct_env = None
-    construct_hash = ""
-    if spatial_construct:
-        try:
-            from pipeline.spatial.constructs import load_location_construct
-
-            construct = load_location_construct(
-                project_dir,
-                location_id=req.location_id,
-                ref=spatial_construct,
-            )
-            if construct is not None:
-                construct_env = construct.engine_env
-                construct_hash = construct.construct_hash
-        except Exception as exc:  # noqa: BLE001
-            raise HTTPException(
-                status_code=409,
-                detail=f"native location construct invalid for {req.location_id}: {exc}",
-            ) from exc
-    try:
-        from pipeline.spatial.runtime_defaults import native_spatial_required
-
-        require_native = native_spatial_required()
-    except Exception:  # noqa: BLE001
-        require_native = True
-    if require_native and construct_env is None:
-        raise HTTPException(
-            status_code=409,
-            detail=f"native location construct required for {req.location_id}",
-        )
     try:
         with activate_run_context(run_id=req.run_id or "", phase=req.phase), \
                 _media_cost_attribution(project_dir, output):
@@ -1391,9 +1308,6 @@ async def generate_location_grid(req: Any, *, deps: InternalGenerationHandlerDep
                 sub_anchor=getattr(req, "sub_anchor", None),
                 cardinal_views=getattr(req, "cardinal_views", None),
                 location_seed=getattr(req, "location_seed", None),
-                spatial_construct=spatial_construct,
-                construct_env=construct_env,
-                construct_hash=construct_hash,
             ))
     finally:
         await handler.close()
@@ -1462,39 +1376,6 @@ async def generate_location_grid(req: Any, *, deps: InternalGenerationHandlerDep
         "provenance": _bundle_rel(bundle.get("provenance")),
     }
 
-    if construct_env is not None:
-        try:
-            from pipeline.graph.store import GraphStore
-            from pipeline.spatial.constructs import attach_location_construct_artifacts
-
-            store = GraphStore(project_dir)
-            graph = store.load() if store.exists() else None
-            artifact_paths: dict[str, Path] = {}
-            if bundle.get("primary"):
-                artifact_paths["location_grid"] = Path(bundle["primary"])
-            if bundle.get("rough_grid"):
-                artifact_paths["native_previs_grid"] = Path(bundle["rough_grid"])
-            for key, path in dict(bundle.get("variants") or {}).items():
-                artifact_paths[f"view:{key}"] = Path(path)
-            if bundle.get("provenance"):
-                artifact_paths["grid_provenance"] = Path(bundle["provenance"])
-            updated = attach_location_construct_artifacts(
-                project_dir,
-                location_id=req.location_id,
-                artifacts=artifact_paths,
-                graph=graph,
-                save_graph=graph is not None,
-            )
-            if updated is None:
-                raise RuntimeError("construct disappeared before artifact attach")
-            artifact_bundle["construct_hash"] = updated.construct_hash
-            artifact_bundle["construct_path"] = updated.construct_path
-        except Exception as exc:  # noqa: BLE001
-            raise HTTPException(
-                status_code=409,
-                detail=f"failed to attach location artifact lineage: {exc}",
-            ) from exc
-
     deps.emit_event(
         project_dir,
         event="location_generated",
@@ -1536,31 +1417,6 @@ async def batch_generate_location_grid(
     try:
         inputs = []
         for item in req.items:
-            spatial_construct = getattr(item, "spatial_construct", None)
-            construct_env = None
-            construct_hash = ""
-            if spatial_construct:
-                from pipeline.spatial.constructs import load_location_construct
-
-                construct = load_location_construct(
-                    deps.current_project_dir(),
-                    location_id=item.location_id,
-                    ref=spatial_construct,
-                )
-                if construct is not None:
-                    construct_env = construct.engine_env
-                    construct_hash = construct.construct_hash
-            try:
-                from pipeline.spatial.runtime_defaults import native_spatial_required
-
-                require_native = native_spatial_required()
-            except Exception:  # noqa: BLE001
-                require_native = True
-            if require_native and construct_env is None:
-                raise HTTPException(
-                    status_code=409,
-                    detail=f"native location construct required for {item.location_id}",
-                )
             inputs.append(LocationGridInput(
                 location_id=item.location_id,
                 prompt=item.prompt,
@@ -1576,9 +1432,6 @@ async def batch_generate_location_grid(
                 sub_anchor=getattr(item, "sub_anchor", None),
                 cardinal_views=getattr(item, "cardinal_views", None),
                 location_seed=getattr(item, "location_seed", None),
-                spatial_construct=spatial_construct,
-                construct_env=construct_env,
-                construct_hash=construct_hash,
             ))
         first_output = deps.resolve_output(req.items[0].output_path) if req.items else None
         with _media_cost_attribution(deps.current_project_dir(), first_output):
@@ -1618,43 +1471,6 @@ async def batch_generate_location_grid(
                             getattr(result, "provenance_path", "") or ""
                         ),
                     }
-                    try:
-                        from pipeline.graph.store import GraphStore
-                        from pipeline.spatial.constructs import (
-                            attach_location_construct_artifacts,
-                        )
-
-                        project_dir = deps.current_project_dir()
-                        store = GraphStore(project_dir)
-                        graph = store.load() if store.exists() else None
-                        artifacts: dict[str, Path] = {"location_grid": output}
-                        rough = getattr(result, "rough_grid_path", None)
-                        if rough:
-                            artifacts["native_previs_grid"] = Path(rough)
-                        for key, path in dict(
-                            getattr(result, "variant_paths", {}) or {}
-                        ).items():
-                            artifacts[f"view:{key}"] = Path(path)
-                        provenance = getattr(result, "provenance_path", None)
-                        if provenance:
-                            artifacts["grid_provenance"] = Path(provenance)
-                        updated = attach_location_construct_artifacts(
-                            project_dir,
-                            location_id=item.location_id,
-                            artifacts=artifacts,
-                            graph=graph,
-                            save_graph=graph is not None,
-                        )
-                        if updated is not None:
-                            entry["artifact_bundle"]["construct_hash"] = (
-                                updated.construct_hash
-                            )
-                            entry["artifact_bundle"]["construct_path"] = (
-                                updated.construct_path
-                            )
-                    except Exception as exc:  # noqa: BLE001
-                        entry["success"] = False
-                        entry["error"] = f"location lineage attach failed: {exc}"
         else:
             entry["error"] = result.error
             entry["error_detail"] = result.error_detail

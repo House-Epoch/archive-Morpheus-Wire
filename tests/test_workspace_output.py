@@ -8,21 +8,9 @@ from typing import Any
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from pipeline.graph.v5.models import ExportNode, stamp_content_hash
 from pipeline.storyatom.production_state import empty_state, save_production_state
 from web.routes.output import OutputRouteDependencies, create_output_router
 from web.workspace_output import build_workspace_output, comic_export_rels
-
-from tests.test_ensemble_story_order import _graph as _story_order_graph
-
-
-def _write_graph(project_dir: Path, graph: Any) -> None:
-    graph.project.pipeline_engine = "ensemble_v0_2_1"
-    graph_dir = project_dir / "graph"
-    graph_dir.mkdir(parents=True, exist_ok=True)
-    (graph_dir / "narrative_graph.v5.json").write_text(
-        stamp_content_hash(graph).model_dump_json(), encoding="utf-8"
-    )
 
 
 def _write_onboarding(project_dir: Path, config: dict[str, Any]) -> None:
@@ -66,66 +54,6 @@ def _scope_forms(payload: dict[str, Any]) -> set[str]:
     return {item["form"] for item in payload["outputs"] if item["form"] != "reference"}
 
 
-def test_output_read_model_lists_film_and_comic_deliverables(tmp_path: Path) -> None:
-    project_dir = tmp_path / "project_story_order"
-    graph = _story_order_graph("film")
-    _touch(project_dir, "video/export/project_project_story_order_final.mp4")
-    _touch(project_dir, "comic/export/project_project_story_order_comic_pages.zip")
-    _touch(project_dir, "comic/export/project_project_story_order_comic.pdf")
-    graph.exports.append(
-        ExportNode(
-            export_id="export_film",
-            scope="film",
-            artifact_id="video/export/project_project_story_order_final.mp4",
-            status="complete",
-        )
-    )
-    graph.exports.append(
-        ExportNode(
-            export_id="export_comic",
-            scope="comic",
-            artifact_id="comic/export/project_project_story_order_comic.pdf",
-            status="complete",
-        )
-    )
-    _write_graph(project_dir, graph)
-    _write_onboarding(project_dir, {"projectScopes": ["film", "comic"]})
-
-    payload = build_workspace_output(
-        "project_story_order", project_dir, _snapshot(clips=2, images=3)
-    )
-
-    assert payload["scopes"] == ["film", "comic"]
-    items = _scope_items(payload)
-    assert set(items) == {
-        "film-final",
-        "clips-zip",
-        "images-zip",
-        "storyboard-pdf",
-        "comic-pages-zip",
-        "comic-pdf",
-    }
-    assert items["film-final"]["available"] is True
-    assert items["film-final"]["url"] == (
-        "/api/projects/project_story_order/video/export.mp4?scope=film"
-    )
-    assert items["clips-zip"]["url"] == "/api/projects/project_story_order/video/clips.zip"
-    assert items["clips-zip"]["count"] == 2
-    assert items["images-zip"]["url"] == "/api/projects/project_story_order/storyboard/images.zip"
-    assert items["images-zip"]["count"] == 3
-    assert (
-        items["storyboard-pdf"]["url"]
-        == "/api/projects/project_story_order/storyboard/storyboard.pdf"
-    )
-    assert items["storyboard-pdf"]["count"] == 3
-    assert items["storyboard-pdf"]["kind"] == "document"
-    assert items["comic-pages-zip"]["url"].startswith(
-        "/api/projects/project_story_order/file/comic/export/"
-    )
-    assert items["comic-pdf"]["available"] is True
-    assert items["comic-pdf"]["form"] == "comic"
-
-
 def test_output_read_model_legacy_manifest_falls_back_to_snapshot(tmp_path: Path) -> None:
     # No graph checkpoint at all — a legacy manifest project. Final film and
     # zips stay unavailable until clips exist; a stored export path is ignored.
@@ -149,137 +77,6 @@ def test_output_read_model_legacy_manifest_falls_back_to_snapshot(tmp_path: Path
     assert items["clips-zip"]["url"] is None
     assert items["images-zip"]["available"] is False
     assert items["storyboard-pdf"]["available"] is False
-
-
-def test_output_read_model_lists_short_story_film(tmp_path: Path) -> None:
-    project_dir = tmp_path / "short_story_project"
-    graph = _story_order_graph("short_story")
-    rel = "video/export/project_short_story_project_final.mp4"
-    _touch(project_dir, rel)
-    graph.exports.append(
-        ExportNode(
-            export_id="export_short_story",
-            scope="short_story",
-            artifact_id=rel,
-            status="complete",
-        )
-    )
-    _write_graph(project_dir, graph)
-    _write_onboarding(project_dir, {"projectScopes": ["short_story"]})
-
-    payload = build_workspace_output(
-        "short_story_project", project_dir, _snapshot(clips=2, images=3)
-    )
-
-    item = _items(payload)["short_story-final"]
-    assert payload["scopes"] == ["short_story"]
-    assert item["label"] == "Short story film"
-    assert item["available"] is True
-    assert item["url"] == (
-        "/api/projects/short_story_project/video/export.mp4?scope=short_story"
-    )
-
-
-def test_output_read_model_surfaces_failed_comic_export(tmp_path: Path) -> None:
-    project_dir = tmp_path / "project_story_order"
-    graph = _story_order_graph("comic")
-    graph.exports.append(
-        ExportNode(
-            export_id="export_comic",
-            scope="comic",
-            status="failed",
-            error="missing rendered pages: page_x",
-        )
-    )
-    _write_graph(project_dir, graph)
-    _write_onboarding(project_dir, {"projectScopes": ["comic"]})
-
-    payload = build_workspace_output("project_story_order", project_dir, _snapshot())
-
-    items = _items(payload)
-    # Comic-only project: the issue, and nothing else. No video deliverables,
-    # and no frame exports either — see the frame-render note below.
-    assert set(_scope_items(payload)) == {"comic-pages-zip", "comic-pdf"}
-    assert items["comic-pdf"]["available"] is False
-    assert items["comic-pdf"]["error"] == "missing rendered pages: page_x"
-    assert items["comic-pages-zip"]["error"] == "missing rendered pages: page_x"
-
-
-def test_comic_is_not_offered_frame_exports_it_can_never_render(tmp_path: Path) -> None:
-    """A comic renders no frame images, so both image deliverables are moot.
-
-    Its `pages` phase replaced beats and frames: the panels stay prose that the
-    page render consumes, and `FRAME_RENDER_SCOPES` excludes comic for exactly
-    that reason (it is also why a comic gets no Frames tab). Live on
-    2026-08-05, a comic with 11 drawn pages showed "Frame images + prompts ZIP"
-    and "Storyboard PDF" pending under an IMAGES heading, and no amount of
-    rendering could have resolved them.
-    """
-    project_dir = tmp_path / "comic_only"
-    _write_graph(project_dir, _story_order_graph("comic"))
-    _write_onboarding(project_dir, {"projectScopes": ["comic"]})
-
-    # `images=4` proves the gate is the scope, not an empty board: a comic
-    # authors frame records, it just never renders them.
-    payload = build_workspace_output("comic_only", project_dir, _snapshot(images=4))
-
-    assert _scope_forms(payload) == {"comic"}
-
-
-def test_a_scope_that_renders_frames_still_gets_the_image_exports(tmp_path: Path) -> None:
-    project_dir = tmp_path / "trailer_only"
-    _write_graph(project_dir, _story_order_graph("trailer"))
-    _write_onboarding(project_dir, {"projectScopes": ["trailer"]})
-
-    payload = build_workspace_output("trailer_only", project_dir, _snapshot(images=4))
-
-    items = _items(payload)
-    assert items["images-zip"]["available"] is True
-    assert items["images-zip"]["count"] == 4
-    assert items["storyboard-pdf"]["available"] is True
-
-
-def test_a_mix_that_ships_film_keeps_the_image_exports(tmp_path: Path) -> None:
-    # The comic lane adds its pages; it does not take the film lane's frames
-    # away, because that lane really does render them.
-    project_dir = tmp_path / "film_and_comic"
-    _write_graph(project_dir, _story_order_graph("film"))
-    _write_onboarding(project_dir, {"projectScopes": ["film", "comic"]})
-
-    payload = build_workspace_output("film_and_comic", project_dir, _snapshot(images=2))
-
-    assert _scope_forms(payload) == {"video", "images", "comic"}
-
-
-def test_the_pages_zip_is_served_per_request_once_pages_are_drawn(tmp_path: Path) -> None:
-    """It cannot depend on a stored artifact that will not fit.
-
-    A page renders at ~20 MB, so the export pass's upload of this archive hit
-    the 50 MB Storage cap and 413'd from about three pages up — which killed
-    the whole export, PDF included. Live on 2026-08-05 a 30-page issue shipped
-    its PDF and lost the zip to exactly that.
-    """
-    project_dir = tmp_path / "proj_comic"
-    graph = _story_order_graph("comic")
-    from pipeline.graph.v5.models import PageNode
-
-    graph.pages.append(
-        PageNode(
-            page_id="page_001",
-            scene_id="scene_1",
-            number=1,
-            media_artifact_id="comic/pages/page_001.png",
-            render_status="complete",
-        )
-    )
-    _write_graph(project_dir, graph)
-    _write_onboarding(project_dir, {"projectScopes": ["comic"]})
-
-    item = _items(build_workspace_output("proj_comic", project_dir, _snapshot()))["comic-pages-zip"]
-
-    assert item["count"] == 1
-    assert item["available"] is True
-    assert item["url"] == "/api/projects/proj_comic/comic/pages.zip"
 
 
 def test_story_atom_output_counts_pages_and_entities_without_graph_v5(tmp_path: Path) -> None:
@@ -479,80 +276,6 @@ def test_story_atom_output_exposes_an_explicit_degraded_preview(tmp_path: Path) 
     assert item["url"] == "/api/projects/proj_sa_preview/video/export.mp4?scope=film"
 
 
-def test_reference_deliverables_are_listed_for_every_scope(tmp_path: Path) -> None:
-    """Script, wiki and bible media are not the render stage's business.
-
-    They exist long before a clip does, and Output used to list neither them
-    nor itself until stage 6 — so a project sitting on a finished script, a
-    wiki and a full entity pass reported an Output tab with nothing in it.
-    """
-    for scope in ("film", "comic", "trailer", "short_story"):
-        project_dir = tmp_path / f"proj_{scope}"
-        _write_graph(project_dir, _story_order_graph("film" if scope == "short_story" else scope))
-        _write_onboarding(project_dir, {"projectScopes": [scope]})
-
-        payload = build_workspace_output(f"proj_{scope}", project_dir, _snapshot())
-
-        reference = {item["id"] for item in payload["outputs"] if item["form"] == "reference"}
-        assert reference == {"script-md", "wiki-pdf", "entities-zip"}
-
-
-def test_a_script_becomes_downloadable_as_soon_as_it_is_authored(tmp_path: Path) -> None:
-    project_dir = tmp_path / "proj"
-    _write_graph(project_dir, _story_order_graph("film"))
-    _write_onboarding(project_dir, {"projectScopes": ["film"]})
-
-    without = _items(build_workspace_output("proj", project_dir, _snapshot()))["script-md"]
-    assert without["available"] is False
-
-    snapshot = {**_snapshot(), "scriptText": "KAELIN: The bridges are dying."}
-    with_script = _items(build_workspace_output("proj", project_dir, snapshot))["script-md"]
-    assert with_script["available"] is True
-    assert with_script["url"] == "/api/projects/proj/script.md"
-
-
-def test_the_wiki_is_offered_once_story_atom_has_harvested_one(tmp_path: Path) -> None:
-    project_dir = tmp_path / "proj"
-    _write_graph(project_dir, _story_order_graph("film"))
-    _write_onboarding(project_dir, {"projectScopes": ["film"]})
-
-    assert _items(build_workspace_output("proj", project_dir, _snapshot()))["wiki-pdf"]["available"] is False
-
-    # package_wiki copies it to reports/<slug>_wiki.pdf.
-    _touch(project_dir, "reports/trace_wiki.pdf")
-    item = _items(build_workspace_output("proj", project_dir, _snapshot()))["wiki-pdf"]
-
-    assert item["available"] is True
-    assert item["url"].endswith("reports/trace_wiki.pdf")
-
-
-def test_bible_media_is_counted_off_the_states_that_hold_it(tmp_path: Path) -> None:
-    from pipeline.graph.v5.models import EntityState, LocationNode
-
-    project_dir = tmp_path / "proj"
-    graph = _story_order_graph("film")
-    # Media hangs off states, never off the entity node itself.
-    graph.locations.append(
-        LocationNode(
-            location_id="loc_bridge",
-            name="Last Living Bridge",
-            states=[
-                EntityState(
-                    state_id="dusk",
-                    reference_artifact_ids=["locations/primary/bridge.png"],
-                )
-            ],
-        )
-    )
-    _write_graph(project_dir, graph)
-    _write_onboarding(project_dir, {"projectScopes": ["film"]})
-
-    item = _items(build_workspace_output("proj", project_dir, _snapshot()))["entities-zip"]
-
-    assert item["count"] == 1
-    assert item["url"] == "/api/projects/proj/bible/entities.zip"
-
-
 def test_comic_export_rels_matches_only_export_naming(tmp_path: Path) -> None:
     assert comic_export_rels(tmp_path) == {"pagesZip": None, "pdf": None}
     _touch(tmp_path, "comic/export/project_demo_comic_pages.zip")
@@ -562,38 +285,6 @@ def test_comic_export_rels_matches_only_export_naming(tmp_path: Path) -> None:
         "pagesZip": "comic/export/project_demo_comic_pages.zip",
         "pdf": "comic/export/project_demo_comic.pdf",
     }
-
-
-def test_output_route_serves_read_model(tmp_path: Path) -> None:
-    project_dir = tmp_path / "project_story_order"
-    graph = _story_order_graph("film")
-    _write_graph(project_dir, graph)
-    _write_onboarding(project_dir, {"projectScopes": ["film"]})
-
-    async def workspace_snapshot(_project_id: str) -> dict[str, Any]:
-        return _snapshot(clips=1)
-
-    app = FastAPI()
-    app.include_router(
-        create_output_router(
-            OutputRouteDependencies(
-                assert_project=lambda _project_id: project_dir,
-                workspace_snapshot=workspace_snapshot,
-            )
-        )
-    )
-    response = TestClient(app).get("/api/projects/project_story_order/output")
-
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["projectId"] == "project_story_order"
-    assert payload["scopes"] == ["film"]
-    items = _items(payload)
-    assert items["clips-zip"]["available"] is True
-    assert items["film-final"]["available"] is True
-    assert items["film-final"]["url"] == (
-        "/api/projects/project_story_order/video/export.mp4?scope=film"
-    )
 
 
 def test_workspace_snapshot_reports_carry_comic_deliverables(tmp_path: Path) -> None:

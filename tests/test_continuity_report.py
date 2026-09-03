@@ -52,21 +52,6 @@ def test_per_call_report_dir_used_when_env_unset(tmp_path, monkeypatch):
     assert recs and recs[0]["frame_id"] == "f_001"
 
 
-def test_process_default_dir_used_when_env_and_per_call_unset(tmp_path, monkeypatch):
-    """GraphStore-style process default catches contacts with no project context."""
-    monkeypatch.delenv("MORPHEUSWIRE_CONTINUITY_REPORT_DIR", raising=False)
-    default_dir = tmp_path / "proj_default" / "logs"
-    set_default_report_dir(default_dir)
-    try:
-        record_contact(CP_CAMERA_FACING, frame_id="f_002", source=SRC_ENGINE,
-                       camera_facing="west")
-        assert (default_dir / "continuity_contacts.jsonl").exists()
-        recs = read_records(default_dir)
-        assert recs and recs[0]["frame_id"] == "f_002"
-    finally:
-        set_default_report_dir(None)
-
-
 def test_env_override_beats_per_call_and_default(tmp_path, monkeypatch):
     """Tests/harness env var keeps absolute precedence (existing contract)."""
     env_dir = tmp_path / "env"
@@ -84,16 +69,3 @@ def test_env_override_beats_per_call_and_default(tmp_path, monkeypatch):
         set_default_report_dir(None)
 
 
-def test_graph_store_sets_process_default(tmp_path, monkeypatch):
-    """GraphStore.__init__ is the choke point that turns logging on per project."""
-    monkeypatch.delenv("MORPHEUSWIRE_CONTINUITY_REPORT_DIR", raising=False)
-    set_default_report_dir(None)
-    try:
-        from pipeline.graph.store import GraphStore
-
-        GraphStore(tmp_path / "proj_x")
-        record_contact(CP_CAMERA_FACING, frame_id="f_004", source=SRC_ENGINE,
-                       camera_facing="south")
-        assert (tmp_path / "proj_x" / "logs" / "continuity_contacts.jsonl").exists()
-    finally:
-        set_default_report_dir(None)

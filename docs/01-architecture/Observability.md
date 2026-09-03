@@ -1,0 +1,51 @@
+---
+aliases: [observability, logging, tracing, alerts, events]
+tags: [type/concept, area/ops, project/morpheus-wire]
+updated: 2026-09-03
+source: core/logging.py · core/correlation.py · core/alerts.py · observability/* · persistence/pipeline_events.py
+---
+# Observability
+
+Three signals, one id. Every request and job carries a correlation id from the
+gateway through `morpheuswire_pipeline_events`, the job payload and the worker
+logs, so an operator can grep Railway stdout for one id and see the whole
+story.
+
+## Signals
+
+| Signal | Where | Retention |
+|---|---|---|
+| Structured JSON logs (`MORPHEUSWIRE_LOG_JSON=1`) | Railway stdout for `web` and `worker` | Railway log retention |
+| Pipeline events | `morpheuswire_pipeline_events` (level, event, job_key, phase, details, dedup, repeat_count) | trimmed by `trim_screenwire_pipeline_events()` |
+| Traces | OpenTelemetry spans from the gateway (`observability/otel_setup.py`); OTLP exporter when `OTEL_EXPORTER_OTLP_ENDPOINT` is set | exporter-dependent |
+| Health | `worker_health_signals` (heartbeat, breaker state, version, host, queue depth) and `GET /ready` per service | live table |
+| Alerts | `core/alerts.py` webhook (`MORPHEUSWIRE_ALERTS_WEBHOOK_URL`): stalled projects, circuit-breaker quarantine, repeated failures | dedup TTL |
+| Client errors | `POST /api/client-errors` → `morpheuswire_client_errors` | table |
+
+## Correlation
+
+`core/correlation.py` (moved out of the retired graph package on 2026-09-03):
+`new_correlation_id`, `bind_correlation_id`, `current_correlation_id`,
+`trace_fields`, `CorrelationLogFilter`, `install_correlation_log_filter`. The
+gateway owns trace context; a client `X-Correlation-ID` is never trusted.
+Every HTTP error body and every job row carries the id.
+
+## What to look at first
+
+1. `GET /version` — build sha, Story Atom pin match, service role.
+2. `worker_health_signals` — is a worker of the current deploy heartbeating?
+3. `morpheuswire_pipeline_jobs` for the project — status, attempt, `payload.failure_cause`, `payload.stderr_excerpt`.
+4. `morpheuswire_pipeline_events` filtered by `project_id` and level `error`.
+5. Railway logs filtered by the correlation id from step 3 or 4.
+
+Read-only queries are in [[Supabase Read-only Queries]]; the incident flow is in
+[[Incident Playbook]].
+
+## Removed on 2026-09-03
+
+The per-project SQLite "workflow ledger" (`observability/workflow_ledger.sqlite3`)
+stays in shadow mode as a local diagnostic only; its thirteen unwired Supabase
+mirror tables are dropped in WP-5. The mechanical-directional PDF debrief and
+the spatial audit reports went with the spatial lane.
+
+Related: [[Reliability Contract]] · [[Incident Playbook]] · [[Data Model]]

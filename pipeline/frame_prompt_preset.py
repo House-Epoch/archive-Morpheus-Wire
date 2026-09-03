@@ -1,4 +1,4 @@
-"""Frame still prompt presets (Morpheuswire.io.md frame_handler).
+"""Frame still prompt presets (docs/00-overview/Product Outline.md frame_handler).
 
 Every still: media style, then this hidden-instruction preset, then the
 authored frame slice. Spatial-on keeps the same still cardinality; optional

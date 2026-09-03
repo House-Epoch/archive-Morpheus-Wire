@@ -29,20 +29,8 @@ def _agent_lock(project_root: Path) -> threading.Lock:
         return lock
 
 
-# Legacy-manifest projects: the outline really is a markdown file and the
-# frame blocks really live in creative_output/manifest.md, so the text editors
-# are the right contact point.
-_LEGACY_GATE_SCOPE_HINTS = (
-    "Scope hints by gate: skeleton → outline/manifest text "
-    "(edit_skeleton_section, update_manifest_frame_blocks); "
-    "entity_review/references → cast/location/prop nodes and reference images "
-    "(update_graph_node, update_entity_reference_and_propagate); timeline → "
-    "frame images and prompts (edit_frame, regenerate_frame, "
-    "update_manifest_frame_blocks, update_entity_reference_and_propagate for "
-    "asset-look changes that span frames)."
-)
-
-# Direct-graph-v5: there is no outline_skeleton.md and no manifest.md to edit.
+# Story Atom is the only story model: there is no outline_skeleton.md and no
+# manifest.md to edit.
 # Pointing the agent at those tools is why a world-gate rename resolved
 # `loc_anvil_nine` and `cast_ines_varo` and then reported "no graph nodes,
 # manifest blocks, or frames were updated" — it had been told to reach for
@@ -65,19 +53,11 @@ _DIRECT_GRAPH_GATE_SCOPE_HINTS = (
 
 
 def _gate_scope_hints(project_root: Path) -> str:
-    """Which tool family this project's gate edits actually go through."""
-    try:
-        from pipeline.storyatom.agent_edit import is_story_atom_project
+    """Which tool family this project's gate edits actually go through.
 
-        if is_story_atom_project(project_root):
-            return _DIRECT_GRAPH_GATE_SCOPE_HINTS
-        from web.workspace_graph_v5 import project_is_direct_graph
-
-        if project_is_direct_graph(project_root):
-            return _DIRECT_GRAPH_GATE_SCOPE_HINTS
-    except Exception:  # noqa: BLE001 - an unreadable graph is treated as legacy
-        pass
-    return _LEGACY_GATE_SCOPE_HINTS
+    Every project that can open is Story Atom native, so there is one answer.
+    """
+    return _DIRECT_GRAPH_GATE_SCOPE_HINTS
 
 
 def _default_agent_factory(api_key: str, project_root: Path, repo_root: Path, skills_dir: Path) -> MorpheusAgent:

@@ -29,7 +29,6 @@ from persistence.media_branches import (
     read_branch,
     restore_branch,
 )
-from pipeline.ensemble.media_runtime import RENDER_OPERATIONS, EnsembleMediaRuntime
 from pipeline.handlers.base import adapt_input_for_model
 from pipeline.handlers.models import MODEL_ROUTES, RESOLUTION_SPECS
 from pipeline.media_style import MEDIA_STYLE_PREFIX, restyle_prompt
@@ -199,11 +198,6 @@ def test_restyle_prompt_pins_everything_except_the_medium() -> None:
     assert ANIME.lower() in prompt
     for pinned in ("composition", "identity", "pose", "wardrobe", "aspect ratio"):
         assert pinned in prompt
-
-
-def test_restyle_is_a_render_operation() -> None:
-    assert "restyle" in RENDER_OPERATIONS
-    assert hasattr(EnsembleMediaRuntime, "restyle_media")
 
 
 def test_the_restyle_job_re_renders_clips_along_the_same_dag(
@@ -431,18 +425,6 @@ def test_claimed_replay_finishes_restore_when_style_files_already_match(
 # ── crowds ───────────────────────────────────────────────────────────
 
 
-def _crowd_runtime(tmp_path: Path) -> EnsembleMediaRuntime:
-    runtime = object.__new__(EnsembleMediaRuntime)
-    graph = SimpleNamespace(
-        project=SimpleNamespace(media_style="live_clear", media_style_prefix=""),
-        world=SimpleNamespace(era="Ming dynasty", advancements=""),
-    )
-    runtime._graph = lambda: graph  # type: ignore[method-assign]
-    runtime._species_anatomy_line = lambda cast: ""  # type: ignore[method-assign]
-    runtime.project_dir = tmp_path  # type: ignore[attr-defined]
-    return runtime
-
-
 def _crowd() -> SimpleNamespace:
     return SimpleNamespace(
         cast_id="crd_patrons",
@@ -457,16 +439,6 @@ def _crowd() -> SimpleNamespace:
         age_ids=[],
         base_reference_artifact_id="",
     )
-
-
-def test_crowd_prompt_carries_every_detail_and_asks_for_a_group(tmp_path: Path) -> None:
-    prompt = _crowd_runtime(tmp_path)._crowd_prompt(_crowd())
-    assert prompt.startswith(MEDIA_STYLE_PREFIX["live_clear"].strip())
-    for detail in ("Pavilion patrons", "paying room", "human", "twenty or so", "silk robes"):
-        assert detail in prompt
-    # A crowd is a mass. Asking for full-body clarity per figure (as the cast
-    # lanes do) returns a line-up of individuals.
-    assert "no line-up" in prompt and "no hero figure" in prompt
 
 
 def test_crowd_plate_renders_on_nano_banana_2_lite_at_square() -> None:
@@ -491,60 +463,6 @@ def test_cast_input_route_override_is_ignored_when_unknown() -> None:
     assert "not_a_route" not in MODEL_ROUTES
 
 
-def test_cast_node_holds_the_plate_without_a_state(tmp_path: Path) -> None:
-    """The crowd fix: a render-inert stamp every tier can carry.
-
-    A mirror state would have worked too, and would have been wrong —
-    _ages_for_cast synthesizes an age shell from cast.states, so every crowd
-    would have started billing an age plate and a variant it has no use for.
-    """
-    from pipeline.graph.v5.models import CastNode
-
-    crowd = CastNode(cast_id="crd_patrons", tier="crowd")
-    assert crowd.states == [] and crowd.age_ids == []
-    crowd.base_reference_artifact_id = "cast/composites/crd_patrons_ref.png"
-    assert crowd.base_reference_artifact_id.endswith("crd_patrons_ref.png")
-
-
-def test_the_gate_and_the_studio_both_read_the_new_stamp() -> None:
-    from web.workspace_graph_v5 import cast_projection_first_reference
-    from web.workspace_progress_v5 import cast_reference_probe
-
-    item = {
-        "cast_id": "crd_patrons",
-        "tier": "crowd",
-        "states": [],
-        "base_reference_artifact_id": "cast/composites/crd_patrons_ref.png",
-    }
-    assert cast_projection_first_reference(item) == "cast/composites/crd_patrons_ref.png"
-    assert cast_reference_probe(item, ages_by_cast={}) is True
-
-
-def test_a_crowd_can_answer_the_reference_question_even_though_it_is_not_asked() -> None:
-    """The probe knows; the gate still skips crowds, on purpose.
-
-    Gating them would flip references_rendered false on every project rendered
-    before base_reference_artifact_id existed — their plates are real, and
-    stamped nowhere — walking a finished project's status backwards. The
-    exclusion is the compatibility shim, not the fix.
-    """
-    from web.workspace_progress_v5 import cast_reference_probe
-
-    # The probe can answer for an unstamped crowd...
-    assert cast_reference_probe({"cast_id": "crd_x", "tier": "crowd"}, ages_by_cast={}) is False
-    # ...and for a stamped one, which nothing but base_reference_artifact_id
-    # could do — a crowd has no states and no ages to carry the plate.
-    assert (
-        cast_reference_probe(
-            {
-                "cast_id": "crd_x",
-                "tier": "crowd",
-                "base_reference_artifact_id": "cast/composites/crd_x_ref.png",
-            },
-            ages_by_cast={},
-        )
-        is True
-    )
     # The gate itself still skips crowds:
     # tests/test_workspace_progress_v5.py::test_references_rendered_reads_v15_age_stamps
     # holds that line, with an unstamped crowd in the graph.
@@ -553,21 +471,3 @@ def test_a_crowd_can_answer_the_reference_question_even_though_it_is_not_asked()
 # ── extras ───────────────────────────────────────────────────────────
 
 
-def test_extras_keep_the_full_cast_reference_tree() -> None:
-    """`xtr_` is cast: same ages, same states, same render path.
-
-    Only `crd_` is stripped in translate. This asserts the asymmetry stays
-    exactly that narrow.
-    """
-    from pipeline.storyatom.translate import _cast_tier
-
-    assert _cast_tier(role="", branch="", name="", explicit="extra") == "extra"
-    assert _cast_tier(role="", branch="", name="", explicit="crowd") == "crowd"
-
-
-def test_extras_are_not_excluded_from_any_media_path() -> None:
-    from pipeline.graph.v5.models import CastNode
-
-    extra = CastNode(cast_id="xtra_boatman", tier="extra", age_ids=["age_adult"])
-    assert extra.tier == "extra"
-    assert extra.age_ids == ["age_adult"]

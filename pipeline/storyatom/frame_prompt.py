@@ -1,6 +1,6 @@
 """Assemble single-frame generation prompts from Story Atom frame detail.
 
-Product contract (Morpheuswire.io.md stage 4 / frame_handler, spatial-off):
+Product contract (docs/00-overview/Product Outline.md stage 4 / frame_handler, spatial-off):
 one cinematic still per SA event frame — never a multi-panel location grid
 and never the spatial six-camera ensemble.
 

@@ -52,7 +52,7 @@ if (-not (Test-Path -LiteralPath $storyAtomInit)) {
     Write-Host 'vendors/story_atom not initialized; running git submodule update --init vendors/story_atom ...'
     git -C $repo submodule update --init vendors/story_atom
     if (-not (Test-Path -LiteralPath $storyAtomInit)) {
-        throw 'vendors/story_atom is still empty after submodule init. See docs/VENDORS.md (private repo access required).'
+        throw 'vendors/story_atom is still empty after submodule init. See docs/01-architecture/Story Atom Runner.md (private repo access required).'
     }
 }
 

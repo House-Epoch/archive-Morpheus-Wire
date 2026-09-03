@@ -144,342 +144,6 @@ def _artifact_fields(
     return fields
 
 
-def derive_production_state_from_v5(graph: dict[str, Any]) -> dict[str, Any]:
-    """Extract Morpheus-owned render facts from one retired v5 payload.
-
-    This is a migration reader, not a workspace projection. It copies paths,
-    statuses, storage pointers, and style while leaving authored prose and
-    relationships in Story Atom.
-    """
-    state = empty_state()
-    if not isinstance(graph, dict) or int(graph.get("schema_version") or 0) != 5:
-        return state
-
-    project = graph.get("project") if isinstance(graph.get("project"), dict) else {}
-    style = str(project.get("media_style") or "").strip()
-    style_prefix = str(project.get("media_style_prefix") or "").strip()
-    state["media_style"] = style
-    state["media_style_prefix"] = style_prefix
-
-    def _stamp(cid: Any, **fields: Any) -> None:
-        key = str(cid or "").strip()
-        if not key:
-            return
-        existing = get_artifact(state, key)
-        merged = {
-            name: value
-            for name, value in fields.items()
-            if value not in (None, "")
-        }
-        # Specific age/state rows are visited before denormalized cast mirrors.
-        # Never let a mirror's base composite replace a state image.
-        for name, value in existing.items():
-            if value not in (None, "", [], {}):
-                merged[name] = value
-        stamp_artifact(state, key, **merged)
-
-    for age in graph.get("ages") or []:
-        if not isinstance(age, dict):
-            continue
-        age_cid = str(age.get("source_age_id") or age.get("age_id") or "").strip()
-        artifact = _first_artifact(age.get("reference_artifact_ids"))
-        _stamp(
-            age_cid,
-            **_artifact_fields(
-                kind="cast_age",
-                artifact=artifact,
-                status=age.get("status"),
-                storage_object_path=age.get("storage_object_path"),
-                storage_bucket=age.get("storage_bucket"),
-                style=style,
-                style_prefix=style_prefix,
-                translated_v5_id=str(age.get("age_id") or "").strip(),
-                cast_id=str(age.get("cast_id") or "").strip(),
-            ),
-        )
-        for item in age.get("states") or []:
-            if not isinstance(item, dict):
-                continue
-            state_cid = str(item.get("state_id") or "").strip()
-            state_artifact = _first_artifact(item.get("reference_artifact_ids"))
-            _stamp(
-                state_cid,
-                **_artifact_fields(
-                    kind="cast_state",
-                    artifact=state_artifact,
-                    status=item.get("status"),
-                    storage_object_path=item.get("storage_object_path"),
-                    storage_bucket=item.get("storage_bucket"),
-                    style=style,
-                    style_prefix=style_prefix,
-                    cast_id=str(age.get("cast_id") or "").strip(),
-                    age_id=age_cid,
-                ),
-            )
-
-    for cast in graph.get("cast") or []:
-        if not isinstance(cast, dict):
-            continue
-        cast_cid = str(cast.get("cast_id") or "").strip()
-        artifact = str(
-            cast.get("base_reference_artifact_id")
-            or cast.get("uploaded_base_identity")
-            or ""
-        ).strip()
-        if not artifact:
-            for item in cast.get("states") or []:
-                if isinstance(item, dict):
-                    artifact = _first_artifact(item.get("reference_artifact_ids"))
-                    if artifact:
-                        break
-        if not artifact:
-            for age in graph.get("ages") or []:
-                if not isinstance(age, dict) or str(age.get("cast_id") or "") != cast_cid:
-                    continue
-                artifact = _first_artifact(age.get("reference_artifact_ids"))
-                if artifact:
-                    break
-        _stamp(
-            cast_cid,
-            **_artifact_fields(
-                kind="cast",
-                artifact=artifact,
-                status=cast.get("composite_status") or cast.get("status"),
-                storage_object_path=cast.get("storage_object_path"),
-                storage_bucket=cast.get("storage_bucket"),
-                style=style,
-                style_prefix=style_prefix,
-            ),
-        )
-        for item in cast.get("states") or []:
-            if not isinstance(item, dict):
-                continue
-            _stamp(
-                item.get("state_id"),
-                **_artifact_fields(
-                    kind="cast_state",
-                    artifact=_first_artifact(item.get("reference_artifact_ids")),
-                    status=item.get("status"),
-                    storage_object_path=item.get("storage_object_path"),
-                    storage_bucket=item.get("storage_bucket"),
-                    style=style,
-                    style_prefix=style_prefix,
-                    cast_id=cast_cid,
-                    age_id=str(item.get("age_id") or "").strip(),
-                ),
-            )
-
-    for collection in ("locations", "sublocations"):
-        for location in graph.get(collection) or []:
-            if not isinstance(location, dict):
-                continue
-            cid = str(location.get("location_id") or "").strip()
-            spatial = (
-                location.get("spatial")
-                if isinstance(location.get("spatial"), dict)
-                else {}
-            )
-            grid_artifacts = [
-                str(item).strip()
-                for item in spatial.get("grid_artifact_ids") or []
-                if str(item or "").strip()
-            ]
-            direction_variants: dict[str, dict[str, Any]] = {}
-            view_assets: list[str] = []
-            for view in location.get("camera_views") or []:
-                if not isinstance(view, dict):
-                    continue
-                rel = str(view.get("asset_path") or "").strip()
-                if not rel:
-                    continue
-                view_assets.append(rel)
-                stem = Path(rel).stem
-                prefix = f"{cid}_"
-                if stem.startswith(prefix):
-                    cell = stem[len(prefix) :]
-                    if cell and cell not in {"grid", "primary", "ref"}:
-                        direction_variants.setdefault(cell, {"media_path": rel})
-            artifact = str(location.get("uploaded_base_identity") or "").strip()
-            if not artifact:
-                artifact = (grid_artifacts or view_assets or [""])[0]
-            _stamp(
-                cid,
-                **_artifact_fields(
-                    kind="location",
-                    artifact=artifact,
-                    status=location.get("image_status") or location.get("status"),
-                    storage_object_path=location.get("storage_object_path"),
-                    storage_bucket=location.get("storage_bucket"),
-                    style=style,
-                    style_prefix=style_prefix,
-                    grid_artifact_ids=grid_artifacts,
-                    direction_variants=direction_variants,
-                    camera_views=[
-                        dict(item)
-                        for item in location.get("camera_views") or []
-                        if isinstance(item, dict)
-                    ],
-                ),
-            )
-
-    for prop in graph.get("props") or []:
-        if not isinstance(prop, dict):
-            continue
-        prop_cid = str(prop.get("prop_id") or "").strip()
-        artifact = str(
-            prop.get("base_reference_artifact_id")
-            or prop.get("uploaded_base_identity")
-            or ""
-        ).strip()
-        if not artifact:
-            for item in prop.get("states") or []:
-                if isinstance(item, dict):
-                    artifact = _first_artifact(item.get("reference_artifact_ids"))
-                    if artifact:
-                        break
-        _stamp(
-            prop_cid,
-            **_artifact_fields(
-                kind="prop",
-                artifact=artifact,
-                status=prop.get("image_status") or prop.get("status"),
-                storage_object_path=prop.get("storage_object_path"),
-                storage_bucket=prop.get("storage_bucket"),
-                style=style,
-                style_prefix=style_prefix,
-            ),
-        )
-        for item in prop.get("states") or []:
-            if not isinstance(item, dict):
-                continue
-            _stamp(
-                item.get("state_id"),
-                **_artifact_fields(
-                    kind="prop_state",
-                    artifact=_first_artifact(item.get("reference_artifact_ids")),
-                    status=item.get("status"),
-                    storage_object_path=item.get("storage_object_path"),
-                    storage_bucket=item.get("storage_bucket"),
-                    style=style,
-                    style_prefix=style_prefix,
-                    prop_id=prop_cid,
-                ),
-            )
-
-    for frame in graph.get("frames") or []:
-        if not isinstance(frame, dict):
-            continue
-        artifact = str(frame.get("image_artifact_id") or "").strip()
-        _stamp(
-            frame.get("frame_id"),
-            **_artifact_fields(
-                kind="image",
-                artifact=artifact,
-                status=frame.get("render_status") or frame.get("status"),
-                storage_object_path=frame.get("storage_object_path"),
-                storage_bucket=frame.get("storage_bucket"),
-                style=style,
-                style_prefix=style_prefix,
-                frame_qc=(
-                    dict(frame["frame_qc"])
-                    if isinstance(frame.get("frame_qc"), dict)
-                    else {}
-                ),
-            ),
-        )
-
-    for clip in graph.get("video_clips") or []:
-        if not isinstance(clip, dict):
-            continue
-        frame_cid = str(clip.get("hero_frame_id") or "").strip()
-        artifact = str(clip.get("video_artifact_id") or "").strip()
-        _stamp(
-            f"video_{frame_cid}" if frame_cid else "",
-            **_artifact_fields(
-                kind="video",
-                artifact=artifact,
-                status=clip.get("status"),
-                storage_object_path=(
-                    clip.get("storage_object_path")
-                    or clip.get("video_storage_object_path")
-                ),
-                storage_bucket=(
-                    clip.get("storage_bucket")
-                    or clip.get("video_storage_bucket")
-                ),
-                style=style,
-                style_prefix=style_prefix,
-                video=True,
-                picture_cid=frame_cid,
-            ),
-        )
-
-    for page in graph.get("pages") or []:
-        if not isinstance(page, dict):
-            continue
-        artifact = str(
-            page.get("media_artifact_id")
-            or page.get("image_artifact_id")
-            or ""
-        ).strip()
-        _stamp(
-            page.get("page_id"),
-            **_artifact_fields(
-                kind="comic_page",
-                artifact=artifact,
-                status=page.get("render_status") or page.get("status"),
-                storage_object_path=page.get("storage_object_path"),
-                storage_bucket=page.get("storage_bucket"),
-                style=style,
-                style_prefix=style_prefix,
-            ),
-        )
-
-    state["meta"] = {
-        "backfilled_from": "graph/narrative_graph.v5.json",
-        "artifact_count": len(state["artifacts"]),
-    }
-    return state
-
-
-def backfill_production_state_from_v5(
-    project_dir: Path | str,
-    *,
-    write: bool = True,
-) -> dict[str, Any]:
-    """Create production state once for a project that still has graph-v5."""
-    root = Path(project_dir)
-    existing = _load_state_file(production_state_path(root))
-    if existing is not None:
-        return existing
-    graph_path = root / "graph" / "narrative_graph.v5.json"
-    if not graph_path.is_file():
-        return empty_state()
-    try:
-        graph = json.loads(graph_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-        LOGGER.warning(
-            "production_state_backfill_graph_unreadable path=%s error=%s: %s",
-            graph_path,
-            type(exc).__name__,
-            exc,
-        )
-        return empty_state()
-    state = derive_production_state_from_v5(graph)
-    if write and state.get("artifacts"):
-        try:
-            save_production_state(root, state)
-        except OSError as exc:
-            # A read-only replica can still serve the derived state for this
-            # request. The asset overlay will retry the durable write later.
-            LOGGER.warning(
-                "production_state_backfill_write_failed path=%s error=%s",
-                root,
-                exc,
-            )
-    return state
-
-
 def load_production_state(project_dir: Path | str) -> dict[str, Any]:
     root = Path(project_dir)
     state = _load_state_file(production_state_path(root))
@@ -505,16 +169,10 @@ def load_production_state(project_dir: Path | str) -> dict[str, Any]:
                     exc_info=True,
                 )
         return state
-    # Story Atom projects start with an empty Morpheus overlay. Never seed
-    # their live production state from the retired translated graph merely
-    # because a migration-era v5 file still happens to be on disk.
-    from pipeline.storyatom.v15_graph import find_sandbox_dir
-
-    if find_sandbox_dir(root) is not None:
-        return empty_state()
-    # Reads may run on a read-only web replica. Derive in memory here; the
-    # asset-index overlay owns the one-time legacy backfill and Storage sync.
-    return backfill_production_state_from_v5(root, write=False)
+    # A project without production state has rendered nothing yet. The v5
+    # backfill that used to seed this from a translated graph was retired on
+    # 2026-09-03 (ADR-001).
+    return empty_state()
 
 
 _DIALOGUE_REVIEW_STATUSES = {
@@ -562,7 +220,7 @@ def reconcile_dialogue_audits(project_dir: Path | str, state: dict[str, Any]) ->
         transcript_failed = bool(last.get("transcription_failed"))
         is_green = bool(completion.get("is_green"))
         # The audit is evidence about the spoken performance, and it is
-        # advisory (docs/Architecture/PIPELINE_RELIABILITY.md rule 2): a
+        # advisory (docs/01-architecture/Reliability Contract.md rule 2): a
         # non-green audit keeps the durable clip delivered and attaches the
         # verdict as a warning instead of parking the clip in a review state
         # that held the whole project at generating_video.
@@ -1361,7 +1019,7 @@ def stamp_indexed_asset(
         # Hydrated replicas created before dialogue reconciliation can retain a
         # stale ``status=complete`` alongside the newer dialogue verdict. An
         # indexed MP4 proves availability, not that its authored line fits.
-        # The verdict is advisory (docs/Architecture/PIPELINE_RELIABILITY.md
+        # The verdict is advisory (docs/01-architecture/Reliability Contract.md
         # rule 2): the delivered clip carries it as a warning. Legacy rows that
         # still say ``dialogue_incomplete`` are lifted the same way so an old
         # project stops being held at generating_video by them.
@@ -1414,8 +1072,6 @@ __all__ = [
     "production_state_path",
     "empty_state",
     "load_production_state",
-    "derive_production_state_from_v5",
-    "backfill_production_state_from_v5",
     "save_production_state",
     "reconcile_dialogue_audits",
     "get_artifact",

@@ -44,33 +44,11 @@ class SidecarReviewRuntime:
         )
 
     def review_finalization_deps(self) -> _review_finalization.ReviewFinalizationDependencies:
-        def _graph_store_factory(project_dir: Path) -> Any:
-            from pipeline.graph.store import GraphStore
-
-            return GraphStore(project_dir)
-
-        def _reference_image_collector_factory(graph: Any, project_dir: Path) -> Any:
-            from pipeline.graph.reference_collector import ReferenceImageCollector
-
-            return ReferenceImageCollector(graph, project_dir)
-
-        def _save_graph_projection(graph: Any, project_dir: Path, *, store: Any) -> None:
-            from pipeline.graph.runtime_state import save_graph_projection
-
-            save_graph_projection(graph, project_dir, store=store)
-
         return _review_finalization.ReviewFinalizationDependencies(
             project_dir=self.project_dir(),
-            skills_dir=self.skills_dir,
-            app_dir=self.app_dir,
             load_review_entity_changes=self.load_review_entity_changes,
             load_pipeline_invalidations=self.load_pipeline_invalidations,
-            graph_store_factory=_graph_store_factory,
-            reference_image_collector_factory=_reference_image_collector_factory,
-            save_graph_projection=_save_graph_projection,
-            current_run_id=self.current_run_id,
             clear_review_entity_changes=self.clear_review_entity_changes,
-            run_project_script=self.run_project_script,
         )
 
     async def finalize_review_and_resume_phase4(self, job: dict[str, Any] | None = None) -> None:

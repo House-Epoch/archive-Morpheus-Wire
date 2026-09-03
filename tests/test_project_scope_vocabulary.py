@@ -17,7 +17,6 @@ from pathlib import Path
 
 import pytest
 
-from pipeline.graph.v5.models import ProjectNode
 from pipeline.project_runtime_config import (
     RESERVED_PROJECT_SCOPES,
     SELECTABLE_PROJECT_SCOPES,
@@ -136,32 +135,8 @@ def test_the_shot_scopes_keep_the_live_action_default() -> None:
         assert default_media_style_for_scope(scope) == DEFAULT_MEDIA_STYLE
 
 
-def test_reserved_scopes_still_load_on_a_stored_graph() -> None:
-    # Why they are not simply deleted: `ProjectNode.scope` already admits them
-    # and graphs on disk may carry one. Dropping the value from the Literal
-    # would fail validation on load — worse than an unused name.
-    for scope in RESERVED_PROJECT_SCOPES:
-        node = ProjectNode(project_id="p1", scope=scope)
-        assert node.scope == scope
-
-
-def test_every_supported_scope_is_a_value_the_graph_model_admits() -> None:
-    for scope in SUPPORTED_PROJECT_SCOPES:
-        assert ProjectNode(project_id="p1", scope=scope).scope == scope
-
-
-def test_the_graph_model_admits_nothing_beyond_the_supported_set() -> None:
-    annotation = ProjectNode.model_fields["scope"].annotation
-    from typing import get_args
-
-    assert set(get_args(annotation)) == set(SUPPORTED_PROJECT_SCOPES)
-
-
 def test_selectable_and_reserved_do_not_overlap() -> None:
     assert not (SELECTABLE_PROJECT_SCOPES & RESERVED_PROJECT_SCOPES)
     assert SUPPORTED_PROJECT_SCOPES == SELECTABLE_PROJECT_SCOPES | RESERVED_PROJECT_SCOPES
 
 
-def test_an_unsupported_scope_is_rejected_rather_than_stored() -> None:
-    with pytest.raises(Exception):
-        ProjectNode(project_id="p1", scope="podcast")

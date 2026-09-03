@@ -182,22 +182,3 @@ def test_a_failed_edit_leaves_the_graph_intact(tmp_path: Path) -> None:
     assert path.read_text(encoding="utf-8") == before
 
 
-def test_native_create_patch_delete_never_mutates_v5(tmp_path: Path, monkeypatch) -> None:
-    from web.workspace_graph import create_graph_node, delete_graph_node, patch_graph_node
-
-    project = tmp_path / "proj"
-    _write(project, "project_graph.json", _nodes())
-    v5 = project / "graph" / "narrative_graph.v5.json"
-    v5.parent.mkdir(parents=True)
-    v5.write_text('{"sentinel":"legacy"}', encoding="utf-8")
-    monkeypatch.setattr("web.workspace_graph.schedule_graph_persistence", lambda *_a, **_k: None)
-
-    updated = patch_graph_node(project, "cast", "cast_lira", {"name": "Captain Lira"})
-    created = create_graph_node(project, "location", {"name": "North Pier"})
-    delete_graph_node(project, "location", created["cid"])
-
-    assert updated["name"] == "Captain Lira"
-    sa = open_story_atom_graph(project)
-    assert sa.node("cast_lira")["name"] == "Captain Lira"
-    assert sa.node(created["cid"]) is None
-    assert v5.read_text(encoding="utf-8") == '{"sentinel":"legacy"}'

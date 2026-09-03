@@ -15,25 +15,6 @@ def test_workspace_api_reexports_project_summary_helpers_for_compatibility():
     assert workspace_api._project_selection_description is workspace_project_summary._project_selection_description
 
 
-def test_project_selection_description_prefers_graph_world_then_bible_then_onboarding(tmp_path):
-    _write_json(
-        tmp_path / "graph" / "narrative_graph.json",
-        {"world": {"world_description": "A lunar city.", "culture": "Guild-run."}},
-    )
-    assert workspace_project_summary._project_selection_description(tmp_path, {"extraDetails": "Fallback"}) == (
-        "A lunar city. Guild-run."
-    )
-
-    (tmp_path / "graph" / "narrative_graph.json").unlink()
-    _write_json(tmp_path / "bible" / "bible_summary.json", {"story_premise": "A courier changes sides."})
-    assert workspace_project_summary._project_selection_description(tmp_path, {"extraDetails": "Fallback"}) == (
-        "A courier changes sides."
-    )
-
-    (tmp_path / "bible" / "bible_summary.json").unlink()
-    assert workspace_project_summary._project_selection_description(tmp_path, {"extraDetails": "Fallback"}) == "Fallback"
-
-
 def test_build_project_summary_uses_manifest_name_and_cover_meta(tmp_path):
     _write_json(tmp_path / "reports" / "project_cover_meta.json", {"summary": "Cover summary."})
     manifest = {

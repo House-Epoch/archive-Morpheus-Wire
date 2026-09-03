@@ -13,11 +13,9 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from pipeline.ensemble.media_runtime import EnsembleMediaRuntime
 from pipeline.handlers.models import MODEL_ROUTES
 from pipeline.media.items import expected_items
 from pipeline.media_style import MEDIA_STYLE_PREFIX
-from pipeline.storyatom.entity_hydrate import hydrate_entities_from_storyatom
 from pipeline.storyatom.graph_handle import StoryAtomGraph
 
 
@@ -65,56 +63,6 @@ def _people_nodes() -> list[dict]:
     ]
 
 
-def test_hydrate_adds_extras_even_when_featured_cast_already_exist(tmp_path: Path) -> None:
-    """Live orchid: v5 already had featured cast, so backfill used to no-op."""
-    from pipeline.graph.v5.models import CastNode
-
-    project = _sa_project(tmp_path, _people_nodes())
-    graph = SimpleNamespace(
-        cast=[
-            CastNode(
-                cast_id="cast_mei",
-                name="Mei",
-                role="protagonist",
-                description="the florist",
-            )
-        ],
-        ages=[],
-        locations=[],
-        props=[],
-    )
-
-    added = hydrate_entities_from_storyatom(graph, project)
-
-    ids = [node.cast_id for node in graph.cast]
-    assert "cast_mei" in ids
-    assert "xtr_shop_boy" in ids
-    assert "crd_market_crowd" in ids
-    assert added["extras"] == 1
-    assert added["crowds"] == 1
-    assert added["cast"] == 0
-
-
-def test_hydrate_puts_extras_and_crowds_on_graph_cast(tmp_path: Path) -> None:
-    project = _sa_project(tmp_path, _people_nodes())
-    graph = SimpleNamespace(cast=[], ages=[], locations=[], props=[])
-
-    added = hydrate_entities_from_storyatom(graph, project)
-
-    ids = [node.cast_id for node in graph.cast]
-    assert ids == ["cast_mei", "xtr_shop_boy", "crd_market_crowd"]
-    extra = next(node for node in graph.cast if node.cast_id == "xtr_shop_boy")
-    crowd = next(node for node in graph.cast if node.cast_id == "crd_market_crowd")
-    assert extra.tier == "extra"
-    assert extra.description.startswith("a thin boy")
-    assert crowd.tier == "crowd"
-    assert crowd.genotype.get("how_many") == "a few dozen"
-    assert added["cast"] == 1
-    assert added["extras"] == 1
-    assert added["crowds"] == 1
-    assert added["ages"] == 1
-
-
 def test_spend_prices_extra_like_cast_and_crowd_as_one_plate(tmp_path: Path) -> None:
     project = _sa_project(tmp_path, _people_nodes())
     sa = StoryAtomGraph.open(project)
@@ -147,36 +95,6 @@ def test_crowd_stray_ages_are_not_priced(tmp_path: Path) -> None:
     items = expected_items(sa, "references")
     assert "reference:crowd:crd_market_crowd" in items
     assert "reference:cast_age:age_crowd_adult" not in items
-
-
-def _extra_runtime(tmp_path: Path) -> EnsembleMediaRuntime:
-    runtime = object.__new__(EnsembleMediaRuntime)
-    graph = SimpleNamespace(
-        project=SimpleNamespace(media_style="live_clear", media_style_prefix=""),
-        world=SimpleNamespace(era="", advancements=""),
-    )
-    runtime._graph = lambda: graph  # type: ignore[method-assign]
-    runtime._species_anatomy_line = lambda cast: ""  # type: ignore[method-assign]
-    runtime.project_dir = tmp_path  # type: ignore[attr-defined]
-    return runtime
-
-
-def test_extra_prompt_uses_cast_path_and_keeps_appearance(tmp_path: Path) -> None:
-    extra = SimpleNamespace(
-        cast_id="xtr_shop_boy",
-        name="shop boy",
-        role="counter extra",
-        description="a thin boy in a faded indigo apron, sleeves rolled",
-        species="",
-        tier="extra",
-        genotype={},
-        phenotype={},
-    )
-    prompt = _extra_runtime(tmp_path)._cast_prompt(extra, kind="base")
-    assert prompt.startswith(MEDIA_STYLE_PREFIX["live_clear"].strip())
-    assert "faded indigo apron" in prompt
-    assert "safe undergarments" not in prompt
-    assert "Identity pass only" not in prompt
 
 
 def test_crowd_base_uses_nano_banana_2_lite() -> None:

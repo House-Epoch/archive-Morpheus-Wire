@@ -25,7 +25,6 @@ from pathlib import Path
 import pytest
 
 from core.visual_references import IMAGE_SUFFIXES, apply_visual_references_to_onboarding
-from pipeline.ensemble.runner import EnsemblePipeline, _declared_text_sources
 from pipeline.source_normalization import (
     NON_TEXT_SOURCE_SUFFIXES,
     is_text_source_document,
@@ -100,54 +99,6 @@ def test_read_source_document_text_reports_undecodable_text_file(tmp_path: Path)
     assert "0x89" in message
 
 
-def test_onboarding_declares_images_alongside_story_documents(tmp_path: Path) -> None:
-    """Link 1: this is why phase 0 ever saw a PNG. Guards the real coupling."""
-    project = tmp_path / "project"
-    _write_png(project / "source_files" / "hero_ref.png")
-    (project / "source_files" / "story.md").write_text("A story.\n", encoding="utf-8")
-
-    onboarding: dict = {"sourceFiles": ["source_files/story.md"]}
-    apply_visual_references_to_onboarding(
-        project,
-        onboarding,
-        [{"path": "source_files/hero_ref.png", "label": "Hero", "type": "cast"}],
-    )
-
-    declared = onboarding["sourceFiles"]
-    assert "source_files/hero_ref.png" in declared, (
-        "visual reference images are expected to ride in sourceFiles -- "
-        "if this changes, the phase 0 filter may no longer be needed"
-    )
-    # ...and the phase 0 narrowing drops exactly the image.
-    text_sources = _declared_text_sources(onboarding)
-    assert "source_files/hero_ref.png" not in text_sources
-    assert "source_files/story.md" in text_sources
-    # The generated markdown index is text and stays a readable source.
-    assert "source_files/visual_references.md" in text_sources
-
-
-def test_declared_text_sources_drops_binary_and_blank_entries() -> None:
-    config = {
-        "sourceFiles": [
-            "source_files/story.md",
-            "source_files/ref.png",
-            "source_files/clip.mp4",
-            "   ",
-            "source_files\\notes.txt",
-        ]
-    }
-    assert _declared_text_sources(config) == [
-        "source_files/story.md",
-        "source_files/notes.txt",
-    ]
-
-
-def test_declared_text_sources_tolerates_missing_and_malformed() -> None:
-    assert _declared_text_sources({}) == []
-    assert _declared_text_sources({"sourceFiles": None}) == []
-    assert _declared_text_sources({"sourceFiles": "source_files/story.md"}) == []
-
-
 def _seed_project(tmp_path: Path, *, source_files: list[str]) -> Path:
     project = tmp_path / "project"
     source_dir = project / "source_files"
@@ -176,60 +127,3 @@ def _seed_project(tmp_path: Path, *, source_files: list[str]) -> Path:
     return project
 
 
-def test_phase0_freeze_survives_a_declared_visual_reference_image(tmp_path: Path) -> None:
-    """The Interknotted stall itself: phase 0 used to die here with 0x89."""
-    project = _seed_project(
-        tmp_path,
-        source_files=["source_files/pitch.md", "source_files/hero_ref.png"],
-    )
-
-    EnsemblePipeline(project).phase0_freeze_sources()
-
-    freeze = json.loads(
-        (project / "source_files" / "source_freeze.v1.json").read_text(encoding="utf-8")
-    )
-    frozen_paths = [item["sourcePath"] for item in freeze["sources"]]
-    # The image stays in the frozen set (it normalizes to empty text) so the
-    # freeze/declaration equality check keeps holding for projects frozen by
-    # earlier builds.
-    assert frozen_paths == ["source_files/pitch.md", "source_files/hero_ref.png"]
-
-
-def test_phase0_freeze_survives_a_non_image_binary_upload(tmp_path: Path) -> None:
-    """`concept.py` appends EVERY upload, so .heic/.mp4/.zip land here too."""
-    project = _seed_project(tmp_path, source_files=["source_files/pitch.md", "source_files/from_phone.heic"])
-    _write_png(project / "source_files" / "from_phone.heic")
-
-    EnsemblePipeline(project).phase0_freeze_sources()
-
-    freeze = json.loads(
-        (project / "source_files" / "source_freeze.v1.json").read_text(encoding="utf-8")
-    )
-    assert [item["sourcePath"] for item in freeze["sources"]] == [
-        "source_files/pitch.md",
-        "source_files/from_phone.heic",
-    ]
-
-
-def test_resume_agrees_with_the_frozen_set(tmp_path: Path) -> None:
-    """Resume compares the frozen set against the declaration -- they must agree."""
-    project = _seed_project(
-        tmp_path,
-        source_files=["source_files/pitch.md", "source_files/hero_ref.png"],
-    )
-    EnsemblePipeline(project).phase0_freeze_sources()
-
-    resumed = EnsemblePipeline(project)
-    resumed.load_existing()
-
-    assert sorted(source.name for source in resumed.sources.values()) == [
-        "hero_ref.png",
-        "pitch.md",
-    ]
-
-
-def test_phase0_freeze_rejects_an_image_only_declaration(tmp_path: Path) -> None:
-    project = _seed_project(tmp_path, source_files=["source_files/hero_ref.png"])
-
-    with pytest.raises(ValueError, match="no readable narrative source"):
-        EnsemblePipeline(project).phase0_freeze_sources()

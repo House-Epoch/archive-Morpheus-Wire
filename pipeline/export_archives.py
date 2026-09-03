@@ -2,8 +2,8 @@
 
 One zip-assembly path serves both delivery surfaces: the Studio web routes
 (which read assets from the local project dir with a Supabase storage
-fallback) and the terminal envelope (which walks the project dir / graph-v5
-directly, no web stack). Partial archives are never silent — every archive
+fallback) and the terminal envelope (which walks the project dir and the
+Story Atom graph directly, no web stack). Partial archives are never silent — every archive
 embeds an index JSON recording each missing entry, and ``strict`` assembly
 deletes the archive and raises instead of shipping a partial.
 """
@@ -20,11 +20,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from pipeline.ensemble.media_plan import (
-    narrative_beat_order,
-    timeline_selected_frame_ids,
-)
-from pipeline.graph.v5.models import NarrativeGraphV5, PageNode
+from pipeline.storyatom.graph_handle import StoryAtomGraph, open_story_atom_graph
+from pipeline.storyatom.production_state import get_artifact
 
 
 class ExportArchiveError(RuntimeError):
@@ -406,7 +403,7 @@ def write_frame_storyboard_pdf(
     return pdf_path
 
 
-# ── graph-v5 walkers (CLI/testbed parity with the web zip routes) ────────────
+# -- Story Atom walkers (CLI/testbed parity with the web zip routes) ---------
 
 
 def _entry_ext(source_rel: str | None, allowed: frozenset[str], default: str) -> str:
@@ -414,69 +411,80 @@ def _entry_ext(source_rel: str | None, allowed: frozenset[str], default: str) ->
     return ext if ext in allowed else default
 
 
-def frame_image_entries(graph: NarrativeGraphV5) -> list[ArchiveEntry]:
-    """Timeline-curated frame images in story order."""
-    frames = {frame.frame_id: frame for frame in graph.frames}
+def _sa_text(value: Any) -> str:
+    return str(value or "").strip()
+
+
+def _sa_label(row: dict[str, Any], fallback: str = "") -> str:
+    for key in ("name", "label", "title", "display_name"):
+        text = _sa_text(row.get(key))
+        if text:
+            return text
+    return _sa_text(row.get("cid")) or fallback
+
+
+def frame_image_entries(graph: StoryAtomGraph) -> list[ArchiveEntry]:
+    """Rendered picture units in delivery order.
+
+    Story Atom authors the delivery order onto the picture itself, so there is
+    no separate timeline curation to read: a picture that carries a durable
+    image is a picture the archive ships.
+    """
     entries: list[ArchiveEntry] = []
     index = 0
-    for beat in narrative_beat_order(graph):
-        # Read BOTH slot representations: curation may write `frame_ids`
-        # rather than `frames`, and reading only `frames` silently exported an
-        # empty frames/ directory (see media_plan.timeline_selected_frame_ids).
-        for frame_id in timeline_selected_frame_ids(beat):
-            frame = frames.get(frame_id)
-            if frame is None:
-                continue
-            index += 1
-            source_rel = frame.image_artifact_id or None
-            ext = _entry_ext(source_rel, IMAGE_EXTENSIONS, ".png")
-            entry_name = (
-                f"frames/{index:03d}_"
-                f"{zip_safe_name(frame.frame_id, f'frame_{index:03d}')}{ext}"
-            )
-            prompt_name = frame_prompt_entry_name(entry_name)
-            entries.append(
-                ArchiveEntry(
-                    entry_name=entry_name,
-                    source_rel=source_rel,
-                    row={
-                        "sequence": index,
-                        "frameId": frame.frame_id,
-                        "sceneId": frame.scene_id,
-                        "beatId": frame.beat_id,
-                        "cameraRole": frame.camera.role if frame.camera else "",
-                        "imagePath": None,
-                        "promptPath": prompt_name,
-                        "sourceImageRel": source_rel,
+    for picture in graph.pictures():
+        source_rel = graph.image_artifact(picture.cid) or None
+        if not source_rel or not graph.image_available(picture.cid):
+            continue
+        index += 1
+        ext = _entry_ext(source_rel, IMAGE_EXTENSIONS, ".png")
+        entry_name = (
+            f"frames/{index:03d}_"
+            f"{zip_safe_name(picture.cid, f'frame_{index:03d}')}{ext}"
+        )
+        prompt_name = frame_prompt_entry_name(entry_name)
+        camera_role = _sa_text((picture.fields or {}).get("camera_role"))
+        entries.append(
+            ArchiveEntry(
+                entry_name=entry_name,
+                source_rel=source_rel,
+                row={
+                    "sequence": index,
+                    "frameId": picture.cid,
+                    "sceneId": picture.scene_id,
+                    "beatId": picture.beat_id,
+                    "cameraRole": camera_role,
+                    "imagePath": None,
+                    "promptPath": prompt_name,
+                    "sourceImageRel": source_rel,
+                },
+                path_key="imagePath",
+                sidecar_name=prompt_name,
+                sidecar_text=frame_prompt_sidecar_text(
+                    {
+                        "Frame": f"{index:03d}",
+                        "Frame ID": picture.cid,
+                        "Scene": picture.scene_id,
+                        "Beat": picture.beat_id,
+                        "Camera": camera_role,
+                        "Image": entry_name,
                     },
-                    path_key="imagePath",
-                    sidecar_name=prompt_name,
-                    sidecar_text=frame_prompt_sidecar_text(
-                        {
-                            "Frame": f"{index:03d}",
-                            "Frame ID": frame.frame_id,
-                            "Scene": frame.scene_id,
-                            "Beat": frame.beat_id,
-                            "Camera": frame.camera.role if frame.camera else "",
-                            "Image": entry_name,
-                        },
-                        frame.image_prompt,
-                    ),
-                    sidecar_key="promptPath",
-                )
+                    picture.image_prompt,
+                ),
+                sidecar_key="promptPath",
             )
+        )
     return entries
 
 
-def entity_reference_entries(graph: NarrativeGraphV5) -> list[ArchiveEntry]:
+def entity_reference_entries(graph: StoryAtomGraph) -> list[ArchiveEntry]:
     """Every rendered reference image the bible holds, foldered by entity kind.
 
-    The media hangs off the states, not the entity: `CastNode`, `LocationNode`
-    and `PropNode` carry no artifact of their own, and every rendered image is
-    on an `EntityState`, a `CastAgeNode`, or a location's `camera_views`. That
-    is the wardrobe, age and view coverage that makes a character or a place
-    recognisable across a scene, and the only way to reach any of it was one
-    image at a time through the entity tabs.
+    Story Atom hangs the media off the leaf that was drawn, not off the entity:
+    a cast member's plates live on its ``age_`` and ``state_`` children, a
+    prop's on its ``mode_`` children, and a place carries its primary still
+    plus whatever tour grids and camera views the reference render stamped.
+    Walking only the parent rows ships a bible with one image per character.
 
     Deduplicated by source path: a state that was never re-rendered points at
     the same artifact as its base, and shipping that twice is just a bigger zip.
@@ -484,9 +492,9 @@ def entity_reference_entries(graph: NarrativeGraphV5) -> list[ArchiveEntry]:
     entries: list[ArchiveEntry] = []
     seen: set[str] = set()
 
-    def add(kind: str, entity_id: str, label: str, artifact_ids: Sequence[str]) -> None:
+    def add(kind: str, entity_id: str, label: str, artifact_ids: Sequence[Any]) -> None:
         for artifact in artifact_ids or []:
-            source_rel = str(artifact or "").strip()
+            source_rel = _sa_text(artifact)
             if not source_rel or source_rel in seen:
                 continue
             seen.add(source_rel)
@@ -511,28 +519,79 @@ def entity_reference_entries(graph: NarrativeGraphV5) -> list[ArchiveEntry]:
                 )
             )
 
-    for member in graph.cast:
-        for state in member.states or []:
-            add("cast", member.cast_id, state.state_id, state.reference_artifact_ids)
-    for age in graph.ages or []:
-        add("cast", age.cast_id, age.label or age.age_id, age.reference_artifact_ids)
-        for state in age.states or []:
-            add("cast", age.cast_id, f"{age.age_id}_{state.state_id}", state.reference_artifact_ids)
-    # Locations and sublocations are different models and only overlap on
-    # `camera_views`: a SubLocationNode has no `states` at all, so walking them
-    # as one list raised AttributeError and took the whole export down with a
-    # 500 on any project that had a sublocation — which is most of them.
-    for location in graph.locations:
-        for state in location.states or []:
-            add("locations", location.location_id, state.state_id, state.reference_artifact_ids)
-    for place in [*graph.locations, *graph.sublocations]:
-        # A place's rendered views are its media too — the tagged plate is the
-        # one a human reads, so the untagged variant is left out.
-        for view in place.camera_views or []:
-            add("locations", place.location_id, view.label or view.view_id, [view.asset_path])
-    for prop in graph.props:
-        for state in prop.states or []:
-            add("props", prop.prop_id, state.state_id, state.reference_artifact_ids)
+    def add_cid(kind: str, entity_id: str, label: str, cid: str) -> None:
+        cid = _sa_text(cid)
+        if not cid or not graph.image_available(cid):
+            return
+        add(kind, entity_id, label, [graph.image_artifact(cid)])
+
+    def place_extras(kind: str, place_id: str) -> None:
+        """Tour grids and per-view plates the reference render stamped."""
+        record = get_artifact(graph.production, place_id)
+        for grid in record.get("grid_artifact_ids") or []:
+            rel = _sa_text(grid)
+            add(kind, place_id, Path(rel).stem if rel else "grid", [grid])
+        for view in record.get("camera_views") or []:
+            if not isinstance(view, dict):
+                continue
+            add(
+                kind,
+                place_id,
+                _sa_text(view.get("label")) or _sa_text(view.get("view_id")) or "view",
+                [view.get("asset_path")],
+            )
+
+    states = graph.nodes("state_")
+
+    def state_owner_ids(state: dict[str, Any]) -> list[str]:
+        owners = [_sa_text(state.get("cast_id")), _sa_text(state.get("age_id"))]
+        owners.extend(
+            _sa_text(edge.get("to"))
+            for edge in (state.get("edges") or [])
+            if isinstance(edge, dict) and _sa_text(edge.get("type")) == "belongs_to"
+        )
+        return [owner for owner in owners if owner]
+
+    for member in graph.cast():
+        cast_id = _sa_text(member.get("cid"))
+        if not cast_id:
+            continue
+        add_cid("cast", cast_id, "base", cast_id)
+        age_ids = set()
+        for age in graph.ages_for_cast(cast_id):
+            age_id = _sa_text(age.get("cid"))
+            if not age_id:
+                continue
+            age_ids.add(age_id)
+            add_cid("cast", cast_id, _sa_label(age, age_id), age_id)
+        # SA v1.5 points children UP: a state names its cast/age rather than the
+        # parent listing them, so reading down from the cast row drops them all.
+        for state in states:
+            owners = state_owner_ids(state)
+            if cast_id not in owners and not (age_ids & set(owners)):
+                continue
+            state_id = _sa_text(state.get("cid"))
+            add_cid("cast", cast_id, _sa_label(state, state_id), state_id)
+
+    for walk_on in [*graph.extras(), *graph.crowds()]:
+        cid = _sa_text(walk_on.get("cid"))
+        add_cid("cast", cid, _sa_label(walk_on, cid), cid)
+
+    for place in [*graph.locations(), *graph.sublocations()]:
+        place_id = _sa_text(place.get("cid"))
+        if not place_id:
+            continue
+        add_cid("locations", place_id, "base", place_id)
+        place_extras("locations", place_id)
+
+    for prop in graph.props():
+        prop_id = _sa_text(prop.get("cid"))
+        if not prop_id:
+            continue
+        add_cid("props", prop_id, "base", prop_id)
+        for mode in graph.prop_modes(prop_id):
+            mode_id = _sa_text(mode.get("cid"))
+            add_cid("props", prop_id, _sa_label(mode, mode_id), mode_id)
     return entries
 
 
@@ -540,7 +599,7 @@ def build_entity_references_zip(
     project_dir: Path,
     archive_path: Path | None = None,
     *,
-    graph: NarrativeGraphV5 | None = None,
+    graph: StoryAtomGraph | None = None,
     strict: bool = True,
 ) -> ArchiveAssembly:
     """The bible's rendered media as one archive, plus an entity_index.json."""
@@ -549,7 +608,8 @@ def build_entity_references_zip(
     entries = entity_reference_entries(graph)
     if not entries:
         raise ExportArchiveError("no rendered entity references are available to archive")
-    safe = zip_safe_name(graph.project.project_id, "project")
+    project_id = project_dir.name
+    safe = zip_safe_name(project_id, "project")
     target = Path(archive_path) if archive_path else (
         project_dir / "reports" / "exports" / f"{safe}_entity_references.zip"
     )
@@ -559,8 +619,8 @@ def build_entity_references_zip(
             entries,
             index_name="entity_index.json",
             index_meta={
-                "projectId": graph.project.project_id,
-                "projectName": graph.project.title or graph.project.project_id,
+                "projectId": project_id,
+                "projectName": project_id,
             },
             count_key="imageCount",
             rows_key="entities",
@@ -570,32 +630,33 @@ def build_entity_references_zip(
     )
 
 
-def video_clip_entries(graph: NarrativeGraphV5) -> list[ArchiveEntry]:
-    """Rendered beat clips in story order, deduplicated by source path."""
-    clips = {clip.beat_id: clip for clip in graph.video_clips}
+def video_clip_entries(graph: StoryAtomGraph) -> list[ArchiveEntry]:
+    """Rendered clips in delivery order, deduplicated by source path."""
     seen_sources: set[str] = set()
     entries: list[ArchiveEntry] = []
-    for index, beat in enumerate(narrative_beat_order(graph), start=1):
-        clip = clips.get(beat.beat_id)
-        source_rel = (clip.video_artifact_id if clip else "") or beat.clip.asset_ref
+    index = 0
+    for picture in graph.pictures():
+        if not graph.video_available(picture.cid):
+            continue
+        source_rel = graph.video_artifact(picture.cid)
         if not source_rel or source_rel in seen_sources:
             continue
         seen_sources.add(source_rel)
+        index += 1
         ext = _entry_ext(source_rel, VIDEO_EXTENSIONS, ".mp4")
         entries.append(
             ArchiveEntry(
                 entry_name=(
                     f"clips/{index:03d}_"
-                    f"{zip_safe_name(beat.beat_id, f'beat_{index:03d}')}{ext}"
+                    f"{zip_safe_name(picture.cid, f'clip_{index:03d}')}{ext}"
                 ),
                 source_rel=source_rel,
                 row={
                     "sequence": index,
-                    "beatId": beat.beat_id,
-                    "clipId": clip.clip_id if clip else beat.timeline_slot.clip_id,
+                    "beatId": picture.beat_id,
+                    "clipId": picture.video_cid or picture.cid,
                     "videoPath": None,
                     "sourceVideoRel": source_rel,
-                    "duration": beat.duration_target,
                 },
                 path_key="videoPath",
             )
@@ -603,7 +664,7 @@ def video_clip_entries(graph: NarrativeGraphV5) -> list[ArchiveEntry]:
     return entries
 
 
-def comic_page_entries(pages: Sequence[PageNode]) -> list[ArchiveEntry]:
+def comic_page_entries(pages: Sequence[Any]) -> list[ArchiveEntry]:
     """Rendered comic pages in supplied (reading) order.
 
     The archive is a delivery artifact, so its members use JPEG names even
@@ -678,11 +739,18 @@ def _comic_archive_page_jpeg(data: bytes, source_rel: str) -> bytes:
         ) from exc
 
 
-def _load_graph(project_dir: Path) -> NarrativeGraphV5:
-    path = Path(project_dir) / "graph" / "narrative_graph.v5.json"
-    if not path.is_file():
-        raise ExportArchiveError(f"graph-v5 checkpoint is missing: {path}")
-    return NarrativeGraphV5.model_validate_json(path.read_text(encoding="utf-8"))
+def _load_graph(project_dir: Path) -> StoryAtomGraph:
+    """The project's Story Atom graph, or a hard error.
+
+    Every project that can open is a Story Atom project, so an unreadable
+    graph here is a broken project — never a cue to look for another one.
+    """
+    graph = open_story_atom_graph(Path(project_dir))
+    if not graph.ready:
+        raise ExportArchiveError(
+            f"Story Atom graph is missing or unreadable: {Path(project_dir)}"
+        )
+    return graph
 
 
 def _package_zip(
@@ -726,7 +794,7 @@ def build_frame_images_zip(
     project_dir: Path,
     archive_path: Path | None = None,
     *,
-    graph: NarrativeGraphV5 | None = None,
+    graph: StoryAtomGraph | None = None,
     strict: bool = True,
 ) -> ArchiveAssembly:
     """CLI images-zip: timeline-curated frame images straight from the project dir."""
@@ -747,8 +815,9 @@ def build_frame_images_zip(
     graph = graph if graph is not None else _load_graph(project_dir)
     entries = frame_image_entries(graph)
     if not entries:
-        raise ExportArchiveError("no timeline-curated frames are available to archive")
-    safe = zip_safe_name(graph.project.project_id, "project")
+        raise ExportArchiveError("no rendered frames are available to archive")
+    project_id = project_dir.name
+    safe = zip_safe_name(project_id, "project")
     target = Path(archive_path) if archive_path else (
         project_dir / "reports" / "exports" / f"{safe}_frame_images.zip"
     )
@@ -758,8 +827,8 @@ def build_frame_images_zip(
             entries,
             index_name="frame_index.json",
             index_meta={
-                "projectId": graph.project.project_id,
-                "projectName": graph.project.title or graph.project.project_id,
+                "projectId": project_id,
+                "projectName": project_id,
             },
             count_key="imageCount",
             rows_key="frames",
@@ -773,7 +842,7 @@ def build_video_clips_zip(
     project_dir: Path,
     archive_path: Path | None = None,
     *,
-    graph: NarrativeGraphV5 | None = None,
+    graph: StoryAtomGraph | None = None,
     strict: bool = True,
 ) -> ArchiveAssembly:
     """CLI clips-zip: rendered beat clips straight from the project dir."""
@@ -795,7 +864,8 @@ def build_video_clips_zip(
     entries = video_clip_entries(graph)
     if not entries:
         raise ExportArchiveError("no rendered video clips are available to archive")
-    safe = zip_safe_name(graph.project.project_id, "project")
+    project_id = project_dir.name
+    safe = zip_safe_name(project_id, "project")
     target = Path(archive_path) if archive_path else (
         project_dir / "reports" / "exports" / f"{safe}_video_clips.zip"
     )
@@ -805,8 +875,8 @@ def build_video_clips_zip(
             entries,
             index_name="clip_index.json",
             index_meta={
-                "projectId": graph.project.project_id,
-                "projectName": graph.project.title or graph.project.project_id,
+                "projectId": project_id,
+                "projectName": project_id,
             },
             count_key="clipCount",
             rows_key="clips",
@@ -818,7 +888,7 @@ def build_video_clips_zip(
 
 async def assemble_comic_pages_zip(
     project_dir: Path,
-    pages: Sequence[PageNode],
+    pages: Sequence[Any],
     archive_path: Path,
     *,
     project_id: str,
@@ -929,7 +999,7 @@ def comic_sheet_size_mm(width: int, height: int) -> tuple[float, float]:
 
 def write_comic_pdf(
     project_dir: Path,
-    pages: Sequence[PageNode],
+    pages: Sequence[Any],
     pdf_path: Path,
 ) -> Path:
     """Full-bleed comic PDF: one sheet per page, cut to that page's proportions.

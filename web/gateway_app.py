@@ -57,7 +57,7 @@ from starlette.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from pipeline.graph.api import (
+from core.correlation import (
     bind_correlation_id,
     current_correlation_id,
     install_correlation_log_filter,
@@ -153,6 +153,11 @@ USER_PROJECT_SELECT_COLUMNS = (
 )
 
 
+# Status stamped by supabase/migrations/20260903090000_archive_v5_projects.sql
+# on projects the retired v5 engine authored. Hidden from lists, 410 on open.
+ARCHIVED_V5_STATUS = "archived_v5"
+
+
 class _Unset:
     pass
 
@@ -201,7 +206,7 @@ except Exception as _otel_exc:  # pragma: no cover - defensive boot guard
 # with [cid=<uuid>] whenever a request has bound a correlation_id via the
 # correlation_middleware below. Same ID threads browser -> gateway -> sidecar
 # -> worker so `grep <id> <railway_log>` is a one-step operator drill. See
-# docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md section 1.3.
+# docs/01-architecture/Observability.md section 1.3.
 install_correlation_log_filter(logging.getLogger())
 DEFAULT_PROJECTS_ROOT = default_projects_root()
 PROJECTS_ROOT = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT", str(DEFAULT_PROJECTS_ROOT))).resolve()
@@ -929,6 +934,16 @@ async def resolve_authorized_project_dir(owner_user_id: str, project_id: str) ->
         raise
 
     if row is not None:
+        if str(row.get("status") or "") == ARCHIVED_V5_STATUS:
+            # The v5 narrative engine was retired without a read fallback
+            # (2026-09-03). The row stays for accounting; the project cannot open.
+            raise HTTPException(
+                status_code=410,
+                detail=(
+                    "This project was authored by the retired narrative engine and is archived. "
+                    "Create a new project to run it through Story Atom."
+                ),
+            )
         return user_project_dir(owner_user_id, project_id)
 
     raise HTTPException(status_code=404, detail="Project not found.")
@@ -2336,8 +2351,8 @@ except Exception as _err_handler_exc:  # pragma: no cover - defensive import gua
 # thought the ID was" with the server-owned value, but it never
 # overrides the authoritative ID. ``bind_correlation_id`` enforces this
 # trust policy at the helper layer; the middleware passes the claim
-# through so the helper records it. See docs/AGENT_READ_HERE_FIRST/
-# WORKFLOW_LEDGER_OBSERVABILITY.md "Server-owned trace IDs".
+# through so the helper records it. See docs/01-architecture/Observability.md
+# ("Server-owned trace IDs").
 @app.middleware("http")
 async def correlation_middleware(request: Request, call_next):
     client_claim = (

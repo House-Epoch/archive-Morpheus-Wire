@@ -1,0 +1,119 @@
+---
+aliases: [execution plan, work packages, roadmap]
+tags: [type/plan, project/morpheus-wire, status/active]
+updated: 2026-09-03
+---
+# Execution Plan
+
+Ordered work packages from the as-built system to the [[Redesign Shape]].
+Each has a scope, the files it touches, and an acceptance test that is a fact,
+not a feeling. WP-0 was executed on 2026-09-03; the rest are specified here in
+enough detail to be picked up cold.
+
+| WP | Name | Status |
+|---|---|---|
+| 0 | Clean cutover: remove v5, ensemble, orchestrator, spatial, dead frontend, old docs | **done 2026-09-03** — [[Deletion Ledger]], [[2026-09-03 Cleanup Report]] |
+| 1 | Derived project status + terminal-class hygiene | next |
+| 2 | Configuration and schema hygiene | next |
+| 3 | Sidecar retirement | after 1 |
+| 4 | Durable state migration | with 3 |
+| 5 | Database cleanup | after 4 |
+| 6 | Edge: local JWT verification, CDN, CSS split | any time |
+| 7 | Economy consolidation | after 5 |
+| 8 | Test suite rebuild on Story Atom fixtures | continuous |
+| 9 | Sound leaf handler | later |
+
+## WP-1 Derived status and terminal classes
+
+Scope: `web/workspace_progress_storyatom.py` becomes the only writer of
+`user_projects.status` / `current_gate`; delete the other assignments
+(`web/workspace_phase_status.py` fallbacks, worker listing sync); add the
+worker-loop assertion sweep; add `scripts/rederive_project_status.py`;
+`_classify_failure_cause` never returns blank/unknown (fallback class
+`retry_transient` with excerpt when the excerpt matches a transport signature,
+else `needs_input` with the excerpt as the message).
+Acceptance: `count(generating_*)` = distinct projects with a non-terminal job,
+continuously; zero blank causes in 7 days of new error rows.
+Detail: [[Project Status Derivation]].
+
+## WP-2 Configuration and schema hygiene
+
+Scope: delete dead env vars from Dockerfile, `.env.example`, `bin/start-service.sh`
+and Railway (list in [[Environment Variables]] § "Flags being retired");
+remove the `SCREENWIRE_*` aliases and the `MORPHEUSWIRE_SUPABASE_*` duplicates
+from code and Railway; delete `supabase/schema.sql`; set `config.toml`
+storage limit to 512 MiB; add a CI job running `supabase db reset` over the
+migration chain plus `supabase test db`; make `pip-audit` blocking once clean.
+Acceptance: `railway variables` shows no retired name; CI has a green
+`database` job; `grep -r SCREENWIRE_ .` returns nothing outside git history.
+
+## WP-3 Sidecar retirement
+
+Scope and order: [[Sidecar Retirement]] steps 1–10.
+Acceptance: two web replicas serve one project with zero 5xx; no
+`backend_spawned` log line after cutover; open-project p95 < 800 ms.
+
+## WP-4 Durable state migration
+
+Scope: the table in [[Durable State Migration]]; the `store.db` wave-boundary
+snapshot; `payload.checkpoint`; `morpheuswire_write_leases`; asset-index
+pointers written before local unlink everywhere (grep `unlink(` in
+`persistence/assets/core.py` and the worker).
+Acceptance: the three verification scenarios in that note pass in a canary.
+
+## WP-5 Database cleanup
+
+Scope: one migration dropping the 13 orphan ledger tables and 5 stage-lease
+RPCs, the 24 `screenwire_*` views (after rewriting `is_screenwire_*` helpers
+against base tables and renaming them `is_morpheuswire_*`), `job_queue` and
+its RPCs, `morpheuswire_charge_rates_v0_stub`,
+`screenwire_pipeline_phase_renumber_backup`, `public.projects`,
+`public.project_assets`; a trigger keeping `morpheuswire_projects` in sync
+with `user_projects`; a `DEFERRABLE` FK check.
+Acceptance: `supabase db reset` green; every RLS policy references a base
+table; no view grants to `authenticated`.
+
+## WP-6 Edge
+
+Scope: JWKS-based JWT verification with GoTrue fallback for revocation-
+sensitive routes; Cloudflare (or Railway edge) in front of `app.morpheuswire.io`
+caching `/assets/*`; split `App.css` per lazy surface; move `public/` demo
+media to Storage.
+Acceptance: zero `503 auth_backend_transient` in 7 days; shell TTFB < 100 ms
+from the edge; Lighthouse first contentful paint improves with identical
+screenshots (pixel diff).
+
+## WP-7 Economy consolidation
+
+Scope: one overdraft floor (`resolve_overdraft_floor(tier)`) used by the RPCs,
+the schema check and Python; retire `morpheuswire_credit_holds` from the LLM
+path in favour of post-paid meters; flip `core/cost_router.py` to
+`morpheuswire_charge_rates` once the operator table is populated and audited.
+Acceptance: a trial wallet cannot go below its tier floor in a live test;
+ledger control totals equal across a full canary.
+
+## WP-8 Test suite rebuild
+
+Scope: the 2026-09-03 cutover deleted or pruned tests that pinned removed
+code. Rebuild coverage on the frozen Story Atom fixtures
+(`tests/fixtures/storyatom_package_smoke/*`): worker classification, status
+derivation, spend authorization, media tool stamping, gateway tenancy (410 on
+archived, 404 on foreign), the Morpheus tool surface
+(`pipeline/llm/project_tools.py`) against a fixture graph.
+Acceptance: every module in `pipeline/storyatom`, `pipeline/media`,
+`pipeline/llm`, `web/routes` has at least one test importing it; backend CI
+green on `main`.
+
+## WP-9 Sound
+
+Scope: bind `sound_<picture>.prompt` to an audio handler; add the `sound`
+stage to the spend plan and export mux.
+Acceptance: a canary exports with generated ambience and billed audio items.
+
+## Sequencing rule
+
+Never mix a money or schema change with a cleanup change in one PR. Every WP
+lands behind CI on its own branch and is proved by a canary on production
+before the next starts.
+
+Related: [[Redesign Shape]] · [[Deletion Ledger]] · [[2026-09-03 Cleanup Report]]

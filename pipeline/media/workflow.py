@@ -1016,7 +1016,7 @@ async def _render_clips(
                         artifact_status = "complete_with_dialogue_verification_warning"
                     elif outcome.status in {"incomplete", "failed"}:
                         # The verifier is advisory
-                        # (docs/Architecture/PIPELINE_RELIABILITY.md rule 2).
+                        # (docs/01-architecture/Reliability Contract.md rule 2).
                         # The inline extension budget already ran; the paid
                         # clip is durable, so deliver it with the verdict as
                         # a warning instead of failing the job.

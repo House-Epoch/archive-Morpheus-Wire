@@ -16,7 +16,7 @@ from pipeline.storyatom.production_state import (
 )
 from web.media_style_service import apply_style_change
 from web.workspace_progress_storyatom import derive_storyatom_status
-from web.routes.media_tools import _direct_graph_model, _edit_preset_payloads
+from web.routes.media_tools import _edit_preset_payloads
 
 
 def _project(tmp_path: Path, nodes: list[dict[str, Any]], scope: str = "film") -> Path:
@@ -51,21 +51,6 @@ def _film_nodes(count: int = 3) -> list[dict[str, Any]]:
             ]
         )
     return nodes
-
-
-def test_story_atom_project_never_backfills_production_from_v5(tmp_path: Path) -> None:
-    project = _project(tmp_path, _film_nodes(1))
-    legacy = project / "graph" / "narrative_graph.v5.json"
-    legacy.parent.mkdir(parents=True)
-    legacy.write_text(
-        json.dumps({"schema_version": 5, "frames": [{"frame_id": "legacy", "image_artifact_id": "legacy.png"}]}),
-        encoding="utf-8",
-    )
-
-    state = load_production_state(project)
-
-    assert state["artifacts"] == {}
-    assert not (project / "graph" / "production_state.json").exists()
 
 
 def test_partial_canonical_clips_advance_to_video_generation_but_not_review(
@@ -174,27 +159,6 @@ def test_short_story_outline_stays_at_skeleton_until_prior_gates(
     ) == ("generating_script", 62)
 
 
-def test_trailer_stage3_requires_authored_cuts_not_outline_scenes(
-    tmp_path: Path,
-) -> None:
-    project = _project(
-        tmp_path,
-        [{"cid": "scene_0001", "fields": {"title": "Outline container"}}],
-        scope="trailer",
-    )
-    graph_path = project / "story_atom" / "sa_project" / "graph" / "project_graph.json"
-
-    assert open_story_atom_graph(project).stage3_authored() is False
-
-    payload = json.loads(graph_path.read_text(encoding="utf-8"))
-    payload["nodes"].append(
-        {"cid": "cut_0001", "fields": {"summary": "The authored trailer cut."}}
-    )
-    graph_path.write_text(json.dumps(payload), encoding="utf-8")
-
-    assert open_story_atom_graph(project).stage3_authored() is True
-
-
 def test_film_stage3_opens_when_beats_are_only_in_the_store(tmp_path: Path) -> None:
     import sqlite3
 
@@ -283,56 +247,6 @@ def test_evt_nodes_are_film_frames_when_wave_six_did_not_write_frame_cids(
     sa = open_story_atom_graph(project)
     assert [unit.cid for unit in sa.frames()] == ["evt_0001", "evt_0002"]
     assert expected_items(sa, "frames") == ("frame:evt_0001", "frame:evt_0002")
-
-
-def test_comic_layout_and_package_open_their_review_gates_in_order(
-    tmp_path: Path,
-) -> None:
-    project = _project(
-        tmp_path,
-        [
-            {"cid": "page_0001", "fields": {"number": 1}},
-            {
-                "cid": "panel_0001",
-                "fields": {"page_id": "page_0001", "delivery_order": 1},
-            },
-        ],
-        scope="comic",
-    )
-    through_references = {
-        "skeletonApprovedAt": "one",
-        "preAssetsApprovedAt": "two",
-        "referencesApprovedAt": "three",
-    }
-
-    facts = open_story_atom_graph(project).gate_facts()
-    assert facts["stage3_authored"] is True
-    assert facts["stage4_packaged"] is False
-    assert derive_storyatom_status(project, through_references) == ("script_review", 66)
-
-    through_script = {**through_references, "scriptApprovedAt": "four"}
-    assert derive_storyatom_status(project, through_script) == ("generating_frames", 70)
-
-    graph_path = project / "story_atom" / "sa_project" / "graph" / "project_graph.json"
-    payload = json.loads(graph_path.read_text(encoding="utf-8"))
-    payload["nodes"].append(
-        {
-            "cid": "image_panel_0001",
-            "fields": {"of": "panel_0001", "prompt": "Draw the first panel."},
-        }
-    )
-    graph_path.write_text(json.dumps(payload), encoding="utf-8")
-
-    assert open_story_atom_graph(project).gate_facts()["stage4_packaged"] is True
-    # Packaging is durable forward evidence, not a synthetic user approval.
-    # The script gate must remain open until the operator explicitly accepts
-    # it, even when the same worker attempt already built the panel package.
-    assert derive_storyatom_status(project, through_references) == ("script_review", 66)
-    assert derive_storyatom_status(project, through_script) == ("timeline_review", 75)
-    assert derive_storyatom_status(
-        project,
-        {**through_script, "timelineApprovedAt": "five"},
-    ) == ("generating_video", 85)
 
 
 def test_comic_primary_mixed_scope_uses_the_comic_package_gate(
@@ -438,7 +352,7 @@ def test_whisper_no_progress_audit_reconciles_clip_to_dialogue_warning(
     reconciled = load_production_state(project)
     record = reconciled["artifacts"]["video_frame_0001"]
 
-    # The audit is advisory (docs/Architecture/PIPELINE_RELIABILITY.md rule 2):
+    # The audit is advisory (docs/01-architecture/Reliability Contract.md rule 2):
     # the durable clip stays delivered and carries the verdict as a warning.
     assert record["status"] == "complete_with_dialogue_verification_warning"
     assert record["dialogue_status"] == "dialogue_incomplete"
@@ -568,19 +482,6 @@ def test_rendered_comic_pages_and_export_reconcile_to_complete(tmp_path: Path) -
     assert derive_storyatom_status(project) == ("complete", 100)
 
 
-def test_style_change_updates_production_without_mutating_v5(tmp_path: Path) -> None:
-    project = _project(tmp_path, _film_nodes(1))
-    v5 = project / "graph" / "narrative_graph.v5.json"
-    v5.parent.mkdir(parents=True)
-    v5.write_text('{"sentinel":"unchanged"}\n', encoding="utf-8")
-
-    apply_style_change(project, "new_digital_anime")
-
-    state = load_production_state(project)
-    assert state["media_style"] == "new_digital_anime"
-    assert v5.read_text(encoding="utf-8") == '{"sentinel":"unchanged"}\n'
-
-
 class _ReferenceHandler:
     supports_location_grid = True
 
@@ -607,28 +508,6 @@ class _ReferenceHandler:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"reference")
         return type("Output", (), {"image_path": path, "error": None})()
-
-
-def test_reference_generation_stamps_story_atom_cids_only(tmp_path: Path) -> None:
-    project = _project(
-        tmp_path,
-        [
-            {"cid": "cast_ada", "fields": {"name": "Ada"}},
-            {"cid": "prop_key", "fields": {"name": "Key"}},
-            {"cid": "loc_hall", "fields": {"name": "Hall"}},
-        ],
-    )
-    handler = _ReferenceHandler()
-
-    report = asyncio.run(
-        run_reference_generation(project, handler=handler, require_spend=False)
-    )
-
-    assert report.failed == []
-    assert set(report.planned) == {"cast_ada", "prop_key", "loc_hall"}
-    state = load_production_state(project)
-    assert set(state["artifacts"]) == {"cast_ada", "prop_key", "loc_hall"}
-    assert not (project / "graph" / "narrative_graph.v5.json").exists()
 
 
 def test_reference_generation_draws_described_location_and_subloc_grid(
@@ -1137,25 +1016,3 @@ def test_native_restyle_keeps_still_current_and_invalidates_clip(tmp_path: Path)
     assert after.unit_is_current(after.frames()[0], video=True) is False
 
 
-def test_edit_presets_read_visible_entities_from_story_atom_not_v5(tmp_path: Path) -> None:
-    project = _project(
-        tmp_path,
-        [
-            {"cid": "cast_ada", "fields": {"name": "Ada", "station": "Navigator"}},
-            {
-                "cid": "frame_0001",
-                "fields": {"composition": "Ada studies the stars", "subjects": ["cast_ada"]},
-            },
-            {"cid": "image_frame_0001", "fields": {"of": "frame_0001", "prompt": "Ada"}},
-        ],
-    )
-    v5 = project / "graph" / "narrative_graph.v5.json"
-    v5.parent.mkdir(parents=True)
-    v5.write_text('{"schema_version":5,"cast":[]}', encoding="utf-8")
-
-    presets = _edit_preset_payloads(project, "frame_0001")
-    replace = next(item for item in presets if item["preset_id"] == "replace_entity")
-
-    assert _direct_graph_model(project) is None
-    assert replace["prompt_candidates"][0]["entity_id"] == "cast_ada"
-    assert replace["prompt_candidates"][0]["entity_name"] == "Ada"

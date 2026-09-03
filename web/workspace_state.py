@@ -33,10 +33,8 @@ _WORKSPACE_SNAPSHOT_KEY_FILES = (
     "bible/bible_props.json",
     "bible/bible_summary.json",
     "scene_packs/manifest.json",
-    "graph/narrative_graph.json",
-    # Direct/ensemble projects persist phase and rendered-artifact state here.
-    # Reference writes must invalidate any pre-build workspace projection.
-    "graph/narrative_graph.v5.json",
+    # Morpheus persists phase and rendered-artifact state here. Reference
+    # writes must invalidate any pre-build workspace projection.
     "graph/production_state.json",
     "logs/ui_workspace_state.json",
     "logs/ui_timeline_overrides.json",

@@ -1,9 +1,8 @@
 """Vendor submodule pin verification (filesystem-only).
 
 ``vendors/`` holds git submodules that track a dedicated ``morpheus`` branch
-on each upstream repository (see ``.gitmodules`` and ``docs/VENDORS.md``).
-Runtime code never imports from ``vendors/``: SpatialLang executes through the
-inline boundary at ``pipeline/spatial/spatiallang/`` and story-atom supplies
+on each upstream repository (see ``.gitmodules`` and ``docs/01-architecture/Story Atom Runner.md``).
+Runtime code never imports from ``vendors/``: story-atom supplies
 the directing shape encoded natively in ``pipeline/ensemble/spec.py``. The
 submodules exist so vendor code pins and updates independently in git, and so
 the terminal testbed can prove the runtime boundary matches the pinned vendor
@@ -26,11 +25,10 @@ import re
 from pathlib import Path
 from typing import Any
 
-SPATIAL_SUBMODULE = "spatial_lang"
 STORY_SUBMODULE = "story_atom"
 
 # The Story Atom commit this checkout is written against (Story Atom main).
-# SpatialLang records its pin in an inline VENDOR.md manifest; story_atom had
+# story_atom had
 # no equivalent, so nothing at runtime could tell a correct vendor from a
 # stale one.
 #
@@ -71,38 +69,9 @@ STORY_ATOM_PINNED_REF = _read_story_atom_pin_file()
 # image; in a container it is the only record of what was installed.
 STORY_ATOM_REF_STAMP = ".story_atom_ref"
 
-_INLINE_BOUNDARY = "pipeline/spatial/spatiallang"
 _COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 
 # manifest key -> (path relative to the app dir, path inside the submodule)
-SPATIAL_PINNED_ARTIFACTS: dict[str, tuple[str, str]] = {
-    "registry": (
-        f"{_INLINE_BOUNDARY}/spec/spatiallang-core.registry.json",
-        "spec/spatiallang-core.registry.json",
-    ),
-    "build_prompt": (
-        f"{_INLINE_BOUNDARY}/generated/prompts/spatiallang-build.prompt.txt",
-        "generated/prompts/spatiallang-build.prompt.txt",
-    ),
-    "acts_prompt": (
-        f"{_INLINE_BOUNDARY}/generated/prompts/spatiallang-acts.prompt.txt",
-        "generated/prompts/spatiallang-acts.prompt.txt",
-    ),
-}
-
-# Build artifacts copied beside the agent prompt stack; each must stay equal
-# to its inline pinned source (see pipeline/spatial/spatiallang/VENDOR.md).
-SPATIAL_PROMPT_COPIES: dict[str, str] = {
-    "build_prompt": "agent_prompts/spatial3d/BUILD.prompt.txt",
-    "acts_prompt": "agent_prompts/spatial3d/ACTS.prompt.txt",
-}
-
-_MANIFEST_FIELDS: dict[str, re.Pattern[str]] = {
-    "source_commit": re.compile(r"^- Source commit: `([0-9a-fA-F]{40})`", re.MULTILINE),
-    "registry": re.compile(r"^- Registry SHA-256: `([0-9a-f]{64})`", re.MULTILINE),
-    "build_prompt": re.compile(r"^- BUILD prompt SHA-256: `([0-9a-f]{64})`", re.MULTILINE),
-    "acts_prompt": re.compile(r"^- ACTS prompt SHA-256: `([0-9a-f]{64})`", re.MULTILINE),
-}
 
 
 def default_app_dir() -> Path:
@@ -198,82 +167,6 @@ def read_submodule_head(submodule_dir: Path) -> str:
     return ""
 
 
-def spatial_manifest_path(app_dir: Path | None = None) -> Path:
-    base = Path(app_dir) if app_dir is not None else default_app_dir()
-    return base / _INLINE_BOUNDARY / "VENDOR.md"
-
-
-def parse_spatial_manifest(app_dir: Path | None = None) -> dict[str, str]:
-    """Pin fields recorded in the inline boundary's VENDOR.md (empty on miss)."""
-    result = {key: "" for key in _MANIFEST_FIELDS}
-    try:
-        text = spatial_manifest_path(app_dir).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return result
-    for key, pattern in _MANIFEST_FIELDS.items():
-        match = pattern.search(text)
-        if match:
-            result[key] = match.group(1).lower()
-    return result
-
-
-def spatial_vendor_status(app_dir: Path | None = None) -> dict[str, Any]:
-    base = Path(app_dir).resolve() if app_dir is not None else default_app_dir()
-    submodule = vendors_root(base) / SPATIAL_SUBMODULE
-    manifest = parse_spatial_manifest(base)
-    initialized = submodule_initialized(submodule)
-    head = read_submodule_head(submodule) if initialized else ""
-
-    artifacts: list[dict[str, Any]] = []
-    all_aligned = True
-    for name, (inline_rel, vendor_rel) in SPATIAL_PINNED_ARTIFACTS.items():
-        entry: dict[str, Any] = {
-            "name": name,
-            "inlinePath": inline_rel,
-            "vendorPath": vendor_rel,
-            "manifestSha256": manifest.get(name, ""),
-            "inlineSha256": _safe_lf_sha256(base / inline_rel),
-        }
-        entry["inlineMatchesManifest"] = bool(
-            entry["inlineSha256"] and entry["inlineSha256"] == entry["manifestSha256"]
-        )
-        if initialized:
-            entry["vendorSha256"] = _safe_lf_sha256(submodule / vendor_rel)
-            entry["vendorMatchesInline"] = bool(
-                entry["vendorSha256"] and entry["vendorSha256"] == entry["inlineSha256"]
-            )
-        else:
-            entry["vendorSha256"] = None
-            entry["vendorMatchesInline"] = None
-
-        copy_ok = True
-        copy_rel = SPATIAL_PROMPT_COPIES.get(name)
-        if copy_rel is not None:
-            copy_sha = _safe_lf_sha256(base / copy_rel)
-            entry["promptCopyPath"] = copy_rel
-            entry["promptCopySha256"] = copy_sha
-            copy_ok = bool(copy_sha and copy_sha == entry["inlineSha256"])
-            entry["promptCopyMatchesInline"] = copy_ok
-
-        vendor_ok = entry["vendorMatchesInline"] is not False
-        entry["aligned"] = bool(entry["inlineMatchesManifest"] and copy_ok and vendor_ok)
-        all_aligned = all_aligned and entry["aligned"]
-        artifacts.append(entry)
-
-    pin_matches: bool | None = None
-    if initialized:
-        pin_matches = bool(head and manifest["source_commit"] and head == manifest["source_commit"])
-    return {
-        "path": submodule.as_posix(),
-        "initialized": initialized,
-        "head": head,
-        "manifestCommit": manifest["source_commit"],
-        "pinMatchesManifest": pin_matches,
-        "artifacts": artifacts,
-        "artifactsAligned": all_aligned,
-    }
-
-
 def story_atom_installed_ref(app_dir: Path | None = None) -> str:
     """The Story Atom commit actually present, or ``""`` when unknowable.
 
@@ -341,7 +234,6 @@ def vendor_status(app_dir: Path | None = None) -> dict[str, Any]:
     base = Path(app_dir).resolve() if app_dir is not None else default_app_dir()
     return {
         "vendorsRoot": vendors_root(base).as_posix(),
-        "spatialLang": spatial_vendor_status(base),
         "storyAtom": story_vendor_status(base),
     }
 
@@ -357,35 +249,9 @@ def vendor_lineage_summary(app_dir: Path | None = None) -> tuple[bool, str]:
         status = vendor_status(app_dir)
     except Exception as exc:  # noqa: bare-except-ok - folded into a failed check detail
         return False, f"vendor status unavailable: {type(exc).__name__}"
-    spatial = status["spatialLang"]
     story = status["storyAtom"]
     passed = True
     parts: list[str] = []
-
-    if not spatial["initialized"]:
-        if spatial["artifactsAligned"]:
-            parts.append("spatial_lang not initialized (inline boundary authoritative)")
-        else:
-            passed = False
-            drifted = ",".join(item["name"] for item in spatial["artifacts"] if not item["aligned"])
-            parts.append(
-                "inline spatial artifacts drifted: %s (vs VENDOR.md pins / agent_prompts copies)"
-                % (drifted or "unknown")
-            )
-    elif spatial["pinMatchesManifest"] and spatial["artifactsAligned"]:
-        parts.append(f"spatial_lang pin {spatial['head'][:12]} aligned")
-    else:
-        passed = False
-        drifted = ",".join(item["name"] for item in spatial["artifacts"] if not item["aligned"])
-        parts.append(
-            "spatial_lang drift: head=%s manifest=%s artifacts=%s"
-            " (run scripts/sync_spatial_vendor.py)"
-            % (
-                spatial["head"][:12] or "?",
-                (spatial["manifestCommit"] or "?")[:12],
-                drifted or "none",
-            )
-        )
 
     if story["packagePresent"]:
         installed = story.get("installedRef") or ""
@@ -411,9 +277,6 @@ def vendor_lineage_summary(app_dir: Path | None = None) -> tuple[bool, str]:
 
 
 __all__ = [
-    "SPATIAL_PINNED_ARTIFACTS",
-    "SPATIAL_PROMPT_COPIES",
-    "SPATIAL_SUBMODULE",
     "STORY_ATOM_PINNED_REF",
     "STORY_ATOM_PIN_FILE",
     "STORY_ATOM_REF_STAMP",
@@ -421,10 +284,7 @@ __all__ = [
     "default_app_dir",
     "story_atom_installed_ref",
     "lf_sha256",
-    "parse_spatial_manifest",
     "read_submodule_head",
-    "spatial_manifest_path",
-    "spatial_vendor_status",
     "story_vendor_status",
     "submodule_initialized",
     "vendor_lineage_summary",

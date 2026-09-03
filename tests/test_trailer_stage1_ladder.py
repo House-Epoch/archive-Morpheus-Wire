@@ -26,7 +26,6 @@ from typing import Any
 import pytest
 
 from pipeline.storyatom.adapter import stage1_authors_scenes
-from web.workspace_progress_v5 import ensemble_next_operation, ensemble_phase_status
 from workers.supabase_pipeline_worker import _phase1_skeleton_success_contract_issues
 
 
@@ -49,14 +48,6 @@ def _stage1_graph(scope: str, *, scenes: bool) -> dict[str, Any]:
         "beats": [],
         "frames": [],
     }
-
-
-def _project_with(tmp_path: Path, graph: dict[str, Any]) -> Path:
-    (tmp_path / "graph").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "graph" / "narrative_graph.v5.json").write_text(
-        json.dumps(graph), encoding="utf-8"
-    )
-    return tmp_path
 
 
 def _sa_node(cid: str, node_type: str, **fields: Any) -> dict[str, Any]:
@@ -240,16 +231,3 @@ def test_phase1_contract_no_longer_depends_on_scope_at_all(tmp_path: Path) -> No
 # --------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("scope", ["film", "short_story", "trailer", "comic"])
-def test_a_finished_outline_reaches_its_world_gate(scope: str) -> None:
-    graph = _stage1_graph(scope, scenes=False)
-    status, _progress = ensemble_phase_status(graph, {}, concept_submitted=True)
-    assert status == "skeleton_review"
-
-
-@pytest.mark.parametrize("scope", ["film", "short_story", "trailer", "comic"])
-def test_a_finished_outline_stops_re_running_atom_outline(scope: str) -> None:
-    # The wedge: with the scene test, this returned ("atom_outline", 1) forever
-    # on a project whose outline had already succeeded.
-    graph = _stage1_graph(scope, scenes=False)
-    assert ensemble_next_operation(graph, {}) != ("atom_outline", 1)

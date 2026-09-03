@@ -1514,41 +1514,6 @@ def test_malformed_declared_reference_packages_fail_closed(tmp_path: Path) -> No
 
 
 @pytest.mark.asyncio
-async def test_reference_runtime_submits_every_package_reference_family(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from pipeline.ensemble.media_runtime import EnsembleMediaRuntime, MediaRenderReport
-
-    runtime = object.__new__(EnsembleMediaRuntime)
-    runtime.project_dir = tmp_path
-    calls: list[tuple[str, tuple[str, ...]]] = []
-
-    async def render_packages(operation, kinds, *, force=False, only=None):
-        calls.append((operation, tuple(kinds)))
-        return MediaRenderReport(operation=operation)
-
-    monkeypatch.setattr(runtime, "_render_packages", render_packages)
-    monkeypatch.setattr(runtime, "_launch_project_cover_after_references", lambda: None)
-
-    await runtime.render_references()
-
-    assert calls == [
-        (
-            "reference_build",
-            (
-                "cast_base",
-                "cast_variant",
-                "prop_base",
-                "prop_variant",
-                "location_base",
-                "location_variant",
-            ),
-        )
-    ]
-
-
-@pytest.mark.asyncio
 async def test_supplied_cast_does_not_reconstruct_identity(tmp_path: Path) -> None:
     supplied = dict(CAST_BASE)
     supplied.update({"source_mode": "supplied", "construction": None, "reference_assets": ["uploads/ren.png"]})
@@ -2330,44 +2295,6 @@ def test_package_recovery_reports_only_missing_media_dependencies(tmp_path: Path
     )
 
 
-@pytest.mark.asyncio
-async def test_package_frame_retry_repairs_only_missing_references_first(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:
-    from pipeline.ensemble.media_runtime import EnsembleMediaRuntime, MediaRenderReport
-
-    project = _project_with_handoff(tmp_path, _manifest(FRAME))
-    runtime = object.__new__(EnsembleMediaRuntime)
-    runtime.project_dir = project
-    calls: list[tuple[str, tuple[str, ...] | None]] = []
-
-    async def recover_references(*, dirty_only=False, only=None):
-        calls.append(("references", tuple(only) if only is not None else None))
-        return MediaRenderReport(operation="reference_build")
-
-    async def render_packages(operation, kinds, *, force=False, only=None):
-        calls.append((operation, tuple(only) if only is not None else None))
-        return MediaRenderReport(operation=operation)
-
-    monkeypatch.setattr(runtime, "render_references", recover_references)
-    monkeypatch.setattr(runtime, "_render_packages", render_packages)
-
-    await runtime.render_frames(only=("frame_scene_0001_0001",))
-
-    assert calls == [
-        (
-            "references",
-            (
-                "state_ren_oilskin",
-                "prop_ledger",
-                "subloc_counting_house",
-            ),
-        ),
-        ("frame_generation", ("frame_scene_0001_0001",)),
-    ]
-
-
 def test_clip_retry_prices_only_its_missing_frame_dependency_chain(tmp_path: Path) -> None:
     from pipeline.media.items import paid_stage_scopes_for_job
     from pipeline.storyatom.packages.planner import (
@@ -2448,104 +2375,6 @@ def test_mixed_video_retry_does_not_price_the_unrelated_primary_lane(
     assert all(stage != "clips" for stage, _only in page_scopes)
 
 
-@pytest.mark.asyncio
-async def test_package_clip_retry_repairs_only_consumed_frames_first(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:
-    from pipeline.ensemble.media_runtime import EnsembleMediaRuntime, MediaRenderReport
-
-    second = FRAME | {"sequence": 2, "frame_id": "frame_scene_0001_0002"}
-    project = _project_with_handoff(tmp_path, _manifest(FRAME, second, CLIP))
-    runtime = object.__new__(EnsembleMediaRuntime)
-    runtime.project_dir = project
-    calls: list[tuple[str, tuple[str, ...] | None]] = []
-
-    async def recover_frames(*, dirty_only=False, only=None):
-        calls.append(("frames", tuple(only) if only is not None else None))
-        return MediaRenderReport(operation="frame_generation")
-
-    async def render_packages(operation, kinds, *, force=False, only=None):
-        calls.append((operation, tuple(only) if only is not None else None))
-        return MediaRenderReport(operation=operation)
-
-    monkeypatch.setattr(runtime, "render_frames", recover_frames)
-    monkeypatch.setattr(runtime, "_render_packages", render_packages)
-
-    await runtime.render_clips(only=("clip_scene_0001_0001",))
-
-    assert calls == [
-        ("frames", ("frame_scene_0001_0001", "frame_scene_0001_0002")),
-        ("video_generation", ("clip_scene_0001_0001",)),
-    ]
-
-
-@pytest.mark.asyncio
-async def test_blocked_package_report_is_not_a_false_success(tmp_path: Path) -> None:
-    from pipeline.ensemble.media_runtime import EnsembleMediaRuntime
-
-    project = _project_with_handoff(tmp_path, _manifest(FRAME))
-    runtime = object.__new__(EnsembleMediaRuntime)
-    runtime.project_dir = project
-
-    report = await runtime._render_packages("frame_generation", ["frame"])
-
-    assert report is not None
-    assert report.complete is False
-    assert report.expected == ["frame_scene_0001_0001"]
-    assert report.failures == ["frame_scene_0001_0001"]
-    assert "waiting_for_reference" in report.item_errors["frame_scene_0001_0001"]
-
-
-@pytest.mark.asyncio
-async def test_waiting_sibling_does_not_fail_ready_package(
-    tmp_path: Path, monkeypatch
-) -> None:
-    from pipeline.ensemble.media_runtime import EnsembleMediaRuntime
-    from pipeline.storyatom.packages.execute import ExecutionReport
-
-    ready_frame = {
-        **FRAME,
-        "reference_bindings": {
-            "cast": [],
-            "presence": [],
-            "props": [],
-            "places": [],
-            "carried": [],
-        },
-    }
-    waiting_frame = {
-        **FRAME,
-        "sequence": 2,
-        "frame_id": "frame_scene_0001_0002",
-    }
-    project = _project_with_handoff(tmp_path, _manifest(ready_frame, waiting_frame))
-    runtime = object.__new__(EnsembleMediaRuntime)
-    runtime.project_dir = project
-    runtime._check_spend = lambda *_args, **_kwargs: None
-
-    async def fake_execute(*_args, **_kwargs):
-        return ExecutionReport(
-            rendered=["frames/composed/ready.png"],
-            completed=["frame_scene_0001_0001"],
-        )
-
-    monkeypatch.setattr(
-        "pipeline.storyatom.packages.execute.execute_packages",
-        fake_execute,
-    )
-
-    report = await runtime._render_packages("frame_generation", ["frame"])
-
-    assert report is not None
-    assert report.complete is True
-    assert report.job_ok is True
-    assert report.expected == ["frame_scene_0001_0001"]
-    assert "frame_scene_0001_0002" in report.skipped
-    assert "frame_scene_0001_0002" in report.deferred
-    assert "frame_scene_0001_0002" not in report.failures
-
-
 def test_adapter_no_longer_lists_pre_handoff_waves_only() -> None:
     from pipeline.storyatom.adapter import STAGE1_WAVES
 
@@ -2596,45 +2425,11 @@ def test_package_export_entries_use_production_state(tmp_path: Path) -> None:
     assert entries[0].source_rel.endswith("frame.png")
 
 
-def test_runner_stage1_does_not_require_v5_file(tmp_path: Path) -> None:
-    from pipeline.ensemble.runner import EnsemblePipeline
-    from pipeline.storyatom.testing import FixtureStoryAtomEngine
-
-    project = tmp_path / "proj"
-    source = project / "source_files"
-    source.mkdir(parents=True)
-    (source / "pitch.md").write_text("A knock at the blue door.", encoding="utf-8")
-    (source / "onboarding_config.json").write_text(
-        json.dumps(
-            {
-                "projectName": "Blue",
-                "projectId": "blue",
-                "projectScope": "film",
-                "storyEngine": "storyatom",
-                "sourceFiles": ["source_files/pitch.md"],
-            }
-        ),
-        encoding="utf-8",
-    )
-    pipeline = EnsemblePipeline(project, storyatom_engine=FixtureStoryAtomEngine())
-    pipeline.phase0_freeze_sources()
-    pipeline.phase1_outline()
-    from pipeline.storyatom.authored import load_authored
-
-    authored = load_authored(project)
-    assert authored.get("cast_")
-    # The outline authors the world and stops: the cut runs in stage 3, once the
-    # reference images are approved. A scene here would mean phase 1 had spent
-    # the cut before the operator ever saw the story it was cut from.
-    assert authored.get("scene_") == []
-    assert 1 in pipeline.completed_phases
-
-
 def test_cast_binding_falls_back_to_parent_still_when_state_is_deferred(tmp_path: Path) -> None:
     """A frame bound to an unrendered cast state renders from the identity it has.
 
     The references gate defers a ``provider_ready: false`` state variant
-    (docs/Architecture/PIPELINE_RELIABILITY.md rule 6); the frame that bound it
+    (docs/01-architecture/Reliability Contract.md rule 6); the frame that bound it
     must not then wait forever on ``waiting_for_reference``. Fall back to the
     age still, then the cast base, and say so on the pointer.
     """

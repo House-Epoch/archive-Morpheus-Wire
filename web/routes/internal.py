@@ -182,11 +182,6 @@ class BatchGenerateLocationGridRequest(BaseModel):
     max_concurrent: int = Field(default=10, ge=1, le=10)
 
 
-class RefineVideoPromptsRequest(BaseModel):
-    frame_ids: Optional[list[str]] = None
-    concurrency: int = 3
-
-
 @dataclass(frozen=True)
 class InternalGenerationRouteDependencies:
     generate_image: Callable[[GenerateImageRequest], Awaitable[Any]]
@@ -203,7 +198,6 @@ class InternalGenerationRouteDependencies:
     batch_generate_video: Callable[[BatchGenerateVideoRequest], Awaitable[Any]]
     batch_generate_location_grid: Callable[[BatchGenerateLocationGridRequest], Awaitable[Any]]
     upload_to_replicate: Callable[[UploadToReplicateRequest], Awaitable[Any]]
-    refine_video_prompts: Callable[[RefineVideoPromptsRequest], Awaitable[Any]]
 
 
 def create_internal_generation_router(deps: InternalGenerationRouteDependencies) -> APIRouter:
@@ -264,9 +258,5 @@ def create_internal_generation_router(deps: InternalGenerationRouteDependencies)
     @router.post("/internal/upload-to-replicate")
     async def upload_to_replicate(req: UploadToReplicateRequest) -> Any:
         return await deps.upload_to_replicate(req)
-
-    @router.post("/internal/refine-video-prompts")
-    async def refine_video_prompts(req: RefineVideoPromptsRequest) -> Any:
-        return await deps.refine_video_prompts(req)
 
     return router

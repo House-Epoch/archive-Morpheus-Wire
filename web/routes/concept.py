@@ -381,7 +381,7 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
         if payload.get("mediaStyle"):
             style_slug = str(payload["mediaStyle"]).strip()
             onboarding["mediaStyle"] = style_slug
-            from pipeline.graph.prompt_assembler import MEDIA_STYLE_PREFIX as _STYLE_PREFIX_TABLE
+            from pipeline.media_style import MEDIA_STYLE_PREFIX as _STYLE_PREFIX_TABLE
 
             if style_slug in _STYLE_PREFIX_TABLE:
                 onboarding["mediaStylePrefix"] = _STYLE_PREFIX_TABLE[style_slug]
@@ -482,8 +482,10 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
             onboarding["dialoguePolicy"] = freedom["dialogue_policy"]
             onboarding["dialogueWorkflow"] = default_dialogue_workflow()
 
-        from pipeline.graph.prompt_assembler import MEDIA_STYLE_PREFIX as _STYLE_PREFIX_TABLE
-        from pipeline.media_style import default_media_style_for_scope
+        from pipeline.media_style import (
+            MEDIA_STYLE_PREFIX as _STYLE_PREFIX_TABLE,
+            default_media_style_for_scope,
+        )
 
         if not onboarding.get("mediaStyle"):
             # Runs after the scope block above, so the project's own form picks

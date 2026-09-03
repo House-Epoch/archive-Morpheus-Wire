@@ -475,11 +475,6 @@ def _project_cover_graph_from_production_state(project_dir: Path) -> dict[str, A
         return {}
 
     state = load_production_state(project_dir)
-    meta = state.get("meta") if isinstance(state.get("meta"), dict) else {}
-    # In-memory leftover-v5 derivation is not consume-only production state.
-    # Using it here would hide frames/props and look like v5 still owns cover.
-    if str(meta.get("backfilled_from") or "") == "graph/narrative_graph.v5.json":
-        return {}
     artifacts = state.get("artifacts") if isinstance(state.get("artifacts"), dict) else {}
     if not artifacts:
         return {}
@@ -773,102 +768,16 @@ def _merge_cover_registries(
     return merged
 
 
-def _story_atom_owns_cover(project_dir: Path) -> bool:
-    try:
-        from pipeline.storyatom.legacy_v5 import story_atom_owns_project
-
-        return story_atom_owns_project(project_dir)
-    except Exception:
-        return False
-
-
-def _normalize_v5_cover_graph(graph: dict[str, Any]) -> dict[str, Any]:
-    cast = {
-        str(item.get("cast_id")): item
-        for item in graph.get("cast") or []
-        if isinstance(item, dict) and item.get("cast_id")
-    }
-    locations = {
-        str(item.get("location_id")): item
-        for item in graph.get("locations") or []
-        if isinstance(item, dict) and item.get("location_id")
-    }
-    props = {
-        str(item.get("prop_id")): item
-        for item in graph.get("props") or []
-        if isinstance(item, dict) and item.get("prop_id")
-    }
-    beats = {
-        str(item.get("beat_id")): item
-        for item in graph.get("beats") or []
-        if isinstance(item, dict) and item.get("beat_id")
-    }
-    scenes = {
-        str(item.get("scene_id")): item
-        for item in graph.get("scenes") or []
-        if isinstance(item, dict) and item.get("scene_id")
-    }
-    frames: dict[str, dict[str, Any]] = {}
-    for item in graph.get("frames") or []:
-        if not isinstance(item, dict) or not item.get("frame_id"):
-            continue
-        frame = dict(item)
-        visible = [str(value) for value in frame.get("visible_entity_ids") or [] if str(value).strip()]
-        frame["cast_visible"] = [
-            {"cast_id": value, "frame_role": "visible"}
-            for value in visible if value in cast
-        ]
-        frame["prop_visible"] = [
-            {"prop_id": value}
-            for value in visible if value in props
-        ]
-        frame["parent_beat_id"] = frame.get("beat_id") or ""
-        frames[str(frame["frame_id"])] = frame
-    return {
-        **graph,
-        "cast": cast,
-        "locations": locations,
-        "props": props,
-        "beats": beats,
-        "scenes": scenes,
-        "frames": frames,
-    }
-
-
 def _project_cover_graph(project_dir: Path) -> dict[str, Any]:
-    """Load the cover registry without reviving retired narrative-v5.
+    """Load the cover registry from Story Atom and the production overlay.
 
-    Active Story Atom projects are consume-only. Cover plates live in
-    ``graph/production_state.json`` and on disk; leftover
-    ``narrative_graph.v5.json`` is superseded debris and must not win
-    over those plates or be rewritten. Legacy v5-only titles still use
-    the compatibility reader when no Story Atom graph or production
-    plates exist.
+    Projects are consume-only: cover plates live in the Story Atom graph,
+    ``graph/production_state.json`` and on disk. There is no second registry
+    to consult and nothing here rewrites either source.
     """
     production = _project_cover_graph_from_production_state(project_dir)
     storyatom = _project_cover_graph_from_storyatom(project_dir)
-    if _story_atom_owns_cover(project_dir) or production:
-        return _merge_cover_registries(storyatom, production)
-
-    graph = read_json_file(project_dir / "graph" / "narrative_graph.json", {})
-    if (
-        isinstance(graph, dict)
-        and graph
-        and graph.get("schema_version") != 5
-    ):
-        return graph
-
-    v5_graph: dict[str, Any] | None = None
-    if isinstance(graph, dict) and graph.get("schema_version") == 5:
-        v5_graph = graph
-    else:
-        loaded = read_json_file(project_dir / "graph" / "narrative_graph.v5.json", {})
-        if isinstance(loaded, dict) and loaded.get("schema_version") == 5:
-            v5_graph = loaded
-
-    if isinstance(v5_graph, dict):
-        return _normalize_v5_cover_graph(v5_graph)
-    return {}
+    return _merge_cover_registries(storyatom, production)
 
 
 def find_existing_rel_path(project_dir: Path, candidates: list[str]) -> str | None:

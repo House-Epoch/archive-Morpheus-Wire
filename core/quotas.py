@@ -201,7 +201,7 @@ async def _backend_unavailable(
     ``None`` -- unlimited -- so one transient database error silently handed out
     unmetered spend on the paid path, logged at WARNING and reported to the
     caller as ``within_quota``. That is the intentional fail-open
-    ``docs/PROJECT_STATUS/ACTIVE_OBJECTS.md`` requires be replaced with an
+    ``docs/02-redesign/Execution Plan.md`` requires be replaced with an
     explicit maintenance mode before production billing is enabled.
 
     Order matters: no economy means nothing is being billed and there is

@@ -1528,7 +1528,7 @@ async def run_reference_generation(
                 # Story Atom declared this variant without a renderable
                 # instruction. Its parent identity renders; frames fall back
                 # to that still. Deferred, never failed
-                # (docs/Architecture/PIPELINE_RELIABILITY.md rule 6).
+                # (docs/01-architecture/Reliability Contract.md rule 6).
                 report.skipped.append(item.identity)
                 report.notes.append(f"{item.identity}: deferred ({item.reason})")
                 continue

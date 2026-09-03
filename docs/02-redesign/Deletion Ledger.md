@@ -1,0 +1,74 @@
+---
+aliases: [deletion ledger, what was removed, cutover ledger]
+tags: [type/ledger, project/morpheus-wire]
+updated: 2026-09-03
+---
+# Deletion Ledger
+
+Everything removed on 2026-09-03, why, and what replaced it. Numbers are from
+`git status` against `main @ 6693da38` at the end of the session.
+
+| Measure | Before | After |
+|---|---|---|
+| Python lines in live packages (`pipeline web workers core persistence observability media access alpha_gating`) | 317 813 | 172 975 |
+| Files deleted (tracked) | — | 773 |
+| Files modified / renamed / added | — | 232 / 19 / 42 |
+| `docs/` on disk | 313 files, 1.2 GB (283 untracked) | 38 vault notes |
+| Untracked local junk | `.artifacts` 273 MB, `.dev-logs` 140 MB, `docs/Architecture/0_archived` 1.2 GB | removed (10 log files stayed locked by a running local dev process) |
+| npm dependencies | 50 | 19 |
+| Railway services, Dockerfile, Supabase schema | unchanged | unchanged (migration added) |
+
+## Python: retired engines and models
+
+| Removed | Lines | Why | Replaced by |
+|---|---|---|---|
+| `pipeline/orchestrator.py`, `pipeline/phases/*`, `phase1_blueprints.py`, `phase3_*.py`, `phase5_frame_worker.py`, seven of the thirteen `phase6_*.py` (the six dialogue/stitching/transcription helpers `phase6_video_{clips,extension,media,stitching,transcription}.py` and `phase6_dialogue_extension.py` are LIVE through `pipeline/ensemble/clip_dialogue.py` and stay), `frame_{compose,continuity,director,grid,qc}.py`, `manifest_runtime.py`, `manifest_language_assembly.py`, `manifest_language.py`, `project_report.py`, `quality_gates.py`, `phase_reuse.py`, `kernel/{completed_items,transactional_stage}.py`, `runtime/{agent_invoker,phase_reports,server,timer}.py`, `compilers/`, `contracts/stage2_bundle.py` | ~17 k | Stage 0–7 text pipeline; no live importer ("never invoked" per its own bridge) | Story Atom stages via `pipeline/ensemble/worker_bridge.py` |
+| `pipeline/ensemble/{runner,cli,media_runtime,continuity,spatial_slices}.py` | ~12 k | v5 authoring + render engine alive only through two dataclass imports | `pipeline/media/*` + `pipeline/storyatom/packages/*`; `AgentCall` → `storyatom/observability.py`; `SpendGrant` in `media/workflow.py` |
+| `pipeline/graph/*` except `progress_markers.py` (store, schema, schema_support, api, runtime_state, reference_collector, frame_dialogue, directional*, parser/, scene_map/, validators/, v4/, v5/, prompt_assembler/, phase2_node_rep 9 190 lines, …) | ~45 k | v3/v5 narrative graphs retired with no fallback | `pipeline/storyatom/graph_handle.py`; correlation helpers → `core/correlation.py`; small pydantic models → `pipeline/storyatom/models.py`; media style table → `pipeline/media_style.py` |
+| `pipeline/storyatom/{translate,legacy_v5,import_v5,entity_hydrate}.py` | ~7 k | v5 bridge, choke point, importer | none — Story Atom package is read directly |
+| `pipeline/agent/{render_v5,graph_read_v5,edit_cost,graph_sdk}.py`, `pipeline/agent/skills/media_tools` graph splices, `mass_edit/commit.py` GraphStore stamping | ~2 k | agent's v5 render/edit bridge | new `pipeline/llm/project_tools.py`; `StoryAtomGraph.stamp_image` |
+| `pipeline/spatial/*` except `location_contract`, `spectrum_grid`, `orbit_grid`, `runtime_defaults`; `pipeline/directional/`; `vendors/spatial_lang` | ~40 k | optional previz lane, default-off in image and CI | descriptive multi-view grids ([[ADR-007 SpatialLang lane removed from Morpheus]]) |
+| `pipeline/testbed/`, `pipeline/video_clip_plan.py`, `pipeline/video_prompt_projection.py`, `pipeline/node_declaration_checks.py`, `pipeline/project_template/scripts/` | ~3.5 k | terminal-only harness and v5 helpers | — |
+| `web/workspace_graph_v5.py`, `web/workspace_progress_v5.py` | 3.1 k | v5 workspace projections | `web/workspace_graph.py`, `web/workspace_phase_status.py`, `web/workspace_progress_storyatom.py` |
+| Sidecar v5 branches: video preflight repair lane, review finalization graph lane, asset-overlay graph writer, dirty markers, `/internal/refine-video-prompts`, legacy takeover job | ~2 k | only meaningful on a v5 graph; the overlay writer was the "never converges" re-upload loop | production state is the only carrier |
+| `agent_prompts/` (105 files) | — | role/phase/stage prompts for retired agents | `pipeline/prompts/R_templates/` (16 media templates), `pipeline/llm/prompts/m_core.md` |
+| `open/`, 34 one-off scripts (`_debug_*`, `_heal_*`, `backfill_*`, `audit_*`, `live_*_canary`, `force_location_render_dual`, `morpheus_agent_local`, `pipeline_testbed`, `sync_spatial_vendor`, `import_legacy_v5`, `train_agent`, …), `bin/launch.sh`, `.agents/`, `agent-gateway-here..bat` | — | zero references | — |
+
+## Tests
+
+`tests/` lost about 200 files and roughly 130 more were pruned of functions that
+pinned removed code (an AST-based prune script; it must never touch `conftest.py`, see the cleanup report). Baseline on
+`main` was 42 failed / 5 054 passed / 13 skipped. The suite after the cutover
+is recorded in [[2026-09-03 Cleanup Report]]. Rebuilding Story Atom-native
+coverage is WP-8.
+
+## Frontend (design unchanged)
+
+Removed: `MainStage`, `IdeaContextReview`, `StagingBlockMap` (+ utils),
+`WorkflowDiagnostics`, `WorkerOverlay`, `TimelinePanel`, `DiagnosticLinkModal`,
+`OutlineSectionBlocks`, `CustomCursor`, `BrandBackdrop`, `hooks/useTime`,
+`hooks/useBackend`, `hooks/index`, `lib/scriptFormatter`, `config.ts`; 42 shadcn
+primitives under `components/ui/`; the v5 takeover banner and its CSS; 31 npm
+dependencies (52 packages). Fixed one `react-hooks/set-state-in-effect` error in
+`TimelineBar.tsx` by deriving readiness from state instead of resetting it.
+
+## Docs and repo hygiene
+
+Old `docs/` tree (AGENT_READ_HERE_FIRST, Architecture, PROJECT_STATUS, archive,
+reviews, tests PDFs, V5 retirement docs, VENDORS, storyatom notes, video v2
+notes), `Morpheuswire.io.md` (now `docs/00-overview/Product Outline.md`),
+`docs/morpheus_wire_v0.2.1.md` (now `Product Spec v0.2.1.md`), `AGENTS.md`
+rewritten, `README.md` documentation section rewritten, `.gitignore` docs
+allowlist replaced, `.dockerignore` and `.gitmodules` cleaned, CI Python 3.11 →
+3.12, 80 code citations of old doc paths rewritten to vault paths.
+
+## Still present, scheduled
+
+`pipeline/phase6_video_*.py`, `pipeline/phase6_dialogue_extension.py` and `pipeline/whisper_check.py` are the live clip dialogue lane (Whisper advisory checks, tail extension, stitching); they belong under `pipeline/media/` and are renamed there in WP-2.
+
+`web/sidecar_*` and `web/proxy.py` (WP-3), `morpheuswire_project_graph_snapshots`
+and its no-op writers (WP-5), the orphan ledger tables (WP-5), `scripts/`
+report generators the worker still spawns (WP-2 review), `pipeline/spatial`
+grid vocabulary (kept; it is the location prompt contract).
+
+Related: [[2026-09-03 Cleanup Report]] · [[Execution Plan]] · [[ADR-006 Retire v5 authoring and the prompt library]]

@@ -465,50 +465,6 @@ async def test_mass_edit_resolves_cloud_backed_heads_for_evaluator(
     )
 
 
-def test_commit_chunk_edits_refreshes_graph_head_path(tmp_path: Path) -> None:
-    from pipeline.graph.schema import FrameNode, NarrativeGraph, ProjectNode
-    from pipeline.graph.schema_support import Provenance
-    from pipeline.graph.store import GraphStore
-    import persistence.runtime as persistence_runtime
-
-    original_schedule = persistence_runtime.schedule_graph_snapshot_sync
-    persistence_runtime.schedule_graph_snapshot_sync = lambda *_args, **_kwargs: None
-    provenance = Provenance(source_prose_chunk="test source", generated_by="test")
-    try:
-        graph = NarrativeGraph(
-            project=ProjectNode(project_id="project-1", title="Project 1"),
-            frames={
-                "f_001": FrameNode(
-                    frame_id="f_001",
-                    scene_id="scene-1",
-                    sequence_index=1,
-                    provenance=provenance,
-                )
-            },
-        )
-        store = GraphStore(tmp_path)
-        store.save(graph)
-        head_rel_path = "frames/composed/f_001_gen.png"
-        new_rel_path = "frames/composed/f_001_gen_edit.png"
-        head_path = tmp_path / head_rel_path
-        new_path = tmp_path / new_rel_path
-        head_path.parent.mkdir(parents=True, exist_ok=True)
-        head_path.write_text("old")
-        new_path.write_text("new")
-
-        outcome = commit_chunk_edits(
-            tmp_path,
-            [EditPair(head_rel_path=head_rel_path, new_artifact_rel_path=new_rel_path)],
-        )
-
-        assert outcome.failed_pairs == []
-        assert head_path.read_text() == "new"
-        refreshed = store.load()
-        assert refreshed.frames["f_001"].composed_image_path == head_rel_path
-    finally:
-        persistence_runtime.schedule_graph_snapshot_sync = original_schedule
-
-
 def test_commit_chunk_edits_archives_prior_head_for_revert(tmp_path: Path) -> None:
     head_rel_path = "frames/composed/f_001_gen.png"
     new_rel_path = "frames/composed/f_001_gen_edit.png"
@@ -543,76 +499,6 @@ async def test_ensure_media_head_local_hydrates_canonical_head_path(
 
     assert result == tmp_path / head_rel_path
     assert result.read_bytes() == b"remote-head"
-
-
-@pytest.mark.asyncio
-async def test_add_frame_syncs_generated_image_and_spliced_manifest(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    synced: list[str] = []
-
-    async def fake_sync(_project_dir: Path, rel_path: str) -> None:
-        synced.append(rel_path)
-
-    monkeypatch.setattr(media_tools_routes, "_sync_committed_head", fake_sync)
-
-    await media_tools_routes._sync_add_frame_outputs(
-        tmp_path,
-        output_rel_path="frames/composed/f_007_gen.png",
-        inserted_in_manifest=True,
-        inserted_in_graph=False,
-    )
-
-    assert synced == ["frames/composed/f_007_gen.png", "project_manifest.json"]
-
-
-@pytest.mark.asyncio
-async def test_add_frame_syncs_graph_projection_when_spliced(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    synced: list[str] = []
-
-    async def fake_sync(_project_dir: Path, rel_path: str) -> None:
-        synced.append(rel_path)
-
-    monkeypatch.setattr(media_tools_routes, "_sync_committed_head", fake_sync)
-
-    await media_tools_routes._sync_add_frame_outputs(
-        tmp_path,
-        output_rel_path="frames/composed/f_007_gen.png",
-        inserted_in_manifest=True,
-        inserted_in_graph=True,
-    )
-
-    assert synced == [
-        "frames/composed/f_007_gen.png",
-        "project_manifest.json",
-        "graph/narrative_graph.json",
-    ]
-
-
-@pytest.mark.asyncio
-async def test_add_frame_without_manifest_splice_syncs_only_generated_image(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    synced: list[str] = []
-
-    async def fake_sync(_project_dir: Path, rel_path: str) -> None:
-        synced.append(rel_path)
-
-    monkeypatch.setattr(media_tools_routes, "_sync_committed_head", fake_sync)
-
-    await media_tools_routes._sync_add_frame_outputs(
-        tmp_path,
-        output_rel_path="frames/composed/f_007_gen.png",
-        inserted_in_manifest=False,
-        inserted_in_graph=False,
-    )
-
-    assert synced == ["frames/composed/f_007_gen.png"]
 
 
 @pytest.mark.asyncio

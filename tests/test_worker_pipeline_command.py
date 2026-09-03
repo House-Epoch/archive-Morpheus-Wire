@@ -240,44 +240,6 @@ def test_worker_video_command_requests_export_compatibility(tmp_path: Path) -> N
     assert "--comic-pages" not in command
 
 
-def test_worker_video_command_schedules_comic_pages_for_comic_scopes(tmp_path: Path) -> None:
-    def _project(name: str, scope: str, project_scopes: list[str] | None = None) -> Path:
-        project = tmp_path / name
-        source_dir = project / "source_files"
-        source_dir.mkdir(parents=True)
-        config: dict[str, object] = {"pipelineEngine": "ensemble_v0_2_1"}
-        if project_scopes is not None:
-            config["projectScopes"] = project_scopes
-        (source_dir / "onboarding_config.json").write_text(json.dumps(config), encoding="utf-8")
-        graph_dir = project / "graph"
-        graph_dir.mkdir(parents=True)
-        (graph_dir / "narrative_graph.v5.json").write_text(
-            json.dumps({"schema_version": 5, "project": {"scope": scope}}),
-            encoding="utf-8",
-        )
-        return project
-
-    comic_only = worker._build_pipeline_command(
-        "project-test", 6, project_dir=_project("comic", "comic")
-    )
-    assert "--comic-pages" in comic_only
-    assert "--compat-through-export" not in comic_only
-
-    film_comic = worker._build_pipeline_command(
-        "project-test",
-        6,
-        project_dir=_project("mix", "film", project_scopes=["film", "comic"]),
-    )
-    assert "--comic-pages" in film_comic
-    assert "--compat-through-export" in film_comic
-
-    film = worker._build_pipeline_command(
-        "project-test", 6, project_dir=_project("film", "film")
-    )
-    assert "--comic-pages" not in film
-    assert "--compat-through-export" in film
-
-
 def test_worker_frame_checkpoint_requests_sync_without_timeout_state() -> None:
     state = worker.JobProgressState(target_phase=5)
 
@@ -436,34 +398,6 @@ def test_stuck_progress_watchdog_resets_when_artifacts_advance() -> None:
     )
     assert stuck is False
     assert idle == 0
-
-
-def test_artifact_progress_counts_files_and_graph_recorded_outputs(tmp_path: Path) -> None:
-    graph_dir = tmp_path / "graph"
-    graph_dir.mkdir()
-    (graph_dir / "narrative_graph.v5.json").write_text(
-        json.dumps(
-            {
-                "cast": [
-                    {
-                        "cast_id": "cast_a",
-                        "states": [{"reference_artifact_ids": ["cast/composites/cast_a_ref.png"]}],
-                    }
-                ],
-                "props": [{"prop_id": "prop_a", "states": []}],
-                "locations": [{"location_id": "loc_a", "spatial": {"grid_artifact_ids": []}}],
-            }
-        ),
-        encoding="utf-8",
-    )
-    (tmp_path / "props" / "generated").mkdir(parents=True)
-    (tmp_path / "props" / "generated" / "prop_a.png").write_bytes(b"prop")
-
-    progress = worker._artifact_progress(tmp_path, 4)
-
-    assert progress["expected"] == 3
-    assert progress["done"] == 2
-    assert progress["fileCount"] == 1
 
 
 def test_artifact_progress_uses_story_atom_production_without_v5(tmp_path: Path) -> None:
@@ -905,30 +839,6 @@ def test_phase1_contract_accepts_a_story_atom_graph(tmp_path: Path) -> None:
     _write_onboarding(project, {"pipelineEngine": "ensemble_v0_2_1"})
     _storyatom_graph(project, scenes=1, cast=1, locations=1)
     assert worker._phase1_skeleton_success_contract_issues(project) == []
-
-
-def test_a_v5_graph_alone_no_longer_satisfies_the_contract(tmp_path: Path) -> None:
-    """narrative_graph.v5.json is retired as the measure of "did it author?".
-
-    A v5 file full of scenes proves only that a translate ran. If Story Atom
-    wrote nothing, the project has no story, and the contract must say so.
-    """
-    project = tmp_path / "project"
-    _write_onboarding(project, {"pipelineEngine": "ensemble_v0_2_1"})
-    graph_dir = project / "graph"
-    graph_dir.mkdir(parents=True)
-    (graph_dir / "narrative_graph.v5.json").write_text(
-        json.dumps(
-            {
-                "schema_version": 5,
-                "scenes": [{"title": "Dawn"}],
-                "cast": [{"cast_id": "cast_nova"}],
-                "locations": [{"location_id": "loc_atrium"}],
-            }
-        ),
-        encoding="utf-8",
-    )
-    assert worker._phase1_skeleton_success_contract_issues(project) == _SA_MISSING
 
 
 def test_phase1_contract_flags_a_missing_story_atom_graph(tmp_path: Path) -> None:

@@ -73,7 +73,7 @@ from media.paths import (
 )
 from core.logging import configure_logging, log_event, log_exception
 from core.project_paths import default_projects_root
-from pipeline.graph.api import (
+from core.correlation import (
     bind_correlation_id,
     current_correlation_id,
     install_correlation_log_filter,
@@ -167,7 +167,6 @@ from web.routes.internal import (
     GenerateVideoTransitionRequest,
     GenerateVideoRequest,
     InternalGenerationRouteDependencies,
-    RefineVideoPromptsRequest,
     UploadToReplicateRequest,
     XAIImageRequest,
     create_internal_generation_router,
@@ -260,7 +259,7 @@ LOGGER = configure_logging("morpheuswire-web")
 # with [cid=<uuid>] whenever a request/job has bound a correlation_id via
 # bind_correlation_id() (set by ui_route_audit_middleware below). Operators
 # grep the same ID from a pipeline_events JSONB row straight into Railway
-# stdout. See docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md section 1.3.
+# stdout. See docs/01-architecture/Observability.md section 1.3.
 install_correlation_log_filter(logging.getLogger())
 
 _project_dir_env = str(os.getenv("PROJECT_DIR") or "").strip()
@@ -474,8 +473,7 @@ async def _ensure_project_dir_async(project_id: str) -> Path:
             # signed URLs direct from the CDN. The handful of sidecar
             # paths that genuinely need the bytes locally (prompt
             # assembly reading reference image dimensions, etc.) hit
-            # download_storage_object on demand — that's already the
-            # fallback inside graph/reference_collector.py and friends.
+            # download_storage_object on demand.
             hydrated = await persistence.assets.hydrate_project_tree(
                 normalized,
                 PROJECTS_ROOT,
@@ -631,11 +629,9 @@ _SUPABASE_POOL_ACQUIRE_TIMEOUT = _sb_pool_float("SUPABASE_HTTP_POOL_TIMEOUT", 15
 supabase_http_client: httpx.AsyncClient | None = None  # initialized in lifespan
 ui_pipeline_jobs: dict[str, dict[str, Any]] = {}
 _scheduled_job_sync_tasks: set[asyncio.Task[Any]] = set()
-_video_preflight_repair_tasks: set[asyncio.Task[Any]] = set()
 _queue_prelaunch_tasks: set[asyncio.Task[Any]] = set()
 _catchup_last_run: dict[str, tuple[float, str]] = {}
 _CATCHUP_DEBOUNCE_SECONDS = _sb_pool_float("MORPHEUSWIRE_CATCHUP_DEBOUNCE_SECONDS", 5.0)
-_video_preflight_repair_cooldown: dict[str, float] = {}
 server_loop: asyncio.AbstractEventLoop | None = None
 project_asset_revision = 0
 project_asset_event: dict[str, Any] | None = None
@@ -799,7 +795,7 @@ async def lifespan(app: FastAPI):
     if sentinel is not None:
         sentinel.stop()
     await agent_mgr.kill_all()
-    for task_set in (_video_preflight_repair_tasks, _queue_prelaunch_tasks, _scheduled_job_sync_tasks):
+    for task_set in (_queue_prelaunch_tasks, _scheduled_job_sync_tasks):
         pending = [task for task in task_set if not task.done()]
         for task in pending:
             task.cancel()
@@ -1386,14 +1382,10 @@ def _resolve_entity_state_upload(
     state_tag: str,
 ) -> tuple[str, str] | None:
     from web.workspace_graph import resolve_story_atom_state_upload
-    from web.workspace_graph_v5 import resolve_direct_entity_state_upload
 
-    story_atom = resolve_story_atom_state_upload(
+    return resolve_story_atom_state_upload(
         project_dir, entity_type, entity_id, state_tag
     )
-    if story_atom is not None:
-        return story_atom
-    return resolve_direct_entity_state_upload(project_dir, entity_type, entity_id, state_tag)
 
 
 def _record_cover_upload_meta(project_dir: Path) -> None:
@@ -2403,32 +2395,6 @@ async def _cancel_queue_job(
     )
 
 
-async def _repair_video_preflight_blockers(job: dict[str, Any] | None = None) -> None:
-    await _sidecar_video_preflight.repair_video_preflight_blockers(
-        PROJECT_DIR,
-        skills_dir=SKILLS_DIR,
-        app_dir=APP_DIR,
-        run_project_script=_run_project_script,
-        video_generation_preflight_error=_video_generation_preflight_error,
-        job=job,
-    )
-
-
-async def _spawn_video_preflight_repair_job() -> dict[str, Any]:
-    return await _sidecar_video_preflight.spawn_video_preflight_repair_job(
-        ui_pipeline_jobs,
-        task_set=_video_preflight_repair_tasks,
-        cooldown=_video_preflight_repair_cooldown,
-        deps=_sidecar_video_preflight.VideoPreflightRepairJobDependencies(
-            current_project_id=_current_project_id,
-            repair_video_preflight_blockers=_repair_video_preflight_blockers,
-            clear_invalid_video_generation_state=_clear_invalid_video_generation_state,
-            ensure_pipeline_catchup=_ensure_pipeline_catchup,
-            schedule_job_sync=_schedule_job_sync,
-        ),
-    )
-
-
 _SCAFFOLD_REFRESH_TTL_SECONDS = _sidecar_scaffold_refresh.SCAFFOLD_REFRESH_TTL_SECONDS
 _scaffold_refresh_state = _sidecar_scaffold_refresh.ScaffoldRefreshState()
 
@@ -2753,17 +2719,14 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     if approvals.get("timelineApprovedAt") and not frames_incomplete and 5 not in dirty_phases:
         preflight_error = _video_generation_preflight_error()
         if preflight_error:
-            now_mono = time.monotonic()
-            last_fail = _video_preflight_repair_cooldown.get(project_id)
-            if last_fail and (now_mono - last_fail) < 300:
-                log(
-                    "PipelineCatchup",
-                    "Skipped video preflight repair — still within cooldown after last failure",
-                    project_id=project_id,
-                    cooldown_seconds=round(300 - (now_mono - last_fail), 1),
-                )
-                return
-            await _spawn_video_preflight_repair_job()
+            # Story Atom has no repair lane: an unreadable graph is a story
+            # problem, not a prompt-assembly problem the sidecar can patch.
+            log(
+                "PipelineCatchup",
+                "Skipped catch-up because the Story Atom clip preflight is blocking",
+                project_id=project_id,
+                reason=preflight_error,
+            )
             return
 
     # Storage-pointer self-heal. The most common cause of "manifest says
@@ -3300,7 +3263,6 @@ async def _authorize_paid_stage_spend(
     runs after a successful prelaunch -- so a prelaunch failure stranded the
     voucher on a pod disk that cloud-first hydration can never restore.
     """
-    graph_path = project_dir / "graph" / "narrative_graph.v5.json"
     from pipeline.ensemble.spend import (
         SpendAuthorizationError,
         authorization_database_row,
@@ -3310,7 +3272,6 @@ async def _authorize_paid_stage_spend(
         spend_authorization_rel_path,
         spend_authorization_required,
     )
-    from pipeline.graph.v5.models import NarrativeGraphV5
 
     if not spend_authorization_required():
         return
@@ -3325,7 +3286,7 @@ async def _authorize_paid_stage_spend(
         Story Atom actually authored gave the same project 13 items.
 
         Returns ``None`` when there is no readable Story Atom graph, so the
-        caller falls back rather than treating "cannot tell" as "nothing to pay
+        caller raises rather than treating "cannot tell" as "nothing to pay
         for" — which would authorize a render for free.
         """
         from pipeline.storyatom.graph_handle import open_story_atom_graph
@@ -3426,34 +3387,11 @@ async def _authorize_paid_stage_spend(
     # conflict (no curated timeline frames / no pageable content), never
     # the inactive-scope skip — build_spend_plan raises and we 409.
     try:
-        # Tolerate transient cloud-first pointer fields stamped for UI
-        # readiness (storage_object_path, etc.) so gate spend checks do not
-        # hard-fail the approval ladder.
-        import json as _json
-
         plan = spend_plan if spend_plan is not None else _storyatom_plan(stage)
         if plan is None:
-            from pipeline.storyatom.legacy_v5 import story_atom_owns_project
-
-            if story_atom_owns_project(project_dir):
-                raise SpendAuthorizationError(
-                    f"{stage} cannot be priced: Story Atom owns this project "
-                    "and the authored graph is not readable"
-                )
-            if not graph_path.is_file():
-                raise SpendAuthorizationError(
-                    f"{stage} cannot be priced: no Story Atom graph and no v5 graph"
-                )
-            payload = _json.loads(graph_path.read_text(encoding="utf-8"))
-            for frame in payload.get("frames") or []:
-                if isinstance(frame, dict):
-                    frame.pop("storage_object_path", None)
-                    frame.pop("storage_bucket", None)
-                    frame.pop("video_storage_object_path", None)
-                    frame.pop("video_storage_bucket", None)
-            graph = NarrativeGraphV5.model_validate(payload)
-            scoped = {"project_dir": project_dir} if stage in {"clips", "pages"} else {}
-            plan = build_spend_plan(graph, stage, only=only, **scoped)
+            raise SpendAuthorizationError(
+                f"{stage} cannot be priced: the Story Atom graph is not readable"
+            )
         if str(getattr(plan, "stage", "") or "").strip() != str(stage).strip():
             raise SpendAuthorizationError(
                 f"spend plan stage mismatch: expected={stage} "
@@ -3738,77 +3676,27 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             defer_authoring_binding=defer_authoring_binding,
         )
 
+    # Scope is an onboarding fact, not a graph fact, so these three read the
+    # same whether or not the Story Atom graph has been authored yet.
     def _video_render_scope_active() -> bool:
-        """Legacy projects (no v5 graph) always render video via phase 6."""
+        """Whether the active scope mix renders video via phase 6."""
         from pipeline.project_runtime_config import active_project_scopes, read_onboarding_config
-        from pipeline.storyatom.graph_handle import open_story_atom_graph
 
         scopes = set(active_project_scopes(read_onboarding_config(project_dir), "film"))
-        if open_story_atom_graph(project_dir).ready:
-            return bool(scopes & {"film", "short_story", "trailer"})
-        from pipeline.storyatom.legacy_v5 import story_atom_owns_project
-
-        if story_atom_owns_project(project_dir):
-            return bool(scopes & {"film", "short_story", "trailer"})
-        graph_path = project_dir / "graph" / "narrative_graph.v5.json"
-        if not graph_path.is_file():
-            return True
-        from pipeline.ensemble.media_plan import video_render_scope_active
-        from pipeline.graph.v5.models import NarrativeGraphV5
-
-        try:
-            graph = NarrativeGraphV5.model_validate_json(graph_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return True
-        return video_render_scope_active(graph, project_dir)
+        return bool(scopes & {"film", "short_story", "trailer"})
 
     def _frame_render_scope_active() -> bool:
-        """Legacy projects (no v5 graph) always render frame images in phase 5."""
+        """Whether the active scope mix renders frame images in phase 5."""
         from pipeline.project_runtime_config import active_project_scopes, read_onboarding_config
-        from pipeline.storyatom.graph_handle import open_story_atom_graph
 
         scopes = set(active_project_scopes(read_onboarding_config(project_dir), "film"))
-        if open_story_atom_graph(project_dir).ready:
-            return bool(scopes & {"film", "short_story", "trailer", "music_video"})
-        from pipeline.storyatom.legacy_v5 import story_atom_owns_project
-
-        if story_atom_owns_project(project_dir):
-            return bool(scopes & {"film", "short_story", "trailer", "music_video"})
-        graph_path = project_dir / "graph" / "narrative_graph.v5.json"
-        if not graph_path.is_file():
-            return True
-        from pipeline.ensemble.media_plan import frame_render_scope_active
-        from pipeline.graph.v5.models import NarrativeGraphV5
-
-        try:
-            graph = NarrativeGraphV5.model_validate_json(graph_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return True
-        return frame_render_scope_active(graph, project_dir)
+        return bool(scopes & {"film", "short_story", "trailer", "music_video"})
 
     def _comic_render_scope_active() -> bool:
-        """Legacy projects (no v5 graph) never ship the comic deliverable."""
+        """Whether the active scope mix ships the comic deliverable."""
         from pipeline.project_runtime_config import active_project_scopes, read_onboarding_config
-        from pipeline.storyatom.graph_handle import open_story_atom_graph
 
-        scopes = active_project_scopes(read_onboarding_config(project_dir), "film")
-        if open_story_atom_graph(project_dir).ready:
-            return "comic" in scopes
-        from pipeline.storyatom.legacy_v5 import story_atom_owns_project
-
-        if story_atom_owns_project(project_dir):
-            return "comic" in scopes
-        graph_path = project_dir / "graph" / "narrative_graph.v5.json"
-        if not graph_path.is_file():
-            return False
-        from pipeline.ensemble.media_plan import comic_render_scope_active
-        from pipeline.graph.v5.models import NarrativeGraphV5
-
-        try:
-            graph = NarrativeGraphV5.model_validate_json(graph_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return False
-        return comic_render_scope_active(graph, project_dir)
+        return "comic" in active_project_scopes(read_onboarding_config(project_dir), "film")
 
     normalized_gate = str(gate or "").strip().lower()
     if normalized_gate == "timeline":
@@ -3827,7 +3715,11 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         if renders_video:
             preflight_error = _video_generation_preflight_error()
             if preflight_error:
-                await _spawn_video_preflight_repair_job()
+                await _clear_invalid_video_generation_state(
+                    preflight_error,
+                    source="video_generation_preflight",
+                    preserve_approval=True,
+                )
                 return await _workspace_snapshot_async(project_id)
         # Comic-active mixes run the phase-5 authoring pass, then the pages
         # render and comic export (worker_bridge --comic-pages children).
@@ -3931,13 +3823,6 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             if story_atom.ready:
                 phase4_manifest_complete = bool(
                     story_atom.gate_facts()["references_complete"]
-                )
-            else:
-                from web.workspace_graph_v5 import load_graph_v5 as _load_graph_v5
-                from web.workspace_progress_v5 import ensemble_references_rendered
-
-                phase4_manifest_complete = ensemble_references_rendered(
-                    _load_graph_v5(PROJECT_DIR)
                 )
         # References gate: trust the manifest as the authoritative Phase 4
         # completion signal.  The previous dual-check (manifest AND artifact
@@ -4047,12 +3932,9 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                     or bool(facts["clips_complete"])
                 ) and ("comic" not in scopes or bool(facts["pages_rendered"]))
             else:
-                from web.workspace_graph_v5 import load_graph_v5 as _load_graph_v5
-                from web.workspace_progress_v5 import ensemble_deliverable_rendered
-
-                deliverable_ready = ensemble_deliverable_rendered(
-                    _load_graph_v5(PROJECT_DIR), onboarding
-                )
+                # An unreadable Story Atom graph is no evidence of a
+                # delivered render; the gate stays closed.
+                deliverable_ready = False
             if not deliverable_ready:
                 raise HTTPException(
                     status_code=409,
@@ -4404,8 +4286,8 @@ async def _spawn_pipeline_phase_job(
         )
     references_downstream_ready = _phase_ready_for_downstream(manifest, 4)
     if target_phase == 5 and not references_downstream_ready and not retry_targets:
-        # Direct v0.2.1 projects never write legacy manifest phase rows;
-        # references readiness lives on the graph-v5 artifact fields.
+        # Story Atom projects never write legacy manifest phase rows;
+        # references readiness is a Story Atom gate fact.
         onboarding_config = load_json(project_dir / "source_files" / "onboarding_config.json", {})
         if uses_ensemble_engine(onboarding_config):
             from pipeline.storyatom.graph_handle import open_story_atom_graph
@@ -4414,13 +4296,6 @@ async def _spawn_pipeline_phase_job(
             if story_atom.ready:
                 references_downstream_ready = bool(
                     story_atom.gate_facts()["references_complete"]
-                )
-            else:
-                from web.workspace_graph_v5 import load_graph_v5 as _load_graph_v5
-                from web.workspace_progress_v5 import ensemble_references_rendered
-
-                references_downstream_ready = ensemble_references_rendered(
-                    _load_graph_v5(project_dir)
                 )
     approvals = {}
     try:
@@ -4676,14 +4551,7 @@ async def _spawn_pipeline_phase_job(
         )
 
     # Economy credit gate: solvency doorway only. Completed usage charges later.
-    # Legacy v5-only authoring (atom_outline/script_generation/sa_takeover) is
-    # unbilled so Story Atom can populate a real graph. Media jobs still pay.
     _economy_hold_id: str | None = None
-    try:
-        from pipeline.storyatom.legacy_v5 import is_legacy_takeover_job
-        _legacy_takeover = is_legacy_takeover_job(project_dir, job_name)
-    except Exception:
-        _legacy_takeover = False
     _prelaunch_only_unbilled = job_name == "media_style_change"
     # A first frame/video claim with no package family is authoring-only.  The
     # bridge exits before any media provider call, the worker persists the new
@@ -4699,46 +4567,32 @@ async def _spawn_pipeline_phase_job(
             deferred_authoring_spend_binding=_deferred_authoring_spend_binding,
         )
     )
-    if (
-        _legacy_takeover
-        or _prelaunch_only_unbilled
-        or _authoring_only_claim_without_media_hold
-    ):
+    if _prelaunch_only_unbilled or _authoring_only_claim_without_media_hold:
         log_event(
             logging.getLogger('EconomyGate'),
             logging.INFO,
             (
                 'media_style_change_prelaunch_unbilled'
                 if _prelaunch_only_unbilled
-                else (
-                    'deferred_authoring_claim_without_media_hold'
-                    if _authoring_only_claim_without_media_hold
-                    else 'legacy_takeover_unbilled'
-                )
+                else 'deferred_authoring_claim_without_media_hold'
             ),
             project_id=project_id,
             job_key=job_name,
             target_phase=target_phase,
         )
-    if (
-        not _legacy_takeover
-        and not _prelaunch_only_unbilled
-        and not _authoring_only_claim_without_media_hold
-    ):
+    if not _prelaunch_only_unbilled and not _authoring_only_claim_without_media_hold:
         try:
             from core.economy import (
                 economy_preflight_gate,
                 job_preflight_cost_for_phases,
             )
-            from pipeline.ensemble.spend import SpendAuthorizationError, job_spend_ceiling_usd
-            from pipeline.graph.v5.models import NarrativeGraphV5
+            from pipeline.ensemble.spend import SpendAuthorizationError
 
             if _owner_user_id:
                 _phase_estimate, _min_hold_credits = job_preflight_cost_for_phases(
                     job_name, phases
                 )
                 _media_estimate = 0.0
-                _graph_path = project_dir / "graph" / "narrative_graph.v5.json"
                 _priced_from_storyatom = False
                 _storyatom_active = False
                 if _restyle_spend_plans:
@@ -4751,12 +4605,9 @@ async def _spawn_pipeline_phase_job(
                     _storyatom_active = True
                 if job_name in {"reference_build", "frame_generation", "video_generation"}:
                     # Price the job's ceiling off Story Atom, which authored the
-                    # work. The v5 fallback below stays until v5 is deleted, but it
-                    # is not a sound basis for money: on 2026-08-11 a comic whose
-                    # Story Atom graph held 2 cast, 5 locations and 3 props had an
-                    # empty v5 copy, so `job_spend_ceiling_usd` raised and the job
-                    # could not be spawned at all — "Cannot price the complete
-                    # reference_build plan: references plan has no payable items".
+                    # work. It is the only basis for money: there is no second
+                    # graph to price from, so an unreadable one is a 409, never a
+                    # cheaper estimate.
                     try:
                         from pipeline.media.items import job_ceiling_usd
                         from pipeline.storyatom.graph_handle import open_story_atom_graph
@@ -4802,58 +4653,18 @@ async def _spawn_pipeline_phase_job(
                                 status_code=409,
                                 detail=payload,
                             ) from exc
-                from pipeline.storyatom.legacy_v5 import story_atom_owns_project
-
-                if (
-                    not _priced_from_storyatom
-                    and story_atom_owns_project(project_dir)
-                    and job_name
-                    in {
-                        "reference_build",
-                        "frame_generation",
-                        "video_generation",
-                    }
-                ):
-                    raise HTTPException(
-                        status_code=409,
-                        detail=(
-                            f"Cannot price the complete {job_name} plan: "
-                            "Story Atom owns this project and the authored graph "
-                            "is not readable"
-                        ),
-                    )
-                if not _priced_from_storyatom and not _storyatom_active and _graph_path.is_file() and job_name in {
+                if not _priced_from_storyatom and job_name in {
                     "reference_build",
                     "frame_generation",
                     "video_generation",
                 }:
-                    try:
-                        _graph_payload = json.loads(_graph_path.read_text(encoding="utf-8"))
-                        for _frame in _graph_payload.get("frames") or []:
-                            if isinstance(_frame, dict):
-                                for _key in (
-                                    "storage_object_path",
-                                    "storage_bucket",
-                                    "video_storage_object_path",
-                                    "video_storage_bucket",
-                                ):
-                                    _frame.pop(_key, None)
-                        _spend_graph = NarrativeGraphV5.model_validate(_graph_payload)
-                        _media_estimate = job_spend_ceiling_usd(
-                            _spend_graph,
-                            job_name,
-                            project_dir=project_dir,
-                        )
-                    except SpendAuthorizationError as exc:
-                        raise HTTPException(
-                            status_code=409,
-                            detail=f"Cannot price the complete {job_name} plan: {exc}",
-                        ) from exc
-                    except (OSError, ValueError) as exc:
-                        raise HTTPException(
-                            status_code=409,
-                            detail=f"Cannot read the complete {job_name} spend plan",
-                        ) from exc
+                    raise HTTPException(
+                        status_code=409,
+                        detail=(
+                            f"Cannot price the complete {job_name} plan: "
+                            "the Story Atom graph is not readable"
+                        ),
+                    )
                 _job_ceiling = max(_phase_estimate, _media_estimate)
                 _econ_result = await economy_preflight_gate(
                     _owner_user_id,
@@ -5207,7 +5018,6 @@ async def _spawn_pipeline_phase_job(
                         _service_build_revision() if pin_dispatch_revision else "dev"
                     ),
                     "economy_hold_id": _economy_hold_id,
-                    "legacy_takeover": bool(_legacy_takeover),
                 },
                 payload_drop_keys=retry_payload_drop_keys,
                 worker_name="",
@@ -5416,7 +5226,6 @@ async def _spawn_pipeline_phase_job(
                                     _service_build_revision() if pin_dispatch_revision else "dev"
                                 ),
                                 "economy_hold_id": _economy_hold_id,
-                                "legacy_takeover": bool(_legacy_takeover),
                             }
                             await _publish_prelaunch_transition(
                                 status="error",
@@ -5462,7 +5271,6 @@ async def _spawn_pipeline_phase_job(
                                 _service_build_revision() if pin_dispatch_revision else "dev"
                             ),
                             "economy_hold_id": _economy_hold_id,
-                            "legacy_takeover": bool(_legacy_takeover),
                         },
                         next_eligible_at=None,
                     )
@@ -5523,7 +5331,6 @@ async def _spawn_pipeline_phase_job(
                                 _service_build_revision() if pin_dispatch_revision else "dev"
                             ),
                             "economy_hold_id": _economy_hold_id,
-                            "legacy_takeover": bool(_legacy_takeover),
                         },
                         next_eligible_at=None,
                     )
@@ -5625,7 +5432,6 @@ async def _spawn_pipeline_phase_job(
                         _service_build_revision() if pin_dispatch_revision else "dev"
                     ),
                     "economy_hold_id": _economy_hold_id,
-                    "legacy_takeover": bool(_legacy_takeover),
                 },
                 payload_drop_keys=retry_payload_drop_keys,
                 worker_name="",
@@ -6470,20 +6276,6 @@ async def api_upload_to_replicate(req: UploadToReplicateRequest):
     )
 
 
-# ---------------------------------------------------------------------------
-# Layer 1: POST /internal/refine-video-prompts
-# ---------------------------------------------------------------------------
-
-async def api_refine_video_prompts(req: RefineVideoPromptsRequest):
-    return await _sidecar_internal_generation.refine_video_prompts(
-        req,
-        deps=_sidecar_internal_generation.InternalGenerationUtilityDependencies(
-            project_dir=_current_project_dir,
-            upload_to_replicate=_upload_to_replicate,
-        ),
-    )
-
-
 app.include_router(
     create_internal_generation_router(
         InternalGenerationRouteDependencies(
@@ -6501,7 +6293,6 @@ app.include_router(
             batch_generate_video=batch_generate_video,
             batch_generate_location_grid=batch_generate_location_grid,
             upload_to_replicate=api_upload_to_replicate,
-            refine_video_prompts=api_refine_video_prompts,
         )
     )
 )

@@ -9,7 +9,7 @@
 // This module provides a minimal push pipe. Today it carries auth events
 // (sign-in / sign-out) so routing stays coherent across tabs; future
 // events (workspace changes, project selection, writer-lease) are
-// intentional — see docs/Architecture/README.md.
+// intentional — see docs/README.md.
 
 export type TabEvent =
   | { type: 'auth:signed_out'; sourceTabId: string }

@@ -1503,6 +1503,8 @@ async def bridge_list_projects(
         )
         raise
 
+    # v5-era projects are archived, not openable; keep them out of the list.
+    all_rows = [row for row in all_rows if str(row.get("status") or "") != "archived_v5"]
     if project_id:
         all_rows = [row for row in all_rows if str(row.get("id") or "") == project_id]
 

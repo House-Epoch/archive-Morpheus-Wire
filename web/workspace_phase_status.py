@@ -7,8 +7,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from web.workspace_graph_v5 import direct_script_status, load_graph_v5
-
 from pipeline.frame_contract import frame_is_ready
 from web.workspace_entities import (
     _completed_reference_entity_count,
@@ -29,6 +27,92 @@ from web.workspace_state import (
 )
 from web.workspace_timeline import _materialized_manifest_frames
 from web.workspace_utils import _safe_int
+
+
+# Workflow-status copy and phase bands. Generic to the product ladder (not to
+# any one story model); moved here verbatim when the graph-v5 progress reader
+# was retired.
+STATUS_MESSAGES = {
+    "onboarding": "Setting up your project...",
+    "skeleton_review": "Story outline ready for review.",
+    "generating_assets": "Building spatial world and preparing references...",
+    "entity_review": "Upload your own reference images, or continue to auto-generate the missing ones.",
+    "generating_references": "Rendering cast, prop, and location references...",
+    "reference_review": "References ready for review.",
+    "generating_script": "Authoring scene beats...",
+    "script_review": "Script ready for review.",
+    "generating_frames": "Rendering Story Atom frame images...",
+    "timeline_review": "Frame images ready for review.",
+    "generating_video": "Rendering video clips...",
+    "video_review": "Video ready for review.",
+    "generating_export": "Assembling final deliverables...",
+    "complete": "Production complete.",
+}
+
+# Statuses whose default copy describes work only a frame-rendering scope does.
+# A comic's phase 5 lays out pages and draws nothing, and its phase 6 renders
+# pages rather than clips, so the shared strings named a pass the scope never
+# runs ("Rendering Story Atom frame images..." while it was laying out an
+# issue). Only the statuses that actually differ are overridden.
+COMIC_STATUS_MESSAGES = {
+    "generating_script": "Laying out the issue...",
+    "generating_frames": "Composing pages and panels...",
+    "timeline_review": "Page layout ready for review.",
+    "generating_video": "Drawing comic pages...",
+    "video_review": "Pages ready for review.",
+}
+
+# Worker/runtime phase bands per status (drives job active_phase display).
+STATUS_ACTIVE_PHASE = {
+    "onboarding": 0,
+    "skeleton_review": 1,
+    "generating_assets": 2,
+    "entity_review": 3,
+    "generating_references": 4,
+    "reference_review": 4,
+    "generating_script": 5,
+    "script_review": 5,
+    "generating_frames": 5,
+    "timeline_review": 5,
+    "generating_video": 6,
+    "video_review": 6,
+    "generating_export": 7,
+    "complete": 7,
+}
+
+
+def status_message(status: str, *, renders_comic: bool = False, renders_video: bool = True) -> str:
+    """The lane message for one status, in the vocabulary of the active scope.
+
+    Comic-only mixes take COMIC_STATUS_MESSAGES; a mix that also ships film or
+    a trailer keeps the shared copy, because those passes really do run.
+    """
+    if renders_comic and not renders_video:
+        return COMIC_STATUS_MESSAGES.get(status, STATUS_MESSAGES[status])
+    return STATUS_MESSAGES[status]
+
+
+def _project_scopes(project_dir: Path) -> set[str]:
+    from pipeline.project_runtime_config import (
+        project_scopes_from_config,
+        read_onboarding_config,
+    )
+
+    try:
+        return set(project_scopes_from_config(read_onboarding_config(project_dir)))
+    except Exception:  # noqa: BLE001 - status copy must survive a damaged config
+        return set()
+
+
+def _project_renders_comic(project_dir: Path) -> bool:
+    return "comic" in _project_scopes(project_dir)
+
+
+def _project_renders_video(project_dir: Path) -> bool:
+    scopes = _project_scopes(project_dir)
+    # An unreadable/absent scope list keeps the shared film copy, which is what
+    # every scope but comic-only wants.
+    return not scopes or bool(scopes & {"film", "short_story", "trailer"})
 
 
 def _manifest_export_path(manifest: dict[str, Any]) -> str | None:
@@ -342,8 +426,8 @@ def _active_phase_detail(
     ``{"status": str, "updated_at": str, "message": str,
     "payload": {"failure_cause": str | None, "circuit_breaker": {...}}}``)
     the function honours `morpheuswire_pipeline_jobs.status` per Pillar 2.4B
-    of `docs/Architecture/PRODUCTION_OPERATIONS.md` and the workflow ledger
-    contract in `docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`:
+    of `docs/03-runbooks/Deploy.md` and the workflow ledger
+    contract in `docs/01-architecture/Observability.md`:
 
     * ``status == "error"`` → progress pinned at end-of-active-phase,
       message set to the structured execution contract's safe display copy,
@@ -655,26 +739,16 @@ def pipeline_runtime_progress(
         project_dir, workspace_state.get("approvals") or {}
     )
     if story_atom_status is not None:
-        from web.workspace_progress_v5 import STATUS_ACTIVE_PHASE, status_message
-
         status, progress = story_atom_status
         return {
             "activePhase": STATUS_ACTIVE_PHASE[status],
             "progress": progress,
-            "message": status_message(status),
+            "message": status_message(
+                status,
+                renders_comic=_project_renders_comic(project_dir),
+                renders_video=_project_renders_video(project_dir),
+            ),
             "subProgress": None,
-        }
-
-    # Pre-migration direct projects retain the graph-v5 gate reader.
-    from web.workspace_progress_v5 import ensemble_runtime_progress
-
-    v5_progress = ensemble_runtime_progress(project_dir, workspace_state.get("approvals") or {})
-    if v5_progress is not None:
-        return {
-            "activePhase": v5_progress["activePhase"],
-            "progress": v5_progress["progress"],
-            "message": v5_progress["message"],
-            "subProgress": v5_progress["subProgress"],
         }
 
     completion_state = completion_state or phase_completion_state(project_dir, manifest)
@@ -1090,27 +1164,10 @@ def _status_from_phase_files(
     if story_atom_status is not None:
         return story_atom_status
 
-    # Pre-migration direct projects retain the graph-v5 gate ladder.
-    from web.workspace_progress_v5 import (
-        ensemble_phase_status,
-        ensemble_renders_comic,
-        ensemble_renders_video,
-    )
-
-    v5_state = state
+    # Story Atom has not authored anything yet (pre-stage-1). The onboarding /
+    # manifest ladder below is the only thing that can describe such a project.
     onboarding_cfg = load_json(project_dir / "source_files" / "onboarding_config.json", {})
     has_submitted_concept = bool(str(onboarding_cfg.get("conceptSubmittedAt") or "").strip())
-    graph_v5 = load_graph_v5(project_dir)
-    v5_status = ensemble_phase_status(
-        graph_v5,
-        v5_state.get("approvals") or {},
-        concept_submitted=has_submitted_concept,
-        renders_video=ensemble_renders_video(graph_v5, onboarding_cfg),
-        renders_comic=ensemble_renders_comic(graph_v5, onboarding_cfg),
-        project_dir=project_dir,
-    )
-    if v5_status is not None:
-        return v5_status
 
     completion_state = completion_state or phase_completion_state(project_dir, manifest)
     try:
@@ -1141,10 +1198,6 @@ def _status_from_phase_files(
         "in_progress",
         "complete",
     }
-
-    script_status = direct_script_status(load_graph_v5(project_dir), approvals)
-    if script_status is not None:
-        return script_status, max(progress, 58 if script_status == "generating_script" else 66)
 
     # Dirty-phase resolution is delegated to the shared helper so the
     # web_gateway and sidecar produce identical statuses for the same

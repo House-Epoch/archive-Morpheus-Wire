@@ -13,7 +13,6 @@ from pathlib import Path
 import pytest
 
 from pipeline.export_archives import _pdf_page_image, write_comic_pdf
-from pipeline.graph.v5.models import PageNode
 
 
 # What the page renderer actually produces, measured off the live issue that
@@ -45,40 +44,6 @@ def _page_art():
     return image
 
 
-def _render_pages(project_dir: Path, count: int) -> list[PageNode]:
-    pages_dir = project_dir / "comic" / "pages"
-    pages_dir.mkdir(parents=True, exist_ok=True)
-    nodes: list[PageNode] = []
-    art = _page_art()
-    try:
-        for index in range(count):
-            rel = f"comic/pages/page_{index + 1:03d}.png"
-            art.save(project_dir / rel)
-            nodes.append(
-                PageNode(
-                    page_id=f"page_{index + 1:03d}",
-                    scene_id="scene_1",
-                    page_number=index + 1,
-                    media_artifact_id=rel,
-                    render_status="complete",
-                )
-            )
-    finally:
-        art.close()
-    return nodes
-
-
-def test_an_eleven_page_issue_stays_well_under_the_storage_object_cap(tmp_path: Path) -> None:
-    pytest.importorskip("PIL")
-    pages = _render_pages(tmp_path, 11)
-    pdf_path = write_comic_pdf(tmp_path, pages, tmp_path / "comic" / "export" / "issue.pdf")
-
-    size_mb = pdf_path.stat().st_size / (1024 * 1024)
-    # The bucket that rejected the original enforces a 50 MB default. Hold a
-    # wide margin so a longer issue does not walk back into the same 413.
-    assert size_mb < 15, f"comic PDF is {size_mb:.1f} MB"
-
-
 def test_a_page_is_embedded_at_print_size_not_at_render_size(tmp_path: Path) -> None:
     """The invariant the size result rests on, asserted directly.
 
@@ -97,32 +62,6 @@ def test_a_page_is_embedded_at_print_size_not_at_render_size(tmp_path: Path) -> 
         assert embedded.width <= 1500 and embedded.height <= 2000
         # The live page is 3584x4800: the sheet, not the render, sets the size.
         assert (embedded.width, embedded.height) < (_PAGE_W, _PAGE_H)
-
-
-def test_a_transparent_page_does_not_come_out_black(tmp_path: Path) -> None:
-    """JPEG has no alpha, so the flatten target matters."""
-    pytest.importorskip("PIL")
-    from PIL import Image
-
-    pages_dir = tmp_path / "comic" / "pages"
-    pages_dir.mkdir(parents=True, exist_ok=True)
-    rel = "comic/pages/page_001.png"
-    Image.new("RGBA", (600, 800), (255, 255, 255, 0)).save(tmp_path / rel)
-
-    with Image.open(tmp_path / rel) as image:
-        buffer = _pdf_page_image(image, 150.0, 200.0)
-    with Image.open(buffer) as flattened:
-        assert flattened.mode == "RGB"
-        assert flattened.getpixel((10, 10)) == (255, 255, 255)
-
-    page = PageNode(
-        page_id="page_001",
-        scene_id="scene_1",
-        page_number=1,
-        media_artifact_id=rel,
-        render_status="complete",
-    )
-    assert write_comic_pdf(tmp_path, [page], tmp_path / "out.pdf").is_file()
 
 
 def test_a_page_below_print_resolution_is_not_upscaled() -> None:

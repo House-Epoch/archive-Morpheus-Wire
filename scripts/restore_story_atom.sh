@@ -8,7 +8,7 @@ pin_file="/app/vendors/STORY_ATOM_REF"
 # submodule gitlink and which core.vendor_pins reads at runtime. A deploy
 # variable STORY_ATOM_REF still overrides it (that is the documented escape
 # hatch, and also the documented way this has drifted before -- see
-# docs/VENDORS.md). Never bake a second default here.
+# docs/01-architecture/Story Atom Runner.md). Never bake a second default here.
 story_atom_ref="${STORY_ATOM_REF:-}"
 if [ -z "${story_atom_ref}" ]; then
   if [ -f "${pin_file}" ]; then
@@ -29,7 +29,7 @@ ref_stamp="${story_atom_dir}/.story_atom_ref"
 # run it?".
 #
 # Story Atom is developed on 3.12 (see its AGENTS.md) and, since
-# docs/Architecture/PIPELINE_RELIABILITY.md rule 7, so is this image. While the
+# docs/01-architecture/Reliability Contract.md rule 7, so is this image. While the
 # image was on 3.11, 3.12-only f-string syntax (PEP 701) took down every
 # atom_outline job at `import storyatom.package.outline` more than once. The
 # compile check stays: it is the only honest guard if the two ever drift again.

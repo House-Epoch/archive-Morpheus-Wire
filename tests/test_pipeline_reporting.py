@@ -62,31 +62,6 @@ def test_expand_includes_keeps_missing_marker_and_warns(tmp_path: Path) -> None:
     assert warnings == [f"Include file not found: {tmp_path / 'missing.md'}"]
 
 
-def test_deploy_project_reporting_assets_uses_app_template_fallback(tmp_path: Path) -> None:
-    projects_dir = tmp_path / "data" / "projects"
-    app_dir = tmp_path / "app"
-    template = app_dir / "pipeline" / "project_template" / "scripts" / "concatenate_project_snapshot.py"
-    template.parent.mkdir(parents=True)
-    template.write_text("print('snapshot')\n", encoding="utf-8")
-    project_dir = tmp_path / "project"
-    logs: list[str] = []
-    warnings: list[str] = []
-
-    deployed = reporting.deploy_project_reporting_assets(
-        project_dir,
-        projects_dir=projects_dir,
-        app_dir=app_dir,
-        log_fn=logs.append,
-        warn_fn=warnings.append,
-    )
-
-    assert deployed == project_dir / "scripts" / "concatenate_project_snapshot.py"
-    assert deployed.read_text(encoding="utf-8") == "print('snapshot')\n"
-    assert (project_dir / "reports" / "archive").is_dir()
-    assert warnings == []
-    assert logs == [f"Deployed project report script \u2192 {deployed.relative_to(project_dir)}"]
-
-
 def test_list_dir_files_prints_relative_paths(tmp_path: Path, capsys) -> None:
     nested = tmp_path / "nested"
     nested.mkdir()

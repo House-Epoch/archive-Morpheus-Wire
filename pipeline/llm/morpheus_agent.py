@@ -23,9 +23,7 @@ from .xai_client import SyncXAIClient
 
 LOGGER = logging.getLogger("pipeline.llm.morpheus_agent")
 DEFAULT_MORPHEUS_AGENT_MODEL = "grok-latest"
-MORPHEUS_CORE_PROMPT_PATH = (
-    Path(__file__).resolve().parents[2] / "agent_prompts" / "morpheus" / "m_core.md"
-)
+MORPHEUS_CORE_PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "m_core.md"
 
 VISUAL_REF_RE = re.compile(r"\{\{(?P<type>frame|cast|location|prop|scene|storyboard|lighting|blocking):(?P<id>[A-Za-z0-9_.:-]+)\}\}")
 
@@ -562,13 +560,12 @@ OPERATIONAL:
         )
 
     def _project_is_direct_graph(self) -> bool:
-        """Does this project keep its truth in the v5 graph rather than a manifest?"""
-        try:
-            from web.workspace_graph_v5 import project_is_direct_graph
+        """Every project keeps its truth in the Story Atom graph.
 
-            return bool(project_is_direct_graph(self.project_root))
-        except Exception:  # noqa: BLE001 - unreadable graph reads as legacy
-            return False
+        The manifest/outline text pipeline and the v5 graph were retired on
+        2026-09-03; there is no second write path to choose between.
+        """
+        return True
 
     def _write_contact_point_guidance(self) -> str:
         """Which write path this project's edits actually go through.

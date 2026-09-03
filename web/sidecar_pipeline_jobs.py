@@ -397,42 +397,18 @@ def default_job_complete_message(job_name: str, target_phase: int) -> str:
     return "Pipeline phases completed"
 
 
-# The ONLY diagnostics that may be appended to a persisted job row, and only
-# off GraphSchemaDriftError. Each is structural, never project content:
-# `schema_class` is a model name, `field_path` a dotted graph field path
-# ("project.frame_budget"), `error_msg` pydantic's own static message. The
-# offending *input value* is deliberately not among them -- graph/store.py
-# never captures it, and it is the one field that could hold user data.
-_DRIFT_DIAGNOSTIC_FIELDS = ("schema_class", "field_path", "error_msg")
-
-
 def prelaunch_failure_detail(exc: BaseException) -> str:
-    """Render a prelaunch exception, adding the drift diagnostics it carries.
+    """Render a prelaunch exception for the persisted job row.
 
-    ``GraphSchemaDriftError`` knows the exact field that drifted, but ``str(exc)``
-    is only the summary line -- so the job row read "NarrativeGraph schema drift
-    during GraphStore.load" and nothing else, and root-causing it took a live
-    database session (2026-07-27).
+    Deliberately only ``str(exc)``: the result is persisted to both the job
+    message and ``payload.prelaunchError``, so anything richer (duck-typing on
+    ``to_dict``, copying exception attributes) risks lifting a token, endpoint
+    or email off an HTTP/storage client straight into a row shown to the user.
 
-    Deliberately an allowlist against one exception type rather than duck-typing
-    on ``to_dict``: the result is persisted to both the job message and
-    ``payload.prelaunchError``, so an unrelated exception that happened to expose
-    a ``to_dict`` -- an HTTP or storage client carrying a token, endpoint, or
-    email -- would have had it copied into the row and shown to the user.
+    The narrative-graph schema-drift diagnostics this used to unpack died with
+    the graphs that raised them.
     """
-    text = str(exc) or exc.__class__.__name__
-    try:
-        from pipeline.graph.errors import GraphSchemaDriftError
-    except Exception:  # noqa: BLE001 - diagnostics must never mask the real failure
-        return text
-    if not isinstance(exc, GraphSchemaDriftError):
-        return text
-    parts = [
-        f"{field}={value}"
-        for field in _DRIFT_DIAGNOSTIC_FIELDS
-        if isinstance(value := getattr(exc, field, None), str) and value.strip()
-    ]
-    return f"{text} ({', '.join(parts)})" if parts else text
+    return str(exc) or exc.__class__.__name__
 
 
 #: First phase a user may stop. Every phase the pipeline runs is interruptible:
@@ -493,54 +469,25 @@ def stop_phase_and_approvals_for_target_phase(
     return None
 
 
-def _graph_dict(project_dir: Path) -> dict[str, Any]:
-    graph_path = project_dir / "graph" / "narrative_graph.v5.json"
-    try:
-        graph = json.loads(graph_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        graph = {}
-    return graph if isinstance(graph, dict) else {}
-
-
 def _video_render_scope_active(project_dir: Path, config: dict[str, Any]) -> bool:
     """Whether the active scope mix renders video (and so ships a final export).
 
-    Mirrors ``sidecar_app._video_render_scope_active``: the primary scope is
-    the graph-v5 scalar, extra passes come from the onboarding ``projectScopes``
-    list. A missing/unreadable graph defaults the primary to film, keeping the
-    export step for legacy-shaped projects.
+    Mirrors ``sidecar_app._video_render_scope_active``. Scope is an onboarding
+    fact, not a graph fact, so it reads the same whether or not the Story Atom
+    graph has been authored yet.
     """
-    from pipeline.storyatom.graph_handle import open_story_atom_graph
+    from pipeline.project_runtime_config import project_scopes_from_config
 
-    if open_story_atom_graph(project_dir).ready:
-        from pipeline.project_runtime_config import project_scopes_from_config
-
-        return bool(
-            set(project_scopes_from_config(config)) & {"film", "short_story", "trailer"}
-        )
-    from web.workspace_progress_v5 import ensemble_renders_video
-
-    return ensemble_renders_video(_graph_dict(project_dir), config)
+    return bool(
+        set(project_scopes_from_config(config)) & {"film", "short_story", "trailer"}
+    )
 
 
 def _comic_render_scope_active(project_dir: Path, config: dict[str, Any]) -> bool:
-    """Whether the active scope mix ships the comic deliverable (pages + PDF).
+    """Whether the active scope mix ships the comic deliverable (pages + PDF)."""
+    from pipeline.project_runtime_config import project_scopes_from_config
 
-    Same scope derivation as :func:`_video_render_scope_active`; a missing
-    graph defaults the primary to film, so legacy-shaped projects never
-    schedule the pages render.
-    """
-    from pipeline.storyatom.graph_handle import open_story_atom_graph
-
-    if open_story_atom_graph(project_dir).ready:
-        from pipeline.project_runtime_config import project_scopes_from_config
-
-        return "comic" in project_scopes_from_config(config)
-    from pipeline.project_runtime_config import active_project_scopes
-
-    graph = _graph_dict(project_dir)
-    project = graph.get("project") if isinstance(graph.get("project"), dict) else {}
-    return "comic" in active_project_scopes(config, str(project.get("scope") or ""))
+    return "comic" in project_scopes_from_config(config)
 
 
 def build_pipeline_job_command(

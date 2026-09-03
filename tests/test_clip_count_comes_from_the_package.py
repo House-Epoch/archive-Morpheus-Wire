@@ -208,21 +208,6 @@ def test_clip_pricing_allows_only_clip_local_video_v2_findings(
 # ── the guard ──────────────────────────────────────────────────────────────
 
 
-def _runtime(project: Path):
-    from types import SimpleNamespace
-
-    from pipeline.ensemble.media_runtime import EnsembleMediaRuntime
-
-    return EnsembleMediaRuntime(
-        SimpleNamespace(
-            project_dir=project,
-            config={"projectScope": "short_story", "projectScopes": ["short_story"]},
-            _graph=lambda: None,
-        ),
-        require_spend=False,
-    )
-
-
 def test_clips_are_built_in_story_atom_sequence_not_manifest_order(
     tmp_path: Path,
 ) -> None:
@@ -321,65 +306,3 @@ def test_duplicate_logical_sequences_preserve_authored_manifest_order(
     ]
 
 
-def test_a_handoff_with_frames_but_no_clips_refuses_the_legacy_planner(
-    tmp_path: Path,
-) -> None:
-    """Exactly Brandon's state: wave 8 packaged, waves 9-11 authored no clips."""
-    project = _project(
-        tmp_path,
-        [_frame_package(f"frame_scene_0001_{i:04d}", sequence=i) for i in range(1, 31)],
-    )
-    reason = _runtime(project)._clip_packages_expected_but_absent()
-
-    assert reason is not None, "a v2 cut with no clip packages must not fall back"
-    assert "no clip packages" in reason
-    assert "per-frame" in reason, "the reason should name what it is refusing to do"
-
-
-def test_a_packaged_cut_allows_rendering(tmp_path: Path) -> None:
-    project = _project(
-        tmp_path,
-        [
-            _frame_package("frame_scene_0001_0001", sequence=1),
-            _clip_package("clip_scene_0001_0001", ["frame_scene_0001_0001"], sequence=2),
-        ],
-    )
-    assert _runtime(project)._clip_packages_expected_but_absent() is None
-
-
-def test_a_canonical_project_with_no_handoff_is_not_refused(tmp_path: Path) -> None:
-    """The boundary is the handoff, not "is this Story Atom".
-
-    A canonical project has no packaged cut to contradict, and there a prompted
-    frame genuinely IS a clip -- the authored v1.5 model, which
-    `gate_facts()["expected_clip_count"]` counts the same way. An earlier draft
-    of this guard refused these too and broke a supported path
-    (test_partial_canonical_clips_advance_to_video_generation_but_not_review).
-    """
-    project = _project(tmp_path, [])
-    (project / "story_atom" / "sw_test" / "graph" / "generation_packages.json").unlink()
-
-    assert _runtime(project)._clip_packages_expected_but_absent() is None
-
-
-def test_a_project_with_no_story_atom_graph_keeps_the_old_path(tmp_path: Path) -> None:
-    """Pre-package projects still have to render; the guard is not a blanket ban.
-
-    This is the only remaining caller of the legacy planner, and it retires
-    with graph-v5.
-    """
-    project = tmp_path / "legacy"
-    (project / "source_files").mkdir(parents=True, exist_ok=True)
-    assert _runtime(project)._clip_packages_expected_but_absent() is None
-
-
-def test_an_unreadable_registry_is_not_a_verdict(tmp_path: Path, monkeypatch) -> None:
-    """A read failure must not masquerade as "Story Atom authored no clips"."""
-    project = _project(tmp_path, [_frame_package("frame_a", sequence=1)])
-    import pipeline.storyatom.packages as packages_mod
-
-    def _boom(*_a, **_k):
-        raise RuntimeError("registry unreadable")
-
-    monkeypatch.setattr(packages_mod.PackageRegistry, "load", classmethod(_boom))
-    assert _runtime(project)._clip_packages_expected_but_absent() is None

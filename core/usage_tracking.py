@@ -483,7 +483,7 @@ def _trace_metadata(
         enriched.setdefault("handler", resolved_handler)
 
     try:
-        bundle = importlib.import_module("pipeline.graph.api").trace_fields()
+        bundle = importlib.import_module("core.correlation").trace_fields()
     except Exception:  # noqa: bare-except-ok - trace enrichment is advisory
         bundle = {}
     correlation_id = str(

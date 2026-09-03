@@ -36,21 +36,6 @@ def _deps(
     )
 
 
-def test_focus_target_context_summary_handles_outline_edit_context(tmp_path: Path) -> None:
-    summary = focus_target_context_summary(
-        {
-            "id": "cast_ava",
-            "context": "Make Ava less formal",
-            "editSectionType": "cast",
-            "editEntityId": "cast_ava",
-        },
-        _deps(tmp_path),
-    )
-
-    assert "Outline focus context: Make Ava less formal" in summary
-    assert "edit_skeleton_section(section_type='cast', entity_id='cast_ava'" in summary
-
-
 def test_focus_target_context_summary_includes_frame_asset_context(tmp_path: Path) -> None:
     summary = focus_target_context_summary(
         {"type": "frame", "id": "f_001"},

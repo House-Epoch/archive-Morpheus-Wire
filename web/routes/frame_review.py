@@ -29,8 +29,7 @@ from pipeline.export_archives import (
     write_frame_storyboard_pdf,
     zip_safe_name,
 )
-from pipeline.export_archives import _load_graph as _load_graph_v5_model
-from web.workspace_graph_v5 import attach_direct_frame_image
+from pipeline.export_archives import _load_graph as _load_story_atom_graph
 from pipeline.storyatom.production_state import load_production_state
 
 
@@ -329,11 +328,7 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
         entries = _production_entity_entries(project_dir)
         if not entries:
             try:
-                from pipeline.storyatom.graph_handle import open_story_atom_graph
-
-                if not open_story_atom_graph(project_dir).ready:
-                    graph = _load_graph_v5_model(project_dir)
-                    entries = entity_reference_entries(graph)
+                entries = entity_reference_entries(_load_story_atom_graph(project_dir))
             except ExportArchiveError:
                 entries = []
         if not entries:
@@ -630,23 +625,13 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(await image.read())
         await deps.sync_project_asset_if_needed(project_dir, target.relative_to(project_dir))
-        from pipeline.storyatom.graph_handle import open_story_atom_graph
+        from web.routes.media_tools import attach_story_atom_frame_image
 
-        story_atom = open_story_atom_graph(project_dir)
-        if story_atom.ready:
-            story_atom.stamp_image(
-                frame_id,
-                image_artifact_id=target.relative_to(project_dir).as_posix(),
-                status="complete",
-            )
-            story_atom.save_production()
-        else:
-            attach_direct_frame_image(
-                project_dir,
-                frame_id,
-                target.relative_to(project_dir).as_posix(),
-                reason="frame_reference_uploaded",
-            )
+        attach_story_atom_frame_image(
+            project_dir,
+            frame_id,
+            target.relative_to(project_dir).as_posix(),
+        )
         await deps.mark_frame_regeneration_dirty(
             "frame_reference_uploaded",
             source="ui_frame_upload",

@@ -254,13 +254,21 @@ def _graph_nodes(value: Any, id_key: str) -> list[tuple[str, dict[str, Any]]]:
 
 
 def bridge_cover_entities(project_dir: Path, *, deps: GatewayBridgeCoverDependencies) -> list[dict[str, Any]]:
-    graph = deps.read_json_if_exists(project_dir / "graph" / "narrative_graph.json", {})
+    from web.workspace_graph_data import load_workspace_graph_data
+
+    graph = load_workspace_graph_data(project_dir)
     if not isinstance(graph, dict):
         return []
+    # How often each cast member is actually drawn, so the cover leads with the
+    # people the story is about rather than the first ids in the registry.
     counts: dict[str, int] = {}
-    for state in (graph.get("cast_frame_states") or {}).values():
-        if isinstance(state, dict) and state.get("cast_id"):
-            counts[str(state["cast_id"])] = counts.get(str(state["cast_id"]), 0) + 1
+    for frame in (graph.get("frames") or {}).values():
+        if not isinstance(frame, dict):
+            continue
+        for subject in frame.get("subjects") or []:
+            subject_id = str(subject or "").strip()
+            if subject_id.startswith("cast_"):
+                counts[subject_id] = counts.get(subject_id, 0) + 1
     entities: list[dict[str, Any]] = []
     for cast_id, node in _graph_nodes(graph.get("cast"), "cast_id"):
         identity = node.get("identity") if isinstance(node.get("identity"), dict) else {}

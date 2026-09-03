@@ -30,8 +30,7 @@ from persistence.media_revisions import (
     archive_head,
     promote_artifact_to_head,
 )
-from pipeline.graph.store import GraphStore
-from pipeline.graph.runtime_state import mark_frame_composed, save_graph_projection
+from pipeline.storyatom.graph_handle import open_story_atom_graph
 from web.workspace_state import invalidate_workspace_snapshot_cache
 
 
@@ -42,25 +41,29 @@ def _refresh_graph_after_frame_edits(
     project_dir: Path,
     committed_pairs: list["EditPair"],
 ) -> None:
+    """Stamp every committed head into Morpheus production state.
+
+    Story Atom authors the frames; Morpheus records what was drawn for them
+    in ``graph/production_state.json`` keyed by the picture cid. Stamping here
+    is what makes the Studio show the edited image and what keeps a later
+    render from redrawing a frame the user just fixed.
+    """
     if not committed_pairs:
         return
-    store = GraphStore(project_dir)
-    if not store.exists():
+    try:
+        sa = open_story_atom_graph(project_dir)
+    except Exception:  # noqa: BLE001 - a project without a Story Atom graph has nothing to stamp
+        logger.warning("mass_edit_commit_no_story_atom_graph project=%s", project_dir.name)
         return
-    graph = store.load()
     touched = False
     for pair in committed_pairs:
         frame_id = frame_id_from_frame_image_path(pair.head_rel_path)
-        mark_frame_composed(
-            graph,
-            frame_id,
-            pair.head_rel_path,
-            actor="media_tools",
-            phase="media_tools",
-        )
+        if not frame_id:
+            continue
+        sa.stamp_image(frame_id, image_artifact_id=pair.head_rel_path, status="complete", source="media_tools")
         touched = True
     if touched:
-        save_graph_projection(graph, project_dir, store=store)
+        sa.save_production()
 
 
 @dataclass(frozen=True)

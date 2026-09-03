@@ -886,7 +886,7 @@ def reference_package_status(sa: StoryAtomGraph) -> ProductionSetStatus | None:
             # location variant) with no renderable instruction. Its parent
             # identity renders and frames fall back to that still, so the
             # gate defers it instead of blocking on it
-            # (docs/Architecture/PIPELINE_RELIABILITY.md rule 6). Live 0825
+            # (docs/01-architecture/Reliability Contract.md rule 6). Live 0825
             # The Orchid's Gambit wedged at 122/134 on twelve of these.
             deferred.append(identity)
             decisions.append(
