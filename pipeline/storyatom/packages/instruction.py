@@ -221,7 +221,8 @@ def reference_provider_preset(
     if kind == "location_base":
         return (
             "One empty wide establishing identity reference, landscape 16:9, "
-            "no people."
+            "no people. Neutral overcast daylight with no strong time-of-day cue, "
+            "so the place can be relit for any scene."
         )
     if kind == "cast_variant":
         if str(package.get("variant_kind") or "").strip() == "age":
@@ -270,7 +271,9 @@ def reference_provider_preset(
             "Use the supplied canonical location identity and segmented blank grid "
             "guide as authority. Render one 21:9 2x3 composite containing the six "
             "exact authored views supplied below, one view per fixed cell in package "
-            "order. Preserve spatial identity and grid boundaries. No people."
+            "order. Preserve spatial identity and grid boundaries. No people. Keep the "
+            "identity reference's neutral overcast light in every cell; scenes relight "
+            "the place from their own prompt."
         )
     return ""
 

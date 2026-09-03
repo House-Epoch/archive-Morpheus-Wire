@@ -185,3 +185,20 @@ def test_a_project_without_lines_reports_nothing_to_lose() -> None:
     coverage = coverage_from_graph([_frame("frame_scene_0001_0001", "evt_0001", [])])
     assert coverage.authored == 0
     assert coverage.as_report()["lost"] == 0
+
+
+def test_an_authored_carried_list_leads_the_span_inference() -> None:
+    # lane 2 is wrapped by no scene, so the lane walk cannot reach chr_0101;
+    # the scene names it in carried_chr_ids and the line is carried, not lost.
+    nodes = [
+        *PIER,
+        _chr("chr_0003", "lane_1", 3, ["spk_dlg_0001_0001"]),
+        _chr("chr_0006", "lane_1", 6, ["spk_dlg_0004_0001"]),
+        _chr("chr_0101", "lane_2", 1, ["spk_dlg_0002_0001"]),
+        _chr("chr_0102", "lane_2", 2, ["spk_dlg_0003_0001"]),
+        {"cid": "scene_0001", "type": "scene", "fields": {"cid": "scene_0001", "events": ["chr_0003", "chr_0006"], "carried_chr_ids": ["chr_0101"]}},
+    ]
+    report = coverage_from_graph(nodes).as_report()
+    assert [row["id"] for row in report["carried"]] == ["spk_dlg_0002_0001"]
+    assert report["carried"][0]["sceneId"] == "scene_0001"
+    assert [row["id"] for row in report["missing"]] == ["spk_dlg_0003_0001"]

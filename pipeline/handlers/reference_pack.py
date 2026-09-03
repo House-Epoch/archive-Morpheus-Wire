@@ -742,7 +742,8 @@ def build_reference_pack(
         for location_ref_index, _location_ref in enumerate(packed_location_refs, start=1):
             protocol_lines.append(
                 f"  {idx}. location view reference {location_ref_index} (architecture, "
-                "materials, lighting; preserve the spatial plate's solved camera)"
+                "materials and layout only; take time of day, weather and light from the "
+                "prompt, never from this plate; preserve the spatial plate's solved camera)"
             )
             idx += 1
         for cast_ref_index, _cast_ref in enumerate(packed_cast_refs, start=1):
