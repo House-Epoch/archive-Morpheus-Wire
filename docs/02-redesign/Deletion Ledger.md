@@ -82,7 +82,7 @@ The last readers and writers of `graph/narrative_graph*.json` outside comments:
 
 Still naming the file, deliberately: the `persistence/assets/core.py` skip-set (a stray legacy file is never synced), `pipeline/contracts/registry.py` retired stage artifacts (declarative; WP-2), `observability/pipeline_intake.py` and `scripts/generate_test_report.py` (WP-2), `scripts/live_pipeline_probe.py`, `scripts/export_featured_demo.py` and `scripts/validation/repair_location_cast_mapping.py` (operator tools to rebuild on Story Atom fixtures in WP-8), `scripts/inventory_story_sources.py` (its job is to classify v5-only projects), and the `tests/conftest.py` stray-tree guard.
 
-## WP-2 D.2 (2026-09-03): dead report generators
+## WP-2 D.2 (2026-09-03, [PR #629](https://github.com/houseepoch/morpheuse-wire/pull/629)): dead report generators
 
 The worker spawned three PDF generators after every completed job. Two were dead:
 
