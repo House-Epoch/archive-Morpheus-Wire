@@ -2947,7 +2947,10 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
                     desynced_phases=desynced_phases,
                 )
 
-    manifest = _heal_manifest_phase_complete_from_artifacts(
+    # The heal opens the Story Atom graph to read artifact completion; keep it
+    # off the loop like the other derivations here (probe on d785dbb6).
+    manifest = await asyncio.to_thread(
+        _heal_manifest_phase_complete_from_artifacts,
         project_id,
         PROJECT_DIR,
         manifest,
@@ -3908,7 +3911,8 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         pre_asset_gate = normalized_gate in {"entity", "entity_review", "pre_asset", "pre_assets"}
         references_gate = normalized_gate in {"reference", "references"}
         if references_gate:
-            manifest = _heal_manifest_phase_complete_from_artifacts(
+            manifest = await asyncio.to_thread(
+                _heal_manifest_phase_complete_from_artifacts,
                 project_id,
                 PROJECT_DIR,
                 manifest,
@@ -4397,7 +4401,8 @@ async def _spawn_pipeline_phase_job(
         )
     manifest = load_json(project_dir / "project_manifest.json", {})
     if target_phase == 5:
-        manifest = _heal_manifest_phase_complete_from_artifacts(
+        manifest = await asyncio.to_thread(
+            _heal_manifest_phase_complete_from_artifacts,
             project_id,
             project_dir,
             manifest,
