@@ -30,6 +30,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Sequence
@@ -158,6 +159,34 @@ def prior_description(sa: StoryAtomGraph, picture: PictureUnit, entity_id: str, 
     return entity_name
 
 
+def entity_look_text(sa: StoryAtomGraph, entity_id: str, state_id: str = "", age_id: str = "") -> str:
+    """The person's written look, from the graph, to accompany the plate.
+
+    A plate alone was not enough live (2026-09-03): the provider kept the
+    wrong face and added the hat. The words that tell one man from another
+    are on the nodes — colouring and description on the cast, face/hair/build
+    on the age, headwear on the state — so they go into the edit instruction.
+    """
+    cast = sa.node(entity_id) or {}
+    age = sa.node(age_id) or {} if age_id else {}
+    state = sa.node(state_id) or {} if state_id else {}
+    parts: list[str] = []
+    color = cast.get("color") if isinstance(cast.get("color"), dict) else {}
+    for key in ("hair", "eyes", "skin"):
+        if _text(color.get(key)):
+            parts.append(f"{key} {_text(color.get(key))}")
+    for key in ("face", "hair", "build", "height", "marks"):
+        value = _text(age.get(key))
+        if value and value.lower() not in {"none visible.", "none visible", "none"}:
+            parts.append(f"{key}: {value}")
+    if not age and _text(cast.get("description")):
+        parts.append(_text(cast.get("description")))
+    wardrobe = state.get("wardrobe") if isinstance(state.get("wardrobe"), dict) else {}
+    if _text(wardrobe.get("headware")):
+        parts.append(f"headwear: {_text(wardrobe.get('headware'))}")
+    return "; ".join(parts)
+
+
 def _pictures_showing(
     sa: StoryAtomGraph,
     entity_id: str,
@@ -277,15 +306,22 @@ def plan_entity_swap(
                 )
             )
             continue
+        look = entity_look_text(sa, target, _text(entry.get("state_id")), _text(entry.get("age_id")))
+        prompt = render_preset(
+            "replace_entity",
+            prior_description=prior_description(sa, picture, target, name),
+            entity_name=name,
+        )
+        if look:
+            prompt += (
+                f" {name} in image2 has: {look}. Replace that figure's head and face completely with "
+                f"{name}'s from image2; keep the pose, the suit, the position and everyone else."
+            )
         plan.edits.append(
             SwapEdit(
                 picture_cid=picture.cid,
                 mode="replace",
-                prompt=render_preset(
-                    "replace_entity",
-                    prior_description=prior_description(sa, picture, target, name),
-                    entity_name=name,
-                ),
+                prompt=prompt,
                 images=(frame, root / current_rel),
                 current_rel=current_rel,
             )
@@ -348,6 +384,8 @@ async def run_entity_swap(
     handler: Any,
     publish: Callable[[str], None] | None = None,
     reserve: Callable[[PictureUnit, Path], Any] | None = None,
+    verify: Callable[[str], dict[str, Any]] | None = None,
+    max_attempts: int = 2,
     report: SwapReport | None = None,
 ) -> SwapReport:
     """Edit each shot, keeping the picture it replaces and re-fingerprinting it.
@@ -356,11 +394,35 @@ async def run_entity_swap(
     returns a lease whose ``should_execute`` gates the provider call and whose
     ``settle``/``release`` close it. The lane supplies the real one; tests pass
     none.
+
+    ``verify`` looks at the edited frame and answers ``{"matched": bool|None,
+    "note": str}`` for the swapped entity. When it says the identity did not
+    land and an attempt remains, the edit is redone once from the ORIGINAL
+    frame (the pre-swap copy) with a firmer instruction. The provider is not
+    reliable at identity from a plate alone (live, 2026-09-03: fedora added,
+    face kept), and a second edit on top of a half-edit compounds the blend.
+    The stamp records ``swap_verified`` and ``swap_attempts`` either way, and a
+    frame the reviewer still rejects is kept but named in ``failed``.
     """
     from pipeline.handlers.models import ImageEditInput
 
     out = report if report is not None else SwapReport()
     units = {picture.cid: picture for picture in sa.pictures()}
+
+    async def _edit(prompt: str, images: list[Path], cid: str, lease: Any) -> Path:
+        request = ImageEditInput(frame_id=cid, prompt=prompt, images=images, output_dir=sa.project_dir)
+        context = lease.usage_context() if lease is not None and hasattr(lease, "usage_context") else None
+        if context is not None:
+            with context:
+                output = await handler.generate(request)
+        else:
+            output = await handler.generate(request)
+        if not getattr(output, "success", False):
+            raise EntitySwapError(getattr(output, "error", "") or "swap returned no image")
+        produced = Path(getattr(output, "image_path", "") or "")
+        if not produced.is_file():
+            raise EntitySwapError("swap reported success with no image on disk")
+        return produced
 
     async with handler:
         for edit in plan.edits:
@@ -373,35 +435,38 @@ async def run_entity_swap(
                 if lease is not None and not getattr(lease, "should_execute", True):
                     out.failed[edit.picture_cid] = "reservation says this edit already settled"
                     continue
-                context = lease.usage_context() if lease is not None and hasattr(lease, "usage_context") else None
-                if context is not None:
-                    with context:
-                        output = await handler.generate(
-                            ImageEditInput(
-                                frame_id=edit.picture_cid,
-                                prompt=edit.prompt,
-                                images=list(edit.images),
-                                output_dir=sa.project_dir,
-                            )
+                original = _keep_pre_swap_copy(sa.project_dir, edit.target_image) or edit.target_image
+                attempts = 0
+                matched: bool | None = None
+                verdict: dict[str, Any] = {}
+                while True:
+                    attempts += 1
+                    prompt = edit.prompt
+                    images = list(edit.images)
+                    if attempts > 1:
+                        prompt += RETRY_SUFFIX
+                        images[0] = original
+                    produced = await _edit(prompt, images, edit.picture_cid, lease)
+                    provider_completed = True
+                    produced.replace(edit.target_image)
+                    if verify is None:
+                        break
+                    try:
+                        verdict = dict(verify(edit.picture_cid) or {})
+                    except Exception:  # noqa: BLE001 - a broken verifier never undoes a paid edit
+                        LOGGER.warning("entity_swap_verify_failed cid=%s", edit.picture_cid, exc_info=True)
+                        verdict = {}
+                    matched = verdict.get("matched") if isinstance(verdict.get("matched"), bool) else None
+                    if matched is False and attempts < max_attempts:
+                        LOGGER.info(
+                            "entity_swap_retry cid=%s attempt=%d note=%s",
+                            edit.picture_cid,
+                            attempts + 1,
+                            _text(verdict.get("note"))[:160],
                         )
-                else:
-                    output = await handler.generate(
-                        ImageEditInput(
-                            frame_id=edit.picture_cid,
-                            prompt=edit.prompt,
-                            images=list(edit.images),
-                            output_dir=sa.project_dir,
-                        )
-                    )
-                if not getattr(output, "success", False):
-                    raise EntitySwapError(getattr(output, "error", "") or "swap returned no image")
-                produced = Path(getattr(output, "image_path", "") or "")
-                if not produced.is_file():
-                    raise EntitySwapError("swap reported success with no image on disk")
-                provider_completed = True
+                        continue
+                    break
 
-                _keep_pre_swap_copy(sa.project_dir, edit.target_image)
-                produced.replace(edit.target_image)
                 rel = edit.target_image.relative_to(sa.project_dir).as_posix()
                 content_hash = _sha256(edit.target_image)
                 if unit is not None:
@@ -416,8 +481,16 @@ async def run_entity_swap(
                         artifact_content_hash=content_hash,
                         swap_mode=edit.mode,
                         swap_entity=plan.entity_id,
+                        swap_attempts=attempts,
+                        swap_verified=matched,
+                        swap_verdict=_text(verdict.get("note")) or None,
                     )
                 out.swapped.append(rel)
+                if matched is False:
+                    out.failed[edit.picture_cid] = (
+                        f"edited, but the reviewer still does not see {plan.entity_name}: "
+                        + (_text(verdict.get("note")) or "identity mismatch")
+                    )
                 if publish is not None:
                     publish(rel)
                 if lease is not None and hasattr(lease, "settle"):
@@ -433,6 +506,43 @@ async def run_entity_swap(
 
     sa.save_production()
     return out
+
+
+#: Added to the edit instruction when the reviewer says the first attempt kept the wrong face.
+RETRY_SUFFIX = (
+    " The previous attempt kept the wrong face. Replace that figure's head and face entirely "
+    "with the person in image2 - their face shape, skin tone, hair and headwear - do not blend "
+    "the two faces; leave everything else exactly as it is."
+)
+
+
+def review_verifier(project_dir: Path | str, entity_id: str) -> Callable[[str], dict[str, Any]]:
+    """A ``verify`` callback backed by the vision reviewer (advisory, never a spend gate)."""
+
+    def _verify(picture_cid: str) -> dict[str, Any]:
+        from pipeline.llm.vision_review import review_picture
+
+        review = review_picture(
+            project_dir,
+            picture_cid,
+            question=f"Is {entity_id} now drawn with the face from their plate? Compare closely.",
+        )
+        if not review.get("available"):
+            return {"matched": None, "note": _text(review.get("reason"))}
+        for row in review.get("entities_seen") or []:
+            if isinstance(row, dict) and _text(row.get("entity_id")) == entity_id:
+                return {
+                    "matched": bool(row.get("present")) and bool(row.get("matches_reference")),
+                    "note": _text(row.get("note")),
+                    "verdict": _text(review.get("verdict")),
+                }
+        return {
+            "matched": False,
+            "note": f"{entity_id} not seen in the frame",
+            "verdict": _text(review.get("verdict")),
+        }
+
+    return _verify
 
 
 async def run_entity_swap_lane(
@@ -491,7 +601,8 @@ async def run_entity_swap_lane(
     async def _reserve(unit: PictureUnit, target: Path):
         return await _reserve_picture_item(sa, unit, stage="frames", target=target, video=False)
 
-    outcome = await run_entity_swap(sa, plan, handler=handler, publish=publish, reserve=_reserve)
+    verify = review_verifier(root, plan.entity_id) if os.environ.get("XAI_API_KEY") else None
+    outcome = await run_entity_swap(sa, plan, handler=handler, publish=publish, reserve=_reserve, verify=verify)
     report.rendered = list(outcome.swapped)
     for cid, error in outcome.failed.items():
         report.fail(cid, error)
@@ -511,6 +622,7 @@ __all__ = [
     "plan_entity_swap",
     "prior_description",
     "read_swap_spec",
+    "review_verifier",
     "run_entity_swap",
     "run_entity_swap_lane",
     "swap_spec_path",

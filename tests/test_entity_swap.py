@@ -1,4 +1,4 @@
-"""Swapping an entity edits every frame that shows it; it never redraws (WP-11 O6/O8).
+﻿"""Swapping an entity edits every frame that shows it; it never redraws (WP-11 O6/O8).
 
 Two paths, both by image position. With a snapshot of the previous plate the
 frame is edited from three images and the operator's swap prompt. Without one
@@ -183,3 +183,86 @@ def test_a_swap_with_nothing_to_edit_reports_it_and_spends_nothing(tmp_path: Pat
     assert report.plan_hash == ""
     assert any("nothing to swap" in note for note in report.notes)
     assert json.loads(json.dumps(report.to_dict()))["stage"] == "frames"
+
+
+def test_the_edit_lane_keeps_the_frames_proportions(tmp_path: Path, monkeypatch) -> None:
+    """The first live swap came back portrait for a landscape frame. The edit
+    request now asks the model to match the input image's aspect."""
+    from pipeline.handlers.image_edit import ImageEditHandler
+    from pipeline.handlers.models import ImageEditInput
+
+    frame = tmp_path / "frames/composed/f.png"
+    frame.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (1376, 768), (40, 60, 90)).save(frame)  # a landscape frame
+    plate = tmp_path / "cast/variants/cast_ada_state.png"
+    plate.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (768, 1376), (90, 40, 110)).save(plate)  # a portrait plate
+    handler = ImageEditHandler(replicate_token="t", xai_key="")
+    sent: dict = {}
+
+    async def fake_upload(paths):
+        return [f"data:{p.name}" for p in paths]
+
+    async def fake_chain(route, pred_input, **kwargs):
+        sent.update(pred_input)
+        out = _png(tmp_path / "out.png")
+        return {"status": "succeeded", "local_output_path": str(out)}, "google/nano-banana-2-lite"
+
+    monkeypatch.setattr(handler, "upload_many", fake_upload)
+    monkeypatch.setattr(handler, "_run_model_chain", fake_chain)
+    result = asyncio.run(handler.generate(ImageEditInput(frame_id="f", prompt="edit", images=[frame, plate], output_dir=tmp_path)))
+
+    assert result.success
+    assert sent["aspect_ratio"] == "16:9", "the frame's ratio, never the plate's"
+    assert sent["image_input"] == ["data:f.png", "data:cast_ada_state.png"]
+
+
+def test_an_edit_the_reviewer_rejects_is_redone_once_from_the_original(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    sa = open_story_atom_graph(project)
+    snapshot_cast_references(project, "cast_ada")
+    plan = plan_entity_swap(sa, "cast_ada", frame_ids=["frame_0001"])
+    handler = _Handler()
+    verdicts = iter([{"matched": False, "note": "still the old face"}, {"matched": True, "note": "matches"}])
+
+    report = asyncio.run(run_entity_swap(sa, plan, handler=handler, verify=lambda cid: next(verdicts)))
+
+    assert len(handler.calls) == 2, "one retry, from the original frame"
+    original = project / PRE_SWAP_REL_DIR / Path(sa.image_artifact("frame_0001")).name
+    assert handler.calls[1]["images"][0] == original
+    assert handler.calls[0]["images"][0] != original
+    assert "previous attempt kept the wrong face" in handler.calls[1]["prompt"]
+    assert not report.failed
+    row = get_artifact(open_story_atom_graph(project).production, "frame_0001")
+    assert row["swap_attempts"] == 2 and row["swap_verified"] is True
+
+
+def test_an_edit_that_never_lands_is_kept_but_named_as_unverified(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    sa = open_story_atom_graph(project)
+    snapshot_cast_references(project, "cast_ada")
+    plan = plan_entity_swap(sa, "cast_ada", frame_ids=["frame_0001"])
+    handler = _Handler()
+
+    report = asyncio.run(
+        run_entity_swap(sa, plan, handler=handler, verify=lambda cid: {"matched": False, "note": "wrong face"})
+    )
+
+    assert len(handler.calls) == 2
+    assert report.swapped and "wrong face" in report.failed["frame_0001"]
+    row = get_artifact(open_story_atom_graph(project).production, "frame_0001")
+    assert row["swap_verified"] is False and row["swap_attempts"] == 2
+
+
+def test_a_verifier_that_cannot_answer_neither_retries_nor_fails(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    sa = open_story_atom_graph(project)
+    snapshot_cast_references(project, "cast_ada")
+    plan = plan_entity_swap(sa, "cast_ada", frame_ids=["frame_0001"])
+    handler = _Handler()
+
+    report = asyncio.run(run_entity_swap(sa, plan, handler=handler, verify=lambda cid: {"matched": None, "note": "no key"}))
+
+    assert len(handler.calls) == 1 and not report.failed
+    row = get_artifact(open_story_atom_graph(project).production, "frame_0001")
+    assert row.get("swap_verified") is None and row["swap_attempts"] == 1

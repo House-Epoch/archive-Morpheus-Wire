@@ -261,8 +261,13 @@ revision list shows two entries.
 > `paid_stages_for_job("entity_swap") == ("frames",)`, agent tools
 > `preview_entity_swap` (read, quotes) and `swap_entity` (writes
 > `reports/swaps/<entity>.json`, enqueues via `_spawn_pipeline_phase_job`).
-> `tests/test_entity_swap.py` (8) + bridge test. Live canary (one frame on a
-> production title, ~1 credit) pending deploy. Props use the same paths; a
+> `tests/test_entity_swap.py` (12) + bridge test. **Proved live on a scratch copy**
+> (three real Replicate edits, see [[2026-09-03 WP-11 S5 Entity Swap Proof]]):
+> the edit keeps the frame's aspect (explicit `aspect_ratio`), the prompt
+> carries the person's written physiology beside the plate, and each edit is
+> verified by the vision reviewer and retried once from the pre-swap original
+> when identity does not land (`swap_attempts`/`swap_verified` on the stamp).
+> Worker-hosted canary (one frame on a production title, ~1 credit) pending deploy. Props use the same paths; a
 > prop's previous plate is read from `props/previous/`.
 
 1. `pipeline/media/entity_swap.py::plan_swap(sa, entity_id, new_reference_rel, frame_ids?) -> SwapPlan`
