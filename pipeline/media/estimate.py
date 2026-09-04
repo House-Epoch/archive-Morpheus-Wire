@@ -26,7 +26,9 @@ STAGE_PRICING: dict[str, dict[str, str]] = {
     "references": {"label": "Reference re-renders", "model": "google/nano-banana-2-lite", "slot": "image_cast_state", "unit": "image"},
     "frames": {"label": "Frame re-renders", "model": "google/nano-banana-2-lite", "slot": "image_frame", "unit": "image"},
     "edits": {"label": "Frame edits", "model": "google/nano-banana-2-lite", "slot": "image_frame", "unit": "image"},
-    "pages": {"label": "Page re-renders", "model": "google/nano-banana-pro", "slot": "image_comic_page", "unit": "image"},
+    # The comic page route renders on openai/gpt-image-2 (handlers/models.py);
+    # quoting nano-banana-pro under-quoted page re-renders by 40% (audit M-10).
+    "pages": {"label": "Page re-renders", "model": "openai/gpt-image-2", "slot": "image_comic_page", "unit": "image"},
     "clips": {"label": "Clip re-renders", "model": "grok-imagine-video-1.5", "slot": "video_clip", "unit": "second"},
 }
 

@@ -732,12 +732,20 @@ def _record_storyatom_billing_row(
             pass
     if provider_reported is None and provider_ticks is not None:
         provider_reported = provider_ticks / TICKS_PER_USD
-    estimated: float | None = None
+    # Story Atom's own estimate is kept as metadata only. Morpheus re-prices
+    # every harvested row from its rate card (estimated_cost_usd=None below):
+    # the vendor's calculator has no OpenAI table and reported gpt-5.6-sol
+    # calls at $0.00 with a "no rate table" note, and it prices every Grok
+    # call at the env-configured model's rate whatever model actually
+    # answered (2026-09-04 Production Audit, M-2 / M-3). A 0.0 estimate was
+    # indistinguishable from a priced row, so the unpriced warning never fired.
+    vendor_estimate: float | None = None
     if raw.get("total_cost_usd") is not None:
         try:
-            estimated = max(0.0, float(raw["total_cost_usd"]))
+            vendor_estimate = max(0.0, float(raw["total_cost_usd"]))
         except (TypeError, ValueError):
-            estimated = None
+            vendor_estimate = None
+    vendor_pricing_note = str(raw.get("pricing_note") or "").strip() or None
 
     def _int(key: str, *alts: str) -> int:
         for candidate in (key, *alts):
@@ -760,7 +768,8 @@ def _record_storyatom_billing_row(
             cached_input_tokens=_int("cache_hit_tokens", "cached_input_tokens"),
             project_id=str(project_id or "").strip() or None,
             request_id=identity,
-            estimated_cost_usd=estimated,
+            # None: Morpheus prices the row from its own rate card (M-2/M-3).
+            estimated_cost_usd=None,
             provider_reported_cost_usd=provider_reported,
             provider_cost_ticks=provider_ticks,
             metadata={
@@ -768,6 +777,8 @@ def _record_storyatom_billing_row(
                 "stage": stage,
                 "role": str(raw.get("role") or ""),
                 "wave": _storyatom_call_wave(raw),
+                "story_atom_estimate_usd": vendor_estimate,
+                "story_atom_pricing_note": vendor_pricing_note,
                 # Failed-attempt settlement charges only provider calls whose
                 # outputs survived in durable Storage.  Story Atom's harvested
                 # call produces this content-free metrics envelope; without the

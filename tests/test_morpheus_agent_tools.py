@@ -49,10 +49,15 @@ def test_question_phrasing_defers_action_verb_heuristic() -> None:
         ), prompt
 
 
-def test_morpheus_agent_uses_grok_latest_for_both_modes() -> None:
-    assert DEFAULT_MORPHEUS_AGENT_MODEL == "grok-latest"
+def test_morpheus_agent_uses_the_pinned_text_model_for_both_modes() -> None:
+    # Pinned, never "grok-latest": xAI floats that alias to its newest model,
+    # which is how the assistant was billed at the wrong card (audit M-1).
+    from core.financials import DEFAULT_TEXT_MODEL
+
+    assert DEFAULT_MORPHEUS_AGENT_MODEL == DEFAULT_TEXT_MODEL
+    assert DEFAULT_MORPHEUS_AGENT_MODEL != "grok-latest"
     if not (os.getenv("MORPHEUSWIRE_MORPHEUS_AGENT_MODEL") or os.getenv("MORPHEUSWIRE_AGENT_MODEL")):
-        assert MorpheusAgent.CONVERSATE_MODEL == "grok-latest"
+        assert MorpheusAgent.CONVERSATE_MODEL == DEFAULT_TEXT_MODEL
     assert MorpheusAgent.EXECUTE_MODEL == MorpheusAgent.CONVERSATE_MODEL
 
 

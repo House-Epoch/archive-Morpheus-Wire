@@ -41,6 +41,7 @@ from media.paths import frame_video_path, video_input_frame_path
 
 from .base import (
     BaseHandler,
+    video_input_image_usd,
     POLL_BACKOFF_FACTOR,
     POLL_INITIAL_INTERVAL_S,
     POLL_MAX_ATTEMPTS,
@@ -1113,6 +1114,30 @@ class VideoClipHandler(BaseHandler):
                 "prompt_sheet_included": bool(prompt_sheet_path),
             },
         )
+
+        # Media INPUT is billed on top of the seconds: docs.x.ai lists
+        # $0.01 per image handed to grok-imagine-video-1.5, so a seven-slot
+        # reference pack is ~$0.07 on a $0.40 clip. The rate was defined in
+        # handlers/base.py and never recorded until 2026-09-04 (audit M-5).
+        input_image_usd = video_input_image_usd(model)
+        if not is_seedance and input_image_usd > 0 and reference_uris:
+            self._track_replicate_cost(
+                model=f"{model}:image-input",
+                prediction=completed,
+                extra_headers=request_headers,
+                per_call_multiplier=float(len(reference_uris)),
+                request_kind="video_input",
+                billing_input=pred_input,
+                provider="xai",
+                generation_metadata={
+                    "asset_kind": "video_clip",
+                    "generation_stage": "input_images",
+                    "frame_id": inp.frame_id,
+                    "output_asset_path": str(output_path.relative_to(inp.output_dir)),
+                    "input_image_count": len(reference_uris),
+                    "input_image_usd_each": input_image_usd,
+                },
+            )
 
         await self.download_output(output_url, output_path)
         logger.info(

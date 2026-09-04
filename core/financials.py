@@ -98,6 +98,9 @@ MODEL_COSTS: dict[str, dict[str, Any]] = {
     "google/nano-banana-pro":     {"unit": "image",  "usd": 0.15,   "use": "Location grid / frame (1K-2K)"},
     "google/nano-banana-pro-4k":  {"unit": "image",  "usd": 0.30,   "use": "Frame fallback (4K = pro x2 multiplier)"},
     "grok-imagine-image-pro":     {"unit": "image",  "usd": 0.05,   "use": "xAI image rescue"},
+    # Comic page route (handlers/models.py). Replicate publishes no per-image
+    # number for this SKU; the rate card carries a declared ceiling.
+    "openai/gpt-image-2":         {"unit": "image",  "usd": 0.25,   "use": "Comic page render (Replicate, declared ceiling)"},
     "bytedance/seedream-4.5":     {"unit": "image",  "usd": 0.04,   "use": "Image (alt SKU)"},
     "xai/grok-imagine-r2v":       {"unit": "second", "usd": 0.05,   "use": "Reference-to-video (via Replicate; 720p bills x1.4 = $0.07/s)"},
     # Native xAI video SKU (api.x.ai/v1/videos). CORRECTED 2026-08-05: this is
@@ -109,11 +112,21 @@ MODEL_COSTS: dict[str, dict[str, Any]] = {
     "xai/grok-imagine-video-extension": {"unit": "second", "usd": 0.05, "use": "Dialogue extension loop"},
     "bytedance/seedance-2.0-fast": {"unit": "second", "usd": 0.022, "use": "Transition clips"},
     "bytedance/seedance-2.5":     {"unit": "second", "usd": 0.1028, "use": "Animation video clips (Replicate, 480p)"},
-    "vaibhavs10/incredibly-fast-whisper": {"unit": "call", "usd": 0.0062, "use": "Dialogue transcription"},
+    "grok-imagine-video-1.5:image-input": {"unit": "image", "usd": 0.01, "use": "Reference image handed to a native video call (billed on top of the seconds)"},
+    "vaibhavs10/incredibly-fast-whisper": {"unit": "call", "usd": 0.001, "use": "Dialogue transcription"},
 }
 
-# grok-4.3 / grok-latest token pricing (USD per 1,000,000 tokens).
-LLM_COST_PER_1M = {"input": 1.25, "output": 2.50, "reasoning": 2.50, "cached_input": 0.20}
+# The text model every default surface runs on. Pinned to an explicit id
+# because xAI aliases "grok-latest" to whatever is newest: the alias was
+# priced as grok-4.3 while it pointed at grok-4.6, and every default call and
+# assistant turn was estimated at 62% of input and 42% of output cost
+# (2026-09-04 Production Audit, M-1). Change the id and LLM_COST_PER_1M
+# together; tests/test_financials.py pins them to the rate card.
+DEFAULT_TEXT_MODEL = "grok-4.6"
+
+# DEFAULT_TEXT_MODEL token pricing (USD per 1,000,000 tokens, <200k context;
+# docs.x.ai verified 2026-09-04).
+LLM_COST_PER_1M = {"input": 2.00, "output": 6.00, "reasoning": 6.00, "cached_input": 0.50}
 
 # Infra public rates (USD), 2026-05.
 RAILWAY = {

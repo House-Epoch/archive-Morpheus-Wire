@@ -53,8 +53,15 @@ def _env_model(*names: str, default: str = "") -> str:
 
 
 def default_surface_model() -> str:
-    """Pipeline single-surface fallback (usually grok-latest)."""
-    return _env_model("MORPHEUSWIRE_GROK_MODEL", default="grok-latest")
+    """Pipeline single-surface fallback: the pinned DEFAULT_TEXT_MODEL.
+
+    Not "grok-latest": xAI floats that alias to its newest model, so the
+    model actually answering (and its price) changed under the rate card
+    without any commit here (2026-09-04 Production Audit, M-1).
+    """
+    from core.financials import DEFAULT_TEXT_MODEL
+
+    return _env_model("MORPHEUSWIRE_GROK_MODEL", default=DEFAULT_TEXT_MODEL)
 
 
 def specialist_model() -> str:

@@ -186,6 +186,10 @@ _VIDEO_RESOLUTION_MULTIPLIERS: dict[str, dict[str, float]] = {
     "xai/grok-imagine-video": {"480p": 1.0, "720p": 1.4},
     "xai/grok-imagine-r2v": {"480p": 1.0, "720p": 1.4},
     "xai/grok-imagine-video-extension": {"480p": 1.0, "720p": 1.4},
+    # Replicate lists $0.1028/s at 480p and $0.2312/s at 720p (2.25x). The
+    # animation lane renders at 480p today; without this row a resolution
+    # change would have billed 720p at the 480p rate (audit M-10).
+    "bytedance/seedance-2.5": {"480p": 1.0, "720p": 2.25},
 }
 
 # docs.x.ai bills media INPUT separately from the generated seconds:
