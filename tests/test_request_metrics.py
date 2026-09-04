@@ -26,6 +26,24 @@ async def test_counts_opens_inside_a_request_including_worker_threads() -> None:
     assert request_metrics.current_request_metrics() is None
 
 
+async def test_spans_accumulate_per_phase_and_survive_threads() -> None:
+    token = request_metrics.begin_request_metrics()
+    try:
+        with request_metrics.time_span("read_model"):
+            pass
+        request_metrics.note_span("read_model", 40.0)
+        request_metrics.note_span("durable_reads", 12.0)
+        await asyncio.to_thread(request_metrics.note_span, "durable_reads", 1.0)
+        metrics = request_metrics.current_request_metrics()
+        assert metrics is not None
+        spans = metrics["spans"]
+        assert spans["read_model"] >= 40.0
+        assert spans["durable_reads"] == 13.0
+    finally:
+        request_metrics.end_request_metrics(token)
+    request_metrics.note_span("outside", 5.0)  # no request: no-op, no error
+
+
 async def test_requests_do_not_share_counters() -> None:
     async def one_request(opens: int) -> int:
         token = request_metrics.begin_request_metrics()
