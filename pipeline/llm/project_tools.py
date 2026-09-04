@@ -745,6 +745,45 @@ def make_project_tool_executor(
         )
         return _dumps(payload)
 
+    def _authorize_swap_spend(plan: Any, payload: dict[str, Any]) -> dict[str, Any] | None:
+        """Record the chat approval as the spend consent for exactly this quote.
+
+        Per-item billing reserves every frame at the provider boundary and
+        refuses without a durable execution authorization for the stage and
+        authoring revision. The gate approve route writes one; nothing wrote
+        one for a Morpheus-approved swap, so live on 2026-09-04 all 19 Bowen
+        frames died on the worker with "media execution authorization
+        missing" after the user had said yes to ~19 credits.
+        """
+        from pipeline.media.billing import (
+            create_media_execution_authorization,
+            per_item_media_billing_enabled,
+        )
+
+        if not per_item_media_billing_enabled():
+            return None
+        actor = _actor_id()
+        if not actor:
+            raise RuntimeError("no signed-in actor to authorize the swap spend")
+        cost = payload.get("cost") if isinstance(payload.get("cost"), dict) else {}
+        estimated = float(cost.get("total_usd") or 0.0)
+        scope = uuid.uuid5(uuid.NAMESPACE_URL, ",".join(sorted(plan.frame_ids)))
+        return _run_sync(
+            create_media_execution_authorization(
+                project_dir=project_root,
+                stage="frames",
+                actor_id=actor,
+                idempotency_key=f"swap:{plan.entity_id}:{scope}",
+                estimated_max_usd=estimated,
+                metadata={
+                    "source": "morpheus_swap_entity",
+                    "entity_id": plan.entity_id,
+                    "frames": len(plan.frame_ids),
+                    "billing_mode": "per_item",
+                },
+            )
+        )
+
     def _swap_entity(entity_id: str, new_reference_rel: str | None = None, frame_ids: list[str] | None = None) -> str:
         from pipeline.media.entity_swap import write_swap_spec
 
@@ -752,6 +791,24 @@ def make_project_tool_executor(
         if not plan.edits:
             payload.update({"ok": False, "enqueued": False, "error": "no rendered frame shows this entity; nothing to swap"})
             return _dumps(payload)
+        try:
+            authorization = _authorize_swap_spend(plan, payload)
+        except Exception as exc:  # noqa: BLE001 - never hand the worker a job it cannot pay for
+            LOGGER.warning("entity_swap_authorization_failed entity=%s", plan.entity_id, exc_info=True)
+            payload.update(
+                {
+                    "ok": False,
+                    "enqueued": False,
+                    "error": f"spend authorization failed: {type(exc).__name__}: {exc}",
+                }
+            )
+            return _dumps(payload)
+        if authorization is not None:
+            payload["authorization"] = {
+                "id": authorization.get("id") or authorization.get("authorization_id"),
+                "stage": "frames",
+                "estimated_max_usd": float((payload.get("cost") or {}).get("total_usd") or 0.0),
+            }
         spec_path = write_swap_spec(
             project_root,
             plan.entity_id,
