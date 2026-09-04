@@ -1251,3 +1251,14 @@ def test_local_bulk_stop_reaches_the_entity_reference_render(tmp_path: Path) -> 
 
     assert response.json() == {"cancelled": ["reference_build"]}
     assert ("cancel_ui", "reference_build") in calls
+
+
+def test_retry_targets_drop_package_level_pseudo_identities() -> None:
+    """Live take 2, 2026-09-04: `only=("packages",)` rendered 0 of 48 frames."""
+    from web.routes.workers import media_retry_target_ids
+
+    assert media_retry_target_ids([{"id": "packages", "kind": "frame", "status": "failed"}]) == ()
+    assert media_retry_target_ids(["packages", "stage", ""]) == ()
+    assert media_retry_target_ids(
+        [{"id": "packages"}, {"id": "frame_scene_0003_0007"}, "frame_scene_0001_0001", {"cid": "frame_scene_0001_0001"}]
+    ) == ("frame_scene_0003_0007", "frame_scene_0001_0001")

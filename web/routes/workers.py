@@ -85,6 +85,33 @@ _BLOCKED_PHASE_RETRY_TARGETS: dict[int, tuple[str, int]] = {
 }
 
 
+# Identities a workflow report uses for a failure that is not one media unit:
+# the package handoff itself, the stage, the gate. Live 2026-09-04 ("The Orchid
+# and the Florist take 2"): frame_generation failed on the handoff
+# (`report.fail("packages", ...)`), the Studio's retry scoped the next run to
+# `only=("packages",)`, nothing matched, 0 of 48 frames rendered and the gate
+# contract failed "after subprocess success". A pseudo identity is never a
+# retry scope; with none left the retry is unscoped, as it is without details.
+_NON_MEDIA_RETRY_IDENTITIES: frozenset[str] = frozenset(
+    {"packages", "package", "handoff", "stage", "gate", "authoring", "spend", "pipeline", "manifest"}
+)
+
+
+def media_retry_target_ids(entries: list[Any]) -> tuple[str, ...]:
+    """The durable media ids in a failed-items list, pseudo identities dropped."""
+    targets: list[str] = []
+    for entry in entries:
+        if isinstance(entry, dict):
+            target = str(entry.get("id") or entry.get("cid") or "").strip()
+        else:
+            target = str(entry or "").strip()
+        if not target or target.lower() in _NON_MEDIA_RETRY_IDENTITIES:
+            continue
+        if target not in targets:
+            targets.append(target)
+    return tuple(targets)
+
+
 def _blocked_manifest_retry_target(manifest: dict[str, Any], worker_id: str) -> int | None:
     phases = manifest.get("phases") if isinstance(manifest, dict) else None
     if not isinstance(phases, dict):
@@ -254,16 +281,9 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             for candidate in candidates:
                 if not isinstance(candidate, list):
                     continue
-                targets: list[str] = []
-                for entry in candidate:
-                    if isinstance(entry, dict):
-                        target = str(entry.get("id") or entry.get("cid") or "").strip()
-                    else:
-                        target = str(entry or "").strip()
-                    if target and target not in targets:
-                        targets.append(target)
+                targets = media_retry_target_ids(candidate)
                 if targets:
-                    return tuple(targets)
+                    return targets
         # Some media failures happen after the provider artifact is durable
         # (for example dialogue transcript QA). The CLI's structured report
         # can be outside the worker's bounded stdout tail, leaving
