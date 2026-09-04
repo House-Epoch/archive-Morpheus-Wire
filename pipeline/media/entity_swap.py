@@ -222,6 +222,33 @@ def _pictures_showing(
     return found
 
 
+def _local_media(root: Path, rel: str) -> Path | None:
+    """The local file behind a project-relative media path, or ``None``.
+
+    A runtime pod holds the graph but not necessarily the pictures: live on
+    2026-09-04 every one of Jimmy Bowen's 19 frames came back "frame image
+    missing on disk" from a pod that had never rendered them, so the swap
+    quoted zero edits and the approval had nothing to run. The picture
+    reviewer already mirrors from cloud storage before it looks; the planner
+    does the same here, and only calls a file missing when the mirror has no
+    copy either.
+    """
+    rel = _text(rel)
+    if not rel:
+        return None
+    path = root / rel
+    if path.is_file():
+        return path
+    try:
+        from pipeline.agent.operations.media_tools.revisions import ensure_media_head_local_sync
+
+        local = ensure_media_head_local_sync(root, rel)
+    except Exception as exc:  # noqa: BLE001 - a miss is a named skip, never a crash
+        LOGGER.info("entity_swap_media_not_local rel=%s error=%s", rel, f"{type(exc).__name__}: {exc}"[:200])
+        return None
+    return local if local.is_file() else None
+
+
 def _current_reference(sa: StoryAtomGraph, entity_id: str, entry: dict[str, str]) -> str:
     root = sa.project_dir
     if is_cast_entity(entity_id):
@@ -230,9 +257,15 @@ def _current_reference(sa: StoryAtomGraph, entity_id: str, entry: dict[str, str]
             record = index.get(_text(key)) if key else None
             if record and _text(record.get("path")):
                 return _text(record.get("path"))
+        # The plate directories are a local scan; on a pod that never
+        # rendered them the graph's artifact pointer still names the plate.
+        for key in (entry.get("state_id"), entry.get("age_id"), entity_id):
+            rel = _text(sa.image_artifact(_text(key))) if key else ""
+            if rel and _local_media(root, rel) is not None:
+                return rel
         return ""
     rel = _text(sa.image_artifact(entity_id)) or prop_image_path(entity_id)
-    return rel if (root / rel).is_file() else ""
+    return rel if _local_media(root, rel) is not None else ""
 
 
 def _previous_reference(sa: StoryAtomGraph, entity_id: str, entry: dict[str, str]) -> str:
@@ -276,7 +309,7 @@ def plan_entity_swap(
     root = sa.project_dir
     name = entity_display_name(sa, target)
     new_rel = _text(new_reference_rel)
-    if new_rel and not (root / new_rel).is_file():
+    if new_rel and _local_media(root, new_rel) is None:
         raise EntitySwapError(f"new reference image missing on disk: {new_rel}")
 
     plan = SwapPlan(entity_id=target, entity_name=name)
@@ -285,22 +318,27 @@ def plan_entity_swap(
         if not frame_rel:
             plan.skipped[picture.cid] = "no rendered frame to edit"
             continue
-        frame = root / frame_rel
-        if not frame.is_file():
+        frame = _local_media(root, frame_rel)
+        if frame is None:
             plan.skipped[picture.cid] = f"frame image missing on disk: {frame_rel}"
             continue
         current_rel = new_rel or _current_reference(sa, target, entry)
         if not current_rel:
             plan.skipped[picture.cid] = f"no reference plate for {name} to swap in"
             continue
+        current = _local_media(root, current_rel)
+        if current is None:
+            plan.skipped[picture.cid] = f"reference plate missing on disk: {current_rel}"
+            continue
         previous_rel = _previous_reference(sa, target, entry)
-        if previous_rel and previous_rel != current_rel:
+        previous = _local_media(root, previous_rel) if previous_rel and previous_rel != current_rel else None
+        if previous is not None:
             plan.edits.append(
                 SwapEdit(
                     picture_cid=picture.cid,
                     mode="swap",
                     prompt=swap_prompt(name, name),
-                    images=(frame, root / previous_rel, root / current_rel),
+                    images=(frame, previous, current),
                     current_rel=current_rel,
                     previous_rel=previous_rel,
                 )
@@ -322,7 +360,7 @@ def plan_entity_swap(
                 picture_cid=picture.cid,
                 mode="replace",
                 prompt=prompt,
-                images=(frame, root / current_rel),
+                images=(frame, current),
                 current_rel=current_rel,
             )
         )

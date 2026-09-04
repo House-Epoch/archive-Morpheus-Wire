@@ -266,3 +266,54 @@ def test_a_verifier_that_cannot_answer_neither_retries_nor_fails(tmp_path: Path)
     assert len(handler.calls) == 1 and not report.failed
     row = get_artifact(open_story_atom_graph(project).production, "frame_0001")
     assert row.get("swap_verified") is None and row["swap_attempts"] == 1
+
+
+def test_a_frame_the_pod_never_rendered_is_mirrored_before_it_is_called_missing(tmp_path: Path, monkeypatch) -> None:
+    # Live 2026-09-04: a runtime pod held the graph but none of the 19 frames
+    # showing Jimmy Bowen, so the swap quoted zero edits and the approved turn
+    # had nothing to run. The plates and frames live in cloud storage; the
+    # planner must mirror them the way the picture reviewer does.
+    project = _project(tmp_path)
+    sa = open_story_atom_graph(project)
+    frame_rel = sa.image_artifact("frame_0001")
+    assert frame_rel
+    (project / frame_rel).unlink()
+
+    mirrored: dict[str, Path] = {}
+
+    def fake_sync(root: Path, rel: str) -> Path:
+        cache = Path(root) / ".cache" / "supabase_mirror" / rel
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_bytes(b"mirrored")
+        mirrored[rel] = cache
+        return cache
+
+    monkeypatch.setattr(
+        "pipeline.agent.operations.media_tools.revisions.ensure_media_head_local_sync", fake_sync
+    )
+
+    plan = plan_entity_swap(sa, "cast_ada")
+
+    assert "frame_0001" not in plan.skipped
+    assert sorted(plan.frame_ids) == ["frame_0001", "frame_0002"]
+    edit = next(item for item in plan.edits if item.picture_cid == "frame_0001")
+    assert edit.images[0] == mirrored[frame_rel]
+
+
+def test_a_frame_the_mirror_does_not_hold_either_is_still_named_missing(tmp_path: Path, monkeypatch) -> None:
+    project = _project(tmp_path)
+    sa = open_story_atom_graph(project)
+    frame_rel = sa.image_artifact("frame_0001")
+    (project / frame_rel).unlink()
+
+    def no_copy(_root: Path, rel: str) -> Path:
+        raise FileNotFoundError(rel)
+
+    monkeypatch.setattr(
+        "pipeline.agent.operations.media_tools.revisions.ensure_media_head_local_sync", no_copy
+    )
+
+    plan = plan_entity_swap(sa, "cast_ada")
+
+    assert plan.skipped["frame_0001"] == f"frame image missing on disk: {frame_rel}"
+    assert plan.frame_ids == ["frame_0002"]
