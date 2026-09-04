@@ -270,10 +270,10 @@ export function MobileAgentChat() {
     const plan = message.approvalPlan;
     if (!plan) return null;
     const preview = plan.form?.charges?.display_total
-      || (typeof plan.cost?.credits_billed === 'number' ? `~${plan.cost.credits_billed} credits + LLM` : '~media + LLM');
+      || (typeof plan.cost?.credits_billed === 'number' ? `~${plan.cost.credits_billed} credits + writing` : '~media + writing');
     return (
       <div className="morpheus-approval-card morpheus-approval-card-mobile">
-        <div className="morpheus-approval-kicker">Will be charged</div>
+        <div className="morpheus-approval-kicker">Estimated cost</div>
         <div className="morpheus-approval-title">{preview}</div>
         <div className="morpheus-approval-actions">
           <button
@@ -282,7 +282,7 @@ export function MobileAgentChat() {
             onClick={() => setAgreementOpenId(message.id)}
             disabled={isTyping}
           >
-            Open request form
+            Review and approve
           </button>
         </div>
       </div>

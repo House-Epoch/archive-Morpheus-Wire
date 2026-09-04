@@ -1326,13 +1326,13 @@ OPERATIONAL:
             "task": task,
             "title": "Revised execution plan" if is_replan else "Review execution plan",
             "summary": (
-                "No project files or media will change until you approve this revised plan."
+                "Nothing changes until you say yes to this updated plan."
                 if is_replan else
-                "No project files or media will change until you approve this plan."
+                "Nothing changes until you say yes."
             ),
             "steps": steps,
-            "acceptLabel": "Yes, do this",
-            "declineLabel": "No",
+            "acceptLabel": "Yes, go ahead",
+            "declineLabel": "No, not this",
             "reinstructLabel": "Change the request",
         }
         learned = ""

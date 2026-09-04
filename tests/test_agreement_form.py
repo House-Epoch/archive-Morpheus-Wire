@@ -35,7 +35,7 @@ def test_agreement_form_splits_jobs_and_rewrites() -> None:
     assert form["charges"]["jobs"]["credits_billed"] == 12
     assert form["charges"]["jobs"]["counts"]["frame"] == 2
     assert form["charges"]["jobs"]["display"].startswith("~12 credits")
-    assert "+ LLM" in form["charges"]["display_total"]
+    assert "+ writing" in form["charges"]["display_total"]
     assert form["charges"]["rewrites"]["will_be_charged"] is True
     ids = {item["id"] for item in form["items"]}
     assert "cast_mei" in ids
@@ -58,8 +58,8 @@ def test_permission_request_attaches_the_agreement_form(tmp_path) -> None:
     assert plan is not None
     assert plan["form"]["kind"] == "morpheus_agreement_form"
     assert plan["form"]["charges"]["rewrites"]["kind"] == "llm_text"
-    assert plan["acceptLabel"] == "Yes, do this"
-    assert plan["declineLabel"] == "No"
+    assert plan["acceptLabel"] == "Yes, go ahead"
+    assert plan["declineLabel"] == "No, not this"
 
 
 def test_permission_request_uses_exact_tool_quote_for_references_and_pages(

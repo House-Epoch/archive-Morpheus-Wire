@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { Check, ChevronDown, XCircle } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Check, ChevronDown, X, XCircle } from 'lucide-react';
+import { useMorpheusStore } from '../store';
 import type { AgentApprovalPlan } from '../types';
 
 type Props = {
@@ -11,7 +12,27 @@ type Props = {
   onDecline: (reason: string) => void;
 };
 
-function itemGroups(plan: AgentApprovalPlan): Array<{ kind: string; ids: string[] }> {
+type Group = { kind: string; ids: string[] };
+
+type Thumb = { id: string; label: string; url: string | null };
+
+/** Plain words for the kinds the runtime quotes. */
+const KIND_WORDS: Record<string, [string, string]> = {
+  frame: ['image', 'images'],
+  panel: ['panel', 'panels'],
+  page: ['page', 'pages'],
+  clip: ['video clip', 'video clips'],
+  reference: ['character or set look', 'character and set looks'],
+  entity: ['character or set look', 'character and set looks'],
+  picture: ['image', 'images'],
+};
+
+function kindWord(kind: string, count: number): string {
+  const words = KIND_WORDS[kind] || [kind, `${kind}s`];
+  return count === 1 ? words[0] : words[1];
+}
+
+function itemGroups(plan: AgentApprovalPlan): Group[] {
   const items = plan.form?.items || [];
   if (items.length) {
     const byKind = new Map<string, string[]>();
@@ -25,7 +46,7 @@ function itemGroups(plan: AgentApprovalPlan): Array<{ kind: string; ids: string[
   }
   const affected = plan.cost?.affected;
   if (!affected) return [];
-  const groups: Array<{ kind: string; ids: string[] }> = [];
+  const groups: Group[] = [];
   const push = (ids: string[] | undefined, kind: string) => {
     if (ids?.length) groups.push({ kind, ids });
   };
@@ -36,6 +57,56 @@ function itemGroups(plan: AgentApprovalPlan): Array<{ kind: string; ids: string[
   return groups;
 }
 
+/** A short human label for a frame id like frame_scene_0003_0001. */
+function frameLabel(id: string, index: number): string {
+  const match = id.match(/scene_(\d+)_(\d+)/);
+  if (match) return `Scene ${Number(match[1])}, shot ${Number(match[2])}`;
+  const plain = id.match(/(?:frame|panel)_(\d+)/);
+  if (plain) return `Shot ${Number(plain[1])}`;
+  return `Item ${index + 1}`;
+}
+
+/**
+ * Resolve every quoted item to the picture the user already sees in the
+ * Studio, so the form shows what will change instead of raw ids.
+ */
+function useThumbs(groups: Group[]): Map<string, Thumb[]> {
+  const storyboardFrames = useMorpheusStore((state) => state.storyboardFrames);
+  const timelineFrames = useMorpheusStore((state) => state.timelineFrames);
+  const comicPages = useMorpheusStore((state) => state.comicPages);
+  const entities = useMorpheusStore((state) => state.entities);
+
+  const byId = new Map<string, { url: string | null; name?: string }>();
+  for (const frame of storyboardFrames) {
+    byId.set(frame.id, { url: frame.thumbnailUrl || frame.imageUrl || null });
+  }
+  for (const frame of timelineFrames) {
+    if (!byId.has(frame.id)) byId.set(frame.id, { url: frame.thumbnailUrl || frame.imageUrl || null });
+  }
+  for (const page of comicPages) {
+    byId.set(page.id, { url: page.thumbnailUrl || page.imageUrl || null, name: `Page ${page.number}` });
+  }
+  for (const entity of entities) {
+    byId.set(entity.id, { url: entity.thumbnailUrl || entity.imageUrl || null, name: entity.name });
+  }
+
+  const result = new Map<string, Thumb[]>();
+  for (const group of groups) {
+    result.set(
+      group.kind,
+      group.ids.map((id, index) => {
+        const known = byId.get(id);
+        return {
+          id,
+          label: known?.name || frameLabel(id, index),
+          url: known?.url || null,
+        };
+      }),
+    );
+  }
+  return result;
+}
+
 export function MorpheusAgreementForm({
   plan,
   open,
@@ -44,8 +115,8 @@ export function MorpheusAgreementForm({
   onAccept,
   onDecline,
 }: Props) {
-  const [itemsOpen, setItemsOpen] = useState(false);
-  const [chargesOpen, setChargesOpen] = useState(true);
+  const [itemsOpen, setItemsOpen] = useState(true);
+  const [chargesOpen, setChargesOpen] = useState(false);
   const [askingWhy, setAskingWhy] = useState(false);
   const [reason, setReason] = useState('');
   const [wasOpen, setWasOpen] = useState(open);
@@ -54,21 +125,40 @@ export function MorpheusAgreementForm({
     if (!open) {
       setAskingWhy(false);
       setReason('');
-      setItemsOpen(false);
-      setChargesOpen(true);
+      setItemsOpen(true);
+      setChargesOpen(false);
     }
   }
+
+  // Escape closes the form the same way the X and the backdrop do. The
+  // request stays in the chat card, so closing never loses the quote.
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  const groups = itemGroups(plan);
+  const thumbs = useThumbs(groups);
 
   if (!open) return null;
 
   const form = plan.form;
   const charges = form?.charges;
   const jobCredits = charges?.jobs?.credits_billed ?? plan.cost?.credits_billed ?? 0;
-  const mediaDisplay = charges?.jobs?.display || (jobCredits ? `~${jobCredits} credits` : '~media');
-  const llmDisplay = charges?.rewrites?.display || '+ LLM usage';
-  const totalDisplay = charges?.display_total || `${mediaDisplay} + LLM`;
-  const groups = itemGroups(plan);
+  const mediaDisplay = charges?.jobs?.display || (jobCredits ? `about ${jobCredits} credits` : 'estimated at today’s rates');
+  const llmDisplay = charges?.rewrites?.display || 'billed as used';
+  const totalDisplay = charges?.display_total || `${mediaDisplay} + writing`;
   const itemCount = groups.reduce((sum, group) => sum + group.ids.length, 0);
+  const orderWords = groups
+    .map((group) => `${group.ids.length} ${kindWord(group.kind, group.ids.length)}`)
+    .join(', ');
 
   return (
     <div className="morpheus-agreement-backdrop" role="presentation" onClick={onClose}>
@@ -80,27 +170,38 @@ export function MorpheusAgreementForm({
         data-testid="morpheus-agreement-form"
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="morpheus-approval-kicker">Agreement required</div>
+        <button
+          type="button"
+          className="morpheus-agreement-close"
+          aria-label="Close"
+          data-testid="morpheus-agreement-close"
+          onClick={onClose}
+        >
+          <X size={16} />
+        </button>
+        <div className="morpheus-approval-kicker">Your approval is needed</div>
         <h2 id="morpheus-agreement-title" className="morpheus-approval-title">
-          {form?.title || 'Agree to this work?'}
+          {form?.title || 'Approve this change?'}
         </h2>
         <p className="morpheus-approval-summary">
           {form?.agreement ||
-            'You will be charged. Media is a ~amount from this order. LLM is billed for what is used. After the job we show the total.'}
+            'Here is what Morpheus will change and what it will cost. The cost is an estimate; you see the final total when the work is done.'}
         </p>
         <div className="morpheus-approval-task">{form?.task || plan.task}</div>
 
         <div className="morpheus-agreement-charges">
           <div className="morpheus-agreement-charge">
-            <span className="morpheus-agreement-charge-label">Media (will be charged)</span>
+            <span className="morpheus-agreement-charge-label">
+              Pictures and video{orderWords ? ` (${orderWords})` : ''}
+            </span>
             <span className="morpheus-agreement-charge-value">{mediaDisplay}</span>
           </div>
           <div className="morpheus-agreement-charge">
-            <span className="morpheus-agreement-charge-label">LLM</span>
+            <span className="morpheus-agreement-charge-label">Writing help</span>
             <span className="morpheus-agreement-charge-value">{llmDisplay}</span>
           </div>
           <div className="morpheus-agreement-charge is-total">
-            <span className="morpheus-agreement-charge-label">Before the job</span>
+            <span className="morpheus-agreement-charge-label">Estimated total</span>
             <span className="morpheus-agreement-charge-value">{totalDisplay}</span>
           </div>
         </div>
@@ -108,63 +209,79 @@ export function MorpheusAgreementForm({
         <button
           type="button"
           className="morpheus-agreement-expand"
-          aria-expanded={chargesOpen}
-          onClick={() => setChargesOpen((value) => !value)}
-        >
-          How you will be charged
-          <ChevronDown size={14} className={chargesOpen ? 'is-open' : ''} />
-        </button>
-        {chargesOpen && (
-          <ul className="morpheus-agreement-detail">
-            <li>
-              Media is counted from this order at current rates
-              {charges?.jobs?.order ? ` (${charges.jobs.order})` : ''}
-              {charges?.jobs?.lines?.length
-                ? ` — ${charges.jobs.lines.map((line) => `${line.label || line.stage} ×${line.count || 0}`).join(', ')}`
-                : ''}
-              . That ~amount is a ceiling, not the bill.
-            </li>
-            <li>{charges?.rewrites?.note || 'LLM usage is billed for what is used. The job total appears after the work lands.'}</li>
-          </ul>
-        )}
-
-        <button
-          type="button"
-          className="morpheus-agreement-expand"
           aria-expanded={itemsOpen}
           onClick={() => setItemsOpen((value) => !value)}
         >
-          Items that will change{itemCount ? ` (${itemCount})` : ''}
+          What will change{itemCount ? ` (${itemCount})` : ''}
           <ChevronDown size={14} className={itemsOpen ? 'is-open' : ''} />
         </button>
         {itemsOpen && (
           <div className="morpheus-agreement-items" data-testid="morpheus-agreement-items">
             {groups.length === 0 ? (
               <p className="morpheus-approval-cost-note">
-                Scope will be resolved on Yes — still charged only for what actually runs.
+                Morpheus will work out the exact items once you say yes. You only pay for what actually runs.
               </p>
             ) : (
-              groups.map((group) => (
-                <div key={group.kind} className="morpheus-agreement-item-group">
-                  <div className="morpheus-agreement-item-kind">
-                    {group.ids.length} {group.kind}
-                    {group.ids.length === 1 ? '' : 's'}
+              groups.map((group) => {
+                const list = thumbs.get(group.kind) || [];
+                return (
+                  <div key={group.kind} className="morpheus-agreement-item-group">
+                    <div className="morpheus-agreement-item-kind">
+                      {group.ids.length} {kindWord(group.kind, group.ids.length)}
+                    </div>
+                    <ul className="morpheus-agreement-thumbs">
+                      {list.map((thumb) => (
+                        <li
+                          key={`${group.kind}-${thumb.id}`}
+                          className="morpheus-agreement-thumb"
+                          title={thumb.id}
+                          data-testid="morpheus-agreement-thumb"
+                        >
+                          {thumb.url ? (
+                            <img src={thumb.url} alt={thumb.label} loading="lazy" />
+                          ) : (
+                            <div className="morpheus-agreement-thumb-empty" aria-hidden="true">
+                              No preview yet
+                            </div>
+                          )}
+                          <span className="morpheus-agreement-thumb-label">{thumb.label}</span>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
-                  <ul>
-                    {group.ids.map((id) => (
-                      <li key={`${group.kind}-${id}`}>{id}</li>
-                    ))}
-                  </ul>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
+        )}
+
+        <button
+          type="button"
+          className="morpheus-agreement-expand"
+          aria-expanded={chargesOpen}
+          onClick={() => setChargesOpen((value) => !value)}
+        >
+          How the cost works
+          <ChevronDown size={14} className={chargesOpen ? 'is-open' : ''} />
+        </button>
+        {chargesOpen && (
+          <ul className="morpheus-agreement-detail">
+            <li>
+              Pictures and video are priced at today’s rates for
+              {charges?.jobs?.order ? ` ${charges.jobs.order}` : ' this order'}
+              {charges?.jobs?.lines?.length
+                ? ` (${charges.jobs.lines.map((line) => `${line.label || line.stage} ×${line.count || 0}`).join(', ')})`
+                : ''}
+              . This is the most it can cost, not the final bill.
+            </li>
+            <li>{charges?.rewrites?.note || 'Writing help is billed for what is used. The final total shows when the work is done.'}</li>
+          </ul>
         )}
 
         {askingWhy ? (
           <div className="morpheus-agreement-why">
             <label htmlFor="morpheus-agreement-reason">
-              What didn’t fit, or what would you like instead?
+              What would you like instead?
             </label>
             <textarea
               id="morpheus-agreement-reason"
@@ -172,7 +289,7 @@ export function MorpheusAgreementForm({
               value={reason}
               onChange={(event) => setReason(event.target.value)}
               rows={3}
-              placeholder="e.g. only change her hair, don’t redraw every frame"
+              placeholder="For example: only change her hair, keep everything else"
             />
             <div className="morpheus-approval-actions">
               <button
@@ -203,7 +320,7 @@ export function MorpheusAgreementForm({
               onClick={onAccept}
             >
               <Check size={14} />
-              {plan.acceptLabel || 'Yes, do this'}
+              {plan.acceptLabel || 'Yes, go ahead'}
             </button>
             <button
               type="button"
@@ -213,7 +330,15 @@ export function MorpheusAgreementForm({
               onClick={() => setAskingWhy(true)}
             >
               <XCircle size={14} />
-              {plan.declineLabel || 'No'}
+              {plan.declineLabel || 'No, not this'}
+            </button>
+            <button
+              type="button"
+              className="morpheus-approval-action"
+              data-testid="morpheus-agreement-later"
+              onClick={onClose}
+            >
+              Decide later
             </button>
           </div>
         )}

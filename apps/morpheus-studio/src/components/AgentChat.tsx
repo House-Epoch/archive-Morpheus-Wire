@@ -505,10 +505,10 @@ export function AgentChat() {
     const plan = message.approvalPlan;
     if (!plan) return null;
     const preview = plan.form?.charges?.display_total
-      || (typeof plan.cost?.credits_billed === 'number' ? `~${plan.cost.credits_billed} credits + LLM` : '~media + LLM');
+      || (typeof plan.cost?.credits_billed === 'number' ? `~${plan.cost.credits_billed} credits + writing` : '~media + writing');
     return (
       <div className="morpheus-approval-card">
-        <div className="morpheus-approval-kicker">Will be charged</div>
+        <div className="morpheus-approval-kicker">Estimated cost</div>
         <div className="morpheus-approval-title">{preview}</div>
         {renderApprovalCost(plan.cost)}
         <div className="morpheus-approval-actions">
@@ -518,7 +518,7 @@ export function AgentChat() {
             onClick={() => setAgreementOpenId(message.id)}
             disabled={isSending}
           >
-            Open request form
+            Review and approve
           </button>
         </div>
       </div>
