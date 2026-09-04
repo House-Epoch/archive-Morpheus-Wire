@@ -1,7 +1,10 @@
 // API Service Layer for Morpheus Backend Integration
 // Exposes all I/O paths for backend wiring
 
-import { correlationIdOf, fetchWithTimeout } from '../lib/fetchWithTimeout';
+import { CHAT_FETCH_TIMEOUT_MS, correlationIdOf, fetchWithTimeout } from '../lib/fetchWithTimeout';
+
+/** `RequestInit` plus an optional per-request deadline (defaults live in fetchWithTimeout). */
+type ApiRequestInit = RequestInit & { timeoutMs?: number };
 import { notifySessionLost } from '../lib/sessionLoss';
 import type {
   Project,
@@ -473,7 +476,7 @@ export function setAuthRefreshHandler(handler: AuthRefreshHandler | null): void 
 // the refreshed access token can be applied on a 401 retry. Case-
 // insensitive because RequestInit.headers can be a Headers, an array,
 // or a plain object with arbitrary casing.
-function stripAuthHeader(options: RequestInit): RequestInit {
+function stripAuthHeader(options: ApiRequestInit): ApiRequestInit {
   if (!options.headers) return options;
   const copy = new Headers(options.headers);
   // Headers has its own case-insensitive delete, but a caller could
@@ -916,7 +919,7 @@ function generateIdempotencyKey(): string {
 
 async function fetchApi<T>(
   endpoint: string,
-  options: RequestInit = {},
+  options: ApiRequestInit = {},
   allowRebind = true,
 ): Promise<T> {
   const endpointProjectId = projectIdFromEndpoint(endpoint);
@@ -972,10 +975,11 @@ async function fetchApi<T>(
     headers.set('X-Share-Token', apiShareToken);
   }
 
+  const { timeoutMs, ...init } = options;
   const response = await fetchWithTimeout(url, {
-    ...options,
+    ...init,
     headers,
-  });
+  }, timeoutMs);
   const projectId = endpointProjectId;
 
   if (!response.ok) {
@@ -2465,6 +2469,7 @@ export const AgentChatAPI = {
       {
         method: 'POST',
         body: JSON.stringify(data),
+        timeoutMs: CHAT_FETCH_TIMEOUT_MS,
       },
     );
     return {
