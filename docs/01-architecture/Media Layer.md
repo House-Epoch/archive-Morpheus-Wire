@@ -48,6 +48,7 @@ argument, so no ordering a caller can choose reaches a provider without one.
 |---|---|---|
 | `cast_image` | cast identity + age/state leaves; uploaded base still is identity truth; states **edit** the base plate (outfit preset) | `cast/…` plates → `image_artifact_id` on the cast/age/state cid |
 | `location_grid` | location + sublocation leaves | multi-view grids and split cells → location cids |
+| prop plates | prop identity + mode leaves; an **uploaded prop plate is the object itself** — frames bind it directly (`resolver._prop_artifact_pointer`, WP-11 O9) and the mode grid edits it; a generated prop binds its mode cell | `props/…` plates and grids → prop / mode cids |
 | `frame` | `image_<picture>.prompt` (from the second frame on, the frame director's corrected prompt derived from it), inputs: location still, cast state plates, prior frames the director names | `frames/composed/<frame>.png` → picture cid |
 | `frame` (pages) | page layout leaves (comic) | `pages/<page>.png` → page cid |
 | `video_clip` | `video_<picture>.video_prompt` (else `.prompt`), movements/durations; for video v2 the prose is assembled by Morpheus from the motion and acting fields, and the clip director may rewrite that assembly under validation | `clips/<picture>.mp4` → video cid |

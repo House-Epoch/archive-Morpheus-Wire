@@ -514,6 +514,11 @@ class ImageEditInput(HandlerInput):
     #: Ordered. ``images[0]`` is the picture being edited.
     images: list[Path] = Field(default_factory=list)
     output_dir: Path
+    #: An edit keeps the picture's own proportions. Empty means "derive it from
+    #: images[0]" (the handler picks the nearest supported ratio). Left unset
+    #: entirely, the first live swap (2026-09-03) came back 768x1376 for a
+    #: 1376x768 frame; "match_input_image" then matched the portrait plate.
+    aspect_ratio: str = ""
 
 
 class ImageEditOutput(HandlerOutput):

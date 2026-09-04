@@ -8,7 +8,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from core.usage_tracking import activate_usage_context
 
@@ -121,6 +121,121 @@ class MorpheusResult:
     intent: str = "chat"
     action: str | None = None  # "pending", "executed", "declined", "reinstructed", "error"
     settlement: dict[str, Any] | None = None
+
+
+from pipeline.llm.morpheus_dossier import (  # noqa: E402 - shared quote/identification mechanics
+    QUOTE_EXECUTES_WITH,
+    QUOTE_TOOLS,
+    SCOPE_TOOLS,
+    Dossier,
+    capture_quote,
+    capture_review,
+    ids_in_text,
+    investigate,
+)
+
+_SWAP_WORDS = ("swap", "replace", "recast", "put .* in", "substitute", "new reference", "new plate")
+
+
+def reconcile_quote_with_review(
+    captured_call: dict[str, Any],
+    captured_mismatch: dict[str, list[str]],
+    execute: Callable[[str, str], str],
+    captured_cost: dict[str, Any],
+    captured_items: list[dict[str, str]],
+) -> dict[str, Any] | None:
+    """Re-quote a swap whose entity contradicts what the reviewer saw.
+
+    ``swap_entity`` paints the named character INTO their blocking position.
+    When the reviewer reported that character X does not match in frame F and
+    the model quoted a swap of some other character Y for F, the quote is
+    about the wrong person (Y is usually the face that was wrongly drawn).
+    The quote is redone for X with the same frames, and the correction is
+    returned so the card can say why the scope changed.
+    """
+    if not captured_call or captured_call.get("tool") != "preview_entity_swap":
+        return None
+    arguments = dict(captured_call.get("arguments") or {})
+    entity = str(arguments.get("entity_id") or "").strip()
+    frames = [str(f) for f in (arguments.get("frame_ids") or []) if str(f).strip()]
+    if not frames:
+        return None
+    expected: list[str] = []
+    for frame_id in frames:
+        for cid in captured_mismatch.get(frame_id, []):
+            if cid not in expected:
+                expected.append(cid)
+    if not expected or entity in expected:
+        return None
+    corrected = {**arguments, "entity_id": expected[0]}
+    try:
+        result = execute("preview_entity_swap", json.dumps(corrected))
+    except Exception:  # noqa: BLE001 - keep the original quote rather than none
+        LOGGER.warning("morpheus_quote_reconcile_failed", exc_info=True)
+        return None
+    cost: dict[str, Any] = {}
+    items: list[dict[str, str]] = []
+    capture_quote("preview_entity_swap", result, cost, items)
+    if not cost:
+        return None
+    captured_cost.clear()
+    captured_cost.update(cost)
+    merged: list[dict[str, str]] = []
+    for row in [row for row in captured_items if row.get("id") != entity] + items:
+        if row not in merged:
+            merged.append(row)
+    captured_items[:] = merged
+    captured_call.clear()
+    captured_call.update({"tool": "preview_entity_swap", "arguments": corrected})
+    LOGGER.info("morpheus_quote_corrected from=%s to=%s frames=%s", entity, expected[0], ",".join(frames))
+    return {
+        "from_entity": entity,
+        "to_entity": expected[0],
+        "frames": frames,
+        "reason": f"review_picture found {expected[0]} does not match in {', '.join(frames)}; the swap paints them in",
+    }
+
+
+def auto_quote_from_research(
+    task: str,
+    learned: str,
+    execute: Callable[[str, str], str],
+    captured_cost: dict[str, Any],
+    captured_items: list[dict[str, str]],
+    *,
+    captured_call: dict[str, Any] | None = None,
+) -> str:
+    """Price the targets the model named when it forgot to call a pricing tool.
+
+    Returns the name of the tool used, or "" when nothing could be quoted. A
+    swap/recast request with an entity quotes through ``preview_entity_swap``
+    (scoped to the frames named, if any); named pictures quote through
+    ``plan_media_edit``; an entity alone through ``estimate_edit_cost``.
+    """
+    entities, pictures = ids_in_text(learned, task)
+    wants_swap = any(re.search(word, task or "", re.IGNORECASE) for word in _SWAP_WORDS)
+    swappable = [cid for cid in entities if cid.startswith(("cast_", "xtr_", "crd_", "prop_"))]
+    attempts: list[tuple[str, dict[str, Any]]] = []
+    if wants_swap and swappable:
+        attempts.append(("preview_entity_swap", {"entity_id": swappable[0], **({"frame_ids": pictures} if pictures else {})}))
+    if pictures:
+        attempts.append(("plan_media_edit", {"picture_ids": pictures}))
+    if swappable:
+        attempts.append(("estimate_edit_cost", {"node_id": swappable[0]}))
+    for name, arguments in attempts:
+        try:
+            result = execute(name, json.dumps(arguments))
+        except Exception:  # noqa: BLE001 - a failed quote leaves the form unpriced, never breaks the turn
+            LOGGER.warning("morpheus_auto_quote_failed tool=%s", name, exc_info=True)
+            continue
+        capture_quote(name, result, captured_cost, captured_items)
+        if captured_cost:
+            if captured_call is not None:
+                captured_call.clear()
+                captured_call.update({"tool": name, "arguments": arguments})
+            LOGGER.info("morpheus_auto_quote tool=%s credits=%s", name, captured_cost.get("credits_billed"))
+            return name
+    return ""
 
 
 def tool_result_committed(result: str) -> tuple[bool, str]:
@@ -241,13 +356,13 @@ PRODUCT LOOP — deliver, tailor, edit, regen, mass-edit:
   1. Hear the request in product language ("Mei should be in bridal red", "fill the missing plates",
      "make every shot of the pavilion match the new look").
   2. Look before you guess. inventory_media / list_missing_media show every reference socket and which
-     plates are holes. audit_project ranks timeline QA (missing frames/clips, dangling refs).
+     plates are holes. inventory_media ranks timeline QA (missing frames/clips, dangling refs).
      plan_media_edit(state_id=…) tells you what one wardrobe plate would touch.
   3. Tailor DETAILS first when the graph is wrong: names, wardrobe, appearance, descriptions. That is
      update_graph_node / update_graph_nodes. Text is free. Say what became dirty.
   4. Edit or REGEN MEDIA to match the new expectation. One plate / one frame when you can; a scoped
      sweep when they asked for everywhere. Quote spend before you spend.
-  5. Verify it landed (verify_edit). Report in product language: what the user will see now, what is
+  5. Verify it landed (re-read the node with get_graph_node; look at the picture with review_picture). Report in product language: what the user will see now, what is
      still a hole, what the next useful move is.
 
 SCOPE — this project's graph and media only:
@@ -265,9 +380,9 @@ SCOPE — this project's graph and media only:
 - You are already bound to the active project. Do not ask them to "refer to the project" or provide
   files when graph/media tools can answer.
 - Read-only inspection (locate_change, inventory_media, list_missing_media, plan_media_edit, get_graph_node,
-  query_graph_database, query_graph_relations, get_full_graph_snapshot, get_frame_context,
+  query_graph_database, get_full_graph_snapshot, get_frame_context,
   find_frames_with_cast, find_frames_with_entity, search_frames, resolve_reference, get_project_index,
-  plan_edit, verify_edit, read_edit_ledger, get_operation_status, audit_project,
+  plan_edit, review_picture, read_edit_ledger, get_operation_status, inventory_media, review_picture,
   audit_storyboard_continuity, read_timeline_state, read_creative_brief) is always available.
 
 RELIABLE WORKFLOW — lean on the mechanical tools, do not guess ids:
@@ -280,7 +395,7 @@ RELIABLE WORKFLOW — lean on the mechanical tools, do not guess ids:
   find_frames_with_cast is the cast-only alias.
 - Before asking the user to confirm an edit, run plan_edit (and plan_media_edit when a state plate is
   involved) so the approval plan shows the exact resolved ids and flags anything that did not resolve.
-- After an edit/regeneration, run verify_edit on the touched frame_ids and report whether it actually
+- After an edit/regeneration, re-read the touched nodes and review_picture the touched frames and report whether it actually
   landed — never claim success without it. Use read_edit_ledger to check whether a change already happened,
   and pass idempotency_key on a media edit you might retry so a repeat is a no-op.
 - For a long sweep, follow it with get_operation_status(job_id) instead of blocking.
@@ -300,7 +415,7 @@ MANAGE MEDIA — plates, frames, and mass edits:
 - run_mass_edit can halt mid-sweep. It returns total_frames_edited plus completed and remaining_frame_ids.
   Always report what actually landed, and if it halted, offer to resume on remaining_frame_ids — never
   claim the whole sweep finished when completed is false. Prefer a frame range so a failure is cheap.
-- audit_project answers "what needs fixing across the product?" (missing frames/clips, dangling refs,
+- inventory_media answers "what needs fixing across the product?" (missing frames/clips, dangling refs,
   unknown states, continuity jumps). Follow a window with audit_storyboard_continuity. Offer to fix
   only the flagged items.
 - Empty STATE sockets (state_mei_bridal_flowering has no plate, but Mei's base does): request a
@@ -453,6 +568,7 @@ OPERATIONAL:
 
         effective_prompt = approved_task or prompt
         _t_intent_start = _time.monotonic()
+        dossier: Dossier | None = None
         if approved_task:
             # Replay the SHOWN plan: carry the proposed steps + any resolved focus
             # target forward so the execute tier acts on the concrete plan instead
@@ -471,6 +587,14 @@ OPERATIONAL:
             execute_task = approved_task
             if focus_target and focus_target.lower() not in execute_task.lower():
                 execute_task = f"{approved_task} (target: {focus_target})"
+            quoted = (approved_plan or {}).get("quoted_operation")
+            if isinstance(quoted, dict) and quoted.get("execute_with"):
+                # The user approved a price for one exact scope; run that
+                # scope, not a re-derivation of the sentence.
+                execute_task += (
+                    f" Run exactly the quoted operation: call {quoted['execute_with']} with arguments "
+                    f"{json.dumps(quoted.get('arguments') or {})} and no other scope."
+                )
             intent = MorpheusIntent(
                 intent="execute",
                 reasoning="User confirmed the previously proposed project change.",
@@ -478,12 +602,28 @@ OPERATIONAL:
                 task_steps=plan_steps or [approved_task],
             )
         else:
-            intent = self._classify_intent(
-                effective_prompt,
-                mode=mode_normalized,
-                system_prompt=full_system_prompt,
-                cache_key=cache_key,
-            )
+            # Mechanical investigation first: identify the targets, collect
+            # their slices, look at the pictures, classify and quote — with the
+            # read-only tools, before any model reasoning (WP-11 S10).
+            dossier = self._investigate(effective_prompt, system_prompt=system_prompt)
+            if dossier is not None and dossier.change_kind:
+                intent = MorpheusIntent(
+                    intent="execute",
+                    reasoning=f"Mechanical read: a {dossier.change_kind} change.",
+                    execute_task=effective_prompt,
+                    task_steps=[
+                        "Confirm the targets the investigation identified.",
+                        "Apply exactly the quoted operation, or the text edit, once approved.",
+                        "Verify against the graph and the picture, then report.",
+                    ],
+                )
+            else:
+                intent = self._classify_intent(
+                    effective_prompt,
+                    mode=mode_normalized,
+                    system_prompt=full_system_prompt,
+                    cache_key=cache_key,
+                )
         LOGGER.info(
             "morpheus_intent intent=%s task=%s intent_elapsed=%.2fs",
             intent.intent,
@@ -505,6 +645,7 @@ OPERATIONAL:
                 system_prompt=full_system_prompt,
                 cache_key=cache_key,
                 max_tool_turns=max_tool_turns,
+                dossier=dossier,
             )
 
         if intent.intent != "execute":
@@ -522,9 +663,12 @@ OPERATIONAL:
                 skills_dir=self.skills_dir,
                 api_key=getattr(self.client, "api_key", None),
             )
+            chat_prompt = prompt
+            if dossier is not None and dossier.steps:
+                chat_prompt = f"{dossier.render()}\n\nUser request:\n{prompt}"
             with activate_usage_context(tier="conversate", handler="morpheus_chat"):
                 result = self.client.generate_with_action_plan(
-                    prompt=prompt,
+                    prompt=chat_prompt,
                     system_prompt=full_system_prompt,
                     tools=build_project_tools(allow_mutations=False),
                     tool_executor=tool_executor,
@@ -558,6 +702,32 @@ OPERATIONAL:
             from_approved_plan=bool(approved_task),
             quote_form=self._quote_form_from_history(conversation_history or []),
         )
+
+    def _investigate(self, prompt: str, *, system_prompt: str = "") -> Dossier | None:
+        """Run the mechanical investigation with the read-only tools; never raises."""
+        if not hasattr(self.client, "generate_with_action_plan"):
+            return None
+        try:
+            execute = make_project_tool_executor(
+                project_root=self.project_root,
+                repo_root=self.repo_root,
+                skills_dir=self.skills_dir,
+                api_key=getattr(self.client, "api_key", None),
+            )
+            dossier = investigate(prompt, execute=execute, focus_text=system_prompt or "")
+        except Exception:  # noqa: BLE001 - the model still gets the turn without the sheet
+            LOGGER.warning("morpheus_investigation_failed", exc_info=True)
+            return None
+        LOGGER.info(
+            "morpheus_investigation entities=%s pictures=%s looked=%s change=%s credits=%s tools=%s",
+            ",".join(dossier.entities) or "-",
+            ",".join(dossier.pictures) or "-",
+            dossier.looked,
+            dossier.change_kind or "-",
+            dossier.cost.get("credits_billed") if dossier.cost else "-",
+            ",".join(dossier.tool_calls),
+        )
+        return dossier
 
     def _project_is_direct_graph(self) -> bool:
         """Every project keeps its truth in the Story Atom graph.
@@ -783,23 +953,23 @@ OPERATIONAL:
         execute_prompt += (
             "Execute this plan inside the project sandbox only. Available tool families:\n"
             "  - Product inventory (read-only): inventory_media, list_missing_media, plan_media_edit, "
-            "preview_contact_tree, plan_lineage_edit, audit_project. Use these to see holes and the "
+            "preview_contact_tree, plan_lineage_edit, inventory_media. Use these to see holes and the "
             "walk-forward contact tree before spending.\n"
             "  - Cast replace/remove: apply_lineage_edit after confirm. Then regen patched pictures. "
             "Do not delete_graph_node a cast who still appears in frames.\n"
-            "  - Read-only graph: get_graph_node, query_graph_database, query_graph_relations, "
+            "  - Read-only graph: get_graph_node, query_graph_database, "
             "get_full_graph_snapshot, get_frame_context, find_frames_with_cast, find_frames_with_entity, "
-            "search_frames, resolve_reference, get_project_index, plan_edit, verify_edit, read_edit_ledger, "
+            "search_frames, resolve_reference, get_project_index, plan_edit, review_picture, read_edit_ledger, "
             "get_operation_status. Resolve prose with resolve_reference, scope sweeps with "
             "find_frames_with_entity (or search_frames for an action/event), preflight with plan_edit, then "
-            "feed resolved_frame_ids into run_mass_edit / edit_frame. After acting, confirm with verify_edit; "
+            "feed resolved_frame_ids into run_mass_edit / edit_frame. After acting, confirm by re-reading the node and, for images, review_picture; "
             "pass idempotency_key on media edits you might retry; poll long sweeps with get_operation_status.\n"
             + self._write_contact_point_guidance()
             + "  - Cast / location / prop NODE edits (a focused change to a character, location, or prop — "
             "appearance, wardrobe/state variant, description, or name): call update_graph_node(node_id, updates) "
             "for one node (or update_graph_nodes for several), passing the focused node_id (e.g. cast_lin) and "
             "the field(s) to change. THIS is the path when the focus is a cast/location/prop node — do not stop "
-            "to ask which tool; apply the confirmed change with update_graph_node, then verify_edit. (This is a "
+            "to ask which tool; apply the confirmed change with update_graph_node, then re-read it with get_graph_node. (This is a "
             "node-property edit and is distinct from the storyboard image-fix path below; the rehydration caveat "
             "there does not apply to a single node-property update.)\n"
             "  - Asset-look changes: update_graph_node on the exact owning state_/age_/entity. That makes the "
@@ -809,11 +979,12 @@ OPERATIONAL:
             "work; never claim it refreshed a plate or propagated frames.\n"
             "    Empty STATE sockets (state_mei_bridal_flowering has no plate, but Mei's base does) are filled by "
             "a references run scoped to that state. Do not regenerate the cast base for a missing state.\n"
-            "  - Storyboard continuity: audit_storyboard_continuity first with user_request/frame_ids "
-            "when available. For each fix in the returned rep_storyboard_audit.fixes list, call "
-            "apply_rep_fix(target_frame_id, anchor_frame_id, edit_prompt, source, severity, issue_type, mode) "
-            "ONCE per item — it does a localized image edit anchored to the original contact-point image, "
-            "patches only that frame's pointer, and appends a fix-node ledger entry to graph/fix_log.jsonl.\n"
+            "  - Looking at a picture: review_picture(frame_id, question) sees the frame with the plates it was "
+            "drawn from and the story slice (get_frame_context's `context`), and returns who is actually there, "
+            "what does not match, and a suggested edit prompt. Use it before and after an image fix.\n"
+            "  - Swapping an entity in its frames: preview_entity_swap(entity_id, new_reference_rel?, frame_ids?) "
+            "to scope and price (read-only); swap_entity with the same arguments ONLY for an approved plan — it "
+            "records the request and hands the worker an entity_swap job that edits each frame in place.\n"
             + self._legacy_text_pipeline_guidance()
             + "  - Media-tools surface (PREFERRED for frame/clip edits, ride the additive revert stack):\n"
             "      edit_frame(frame_id, user_prompt) — apply a user-style prompt to a frame's head image.\n"
@@ -825,10 +996,6 @@ OPERATIONAL:
             "      transition_clips(left_frame_id, right_frame_id, duration_seconds?, user_prompt?) — seedance AI transition woven into both clips.\n"
             "      transform_media(frame_id, kind, ...options) — server-side ffmpeg transforms (aspect_ratio, video_codec, image_format, thumbnail, strip_audio, extract_audio).\n"
             "    Plus reads: read_timeline_state, read_creative_brief, read_frame_media, list_frame_revisions.\n"
-            "  - Legacy media tools (kept for backward compat — prefer the media-tools surface above): regenerate_frame_image, regenerate_cast_composite, "
-            "regenerate_location_reference, regenerate_prop_reference, regenerate_video_clip, "
-            "generate_image_with_nanobanana, edit_image_with_nanobanana, generate_video_with_grok, "
-            "extend_video_with_grok.\n"
             "  - Project research (read-only inside sandbox): read_project_file, read_pdf, list_directory, "
             "grep_project_research.\n"
             "You have NO raw file-write tool, NO shell, NO git/deploy. If the request requires "
@@ -1121,6 +1288,7 @@ OPERATIONAL:
         cache_key: str = "",
         max_tool_turns: int = 8,
         is_replan: bool = False,
+        dossier: Dossier | None = None,
     ) -> MorpheusResult:
         task = self._approval_task(prompt, intent)
         if not task:
@@ -1184,58 +1352,59 @@ OPERATIONAL:
             # was asked to approve an edit spanning 69 frames with no idea what
             # it cost.
             captured_cost: dict[str, Any] = {}
+            # The exact pricing call behind the card, so the execute tier runs
+            # what was quoted instead of re-deriving the scope from prose.
+            captured_call: dict[str, Any] = {}
+
+            # What review_picture found: per frame, the expected characters
+            # whose figure does not match their plate. The quote is checked
+            # against this, because the person to paint IN is the one the
+            # reviewer says is missing, not the face it says is wrong.
+            captured_mismatch: dict[str, list[str]] = {}
+            if dossier is not None:
+                # The investigation already priced and looked; seed the card
+                # from it. The model's own research may refine (last quote
+                # wins), and the reviewer's mismatches keep the swap honest.
+                captured_cost.update(dossier.cost)
+                captured_items.extend(dossier.items)
+                captured_call.update(dossier.quoted_call)
+                captured_mismatch.update(dossier.mismatch)
 
             def tool_executor(name: str, arguments_json: str) -> str:
                 result = raw_tool_executor(name, arguments_json)
-                if name == "estimate_edit_cost":
+                capture_review(name, result, captured_mismatch)
+                before = dict(captured_cost)
+                capture_quote(name, result, captured_cost, captured_items)
+                if name in QUOTE_TOOLS and captured_cost and captured_cost != before:
                     try:
-                        parsed = json.loads(result)
+                        captured_call.clear()
+                        captured_call.update({"tool": name, "arguments": json.loads(arguments_json or "{}")})
                     except (TypeError, ValueError):
-                        return result
-                    if isinstance(parsed, dict):
-                        # Last estimate wins: when the model prices a couple of
-                        # scopings, the final one is the one its proposal ends
-                        # up describing.
-                        captured_cost.clear()
-                        captured_cost.update(parsed)
-                if name in {"preview_contact_tree", "plan_lineage_edit", "plan_media_edit"}:
-                    try:
-                        parsed = json.loads(result)
-                    except (TypeError, ValueError):
-                        return result
-                    if isinstance(parsed, dict):
-                        for picture in parsed.get("pictures") or []:
-                            if isinstance(picture, dict) and picture.get("cid"):
-                                captured_items.append(
-                                    {"kind": str(picture.get("kind") or "picture"), "id": str(picture["cid"])}
-                                )
-                        for cid in parsed.get("touching_pictures") or []:
-                            captured_items.append({"kind": "picture", "id": str(cid)})
-                        entity_id = str(parsed.get("entity_id") or parsed.get("cast_id") or "").strip()
-                        if entity_id:
-                            captured_items.append({"kind": "reference", "id": entity_id})
+                        pass
                 return result
             planning_prompt = (
                 "The user appears to want a project change, but you must not mutate anything yet.\n"
-                "Research first using only read-only tools. If the user references selected/focused "
-                "storyboards or frames, inspect that focus and run audit_storyboard_continuity with "
-                "user_request set to the user's wording and frame_ids inferred from the current focus "
-                "selection when available.\n\n"
-                "Once you know which entity or frames the change targets, you MUST call "
-                "estimate_edit_cost for that target so the approval card can show a price. "
-                "It is read-only and mutates nothing. Price the scope you are actually "
-                "proposing (use mode='targeted' for an entity change unless the user asked "
-                "for a full re-render), and narrow with state_tag or scene_id when the user "
-                "scoped the request. Never write a credit figure of your own — the card "
-                "takes its number from that tool, not from your text.\n\n"
+                "LEARN first, with the read-only tools: resolve the words to node ids "
+                "(resolve_reference, locate_change); for any frame or panel involved read "
+                "get_frame_context and its `context` slice (blocking marks, each cast member's "
+                "colouring, physiology and wardrobe, the location, the dialogue); for any question "
+                "about how a picture LOOKS, call review_picture on it and use what it saw. If the "
+                "user references selected/focused frames, start from that focus.\n\n"
+                "Then QUOTE the scope you are actually proposing, with the pricing tool that fits: "
+                "preview_entity_swap for swapping or recasting an entity in its frames, "
+                "plan_media_edit for a set of pictures, estimate_edit_cost for an entity or node "
+                "change and everything it forces to redraw. These are read-only. The approval "
+                "card takes its price and its item list from that tool's result — never write a "
+                "credit figure of your own. A pure text edit needs no quote; say it is free.\n\n"
                 "Return a conversational approval preview, not a tool call. Include:\n"
-                "1. What you learned about the selected frames/entities.\n"
-                "2. What seems mismatched or ambiguous.\n"
-                "3. The exact change direction you propose.\n"
+                "1. What you learned about the selected frames/entities (name the ids).\n"
+                "2. What seems mismatched or ambiguous — including what review_picture saw.\n"
+                "3. The exact change direction you propose, and which frames/items it touches.\n"
                 "4. One short question only if the desired change is still unclear.\n\n"
                 "Do not say you will apply a tool name. Do not mutate. Do not ask for approval until "
                 "after you have described what you learned.\n\n"
-                f"User request:\n{task}"
+                + (f"{dossier.render()}\n\n" if dossier is not None and dossier.steps else "")
+                + f"User request:\n{task}"
             )
             try:
                 with activate_usage_context(tier="conversate", handler="morpheus_approval_plan"):
@@ -1252,14 +1421,37 @@ OPERATIONAL:
             except Exception as exc:
                 LOGGER.warning("morpheus_approval_planning_failed error=%s", exc)
                 learned = ""
+            if not captured_cost:
+                # The model named its targets but skipped the pricing tool.
+                # Quote them mechanically from the ids in its own answer, so
+                # the form never goes out without a price for costed work.
+                auto_quote_from_research(
+                    task, learned, raw_tool_executor, captured_cost, captured_items, captured_call=captured_call
+                )
+            correction = reconcile_quote_with_review(
+                captured_call, captured_mismatch, raw_tool_executor, captured_cost, captured_items
+            )
+            if correction:
+                plan["quote_corrected"] = correction
             if captured_cost:
                 plan["cost"] = captured_cost
+            if dossier is not None and dossier.steps:
+                plan["investigation"] = list(dossier.steps)
+            if captured_call:
+                plan["quoted_operation"] = {
+                    **captured_call,
+                    "execute_with": QUOTE_EXECUTES_WITH.get(str(captured_call.get("tool") or "")),
+                }
         from pipeline.llm.agreement_form import build_agreement_form
 
+        unique_items: list[dict[str, str]] = []
+        for row in captured_items:
+            if row not in unique_items:
+                unique_items.append(row)
         plan["form"] = build_agreement_form(
             task=task,
             cost=plan.get("cost") if isinstance(plan.get("cost"), dict) else None,
-            extra_items=captured_items,
+            extra_items=unique_items,
         )
         if learned:
             text = (

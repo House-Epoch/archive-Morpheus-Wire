@@ -202,6 +202,12 @@ still the edited one in the Outline tab.
 
 ### S3 — One credit quote
 
+> **Status 2026-09-03:** built — `pipeline/media/estimate.py` (`quote_units`,
+> `quote_impact`, `STAGE_PRICING` from `core.financials.MODEL_COSTS`,
+> credits via `core.charge_rates`); `estimate_edit_cost`, `plan_preview` and
+> `preview_entity_swap` read it; the USD constants are gone.
+> `tests/test_media_estimate.py`.
+
 1. `pipeline/media/estimate.py::quote(project_dir, *, references, frames,
    pages, clips) -> Quote` using `core/financials` (credit ratio, model
    costs) and `core/charge_rates.CHARGE_SLOTS`; `Quote.credits`,
@@ -244,6 +250,26 @@ revision list shows two entries.
 
 ### S5 — Swap
 
+> **Status 2026-09-03:** built and proved offline — `pipeline/media/entity_swap.py`
+> (`plan_entity_swap`: three-image swap when a previous plate is kept, else a
+> two-image `replace_entity` edit with a `prior_description` from the frame's
+> blocking marks; `run_entity_swap`: pre-swap copy, restamp with the new bytes'
+> hash so the clip goes stale; `run_entity_swap_lane`: priced and reserved as
+> `frames` items). Wired end to end: `image_edit` handler registered,
+> `pipeline.media.cli --render swap --only <entity>`, bridge operation
+> `entity_swap` → `Native_media_render_swap`, worker passes `--only`,
+> `paid_stages_for_job("entity_swap") == ("frames",)`, agent tools
+> `preview_entity_swap` (read, quotes) and `swap_entity` (writes
+> `reports/swaps/<entity>.json`, enqueues via `_spawn_pipeline_phase_job`).
+> `tests/test_entity_swap.py` (12) + bridge test. **Proved live on a scratch copy**
+> (three real Replicate edits, see [[2026-09-03 WP-11 S5 Entity Swap Proof]]):
+> the edit keeps the frame's aspect (explicit `aspect_ratio`), the prompt
+> carries the person's written physiology beside the plate, and each edit is
+> verified by the vision reviewer and retried once from the pre-swap original
+> when identity does not land (`swap_attempts`/`swap_verified` on the stamp).
+> Worker-hosted canary (one frame on a production title, ~1 credit) pending deploy. Props use the same paths; a
+> prop's previous plate is read from `props/previous/`.
+
 1. `pipeline/media/entity_swap.py::plan_swap(sa, entity_id, new_reference_rel, frame_ids?) -> SwapPlan`
    — for cast, `cast_swap.swap_targets` with `previous` from
    `snapshot_cast_references`; for props, the same shape over
@@ -284,6 +310,15 @@ changed; accept, jobs run.
 
 ### S7 — Supplied prop as base
 
+> **Status 2026-09-03:** step 1 built — `resolver._prop_artifact_pointer`
+> returns the uploaded plate before any mode cell when the prop's base row
+> was operator-supplied; generated props are unchanged. The pointer shape is
+> untouched because it feeds the binding digest: an extra key marked every
+> frame stale in the frozen smoke trace even where the path did not move.
+> `tests/test_supplied_prop_is_base.py`. Step 2 (the mode grid as an edit of
+> the supplied plate) not built; the grid already renders with the plate as
+> `base_image`.
+
 1. `pipeline/storyatom/packages/resolver.py:134` `_prop_artifact_pointer`:
    when the prop's base row is `user_uploaded`, resolve the **base** plate
    first for frames (the upload is the object), and the mode cell only when
@@ -301,6 +336,20 @@ the pack's `reference_packing` carries the upload's sha.
 
 ### S8 — Review a picture
 
+> **Status 2026-09-03:** built — `pipeline/llm/vision_review.py`
+> (`review_picture`: frame first, then the plates it was drawn from, each
+> named; `REVIEW_SCHEMA` with verdict, entities seen, issues incl.
+> `duplicate_identity`, suggested edit prompt) and the read tool
+> `review_picture`. `tests/test_vision_review.py`. Live proof with the real
+> seat on a Strangers frame: [[2026-09-03 WP-11 S8 Vision Review Proof]].
+> The reviewer reads the **full story slice** the frame was built from
+> (`pipeline/storyatom/context_slice.py`: cast colouring, age physiology,
+> state wardrobe, blocking marks, location, scene, event, dialogue — also on
+> `get_frame_context` as `context`) and works in two passes: observe the
+> pixels with no expectations, then judge against the slice and the plates.
+> With that it correctly flagged the right-hand man in the dressing-room
+> frame as not Jimmy Bowen and wrote the edit for that figure only.
+
 1. `pipeline/llm/vision_review.py::review_picture(project_dir, frame_id, question) -> Review`
    using `xai_client.generate_json_with_images` (WP-10 seat) with the frame
    and the plates it bound; returns `{entities_seen, mismatches[], suggested_edit_prompt, confidence}`.
@@ -317,6 +366,25 @@ frame_scene_0003_0003" on Strangers and the answer names two Sinatras.
 five presets and when to use each.
 
 ### S10 — Prompt and tool surface
+
+> **Status 2026-09-03:** built and proved live — `m_core.md` rewritten around
+> LEARN → LOOK → QUOTE → APPROVE → EXECUTE → VERIFY with the learn-a-target
+> procedure and the cost of each kind of change; the chat-mode hint matches;
+> dead tool names pruned from the execute tier. Two mechanics carry what
+> prose did not: `auto_quote_from_research` prices the ids the model named
+> when it skipped the quote, and `reconcile_quote_with_review` re-quotes a
+> swap for the person the reviewer found missing (the model quoted the
+> wrongly drawn face). The corrected call is pinned as `quoted_operation` and
+> the execute tier runs it verbatim.
+>
+> **Mechanical investigation** (`pipeline/llm/morpheus_dossier.py`): before
+> any model reasoning, `investigate()` identifies the targets (ids, focus,
+> project names in the sentence), collects each picture's context slice and
+> each entity's contact tree, looks at the pictures with `review_picture`
+> when the request is about how they look, classifies the change and quotes
+> it with the right tool — then hands the model a numbered findings sheet and
+> seeds the approval card. A change the investigation found goes straight to
+> the approval path without an LLM classifier. Proof: [[2026-09-03 WP-11 S10 Chat Proof]].
 
 Rewrite `pipeline/llm/prompts/m_core.md` to the operations catalogue above;
 withhold `update_entity_reference_and_propagate` and the legacy

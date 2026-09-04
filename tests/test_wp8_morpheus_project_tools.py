@@ -44,6 +44,8 @@ def test_every_morpheus_read_tool_runs_against_the_shared_fixture(tmp_path: Path
         "estimate_edit_cost": {"node_id": "cast_ada"},
         "preview_contact_tree": {"entity_id": "cast_ada"},
         "plan_media_edit": {"entity_id": "cast_ada"},
+        "preview_entity_swap": {"entity_id": "cast_ada"},
+        "review_picture": {"frame_id": "frame_0001"},
         "get_frame_context": {"frame_id": "frame_0001"},
         "search_frames": {"query": "workshop"},
         "find_frames_with_cast": {"cast_id": "cast_ada"},

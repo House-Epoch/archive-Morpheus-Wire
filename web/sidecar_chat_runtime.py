@@ -171,13 +171,16 @@ class SidecarChatRuntime:
         mode_hint = (
             "Mode: product-delivery Morpheus chat. Anything the user expresses: ANSWER questions, "
             "HELP them, ENACT desired changes. "
-            "Read and inspect freely (locate_change, inventory_media, list_missing_media, preview_contact_tree, plan_lineage_edit, audit_project). "
+            "LEARN first, freely: get_project_index, resolve_reference, locate_change, get_frame_context "
+            "(read its `context` slice), preview_contact_tree, inventory_media, list_missing_media. "
+            "LOOK when a picture is in question: review_picture(frame_id) sees the frame with its plates "
+            "and the slice, and reports who is actually there and what does not match. "
             "Clothes live on state_ — locate_change before any wardrobe write. "
-            "Earlier-phase edits walk the contact tree forward. Replace/remove a cast with apply_lineage_edit, then regen. "
-            "If they want a change, confirm before any graph, text, or media mutation, then actually do it. "
-            "Tailor details with update_graph_node; that marks affected media stale but does not render it. "
-            "Use edit_frame or run_mass_edit only for explicitly approved image work, and route reference/stage "
-            "rerenders through the spend gate — scoped, never a silent whole-title redraw. Quote spend before you spend."
+            "Text edits are free and go through update_graph_node (they reach Story Atom's store). "
+            "Anything that redraws costs credits: price it with estimate_edit_cost, plan_media_edit or "
+            "preview_entity_swap, put the task, the items and the ~credits on the agreement form, and "
+            "run nothing paid until the user says yes. Then run exactly what was quoted "
+            "(edit_frame, regenerate_frame, swap_entity, or a gate approval) and verify against the graph."
         )
         system_prompt = mode_hint
         system_prompt += self.focus_summary(focus_target, focus_targets)

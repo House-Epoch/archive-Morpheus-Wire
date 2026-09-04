@@ -36,6 +36,35 @@ logger = logging.getLogger(__name__)
 #: Where an edited picture is written before the caller adopts it.
 EDIT_REL_DIR = Path("frames") / "edits"
 
+#: The aspect ratios the image lane's models accept, as width/height.
+SUPPORTED_ASPECTS: dict[str, float] = {
+    "21:9": 21 / 9,
+    "16:9": 16 / 9,
+    "3:2": 3 / 2,
+    "4:3": 4 / 3,
+    "5:4": 5 / 4,
+    "1:1": 1.0,
+    "4:5": 4 / 5,
+    "3:4": 3 / 4,
+    "2:3": 2 / 3,
+    "9:16": 9 / 16,
+}
+
+
+def aspect_ratio_of(path: Path, *, fallback: str = "16:9") -> str:
+    """The supported ratio nearest to the picture's own proportions."""
+    try:
+        from PIL import Image
+
+        with Image.open(path) as image:
+            width, height = image.size
+    except Exception:  # noqa: BLE001 - an unreadable input fails later, loudly
+        return fallback
+    if width <= 0 or height <= 0:
+        return fallback
+    ratio = width / height
+    return min(SUPPORTED_ASPECTS, key=lambda name: abs(SUPPORTED_ASPECTS[name] - ratio))
+
 
 class ImageEditHandler(BaseHandler):
     """Edit an existing picture, changing only what the instruction names."""
@@ -90,6 +119,11 @@ class ImageEditHandler(BaseHandler):
             "prompt": inp.prompt,
             "image_input": image_uris,
             "output_format": inp.output_format,
+            # The edited picture keeps the FRAME's proportions, stated
+            # explicitly. "match_input_image" is not enough here: with a
+            # portrait plate among the inputs the model matched the plate and
+            # returned 768x1376 for a 1376x768 frame (live, 2026-09-03).
+            "aspect_ratio": inp.aspect_ratio or aspect_ratio_of(ordered[0]),
         }
         if spec.resolution:
             pred_input["resolution"] = spec.resolution

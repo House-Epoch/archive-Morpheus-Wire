@@ -327,3 +327,13 @@ def test_media_only_claim_is_exact_revision_bound_and_skips_authoring(
     assert [label for label, _command in plan] == ["Native_media_render_frames"]
     command = plan[0][1]
     assert _flag_value(command, "--expected-authoring-revision") == "rev-b"
+
+
+def test_entity_swap_operation_runs_the_swap_lane_for_one_entity() -> None:
+    plan = build_command_plan(_args("entity_swap", only=("cast_ada",)))
+
+    assert [label for label, _command in plan] == ["Native_media_render_swap"]
+    command = plan[0][1]
+    assert _flag_value(command, "--render") == "swap"
+    assert _flag_value(command, "--only") == "cast_ada"
+    assert "pipeline.media.cli" in command

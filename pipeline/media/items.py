@@ -240,7 +240,8 @@ def paid_stages_for_job(project_dir: Any, job_name: str) -> tuple[str, ...]:
     stages: list[str] = []
     if normalized == "reference_build":
         stages.append("references")
-    elif normalized == "frame_generation":
+    elif normalized in {"frame_generation", "entity_swap"}:
+        # A swap edits rendered frames in place and is priced as frame images.
         if set(FRAME_RENDER_SCOPES) & scopes:
             stages.append("frames")
     elif normalized == "video_generation":

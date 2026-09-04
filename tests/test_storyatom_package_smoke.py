@@ -251,16 +251,19 @@ def test_canonical_frozen_graph_is_the_complete_media_free_smoke_source() -> Non
     )
     report = trace["report"]
 
-    # Re-blessed for PR #626 after a structural diff against 957d15d5. Package
-    # ids, readiness, inputs, coverage, gaps, drops, and graph handoff are
-    # unchanged. Binding recovery now resolves 42 more authored references and
-    # names the remaining missing roles accurately; see the WP-8 audit note.
-    assert report["traceHash"] == "df8ea9951fcf665c71af55020bf4a599a3768f6c0660f624d7dfae9cf9eb29e2"
+    # Re-blessed for PR #633 after a structural diff against the #626 hash
+    # (df8ea995…): frame_reference_ids now reads prop_state rows by key, so a
+    # frame that shows a prop in a mode requires the mode cell (+16 missing
+    # prop bindings in this media-free fixture, one per such frame) and two
+    # clips recover from the graph and report their real contract error
+    # instead of a leftover gap. Ids, readiness, coverage, drops and handoff
+    # are unchanged; see the WP-8 audit note.
+    assert report["traceHash"] == "fba5c4e3cdb12bc5ac42518f9b78554bce1f206833a0e6f0f9732279e07f960b"
     assert report["providerCalls"] == 0
     # Asserted explicitly so a future shift names itself instead of only
     # showing up as an opaque hash mismatch.
     assert report["bindings"]["resolvedCount"] == 59
-    assert report["bindings"]["missingCount"] == 704
+    assert report["bindings"]["missingCount"] == 720
     assert report["bindings"]["missingByRole"]["place"] == 153
     assert {row["name"]: row["sha256"] for row in report["sourceFiles"]} == {
         "generation_packages.json": "c73184f635b7f536b04544affc805b21ffe03753737e98819fa5239832e7f585",

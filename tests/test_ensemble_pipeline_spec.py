@@ -95,6 +95,8 @@ def test_worker_resume_phases_are_derived_from_continue_contracts() -> None:
             "frame_generation": 4,
             "media_restyle": None,
             "media_style_change": None,
+            # WP-11 O6: edits rendered frames in place; no authoring phase.
+            "entity_swap": None,
         }
     )
     assert DIRECT_PHASE_BY_OPERATION == expected
