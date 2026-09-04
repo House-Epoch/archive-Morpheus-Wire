@@ -148,11 +148,16 @@ class CausalOrderTests(unittest.TestCase):
 
 
 class ModelTierAndVisionTests(unittest.TestCase):
-    def test_only_waves_five_and_six_use_deepseek(self) -> None:
+    def test_only_expand_prompt_changes_to_openai_sol_high(self) -> None:
         self.assertEqual(DEEPSEEK_WAVES, ("5", "6"))
         for name, spec in AGENTS.items():
-            expected = "deepseek-v4" if spec.wave in DEEPSEEK_WAVES else "grok-4.3"
-            self.assertEqual(spec.model, expected, name)
+            if name == "expand_prompt_agent":
+                self.assertEqual(spec.model, "openai-sol")
+                self.assertEqual(spec.reasoning_effort, "high")
+            else:
+                expected = "deepseek-v4" if spec.wave in DEEPSEEK_WAVES else "grok-4.3"
+                self.assertEqual(spec.model, expected, name)
+                self.assertIsNone(spec.reasoning_effort, name)
 
     def test_image_reading_is_declared_explicitly(self) -> None:
         self.assertEqual(IMAGE_WAVES, ("1", "2", "2.2"))

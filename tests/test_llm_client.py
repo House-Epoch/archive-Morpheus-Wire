@@ -169,9 +169,10 @@ class ClientPoolTests(unittest.TestCase):
         self.assertEqual(pool.for_model("grok-4.3").provider, "xai")
 
     def test_each_tier_gets_its_provider_and_concrete_model(self) -> None:
-        pool = ClientPool(make_config(), conv_id="storyatom-proj")
+        pool = ClientPool(make_config(openai_api="openai-key"), conv_id="storyatom-proj")
         grok = pool.for_model("grok-4.3")
         deepseek = pool.for_model("deepseek-v4")
+        sol = pool.for_model("openai-sol")
 
         self.assertEqual(grok.provider, "xai")
         self.assertEqual(grok.model, "grok-4.3")
@@ -181,6 +182,10 @@ class ClientPoolTests(unittest.TestCase):
         self.assertEqual(deepseek.provider, "deepseek")
         self.assertEqual(deepseek.model, "deepseek-v4-flash")
         self.assertEqual(deepseek.base_url, "https://api.deepseek.com")
+
+        self.assertEqual(sol.provider, "openai")
+        self.assertEqual(sol.model, "gpt-5.6-sol")
+        self.assertEqual(sol.base_url, "https://api.openai.com/v1")
 
     def test_clients_are_reused(self) -> None:
         # A fresh client per call would hand out a fresh conversation id, and the

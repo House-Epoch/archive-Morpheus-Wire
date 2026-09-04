@@ -733,6 +733,7 @@ async def call_agent(
             temperature=temperature,
             max_tokens=max_tokens,
             images=images,
+            reasoning_effort=spec.reasoning_effort,
             retry=retry,
         )
     raw = dict(result.usage_raw or {})
