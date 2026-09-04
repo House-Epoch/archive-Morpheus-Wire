@@ -73,6 +73,7 @@ import {
   AuthRequestError,
   reportAuthTelemetry,
 } from './lib/auth';
+import { setClientUserId } from './lib/clientIdentity';
 import {
   classifySessionLoss,
   onSessionLost,
@@ -811,6 +812,12 @@ function App() {
     setBridgeAccessToken(accessToken);
     setApiAccessToken(accessToken);
   }, [session?.access_token]);
+
+  // Error reports carry the user id so an admin-console entry can be tied
+  // to the session that produced it (WP-12 Part J).
+  useEffect(() => {
+    setClientUserId(session?.user?.id ?? null);
+  }, [session?.user?.id]);
 
   // Wire profile + economy API clients to the live session token so
   // bearer-authenticated /api/profile and /api/economy/* requests work

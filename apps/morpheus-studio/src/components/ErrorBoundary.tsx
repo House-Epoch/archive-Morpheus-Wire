@@ -1,3 +1,4 @@
+import { getClientBuild, getClientUserId } from '../lib/clientIdentity';
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 
 interface ErrorBoundaryProps {
@@ -166,7 +167,9 @@ export async function reportClientError(payload: ClientErrorPayload): Promise<vo
       error_stack: payload.stack ? payload.stack.slice(0, 10000) : null,
       component_stack: payload.componentStack ? payload.componentStack.slice(0, 5000) : null,
       url: typeof window !== 'undefined' ? window.location.href : null,
+      user_id: getClientUserId(),
       metadata: {
+        build: getClientBuild(),
         kind: payload.kind,
         source: payload.source ?? null,
         lineno: payload.lineno ?? null,

@@ -892,15 +892,43 @@ class Economy(Usage):
             out.append(str(job_id))
         return out
 
+    async def _select_all_token_usage(
+        self,
+        *,
+        filters: dict[str, str],
+        columns: str,
+        page_size: int = 1000,
+    ) -> list[dict[str, Any]]:
+        """Every matching token_usage row, paged past PostgREST's 1,000-row cap.
+
+        A single select silently truncated runs with more than 1,000
+        priced calls, so settlement summed a prefix of the ledger and
+        under-billed the rest (2026-09-04 Production Audit, L-7).
+        """
+        rows: list[dict[str, Any]] = []
+        offset = 0
+        while True:
+            page = await self.select_rows(
+                "morpheuswire_token_usage",
+                filters={
+                    **filters,
+                    "order": "created_at.asc,id.asc",
+                    "limit": str(page_size),
+                    "offset": str(offset),
+                },
+                columns=columns,
+            )
+            rows.extend(page)
+            if len(page) < page_size:
+                return rows
+            offset += page_size
+
     async def _sum_token_cost_for_usage_jobs(self, usage_job_ids: list[str]) -> float:
         ids = [str(j).strip() for j in usage_job_ids if str(j or "").strip()]
         if not ids:
             return 0.0
-        rows = await self.select_rows(
-            "morpheuswire_token_usage",
-            filters={
-                "usage_job_id": f"in.({','.join(ids)})",
-            },
+        rows = await self._select_all_token_usage(
+            filters={"usage_job_id": f"in.({','.join(ids)})"},
             columns="canonical_cost_usd,estimated_cost_usd",
         )
         total = 0.0
@@ -922,11 +950,8 @@ class Economy(Usage):
         ids = [str(j).strip() for j in usage_job_ids if str(j or "").strip()]
         if not ids:
             return []
-        rows = await self.select_rows(
-            "morpheuswire_token_usage",
-            filters={
-                "usage_job_id": f"in.({','.join(ids)})",
-            },
+        rows = await self._select_all_token_usage(
+            filters={"usage_job_id": f"in.({','.join(ids)})"},
             columns=(
                 "provider,model,canonical_cost_usd,canonical_cost_source,"
                 "provider_reported_cost_usd,estimated_cost_usd,"
@@ -1189,8 +1214,7 @@ class Economy(Usage):
         clean_ids = [str(i).strip() for i in usage_job_ids if str(i or "").strip()]
         if not clean_ids:
             return totals
-        rows = await self.select_rows(
-            "morpheuswire_token_usage",
+        rows = await self._select_all_token_usage(
             filters={"usage_job_id": f"in.({','.join(clean_ids)})"},
             columns="usage_job_id,input_tokens,output_tokens,reasoning_tokens,total_tokens,canonical_cost_usd,estimated_cost_usd,request_kind",
         )

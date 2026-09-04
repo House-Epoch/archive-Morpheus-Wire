@@ -1,7 +1,7 @@
 // API Service Layer for Morpheus Backend Integration
 // Exposes all I/O paths for backend wiring
 
-import { fetchWithTimeout } from '../lib/fetchWithTimeout';
+import { correlationIdOf, fetchWithTimeout } from '../lib/fetchWithTimeout';
 import { notifySessionLost } from '../lib/sessionLoss';
 import type {
   Project,
@@ -849,12 +849,23 @@ export interface ApiProblemDetails {
 }
 
 export class ApiProblemError extends Error {
+  /** Message plus, on a server fault, the support reference an operator can search for (audit O-4). */
+  static describe(problem: ApiProblemDetails): string {
+    const base = problem.displayMessage || problem.detail || problem.title || `HTTP ${problem.status}`;
+    const cid = problem.correlationId || problem.correlation_id;
+    if (problem.status >= 500 && cid) {
+      const ref = cid.slice(0, 8);
+      return base.includes(ref) ? base : `${base} (ref ${ref})`;
+    }
+    return base;
+  }
+
   readonly status: number;
   readonly code: string | null;
   readonly problem: ApiProblemDetails;
 
   constructor(problem: ApiProblemDetails) {
-    super(problem.displayMessage || problem.detail || problem.title || `HTTP ${problem.status}`);
+    super(ApiProblemError.describe(problem));
     this.name = 'ApiProblemError';
     this.status = problem.status;
     this.code = typeof problem.code === 'string' && problem.code.trim()
@@ -1044,6 +1055,7 @@ async function fetchApi<T>(
       }
     }
     const problem = problemFromPayload(response.status, parsedPayload);
+    problem.correlationId = problem.correlationId || problem.correlation_id || correlationIdOf(response) || undefined;
     if (response.status === 402 && problem.code === 'insufficient_credits') {
       problem.detail = 'Not enough credits to run this step.';
       if (typeof window !== 'undefined') {

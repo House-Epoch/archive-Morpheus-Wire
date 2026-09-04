@@ -76,7 +76,6 @@ def health_base_payload(deps: GatewayHealthDependencies) -> dict[str, Any]:
         "replicateConfigured": bool(str(os.getenv("REPLICATE_API_TOKEN") or "").strip()),
         "xaiConfigured": bool(str(os.getenv("XAI_API_KEY") or "").strip()),
         "inlineWorkerEnabled": inline_worker_enabled,
-        "activeProjectId": deps.runtime_current_project_id(),
         "running": running_project_count > 0,
         "runningProjectCount": running_project_count,
     }
@@ -174,6 +173,21 @@ async def ingest_client_error(request: Request, *, deps: GatewayHealthDependenci
     return JSONResponse({"ok": True}, status_code=201)
 
 
+def metrics_access_allowed(request: Request) -> bool:
+    """`/metrics` is public unless MORPHEUSWIRE_METRICS_TOKEN is set (audit A-4).
+
+    With a token, the scraper sends ``Authorization: Bearer <token>`` (or
+    ``?token=`` for scrapers that cannot set headers).
+    """
+    expected = (os.getenv("MORPHEUSWIRE_METRICS_TOKEN") or "").strip()
+    if not expected:
+        return True
+    authorization = str(request.headers.get("authorization") or "")
+    if authorization.lower().startswith("bearer ") and authorization.split(" ", 1)[1].strip() == expected:
+        return True
+    return str(request.query_params.get("token") or "").strip() == expected
+
+
 def ops_metrics_response() -> Response:
     try:
         from core.gateway_metrics import get_metrics_collector
@@ -231,5 +245,7 @@ def register_gateway_health_routes(
 
     @app.get("/metrics")
     @app.get("/ops/metrics")
-    async def ops_metrics_route() -> Response:
+    async def ops_metrics_route(request: Request) -> Response:
+        if not metrics_access_allowed(request):
+            raise HTTPException(status_code=401, detail="metrics_token_required")
         return ops_metrics_response()

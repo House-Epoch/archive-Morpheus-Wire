@@ -1,4 +1,4 @@
-import { fetchWithTimeout } from '../lib/fetchWithTimeout';
+import { fetchWithTimeout, withSupportRef } from '../lib/fetchWithTimeout';
 import { notifySessionLost } from '../lib/sessionLoss';
 import type { Project } from '../types';
 import {
@@ -158,7 +158,7 @@ export async function bridgeFetch<T>(path: string, options: RequestInit = {}, al
         // Ignore secondary parsing failures.
       }
     }
-    throw new Error(detail);
+    throw new Error(withSupportRef(detail, response));
   }
 
   if (response.status === 204) {

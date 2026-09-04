@@ -70,7 +70,6 @@ web/admin_console_api.py::grant_project_observability::request.json
 web/admin_console_api.py::resolve_pipeline_event::request.json
 web/admin_console_api.py::resolve_request::request.json
 web/auth_middleware.py::fetch_supabase_user::response.json
-web/auth_middleware.py::supabase_admin_has_user::response.json
 web/economy_api.py::purchase_pack::request.json
 web/economy_api.py::subscribe_endpoint::request.json
 web/gateway_app.py::_decode_json_off_loop::response.json

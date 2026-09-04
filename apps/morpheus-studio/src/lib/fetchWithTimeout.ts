@@ -27,6 +27,53 @@ export function isFetchTimeoutError(error: unknown): error is FetchTimeoutError 
   return error instanceof FetchTimeoutError || (error instanceof Error && error.name === 'FetchTimeoutError');
 }
 
+/** Header the gateway reads as the client's correlation claim (it still mints its own id and logs both). */
+export const CORRELATION_HEADER = 'x-correlation-id';
+
+function newCorrelationClaim(): string {
+  try {
+    return crypto.randomUUID().replace(/-/g, '');
+  } catch {
+    return `${Date.now().toString(16)}${Math.random().toString(16).slice(2, 14)}`;
+  }
+}
+
+/** The gateway's correlation id for a response, if it sent one. */
+export function correlationIdOf(response: Pick<Response, 'headers'>): string | null {
+  const value = response.headers.get(CORRELATION_HEADER);
+  return value && value.trim() ? value.trim() : null;
+}
+
+/**
+ * Append a short support reference to a server-fault message so the user
+ * can quote it and an operator can find the exact request in the gateway
+ * log (audit O-4). 4xx messages are left alone: they describe user state.
+ */
+export function withSupportRef(message: string, response: Pick<Response, 'headers' | 'status'>): string {
+  if (response.status < 500) return message;
+  const cid = correlationIdOf(response);
+  if (!cid) return message;
+  const ref = cid.slice(0, 8);
+  return message.includes(ref) ? message : `${message} (ref ${ref})`;
+}
+
+/** Add the claim without changing the shape the caller passed (object, array or Headers). */
+function withCorrelationClaim(headers: HeadersInit | undefined): HeadersInit {
+  if (headers instanceof Headers) {
+    const copy = new Headers(headers);
+    if (!copy.has(CORRELATION_HEADER)) copy.set(CORRELATION_HEADER, newCorrelationClaim());
+    return copy;
+  }
+  if (Array.isArray(headers)) {
+    const present = headers.some(([name]) => name.toLowerCase() === CORRELATION_HEADER);
+    return present ? headers : [...headers, [CORRELATION_HEADER, newCorrelationClaim()]];
+  }
+  const record: Record<string, string> = { ...(headers || {}) };
+  const present = Object.keys(record).some((name) => name.toLowerCase() === CORRELATION_HEADER);
+  if (!present) record[CORRELATION_HEADER] = newCorrelationClaim();
+  return record;
+}
+
 function describeUrl(input: RequestInfo | URL): string {
   if (typeof input === 'string') return input;
   if (input instanceof URL) return input.toString();
@@ -64,8 +111,10 @@ export async function fetchWithTimeout(
     controller.abort();
   }, timeoutMs);
 
+  const headers = withCorrelationClaim(init?.headers);
+
   try {
-    return await fetch(input, { ...init, signal: controller.signal });
+    return await fetch(input, { ...init, headers, signal: controller.signal });
   } catch (error) {
     if (timedOut) {
       throw new FetchTimeoutError(describeUrl(input), timeoutMs);

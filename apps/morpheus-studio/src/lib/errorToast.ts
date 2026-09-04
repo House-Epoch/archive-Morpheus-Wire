@@ -1,3 +1,4 @@
+import { getClientBuild, getClientUserId } from './clientIdentity';
 import { toast } from 'sonner';
 
 const FULL_ERROR_TOAST_DURATION_MS = 15_000;
@@ -40,7 +41,9 @@ async function reportToastErrorToAdminConsole(
     body: JSON.stringify({
       error_message: `${title}\n\n${description}`.slice(0, ERROR_REPORT_MESSAGE_LIMIT),
       url: typeof window !== 'undefined' ? window.location.href : undefined,
+      user_id: getClientUserId(),
       metadata: {
+        build: getClientBuild(),
         source: 'full_error_toast',
         title,
         fullMessage: description,
