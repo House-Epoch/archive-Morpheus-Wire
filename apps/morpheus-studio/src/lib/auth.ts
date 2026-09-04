@@ -31,6 +31,32 @@ async function fetchWithTimeout(path: string, init: RequestInit | undefined, tim
   }
 }
 
+/**
+ * An HTTP-level failure from an auth-gate request. Carries the status and
+ * the gateway's correlation id (from the problem body or the
+ * `x-correlation-id` header) so the shell can show a support code instead
+ * of a bare message (2026-09-04 Production Audit, S-6 / O-4).
+ */
+export class AuthRequestError extends Error {
+  readonly status: number;
+  readonly correlationId: string | null;
+
+  constructor(message: string, status: number, correlationId: string | null) {
+    super(message);
+    this.name = 'AuthRequestError';
+    this.status = status;
+    this.correlationId = correlationId;
+  }
+}
+
+function correlationIdFrom(response: Response, payload: unknown): string | null {
+  const body = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : null;
+  const fromBody = body?.correlation_id ?? body?.correlationId;
+  if (typeof fromBody === 'string' && fromBody) return fromBody;
+  const fromHeader = response.headers.get('x-correlation-id');
+  return fromHeader && fromHeader.trim() ? fromHeader.trim() : null;
+}
+
 async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
   let lastError: unknown = null;
   for (let attempt = 0; attempt <= AUTH_FETCH_RETRIES; attempt += 1) {
@@ -40,7 +66,11 @@ async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
       if (!response.ok) {
         // An HTTP error is a definitive answer, not a transient stall —
         // surface it immediately rather than burning the retry on it.
-        throw new Error(payload?.detail || payload?.error || `Request failed with status ${response.status}`);
+        throw new AuthRequestError(
+          payload?.detail || payload?.error || `Request failed with status ${response.status}`,
+          response.status,
+          correlationIdFrom(response, payload),
+        );
       }
       return payload as T;
     } catch (error) {

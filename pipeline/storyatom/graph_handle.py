@@ -13,10 +13,12 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, Iterable
 
+from core.request_metrics import note_story_atom_open
 from pipeline.media_style import lead_with_media_style_prefix, resolve_media_style_prefix
 from pipeline.storyatom.production_state import (
     artifact_rel,
@@ -205,6 +207,10 @@ class StoryAtomGraph:
 
     @classmethod
     def open(cls, project_dir: Path | str) -> "StoryAtomGraph":
+        # Each open parses the multi-MB graph and production-state JSON; the
+        # gateway's request log counts them per request so "how many times
+        # did this route open the graph" is one grep, not a theory.
+        started = time.perf_counter()
         root = Path(project_dir)
         sandbox = find_sandbox_dir(root)
         graph = load_project_graph(sandbox) if sandbox is not None else None
@@ -212,7 +218,7 @@ class StoryAtomGraph:
             graph = {"nodes": []}
         production = load_production_state(root)
         style, prefix = _resolve_style(root, production)
-        return cls(
+        handle = cls(
             project_dir=root,
             sandbox_dir=sandbox,
             graph=graph,
@@ -220,6 +226,8 @@ class StoryAtomGraph:
             media_style=style,
             media_style_prefix=prefix,
         )
+        note_story_atom_open((time.perf_counter() - started) * 1000.0)
+        return handle
 
     @property
     def ready(self) -> bool:

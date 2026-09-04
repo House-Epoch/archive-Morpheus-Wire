@@ -83,6 +83,11 @@ export function PageLoader({
             <span>{retryLabel}</span>
           </button>
         ) : null}
+        {onBack ? (
+          <button type="button" className="page-loader-retry" data-role="back" onClick={onBack}>
+            <span>{backLabel}</span>
+          </button>
+        ) : null}
       </div>
     </div>
   );

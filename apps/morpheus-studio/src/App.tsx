@@ -70,8 +70,16 @@ import {
   isPasswordRecoveryEvent,
   lookupAccountStatus,
   redeemTrialInvite,
+  AuthRequestError,
   reportAuthTelemetry,
 } from './lib/auth';
+import {
+  classifySessionLoss,
+  SESSION_LOST_COPY,
+  signOutThisBrowser,
+  type SessionLossReason,
+} from './lib/sessionLoss';
+import { PageLoader } from './components/PageLoader';
 import {
   clearAuthFailures,
   clearRecoveryLocation,
@@ -855,6 +863,26 @@ function App() {
   const [bootstrap, setBootstrap] = useState<AuthBootstrapPayload | null>(null);
   const [profileOverride, setProfileOverride] = useState<UserProfile | null>(null);
 
+  // Session-loss and boot-failure states that get an explicit screen instead
+  // of falling through to the marketing landing page. On 2026-09-04 a
+  // SIGNED_OUT emitted mid-session dropped a signed-in owner onto the landing
+  // page with no message (docs/05-reports/2026-09-04 Production Audit.md,
+  // A-1 / S-5 / S-6).
+  const [sessionLoss, setSessionLoss] = useState<SessionLossReason | null>(null);
+  const [configError, setConfigError] = useState<string | null>(null);
+  const [bootstrapError, setBootstrapError] = useState<{ message: string; correlationId: string | null } | null>(null);
+  // True only while this tab's own Sign out is running, so the auth listener
+  // can tell "the user clicked Sign out" from "the session was taken away".
+  const localSignOutRef = useRef(false);
+  const surfaceRef = useRef(surface);
+  const sessionRef = useRef<Session | null>(null);
+  useEffect(() => {
+    surfaceRef.current = surface;
+  }, [surface]);
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
+
   // Drop any stale override the moment the bootstrap viewer changes
   // identity. Without this, in a shared-browser flow user A's
   // most-recent override would survive sign-out and leak into the next
@@ -910,9 +938,13 @@ function App() {
   useEffect(() => {
     const off = onTabEvent((event) => {
       if (event.type === 'auth:signed_out') {
-        if (supabaseClient) {
-          void supabaseClient.auth.signOut().catch(() => undefined);
-        }
+        // The user signed out in a sibling tab: end this tab's session too
+        // (local scope; the sibling already ended its own).
+        localSignOutRef.current = true;
+        void signOutThisBrowser(supabaseClient).finally(() => {
+          localSignOutRef.current = false;
+        });
+        setSessionLoss(null);
         setSession(null);
         setBootstrap(null);
         setLookup(null);
@@ -1093,6 +1125,21 @@ function App() {
         }
 
         const listener = client.auth.onAuthStateChange((event, nextSession) => {
+          const loss = classifySessionLoss({
+            event,
+            hadSession: Boolean(sessionRef.current?.access_token),
+            localSignOutInProgress: localSignOutRef.current,
+            surface: surfaceRef.current,
+          });
+          if (loss) {
+            setSessionLoss(loss);
+            reportAuthTelemetry({
+              event: 'session_lost',
+              context: { reason: loss, surface: surfaceRef.current },
+            });
+          } else if (nextSession?.access_token) {
+            setSessionLoss(null);
+          }
           setSession(nextSession);
           if (nextSession?.user?.email) {
             setEmail(nextSession.user.email.trim().toLowerCase());
@@ -1111,8 +1158,18 @@ function App() {
         subscription = listener.data.subscription;
       } catch (error) {
         if (!cancelled) {
-          setStatusMessage(error instanceof Error ? error.message : 'Unable to initialize access control.');
+          const message = error instanceof Error ? error.message : 'Unable to initialize access control.';
+          // Before this, a failed /auth/config rendered the sign-in form with
+          // a Continue button that silently did nothing (S-5). Now the shell
+          // shows an unreachable state with Retry, and the server hears about it.
+          setConfigError(message);
+          setStatusMessage(message);
           setAccessMode('lookup');
+          reportAuthTelemetry({
+            event: 'config_failed',
+            errorMessage: message,
+            status: error instanceof AuthRequestError ? error.status : null,
+          });
         }
       } finally {
         if (!cancelled) {
@@ -1171,6 +1228,7 @@ function App() {
         }
         bootstrappedUserIdRef.current = resolvedUserId;
         setBootstrap(payload);
+        setBootstrapError(null);
         if (!payload.viewer.allowed) {
           // Signup is open, so this is now rare: an account an admin has
           // suspended. Say what to do about it rather than naming the
@@ -1182,9 +1240,22 @@ function App() {
         }
       } catch (error) {
         if (!cancelled) {
+          const message = error instanceof Error ? error.message : 'Could not load your account. Try again.';
+          const status = error instanceof AuthRequestError ? error.status : null;
+          const correlationId = error instanceof AuthRequestError ? error.correlationId : null;
+          // The session is still valid; only the account bootstrap failed.
+          // Keep the session and show a retryable state with the gateway's
+          // support code instead of routing to the landing page (S-6).
           setBootstrapFailed(true);
-          setStatusMessage(error instanceof Error ? error.message : 'Could not load your account. Try again.');
+          setBootstrapError({ message, correlationId });
+          setStatusMessage(message);
           setAccessMode('lookup');
+          reportAuthTelemetry({
+            event: 'bootstrap_failed',
+            errorMessage: message,
+            status,
+            context: { correlationId },
+          });
         }
       } finally {
         if (!cancelled) {
@@ -1216,6 +1287,9 @@ function App() {
   const retryBoot = () => {
     setBootSlow(false);
     setStatusMessage(null);
+    setConfigError(null);
+    setBootstrapError(null);
+    setBootstrapFailed(false);
     // Clear the identity guard so the bootstrap effect actually re-fetches
     // for the current user instead of short-circuiting on "same user".
     bootstrappedUserIdRef.current = null;
@@ -1284,9 +1358,16 @@ function App() {
   // the echo loop where tab A broadcasts, tab B signs out locally, and
   // then B broadcasts back to A.
   const resetAccessFlowLocal = async (broadcast: boolean) => {
-    if (supabaseClient) {
-      await supabaseClient.auth.signOut().catch(() => undefined);
+    // Local scope only: supabase-js defaults to `global`, which revokes the
+    // user's sessions on every device. A smoke test signing out as the owner
+    // used to log the owner out everywhere (2026-09-04 audit, S-1).
+    localSignOutRef.current = true;
+    try {
+      await signOutThisBrowser(supabaseClient);
+    } finally {
+      localSignOutRef.current = false;
     }
+    setSessionLoss(null);
     setSession(null);
     setBootstrap(null);
     setProfileOverride(null);
@@ -1642,6 +1723,67 @@ function App() {
         progress={bootProgress}
         showSlowNotice={bootSlow}
         onRetry={retryBoot}
+      />
+    );
+  }
+
+  // /auth/config never answered: say so and offer Retry. The alternative —
+  // the sign-in form with a Continue that silently returns because
+  // authEnabled is false — is what users saw on every gateway stall.
+  if (configError && !authConfig) {
+    return (
+      <PageLoader
+        variant="error"
+        kicker="Morpheus"
+        title="Sign-in service unreachable"
+        message={`We couldn't reach the sign-in service (${configError}). Check your connection and try again.`}
+        onRetry={retryBoot}
+        retryLabel="Try again"
+      />
+    );
+  }
+
+  // The session was taken away while the user was inside the product (a
+  // sign-out from another device or tab, or a revoked session). Name it and
+  // offer Sign in; keep the surface so sign-in returns them where they were.
+  if (sessionLoss && !session?.access_token) {
+    return (
+      <PageLoader
+        variant="error"
+        kicker={SESSION_LOST_COPY.kicker}
+        title={SESSION_LOST_COPY.title}
+        message={SESSION_LOST_COPY.message}
+        onRetry={() => {
+          setSessionLoss(null);
+          setStatusMessage(null);
+          setAccessMode('lookup');
+          if (typeof window !== 'undefined') {
+            window.requestAnimationFrame(() => {
+              document.getElementById('access-form')?.scrollIntoView({ behavior: 'smooth' });
+            });
+          }
+        }}
+        retryLabel={SESSION_LOST_COPY.action}
+      />
+    );
+  }
+
+  // Signed in, but the account bootstrap failed (a gateway or Supabase
+  // error, not an auth problem). Keep the session; show the support code.
+  if (session?.access_token && authConfig?.authEnabled && bootstrapFailed && bootstrapError) {
+    const supportCode = bootstrapError.correlationId ? ` Support code: ${bootstrapError.correlationId}.` : '';
+    return (
+      <PageLoader
+        variant="error"
+        kicker="Morpheus"
+        title="Couldn't load your account"
+        message={`${bootstrapError.message}${supportCode}`}
+        onRetry={retryBoot}
+        retryLabel="Try again"
+        onBack={() => {
+          void resetAccessFlow();
+        }}
+        backLabel="Sign out"
       />
     );
   }
