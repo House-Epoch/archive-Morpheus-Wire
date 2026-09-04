@@ -7,7 +7,7 @@ from core import alerts
 
 
 def test_dispatch_alert_noops_without_webhook(monkeypatch) -> None:
-    monkeypatch.setattr(alerts, "_WEBHOOK_URL", "")
+    monkeypatch.setenv("MORPHEUSWIRE_ALERTS_WEBHOOK_URL", "")
 
     asyncio.run(alerts.dispatch_alert("ERROR", "test_alert"))
 
@@ -39,7 +39,7 @@ def test_dispatch_alert_posts_bounded_payload_and_dedupes(monkeypatch) -> None:
             sent.append({"url": url, "json": json, "headers": headers})
             return FakeResponse()
 
-    monkeypatch.setattr(alerts, "_WEBHOOK_URL", "https://example.test/webhook")
+    monkeypatch.setenv("MORPHEUSWIRE_ALERTS_WEBHOOK_URL", "https://example.test/webhook")
     monkeypatch.setattr(alerts, "_recent_hashes", {})
     monkeypatch.setattr(alerts.httpx, "AsyncClient", FakeAsyncClient)
 

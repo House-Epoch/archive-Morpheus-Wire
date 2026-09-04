@@ -486,6 +486,13 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "media_authorization_handoff_repaired",
     "media_authorization_repair_settlement_lookup_failed",
     "proxy_runtime_timeout_recycle_deferred",
+    # WP-12 (2026-09-04 Production Audit): request log, readiness, persistence drain, privacy.
+    "account_delete_aborted_before_auth_delete",
+    "gateway_request",
+    "gotrue_readiness_probe_unreachable",
+    "persistence_background_drain_timeout",
+    "persistence_background_task_failed",
+    "persistence_inline_sync_timeout",
 )
 
 KNOWN_EVENT_NAMES = frozenset(KNOWN_EVENT_NAMES_LIST)

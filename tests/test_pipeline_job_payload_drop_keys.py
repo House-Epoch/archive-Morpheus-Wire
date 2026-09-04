@@ -41,7 +41,7 @@ class _OwnedStubJobs(PipelineJobs):
         self._stored_payload = stored_payload
         self.rpc_args: dict[str, Any] | None = None
 
-    async def _read_pipeline_job_payload(self, _project_id, _job_key):
+    async def _read_pipeline_job_payload_strict(self, _project_id, _job_key):
         return dict(self._stored_payload)
 
     async def rpc(self, _name, args):

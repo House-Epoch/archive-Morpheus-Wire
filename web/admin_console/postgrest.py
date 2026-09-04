@@ -2,13 +2,39 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
-from typing import Any
+from contextlib import asynccontextmanager
+from typing import Any, AsyncIterator
 
 import httpx
 from fastapi import HTTPException
 
 from web.admin_console.state import logger
+
+# One pooled client per event loop instead of a new client (TCP + TLS
+# handshake) per query: a console load issues about 200 of these
+# (2026-09-04 audit, L-5). Keyed by loop identity; the entry keeps the loop
+# object alive so its id cannot be recycled while the client is cached.
+_CLIENTS: dict[int, tuple[asyncio.AbstractEventLoop, httpx.AsyncClient]] = {}
+_CLIENT_TIMEOUT = httpx.Timeout(15.0, connect=5.0)
+_CLIENT_LIMITS = httpx.Limits(max_connections=20, max_keepalive_connections=10)
+
+
+def _shared_client() -> httpx.AsyncClient:
+    loop = asyncio.get_running_loop()
+    entry = _CLIENTS.get(id(loop))
+    if entry is None or entry[0] is not loop or entry[1].is_closed:
+        client = httpx.AsyncClient(timeout=_CLIENT_TIMEOUT, limits=_CLIENT_LIMITS)
+        _CLIENTS[id(loop)] = (loop, client)
+        return client
+    return entry[1]
+
+
+@asynccontextmanager
+async def _client_scope() -> AsyncIterator[httpx.AsyncClient]:
+    """Drop-in for ``async with httpx.AsyncClient(...) as client`` that reuses the pool."""
+    yield _shared_client()
 
 
 def _error_evidence(response: httpx.Response) -> tuple[str | None, int, str | None]:
@@ -70,7 +96,7 @@ async def _pgrest_write(
         "Content-Type": "application/json",
         "Prefer": prefer,
     }
-    async with httpx.AsyncClient(timeout=15.0) as client:
+    async with _client_scope() as client:
         response = await client.request(
             method,
             f"{url_base}/rest/v1/{path.lstrip('/')}",
@@ -104,7 +130,7 @@ async def _pgrest_service_get(
     """Issue a PostgREST read using the service-role key."""
     url_base, _ = _service_role_config()
     headers = {**_service_headers(), "Accept": "application/json"}
-    async with httpx.AsyncClient(timeout=15.0) as client:
+    async with _client_scope() as client:
         response = await client.get(
             f"{url_base}/rest/v1/{path.lstrip('/')}",
             headers=headers,
@@ -135,7 +161,7 @@ async def _pgrest_get(
     headers = _auth_headers(token)
     if accept:
         headers["Accept"] = accept
-    async with httpx.AsyncClient(timeout=15.0) as client:
+    async with _client_scope() as client:
         response = await client.get(f"{url_base}/rest/v1/{path.lstrip('/')}", headers=headers, params=params or {})
     if response.status_code >= 400:
         code, response_bytes, response_sha256 = _error_evidence(response)
@@ -161,7 +187,7 @@ async def _pgrest_rpc(
 ) -> Any:
     url_base, _ = _supabase_config()
     headers = {**_auth_headers(token), "Content-Type": "application/json"}
-    async with httpx.AsyncClient(timeout=15.0) as client:
+    async with _client_scope() as client:
         response = await client.post(
             f"{url_base}/rest/v1/rpc/{function_name}",
             headers=headers,

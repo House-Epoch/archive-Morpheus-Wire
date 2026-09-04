@@ -493,7 +493,7 @@ def test_bridge_media_signed_url_returns_pending_for_indexed_asset_race(monkeypa
     assert result["signedUrl"] is None
     assert log_events == [
         (
-            logging.INFO,
+            logging.DEBUG,
             "media_signed_url_db_pending",
             {
                 "project_id": "project_1",
