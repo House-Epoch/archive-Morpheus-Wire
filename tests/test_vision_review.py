@@ -42,9 +42,12 @@ def test_the_frame_goes_first_and_every_plate_is_named(tmp_path: Path) -> None:
     assert payload["available"] is True
     assert payload["verdict"] == "needs_edit"
     assert payload["issues"][0]["kind"] == "duplicate_identity"
-    call = vision.calls[0]
+    observe, call = vision.calls[0], vision.calls[1]
+    # Pass 1 sees only the frame and is told nothing; pass 2 gets the plates.
+    assert len(observe["image_paths"]) == 1 and "Do not identify" in observe["prompt"]
     assert Path(call["image_paths"][0]).name == Path(payload["image"]).name
     assert len(call["image_paths"]) == 1 + len(payload["plates"])
+    assert "What a first pass saw" in call["prompt"]
     assert call["schema"] is REVIEW_SCHEMA and call["model"] == VISION_MODEL
     assert "Image 1 is frame frame_0001" in call["prompt"]
     assert "who is in this shot?" in call["prompt"]
@@ -83,3 +86,24 @@ def test_the_tool_returns_the_review_as_json(tmp_path: Path, monkeypatch) -> Non
 
     assert payload["frame_id"] == "frame_0001"
     assert "available" in payload
+
+
+def test_the_reviewer_reads_the_whole_story_slice_not_just_the_prompt(tmp_path: Path) -> None:
+    from pipeline.storyatom.context_slice import picture_context, render_picture_context
+    from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+    project = make_project(tmp_path, frames=1, rendered={"frame_0001", "cast_ada"})
+    sa = open_story_atom_graph(project)
+    picture = next(p for p in sa.pictures() if p.cid == "frame_0001")
+
+    context = picture_context(sa, picture)
+    text = render_picture_context(context)
+
+    assert context["picture_id"] == "frame_0001"
+    assert [row["cast_id"] for row in context["cast"]] == ["cast_ada"]
+    assert set(context["cast"][0]) >= {"cast", "age", "state", "plate", "blocking"}
+    assert "Cast " in text and "cast_ada" in text
+    vision = _Vision()
+    payload = review_picture(project, "frame_0001", client=vision)
+    assert "The story slice the frame was built from:" in vision.calls[1]["prompt"]
+    assert payload["context"]["picture_id"] == "frame_0001"

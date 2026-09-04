@@ -1167,6 +1167,19 @@ class StoryAtomGraph:
             *(node.get("cast_age_state") or []),
             *(node.get("subjects") or []),
         ]:
+            if isinstance(raw, dict):
+                # Production Story Atom writes `cast_age_state` as rows
+                # ({cast_id, age_id, state_id}); read them as such. Stringifying
+                # the dict produced a bogus "cast" whose id was the whole row.
+                entry = {
+                    "cast_id": _text(raw.get("cast_id")),
+                    "age_id": _text(raw.get("age_id")),
+                    "state_id": _text(raw.get("state_id")),
+                }
+                if entry["cast_id"] and entry["cast_id"] not in seen_cast:
+                    seen_cast.add(entry["cast_id"])
+                    cast.append(entry)
+                continue
             text = _text(raw)
             if not text:
                 continue
@@ -1195,11 +1208,17 @@ class StoryAtomGraph:
         props: list[str] = []
         modes: list[str] = []
         for raw in [*(node.get("props") or []), *(node.get("prop_state") or [])]:
-            text = _text(raw)
-            if not text:
-                continue
-            prop, _, mode = text.partition(" in ")
-            prop, mode = _text(prop), _text(mode)
+            if isinstance(raw, dict):
+                # Row form ({prop_id, mode_id}), as production frames write it.
+                prop, mode = _text(raw.get("prop_id") or raw.get("cid")), _text(raw.get("mode_id") or raw.get("state_id"))
+                if not prop:
+                    continue
+            else:
+                text = _text(raw)
+                if not text:
+                    continue
+                prop, _, mode = text.partition(" in ")
+                prop, mode = _text(prop), _text(mode)
             if prop.startswith("prop_") and prop not in props:
                 props.append(prop)
             if mode.startswith("mode_") and mode not in modes:

@@ -67,6 +67,7 @@ from pipeline.storyatom.graph_edit import (
 )
 from pipeline.storyatom.graph_handle import PictureUnit, StoryAtomGraph, open_story_atom_graph
 from pipeline.storyatom.story_patch import propose_story_edit
+from pipeline.storyatom.context_slice import picture_context as _picture_context
 from pipeline.media.estimate import quote_impact
 
 LOGGER = logging.getLogger("pipeline.llm.project_tools")
@@ -813,6 +814,10 @@ def make_project_tool_executor(
                         "image_artifact": sa.image_artifact(picture.cid),
                         "video_artifact": sa.video_artifact(picture.cid),
                         "references": sa.frame_reference_ids(picture),
+                        # The whole slice one edge out: cast colouring, age
+                        # physiology, state wardrobe, blocking marks, location,
+                        # scene, event, dialogue — what "expected" means here.
+                        "context": _picture_context(sa, picture),
                     }
                 )
         node = sa.node(target)

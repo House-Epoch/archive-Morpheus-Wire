@@ -11,6 +11,7 @@ spends LLM usage, never media.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import threading
@@ -80,12 +81,70 @@ REVIEW_SCHEMA: dict[str, Any] = {
 _SYSTEM_PROMPT = (
     "You are the picture reviewer for a film production tool. Image 1 is a rendered frame. "
     "The images after it are the reference plates the frame was supposed to be drawn from, "
-    "each labelled by the character or prop it depicts. Judge only what is visible. Name every "
-    "figure in the frame by the entity id whose plate it matches; when two figures share one "
-    "plate's face, report duplicate_identity. Do not invent people who are not there. The "
-    "suggested_edit_prompt must be an instruction for an image-edit model that changes only "
-    "what is wrong and keeps everything else."
+    "each labelled by the character or prop it depicts. Before the images you are given the "
+    "story slice the frame was built from: for each expected character their colouring, "
+    "description, age physiology (build, height, face, hair, marks), wardrobe for this shot, "
+    "and where the blocking places them.\n"
+    "Procedure, for every expected character in turn:\n"
+    "1. Find the figure at the position the blocking gives them (frame left/right, foreground, "
+    "by the door, at the table).\n"
+    "2. Compare THAT figure's face, hair colour and style, skin, build, height relative to the "
+    "others, and headwear against the character's own plate and the written physiology. A "
+    "fedora versus bare head, black hair versus slicked dark hair with silver temples, a "
+    "shorter compact build versus a taller lean one — these decide identity, not the suit.\n"
+    "3. Report present=true and matches_reference=true only when the face and hair match that "
+    "character's plate. If the figure in that position wears another character's face, report "
+    "present=true, matches_reference=false, and say whose face it carries in the note.\n"
+    "4. If two figures in the frame carry the same plate's face, add an issue of kind "
+    "duplicate_identity naming both positions, and the character whose face is missing gets "
+    "an identity_mismatch issue.\n"
+    "Judge only what is visible; never assume a figure is the right person because the count "
+    "of figures matches. verdict is ok only when every expected character is present with "
+    "their own face. The suggested_edit_prompt must be an instruction for an image-edit model "
+    "that changes only the wrong figure (named by position) to match the right plate and keeps "
+    "everything else."
 )
+
+
+#: First pass: what is in the frame, described with no expectations at all.
+OBSERVE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "figures": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "position": {"type": "string"},
+                    "headwear": {"type": "string"},
+                    "hair": {"type": "string"},
+                    "face": {"type": "string"},
+                    "skin": {"type": "string"},
+                    "build": {"type": "string"},
+                    "relative_height": {"type": "string"},
+                    "wardrobe": {"type": "string"},
+                    "same_face_as_position": {"type": "string"},
+                },
+                "required": ["position", "headwear", "hair", "face", "skin", "build", "relative_height", "wardrobe", "same_face_as_position"],
+                "additionalProperties": False,
+            },
+        },
+        "text_or_labels_visible": {"type": "string"},
+    },
+    "required": ["figures", "text_or_labels_visible"],
+    "additionalProperties": False,
+}
+
+_OBSERVE_SYSTEM = (
+    "You describe a photograph. You are told nothing about who should be in it. For every "
+    "human figure, report exactly what is visible: position in the frame, headwear (say "
+    "'none' when the head is bare), hair colour and style, face shape and visible age, skin "
+    "tone, build, height relative to the other figures, and wardrobe. In "
+    "same_face_as_position, say which other figure (by position) has the same face as this "
+    "one, or 'none'. Never guess identities or names."
+)
+
+_OBSERVE_PROMPT = "Describe every human figure in this image. Do not identify anyone."
 
 
 def _run_sync(coro: Any) -> Any:
@@ -168,8 +227,8 @@ def build_review_prompt(
             + "."
         )
     if blocking:
-        lines.append("The blocking the frame was drawn from:")
-        lines.append(blocking[:1500])
+        lines.append("The story slice the frame was built from:")
+        lines.append(blocking)
     lines.append(
         question.strip()
         or "Review the frame: who is actually in it, does each figure match its plate, what is wrong, "
@@ -215,12 +274,17 @@ def review_picture(
             expected.append({"entity_id": cid, "name": _name(sa, cid)})
     for cid in _prop_ids(references):
         expected.append({"entity_id": cid, "name": _name(sa, cid)})
-    blocking = _text(picture.image_prompt)
+    # The full slice, not just the prompt: colouring, age physiology, wardrobe,
+    # blocking marks, dialogue. This is what lets the reviewer tell one man in
+    # a dark suit from another.
+    from pipeline.storyatom.context_slice import picture_context, render_picture_context
+
+    context = picture_context(sa, picture)
     prompt = build_review_prompt(
         frame_id=target,
         plate_labels=labels,
         expected=expected,
-        blocking=blocking,
+        blocking=render_picture_context(context),
         question=question,
     )
 
@@ -238,11 +302,34 @@ def review_picture(
 
         client = XAIClient(api_key=key)
 
+    # Pass 1 — observe with no expectations. A reviewer that reads "Bowen wears
+    # a fedora" before looking tends to see one; describing the pixels first
+    # and comparing second is what makes a missing hat or a repeated face
+    # reportable instead of reasoned away.
+    observed = _run_sync(
+        client.generate_json_with_images(
+            image_paths=[local],
+            schema=OBSERVE_SCHEMA,
+            prompt=_OBSERVE_PROMPT,
+            system_prompt=_OBSERVE_SYSTEM,
+            model=VISION_MODEL,
+            task_hint="frame_observe",
+            schema_name="morpheuswire_frame_observation",
+        )
+    )
+    observations = dict(observed) if isinstance(observed, dict) else {"raw": observed}
+    judged_prompt = (
+        prompt
+        + "\n\nWhat a first pass saw in image 1, described before any of the above was known "
+        + "(treat these observations as the facts about the pixels; if they contradict the "
+        + "story slice for a figure, that figure does not match):\n"
+        + json.dumps(observations, ensure_ascii=False)
+    )
     result = _run_sync(
         client.generate_json_with_images(
             image_paths=[local, *plates],
             schema=REVIEW_SCHEMA,
-            prompt=prompt,
+            prompt=judged_prompt,
             system_prompt=_SYSTEM_PROMPT,
             model=VISION_MODEL,
             task_hint="frame_review",
@@ -257,6 +344,8 @@ def review_picture(
             "image": frame_rel,
             "plates": labels,
             "expected_entities": expected,
+            "context": context,
+            "observations": observations,
             "model": VISION_MODEL,
         }
     )

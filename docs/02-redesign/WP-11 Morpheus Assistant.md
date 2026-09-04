@@ -336,9 +336,14 @@ the pack's `reference_packing` carries the upload's sha.
 > named; `REVIEW_SCHEMA` with verdict, entities seen, issues incl.
 > `duplicate_identity`, suggested edit prompt) and the read tool
 > `review_picture`. `tests/test_vision_review.py`. Live proof with the real
-> seat on a Strangers frame: [[2026-09-03 WP-11 S8 Vision Review Proof]] —
-> mechanics proved; the identity judgement is advisory and needs a
-> face-comparison instruction before it drives an automatic edit.
+> seat on a Strangers frame: [[2026-09-03 WP-11 S8 Vision Review Proof]].
+> The reviewer reads the **full story slice** the frame was built from
+> (`pipeline/storyatom/context_slice.py`: cast colouring, age physiology,
+> state wardrobe, blocking marks, location, scene, event, dialogue — also on
+> `get_frame_context` as `context`) and works in two passes: observe the
+> pixels with no expectations, then judge against the slice and the plates.
+> With that it correctly flagged the right-hand man in the dressing-room
+> frame as not Jimmy Bowen and wrote the edit for that figure only.
 
 1. `pipeline/llm/vision_review.py::review_picture(project_dir, frame_id, question) -> Review`
    using `xai_client.generate_json_with_images` (WP-10 seat) with the frame
