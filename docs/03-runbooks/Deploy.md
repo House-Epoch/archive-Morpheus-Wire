@@ -41,7 +41,10 @@ updated: 2026-09-04
 `MORPHEUSWIRE_LOG_JSON=1`, `MORPHEUSWIRE_LOG_LEVEL=INFO`, `GITHUB_TOKEN`
 (build time). Web only: `SUPER_ADMIN_EMAILS`, `MORPHEUSWIRE_ALLOWED_ORIGINS`,
 `MORPHEUSWIRE_ALERTS_WEBHOOK_URL`, Stripe keys. Worker only:
-`MORPHEUSWIRE_SERVICE_ROLE=worker`, `PORT=8080`. Full reference:
+`MORPHEUSWIRE_SERVICE_ROLE=worker`, `PORT=8080`. Web, optional (WP-12 Part J):
+`MORPHEUSWIRE_METRICS_TOKEN` (when set, `/metrics` needs `Authorization: Bearer`),
+`MORPHEUSWIRE_EXPOSE_API_DOCS=1` (serves `/docs` and `/openapi.json`; off by default),
+`MORPHEUSWIRE_AUTH_LOOKUP_RATE_LIMIT` (per-address `/auth/lookup` calls per minute, default 30). Full reference:
 [[Environment Variables]]. `STORY_ATOM_REF` must **not** be set on Railway.
 
 ## Rollback

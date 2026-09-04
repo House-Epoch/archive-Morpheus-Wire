@@ -242,6 +242,32 @@ async def supabase_admin_has_user(
     per_page = 1000
     try:
         client = deps.get_http_client()
+        # GoTrue's admin list accepts `filter` (an ILIKE over email and
+        # phone). One filtered page answers the common case; the unfiltered
+        # walk below runs only when that page is full without an exact
+        # match, which is what a server that ignores `filter` returns. The
+        # walk used to page the whole user list, 1,000 rows at a time, for
+        # every sign-in form keystroke (2026-09-04 Production Audit, A-3).
+        filtered = await client.get(
+            f"{deps.supabase_url}/auth/v1/admin/users",
+            headers=headers,
+            params={"page": "1", "per_page": str(per_page), "filter": normalized},
+            timeout=10.0,
+        )
+        if filtered.status_code < 400:
+            try:
+                filtered_payload = await asyncio.to_thread(filtered.json)
+            except ValueError:
+                filtered_payload = None
+            filtered_users = (
+                filtered_payload.get("users") if isinstance(filtered_payload, dict) else None
+            )
+            if isinstance(filtered_users, list):
+                for row in filtered_users:
+                    if str((row or {}).get("email") or "").lower() == normalized:
+                        return True
+                if len(filtered_users) < per_page:
+                    return False
         while True:
             response = await client.get(
                 f"{deps.supabase_url}/auth/v1/admin/users",
@@ -259,7 +285,7 @@ async def supabase_admin_has_user(
                 )
                 return False
             try:
-                payload = response.json()
+                payload = await asyncio.to_thread(response.json)
             except ValueError:
                 return False
             users = payload.get("users") if isinstance(payload, dict) else None

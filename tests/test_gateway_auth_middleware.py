@@ -179,4 +179,34 @@ def test_supabase_admin_has_user_matches_exact_email() -> None:
         "apikey": "service-key",
         "Authorization": "Bearer service-key",
     }
-    assert client.calls[0]["params"] == {"page": "1", "per_page": "1000"}
+    assert client.calls[0]["params"] == {"page": "1", "per_page": "1000", "filter": "target@example.com"}
+    assert len(client.calls) == 1
+
+
+def test_supabase_admin_has_user_walks_pages_only_when_the_filtered_page_is_full() -> None:
+    full_page = {"users": [{"email": f"user{i}@example.com"} for i in range(1000)]}
+    client = _FakeHttpClient(
+        [
+            httpx.Response(200, json=full_page),  # filtered page, no match, full
+            httpx.Response(200, json=full_page),  # unfiltered page 1
+            httpx.Response(200, json={"users": [{"email": "target@example.com"}]}),  # page 2
+        ]
+    )
+
+    exists = asyncio.run(supabase_admin_has_user("target@example.com", deps=_deps(client)))
+
+    assert exists is True
+    assert [c["params"] for c in client.calls] == [
+        {"page": "1", "per_page": "1000", "filter": "target@example.com"},
+        {"page": "1", "per_page": "1000"},
+        {"page": "2", "per_page": "1000"},
+    ]
+
+
+def test_supabase_admin_has_user_stops_after_a_short_filtered_page() -> None:
+    client = _FakeHttpClient([httpx.Response(200, json={"users": [{"email": "someone.else@example.com"}]})])
+
+    exists = asyncio.run(supabase_admin_has_user("target@example.com", deps=_deps(client)))
+
+    assert exists is False
+    assert len(client.calls) == 1

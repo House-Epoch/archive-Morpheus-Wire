@@ -2192,7 +2192,17 @@ def _attach_alerts_to_registered_breakers() -> int:
     return wired
 
 
-app = FastAPI(title="MorpheusWire Web Gateway", version="0.1.0")
+# The interactive docs and the 157 KB OpenAPI document describe every
+# internal route to anyone who asks; production serves them only when an
+# operator sets MORPHEUSWIRE_EXPOSE_API_DOCS=1 (2026-09-04 audit, A-4).
+_EXPOSE_API_DOCS = (os.getenv("MORPHEUSWIRE_EXPOSE_API_DOCS") or "").strip().lower() in {"1", "true", "yes"}
+app = FastAPI(
+    title="MorpheusWire Web Gateway",
+    version="0.1.0",
+    docs_url="/docs" if _EXPOSE_API_DOCS else None,
+    redoc_url="/redoc" if _EXPOSE_API_DOCS else None,
+    openapi_url="/openapi.json" if _EXPOSE_API_DOCS else None,
+)
 
 
 # The frozen walkthrough is deterministic for a given fixture, but building it

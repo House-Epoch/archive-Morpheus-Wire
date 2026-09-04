@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 import hashlib
 import json
 import logging
@@ -8,6 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Awaitable, Callable
 
+from core.rate_limit import SlidingWindowLimiter, client_ip_from_headers
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 
@@ -206,6 +209,28 @@ async def redeem_trial_invite(
     }
 
 
+# /auth/lookup is unauthenticated and answers "does this email have an
+# account". Per-IP limit so a scripted loop cannot enumerate addresses or
+# drive GoTrue admin reads (2026-09-04 Production Audit, A-3). The sign-in
+# form issues one lookup per submitted address; the post-deploy probe five.
+_LOOKUP_LIMIT_PER_MINUTE = max(1, int(os.getenv("MORPHEUSWIRE_AUTH_LOOKUP_RATE_LIMIT", "30") or "30"))
+_LOOKUP_LIMITER = SlidingWindowLimiter(limit=_LOOKUP_LIMIT_PER_MINUTE, window_seconds=60.0)
+
+
+def enforce_lookup_rate_limit(request: Request, *, limiter: SlidingWindowLimiter | None = None) -> None:
+    active = limiter or _LOOKUP_LIMITER
+    client = getattr(request, "client", None)
+    key = client_ip_from_headers(dict(request.headers), getattr(client, "host", None))
+    allowed, retry_after = active.check(key)
+    if allowed:
+        return
+    raise HTTPException(
+        status_code=429,
+        detail="too_many_lookups",
+        headers={"Retry-After": str(max(1, int(retry_after + 0.999)))},
+    )
+
+
 async def auth_lookup(email: str, *, deps: GatewayAuthDependencies) -> dict[str, Any]:
     """Answer the one question the sign-in form asks: new here, or returning?
 
@@ -342,15 +367,18 @@ def register_gateway_auth_routes(
         return await redeem_trial_invite(payload, deps=deps_factory())
 
     @app.get("/auth/lookup")
-    async def auth_lookup_route(email: str) -> dict[str, Any]:
+    async def auth_lookup_route(email: str, request: Request) -> dict[str, Any]:
+        enforce_lookup_rate_limit(request)
         return await auth_lookup(email, deps=deps_factory())
 
     @app.get("/api/auth/email-status")
-    async def api_auth_email_status_alias_route(email: str) -> dict[str, Any]:
+    async def api_auth_email_status_alias_route(email: str, request: Request) -> dict[str, Any]:
+        enforce_lookup_rate_limit(request)
         return await auth_lookup(email, deps=deps_factory())
 
     @app.get("/api/auth/lookup")
-    async def api_auth_lookup_alias_route(email: str) -> dict[str, Any]:
+    async def api_auth_lookup_alias_route(email: str, request: Request) -> dict[str, Any]:
+        enforce_lookup_rate_limit(request)
         return await auth_lookup(email, deps=deps_factory())
 
     @app.get("/auth/bootstrap")

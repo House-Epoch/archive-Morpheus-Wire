@@ -54,8 +54,11 @@ see [[Financial Reconciliation]].
 `MORPHEUSWIRE_LOG_DIR` (unset in prod: stdout only), `MORPHEUSWIRE_BUILD_REVISION`
 (from `RAILWAY_GIT_COMMIT_SHA`), `MORPHEUSWIRE_ALERTS_WEBHOOK_URL`,
 `MORPHEUSWIRE_ALERTS_STALLED_THRESHOLD_MIN`, `OTEL_EXPORTER_OTLP_ENDPOINT`.
+`MORPHEUSWIRE_METRICS_TOKEN` (unset: `/metrics` is public; set: the scraper sends it as a bearer),
+`MORPHEUSWIRE_EXPOSE_API_DOCS` (`1` serves `/docs`, `/redoc`, `/openapi.json`; off by default).
 Rate limits: `PROJECT_CREATE_RATE_LIMIT_*`, `COVER_UPLOAD_RATE_LIMIT_*`,
-`BETA_SIGNUP_RATE_LIMIT_*`, `CONTACT_RATE_LIMIT_*`.
+`BETA_SIGNUP_RATE_LIMIT_*`, `CONTACT_RATE_LIMIT_*`,
+`MORPHEUSWIRE_AUTH_LOOKUP_RATE_LIMIT` (per-address `/auth/lookup` calls per minute, default 30).
 
 ## Story engine and vendor
 

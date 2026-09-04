@@ -64,7 +64,8 @@ def test_gateway_health_and_version_routes() -> None:
     assert health["mode"] == "morpheuswire-web-gateway"
     assert health["running"] is True
     assert health["runningProjectCount"] == 2
-    assert health["activeProjectId"] == "project-a"
+    # The active project id is tenant data; it left the public payload (audit A-4).
+    assert "activeProjectId" not in health
     assert health["readinessState"] == "initializing"
     assert ready.status_code == 503
     assert ready.json()["supabaseStatus"] == "initializing"
@@ -155,3 +156,37 @@ def test_metrics_routes_expose_prometheus_text() -> None:
     assert root_metrics.headers["content-type"].startswith("text/plain")
     assert "gateway_uptime_seconds" in root_metrics.text
     assert "gateway_uptime_seconds" in ops_metrics.text
+
+
+def _ops_deps() -> GatewayHealthDependencies:
+    return GatewayHealthDependencies(
+        version_commit="abc123",
+        version_built_at="2026-08-23T09:00:00+00:00",
+        api_version="1",
+        supabase_url="",
+        supabase_service_role_key="",
+        get_http_client=lambda: None,  # type: ignore[return-value]
+        gateway_log=lambda *_args, **_kwargs: None,
+        runtime_running_count=lambda: 0,
+        runtime_current_project_id=lambda: None,
+        logger=logging.getLogger("test"),
+        version_deployment_id="deploy-1",
+    )
+
+
+def test_metrics_is_public_without_a_configured_token(monkeypatch) -> None:
+    monkeypatch.delenv("MORPHEUSWIRE_METRICS_TOKEN", raising=False)
+    client = _client_for(_ops_deps())
+
+    assert client.get("/metrics").status_code == 200
+
+
+def test_metrics_requires_the_configured_token(monkeypatch) -> None:
+    # A-4: with a token configured, the scraper must present it.
+    monkeypatch.setenv("MORPHEUSWIRE_METRICS_TOKEN", "scrape-secret")
+    client = _client_for(_ops_deps())
+
+    assert client.get("/metrics").status_code == 401
+    assert client.get("/metrics", headers={"Authorization": "Bearer wrong"}).status_code == 401
+    assert client.get("/metrics", headers={"Authorization": "Bearer scrape-secret"}).status_code == 200
+    assert client.get("/metrics?token=scrape-secret").status_code == 200
