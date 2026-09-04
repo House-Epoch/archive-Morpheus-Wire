@@ -26,11 +26,35 @@ interface ErrorBoundaryState {
  * the same rejected import and can never succeed. Detect it so the UI can
  * steer the user to the only fix: a reload that picks up the new bundle.
  */
-function isStaleChunkError(error: Error): boolean {
+export function isStaleChunkError(error: Error): boolean {
   const message = `${error.name} ${error.message}`;
   return /ChunkLoadError|Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(
     message,
   );
+}
+
+/**
+ * A stale chunk is not the user's problem to solve: the only fix is a reload,
+ * so do it for them, once. The guard is per tab (sessionStorage) and expires,
+ * so a genuinely broken deploy still ends on the explanatory screen instead
+ * of a reload loop, and the next deploy can auto-recover again.
+ */
+const STALE_CHUNK_RELOAD_KEY = 'mw:stale-chunk-reload-at';
+const STALE_CHUNK_RELOAD_WINDOW_MS = 60_000;
+
+export function shouldAutoReloadForStaleChunk(now: number = Date.now()): boolean {
+  try {
+    const raw = window.sessionStorage.getItem(STALE_CHUNK_RELOAD_KEY);
+    const last = raw ? Number(raw) : Number.NaN;
+    if (Number.isFinite(last) && now - last < STALE_CHUNK_RELOAD_WINDOW_MS) {
+      return false;
+    }
+    window.sessionStorage.setItem(STALE_CHUNK_RELOAD_KEY, String(now));
+    return true;
+  } catch {
+    // Storage unavailable (private mode, blocked): never loop, show the screen.
+    return false;
+  }
 }
 
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
@@ -52,6 +76,12 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       stack: error.stack ?? null,
       componentStack: errorInfo.componentStack ?? null,
     });
+    // Live 2026-09-04 04:05: five "Failed to fetch dynamically imported
+    // module" reports in one minute, one per rolling deploy, each a user
+    // staring at a "new version available" screen. Reload once, silently.
+    if (isStaleChunkError(error) && shouldAutoReloadForStaleChunk()) {
+      window.location.reload();
+    }
   }
 
   handleReset = (): void => {

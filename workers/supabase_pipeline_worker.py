@@ -6425,6 +6425,17 @@ def _classify_failure_cause(
         joined_all,
     ):
         return "provider_transport_timeout"
+    # CPython prints an argument-less exception as its bare class name with no
+    # colon at all (``TimeoutError``, ``asyncio.exceptions.TimeoutError``), so
+    # the terminal traceback line of ``asyncio.timeout`` never carries the
+    # ``timeouterror:`` form above. Live 2026-09-04 (Bauxum, atom_outline):
+    # the provider tree exhausted itself, the last stderr line was exactly
+    # ``TimeoutError``, and the job was filed ``unknown`` instead of resuming
+    # from its checkpoint. A bare class name on its own line is that case;
+    # anything with a message after the colon still goes through the strict
+    # form so a file-lock timeout keeps its own bucket.
+    if _BARE_TIMEOUT_ERROR_LINE_RE.search(joined_all):
+        return "provider_transport_timeout"
     # Recoverable graph/dialogue/continuity validator gates. These are
     # operator-fixable (split a long dialogue, swap a duplicate pose,
     # re-tag a cast member) and the chat agent's apply-mode can usually
@@ -6470,6 +6481,15 @@ def _classify_failure_cause(
 
 
 _STORYATOM_PROBLEM_LINE_RE = re.compile(r"^\s*problem\s+\[[^\]]+\]\s*(.+)$")
+
+# The last line of a traceback for an argument-less timeout, as CPython
+# prints it: the (optionally module-qualified) class name alone on the line.
+# Matched against the lower-cased joined tail, so the pattern is lower-case.
+_BARE_TIMEOUT_ERROR_LINE_RE = re.compile(
+    r"(?:^|\n)[ \t]*"
+    r"(?:builtins\.|asyncio\.(?:exceptions\.)?|concurrent\.futures\.(?:_base\.)?)?"
+    r"timeouterror[ \t]*(?:\r?\n|$)"
+)
 
 
 def _story_atom_problem_lines(
