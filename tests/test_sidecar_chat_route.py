@@ -177,3 +177,61 @@ def test_chat_conversation_crud_routes(tmp_path: Path) -> None:
     assert create_response.json()["conversation"]["title"] == "Draft"
     assert rename_response.json()["conversation"]["title"] == "Renamed"
     assert delete_response.json() == {"ok": True}
+
+
+def test_chat_turn_runs_in_background_and_polls_to_completion(tmp_path: Path) -> None:
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(tmp_path / "project-a", calls=calls)
+
+    started = client.post(
+        "/api/projects/project-a/chat/turns",
+        json={"content": "Make frame one warmer", "mode": "execute", "focusTargets": [{"id": "f_001"}]},
+    )
+    assert started.status_code == 202
+    body = started.json()
+    assert body["conversation_id"] == "conv-1"
+    assert body["status"] in {"running", "complete"}
+    turn_id = body["turn_id"]
+
+    final = None
+    for _ in range(50):
+        polled = client.get(f"/api/projects/project-a/chat/turns/{turn_id}")
+        assert polled.status_code == 200
+        final = polled.json()
+        if final["status"] != "running":
+            break
+    assert final is not None
+    assert final["status"] == "complete"
+    assert final["response"]["content"] == "Agent reply"
+    assert final["response"]["approvalPlan"] == {"summary": "approve"}
+    assert ("run_chat", {"args": ("Make frame one warmer", None, [{"id": "f_001"}], "execute"), "history_len": 1}) in calls
+    assert ("sync_coordination", {"sig": 1}) in calls
+    # The turn persisted both messages the way the synchronous route does.
+    assert [m["role"] for m in client.histories["conv-1"]] == ["user", "agent"]  # type: ignore[attr-defined]
+
+
+def test_chat_turn_failure_is_reported_through_poll(tmp_path: Path) -> None:
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(tmp_path / "project-a", calls=calls, fail_chat=True)
+
+    started = client.post("/api/projects/project-a/chat/turns", json={"content": "hello"})
+    assert started.status_code == 202
+    turn_id = started.json()["turn_id"]
+
+    final = None
+    for _ in range(50):
+        final = client.get(f"/api/projects/project-a/chat/turns/{turn_id}").json()
+        if final["status"] != "running":
+            break
+    assert final is not None
+    assert final["status"] == "failed"
+    assert final["error"]["error"] == "Agent failed"
+    assert final["error"]["detail"] == "boom"
+    assert ("sync_coordination", {"sig": 1}) in calls
+
+
+def test_unknown_chat_turn_is_404_with_recovery_hint(tmp_path: Path) -> None:
+    client = _client_for(tmp_path / "project-a")
+    response = client.get("/api/projects/project-a/chat/turns/turn_missing")
+    assert response.status_code == 404
+    assert response.json()["error"] == "turn_not_found"

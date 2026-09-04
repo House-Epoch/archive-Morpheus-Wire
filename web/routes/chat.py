@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -53,24 +54,64 @@ class ChatRouteDependencies:
     save_conversations_index: Callable[[list[dict[str, Any]]], None]
 
 
+# Background chat turns.
+#
+# A Morpheus turn runs the whole agent loop (LLM plus tool calls) and live on
+# 2026-09-04 took 44-117 s. A single long POST cannot survive that path: the
+# edge in front of the gateway closes an idle request at roughly 100 s and the
+# browser re-sends it, which then collides with its own pending idempotency
+# row and surfaces as "idempotent_request_pending". So the Studio starts a
+# turn (202 + turn id), the runtime keeps working off the request, and the
+# Studio polls the turn until it lands. The synchronous POST stays for
+# callers that want it.
+_TURN_HISTORY_LIMIT = 200
+
+
+@dataclass
+class ChatTurn:
+    id: str
+    conversation_id: str
+    status: str  # running | complete | failed
+    started_at: float
+    finished_at: float | None = None
+    response: dict[str, Any] | None = None
+    error: dict[str, Any] | None = None
+    task: Any = None
+
+    def public(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "turn_id": self.id,
+            "conversation_id": self.conversation_id,
+            "status": self.status,
+            "elapsed_seconds": round((self.finished_at or time.monotonic()) - self.started_at, 2),
+        }
+        if self.response is not None:
+            payload["response"] = self.response
+        if self.error is not None:
+            payload["error"] = self.error
+        return payload
+
+
+def _agent_failure_payload(exc: BaseException) -> dict[str, Any]:
+    return {
+        "error": "Agent failed",
+        "detail": str(exc),
+        "recovery": "Please retry. If the error persists, check that XAI_API_KEY is set and the sidecar is healthy.",
+    }
+
+
 def create_chat_router(deps: ChatRouteDependencies) -> APIRouter:
     router = APIRouter()
+    turns: dict[str, ChatTurn] = {}
 
-    @router.get("/api/projects/{project_id}/chat")
-    async def get_project_chat(project_id: str, conversation_id: str | None = None) -> dict[str, Any]:
-        deps.assert_project(project_id)
-        conv_id = deps.resolve_conversation_id(conversation_id)
+    def _remember_turn(turn: ChatTurn) -> None:
+        turns[turn.id] = turn
+        while len(turns) > _TURN_HISTORY_LIMIT:
+            oldest = next(iter(turns))
+            del turns[oldest]
+
+    def _user_message(req: UIChatMessageRequest) -> dict[str, Any]:
         return {
-            "conversation_id": conv_id,
-            "messages": deps.load_conversation_history(conv_id),
-        }
-
-    @router.post("/api/projects/{project_id}/chat")
-    async def send_project_chat(project_id: str, req: UIChatMessageRequest) -> Any:
-        project_dir = deps.assert_project(project_id)
-        conv_id = deps.resolve_conversation_id(req.conversationId)
-        history = deps.load_conversation_history(conv_id)
-        user_message = {
             "id": f"user-{int(datetime.now(timezone.utc).timestamp() * 1000)}",
             "role": "user",
             "content": req.content,
@@ -79,8 +120,15 @@ def create_chat_router(deps: ChatRouteDependencies) -> APIRouter:
             "focusTarget": req.focusTarget,
             "focusTargets": req.focusTargets,
         }
-        history.append(user_message)
 
+    async def _execute_turn(
+        project_id: str,
+        project_dir: Path,
+        conv_id: str,
+        history: list[dict[str, Any]],
+        req: UIChatMessageRequest,
+    ) -> dict[str, Any]:
+        """Run one agent turn and persist it. Raises on agent failure."""
         chat_start = time.monotonic()
         deps.logger.info(
             "morpheus_chat_request_received project=%s mode=%s content_len=%d focus=%s conv=%s",
@@ -94,7 +142,7 @@ def create_chat_router(deps: ChatRouteDependencies) -> APIRouter:
         try:
             # Off the event loop: the agent run is a long synchronous chain whose
             # media tools call asyncio.run() internally and whose legacy tools
-            # sync-post back into this sidecar's own port — both require the
+            # sync-post back into this sidecar's own port -- both require the
             # loop to stay free (mirrors skeleton.py's gate-edit path).
             response_text = await asyncio.to_thread(
                 deps.run_morpheus_chat,
@@ -106,14 +154,7 @@ def create_chat_router(deps: ChatRouteDependencies) -> APIRouter:
             )
         except Exception as chat_exc:  # noqa: BLE001 - legacy API returns recovery payload
             deps.logger.exception("morpheus_chat_failed project=%s error=%s", project_id, chat_exc)
-            return JSONResponse(
-                status_code=503,
-                content={
-                    "error": "Agent failed",
-                    "detail": str(chat_exc),
-                    "recovery": "Please retry. If the error persists, check that XAI_API_KEY is set and the sidecar is healthy.",
-                },
-            )
+            raise
         finally:
             await deps.sync_changed_chat_coordination_files(project_dir, coordination_before)
         deps.logger.info(
@@ -151,7 +192,72 @@ def create_chat_router(deps: ChatRouteDependencies) -> APIRouter:
             preview=deps.conversation_preview(history),
             message_count=len(history),
         )
+        return agent_message
+
+    @router.get("/api/projects/{project_id}/chat")
+    async def get_project_chat(project_id: str, conversation_id: str | None = None) -> dict[str, Any]:
+        deps.assert_project(project_id)
+        conv_id = deps.resolve_conversation_id(conversation_id)
+        return {
+            "conversation_id": conv_id,
+            "messages": deps.load_conversation_history(conv_id),
+        }
+
+    @router.post("/api/projects/{project_id}/chat")
+    async def send_project_chat(project_id: str, req: UIChatMessageRequest) -> Any:
+        project_dir = deps.assert_project(project_id)
+        conv_id = deps.resolve_conversation_id(req.conversationId)
+        history = deps.load_conversation_history(conv_id)
+        history.append(_user_message(req))
+        try:
+            agent_message = await _execute_turn(project_id, project_dir, conv_id, history, req)
+        except Exception as chat_exc:  # noqa: BLE001 - legacy API returns recovery payload
+            return JSONResponse(status_code=503, content=_agent_failure_payload(chat_exc))
         return {"response": agent_message, "conversation_id": conv_id}
+
+    @router.post("/api/projects/{project_id}/chat/turns", status_code=202)
+    async def start_project_chat_turn(project_id: str, req: UIChatMessageRequest) -> dict[str, Any]:
+        project_dir = deps.assert_project(project_id)
+        conv_id = deps.resolve_conversation_id(req.conversationId)
+        history = deps.load_conversation_history(conv_id)
+        history.append(_user_message(req))
+        turn = ChatTurn(
+            id=f"turn_{uuid.uuid4().hex}",
+            conversation_id=conv_id,
+            status="running",
+            started_at=time.monotonic(),
+        )
+        _remember_turn(turn)
+
+        async def _run() -> None:
+            try:
+                turn.response = await _execute_turn(project_id, project_dir, conv_id, history, req)
+                turn.status = "complete"
+            except Exception as chat_exc:  # noqa: BLE001 - failure is reported through the poll
+                turn.error = _agent_failure_payload(chat_exc)
+                turn.status = "failed"
+            finally:
+                turn.finished_at = time.monotonic()
+                turn.task = None
+
+        # The turn record holds the task so the loop cannot garbage-collect it.
+        turn.task = asyncio.create_task(_run())
+        deps.logger.info("morpheus_chat_turn_started project=%s turn=%s conv=%s", project_id, turn.id, conv_id)
+        return turn.public()
+
+    @router.get("/api/projects/{project_id}/chat/turns/{turn_id}")
+    async def get_project_chat_turn(project_id: str, turn_id: str) -> Any:
+        deps.assert_project(project_id)
+        turn = turns.get(turn_id)
+        if turn is None:
+            return JSONResponse(
+                status_code=404,
+                content={
+                    "error": "turn_not_found",
+                    "detail": "This chat turn is not known to the runtime (it may have restarted). Reload the conversation to see whether the reply landed.",
+                },
+            )
+        return turn.public()
 
     @router.post("/api/projects/{project_id}/chat/focus")
     async def set_project_chat_focus(project_id: str, req: UIFocusRequest) -> dict[str, bool]:
