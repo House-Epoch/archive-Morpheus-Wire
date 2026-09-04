@@ -2428,6 +2428,7 @@ async def correlation_middleware(request: Request, call_next):
                 user_id=user_id or None,
                 story_atom_opens=int(metrics.get("story_atom_opens", 0) or 0),
                 story_atom_open_ms=round(float(metrics.get("story_atom_open_ms", 0.0) or 0.0), 1),
+                spans=metrics.get("spans") or None,
             )
         reset_correlation_id(correlation_tokens)
     # Echo only the server-owned authoritative cid back to the client.

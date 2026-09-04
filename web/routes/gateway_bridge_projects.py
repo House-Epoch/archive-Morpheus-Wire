@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from core.economy import require_project_open_balance
+from core.request_metrics import time_span
 from core.ulid import deterministic_ulid, new_ulid
 from pipeline.project_runtime_config import project_scopes_from_config
 
@@ -1518,7 +1519,8 @@ async def bridge_list_projects(
     offset = max(0, int(offset))
 
     try:
-        all_rows = await deps.fetch_user_projects_rows(owner_user_id)
+        with time_span("project_rows"):
+            all_rows = await deps.fetch_user_projects_rows(owner_user_id)
     except HTTPException as exc:
         deps.gateway_log(
             logging.WARNING,
@@ -1620,7 +1622,8 @@ async def bridge_list_projects(
     # bounded by a wall clock, and reused for a short while; a slow or
     # missing replica falls back to the durable row, which the worker keeps
     # current on its own.
-    disk_summaries = await _disk_summaries_off_loop(owner_user_id, page_rows, deps=deps)
+    with time_span("summaries"):
+        disk_summaries = await _disk_summaries_off_loop(owner_user_id, page_rows, deps=deps)
     summaries: list[dict[str, Any]] = []
     for row in page_rows:
         project_id = str(row.get("id") or "")
@@ -2091,8 +2094,10 @@ async def bridge_project_workspace(
     """Assemble the Studio workspace without starting a sidecar."""
     user = await deps.require_authenticated_user(request)
     owner_user_id = str(user.get("id") or "")
-    project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
-    await ensure_project_workspace_ready(project_id, project_dir, owner_user_id, deps=deps)
+    with time_span("authorize"):
+        project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
+    with time_span("workspace_ready"):
+        await ensure_project_workspace_ready(project_id, project_dir, owner_user_id, deps=deps)
     from web.workspace_snapshot import build_workspace_snapshot
     from web.workspace_workers import (
         overlay_project_worker_revisions,
@@ -2105,7 +2110,8 @@ async def bridge_project_workspace(
     # overlay must not reuse the directory listing's short cache or it can
     # reopen the gate the operator just approved.
     async def _durable_row() -> dict[str, Any] | None:
-        rows = await deps.fetch_user_projects_rows(owner_user_id, fresh=True)
+        with time_span("project_rows"):
+            rows = await deps.fetch_user_projects_rows(owner_user_id, fresh=True)
         return next(
             (
                 row
@@ -2115,9 +2121,14 @@ async def bridge_project_workspace(
             None,
         )
 
-    row_result, workers_result = await asyncio.gather(
-        _durable_row(), deps.project_workers_payload(project_id), return_exceptions=True
-    )
+    async def _worker_rows() -> Any:
+        with time_span("worker_rows"):
+            return await deps.project_workers_payload(project_id)
+
+    with time_span("durable_reads"):
+        row_result, workers_result = await asyncio.gather(
+            _durable_row(), _worker_rows(), return_exceptions=True
+        )
     durable_row: dict[str, Any] | None = None
     if isinstance(row_result, BaseException):
         deps.gateway_log(
@@ -2189,18 +2200,21 @@ async def bridge_project_workspace(
                 _overlay_workers_read_model(workers)
             return snap
 
-    snapshot = await asyncio.to_thread(_read_model)
+    with time_span("read_model"):
+        snapshot = await asyncio.to_thread(_read_model)
     if not isinstance(snapshot, dict):
         return snapshot
 
-    if workers_attached and await _recover_wrapper_checkpoint_failure(
-        project_id,
-        workers,
-        project_dir=project_dir,
-        owner_user_id=owner_user_id,
-        durable_project_row=durable_row,
-        deps=deps,
-    ):
+    with time_span("recovery"):
+        recovered = workers_attached and await _recover_wrapper_checkpoint_failure(
+            project_id,
+            workers,
+            project_dir=project_dir,
+            owner_user_id=owner_user_id,
+            durable_project_row=durable_row,
+            deps=deps,
+        )
+    if recovered:
         # Reflect the durable requeue in this same response instead of showing
         # the stale terminal row until Studio's next polling interval. Rare
         # path: one more scope for the refreshed rows.

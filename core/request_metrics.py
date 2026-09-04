@@ -13,6 +13,7 @@ and worker code can call `note_story_atom_open` unconditionally.
 from __future__ import annotations
 
 import contextvars
+import time
 from typing import Any
 
 _request_metrics_var: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar(
@@ -42,3 +43,36 @@ def note_story_atom_open(duration_ms: float) -> None:
     metrics["story_atom_open_ms"] = float(metrics.get("story_atom_open_ms", 0.0)) + max(
         0.0, float(duration_ms)
     )
+
+
+def note_span(name: str, duration_ms: float) -> None:
+    """Add ``duration_ms`` to the named phase of the current request, if any.
+
+    Spans are the request log's answer to "where did the seconds go": a
+    workspace read on 2026-09-04 took 3-8 s while its graph opens summed to
+    100-250 ms, so the opens were not the cost and only a per-phase breakdown
+    could name it. Repeated spans accumulate.
+    """
+    metrics = _request_metrics_var.get()
+    if metrics is None:
+        return
+    spans = metrics.setdefault("spans", {})
+    key = str(name or "").strip() or "unnamed"
+    spans[key] = round(float(spans.get(key, 0.0)) + max(0.0, float(duration_ms)), 1)
+
+
+class time_span:
+    """``with time_span("phase"):`` records the block's wall time as a span."""
+
+    __slots__ = ("_name", "_started")
+
+    def __init__(self, name: str) -> None:
+        self._name = name
+        self._started = 0.0
+
+    def __enter__(self) -> "time_span":
+        self._started = time.perf_counter()
+        return self
+
+    def __exit__(self, *_exc: Any) -> None:
+        note_span(self._name, (time.perf_counter() - self._started) * 1000.0)
