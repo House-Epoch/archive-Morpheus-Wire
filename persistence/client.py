@@ -126,9 +126,12 @@ class SupabaseClient:
         self.settings = settings
         self._http_client = http_client
         self._owns_client = http_client is None
-        # The event loop the OWNED client was created on (None until first use).
+        # The event loop the client was created on (None until first use).
         # httpx pools connections on that loop; see the `client` property.
         self._client_loop: asyncio.AbstractEventLoop | None = None
+        # Per-loop clients for loops other than the injected client's home
+        # loop, keyed by id(loop). See `client`.
+        self._foreign_clients: dict[int, tuple[asyncio.AbstractEventLoop, httpx.AsyncClient]] = {}
 
     @property
     def enabled(self) -> bool:
@@ -143,11 +146,96 @@ class SupabaseClient:
             headers.update(extra)
         return headers
 
+    #: Messages httpx/anyio raise when a pooled connection belongs to a loop
+    #: that is gone. None of them is an httpx.HTTPError, so the transport
+    #: retry never saw them.
+    _DEAD_TRANSPORT_MARKERS = (
+        "handler is closed",
+        "tcptransport closed",
+        "event loop is closed",
+        "different event loop",
+        "attached to a different loop",
+    )
+
+    @classmethod
+    def _is_dead_transport(cls, exc: BaseException) -> bool:
+        text = str(exc).lower()
+        return any(marker in text for marker in cls._DEAD_TRANSPORT_MARKERS)
+
+    def _new_owned_client(self) -> httpx.AsyncClient:
+        # Explicit pool config. Previously this was `AsyncClient(timeout=
+        # 120.0)`, which sets the *pool-acquire* timeout to 120s too — so
+        # when the connection pool was exhausted (e.g. a project-list
+        # hydration storm), even unrelated calls hung up to 120s waiting
+        # for a free connection instead of failing fast. A short pool
+        # timeout lets a starved request surface quickly and hit the retry/
+        # fallback path rather than stalling the whole request (which the
+        # UI saw as the 75s "could not open workspace" timeout). Request
+        # duration (connect/read/write) stays at 120s.
+        return httpx.AsyncClient(
+            timeout=httpx.Timeout(120.0, pool=_POOL_ACQUIRE_TIMEOUT_SECONDS),
+            limits=httpx.Limits(
+                max_connections=_MAX_CONNECTIONS,
+                max_keepalive_connections=_MAX_KEEPALIVE_CONNECTIONS,
+            ),
+        )
+
+    def _foreign_client(self, loop: asyncio.AbstractEventLoop) -> httpx.AsyncClient:
+        """One owned client per live loop that is not the injected client's home.
+
+        The runtime injects its lifespan client into the process-wide
+        persistence singleton. Tool threads, the API-call logger and CLI
+        phases then used that same client under their own ``asyncio.run``
+        loops; when those loops closed, the pooled connections they opened
+        died inside the injected pool and the MAIN loop started failing with
+        "TCPTransport closed ... the handler is closed" (live 2026-09-04:
+        the swap authorization, then the sidecar's own scaffold refresh).
+        A foreign loop never touches the injected pool.
+        """
+        for key, (known, client) in list(self._foreign_clients.items()):
+            if known.is_closed():
+                self._foreign_clients.pop(key, None)
+        entry = self._foreign_clients.get(id(loop))
+        if entry is not None and entry[0] is loop:
+            return entry[1]
+        client = self._new_owned_client()
+        self._foreign_clients[id(loop)] = (loop, client)
+        return client
+
+    def _discard_current_client(self) -> None:
+        """Forget the client this loop has been using; the next access rebuilds it."""
+        try:
+            loop: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+        if not self._owns_client and self._http_client is not None:
+            if loop is not None and self._client_loop is not None and loop is not self._client_loop:
+                self._foreign_clients.pop(id(loop), None)
+                return
+            # The injected pool itself is dead: abandon it for an owned one.
+            self._http_client = None
+            self._owns_client = True
+            self._client_loop = None
+            return
+        self._http_client = None
+        self._client_loop = None
+
     @property
     def client(self) -> httpx.AsyncClient:
-        # Injected clients are caller-managed: never swap them out.
+        try:
+            current: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
+        except RuntimeError:
+            current = None
+        # Injected clients are caller-managed on their HOME loop (the first
+        # loop that used them). Any other live loop gets its own pool.
         if not self._owns_client and self._http_client is not None:
-            return self._http_client
+            if current is None:
+                return self._http_client
+            if self._client_loop is None or self._client_loop.is_closed():
+                self._client_loop = current
+            if current is self._client_loop:
+                return self._http_client
+            return self._foreign_client(current)
         # OWNED clients are bound to the event loop that first used them —
         # httpx pools connections on that loop. CLI pipeline phases each run in
         # their own asyncio.run() loop, so a client reused across phases later
@@ -167,22 +255,7 @@ class SupabaseClient:
             and (self._client_loop.is_closed() or (loop is not None and loop is not self._client_loop))
         )
         if self._http_client is None or stale:
-            # Explicit pool config. Previously this was `AsyncClient(timeout=
-            # 120.0)`, which sets the *pool-acquire* timeout to 120s too — so
-            # when the connection pool was exhausted (e.g. a project-list
-            # hydration storm), even unrelated calls hung up to 120s waiting
-            # for a free connection instead of failing fast. A short pool
-            # timeout lets a starved request surface quickly and hit the retry/
-            # fallback path rather than stalling the whole request (which the
-            # UI saw as the 75s "could not open workspace" timeout). Request
-            # duration (connect/read/write) stays at 120s.
-            self._http_client = httpx.AsyncClient(
-                timeout=httpx.Timeout(120.0, pool=_POOL_ACQUIRE_TIMEOUT_SECONDS),
-                limits=httpx.Limits(
-                    max_connections=_MAX_CONNECTIONS,
-                    max_keepalive_connections=_MAX_KEEPALIVE_CONNECTIONS,
-                ),
-            )
+            self._http_client = self._new_owned_client()
             self._owns_client = True
             self._client_loop = loop
         elif self._client_loop is None and loop is not None:
@@ -253,6 +326,25 @@ class SupabaseClient:
                 response = await self.client.request(
                     method, f"{self.settings.url}{path}", **kwargs
                 )
+            except RuntimeError as exc:
+                # A pooled connection whose loop is gone. Not an httpx error,
+                # so the transport retry below never caught it; live it took
+                # the runtime's whole persistence layer down until a redeploy.
+                # Rebuild the pool for this loop and try once more.
+                if not self._is_dead_transport(exc) or attempt >= self._RETRY_MAX_ATTEMPTS:
+                    raise
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "supabase_client_pool_rebuilt",
+                    method=method,
+                    path=path,
+                    attempt=attempt,
+                    error=str(exc)[:200],
+                    **debug_fields,
+                )
+                self._discard_current_client()
+                continue
             except httpx.HTTPError as exc:
                 last_transport_exc = exc
                 # Pool-acquire exhaustion is NOT retryable. A PoolTimeout means

@@ -48,12 +48,78 @@ def test_owned_client_rebinds_after_loop_closes() -> None:
     assert a is b
 
 
-def test_injected_client_is_never_swapped() -> None:
+def test_injected_client_serves_its_home_loop_and_no_other() -> None:
+    # The runtime injects its lifespan client into the process-wide
+    # singleton. Tool threads and the API-call logger then used it under
+    # their own asyncio.run loops, and when those loops closed the injected
+    # pool held dead connections: "TCPTransport closed ... the handler is
+    # closed" on the MAIN loop (live 2026-09-04). A foreign loop must get
+    # its own pool and never touch the injected one.
     injected = httpx.AsyncClient()
     sc = SupabaseClient(_settings(), http_client=injected)
 
     async def _grab():
         return sc.client
 
-    assert asyncio.run(_grab()) is injected
-    assert asyncio.run(_grab()) is injected
+    async def _grab_twice():
+        return sc.client, sc.client
+
+    home = asyncio.new_event_loop()
+    try:
+        first = home.run_until_complete(_grab())
+        assert first is injected
+        a, b = home.run_until_complete(_grab_twice())
+        assert a is injected and b is injected
+
+        foreign = asyncio.run(_grab())  # a different, now-closed loop
+        assert foreign is not injected
+        assert isinstance(foreign, httpx.AsyncClient)
+
+        # Back on the home loop the injected client is still the one in use.
+        assert home.run_until_complete(_grab()) is injected
+    finally:
+        home.close()
+
+    # Outside any loop the injected client is returned as before.
+    assert sc.client is injected
+
+
+def test_a_dead_pooled_connection_rebuilds_the_pool_and_retries(monkeypatch) -> None:
+    class _Response:
+        status_code = 200
+        text = ""
+
+        def raise_for_status(self) -> None:
+            return None
+
+    class _DeadClient:
+        calls = 0
+
+        async def request(self, *args, **kwargs):
+            _DeadClient.calls += 1
+            raise RuntimeError(
+                "unable to perform operation on <TCPTransport closed=True reading=False 0x1>; the handler is closed"
+            )
+
+    class _LiveClient:
+        calls = 0
+
+        async def request(self, *args, **kwargs):
+            _LiveClient.calls += 1
+            return _Response()
+
+    import persistence.client as module
+
+    monkeypatch.setattr(module.httpx, "AsyncClient", lambda *a, **k: _LiveClient())
+    sc = SupabaseClient(_settings(), http_client=_DeadClient())  # type: ignore[arg-type]
+
+    async def _go():
+        return await sc._request("GET", "/rest/v1/thing")
+
+    response = asyncio.run(_go())
+
+    assert response.status_code == 200
+    assert _DeadClient.calls == 1
+    assert _LiveClient.calls == 1
+    # The poisoned injected pool has been abandoned for an owned one.
+    assert sc._owns_client is True
