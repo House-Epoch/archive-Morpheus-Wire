@@ -20,6 +20,7 @@ import uuid
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from collections.abc import Awaitable, Callable
 from typing import Any, Sequence
 
 from dotenv import load_dotenv
@@ -1909,6 +1910,98 @@ def _is_package_readiness_failure(cause: str, message: str) -> bool:
     return any(token in joined for token in _PACKAGE_READINESS_CAUSES)
 
 
+# Failure causes whose error row means "the authored revision moved under this
+# job; retrace it" rather than "something is broken". The worker's own
+# pre-execution refusal and the exit-75 transition both land here.
+_AUTO_REPLAN_CAUSES: frozenset[str] = frozenset(
+    {"authoring_revision_mismatch", "authoring_revision_replan_required"}
+)
+# Automatic replans per (project, job) for the life of this process. Two is
+# "replan once" plus one more for a job whose first replan itself moved the
+# revision again; beyond that the row stays for an operator.
+_AUTO_REPLAN_LIMIT = 2
+_auto_replan_counts: dict[tuple[str, str], int] = {}
+# Set by the worker router at wiring time (WorkerRouteDependencies.register_retry_worker).
+_retry_worker_impl: Callable[[str, str], Awaitable[dict[str, Any]]] | None = None
+
+
+def _register_retry_worker(impl: Callable[[str, str], Awaitable[dict[str, Any]]]) -> None:
+    global _retry_worker_impl
+    _retry_worker_impl = impl
+
+
+def _payload_replan_required(failed_job: dict[str, Any]) -> bool:
+    payload = failed_job.get("payload") if isinstance(failed_job.get("payload"), dict) else {}
+    if bool(payload.get("replanRequired") or payload.get("replan_required")):
+        return True
+    action = str(payload.get("resolutionAction") or payload.get("resolution_action") or "").strip()
+    return action in {"retry_current_revision", "replan_retry"}
+
+
+async def _auto_replan_revision_mismatch(
+    project_id: str,
+    job_key: str,
+    failed_job: dict[str, Any],
+) -> bool:
+    """Requeue a revision-mismatch row against the current authored revision.
+
+    Returns True when a replan was dispatched. Uses the worker router's retry
+    implementation so the spend rebinding, retry-target scoping and circuit
+    breaker reset are exactly the ones the Studio's Retry button gets.
+    """
+    key = (project_id, job_key)
+    count = _auto_replan_counts.get(key, 0)
+    if count >= _AUTO_REPLAN_LIMIT:
+        log_event(
+            logging.getLogger("PipelineCatchup"),
+            logging.WARNING,
+            "auto_replan_budget_exhausted",
+            project_id=project_id,
+            job_key=job_key,
+            replans=count,
+            limit=_AUTO_REPLAN_LIMIT,
+        )
+        return False
+    impl = _retry_worker_impl
+    if impl is None:
+        return False
+    _auto_replan_counts[key] = count + 1
+    try:
+        result = await impl(project_id, job_key)
+    except HTTPException as exc:
+        log_event(
+            logging.getLogger("PipelineCatchup"),
+            logging.WARNING,
+            "auto_replan_refused",
+            project_id=project_id,
+            job_key=job_key,
+            status_code=exc.status_code,
+            detail=str(exc.detail)[:300],
+        )
+        return False
+    except Exception as exc:  # noqa: BLE001 - catch-up must not take the read down
+        log_exception_with_context(
+            "PipelineCatchup",
+            "auto_replan_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            job_key=job_key,
+        )
+        return False
+    log_event(
+        logging.getLogger("PipelineCatchup"),
+        logging.INFO,
+        "auto_replan_requeued",
+        project_id=project_id,
+        job_key=job_key,
+        replans=count + 1,
+        status=str((result or {}).get("status") or ""),
+        revision_state=str((result or {}).get("revisionState") or ""),
+    )
+    return True
+
+
 async def _repair_media_authorization_handoff(
     project_id: str,
     job_key: str,
@@ -2086,6 +2179,19 @@ async def _failed_job_still_blocks_catchup(
         return not await _repair_media_authorization_handoff(
             project_id, job_key, failed_job
         )
+    if cause in _AUTO_REPLAN_CAUSES and _payload_replan_required(failed_job):
+        # Live Bauxum 2026-09-04 13:48: video attempt 1 changed the authored
+        # revision and failed on an unreadable authoring response; attempt 2
+        # refused before execution (`authoring_revision_mismatch`,
+        # resolutionAction `retry_current_revision`). The Studio rendered the
+        # row as "replanning: wait" with Retry hidden, and nothing retraced
+        # the revision — the project stalled at "produce" until an operator
+        # called the retry route by hand. Reliability Contract rule 4 says a
+        # revision change replans; do it here, through the same retry
+        # implementation the button uses (it rebinds spend to the current
+        # revision), bounded per job so a pathological A->B->A cannot loop.
+        await _auto_replan_revision_mismatch(project_id, job_key, failed_job)
+        return True
     if _is_package_readiness_failure(cause, message):
         return not _package_readiness_has_recovered(job_key)
     from core.replicate_retry_window import (
@@ -2849,15 +2955,25 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
         5,
         reason="phase_4_artifact_complete_catchup",
     )
-    artifact_progress = pipeline_artifact_progress(PROJECT_DIR, manifest)
+    # Artifact progress, the next-target derivation (which reconciles Story
+    # Atom production against the packaged manifests) and the native status
+    # all open the package on disk. Catch-up runs on every /workers poll and
+    # websocket tick; on the loop these were the ~1 s `blocking_call_on_loop`
+    # stalls the LoopWatchdog logged under `get_project_workers` on
+    # 2026-09-04 (AGENTS.md rule 7). `to_thread` copies the request context.
+    artifact_progress = await asyncio.to_thread(
+        pipeline_artifact_progress, PROJECT_DIR, manifest
+    )
 
-    next_target = _next_pipeline_target(manifest, approvals, artifact_progress, invalidations)
+    next_target = await asyncio.to_thread(
+        _next_pipeline_target, manifest, approvals, artifact_progress, invalidations
+    )
     if next_target is None:
         log("PipelineCatchup", "No pipeline catch-up needed", project_id=project_id)
         try:
             from web.workspace_progress_storyatom import derive_storyatom_status
 
-            native = derive_storyatom_status(PROJECT_DIR, approvals)
+            native = await asyncio.to_thread(derive_storyatom_status, PROJECT_DIR, approvals)
             if native and native[0] == "complete":
                 await _restore_resolved_gate_contradiction(project_id)
         except Exception:
@@ -6036,6 +6152,7 @@ app.include_router(
                 expected_authoring_revision=expected_revision,
             ),
             authoring_revision_from_completed_jobs=_authoring_revision_from_completed_jobs,
+            register_retry_worker=_register_retry_worker,
         )
     )
 )

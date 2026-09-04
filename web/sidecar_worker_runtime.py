@@ -121,7 +121,13 @@ class SidecarWorkerRuntime:
         # lease stays blocked even if its queued revision is also stale.
         from web.workspace_workers import overlay_project_worker_revisions
 
-        overlay_project_worker_revisions(workers, self.assert_project(project_id))
+        # The overlay reads Story Atom's authority (gate facts, packaged
+        # manifests) from disk. This payload is rebuilt on every websocket
+        # tick and /workers poll; on the loop it was a ~1 s
+        # `blocking_call_on_loop` stall under `project_ws._run` on 2026-09-04
+        # (AGENTS.md rule 7). `to_thread` copies the request context.
+        project_dir = self.assert_project(project_id)
+        await asyncio.to_thread(overlay_project_worker_revisions, workers, project_dir)
         return workers
 
     async def sync_job_state_to_supabase(self, job: dict[str, Any]) -> None:

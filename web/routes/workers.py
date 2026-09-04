@@ -135,6 +135,12 @@ class WorkerRouteDependencies:
     authoring_revision_from_completed_jobs: (
         Callable[[str], Awaitable[str]] | None
     ) = None
+    # Hands the retry implementation back to the app so pipeline catch-up can
+    # replan a revision-mismatch row itself (the Studio hides Retry behind a
+    # "wait" state for that cause, and nothing else retraces the revision).
+    register_retry_worker: (
+        Callable[[Callable[[str, str], Awaitable[dict[str, Any]]]], None] | None
+    ) = None
 
 
 def _cancel_row_owner(row: dict[str, Any], payload: dict[str, Any]) -> str:
@@ -1278,5 +1284,8 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                 prior_revision, current_revision, revision_matches
             ),
         }
+
+    if deps.register_retry_worker is not None:
+        deps.register_retry_worker(retry_worker)
 
     return router
