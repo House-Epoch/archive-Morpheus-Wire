@@ -2796,7 +2796,7 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
         project_id=project_id,
     )
 
-    artifact_progress = pipeline_artifact_progress(PROJECT_DIR, manifest)
+    artifact_progress = await asyncio.to_thread(pipeline_artifact_progress, PROJECT_DIR, manifest)
     dirty_phases = {
         int(str(key).split("_", 1)[1])
         for key in invalidations
@@ -2923,7 +2923,9 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
                 # overlay runs — graph nodes may now carry the storage
                 # pointers that flip `phase_completion_state(N)` to True.
                 manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
-                artifact_progress = pipeline_artifact_progress(PROJECT_DIR, manifest)
+                artifact_progress = await asyncio.to_thread(
+                    pipeline_artifact_progress, PROJECT_DIR, manifest
+                )
                 expected_frames = int(artifact_progress.get("expectedFrameCount") or 0)
                 composed_frames = int(artifact_progress.get("composedFrameCount") or 0)
                 frames_incomplete = expected_frames > 0 and composed_frames < expected_frames
@@ -3118,9 +3120,11 @@ async def _repair_approval_frontier_if_needed(project_id: str) -> bool:
         return False
     manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
     invalidations = load_pipeline_invalidations(PROJECT_DIR)
-    artifact_progress = pipeline_artifact_progress(PROJECT_DIR, manifest)
-    next_target = _next_pipeline_target(
-        manifest, approvals, artifact_progress, invalidations
+    # Same derivations as catch-up; same reason to keep them off the loop
+    # (probe on 228a5721 still logged them here). AGENTS.md rule 7.
+    artifact_progress = await asyncio.to_thread(pipeline_artifact_progress, PROJECT_DIR, manifest)
+    next_target = await asyncio.to_thread(
+        _next_pipeline_target, manifest, approvals, artifact_progress, invalidations
     )
     if next_target is None:
         return False

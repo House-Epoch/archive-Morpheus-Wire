@@ -29,7 +29,21 @@ from pipeline.storyatom.packages.registry import (
 )
 
 # Future clip-plan gaps. Frames may render before waves 9–11 shape the cut.
-FRAME_CONSUME_ALLOWED_GAP_KINDS = ("clip_plan_missing",)
+#
+# The picture-local surface gaps are declared by the compiler's
+# `_surface_gaps` when one manifested cast member cannot be mapped to a single
+# authored wardrobe state for that picture; the compiler already marks that
+# one package ``provider_ready: false`` and the family runner skips a non-ready
+# item while its ready siblings render (Reliability Contract rule 6). Refusing
+# the whole revision for it rendered 0 of 48 frames live on 2026-09-04
+# ("The Orchid and the Florist take 2", frame_surface_missing on one frame).
+# Malformed frame packages (missing prompt, missing frame) still fail closed.
+FRAME_CONSUME_ALLOWED_GAP_KINDS = (
+    "clip_plan_missing",
+    "frame_surface_missing",
+    "frame_surface_ambiguous",
+    "frame_cast_age_missing",
+)
 
 # Clip-local Video v2 findings. Story Atom already marks those clips
 # provider_ready=false. They must not refuse ready siblings. The produce
