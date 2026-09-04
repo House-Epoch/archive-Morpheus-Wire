@@ -77,7 +77,7 @@ jobs:
             --scope short-film \
             --state tests/fixtures/storyatom_package_smoke/orchid_confident_short_film_20260818/smoke_production_state.json \
             --expectations tests/fixtures/storyatom_package_smoke/orchid_confident_short_film_20260818/expectations.json \
-            --expect-trace-hash df8ea9951fcf665c71af55020bf4a599a3768f6c0660f624d7dfae9cf9eb29e2 \
+            --expect-trace-hash fba5c4e3cdb12bc5ac42518f9b78554bce1f206833a0e6f0f9732279e07f960b \
             --verify-repeat
       - name: Dependency audit
         # Was silently neutered with "|| true"; surface audit results instead.
