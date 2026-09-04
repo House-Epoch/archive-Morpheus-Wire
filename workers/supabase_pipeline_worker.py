@@ -407,6 +407,24 @@ def _note_worker_supabase_failure() -> None:
     )
 
 
+async def _dispatch_worker_alert(level: str, alert_type: str, **fields: Any) -> None:
+    """Send one operator alert; never raise, never block the claim loop.
+
+    The worker produced log lines only until 2026-09-04: a quarantine, a
+    dead-letter or an hour of Supabase loss told nobody (Production Audit,
+    O-3). Delivery is deduped per (level, type) inside core.alerts.
+    """
+    try:
+        from core.alerts import dispatch_alert
+
+        await asyncio.wait_for(
+            dispatch_alert(level, alert_type, source="worker", worker=WORKER_NAME, **fields),
+            timeout=6.0,
+        )
+    except Exception as exc:  # noqa: BLE001 - alerting is best-effort by design
+        LOGGER.debug("worker_alert_dispatch_failed alert_type=%s error=%s", alert_type, exc)
+
+
 def _worker_runtime_breaker_state(now: float | None = None) -> str:
     """Map claim-loop liveness onto breaker semantics for the heartbeat row.
 
@@ -1910,8 +1928,19 @@ def _worker_health_payload() -> dict[str, Any]:
     tick = _WORKER_RUNTIME_STATUS.get("last_loop_tick")
     claim = _WORKER_RUNTIME_STATUS.get("last_successful_claim")
     supabase_configured = get_persistence_client() is not None
+    # Readiness is liveness of the claim loop, not the presence of env vars:
+    # a worker wedged on Supabase for an hour answered /ready 200 because
+    # its settings were configured (2026-09-04 Production Audit, O-3 /
+    # Part F). The breaker state is the same one the heartbeat row publishes.
+    breaker_state = _worker_runtime_breaker_state(now)
+    ready = bool(supabase_configured and breaker_state != "open")
     return {
-        "status": "ok" if supabase_configured else "degraded",
+        "status": "ok" if ready else "degraded",
+        "ready": ready,
+        "breakerState": breaker_state,
+        "consecutiveSupabaseFailures": int(
+            _WORKER_RUNTIME_STATUS.get("consecutive_supabase_failures") or 0
+        ),
         "mode": "worker",
         "workerName": WORKER_NAME,
         "workerRevision": WORKER_BUILD_REVISION,
@@ -1990,7 +2019,7 @@ async def _handle_health_request(reader: asyncio.StreamReader, writer: asyncio.S
         # the platform healthcheck. /health stays 200 (liveness, not readiness)
         # but carries the same degraded payload for observability.
         readiness_path = normalized_path in {"/ready", "/api/ready"}
-        if readiness_path and not payload.get("supabaseConfigured"):
+        if readiness_path and not payload.get("ready"):
             await _write_health_response(
                 writer,
                 status_line="503 Service Unavailable",
@@ -7084,6 +7113,14 @@ async def _enforce_reclaim_policy_on_claim(
             # Even if the PATCH fails we refuse to run the subprocess —
             # returning None here is the fail-safe: the next claim will
             # re-encounter the same cap check.
+        await _dispatch_worker_alert(
+            "ERROR",
+            "worker_job_dead_lettered",
+            project_id=project_id,
+            job_key=job_key,
+            attempt_count=attempt_count,
+            prior_failure_cause=failure_cause_last,
+        )
         log_event(
             LOGGER,
             logging.ERROR,
@@ -8073,6 +8110,14 @@ async def _run_claimed_job_body(
             active_phase=target_phase,
             target_phase=target_phase,
             payload=quarantine_payload,
+        )
+        await _dispatch_worker_alert(
+            "ERROR",
+            "worker_job_quarantined",
+            project_id=project_id,
+            job_key=job_key,
+            reason=quarantine_reason,
+            signature=signature,
         )
         log_event(
             LOGGER,
@@ -12058,6 +12103,18 @@ async def main() -> None:
                         exc,
                         level=logging.WARNING,
                     )
+                    # The breaker opens after N consecutive failures; the
+                    # heartbeat row it is published to lives in the database
+                    # that is unreachable, so say it out loud instead.
+                    if _worker_runtime_breaker_state() == "open":
+                        await _dispatch_worker_alert(
+                            "ERROR",
+                            "worker_supabase_unreachable",
+                            consecutive_failures=int(
+                                _WORKER_RUNTIME_STATUS.get("consecutive_supabase_failures") or 0
+                            ),
+                            error_type=type(exc).__name__,
+                        )
                     await asyncio.sleep(max(POLL_INTERVAL_SECONDS, 5.0))
                     continue
                 raise

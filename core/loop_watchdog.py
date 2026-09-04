@@ -202,6 +202,31 @@ class LoopWatchdog:
         self.stalls_reported += 1
         self._stall_reported_at = now
         self._last_report_at = now
+        # A stall is the one signal that predicts "the site is unusable", and
+        # until 2026-09-04 it went to stdout only: not on /metrics, not to
+        # the alert sink, found after the fact by grepping Railway (Production
+        # Audit, S-4). Both calls run on this watchdog thread, synchronously,
+        # because the loop that would carry an async alert is the thing that
+        # stalled.
+        try:
+            from core.gateway_metrics import get_metrics_collector
+
+            get_metrics_collector().record_loop_stall(lag_s)
+        except Exception:  # noqa: BLE001 - a metrics hiccup must not break the watchdog
+            pass
+        try:
+            from core.alerts import dispatch_alert_sync
+
+            dispatch_alert_sync(
+                "ERROR",
+                "event_loop_stall",
+                source=self._service,
+                lag_s=round(lag_s, 3),
+                diagnosis=diagnosis,
+                loop_frames=loop_frames[:3],
+            )
+        except Exception:  # noqa: BLE001
+            pass
 
     # -- lifecycle --------------------------------------------------------
     def start(self) -> "LoopWatchdog":

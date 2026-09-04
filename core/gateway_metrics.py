@@ -121,6 +121,19 @@ class MetricsCollector:
     def __init__(self) -> None:
         self._records: deque[_RequestRecord] = deque(maxlen=_MAX_RECORDS)
         self._boot_time: float = time.time()
+        # Event-loop stalls reported by core.loop_watchdog since boot. True
+        # monotonic counters (unlike the sliding-window gauges below), so a
+        # scraper can rate() them and alert on any increase.
+        self._loop_stalls_total: int = 0
+        self._loop_stall_seconds_total: float = 0.0
+
+    def record_loop_stall(self, lag_s: float) -> None:
+        self._loop_stalls_total += 1
+        self._loop_stall_seconds_total += max(0.0, float(lag_s))
+
+    @property
+    def loop_stalls_total(self) -> int:
+        return self._loop_stalls_total
 
     def record(
         self,
@@ -216,6 +229,13 @@ class MetricsCollector:
         lines.append("# HELP gateway_uptime_seconds Seconds since gateway boot.")
         lines.append("# TYPE gateway_uptime_seconds gauge")
         lines.append(f"gateway_uptime_seconds {uptime:.1f}")
+        lines.append("")
+        lines.append("# HELP gateway_loop_stalls_total Event-loop stalls reported by the watchdog since boot.")
+        lines.append("# TYPE gateway_loop_stalls_total counter")
+        lines.append(f"gateway_loop_stalls_total {self._loop_stalls_total}")
+        lines.append("# HELP gateway_loop_stall_seconds_total Seconds the event loop was stalled since boot.")
+        lines.append("# TYPE gateway_loop_stall_seconds_total counter")
+        lines.append(f"gateway_loop_stall_seconds_total {self._loop_stall_seconds_total:.3f}")
         lines.append("")
 
         for window_label, window_s in [("1m", 60), ("5m", 300), ("15m", 900)]:

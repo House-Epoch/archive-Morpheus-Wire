@@ -3085,6 +3085,7 @@ def _gateway_health_dependencies() -> _gateway_health.GatewayHealthDependencies:
         api_version=API_VERSION,
         supabase_url=SUPABASE_URL,
         supabase_service_role_key=SUPABASE_SERVICE_ROLE_KEY,
+        supabase_anon_key=SUPABASE_ANON_KEY,
         # Readiness must not compete with proxy traffic or background sweeps.
         # If the shared pool is saturated, Railway still needs an independent
         # path to establish that Supabase and this process are healthy.

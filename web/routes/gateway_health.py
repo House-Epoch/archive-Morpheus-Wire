@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 from dataclasses import dataclass
@@ -26,6 +27,10 @@ class GatewayHealthDependencies:
     # Reported beside the build so an operator can tell a redeploy of the same
     # commit apart from a new one. Never used as the build identity itself.
     version_deployment_id: str = ""
+    # The key the browser signs in with. /ready probes GoTrue with it: a
+    # rotated or wrong anon key passed the startup guard (non-empty) and kept
+    # /ready green while every sign-in failed (2026-09-04 audit, S-7).
+    supabase_anon_key: str = ""
 
 
 def version_payload(deps: GatewayHealthDependencies) -> dict[str, Any]:
@@ -106,6 +111,35 @@ async def probe_supabase_readiness(deps: GatewayHealthDependencies) -> str:
         return f"unreachable:{type(exc).__name__}"
 
 
+async def probe_gotrue_readiness(deps: GatewayHealthDependencies) -> str:
+    """Can a browser holding our anon key talk to Supabase Auth?
+
+    ``GET /auth/v1/settings`` is the public endpoint every sign-in page
+    hits; GoTrue answers 401 to a wrong or rotated anon key. PostgREST
+    being reachable with the service key says nothing about that.
+    """
+    if not (deps.supabase_url and deps.supabase_anon_key):
+        return "initializing"
+    try:
+        client = deps.get_http_client()
+        probe = await client.get(
+            f"{deps.supabase_url}/auth/v1/settings",
+            headers={"apikey": deps.supabase_anon_key},
+            timeout=3.0,
+        )
+        if 200 <= probe.status_code < 300:
+            return "ok"
+        return f"error:{probe.status_code}"
+    except Exception as exc:
+        deps.gateway_log(
+            logging.WARNING,
+            "gotrue_readiness_probe_unreachable",
+            error_type=type(exc).__name__,
+            error=str(exc)[:300],
+        )
+        return f"unreachable:{type(exc).__name__}"
+
+
 async def ingest_client_error(request: Request, *, deps: GatewayHealthDependencies) -> JSONResponse:
     try:
         body = await request.json()
@@ -172,13 +206,22 @@ def register_gateway_health_routes(
     async def ready_route() -> JSONResponse:
         deps = deps_factory()
         base = health_base_payload(deps)
-        supabase_status = await probe_supabase_readiness(deps)
+        supabase_status, auth_status = await asyncio.gather(
+            probe_supabase_readiness(deps), probe_gotrue_readiness(deps)
+        )
         base["supabaseStatus"] = supabase_status
-        if supabase_status != "ok":
-            state = "initializing" if supabase_status == "initializing" else "degraded"
+        base["authStatus"] = auth_status
+        degraded = [
+            name
+            for name, status in (("supabase", supabase_status), ("auth", auth_status))
+            if status != "ok"
+        ]
+        if degraded:
+            statuses = {supabase_status, auth_status}
+            state = "initializing" if statuses <= {"ok", "initializing"} else "degraded"
             return JSONResponse(
                 status_code=503,
-                content={"ok": False, "degraded": ["supabase"], **base, "readinessState": state},
+                content={"ok": False, "degraded": degraded, **base, "readinessState": state},
             )
         return JSONResponse(content={"ok": True, **base, "readinessState": "healthy"})
 
