@@ -2464,17 +2464,36 @@ export const AgentChatAPI = {
       editEntityId?: string;
     }>;
   }): Promise<{ response: AgentMessage; conversationId: string }> => {
-    const payload = await fetchApi<{ response: AgentMessage; conversation_id?: string }>(
-      `/api/projects/${projectId}/chat`,
-      {
+    // A turn runs the whole agent loop on the runtime (44-117 s live on
+    // 2026-09-04). One long POST does not survive that: the edge closes the
+    // idle request near 100 s and the browser re-sends it, which collides
+    // with its own pending idempotency row (`idempotent_request_pending`).
+    // So: start the turn (202 + id), then poll it until it lands.
+    let started: ChatTurnStatus;
+    try {
+      started = await fetchApi<ChatTurnStatus>(`/api/projects/${projectId}/chat/turns`, {
         method: 'POST',
         body: JSON.stringify(data),
-        timeoutMs: CHAT_FETCH_TIMEOUT_MS,
-      },
-    );
+      });
+    } catch (error) {
+      // A runtime still on the previous image has no turns route; fall back
+      // to the synchronous send so a rollout never strands a message.
+      if (error instanceof ApiProblemError && (error.status === 404 || error.status === 405)) {
+        const payload = await fetchApi<{ response: AgentMessage; conversation_id?: string }>(
+          `/api/projects/${projectId}/chat`,
+          { method: 'POST', body: JSON.stringify(data), timeoutMs: CHAT_FETCH_TIMEOUT_MS },
+        );
+        return {
+          response: normalizeAgentMessage(payload.response),
+          conversationId: payload.conversation_id || data.conversationId || '',
+        };
+      }
+      throw error;
+    }
+    const turn = await waitForChatTurn(projectId, started);
     return {
-      response: normalizeAgentMessage(payload.response),
-      conversationId: payload.conversation_id || data.conversationId || '',
+      response: normalizeAgentMessage(turn.response as AgentMessage),
+      conversationId: turn.conversation_id || data.conversationId || '',
     };
   },
 
@@ -3003,6 +3022,58 @@ export const wsService = new WebSocketService();
 // ============================================================================
 // Export all APIs
 // ============================================================================
+
+export interface ChatTurnStatus {
+  turn_id: string;
+  conversation_id: string;
+  status: 'running' | 'complete' | 'failed';
+  elapsed_seconds?: number;
+  response?: unknown;
+  error?: { error?: string; detail?: string; recovery?: string };
+}
+
+/** How often the Studio asks the runtime whether a chat turn has landed. */
+export const CHAT_TURN_POLL_INTERVAL_MS = 2_000;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Poll a started chat turn until it completes, fails, or the overall chat
+ * deadline passes. A 404 from the poll means the runtime restarted and lost
+ * the turn table; the reply may still be in the conversation history.
+ */
+export async function waitForChatTurn(
+  projectId: string,
+  started: ChatTurnStatus,
+  deadlineMs: number = CHAT_FETCH_TIMEOUT_MS,
+): Promise<ChatTurnStatus> {
+  const startedAt = Date.now();
+  let current = started;
+  while (current.status === 'running') {
+    if (Date.now() - startedAt > deadlineMs) {
+      throw new Error(`Morpheus is still working after ${Math.round(deadlineMs / 1000)}s. The reply will appear in the conversation when it lands.`);
+    }
+    await sleep(CHAT_TURN_POLL_INTERVAL_MS);
+    try {
+      current = await fetchApi<ChatTurnStatus>(
+        `/api/projects/${projectId}/chat/turns/${encodeURIComponent(started.turn_id)}`,
+        { method: 'GET' },
+      );
+    } catch (error) {
+      if (error instanceof ApiProblemError && error.status === 404) {
+        throw new Error('The Morpheus runtime restarted while working on this message. Reload the conversation to see whether the reply landed.');
+      }
+      throw error;
+    }
+  }
+  if (current.status === 'failed') {
+    const detail = current.error?.detail || current.error?.error || 'Agent failed';
+    throw new Error(detail);
+  }
+  return current;
+}
 
 export const API = {
   workspace: WorkspaceAPI,
