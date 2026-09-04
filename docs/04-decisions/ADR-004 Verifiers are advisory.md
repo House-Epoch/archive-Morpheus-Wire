@@ -27,4 +27,4 @@ later still showed 50 % of video jobs in error for the same reason.
   per attempt budget, then deliver.
 - The circuit breaker fires only on repeated crashes.
 
-Related: [[Reliability Contract]] rule 2 · [[Media Layer]]
+Related: [[Reliability Contract]] rule 2 · [[Media Layer]] · [[ADR-009 Director agents steer prompts on the Morpheus side]]
