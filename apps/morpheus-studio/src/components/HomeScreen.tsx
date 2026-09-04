@@ -840,7 +840,12 @@ export function HomeScreen() {
   const sortedProjects = useMemo(
     () =>
       [...displayProjects].sort(
-        (left, right) => projectTime(right.createdAt) - projectTime(left.createdAt),
+        // The bridge's default is updated descending. Retain that contract in
+        // the directory instead of silently restoring creation ordering after
+        // the response reaches the client.
+        (left, right) =>
+          projectTime(right.updatedAt) - projectTime(left.updatedAt) ||
+          projectTime(right.createdAt) - projectTime(left.createdAt),
       ),
     [displayProjects],
   );

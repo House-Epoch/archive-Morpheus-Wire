@@ -433,6 +433,10 @@ function StudioRuntime({
   // URL dropped the recipient on the home directory (or into their own
   // last-open project).
   const deepLinkProjectIdRef = useRef<string | null>(readProjectIdFromLocation());
+  // A Studio entry is a navigation destination, not an instruction to resume
+  // whichever workspace happened to be persisted by a prior browser session.
+  // Explicit ?project= links are handled separately below.
+  const isInitialStudioEntryRef = useRef(true);
   const showNavigation = true;
 
   useEffect(() => {
@@ -532,6 +536,18 @@ function StudioRuntime({
           }
           // Unknown id (deleted project, foreign link) or select failed —
           // fall through to the normal flow rather than dead-ending.
+        }
+
+        if (isInitialStudioEntryRef.current) {
+          isInitialStudioEntryRef.current = false;
+          // First arrival always lands on the Studio directory. Persisted
+          // state is useful while working inside a tab, but it is never an
+          // authority to reopen a project on a fresh app entry.
+          if (currentProjectId || currentView !== 'home') {
+            selectProject(null);
+            setCurrentView('home');
+          }
+          return;
         }
 
         const persistedStillValid = currentProjectId
