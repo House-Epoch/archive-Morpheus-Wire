@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import { Check, ChevronDown, X, XCircle } from 'lucide-react';
 import { useMorpheusStore } from '../store';
 import type { AgentApprovalPlan } from '../types';
@@ -22,8 +22,8 @@ const KIND_WORDS: Record<string, [string, string]> = {
   panel: ['panel', 'panels'],
   page: ['page', 'pages'],
   clip: ['video clip', 'video clips'],
-  reference: ['character or set look', 'character and set looks'],
-  entity: ['character or set look', 'character and set looks'],
+  reference: ['reference photo', 'reference photos'],
+  entity: ['reference photo', 'reference photos'],
   picture: ['image', 'images'],
 };
 
@@ -156,7 +156,7 @@ export function MorpheusAgreementForm({
   const form = plan.form;
   const charges = form?.charges;
   const jobCredits = charges?.jobs?.credits_billed ?? plan.cost?.credits_billed ?? 0;
-  const mediaDisplay = charges?.jobs?.display || (jobCredits ? `about ${jobCredits} credits` : 'estimated at today’s rates');
+  const mediaDisplay = charges?.jobs?.display || (jobCredits ? `about ${jobCredits} credits` : 'estimated at todayâ€™s rates');
   const llmDisplay = charges?.rewrites?.display || 'billed as used';
   const totalDisplay = charges?.display_total || `${mediaDisplay} + writing`;
   const itemCount = groups.reduce((sum, group) => sum + group.ids.length, 0);
@@ -271,10 +271,10 @@ export function MorpheusAgreementForm({
         {chargesOpen && (
           <ul className="morpheus-agreement-detail">
             <li>
-              Pictures and video are priced at today’s rates for
+              Pictures and video are priced at todayâ€™s rates for
               {charges?.jobs?.order ? ` ${charges.jobs.order}` : ' this order'}
               {charges?.jobs?.lines?.length
-                ? ` (${charges.jobs.lines.map((line) => `${line.label || line.stage} ×${line.count || 0}`).join(', ')})`
+                ? ` (${charges.jobs.lines.map((line) => `${line.label || line.stage} Ã—${line.count || 0}`).join(', ')})`
                 : ''}
               . This is the most it can cost, not the final bill.
             </li>
