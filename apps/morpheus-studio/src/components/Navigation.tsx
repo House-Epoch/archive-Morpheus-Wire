@@ -337,7 +337,14 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const continueGate = showProjectChrome
     ? getContinueGate(currentProject?.status, shellExecution)
     : null;
+  // A comic reaches timeline_review with executable page packages, not
+  // selected film-frame sets. Requiring the latter left the visible framing
+  // approval permanently disabled at 0/N pages despite a valid Story Atom
+  // page handoff.
+  const isComicProject = currentProject?.projectScopes?.includes('comic')
+    || currentProject?.projectScope === 'comic';
   const finalFramesReady = currentProject?.status !== 'timeline_review'
+    || isComicProject
     || (beatFrameSets.length > 0 && beatFrameSets.every((beatSet) => beatSet.ready && Boolean(beatSet.selectedFrameId)));
   const continueDisabled = showExportAction
     ? true
