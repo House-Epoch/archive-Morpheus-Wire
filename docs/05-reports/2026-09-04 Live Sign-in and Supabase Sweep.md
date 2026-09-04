@@ -118,9 +118,24 @@ plan runs in each running sidecar. Threads doing that hold the GIL, so even
    workspace open. Required by [[Definition of Done]], [[Deploy]] and
    `AGENTS.md` rule 6 before a deploy is called done.
 
-## Open
+## After the deploy (PR #634 → `e677a398`, web and worker `SUCCESS` 04:55 UTC)
 
-- Verify after deploy with the probe; record its JSON here.
+`python scripts/post_deploy_probe.py --samples 5 --lines 800` → **PASS**.
+
+| Check | Before (deploy `8a7d50bd`) | After (`e677a398`) |
+|---|---|---|
+| `/ready` p95 | 3.8 s first sample; probe p95 21.6 s | 830 ms |
+| `/version` p95 | 5–6 s | 578 ms |
+| `/auth/config` p95 | 2.4 s | 583 ms |
+| `/auth/lookup` p95 | 10–13 s (8 concurrent: p50 10.7 s) | 675 ms |
+| `event_loop_stall` in the scanned window | 205 in 2 000 lines, 74 `web-gateway` | **0** in 423 fresh lines |
+| Playwright live smoke | login ok; **workspace open timed out at 75 s** | login 24.7 s, workspace open 24.8 s, agent panel 36.6 s: **3 passed** |
+| Standalone proof script, first project open | failed at 92.5 s | loading splash gone at **7.3 s**, agent panel visible |
+
+Same Supabase, same data, same account; the only change is the gateway no
+longer starving its own loop.
+
+## Open
 - The worker's `token_usage` insert that carried a user id as `project_id`
   (one lost cost row) needs its call site found.
 - `owner_user_id` NULL on 144 projects and the 58k unattributed
