@@ -34,6 +34,7 @@ from core.logging import log_event
 _REPO_ROOT = str(Path(__file__).resolve().parent.parent)
 _MAX_THREADS_LOGGED = 6
 _MAX_FRAMES_PER_THREAD = 8
+_MAX_OUTER_FRAMES = 3
 _DEFAULT_INTERVAL_S = 0.5
 _DEFAULT_THRESHOLD_S = 1.0
 _MIN_SECONDS_BETWEEN_REPORTS = 5.0
@@ -52,14 +53,24 @@ def _cpu_seconds() -> float:
 
 
 def _repo_frames(frame: Any) -> list[str]:
-    """The innermost repo frames of one thread, innermost first."""
-    rows: list[str] = []
-    for filename, lineno, name, _line in reversed(traceback.extract_stack(frame)):
-        if filename.startswith(_REPO_ROOT) and "site-packages" not in filename:
-            rows.append(f"{os.path.relpath(filename, _REPO_ROOT)}:{lineno} {name}")
-            if len(rows) >= _MAX_FRAMES_PER_THREAD:
-                break
-    return rows
+    """One thread's repo frames: the innermost few, then the outermost few.
+
+    The innermost frames name the blocking call; the outermost name the
+    request handler or job that reached it. Live 2026-09-04 the report
+    stopped at ``resolve_bindings`` eight frames deep and never showed which
+    gateway route was paying for it, so the outer frames are kept too,
+    separated by ``…`` when the stack was cut.
+    """
+    repo = [
+        f"{os.path.relpath(filename, _REPO_ROOT)}:{lineno} {name}"
+        for filename, lineno, name, _line in traceback.extract_stack(frame)
+        if filename.startswith(_REPO_ROOT) and "site-packages" not in filename
+    ]
+    if len(repo) <= _MAX_FRAMES_PER_THREAD + _MAX_OUTER_FRAMES:
+        return list(reversed(repo))
+    inner = list(reversed(repo[-_MAX_FRAMES_PER_THREAD:]))
+    outer = list(reversed(repo[:_MAX_OUTER_FRAMES]))
+    return [*inner, "…", *outer]
 
 
 def sample_threads(loop_thread_ident: int | None) -> list[dict[str, Any]]:

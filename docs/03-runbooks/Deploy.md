@@ -51,6 +51,39 @@ together (a revision split strands queued jobs). Schema: forward-only; disable
 the new code path by configuration and ship a corrective migration. Never run a
 destructive global cleanup as a rollback.
 
+## Post-deploy probe (required, before anything else is called done)
+
+Run from the repo root once both services show `SUCCESS`:
+
+```
+python scripts/post_deploy_probe.py
+```
+
+It fails closed on any of three facts, and writes `output/post_deploy_probe.json`:
+
+1. **Gateway latency** — `/ready`, `/version`, `/auth/config`, `/auth/lookup`
+   sampled five times each; p95 must be under 1500 ms and every answer 200.
+   These routes do no work, so slowness here is a blocked or starved event
+   loop, which Studio shows as "We couldn't reach the sign-in service" or a
+   workspace that times out after 75 s.
+2. **Event-loop stalls** — `railway logs --service web` scanned for
+   `event_loop_stall`, grouped by service and diagnosis, top blocking frames
+   printed. Zero `web-gateway` stalls allowed; `runtime` (sidecar) stalls are
+   reported and must be explained in the deploy note.
+3. **Live sign-in and workspace open** — the repo's Playwright smoke
+   (`apps/morpheus-studio/e2e/smoke.spec.ts`, live-stack tests) against the
+   deployed URL with the test account from `.env.local`
+   (`TEST_ACCOUNT_USER` / `TEST_ACCOUNT_PASSWORD`, passed to the browser
+   process through its environment, never printed). Signs in, lists projects,
+   opens the first workspace inside the Studio's own 75 s budget, finds the
+   agent panel, signs out.
+
+Why this exists: on 2026-09-02 and again on 2026-09-04 both Railway services
+were `SUCCESS`, `/ready` was 200, and the site was unusable — sign-in
+"failed to fetch", workspace open timed out — because request paths opened
+Story Atom graphs on or beside the gateway loop. The probe turns that into a
+red exit code instead of a user report. See [[Incident Playbook]].
+
 ## Canary after deploy
 
 Create a labelled test project (short film, small frame budget) as a staff

@@ -29,6 +29,8 @@ current — they are what the next person reads first.
 - [x] PR #626 merged 2026-09-03 15:59 UTC (`cacd8d46`); both Railway services `SUCCESS`, `/ready` 200, `/version` commit and pin match
 - [ ] Production test junk removed (cleanup SQL in [[2026-09-03 Cleanup Report]]) — owner's call
 - [x] First live canary after deploy: outline → references → script → frames → video → export, attempt 1 throughout — [[2026-09-03 Live Canary]]
+- [x] Post-deploy probe exists and is required by [[Definition of Done]] and [[Deploy]]: `scripts/post_deploy_probe.py` (gateway latency, `event_loop_stall` scan, Playwright live sign-in + workspace open) — added after the 2026-09-04 workspace timeouts, [[2026-09-04 Live Sign-in and Supabase Sweep]]
+- [ ] Every deploy note from 2026-09-04 on quotes `output/post_deploy_probe.json`
 
 ## WP-1 Derived status and terminal classes — Status: not started · [[WP-1 Derived Status and Terminal Classes]]
 

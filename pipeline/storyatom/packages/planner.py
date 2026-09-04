@@ -228,6 +228,40 @@ def plan_packages(
     force: bool = False,
     include_parent_dependencies: bool = True,
 ) -> list[PlannedItem]:
+    """Plan every package once, under one graph read scope.
+
+    Binding resolution recovers clip requirements from the authored graph per
+    package (``graph_recovery.authored_frame_facts``). Without a scope that
+    reopened the Story Atom handle for each of ~40 clips on every plan, on
+    the gateway, in every sidecar and on the worker (2026-09-04). The scope
+    makes the plan one open; a caller already inside a scope is unaffected.
+    """
+    from pipeline.storyatom.v15_graph import story_atom_graph_read_scope
+
+    with story_atom_graph_read_scope():
+        return _plan_packages(
+            project_dir,
+            registry,
+            kinds=kinds,
+            only=only,
+            state=state,
+            gate_required=gate_required,
+            force=force,
+            include_parent_dependencies=include_parent_dependencies,
+        )
+
+
+def _plan_packages(
+    project_dir: Path | str,
+    registry: PackageRegistry,
+    *,
+    kinds: Iterable[str] | None = None,
+    only: Iterable[str] | None = None,
+    state: dict[str, Any] | None = None,
+    gate_required: bool = False,
+    force: bool = False,
+    include_parent_dependencies: bool = True,
+) -> list[PlannedItem]:
     root = Path(project_dir)
     production = state if state is not None else load_production_state(root)
     wanted = set(kinds) if kinds is not None else None

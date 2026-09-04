@@ -1716,7 +1716,34 @@ def _resolve_style(project_dir: Path, production: dict[str, Any]) -> tuple[str, 
 
 
 def open_story_atom_graph(project_dir: Path | str) -> StoryAtomGraph:
-    return StoryAtomGraph.open(project_dir)
+    """Open the project's Story Atom handle, once per composite read.
+
+    ``load_project_graph`` already reuses the decoded graph inside
+    :func:`pipeline.storyatom.v15_graph.story_atom_graph_read_scope`, but
+    ``StoryAtomGraph.open`` also walks the sandbox directory, parses the
+    production state (megabytes on a mature title) and reconciles dialogue
+    audits. Clip binding recovery opens the handle once per package, so one
+    status derivation on the live gateway reopened it ~30 times per project,
+    per card, per workspace open; the loop watchdog logged the pod
+    GIL-starved and Studio timed out at 75 s (2026-09-04). Inside a read
+    scope the same handle is returned; outside one every call is fresh.
+    """
+    from pipeline.storyatom.v15_graph import _GRAPH_READ_SCOPE_CACHE
+
+    cache = _GRAPH_READ_SCOPE_CACHE.get()
+    if cache is None:
+        return StoryAtomGraph.open(project_dir)
+    key = f"{_HANDLE_CACHE_PREFIX}{Path(project_dir).resolve()}"
+    cached = cache.get(key)
+    if isinstance(cached, StoryAtomGraph):
+        return cached
+    handle = StoryAtomGraph.open(project_dir)
+    cache[key] = handle  # type: ignore[assignment] - the scope dict is a per-read scratch map
+    return handle
+
+
+#: Scope-cache key prefix for opened handles (the same dict holds decoded graphs by sandbox path).
+_HANDLE_CACHE_PREFIX = "handle::"
 
 
 __all__ = [

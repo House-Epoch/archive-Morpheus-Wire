@@ -26,8 +26,14 @@ The [[Developer Checklist]] applies these criteria to each work package.
    `database` are green on the PR. A red job is not "unrelated" until the
    failing node-id set is diffed against `main` and the difference is empty.
 
-3. **It is proven live, on a canary, with recorded evidence.** For anything
-   that touches the pipeline, gates, spend, storage or the worker:
+3. **It is proven live, on a canary, with recorded evidence.** For every
+   deploy, first: `python scripts/post_deploy_probe.py` passes (gateway p95
+   under budget, zero `web-gateway` event-loop stalls, Playwright live smoke
+   signed in and opened a workspace with the test account) and its
+   `output/post_deploy_probe.json` is quoted in the PR or deploy note. Both
+   Railway services `SUCCESS` and `/ready` 200 are not evidence of a usable
+   site ([[Deploy]] § Post-deploy probe). Then, for anything that touches the
+   pipeline, gates, spend, storage or the worker:
    - a labelled test project on the owner's account runs the stages the change
      touches; the run is watched with the read-only queries in
      [[Supabase Read-only Queries]];
