@@ -34,11 +34,20 @@ from storyatom.config import MODEL_TIERS, Config
 PROVIDERS_REJECTING_IMAGES: frozenset[str] = frozenset({"deepseek"})
 
 # Chrono is the only agent that may leave the wave-spec tier: OpenAI Sol first,
-# then a recorded Grok 4.6 xhigh call if that API does not return an answer.
+# then a recorded Grok 4.6 call if that API does not return an answer.
 # Other agents still fail closed on their named provider.
+#
+# The fallback runs at xAI's documented production default, `high`. `xhigh`
+# could not finish a feature-length index inside the nine-minute window, but
+# `low` under-answers it: live 2026-09-04 (Morpheus Wire, "The Orchid and the
+# Florist", an 8,000-word source) Sol timed out at 540 s, grok-4.6 low spent
+# 378 reasoning tokens, wrote five `chr_` events for the whole story with
+# `has_more: true`, and left 100+ speech tags placed on no happening. The
+# outline shipped as a five-moment film. High is the level that reads the
+# whole source before it answers.
 CHRONO_OPENAI_EFFORT = "medium"
 CHRONO_FALLBACK_MODEL = "grok-4.6"
-CHRONO_FALLBACK_EFFORT = "low"
+CHRONO_FALLBACK_EFFORT = "high"
 # Chrono authors the whole chronological index in one large reasoning call.
 # Three short transport attempts repeatedly discard legitimate provider work at
 # the 180-second boundary.  Give each provider lane one bounded, continuous
@@ -533,7 +542,7 @@ async def chat_json_chrono(
     images: list[tuple[Path, str]] | None = None,
     retry: RetryPolicy = DEFAULT_RETRY,
 ) -> LlmResult:
-    """Chrono: OpenAI Sol medium, then Grok 4.6 xhigh if that API fails."""
+    """Chrono: OpenAI Sol medium, then Grok 4.6 high if that API fails."""
     cfg = pool.config
     chrono_retry = replace(retry, attempts=1)
     openai_key = (getattr(cfg, "openai_api", None) or "").strip()
