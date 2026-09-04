@@ -63,6 +63,7 @@ class AgentSpec:
     patches_field: str | None
     emits: str
     chunk_handoff: str = HANDOFF_NONE
+    reasoning_effort: str | None = None
 
     @property
     def runs_chained(self) -> bool:
@@ -81,7 +82,8 @@ class AgentSpec:
 
 def _spec(name, wave, kind, namespaces, load_bearing, *, fanout=FANOUT_NONE,
           fanout_over=None, roster_emits=None, roster_unit=None,
-          scope_sensitive=False, patches_field=None, chunk_handoff=HANDOFF_NONE):
+          scope_sensitive=False, patches_field=None, chunk_handoff=HANDOFF_NONE,
+          model=None, reasoning_effort=None):
     if (fanout == FANOUT_ROSTER_THEN_EACH) != (roster_emits is not None):
         raise ValueError(f"{name}: roster_emits must be set exactly for roster_then_each")
     if roster_emits is not None and roster_emits not in ROSTER_SHAPES:
@@ -94,13 +96,14 @@ def _spec(name, wave, kind, namespaces, load_bearing, *, fanout=FANOUT_NONE,
         raise ValueError(f"{name}: only per-chunk fanout may declare a handoff")
     return AgentSpec(
         name=name, wave=wave, kind=kind, namespaces=namespaces,
-        model="deepseek-v4" if wave in DEEPSEEK_WAVES else "grok-4.3",
+        model=model or ("deepseek-v4" if wave in DEEPSEEK_WAVES else "grok-4.3"),
         fanout=fanout, fanout_over=fanout_over, roster_emits=roster_emits,
         roster_unit=roster_unit, load_bearing=load_bearing,
         scope_sensitive=scope_sensitive, freedom_gated=wave == GATED_WAVE,
         reads_images=wave in IMAGE_WAVES, patches_field=patches_field,
         emits=PATCHES if (wave == PATCH_WAVE or patches_field is not None) else NODES,
         chunk_handoff=chunk_handoff,
+        reasoning_effort=reasoning_effort,
     )
 
 _VIDEO_CONTEXT = (
@@ -110,7 +113,7 @@ _VIDEO_CONTEXT = (
 )
 
 _TABLE = (
-    _spec("expand_prompt_agent","0.5","compose",("exp_",),(SOURCE,)),
+    _spec("expand_prompt_agent","0.5","compose",("exp_",),(SOURCE,),model="openai-sol",reasoning_effort="high"),
     _spec("synopsis_agent","1","interpret",("syn_",),(SOURCE,"exp_")),
     _spec("aesthetic_agent","1","interpret",("aes_",),(SOURCE,"exp_")),
     _spec("visuals_agent","1","interpret",("vis_",),(SOURCE,"exp_")),

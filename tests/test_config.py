@@ -51,11 +51,15 @@ def make_config(**overrides: object) -> Config:
 
 
 class ModelMapTests(unittest.TestCase):
-    def test_map_resolves_both_tiers(self) -> None:
+    def test_map_resolves_all_tiers(self) -> None:
         cfg = make_config()
         self.assertEqual(
             cfg.model_map,
-            {"grok-4.3": "grok-4.3", "deepseek-v4": "deepseek-v4-flash"},
+            {
+                "grok-4.3": "grok-4.3",
+                "deepseek-v4": "deepseek-v4-flash",
+                "openai-sol": "gpt-5.6-sol",
+            },
         )
         self.assertEqual(set(cfg.model_map), set(MODEL_TIERS))
 
@@ -180,6 +184,14 @@ class OpenAIConfigTests(unittest.TestCase):
             self.assertEqual(load_config().openai_api, "sk-named")
         with mock.patch.dict(os.environ, {}, clear=True):
             self.assertEqual(load_config().openai_api, "")
+
+    def test_openai_sol_tier_uses_the_openai_settings(self) -> None:
+        cfg = make_config(openai_api="sk-sol", openai_model="gpt-5.6-sol")
+        settings = cfg.provider_settings("openai-sol")
+        self.assertEqual(settings.provider, "openai")
+        self.assertEqual(settings.model, "gpt-5.6-sol")
+        self.assertEqual(settings.api_key, "sk-sol")
+        self.assertEqual(settings.api_key_env, "OPENAI_API")
 
 
 if __name__ == "__main__":

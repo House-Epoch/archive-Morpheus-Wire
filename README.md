@@ -436,11 +436,13 @@ deciding.
 ## Model assignment
 
 **Strong where it is irreversible, cheap where it is constrained.** `AgentSpec.model` is
-`deepseek-v4` if and only if the wave is in `DEEPSEEK_WAVES` (`5`, `6`); every other row is
-`grok-4.3`. That includes wave 3.2.
+`openai-sol` only for `expand_prompt_agent`, `deepseek-v4` for waves in
+`DEEPSEEK_WAVES` (`5`, `6`), and `grok-4.3` for every other row. Wave 0.5 requests
+OpenAI Sol at high reasoning effort; no other agent receives that override.
 
 | Wave | Agents | Tier | Notes |
 |---|---|---|---|
+| 0.5 | expand_prompt | **openai-sol** | `gpt-5.6-sol`, high reasoning; optional and STRICT-bypassed |
 | 1 | synopsis · aesthetic · visuals · cultures · species | grok-4.3 | irreversible ground; reads images |
 | 2 | cast · location · prop | grok-4.3 | declaration is permanent; reads images |
 | 2.2 | body_roster | grok-4.3 | `xtr_` / `crd_`; last intake-image wave |
@@ -493,7 +495,7 @@ pixels are not canonical graph truth.
 This is also why the two DeepSeek waves are safe: DeepSeek rejects image parts outright, and
 both sit well past the last wave that reads an intake image.
 
-A model tier is a name, not a model id. `AgentSpec.model` carries `grok-4.3` or `deepseek-v4`
+A model tier is a name, not a model id. `AgentSpec.model` carries `openai-sol`, `grok-4.3`, or `deepseek-v4`
 and config resolves it to whatever is currently serving that tier, so retiring a model is one
 env var rather than an edit to thirty-five agent specs.
 
@@ -513,7 +515,8 @@ The runtime is **Python** (`requirements.txt`: FastAPI, uvicorn, httpx, pydantic
 
 Required env keys:
 
-- `XAI_API_KEY` — every wave `agents_for` actually dispatches except 5 and 6 (`XAI_MODEL=grok-4.3`)
+- `OPENAI_API` (or `OPENAI_API_KEY`) — wave 0.5 when `expand_prompt_agent` dispatches (`OPENAI_MODEL=gpt-5.6-sol`)
+- `XAI_API_KEY` — every dispatched agent except wave 0.5 and waves 5–6 (`XAI_MODEL=grok-4.3`)
 - `DEEPSEEK_API` — waves 5 and 6 (`DEEPSEEK_MODEL=deepseek-v4-flash`)
 
 A missing key stops the run before the first call, naming the variable to set. v1 fell back
