@@ -7,6 +7,7 @@ import pytest
 from pipeline.ensemble.spec import GATE_CONTRACTS
 from web.sidecar_approval_gates import (
     APPROVAL_KEY_BY_GATE,
+    CheckpointStateSyncError,
     apply_gate_approval,
     approval_key,
     approval_keys_to_revoke,
@@ -190,21 +191,42 @@ async def test_sync_checkpoint_state_to_supabase_updates_persistence() -> None:
 
 
 @pytest.mark.asyncio
-async def test_sync_checkpoint_state_to_supabase_logs_failures() -> None:
+async def test_sync_checkpoint_state_to_supabase_logs_and_raises_on_failure() -> None:
+    """A failed durable write must stop the caller from spawning the paid job.
+
+    It used to be logged at WARNING and swallowed; the job ran, the next pod
+    re-read the durable row and re-offered the gate (audit D-4).
+    """
     logs: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
 
     class FailingPersistence:
         async def update_user_project_checkpoint_state(self, *_args: Any, **_kwargs: Any) -> None:
             raise RuntimeError("boom")
 
-    await sync_checkpoint_state_to_supabase(
-        "project_1",
-        None,
-        current_gate=None,
-        persistence=FailingPersistence(),
-        log_exception=lambda *args, **kwargs: logs.append((args, kwargs)),
-    )
+    with pytest.raises(CheckpointStateSyncError):
+        await sync_checkpoint_state_to_supabase(
+            "project_1",
+            None,
+            current_gate=None,
+            persistence=FailingPersistence(),
+            log_exception=lambda *args, **kwargs: logs.append((args, kwargs)),
+        )
 
     assert logs[0][0][0:2] == ("SupabasePersistence", "checkpoint_state_sync_failed")
     assert logs[0][1]["project_id"] == "project_1"
-    assert logs[0][1]["current_gate"] is None
+
+
+@pytest.mark.asyncio
+async def test_sync_checkpoint_state_without_persistence_raises_unless_offline_is_allowed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("MORPHEUSWIRE_ALLOW_UNCONFIGURED_SUPABASE", raising=False)
+    with pytest.raises(CheckpointStateSyncError):
+        await sync_checkpoint_state_to_supabase(
+            "project_1", {}, current_gate=None, persistence=None, log_exception=lambda *a, **k: None
+        )
+
+    monkeypatch.setenv("MORPHEUSWIRE_ALLOW_UNCONFIGURED_SUPABASE", "1")
+    await sync_checkpoint_state_to_supabase(
+        "project_1", {}, current_gate=None, persistence=None, log_exception=lambda *a, **k: None
+    )

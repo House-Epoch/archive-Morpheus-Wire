@@ -150,10 +150,23 @@ class SidecarApprovalRuntime:
         *,
         current_gate: str | None,
     ) -> None:
-        await _approval_gates.sync_checkpoint_state_to_supabase(
-            project_id,
-            approvals,
-            current_gate=current_gate,
-            persistence=self.get_projects_persistence(self.get_http_client()),
-            log_exception=self.log_exception,
-        )
+        try:
+            await _approval_gates.sync_checkpoint_state_to_supabase(
+                project_id,
+                approvals,
+                current_gate=current_gate,
+                persistence=self.get_projects_persistence(self.get_http_client()),
+                log_exception=self.log_exception,
+            )
+        except _approval_gates.CheckpointStateSyncError as exc:
+            # Approvals are durable rows (Reliability Contract rule 9). The
+            # local file is written already; the durable row is not, so the
+            # paid job this approval unlocks must not start. Retryable.
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "Could not persist the gate approval; no job was started. "
+                    "Retry the approval."
+                ),
+                headers={"Retry-After": "5"},
+            ) from exc

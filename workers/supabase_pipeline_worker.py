@@ -137,6 +137,14 @@ WORKER_SHUTDOWN_DRAIN_TIMEOUT_SECONDS = max(
     1.0,
     float(os.getenv("MORPHEUSWIRE_WORKER_SHUTDOWN_DRAIN_TIMEOUT_SECONDS") or "15"),
 )
+# How long the run body waits for an in-progress user Stop (terminate, tree
+# sync, terminal transition, hold settlement) to finish before cancelling the
+# watcher that is applying it. Long enough for a checkpoint sync; bounded so
+# a wedged Supabase PATCH cannot pin the slot.
+WORKER_USER_STOP_FINALIZE_TIMEOUT_SECONDS = max(
+    5.0,
+    float(os.getenv("MORPHEUSWIRE_WORKER_USER_STOP_FINALIZE_TIMEOUT_SECONDS") or "120"),
+)
 WORKER_SUPABASE_TRANSIENT_RETRIES = max(
     1,
     int(os.getenv("MORPHEUSWIRE_WORKER_SUPABASE_TRANSIENT_RETRIES") or "3"),
@@ -1346,6 +1354,26 @@ async def repair_wedged_cancel_requested_jobs(persistence) -> int:
                         "mediaStyleHoldReleased": True,
                     }
                 )
+        # Settle the credit hold before the row goes terminal. The sweeper
+        # used to finalize every wedged cancel to `error` without touching
+        # `economy_hold_id`, so each one kept its credits at 'held' forever
+        # (2026-09-04 Production Audit, D-21 / D-3). Charge only durable
+        # output, release the rest; failures are logged and recorded on the
+        # row so a later reconciliation can find them.
+        sweeper_hold_id = str(payload.get("economy_hold_id") or "").strip()
+        if (
+            sweeper_hold_id
+            and str(payload.get("media_style_mutation_state") or "") != "hold_release_recovery"
+        ):
+            await _settle_cancelled_job_hold(
+                sweeper_hold_id,
+                project_id,
+                job_key,
+                None,
+                expected_authoring_revision=_job_expected_authoring_revision(row) or "",
+            )
+            finalize_payload["cancel_hold_settlement_attempted_by"] = WORKER_NAME
+            finalize_payload["cancel_hold_settlement_attempted_at"] = now_iso
         try:
             recover_stale = getattr(
                 persistence, "recover_stale_pipeline_claim", None
@@ -10207,7 +10235,13 @@ async def _run_claimed_job_body(
                     "--job-key", job_key,
                     "--output", str(test_report_path),
                 ]
-                proc_test_report = subprocess.run(
+                # Off the event loop: a blocking subprocess.run here froze
+                # every other slot's 2 s heartbeat and cancel watch for up to
+                # five minutes, long enough for the claim RPC to reclaim the
+                # sibling rows to another pod while their subprocesses kept
+                # spending here (2026-09-04 Production Audit, D-22).
+                proc_test_report = await asyncio.to_thread(
+                    subprocess.run,
                     test_report_cmd,
                     capture_output=True,
                     text=True,
@@ -11349,8 +11383,24 @@ async def _run_claimed_job_body(
                     job_key=job_key,
                 )
     finally:
+        # A user Stop noticed by the cancel watcher runs terminate -> tree
+        # sync -> terminal transition -> hold settlement inside that task.
+        # The main loop returns the moment `pause_applied` flips, which used
+        # to land here and cancel the watcher mid-settlement: the row sat at
+        # cancel_requested for five minutes and the hold was never settled
+        # (2026-09-04 Production Audit, D-21). Let an in-progress stop finish
+        # (bounded) before cancelling the watcher.
+        if pause_applied and not cancel_watch_task.done():
+            with suppress(Exception, asyncio.CancelledError):
+                await asyncio.wait_for(
+                    asyncio.shield(cancel_watch_task),
+                    timeout=WORKER_USER_STOP_FINALIZE_TIMEOUT_SECONDS,
+                )
         cancel_watch_task.cancel()
-        with suppress(Exception):
+        # suppress(Exception) never caught CancelledError (a BaseException),
+        # so the cancelled watcher's CancelledError escaped the run body and
+        # the supervisor filed it unlogged.
+        with suppress(Exception, asyncio.CancelledError):
             await cancel_watch_task
         if proc.returncode is None:
             await terminate_process_tree(proc, grace_seconds=5)
