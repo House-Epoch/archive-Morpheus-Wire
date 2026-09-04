@@ -177,7 +177,23 @@ async def _overlay_worker_recovery_targets(
     workers: list[dict[str, Any]],
     project_dir: Path,
 ) -> None:
-    """Backfill exact media retry ids for terminal rows predating failedItems."""
+    """Async wrapper: one worker thread, one graph read scope."""
+    await asyncio.to_thread(
+        _story_atom_read, _overlay_worker_recovery_targets_sync, workers, project_dir
+    )
+
+
+def _overlay_worker_recovery_targets_sync(
+    workers: list[dict[str, Any]],
+    project_dir: Path,
+) -> None:
+    """Backfill exact media retry ids for terminal rows predating failedItems.
+
+    Synchronous core. Callers run it in a worker thread under an active
+    ``story_atom_graph_read_scope`` so the graph it needs is the one the rest
+    of the request already decoded (2026-09-04 Production Audit, L-1: this
+    overlay used to open the graph again, uncached, up to twice per poll).
+    """
     lanes_by_worker = {
         "reference_build": ("references",),
         "frame_generation": ("frames",),
@@ -200,7 +216,7 @@ async def _overlay_worker_recovery_targets(
     try:
         from pipeline.storyatom.recovery import reconcile_storyatom_production
 
-        recovery = await asyncio.to_thread(reconcile_storyatom_production, project_dir)
+        recovery = reconcile_storyatom_production(project_dir)
     except Exception:
         logging.getLogger(__name__).warning(
             "workspace_retry_target_reconciliation_failed",
@@ -747,8 +763,12 @@ async def _list_storage_object_keys(
 # changes when the worker moves the project, and the durable row's updated_at
 # moves with it, so a summary is reused while that stamp is unchanged and the
 # entry is young. Bounded so a wide directory cannot grow the map forever.
+# The stamp (durable updated_at + replica file mtimes) is what invalidates a
+# card; the TTL is only a backstop. It used to be 20 s, exactly the home
+# screen's poll interval, so every poll rebuilt every card cold: up to three
+# graph opens per card, 48 per page (2026-09-04 Production Audit, L-2).
 _SUMMARY_CACHE_TTL_SECONDS = max(
-    1.0, float(os.getenv("MORPHEUSWIRE_LIST_SUMMARY_CACHE_TTL_SECONDS") or "20")
+    1.0, float(os.getenv("MORPHEUSWIRE_LIST_SUMMARY_CACHE_TTL_SECONDS") or "600")
 )
 _SUMMARY_BUILD_TIMEOUT_SECONDS = max(
     0.5, float(os.getenv("MORPHEUSWIRE_LIST_SUMMARY_BUILD_TIMEOUT_SECONDS") or "4")
@@ -835,13 +855,19 @@ async def _disk_summaries_off_loop(
     semaphore = asyncio.Semaphore(_SUMMARY_BUILD_CONCURRENCY)
 
     def _build(row: dict[str, Any], project_id: str, project_dir: Path) -> dict[str, Any]:
-        summary = deps.build_project_summary_scoped(owner_user_id, project_id, user_project_row=row)
-        if isinstance(summary, dict):
-            # Whether durable Story Atom gates may correct this row is decided
-            # here, in the same thread, so the listing loop never opens a
-            # graph on the event loop (the second stall the watchdog named).
-            summary["_storyAtomActive"] = _active_story_atom_project(project_dir)
-        return summary
+        # One graph read scope per card: the summary's workspace data, its
+        # status derivation and the active-project check used to open the
+        # same graph three times (audit L-2). Nested scopes join this one.
+        def _inner() -> dict[str, Any]:
+            summary = deps.build_project_summary_scoped(owner_user_id, project_id, user_project_row=row)
+            if isinstance(summary, dict):
+                # Whether durable Story Atom gates may correct this row is decided
+                # here, in the same thread, so the listing loop never opens a
+                # graph on the event loop (the second stall the watchdog named).
+                summary["_storyAtomActive"] = _active_story_atom_project(project_dir)
+            return summary
+
+        return _story_atom_read(_inner)
 
     async def _one(row: dict[str, Any], project_dir: Path) -> None:
         project_id = str(row.get("id") or "")
@@ -2068,17 +2094,19 @@ async def bridge_project_workspace(
     project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
     await ensure_project_workspace_ready(project_id, project_dir, owner_user_id, deps=deps)
     from web.workspace_snapshot import build_workspace_snapshot
+    from web.workspace_workers import (
+        overlay_project_worker_revisions,
+        workspace_status_unavailable_worker,
+    )
 
-    snapshot = await asyncio.to_thread(build_workspace_snapshot, project_id, project_dir)
-    if not isinstance(snapshot, dict):
-        return snapshot
-    durable_row: dict[str, Any] | None = None
-    try:
-        # Approval writes and workspace opens can be back-to-back. This status
-        # overlay must not reuse the directory listing's short cache or it can
-        # reopen the gate the operator just approved.
+    # Durable reads first (Supabase only, no graph), concurrently.
+    #
+    # Approval writes and workspace opens can be back-to-back. The status
+    # overlay must not reuse the directory listing's short cache or it can
+    # reopen the gate the operator just approved.
+    async def _durable_row() -> dict[str, Any] | None:
         rows = await deps.fetch_user_projects_rows(owner_user_id, fresh=True)
-        durable_row = next(
+        return next(
             (
                 row
                 for row in rows
@@ -2086,37 +2114,30 @@ async def bridge_project_workspace(
             ),
             None,
         )
-        if durable_row is not None:
-            await asyncio.to_thread(
-                _story_atom_read,
-                _overlay_durable_workspace_checkpoint,
-                snapshot,
-                project_dir,
-                durable_row,
-            )
-    except Exception as exc:  # noqa: bare-except-ok - logged through gateway adapter below
+
+    row_result, workers_result = await asyncio.gather(
+        _durable_row(), deps.project_workers_payload(project_id), return_exceptions=True
+    )
+    durable_row: dict[str, Any] | None = None
+    if isinstance(row_result, BaseException):
         deps.gateway_log(
             logging.WARNING,
             "workspace_checkpoint_overlay_failed",
             project_id=project_id,
-            error_type=type(exc).__name__,
+            error_type=type(row_result).__name__,
         )
-    from web.workspace_workers import (
-        overlay_project_worker_revisions,
-        workspace_status_unavailable_worker,
-    )
-
-    try:
-        workers = await deps.project_workers_payload(project_id)
-    except Exception as exc:
+    else:
+        durable_row = row_result
+    workers_attached = False
+    if isinstance(workers_result, BaseException):
         deps.gateway_log(
             logging.WARNING,
             "workspace_workers_attach_failed",
             project_id=project_id,
-            error_type=type(exc).__name__,
+            error_type=type(workers_result).__name__,
         )
-        workers = [workspace_status_unavailable_worker()]
-    if not isinstance(workers, list):
+        workers: list[dict[str, Any]] = [workspace_status_unavailable_worker()]
+    elif not isinstance(workers_result, list):
         deps.gateway_log(
             logging.WARNING,
             "workspace_workers_attach_invalid_response",
@@ -2124,41 +2145,79 @@ async def bridge_project_workspace(
         )
         workers = [workspace_status_unavailable_worker()]
     else:
+        workers = workers_result
+        workers_attached = True
+
+    def _overlay_workers_read_model(worker_rows: list[dict[str, Any]]) -> None:
         # Legacy workers did not persist exact retryTargets for a plain
         # partial-media miss. Reconcile them from durable production state
         # before deciding whether this request can safely self-heal the row.
-        await _overlay_worker_recovery_targets(workers, project_dir)
-        if await _recover_wrapper_checkpoint_failure(
-            project_id,
-            workers,
-            project_dir=project_dir,
-            owner_user_id=owner_user_id,
-            durable_project_row=durable_row,
-            deps=deps,
-        ):
-            # Reflect the durable requeue in this same response instead of showing
-            # the stale terminal row until Studio's next polling interval.
-            try:
-                workers = await deps.project_workers_payload(project_id)
-            except Exception as exc:  # noqa: BLE001 - next poll will converge
-                deps.gateway_log(
-                    logging.WARNING,
-                    "workspace_workers_refresh_after_recovery_failed",
-                    project_id=project_id,
-                    error_type=type(exc).__name__,
-                )
+        _overlay_worker_recovery_targets_sync(worker_rows, project_dir)
+        # Compare the row's expected Story Atom revision with the current
+        # Store authority before selecting the workspace execution summary.
+        # Without this gateway parity step, a stale job could remain a raw
+        # queued transport here while the sidecar endpoint correctly exposed
+        # it as replanning.
+        overlay_project_worker_revisions(worker_rows, project_dir)
+
+    def _read_model() -> Any:
+        """Every Story Atom read of this request: one thread, one graph scope.
+
+        The snapshot, the durable-checkpoint overlay, the retry-target and
+        revision overlays each used to open the graph in their own scope,
+        serialized: three to five decodes of a multi-MB graph per poll, every
+        5 s per open tab (2026-09-04 Production Audit, L-1). Nested scopes
+        join this one, so the decoded graph is shared.
+        """
+        from pipeline.storyatom.v15_graph import story_atom_graph_read_scope
+
+        with story_atom_graph_read_scope():
+            snap = build_workspace_snapshot(project_id, project_dir)
+            if not isinstance(snap, dict):
+                return snap
+            if durable_row is not None:
+                try:
+                    _overlay_durable_workspace_checkpoint(snap, project_dir, durable_row)
+                except Exception as exc:  # noqa: BLE001 - workspace still renders from local state
+                    deps.gateway_log(
+                        logging.WARNING,
+                        "workspace_checkpoint_overlay_failed",
+                        project_id=project_id,
+                        error_type=type(exc).__name__,
+                    )
+            if workers_attached:
+                _overlay_workers_read_model(workers)
+            return snap
+
+    snapshot = await asyncio.to_thread(_read_model)
+    if not isinstance(snapshot, dict):
+        return snapshot
+
+    if workers_attached and await _recover_wrapper_checkpoint_failure(
+        project_id,
+        workers,
+        project_dir=project_dir,
+        owner_user_id=owner_user_id,
+        durable_project_row=durable_row,
+        deps=deps,
+    ):
+        # Reflect the durable requeue in this same response instead of showing
+        # the stale terminal row until Studio's next polling interval. Rare
+        # path: one more scope for the refreshed rows.
+        try:
+            workers = await deps.project_workers_payload(project_id)
+            if isinstance(workers, list):
+                await asyncio.to_thread(_story_atom_read, _overlay_workers_read_model, workers)
+            else:
+                workers = [workspace_status_unavailable_worker()]
+        except Exception as exc:  # noqa: BLE001 - next poll will converge
+            deps.gateway_log(
+                logging.WARNING,
+                "workspace_workers_refresh_after_recovery_failed",
+                project_id=project_id,
+                error_type=type(exc).__name__,
+            )
     snapshot["workers"] = workers
-    # Compare the row's expected Story Atom revision with the current Store
-    # authority before selecting the workspace execution summary.  Without
-    # this gateway parity step, a stale job could remain a raw queued transport
-    # here while the sidecar endpoint correctly exposed it as replanning.
-    await asyncio.to_thread(
-        _story_atom_read,
-        overlay_project_worker_revisions,
-        snapshot["workers"],
-        project_dir,
-    )
-    await _overlay_worker_recovery_targets(snapshot["workers"], project_dir)
     try:
         from web.workspace_snapshot import derive_workspace_execution_state
 

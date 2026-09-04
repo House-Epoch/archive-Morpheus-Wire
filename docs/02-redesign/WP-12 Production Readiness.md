@@ -224,8 +224,8 @@ under production packages with no non-test importer (a lint-as-test).
 | A — silent logout, request log | [#638](https://github.com/houseepoch/morpheuse-wire/pull/638) | merged and **proved live** 2026-09-04 (below) |
 | B — verified data-integrity bugs | [#637](https://github.com/houseepoch/morpheuse-wire/pull/637) | merged 2026-09-04 |
 | C — job payloads, approvals, team slugs, user Stops | [#639](https://github.com/houseepoch/morpheuse-wire/pull/639) | merged 2026-09-04; the smoke passed on its build |
-| D — pricing truth | see the PR that carries this row | pinned model, rate-card rows and sync migration, harvested rows re-priced, video input charge, execute turns settled; tier seeds left as a decision |
-| E | — | next |
+| D — pricing truth | [#640](https://github.com/houseepoch/morpheuse-wire/pull/640) | merged 2026-09-04: pinned model, rate-card rows and sync migration, harvested rows re-priced, video input charge, execute turns settled; tier seeds left as a decision; migration `20260904120000_rate_card_sync_2026_09_04.sql` to apply |
+| E — one graph open per request | see the PR that carries this row | workspace read and each directory card under one read scope; summary cache TTL 600 s; hot-path indexes in `20260904130000_hot_path_indexes.sql` (to apply); the owner-rows read and the >1,000-row usage sums (L-6, L-7) remain |
 | F | — | after E |
 | G | — | after E |
 | H | — | next |
