@@ -2849,15 +2849,25 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
         5,
         reason="phase_4_artifact_complete_catchup",
     )
-    artifact_progress = pipeline_artifact_progress(PROJECT_DIR, manifest)
+    # Artifact progress, the next-target derivation (which reconciles Story
+    # Atom production against the packaged manifests) and the native status
+    # all open the package on disk. Catch-up runs on every /workers poll and
+    # websocket tick; on the loop these were the ~1 s `blocking_call_on_loop`
+    # stalls the LoopWatchdog logged under `get_project_workers` on
+    # 2026-09-04 (AGENTS.md rule 7). `to_thread` copies the request context.
+    artifact_progress = await asyncio.to_thread(
+        pipeline_artifact_progress, PROJECT_DIR, manifest
+    )
 
-    next_target = _next_pipeline_target(manifest, approvals, artifact_progress, invalidations)
+    next_target = await asyncio.to_thread(
+        _next_pipeline_target, manifest, approvals, artifact_progress, invalidations
+    )
     if next_target is None:
         log("PipelineCatchup", "No pipeline catch-up needed", project_id=project_id)
         try:
             from web.workspace_progress_storyatom import derive_storyatom_status
 
-            native = derive_storyatom_status(PROJECT_DIR, approvals)
+            native = await asyncio.to_thread(derive_storyatom_status, PROJECT_DIR, approvals)
             if native and native[0] == "complete":
                 await _restore_resolved_gate_contradiction(project_id)
         except Exception:

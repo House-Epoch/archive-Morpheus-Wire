@@ -672,7 +672,9 @@ async def project_workers_payload_async(
     *,
     deps: ProjectWorkerPayloadDependencies,
 ) -> list[dict[str, Any]]:
-    local_workers = deps.local_project_workers_payload()
+    # Local worker state is read from the project's job files on disk; keep
+    # that off the gateway loop like every other per-tick disk read.
+    local_workers = await asyncio.to_thread(deps.local_project_workers_payload)
     queue_execution_enabled = deps.queue_execution_enabled()
     if not queue_execution_enabled and local_workers:
         return local_workers
