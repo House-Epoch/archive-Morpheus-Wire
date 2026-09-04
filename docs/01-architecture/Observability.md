@@ -48,4 +48,14 @@ stays in shadow mode as a local diagnostic only; its thirteen unwired Supabase
 mirror tables are dropped in WP-5. The mechanical-directional PDF debrief and
 the spatial audit reports went with the spatial lane.
 
+## Planned with WP-10
+
+[[WP-10 Director Agents and Callsheet]] registers `frame_director_applied`,
+`_rejected`, `_skipped`, `_failed` and `clip_director_applied`, `_rejected`,
+`_skipped`, `_failed` in `core/event_registry.py`, stamps authored and
+submitted prompts per unit in production state, and registers the callsheet
+PDF as `report_kind="callsheet"` next to the `test_report` row. Director LLM
+calls are ordinary `morpheuswire_api_call_logs` rows with
+`handler in ("frame_director", "clip_director")`.
+
 Related: [[Reliability Contract]] · [[Incident Playbook]] · [[Data Model]]

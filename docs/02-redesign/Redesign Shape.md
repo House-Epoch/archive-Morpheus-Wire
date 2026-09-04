@@ -39,7 +39,9 @@ order with acceptance criteria is in [[Execution Plan]].
   claim RPC with the project fence; the worker's classifier and repair sweeps.
 - Spend authorization, per-item post-paid billing, the immutable ledger, Stripe.
 - Story Atom as the vendored subprocess with the single pin file.
-- The media handlers and their model routes; export bundles.
+- The media handlers and their model routes; export bundles. The planned
+  director layer ([[ADR-009 Director agents steer prompts on the Morpheus side]], WP-10)
+  sits in front of the handlers and does not change them.
 - The admin console.
 
 ## The target request paths

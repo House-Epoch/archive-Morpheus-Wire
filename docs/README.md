@@ -43,7 +43,7 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 
 - [[Redesign Shape]] · [[Execution Plan]] · [[Deletion Ledger]]
 - [[Gate Flow Contract]] — one state object, one approve call, reads never mutate; why the gates stall today and the timing bounds they must meet.
-- Work packages, each cold-developer ready: [[WP-1 Derived Status and Terminal Classes]] · [[WP-2 Configuration and Schema Hygiene]] · [[Sidecar Retirement]] (WP-3) · [[Durable State Migration]] (WP-4) · [[WP-5 Database Cleanup]] · [[WP-6 Edge - Auth, CDN, CSS]] · [[WP-7 Economy Consolidation]] · [[WP-8 Test Suite Rebuild]] · [[WP-9 Sound Handler]]
+- Work packages, each cold-developer ready: [[WP-1 Derived Status and Terminal Classes]] · [[WP-2 Configuration and Schema Hygiene]] · [[Sidecar Retirement]] (WP-3) · [[Durable State Migration]] (WP-4) · [[WP-5 Database Cleanup]] · [[WP-6 Edge - Auth, CDN, CSS]] · [[WP-7 Economy Consolidation]] · [[WP-8 Test Suite Rebuild]] · [[WP-9 Sound Handler]] · [[WP-10 Director Agents and Callsheet]] (exploration)
 - [[Project Status Derivation]] — the status function WP-1 implements.
 
 ## Runbooks
@@ -60,6 +60,8 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 - [[ADR-005 Studio design is frozen]]
 - [[ADR-006 Retire v5 authoring and the prompt library]]
 - [[ADR-007 SpatialLang lane removed from Morpheus]]
+- [[ADR-008 Timeline player is an editor transport]]
+- [[ADR-009 Director agents steer prompts on the Morpheus side]]
 
 ## Reports
 

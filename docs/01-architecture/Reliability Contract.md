@@ -20,7 +20,10 @@ unchanged; rules 9–12 were added with the 2026-09-03 redesign.
    continuity validators produce warnings plus a per-item re-roll action.
    Bounded repairs run inline once per attempt budget; after that the unit is
    delivered with `complete_with_*_warning` and the job completes. A verifier
-   can never hold a project at `generating_*`.
+   can never hold a project at `generating_*`. Director agents
+   ([[ADR-009 Director agents steer prompts on the Morpheus side]]) are the same class: they may
+   change the prompt before a render, never the outcome after it, and never
+   cause a second render.
 
 3. **Every terminal state is one of three classes.** `retry_transient`
    (auto-retry from checkpoint, bounded per cause), `needs_input` (stop with a
