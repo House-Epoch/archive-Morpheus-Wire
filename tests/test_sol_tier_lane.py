@@ -200,6 +200,15 @@ class SolTierLaneTests(unittest.IsolatedAsyncioTestCase):
         self.assertLess(SOL_REQUEST_TIMEOUT_SECONDS + xai_tree, 1_206.0)
 
 
+class ChronoFallbackEffortTests(unittest.TestCase):
+    def test_chrono_fallback_runs_at_xai_production_default(self) -> None:
+        # Live 2026-09-04: grok-4.6 at effort low answered a feature-length
+        # chrono with five events and has_more=true, and the outline shipped
+        # as a five-moment film. xhigh cannot finish inside the window; high
+        # is xAI's documented production default and reads the whole source.
+        self.assertEqual(client_module.CHRONO_FALLBACK_EFFORT, "high")
+
+
 class RunnerDispatchTests(unittest.IsolatedAsyncioTestCase):
     """`call_agent` routes the openai-sol tier through the Sol lane."""
 

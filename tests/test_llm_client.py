@@ -442,7 +442,7 @@ class ChronoFallbackTests(unittest.IsolatedAsyncioTestCase):
     """Chrono may leave its wave-spec tier; every other agent still may not.
 
     OpenAI Sol answers when the call succeeds. A failed *call* — missing key,
-    HTTP error after retry — is recorded and handed to grok-4.6 xhigh. A 200
+    HTTP error after retry — is recorded and handed to grok-4.6 high. A 200
     with a bad story is an answer and is not replaced.
     """
 
@@ -476,7 +476,7 @@ class ChronoFallbackTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("max_completion_tokens", request["body"])
         self.assertNotIn("fallback_from", result.usage_raw or {})
 
-    async def test_openai_http_error_falls_back_to_grok_4_6_xhigh(self) -> None:
+    async def test_openai_http_error_falls_back_to_grok_4_6_high(self) -> None:
         result, transport = await self._chrono(
             [
                 _Response(400, text="model not available"),
