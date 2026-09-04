@@ -362,6 +362,16 @@ five presets and when to use each.
 
 ### S10 — Prompt and tool surface
 
+> **Status 2026-09-03:** built and proved live — `m_core.md` rewritten around
+> LEARN → LOOK → QUOTE → APPROVE → EXECUTE → VERIFY with the learn-a-target
+> procedure and the cost of each kind of change; the chat-mode hint matches;
+> dead tool names pruned from the execute tier. Two mechanics carry what
+> prose did not: `auto_quote_from_research` prices the ids the model named
+> when it skipped the quote, and `reconcile_quote_with_review` re-quotes a
+> swap for the person the reviewer found missing (the model quoted the
+> wrongly drawn face). The corrected call is pinned as `quoted_operation` and
+> the execute tier runs it verbatim. Proof: [[2026-09-03 WP-11 S10 Chat Proof]].
+
 Rewrite `pipeline/llm/prompts/m_core.md` to the operations catalogue above;
 withhold `update_entity_reference_and_propagate` and the legacy
 `regenerate_*` tools (delete them); keep the "quote before you spend" and
