@@ -100,9 +100,13 @@ _SYSTEM_PROMPT = (
     "an identity_mismatch issue.\n"
     "Judge only what is visible; never assume a figure is the right person because the count "
     "of figures matches. verdict is ok only when every expected character is present with "
-    "their own face. The suggested_edit_prompt must be an instruction for an image-edit model "
-    "that changes only the wrong figure (named by position) to match the right plate and keeps "
-    "everything else."
+    "their own face. The suggested_edit_prompt must be an instruction for an image-edit model, "
+    "written difference-first: start with a verb and the wrong figure named by position in "
+    "image 1; say concretely how the corrected shot differs (the face, hair, skin tone, build "
+    "or wardrobe it should carry, taken from the named plate image and nothing else); then "
+    "list what stays exactly the same (pose, framing, camera angle, lighting, colour grade, "
+    "the other people, the background) and ask for the change to match the original light "
+    "and grain so it is seamless. Positive wording only; no keyword lists."
 )
 
 
