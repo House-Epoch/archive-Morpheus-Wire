@@ -10,6 +10,15 @@
 export const DEFAULT_FETCH_TIMEOUT_MS = 30_000;
 /** Uploads carry files; give them long enough for a slow link. */
 export const UPLOAD_FETCH_TIMEOUT_MS = 180_000;
+/**
+ * A Morpheus chat turn runs the whole agent loop synchronously on the
+ * runtime (LLM calls plus tool calls). Live on 2026-09-04 a plain turn took
+ * 49 s server-side, so the 30 s default cut every reply off ("I could not
+ * reach the Morpheus runtime: Request timed out after 30s") even though the
+ * runtime finished and saved the answer. The gateway proxy puts no deadline
+ * on this route; ten minutes covers a multi-tool turn.
+ */
+export const CHAT_FETCH_TIMEOUT_MS = 600_000;
 
 export class FetchTimeoutError extends Error {
   readonly timeoutMs: number;
