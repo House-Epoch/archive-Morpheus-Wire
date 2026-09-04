@@ -493,6 +493,8 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "persistence_background_drain_timeout",
     "persistence_background_task_failed",
     "persistence_inline_sync_timeout",
+    # Gate-ready notifications (2026-09-04): the approval sync clears the reminder stamps.
+    "gate_waiting_clear_failed",
 )
 
 KNOWN_EVENT_NAMES = frozenset(KNOWN_EVENT_NAMES_LIST)
