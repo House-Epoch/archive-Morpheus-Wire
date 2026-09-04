@@ -12097,6 +12097,14 @@ async def main() -> None:
                 for task in list(active_tasks):
                     task.cancel()
             await asyncio.gather(*active_tasks, return_exceptions=True)
+        # Let the fire-and-forget persistence syncs (checkpoint, manifest,
+        # graph snapshot) finish before asyncio.run() cancels every task on
+        # its way out; a sync cut off here is the durable copy a restarted
+        # worker hydrates from. Bounded so a wedged upload cannot hold exit.
+        with suppress(Exception):
+            from persistence.runtime import drain_background_persistence
+
+            await drain_background_persistence(timeout=WORKER_SHUTDOWN_DRAIN_TIMEOUT_SECONDS)
 
 
 if __name__ == "__main__":

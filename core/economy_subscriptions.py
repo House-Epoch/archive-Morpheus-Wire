@@ -70,7 +70,14 @@ async def cancel(user_id: str) -> dict[str, Any] | None:
     if not sub:
         return None
 
-    await persistence.cancel_subscription(str(sub["id"]))
+    rows = await persistence.cancel_subscription(str(sub["id"]))
+    if not rows:
+        # The row stopped being active between the read and the PATCH (a
+        # concurrent cancel or a renewal state change). Nothing was changed.
+        logger.warning(
+            "economy_cancel_subscription_no_active_row user=%s sub=%s", user_id, sub["id"]
+        )
+        return None
     logger.info("economy_cancel_subscription user=%s sub=%s", user_id, sub["id"])
     return sub
 

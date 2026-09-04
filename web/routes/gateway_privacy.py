@@ -85,9 +85,9 @@ _DELETE_BY_EMAIL: tuple[tuple[str, str], ...] = (
 # Shared / telemetry rows that should survive de-identified: null the email column.
 _PSEUDONYMIZE_EMAIL_NULL: tuple[tuple[str, str], ...] = (
     ("projects", "owner_email"),
-    ("screenwire_pipeline_jobs", "owner_email"),
-    ("screenwire_pipeline_events", "owner_email"),
-    ("screenwire_project_checkpoint_log", "actor_email"),
+    ("morpheuswire_pipeline_jobs", "owner_email"),
+    ("morpheuswire_pipeline_events", "owner_email"),
+    ("morpheuswire_project_checkpoint_log", "actor_email"),
 )
 
 # --- data-export table maps ----------------------------------------------------
@@ -102,15 +102,15 @@ _EXPORT_BY_EMAIL: tuple[tuple[str, str], ...] = (
 )
 _EXPORT_BY_UID: tuple[tuple[str, str], ...] = (
     ("user_projects", "owner_user_id"),
-    ("screenwire_projects", "owner_user_id"),
-    ("screenwire_project_memberships", "user_id"),
-    ("screenwire_teams", "owner_user_id"),
-    ("screenwire_team_members", "user_id"),
-    ("screenwire_usage_jobs", "user_id"),
-    ("screenwire_token_usage", "user_id"),
-    ("screenwire_pipeline_jobs", "owner_user_id"),
-    ("screenwire_pipeline_events", "owner_user_id"),
-    ("screenwire_project_checkpoint_log", "actor_user_id"),
+    ("morpheuswire_projects", "owner_user_id"),
+    ("morpheuswire_project_memberships", "user_id"),
+    ("morpheuswire_teams", "owner_user_id"),
+    ("morpheuswire_team_members", "user_id"),
+    ("morpheuswire_usage_jobs", "user_id"),
+    ("morpheuswire_token_usage", "user_id"),
+    ("morpheuswire_pipeline_jobs", "owner_user_id"),
+    ("morpheuswire_pipeline_events", "owner_user_id"),
+    ("morpheuswire_project_checkpoint_log", "actor_user_id"),
     ("alpha_feedback", "user_id"),
     ("user_consents", "user_id"),
     ("morpheuswire_improvement_samples", "user_id"),
@@ -492,6 +492,9 @@ async def export_account(
     user_id = str(user.get("id") or "")
     email = deps.normalize_email(str(user.get("email") or ""))
     records: dict[str, list[dict[str, Any]]] = {}
+    # Tables whose read failed. Surfaced in the export so the user (and an
+    # auditor) can see the export is partial instead of silently smaller.
+    incomplete: list[str] = []
 
     async def _collect(table: str, column: str, value: str) -> None:
         if not value:
@@ -500,13 +503,15 @@ async def export_account(
             rows = await deps.supabase_rest_select(
                 table, {"select": "*", column: f"eq.{value}"}
             )
-        except Exception as exc:  # noqa: BLE001 - per-table best effort
+        except Exception as exc:  # noqa: BLE001 - per-table best effort, but recorded
             deps.gateway_log(
                 logging.WARNING,
                 "account_export_table_failed",
                 table=table,
                 error=str(exc)[:300],
             )
+            if table not in incomplete:
+                incomplete.append(table)
             return
         bucket = records.setdefault(table, [])
         seen = {row.get("id") for row in bucket if isinstance(row, dict)}
@@ -526,6 +531,8 @@ async def export_account(
         "exported_at": deps.now_utc().isoformat(),
         "user": profile,
         "records": records,
+        "complete": not incomplete,
+        "incomplete_tables": incomplete,
     }
     filename = f"morpheus-wire-export-{deps.now_utc().date().isoformat()}.json"
     return JSONResponse(
@@ -555,7 +562,7 @@ async def delete_account(
             await deps.supabase_rest_write(
                 method, table, body=body, params=params, prefer="return=minimal"
             )
-        except Exception as exc:  # noqa: BLE001 - per-table best effort
+        except Exception as exc:  # noqa: BLE001 - recorded; aborts before the auth delete
             deps.gateway_log(
                 logging.WARNING,
                 "account_delete_step_failed",
@@ -569,7 +576,7 @@ async def delete_account(
     if email:
         await _write(
             "PATCH",
-            "screenwire_admin_audit_log",
+            "morpheuswire_admin_audit_log",
             params={"actor_email": f"eq.{email}"},
             body={"actor_email": REDACTED_EMAIL},
         )
@@ -580,7 +587,7 @@ async def delete_account(
     #    deleted explicitly (its owner FK is ON DELETE SET NULL, so the auth-user
     #    delete below would orphan it); its children cascade on project delete.
     if user_id:
-        await _write("DELETE", "screenwire_projects", params={"owner_user_id": f"eq.{user_id}"})
+        await _write("DELETE", "morpheuswire_projects", params={"owner_user_id": f"eq.{user_id}"})
         for table, column in _DELETE_BY_UID:
             await _write("DELETE", table, params={column: f"eq.{user_id}"})
     if email:
@@ -590,6 +597,28 @@ async def delete_account(
     # 3. Delete the auth identity last. This cascades the remaining auth.users FKs
     #    (user_projects, project/team memberships, any leftover consents) and nulls
     #    the SET NULL telemetry columns.
+    #
+    #    Never past a failed purge step: once the auth user is gone there is no
+    #    identity left to retry the purge against, and the user's projects, jobs
+    #    and events would outlive their login. For months the route did exactly
+    #    that -- every write 404'd on the pre-rename table names, the 404s were
+    #    filed as warnings, and the login was deleted anyway with `ok: true`
+    #    (2026-09-04 Production Audit, D-2). The user can retry; support can
+    #    see which tables failed in the log.
+    if warnings:
+        deps.gateway_log(
+            logging.ERROR,
+            "account_delete_aborted_before_auth_delete",
+            tables=",".join(warnings),
+        )
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Some of your data could not be removed, so your login was kept. "
+                "Please try again in a few minutes or contact support."
+            ),
+            headers={"Retry-After": "60"},
+        )
     if user_id:
         try:
             await deps.delete_auth_user(user_id)
