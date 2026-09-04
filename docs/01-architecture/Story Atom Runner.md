@@ -54,6 +54,14 @@ no second provider, and live `Bauxum` (2026-09-04) died as a bare
 `TimeoutError` that the worker filed `unknown`; the worker now classifies the
 bare class name as `provider_transport_timeout` (checkpoint retry, budget 4).
 
+Pin `5f7e2a9a` (story-atom #99): Chrono's recorded grok-4.6 fallback runs at
+effort `high` (xAI's production default) instead of `low`. Live "The Orchid
+and the Florist" (8,000-word source, 2026-09-04): Sol timed out at 540 s,
+grok-4.6 low wrote five `chr_` events with `has_more: true`, 100+ speech tags
+landed on no happening, and the outline shipped as a five-moment film with no
+warning at the gate. Surfacing the vendor's `main.problems.json` count at the
+outline gate is still open.
+
 Scope decides which waves run (`_SCOPE_STAGE_WAVES` in the adapter):
 feature-length / short-film, trailer, comic.
 
