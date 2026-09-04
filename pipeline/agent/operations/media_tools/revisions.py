@@ -112,17 +112,46 @@ async def ensure_media_head_local(
 
 
 def ensure_media_head_local_sync(project_dir: Path, rel_path: str) -> Path:
+    """Blocking twin of :func:`ensure_media_head_local` for tool threads.
+
+    Cloud storage is the primary copy: a pod holds the graph, not the
+    pictures. Callers run from any thread -- the Morpheus tool executor is an
+    ``asyncio.to_thread`` worker, the media CLI runs inside its own loop --
+    and the shared persistence client is bound to the web loop, so handing
+    it to ``asyncio.run`` on another thread produced "TCPTransport closed"
+    and "Event bound to a different event loop" live on 2026-09-04 (9 of 19
+    Bowen frames refused at random). The sync path therefore talks to
+    Supabase with a plain ``httpx.Client`` and never touches the loop-bound
+    client. The bytes are copied to the canonical project path, so every
+    later check (pre-swap copy, replace-in-place, ``sync_project_tree``)
+    sees the head where the graph says it is; the cache copy is left as an
+    integrity mirror.
+    """
     project_dir = Path(project_dir).resolve()
     target = resolve_project_media_path(project_dir, rel_path)
     normalized_rel = target.relative_to(project_dir).as_posix()
     if target.exists():
         return target
 
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return asyncio.run(ensure_media_head_local(project_dir, normalized_rel))
-    return _mirror_remote_asset_to_cache_sync(project_dir, normalized_rel)
+    mirrored: Path | None = None
+    if SupabaseSettings.from_env() is not None:
+        mirrored = _mirror_remote_asset_to_cache_sync(project_dir, normalized_rel)
+    else:
+        # No service credentials in this process (tests, a bare local run):
+        # fall back to the configured persistence, but only where no loop is
+        # running on this thread, because that client belongs to the loop.
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            mirrored = asyncio.run(ensure_media_head_local(project_dir, normalized_rel))
+        else:
+            raise FileNotFoundError(normalized_rel)
+    if mirrored is None or not mirrored.is_file():
+        raise FileNotFoundError(normalized_rel)
+    if mirrored != target:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(mirrored, target)
+    return target
 
 
 async def sync_media_head_to_cloud(

@@ -31,6 +31,7 @@ import hashlib
 import json
 import logging
 import os
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Sequence
@@ -246,7 +247,14 @@ def _local_media(root: Path, rel: str) -> Path | None:
     except Exception as exc:  # noqa: BLE001 - a miss is a named skip, never a crash
         LOGGER.info("entity_swap_media_not_local rel=%s error=%s", rel, f"{type(exc).__name__}: {exc}"[:200])
         return None
-    return local if local.is_file() else None
+    if not local.is_file():
+        return None
+    if local != path:
+        # The edit replaces the head in place and stamps its project-relative
+        # path; a mirror-cache path must never become the artifact id.
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(local, path)
+    return path
 
 
 def _current_reference(sa: StoryAtomGraph, entity_id: str, entry: dict[str, str]) -> str:

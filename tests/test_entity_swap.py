@@ -297,7 +297,12 @@ def test_a_frame_the_pod_never_rendered_is_mirrored_before_it_is_called_missing(
     assert "frame_0001" not in plan.skipped
     assert sorted(plan.frame_ids) == ["frame_0001", "frame_0002"]
     edit = next(item for item in plan.edits if item.picture_cid == "frame_0001")
-    assert edit.images[0] == mirrored[frame_rel]
+    # The edit targets the canonical head, never the mirror cache, so the
+    # stamped artifact id and the post-job tree sync both point at the real
+    # frame path.
+    assert edit.images[0] == project / frame_rel
+    assert (project / frame_rel).read_bytes() == b"mirrored"
+    assert mirrored[frame_rel].is_file()
 
 
 def test_a_frame_the_mirror_does_not_hold_either_is_still_named_missing(tmp_path: Path, monkeypatch) -> None:

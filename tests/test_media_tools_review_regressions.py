@@ -744,3 +744,55 @@ def test_commit_chunk_edits_rolls_back_chunk_when_later_promotion_fails(
     assert second_head.read_text() == "old-2"
     assert first_new.read_text() == "new-1"
     assert second_new.read_text() == "new-2"
+
+
+def test_sync_hydration_lands_the_mirror_at_the_canonical_head_path(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    # Live 2026-09-04: the swap planner ran on a tool thread, the sync helper
+    # handed the loop-bound persistence client to asyncio.run, and 9 of 19
+    # frames came back "TCPTransport closed". The sync path must mirror with
+    # its own client and copy the bytes to where the graph says the head is.
+    import asyncio
+
+    from pipeline.agent.operations.media_tools import revisions
+
+    rel_path = "frames/composed/f_001_gen.png"
+
+    def fake_mirror(project_dir: Path, rel: str) -> Path:
+        cache = project_dir / ".cache" / "supabase_mirror" / rel
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_bytes(b"remote-frame")
+        return cache
+
+    monkeypatch.setattr(revisions.SupabaseSettings, "from_env", staticmethod(lambda: object()))
+    monkeypatch.setattr(revisions, "_mirror_remote_asset_to_cache_sync", fake_mirror)
+
+    async def _inside_a_loop() -> Path:
+        # The media CLI lane plans from inside a running loop; the helper
+        # must not try to start a second one there.
+        return revisions.ensure_media_head_local_sync(tmp_path, rel_path)
+
+    result = asyncio.run(_inside_a_loop())
+
+    assert result == tmp_path / rel_path
+    assert result.read_bytes() == b"remote-frame"
+    assert (tmp_path / ".cache" / "supabase_mirror" / rel_path).is_file()
+
+
+def test_sync_hydration_without_credentials_uses_persistence_off_loop(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from pipeline.agent.operations.media_tools import revisions
+
+    rel_path = "frames/composed/f_002_gen.png"
+    persistence = FakeAssetsPersistence({rel_path: b"remote-head"})
+    monkeypatch.setattr(revisions.SupabaseSettings, "from_env", staticmethod(lambda: None))
+    monkeypatch.setattr(revisions, "get_assets_persistence", lambda: persistence)
+
+    result = revisions.ensure_media_head_local_sync(tmp_path, rel_path)
+
+    assert result == tmp_path / rel_path
+    assert result.read_bytes() == b"remote-head"
