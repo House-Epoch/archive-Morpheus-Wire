@@ -212,7 +212,7 @@ def test_targeted_mixed_phase_six_retry_splits_clip_and_page_children(
     ] == ["clip-a", "page-b"]
 
 
-def test_comic_frame_operation_has_no_paid_frame_lane(
+def test_comic_frame_operation_routes_to_paid_page_lane(
     tmp_path: Path,
 ) -> None:
     config = tmp_path / "source_files" / "onboarding_config.json"
@@ -226,7 +226,8 @@ def test_comic_frame_operation_has_no_paid_frame_lane(
         _args("frame_generation", project_dir=tmp_path, media_only=True)
     )
 
-    assert plan == []
+    assert [label for label, _command in plan] == ["Native_media_render_pages"]
+    assert _flag_value(plan[0][1], "--render") == "pages"
 
 
 def test_video_operation_runs_phase_five_then_native_clips() -> None:

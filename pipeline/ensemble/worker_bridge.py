@@ -311,8 +311,23 @@ def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
             # the child plan must agree or it authors the complete issue and
             # then dies on ``frames plan has no payable items``.
             from pipeline.media.items import paid_stages_for_job
+            from pipeline.storyatom.adapter import project_scope
 
-            if "frames" not in paid_stages_for_job(args.project_dir, operation):
+            paid_stages = paid_stages_for_job(args.project_dir, operation)
+            if "frames" not in paid_stages:
+                # Comic projects share the Studio's picture-render approval,
+                # but their payable/output unit is ``comic_page`` rather than
+                # a frame.  Returning an empty plan here made the worker
+                # report a successful no-op while Studio remained at 0/N
+                # pages drawn.  Consume the frozen package revision through
+                # the page renderer instead.
+                is_comic_scope = bool(args.comic_pages) or project_scope(
+                    args.project_dir
+                ) == "comic"
+                if "pages" in paid_stages or is_comic_scope:
+                    plan.append(
+                        ("Native_media_render_pages", _render_command(args, "pages"))
+                    )
                 return plan
         plan.append((f"Native_media_render_{render}", _render_command(args, render)))
         return plan
