@@ -1,0 +1,101 @@
+name: Post-deploy probe
+
+# A deploy is not done until scripts/post_deploy_probe.py passes against the
+# live URL (AGENTS.md rule 6; docs/03-runbooks/Deploy.md). Until 2026-09-04 the
+# probe only ran when a person remembered, and the live Playwright smoke had
+# no CI coverage at all (2026-09-04 Production Audit, S-4 / O-6). This
+# workflow waits for Railway to serve the pushed commit, then runs all three
+# checks: gateway latency, event-loop stalls in the web logs, and the
+# signed-in smoke with a dedicated test account.
+#
+# Required repository secrets (the job FAILS, never skips, when they are
+# missing):
+#   RAILWAY_TOKEN          - project token for `railway logs --service web`
+#   TEST_ACCOUNT_USER      - a dedicated Studio account, never the owner's
+#   TEST_ACCOUNT_PASSWORD  - its password
+# Optional repository variable: LIVE_BASE_URL (default https://app.morpheuswire.io).
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: "17 */6 * * *"
+
+concurrency:
+  group: post-deploy-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: Live probe against ${{ vars.LIVE_BASE_URL || 'https://app.morpheuswire.io' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      LIVE_BASE_URL: ${{ vars.LIVE_BASE_URL || 'https://app.morpheuswire.io' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Require the probe secrets
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          TEST_ACCOUNT_USER: ${{ secrets.TEST_ACCOUNT_USER }}
+          TEST_ACCOUNT_PASSWORD: ${{ secrets.TEST_ACCOUNT_PASSWORD }}
+        run: |
+          missing=""
+          for name in RAILWAY_TOKEN TEST_ACCOUNT_USER TEST_ACCOUNT_PASSWORD; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::post-deploy probe cannot run: missing secrets:$missing"
+            exit 1
+          fi
+
+      - name: Wait for Railway to serve this commit
+        if: github.event_name == 'push'
+        run: |
+          want="${GITHUB_SHA:0:12}"
+          for i in $(seq 1 60); do
+            got=$(curl -s --max-time 15 "$LIVE_BASE_URL/version" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("commit",""))' 2>/dev/null || true)
+            echo "$(date -u +%H:%M:%S) live=$got want=$want"
+            case "$got" in "$want"*) echo "deployed"; exit 0;; esac
+            sleep 30
+          done
+          echo "::error::$LIVE_BASE_URL never served $want within 30 minutes"
+          exit 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: apps/morpheus-studio/package-lock.json
+
+      - name: Install the Studio smoke runner
+        working-directory: apps/morpheus-studio
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Install the Railway CLI
+        run: npm install -g @railway/cli
+
+      - name: Run the probe
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          TEST_ACCOUNT_USER: ${{ secrets.TEST_ACCOUNT_USER }}
+          TEST_ACCOUNT_PASSWORD: ${{ secrets.TEST_ACCOUNT_PASSWORD }}
+          TEST_USER_PASSWORD: ${{ secrets.TEST_ACCOUNT_PASSWORD }}
+        run: python scripts/post_deploy_probe.py --base "$LIVE_BASE_URL" --lines 3000
+
+      - name: Upload the probe report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: post-deploy-probe
+          path: output/post_deploy_probe.json
+          if-no-files-found: ignore
+          retention-days: 30
