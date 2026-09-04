@@ -1,7 +1,7 @@
 ---
 aliases: [Home, Morpheus Wire Vault]
 tags: [type/map, project/morpheus-wire]
-updated: 2026-09-03
+updated: 2026-09-04
 ---
 # Morpheus Wire — Engineering Vault
 
@@ -43,7 +43,7 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 
 - [[Redesign Shape]] · [[Execution Plan]] · [[Deletion Ledger]]
 - [[Gate Flow Contract]] — one state object, one approve call, reads never mutate; why the gates stall today and the timing bounds they must meet.
-- Work packages, each cold-developer ready: [[WP-1 Derived Status and Terminal Classes]] · [[WP-2 Configuration and Schema Hygiene]] · [[Sidecar Retirement]] (WP-3) · [[Durable State Migration]] (WP-4) · [[WP-5 Database Cleanup]] · [[WP-6 Edge - Auth, CDN, CSS]] · [[WP-7 Economy Consolidation]] · [[WP-8 Test Suite Rebuild]] · [[WP-9 Sound Handler]] · [[WP-10 Director Agents and Callsheet]] (exploration)
+- Work packages, each cold-developer ready: [[WP-1 Derived Status and Terminal Classes]] · [[WP-2 Configuration and Schema Hygiene]] · [[Sidecar Retirement]] (WP-3) · [[Durable State Migration]] (WP-4) · [[WP-5 Database Cleanup]] · [[WP-6 Edge - Auth, CDN, CSS]] · [[WP-7 Economy Consolidation]] · [[WP-8 Test Suite Rebuild]] · [[WP-9 Sound Handler]] · [[WP-10 Director Agents and Callsheet]] (exploration) · [[WP-11 Morpheus Assistant]] · [[WP-12 Production Readiness]] (the audit fixes, active)
 - [[Project Status Derivation]] — the status function WP-1 implements.
 
 ## Runbooks
@@ -69,6 +69,8 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 - [[2026-09-03 Cleanup Report]] — what this session changed, verified how.
 - [[2026-09-03 Live Canary]] — first production run after the cutover: seven stages at attempt 1, ledger reconciled.
 - [[Financial Reconciliation]] — credit ratio, provider pricing, ledger invariants.
+- [[2026-09-04 Live Sign-in and Supabase Sweep]] — Supabase healthy, gateway too slow to use; what the probe now checks.
+- [[2026-09-04 Production Audit]] — full site review and codebase audit of `e677a398`: sign-in fragility, pricing drift, silent errors, latency, observability, cleanup. Fixes tracked in [[WP-12 Production Readiness]].
 
 ## Conventions
 

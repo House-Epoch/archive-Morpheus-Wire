@@ -1,7 +1,7 @@
 ---
 aliases: [media layer, handlers, renderer, spend gate]
 tags: [type/concept, area/media, project/morpheus-wire]
-updated: 2026-09-03
+updated: 2026-09-04
 source: pipeline/media/* · pipeline/storyatom/packages/* · pipeline/handlers/* · pipeline/ensemble/spend.py
 ---
 # Media Layer
@@ -113,6 +113,25 @@ deliberately disabled (`route.upscale` unset).
 6. **`provider_ready: false` on a variant** (state, age, prop mode, location
    variant) defers the item; a non-renderable **base** identity blocks.
 7. **Never overwrite an object key with different bytes**; new render → new key.
+8. **A provider response is durable from the moment it returns.** After
+   `generate()` yields an artifact, nothing may release the item's lease,
+   pop its stamp or mark it failed: copy, trim, tag, state-save, download
+   and cancellation errors annotate and settle with `delivered_with_warnings`.
+   The output carries `provider_url` and `prediction_id` so a download is
+   retried, never the render.
+
+> [!danger] Rule 8 is violated today ([[2026-09-04 Production Audit]] D-16 … D-20, D-23; fix: [[WP-12 Production Readiness]] Part H)
+> `pipeline/storyatom/packages/execute.py:2525-2560` releases the lease and
+> pops the stamp on any post-provider failure including `CancelledError`;
+> the overflow-window failure at `:2302` raises after the primary clip was
+> written; every handler downloads the paid artifact unguarded after the
+> cost row (`video_clip.py:1108`, `cast_image.py:305`, `frame.py:571`,
+> `location_grid.py:2498`); the canonical copy at `execute.py:1035, 2329`
+> is not atomic and `billing.py:83` treats any non-empty file as durable; a
+> read timeout on the `Prefer: wait` create is neither retried nor recorded
+> (`handlers/base.py:865`); the assistant's add-frame deletes a paid render
+> on splice failure. Settlement with lagging usage rows bills the reserved
+> ceiling and never reconciles (`billing.py:339-358`).
 
 ## Reference lanes
 

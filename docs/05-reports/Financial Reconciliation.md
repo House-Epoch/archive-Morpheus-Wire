@@ -1,7 +1,7 @@
 ---
 aliases: [financials, credit ratio, pricing, reconciliation]
 tags: [type/reference, area/economy, project/morpheus-wire]
-updated: 2026-09-03
+updated: 2026-09-04
 source: core/financials.py · core/cost_router.py · pipeline/media/billing.py · persistence/economy.py
 ---
 # Financial Reconciliation
@@ -26,6 +26,22 @@ Provider list prices (`MODEL_COSTS`): nano-banana-2-lite $0.034/image,
 nano-banana-pro $0.15 ($0.30 at 4K), grok-imagine-video-1.5 $0.08/s at 480p
 (tiered by resolution — the repo once believed it flat and under-billed 720p),
 seedance-2.5 $0.1028/s, incredibly-fast-whisper $0.0062/call, p-image $0.005.
+
+> [!danger] Rate-card drift measured on 2026-09-04 ([[2026-09-04 Production Audit]] § Pricing; fix: [[WP-12 Production Readiness]] Part D)
+> The runtime authority is `FALLBACK_PRICING` in `core/usage_tracking.py`,
+> not this note's figures nor `morpheuswire_model_pricing` (read only by the
+> DB trigger and the admin console). Against current list prices: the
+> default text model `grok-latest` is priced as grok-4.3 while xAI aliases it
+> to grok-4.6 ($2.00 / $0.50 cached / $6.00 per 1M), so every default call
+> and assistant turn is estimated at 62% of input and 42% of output cost
+> (M-1); Story Atom's OpenAI `gpt-5.6-sol` calls are recorded at $0 and
+> treated as priced (M-2); Story Atom prices every Grok call at the
+> env-configured model's rate (M-3); assistant turns are never settled
+> (M-4); the $0.01 video reference-image charge is never recorded (M-5);
+> the DB rate card and the tier seeds disagree with code (M-6, M-7);
+> transcription is over-billed about six times (M-8); invoice reconciliation
+> has never been scheduled (M-9). The figures in the table above are the
+> code's belief on 2026-09-03, not verified list prices.
 
 ## Cost truth precedence
 

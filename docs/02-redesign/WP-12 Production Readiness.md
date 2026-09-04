@@ -1,0 +1,234 @@
+---
+aliases: [WP-12, production readiness, audit fixes]
+tags: [type/workpackage, area/web, area/auth, area/economy, area/pipeline, area/ops, project/morpheus-wire, status/active]
+updated: 2026-09-04
+---
+# WP-12 Production Readiness
+
+The fixes for [[2026-09-04 Production Audit]], ordered by risk retired per
+hour. Finding ids (`S-1`, `M-2`, `D-16`, …) refer to that report. Each part
+is one PR against `main` with its own tests; a part is done when its
+acceptance line is a fact on `main` and, where it touches a request path,
+the [[Deploy]] § Post-deploy probe passes afterwards.
+
+Parts that overlap an existing package cite it and do only the slice the
+audit needs; the package keeps the rest.
+
+## Part A — stop the silent logout (S-1, S-5, S-6, O-1, O-2)
+
+Files: `apps/morpheus-studio/src/App.tsx`, `LandingPage.tsx`,
+`web/gateway_app.py` (request-log middleware), `web/gateway.py`,
+`media/mirror.py` or wherever `media_signed_url_db_pending` is logged,
+`apps/morpheus-studio/e2e/smoke.spec.ts`.
+
+- `supabaseClient.auth.signOut({ scope: 'local' })` everywhere; the
+  cross-tab broadcast keeps the other tabs coherent.
+- A SIGNED_OUT event while a workspace is open renders an explicit "You were
+  signed out" state with Sign in, never the marketing page; the URL keeps
+  `?surface=studio`.
+- `/auth/config` failure renders "Sign-in service unreachable" with Retry and
+  posts `config_failed` to `/auth/telemetry`; a 5xx `/auth/bootstrap` keeps
+  the session and shows "couldn't load your account" with the correlation id.
+- Gateway request log: one structured line per request with method, route
+  template, status, duration ms, correlation id, user id (when authenticated),
+  Story Atom opens and open ms. Health and static routes excluded.
+- `media_signed_url_db_pending` becomes DEBUG, or one aggregated INFO line
+  per request.
+- Smoke and probes use a dedicated test account, documented in [[Deploy]].
+
+Acceptance: a Playwright test that revokes the session mid-open lands on the
+signed-out state with the studio surface preserved; `railway logs` shows one
+`gateway_request` line for `/bridge/projects/{id}/workspace`; the signed-URL
+event no longer appears at INFO.
+
+## Part B — the three verified data-integrity bugs (D-1, D-2, D-5)
+
+Files: `persistence/runtime.py`, `web/routes/gateway_privacy.py`,
+`tests/test_gateway_privacy_routes.py`, `persistence/economy.py`.
+
+- Delete the dead background-loop path; `_fire_and_forget` schedules with
+  `create_task` when a loop is running and `asyncio.run` otherwise, keeps a
+  reference, logs a failure at WARNING with the traceback.
+- Privacy maps renamed to `morpheuswire_*`; any non-404 failure aborts
+  before `delete_auth_user` with 503; response carries `deleted: false`
+  whenever `warnings` is non-empty.
+- `cancel_subscription` is an `update_rows` with id and active-status
+  filters and raises when zero rows match.
+
+Acceptance: a test calls `_fire_and_forget` unstubbed and asserts the row
+write; the privacy test asserts the `morpheuswire_*` names and the abort;
+the cancel test asserts a PATCH, not an upsert.
+
+## Part C — protect job payloads and approvals (D-3, D-4, D-6, D-8, D-21, D-22)
+
+Files: `persistence/pipeline_jobs.py`, `persistence/teams.py`,
+`web/sidecar_approval_gates.py`, `web/sidecar_app.py`,
+`workers/supabase_pipeline_worker.py`.
+
+- Heartbeat: when the existing payload cannot be read, omit `payload` from
+  the PATCH (touch `updated_at` only). Never write a payload built without
+  the preserve pass.
+- Legacy transition branch goes through `update_rows` with status and
+  worker filters and returns `bool(rows)`.
+- Gate approval: the durable write raises 503 on failure; the job is spawned
+  only after the row is confirmed.
+- `create_team`: insert, surface the unique violation as 409.
+- Worker: `suppress(asyncio.CancelledError)` around the cancel-watch await
+  and the stop task awaited before the run body returns; hold settlement
+  moves inside the fence before the terminal transition, with
+  `payload.settlement_pending` stamped on failure and a repair sweep; the
+  wedged-cancel sweeper reads `economy_hold_id` and settles; the test-report
+  `subprocess.run` moves to `asyncio.to_thread`.
+
+Acceptance: heartbeat test with a failing read asserts `payload` absent from
+the PATCH; approval test with a failing durable write asserts no spawn; a
+worker test asserts a Stop settles the hold before the row is terminal.
+
+## Part D — correct the money (M-1 … M-8, D-25) — with [[WP-7 Economy Consolidation]]
+
+Files: `pipeline/llm/task_routes.py`, `xai_client.py`, `morpheus_agent.py`,
+`core/usage_tracking.py`, `core/financials.py`, `core/cost_router.py`,
+`pipeline/storyatom/observability.py`, `pipeline/handlers/base.py`,
+`video_clip.py`, `web/sidecar_chat_runtime.py`, a new migration for the
+rate card and tier seeds, `tests/test_financials.py`, a new
+`tests/test_rate_card_matches_code.py`. Story Atom's calculator and
+`pricing.py` are a vendor PR ([[Vendor Pin Bump]]).
+
+- Pin the default text model to an explicit id; add grok-4.6 and
+  gpt-5.6-sol rows to `FALLBACK_PRICING`, `MODEL_COSTS` and the migration;
+  `LLM_COST_PER_1M` derives from the pinned row.
+- Story Atom rows with `pricing_note` or 0.0 and no provider figure are
+  recorded with `estimated_cost_usd=None` so Morpheus prices them;
+  `cost_router._coerce` treats 0.0 with no provider cost as unpriced.
+- Assistant turns open a usage job per turn and settle through
+  `route_incremental`; the agreement form quotes what will be debited.
+- Video input-image charge recorded per reference image.
+- One migration regenerated from `FALLBACK_PRICING` and `financials.py`
+  tier constants; a test diffs the latest-effective rows against code.
+- Transcription rate corrected; page estimate uses the routed model.
+- Settlement with lagging usage rows settles at the routed cost of the rows
+  present and marks `usage_pending`; a reconciliation pass charges the
+  remainder when rows land; `settle()` refuses above `max_cost_usd`.
+
+Acceptance: `tests/test_rate_card_matches_code.py` green; a live canary
+turn in the assistant produces a settled usage job; a clip with references
+records the input charge.
+
+## Part E — one graph open per request (L-1, L-2, L-6, L-7) — with [[Sidecar Retirement]]
+
+Files: `web/routes/gateway_bridge_projects.py`,
+`web/workspace_progress_storyatom.py`, `web/gateway_project_summary.py`,
+`core/economy.py`, a new migration for the six indexes.
+
+- Workspace handler body runs under one `story_atom_graph_read_scope()` in
+  one `to_thread`; `derive_storyatom_status` and
+  `reconcile_storyatom_production` receive the opened handle.
+- Directory card `_build` wrapped in one scope; summary cache keyed on the
+  stamp with no TTL.
+- Workspace poll reads one project row; card PATCHes batched; terminal job
+  lists limited; economy sums paginate past 1,000 rows.
+- Indexes from the audit's index-gap list.
+
+Acceptance: the request log shows `story_atom_opens=1` for a workspace read
+and for each card; probe p95 for the workspace route under 3 s on the test
+project.
+
+## Part F — truthful readiness and real alerts (S-4, S-7, O-3, O-5, O-6)
+
+Files: `web/routes/gateway_health.py`, `workers/supabase_pipeline_worker.py`
+(health server), `core/loop_watchdog.py`, `core/gateway_metrics.py`,
+`.github/workflows/ci.yml` (new `post-deploy` job).
+
+- `/ready` probes GoTrue `/auth/v1/settings` with the anon key.
+- Worker `/ready` gates on loop tick age and breaker state.
+- Watchdog calls `dispatch_alert` from its thread with a synchronous 3 s
+  POST; `gateway_loop_stalls_total` exported; quarantine, dead-letter and
+  Supabase-loss call the same sink.
+- `scripts/post_deploy_probe.py` runs as a required job with the Railway
+  token and the test account; fails the run.
+
+Acceptance: a deploy with a wrong anon key fails the healthcheck; the CI
+run for a merge to `main` shows the probe job green.
+
+## Part G — remaining on-loop work and the guard (S-2, S-3, S-9, L-5, D-22)
+
+Files: `persistence/assets/core.py`, `core/file_lock.py`, `media/mirror.py`,
+`web/routes/media_tools.py`, `web/gateway_app.py`, `web/admin_console/*`,
+`scripts/morpheus_lint.py` (rule MW002), a new `tests/test_loop_lag.py`.
+
+Acceptance: MW002 green with the allowlist empty for `web/routes/`; the
+loop-lag test asserts zero stalls across config, lookup, list, workspace,
+select, edit-presets and reference-assets.
+
+## Part H — pipeline money safety (D-16 … D-20, D-23, D-24, D-26)
+
+Files: `pipeline/storyatom/packages/execute.py`, `pipeline/handlers/*.py`,
+`pipeline/media/billing.py`, `pipeline/storyatom/adapter.py`,
+`pipeline/ensemble/spend.py`, `pipeline/agent/skills/media_tools/*.py`,
+`observability/agent_telemetry.py`.
+
+- `provider_completed` flag in the executor; post-provider failures settle
+  with `delivered_with_warnings`, never release; `CancelledError` excluded.
+- Overflow-window failure annotates instead of raising.
+- Handler outputs carry `provider_url` and `prediction_id`; download
+  failures retry the download, never the render; artifact copies are atomic
+  and validated before billing treats them as durable.
+- Idempotency key on Replicate create; re-attach on transport error.
+- `exit_class` on `StoryAtomRunResult`; `needs_input` for 400/401/402/403/
+  422 and safety filters; 124 and signalled children classified.
+- add_frame validates anchors before paying and never deletes a paid
+  render; transition clips persist the prediction id first; agent-run error
+  text redacted.
+
+Acceptance: an executor test that raises after `generate()` asserts the
+stamp kept and the hold settled; a handler test with a 403 download asserts
+no second render; the Reliability Contract rule 3 test passes for every
+class.
+
+## Part I — front-end resilience (A-2, F-1 … F-7) — with [[WP-6 Edge - Auth, CDN, CSS]] Part C
+
+Files: `apps/morpheus-studio/src/services/*.ts`, `lib/*.ts`,
+`components/*.tsx`, `vite.config.ts`, `index.html`, `main.tsx`,
+`web/auth_middleware.py`.
+
+Shared `fetchWithTimeout`; exponential backoff and visibility gating in
+every poller; sign out once and stop pollers when refresh fails; the forty
+swallowed actions routed through `showFullErrorToast`; `vendor-charts` and
+`vendor-stripe` chunks; CSS split; covers served without the query token and
+the gateway stops reading `access_token` from the query string;
+`?package-smoke=1` gated to non-production.
+
+Acceptance: initial payload under 200 KB gzip; a test with a stalled fetch
+asserts the timeout error; no `access_token=` in any request URL in the
+smoke run.
+
+## Part J — observability floor (O-4, O-7, A-3, A-4)
+
+Build sha and user id on every client error report; hidden sourcemaps;
+`X-Request-Id` from the client; correlation id shown in error toasts;
+retention jobs for client errors and pipeline events; `/auth/lookup`
+rate-limited, one RPC, same shape for known and unknown; `/docs` and
+`/metrics` gated in production; `/ready` trimmed.
+
+## Part K — cleanup (C) — with [[WP-2 Configuration and Schema Hygiene]]
+
+Delete Tier 1 from [[Deletion Ledger]] § "Audit 2026-09-04"; consolidate
+Tier 2 one family per PR; decide Tier 3 in ADRs. Acceptance: zero modules
+under production packages with no non-test importer (a lint-as-test).
+
+## Tracking
+
+| Part | PR | Status |
+|---|---|---|
+| Docs (this note, the report, vault updates) | — | in progress 2026-09-04 |
+| A | — | next |
+| B | — | next |
+| C | — | next |
+| D | — | after B |
+| E | — | after A |
+| F | — | after A |
+| G | — | after E |
+| H | — | after C |
+| I | — | any time |
+| J | — | after F |
+| K | — | any time |

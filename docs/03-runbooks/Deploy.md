@@ -1,7 +1,7 @@
 ---
 aliases: [deploy, release, railway deploy]
 tags: [type/runbook, area/ops, project/morpheus-wire]
-updated: 2026-09-03
+updated: 2026-09-04
 ---
 # Deploy
 
@@ -77,6 +77,15 @@ It fails closed on any of three facts, and writes `output/post_deploy_probe.json
    process through its environment, never printed). Signs in, lists projects,
    opens the first workspace inside the Studio's own 75 s budget, finds the
    agent panel, signs out.
+
+> [!danger] The test account must not be the owner account
+> The Studio's Sign out calls `supabaseClient.auth.signOut()` with the
+> default **global** scope, which revokes every session of that user on
+> every device. A smoke or probe run that signs in as the owner and signs
+> out logs the owner out of every open tab; on 2026-09-04 a workspace open
+> ended on the marketing page this way ([[2026-09-04 Production Audit]]
+> A-1). Use a dedicated `TEST_ACCOUNT_USER`; [[WP-12 Production Readiness]]
+> Part A moves sign-out to the local scope.
 
 Why this exists: on 2026-09-02 and again on 2026-09-04 both Railway services
 were `SUCCESS`, `/ready` was 200, and the site was unusable — sign-in
