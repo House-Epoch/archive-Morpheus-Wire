@@ -1461,14 +1461,13 @@ OPERATIONAL:
         if learned:
             text = (
                 learned.rstrip()
-                + "\n\nReview the agreement. Media is a ~amount from this order + LLM. "
-                "You will be charged; the job total shows after it lands. Yes to run it, or No."
+                + "\n\nPlease review and approve before I make this change. "
+                "The cost shown is an estimate; the final total appears when the work is done."
             )
         else:
             text = (
-                "I can help make that change. Before I edit details or launch any media edits, "
-                "review the agreement. Media is a ~amount from this order + LLM. "
-                "The job total shows after it lands.\n\n"
+                "I can help make that change. Please review and approve it first. "
+                "The cost shown is an estimate; the final total appears when the work is done.\n\n"
                 f"What I understand: {task}\n\n"
                 "Yes to approve, or No and tell me what you'd like instead."
             )

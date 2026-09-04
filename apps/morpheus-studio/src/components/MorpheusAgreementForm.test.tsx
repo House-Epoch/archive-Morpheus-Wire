@@ -86,6 +86,22 @@ describe('MorpheusAgreementForm', () => {
     expect(thumbs[1].getAttribute('title')).toBe('frame_scene_0001_0002');
   });
 
+  it('lists one picture once even when the runtime filed it under two kinds', () => {
+    const plan: AgentApprovalPlan = {
+      ...PLAN,
+      form: {
+        ...PLAN.form!,
+        items: [
+          { kind: 'picture', id: 'frame_scene_0001_0001' },
+          { kind: 'frame', id: 'frame_scene_0001_0001' },
+        ],
+      },
+    };
+    renderForm({ plan });
+    expect(screen.getAllByTestId('morpheus-agreement-thumb')).toHaveLength(1);
+    expect(screen.getByText('1 image')).toBeTruthy();
+  });
+
   it('shows a placeholder when a picture has no preview yet', () => {
     renderForm();
     const items = screen.getByTestId('morpheus-agreement-items');
