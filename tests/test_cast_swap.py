@@ -52,7 +52,10 @@ def test_the_swap_prompt_is_the_operator_s_words_not_a_tidied_copy() -> None:
     "image3". Correcting either is changing what every swap does, silently, and
     the change would look like a typo fix in review.
     """
-    assert "orginal" in SWAP_PROMPT
+    assert SWAP_PROMPT.startswith(
+        "edit image swap the entity defined with the new entity proffessionally seemlessly "
+        "merged with the new lighting and coloring, maintain targets pose and position."
+    )
     assert "image3" in SWAP_PROMPT
     assert "image 2" in SWAP_PROMPT
     assert SWAP_PROMPT.endswith("Maintain everything else without changing.")

@@ -42,9 +42,11 @@ def test_replace_entity_resolves_exactly() -> None:
     )
 
     assert prompt == (
-        "Edit the image: change only the targeted cast the woman in the red coat "
-        "of image1 to the new entity Nova, exactly matching the attached reference. "
-        "Change nothing else about the composition."
+        "edit image swap the entity defined with the new entity proffessionally seemlessly "
+        "merged with the new lighting and coloring, maintain targets pose and position. "
+        "Swap the targeted cast the woman in the red coat of image1 with the new entity "
+        "Nova, exactly matching the attached reference. Change nothing else about the "
+        "composition."
     )
 
 

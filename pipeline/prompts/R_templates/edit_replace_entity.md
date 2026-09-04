@@ -1,1 +1,1 @@
-Edit the image: change only the targeted cast {prior_description} of image1 to the new entity {entity_name}, exactly matching the attached reference. Change nothing else about the composition.
+edit image swap the entity defined with the new entity proffessionally seemlessly merged with the new lighting and coloring, maintain targets pose and position. Swap the targeted cast {prior_description} of image1 with the new entity {entity_name}, exactly matching the attached reference. Change nothing else about the composition.
