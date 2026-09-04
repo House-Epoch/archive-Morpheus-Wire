@@ -1,5 +1,7 @@
 import type { PrivacyPreferences, UserProfile } from '../types/auth';
 
+import { fetchWithTimeout } from './fetchWithTimeout';
+
 let authHeader: (() => string | null) | null = null;
 
 export function configureProfileApi(getAuthHeader: () => string | null): void {
@@ -14,7 +16,7 @@ function authHeaders(): Record<string, string> {
 }
 
 export async function fetchProfile(signal?: AbortSignal): Promise<UserProfile | null> {
-  const response = await fetch('/api/profile', { headers: authHeaders(), signal });
+  const response = await fetchWithTimeout('/api/profile', { headers: authHeaders(), signal });
   if (response.status === 401) return null;
   if (!response.ok) throw new Error(`Profile API ${response.status}`);
   const payload = (await response.json()) as { profile?: UserProfile };
@@ -30,7 +32,7 @@ export interface ProfileUpdate {
 }
 
 export async function fetchPrivacyPreferences(signal?: AbortSignal): Promise<PrivacyPreferences | null> {
-  const response = await fetch('/api/account/privacy-preferences', { headers: authHeaders(), signal });
+  const response = await fetchWithTimeout('/api/account/privacy-preferences', { headers: authHeaders(), signal });
   if (response.status === 401) return null;
   if (!response.ok) throw new Error(`Privacy preferences API ${response.status}`);
   return (await response.json()) as PrivacyPreferences;
@@ -40,7 +42,7 @@ export async function updatePrivacyPreferences(
   enabled: boolean,
   source: 'beta_onboarding' | 'profile' = 'profile',
 ): Promise<PrivacyPreferences> {
-  const response = await fetch('/api/account/privacy-preferences', {
+  const response = await fetchWithTimeout('/api/account/privacy-preferences', {
     method: 'PUT',
     headers: { ...authHeaders(), 'Idempotency-Key': crypto.randomUUID() },
     body: JSON.stringify({
@@ -59,7 +61,7 @@ export async function updatePrivacyPreferences(
 }
 
 export async function updateProfile(patch: ProfileUpdate): Promise<UserProfile | null> {
-  const response = await fetch('/api/profile', {
+  const response = await fetchWithTimeout('/api/profile', {
     method: 'PATCH',
     headers: authHeaders(),
     body: JSON.stringify(patch),
@@ -84,7 +86,7 @@ function uploadHeaders(): Record<string, string> {
 export async function uploadAvatar(file: File): Promise<UserProfile | null> {
   const formData = new FormData();
   formData.append('file', file);
-  const response = await fetch('/api/profile/avatar', {
+  const response = await fetchWithTimeout('/api/profile/avatar', {
     method: 'POST',
     headers: uploadHeaders(),
     body: formData,
@@ -100,7 +102,7 @@ export async function uploadAvatar(file: File): Promise<UserProfile | null> {
 }
 
 export async function deleteAvatar(): Promise<UserProfile | null> {
-  const response = await fetch('/api/profile/avatar', {
+  const response = await fetchWithTimeout('/api/profile/avatar', {
     method: 'DELETE',
     headers: authHeaders(),
   });

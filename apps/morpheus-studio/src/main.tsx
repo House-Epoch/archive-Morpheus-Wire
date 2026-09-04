@@ -48,7 +48,10 @@ if (typeof window !== 'undefined') {
   });
 }
 
-const packageSmoke = new URL(window.location.href).searchParams.get('package-smoke') === '1';
+// The package-smoke studio is a CI fixture; only a local surface may mount
+// it (audit F-7: on production anyone could open it with ?package-smoke=1).
+const isLocalSurface = /^(localhost|127\.0\.0\.1|\[::1\]|.+\.localhost)$/i.test(window.location.hostname);
+const packageSmoke = isLocalSurface && new URL(window.location.href).searchParams.get('package-smoke') === '1';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

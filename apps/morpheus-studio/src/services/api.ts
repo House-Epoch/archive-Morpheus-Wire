@@ -1,6 +1,8 @@
 // API Service Layer for Morpheus Backend Integration
 // Exposes all I/O paths for backend wiring
 
+import { fetchWithTimeout } from '../lib/fetchWithTimeout';
+import { notifySessionLost } from '../lib/sessionLoss';
 import type {
   Project,
   CreativeConcept,
@@ -959,7 +961,7 @@ async function fetchApi<T>(
     headers.set('X-Share-Token', apiShareToken);
   }
 
-  const response = await fetch(url, {
+  const response = await fetchWithTimeout(url, {
     ...options,
     headers,
   });
@@ -986,6 +988,7 @@ async function fetchApi<T>(
     // and the tab polls forever on the stale token.
     if (allowRebind && response.status === 401) {
       const fresh = await refreshApiAccessToken();
+      if (!fresh) notifySessionLost('refresh_failed');
       if (fresh) {
         apiAccessToken = fresh;
         // Strip any caller-provided Authorization header before the
@@ -1110,7 +1113,7 @@ async function fetchApiBlob(
   }
 
   const requestBaseUrl = requestBaseForEndpoint(endpoint);
-  const response = await fetch(`${requestBaseUrl}${endpoint}`, {
+  const response = await fetchWithTimeout(`${requestBaseUrl}${endpoint}`, {
     ...options,
     headers,
   });
@@ -1119,6 +1122,7 @@ async function fetchApiBlob(
   if (!response.ok) {
     if (allowRebind && response.status === 401) {
       const fresh = await refreshApiAccessToken();
+      if (!fresh) notifySessionLost('refresh_failed');
       if (fresh) {
         apiAccessToken = fresh;
         return fetchApiBlob(endpoint, stripAuthHeader(options), false);

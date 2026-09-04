@@ -14,7 +14,30 @@
 
 import type { AuthChangeEvent } from '@supabase/supabase-js';
 
-export type SessionLossReason = 'signed_out_elsewhere';
+export type SessionLossReason = 'signed_out_elsewhere' | 'refresh_failed';
+
+/**
+ * Raised by the API clients when a 401 could not be cured by a token refresh.
+ * Before 2026-09-04 the client kept polling with the dead token (audit F-5);
+ * now the shell ends the session once and shows the signed-out state.
+ */
+export const SESSION_LOST_EVENT = 'morpheus:session-lost';
+
+export function notifySessionLost(reason: SessionLossReason): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent<{ reason: SessionLossReason }>(SESSION_LOST_EVENT, { detail: { reason } }));
+}
+
+/** Subscribe to session-loss notices; returns the unsubscribe function. */
+export function onSessionLost(handler: (reason: SessionLossReason) => void): () => void {
+  if (typeof window === 'undefined') return () => undefined;
+  const listener = (event: Event) => {
+    const detail = (event as CustomEvent<{ reason?: SessionLossReason }>).detail;
+    handler(detail?.reason ?? 'refresh_failed');
+  };
+  window.addEventListener(SESSION_LOST_EVENT, listener);
+  return () => window.removeEventListener(SESSION_LOST_EVENT, listener);
+}
 
 export interface SessionLossInput {
   /** The auth event Supabase just emitted. */

@@ -54,3 +54,21 @@ describe('SESSION_LOST_COPY', () => {
     expect(SESSION_LOST_COPY.message).toMatch(/another device or tab/);
   });
 });
+
+describe('session-lost notices', () => {
+  it('delivers the reason to subscribers and stops after unsubscribe', async () => {
+    const mod = await import('./sessionLoss');
+    const hadWindow = typeof window !== 'undefined';
+    if (!hadWindow) vi.stubGlobal('window', new EventTarget());
+    try {
+      const seen: string[] = [];
+      const off = mod.onSessionLost((reason) => seen.push(reason));
+      mod.notifySessionLost('refresh_failed');
+      off();
+      mod.notifySessionLost('signed_out_elsewhere');
+      expect(seen).toEqual(['refresh_failed']);
+    } finally {
+      if (!hadWindow) vi.unstubAllGlobals();
+    }
+  });
+});

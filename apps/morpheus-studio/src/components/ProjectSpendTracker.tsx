@@ -62,7 +62,10 @@ export function ProjectSpendTracker({
 
     void tick();
     const onFocus = () => void tick();
-    const interval = window.setInterval(() => void tick(), REFRESH_VISIBLE_MS);
+    const interval = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      void tick();
+    }, REFRESH_VISIBLE_MS);
     window.addEventListener('focus', onFocus);
     window.addEventListener('morpheus:economy-refresh', onFocus);
     // Pipeline job completion often posts this event after spend settles.

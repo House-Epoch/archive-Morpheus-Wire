@@ -2,6 +2,8 @@
 // Every call threads the Supabase bearer token so PostgREST RLS can scope
 // the response to the viewer's team membership.
 
+import { fetchWithTimeout } from './fetchWithTimeout';
+
 
 export interface TeamSummary {
   id: string;
@@ -156,7 +158,7 @@ async function request<T>(
   { accessToken, signal }: AdminConsoleApiOptions,
   init?: RequestInit,
 ): Promise<T> {
-  const response = await fetch(path, {
+  const response = await fetchWithTimeout(path, {
     ...init,
     signal,
     headers: {

@@ -2,6 +2,8 @@
 // Same-origin absolute paths (independent of the project runtime base), with the
 // Supabase bearer token threaded through so the gateway can resolve the user.
 
+import { fetchWithTimeout } from './fetchWithTimeout';
+
 export interface EconomyApiOptions {
   accessToken: string | null;
   signal?: AbortSignal;
@@ -81,7 +83,7 @@ async function request<T>(
   // entry here is worse than useless — a cached SPA-fallback HTML response
   // for an /api path (seen after gateway restarts in local dev) makes every
   // .json() parse fail and silently hides the whole billing UI.
-  const response = await fetch(path, { ...init, signal, headers, cache: 'no-store' });
+  const response = await fetchWithTimeout(path, { ...init, signal, headers, cache: 'no-store' });
   if (!response.ok) {
     let detail = `${response.status}`;
     try {
