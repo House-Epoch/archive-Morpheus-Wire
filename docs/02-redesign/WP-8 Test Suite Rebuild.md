@@ -72,6 +72,28 @@ It was compared against the trace produced from prior blessed commit
 That is a classification/diagnostic correction, not new authored content or
 provider work, so the re-bless is intentional.
 
+### Frozen trace re-bless audit (2026-09-04, PR #633)
+
+The canonical hash moved from `df8ea995…` to
+`fba5c4e3cdb12bc5ac42518f9b78554bce1f206833a0e6f0f9732279e07f960b`
+when `StoryAtomGraph.frame_reference_ids` started reading `prop_state` rows
+by key (production frames write `{prop_id, mode_id}` rows; stringifying the
+dict had dropped them). Structural diff of the two traces, 29 differences:
+
+- 16 frame packages gain one missing prop binding each: the mode cell the
+  frame now correctly asks for, absent in this media-free fixture
+  (`missingByRole.prop` 74 → 90, `missingCount` 704 → 720);
+- one frame package binds `mode_letter_folded` (recovered from the graph)
+  where it previously bound the bare `prop_letter`;
+- two clip packages become graph-recovered and report their real contract
+  error (`duration_s 55 is outside Story Atom window 2..15`; motion
+  direction not authored) instead of `leftover_video_v2_gap`;
+- resolved count (59), place misses (153), source hashes, 328 package ids,
+  coverage, drops, gaps and graph handoff are identical.
+
+A diagnostic correction that surfaces requirements the old reader hid, so
+the re-bless is intentional.
+
 ## Behavior coverage
 
 1. **Gateway tenancy**: foreign project → 404; `archived_v5` → 410 and hidden
