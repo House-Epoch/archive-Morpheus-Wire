@@ -25,6 +25,10 @@ from .xai_client import SyncXAIClient
 LOGGER = logging.getLogger("pipeline.llm.morpheus_agent")
 DEFAULT_MORPHEUS_AGENT_MODEL = DEFAULT_TEXT_MODEL
 MORPHEUS_CORE_PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "m_core.md"
+#: How to write the instruction handed to the image-edit lane (Nano Banana via
+#: Replicate): difference-first, what stays, references by role. Appended to
+#: the system prompt so every edit_frame / swap / review suggestion follows it.
+MORPHEUS_EDIT_PROMPTING_PATH = Path(__file__).resolve().parent / "prompts" / "m_edit_prompting.md"
 
 VISUAL_REF_RE = re.compile(r"\{\{(?P<type>frame|cast|location|prop|scene|storyboard|lighting|blocking):(?P<id>[A-Za-z0-9_.:-]+)\}\}")
 
@@ -1481,10 +1485,18 @@ OPERATIONAL:
         except OSError:
             LOGGER.exception("Morpheus v3.1 core prompt could not be loaded")
             core = ""
+        try:
+            edit_guide = MORPHEUS_EDIT_PROMPTING_PATH.read_text(encoding="utf-8").strip()
+        except OSError:
+            LOGGER.exception("Morpheus edit prompting guide could not be loaded")
+            edit_guide = ""
         # The v3.1 contract is deliberately last so it wins over compatibility
-        # guidance retained in the older personality/tooling prompt.
+        # guidance retained in the older personality/tooling prompt. The edit
+        # prompting guide follows it: it only says how to word an image edit.
         return "\n\n".join(
-            part for part in (self.PERSONALITY_PROMPT, system_prompt.strip(), core) if part
+            part
+            for part in (self.PERSONALITY_PROMPT, system_prompt.strip(), core, edit_guide)
+            if part
         )
 
     # Imperative action verbs that unambiguously mean "do something to the
