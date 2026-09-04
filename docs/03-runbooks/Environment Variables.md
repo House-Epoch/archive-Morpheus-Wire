@@ -24,7 +24,7 @@ single typed settings module.
 | `MORPHEUSWIRE_ALLOWED_ORIGINS` | CORS allowlist |
 | `MORPHEUSWIRE_PUBLIC_APP_URL` / `PUBLIC_APP_URL` | links in emails |
 | `GITHUB_TOKEN` | build-time clone of the private Story Atom repo |
-| `XAI_API_KEY`, `REPLICATE_API_TOKEN`, `ELEVENLABS_API_KEY` | providers ([[Media Layer]]) |
+| `XAI_API_KEY`, `OPENAI_API`, `REPLICATE_API_TOKEN`, `ELEVENLABS_API_KEY` | providers; `OPENAI_API` serves only Story Atom wave 0.5 prompt expansion ([[Media Layer]]) |
 | `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` | payments |
 | `SUPER_ADMIN_EMAILS`, `SUPPORT_EMAIL` | staff and contact |
 

@@ -13,7 +13,7 @@ vendored as the git submodule `vendors/story_atom` and pinned by one file,
 ```text
 python -m storyatom <subcommand> …      cwd = vendors/story_atom
 env STORYATOM_SANDBOX_ROOT = <project_dir>/story_atom   (absolute)
-env XAI_API_KEY, DEEPSEEK_API forwarded by name; nothing else
+env XAI_API_KEY, DEEPSEEK_API, OPENAI_API forwarded by name
 ```
 
 `pipeline/storyatom/adapter.py` (`SubprocessStoryAtomEngine`) owns the spawn,
@@ -39,6 +39,10 @@ STAGE3 (scenes)     4, 5           trailer: 4 only
 STAGE4 (frames)     6, 7, 8        comic: 7, 8 (pages, no frame wave)
 VIDEO               9, 10, 11      clip planner · acting · motion
 ```
+
+Wave 0.5 is the sole model exception in the roster: `expand_prompt_agent` uses
+OpenAI `gpt-5.6-sol` at high reasoning effort. Every other agent keeps its
+existing Grok or DeepSeek tier.
 
 Scope decides which waves run (`_SCOPE_STAGE_WAVES` in the adapter):
 feature-length / short-film, trailer, comic.
