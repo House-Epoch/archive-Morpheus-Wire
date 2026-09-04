@@ -214,8 +214,11 @@ async def bridge_media_signed_url(
             # while the worker is still uploading or upserting the asset row.
             # Return a pending payload so the client can keep its local fallback
             # without recording a false warning/error in pipeline_events.
+            # DEBUG, not INFO: one line per asset per poll flooded the web
+            # service log (432 lines in three minutes on 2026-09-04, pushing
+            # the incident's own request lines out of the Railway buffer).
             deps.gateway_log(
-                logging.INFO,
+                logging.DEBUG,
                 "media_signed_url_db_pending",
                 project_id=project_id,
                 kind=kind_norm,

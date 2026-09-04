@@ -57,6 +57,11 @@ from starlette.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from core.request_metrics import (
+    begin_request_metrics,
+    current_request_metrics,
+    end_request_metrics,
+)
 from core.correlation import (
     bind_correlation_id,
     current_correlation_id,
@@ -2366,6 +2371,25 @@ except Exception as _err_handler_exc:  # pragma: no cover - defensive import gua
 # trust policy at the helper layer; the middleware passes the claim
 # through so the helper records it. See docs/01-architecture/Observability.md
 # ("Server-owned trace IDs").
+# Routes that answer every few seconds from health checks and the probe and
+# would drown the request log without saying anything. Everything else, one
+# `gateway_request` line per request: uvicorn's access log is off, and on
+# 2026-09-04 a session-loss incident could not be reconstructed server-side
+# because nothing recorded which requests the browser made or how they ended
+# (docs/05-reports/2026-09-04 Production Audit.md, O-1; Gateway invariant 6).
+_REQUEST_LOG_SKIP_PATHS = frozenset(
+    {"/ready", "/readyz", "/health", "/healthz", "/api/health", "/metrics", "/ops/metrics", "/version"}
+)
+
+
+def request_log_wanted(path: str) -> bool:
+    if path in _REQUEST_LOG_SKIP_PATHS:
+        return False
+    if path.startswith("/assets/"):
+        return False
+    return True
+
+
 @app.middleware("http")
 async def correlation_middleware(request: Request, call_next):
     client_claim = (
@@ -2377,9 +2401,34 @@ async def correlation_middleware(request: Request, call_next):
     # client_cid_claim while STILL minting an authoritative server cid.
     correlation_tokens = bind_correlation_id(client_claim, "gateway")
     cid = current_correlation_id()
+    metrics_token = begin_request_metrics()
+    started = time.perf_counter()
+    status_code = 500
     try:
         response = await call_next(request)
+        status_code = int(response.status_code)
     finally:
+        duration_ms = (time.perf_counter() - started) * 1000.0
+        metrics = current_request_metrics() or {}
+        end_request_metrics(metrics_token)
+        path = request.url.path
+        if request_log_wanted(path):
+            route = request.scope.get("route")
+            auth_user = getattr(request.state, "auth_user", None)
+            user_id = str(auth_user.get("id") or "") if isinstance(auth_user, dict) else ""
+            gateway_log(
+                logging.INFO,
+                "gateway_request",
+                method=request.method,
+                route=getattr(route, "path", None) or path,
+                path=path,
+                status_code=status_code,
+                duration_ms=round(duration_ms, 1),
+                correlation_id=cid,
+                user_id=user_id or None,
+                story_atom_opens=int(metrics.get("story_atom_opens", 0) or 0),
+                story_atom_open_ms=round(float(metrics.get("story_atom_open_ms", 0.0) or 0.0), 1),
+            )
         reset_correlation_id(correlation_tokens)
     # Echo only the server-owned authoritative cid back to the client.
     response.headers["x-correlation-id"] = cid
