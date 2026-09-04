@@ -123,98 +123,18 @@ class MorpheusResult:
     settlement: dict[str, Any] | None = None
 
 
-#: Read-only tools whose result carries the quote the approval card shows.
-QUOTE_TOOLS = frozenset({"estimate_edit_cost", "plan_media_edit", "preview_entity_swap"})
-#: Read-only tools whose result names the pictures/entities the card lists.
-SCOPE_TOOLS = frozenset({"preview_contact_tree", "plan_lineage_edit", "plan_media_edit", "preview_entity_swap"})
-
-
-def capture_quote(
-    name: str,
-    result: str,
-    captured_cost: dict[str, Any],
-    captured_items: list[dict[str, str]],
-) -> None:
-    """Lift the price and the item list off a research tool's result.
-
-    The card never reads a number out of the model's prose: it takes the last
-    quote a pricing tool returned (last one wins — the final scoping is the
-    one the proposal describes) and the pictures/entities the scoping tools
-    named. ``preview_entity_swap`` carries both: ``cost`` and ``frames``.
-    """
-    if name not in QUOTE_TOOLS and name not in SCOPE_TOOLS:
-        return
-    try:
-        parsed = json.loads(result)
-    except (TypeError, ValueError):
-        return
-    if not isinstance(parsed, dict):
-        return
-    if name in QUOTE_TOOLS:
-        cost = parsed.get("cost") if isinstance(parsed.get("cost"), dict) else (parsed if "credits_billed" in parsed else None)
-        if isinstance(cost, dict):
-            captured_cost.clear()
-            captured_cost.update(cost)
-    if name in SCOPE_TOOLS:
-        for picture in parsed.get("pictures") or []:
-            if isinstance(picture, dict) and picture.get("cid"):
-                captured_items.append({"kind": str(picture.get("kind") or "picture"), "id": str(picture["cid"])})
-        for cid in parsed.get("touching_pictures") or []:
-            captured_items.append({"kind": "picture", "id": str(cid)})
-        for cid in parsed.get("frames") or []:
-            if isinstance(cid, str):
-                captured_items.append({"kind": "frame", "id": cid})
-        entity_id = str(parsed.get("entity_id") or parsed.get("cast_id") or "").strip()
-        if entity_id:
-            captured_items.append({"kind": "reference", "id": entity_id})
-
+from pipeline.llm.morpheus_dossier import (  # noqa: E402 - shared quote/identification mechanics
+    QUOTE_EXECUTES_WITH,
+    QUOTE_TOOLS,
+    SCOPE_TOOLS,
+    Dossier,
+    capture_quote,
+    capture_review,
+    ids_in_text,
+    investigate,
+)
 
 _SWAP_WORDS = ("swap", "replace", "recast", "put .* in", "substitute", "new reference", "new plate")
-_REDRAW_WORDS = ("regenerate", "redraw", "re-render", "rerender", "fix", "edit", "change", "correct")
-_REF_TOKEN = re.compile(r"\{\{(cast|frame|panel|prop|location|entity):([A-Za-z0-9_\-]+)\}\}")
-_BARE_ID = re.compile(r"\b((?:cast|xtr|crd|prop|frame|panel)_[a-z0-9_]+)\b")
-
-
-def ids_in_text(*texts: str) -> tuple[list[str], list[str]]:
-    """Entity ids and picture ids the model named, in order of first mention."""
-    entities: list[str] = []
-    pictures: list[str] = []
-    for text in texts:
-        for kind, cid in _REF_TOKEN.findall(text or ""):
-            target = pictures if kind in {"frame", "panel"} else entities
-            if cid not in target:
-                target.append(cid)
-        for cid in _BARE_ID.findall(text or ""):
-            target = pictures if cid.startswith(("frame_", "panel_")) else entities
-            if cid not in target:
-                target.append(cid)
-    return entities, pictures
-
-
-#: The write tool that runs a quoted operation with the same arguments.
-QUOTE_EXECUTES_WITH = {"preview_entity_swap": "swap_entity"}
-
-
-def capture_review(name: str, result: str, captured_mismatch: dict[str, list[str]]) -> None:
-    """Remember which expected characters review_picture found not matching, per frame."""
-    if name != "review_picture":
-        return
-    try:
-        parsed = json.loads(result)
-    except (TypeError, ValueError):
-        return
-    if not isinstance(parsed, dict) or not parsed.get("available"):
-        return
-    frame_id = str(parsed.get("frame_id") or "").strip()
-    if not frame_id:
-        return
-    missing = [
-        str(row.get("entity_id") or "").strip()
-        for row in parsed.get("entities_seen") or []
-        if isinstance(row, dict) and row.get("matches_reference") is False and str(row.get("entity_id") or "").strip()
-    ]
-    if missing:
-        captured_mismatch[frame_id] = missing
 
 
 def reconcile_quote_with_review(
@@ -648,6 +568,7 @@ OPERATIONAL:
 
         effective_prompt = approved_task or prompt
         _t_intent_start = _time.monotonic()
+        dossier: Dossier | None = None
         if approved_task:
             # Replay the SHOWN plan: carry the proposed steps + any resolved focus
             # target forward so the execute tier acts on the concrete plan instead
@@ -681,12 +602,28 @@ OPERATIONAL:
                 task_steps=plan_steps or [approved_task],
             )
         else:
-            intent = self._classify_intent(
-                effective_prompt,
-                mode=mode_normalized,
-                system_prompt=full_system_prompt,
-                cache_key=cache_key,
-            )
+            # Mechanical investigation first: identify the targets, collect
+            # their slices, look at the pictures, classify and quote — with the
+            # read-only tools, before any model reasoning (WP-11 S10).
+            dossier = self._investigate(effective_prompt, system_prompt=system_prompt)
+            if dossier is not None and dossier.change_kind:
+                intent = MorpheusIntent(
+                    intent="execute",
+                    reasoning=f"Mechanical read: a {dossier.change_kind} change.",
+                    execute_task=effective_prompt,
+                    task_steps=[
+                        "Confirm the targets the investigation identified.",
+                        "Apply exactly the quoted operation, or the text edit, once approved.",
+                        "Verify against the graph and the picture, then report.",
+                    ],
+                )
+            else:
+                intent = self._classify_intent(
+                    effective_prompt,
+                    mode=mode_normalized,
+                    system_prompt=full_system_prompt,
+                    cache_key=cache_key,
+                )
         LOGGER.info(
             "morpheus_intent intent=%s task=%s intent_elapsed=%.2fs",
             intent.intent,
@@ -708,6 +645,7 @@ OPERATIONAL:
                 system_prompt=full_system_prompt,
                 cache_key=cache_key,
                 max_tool_turns=max_tool_turns,
+                dossier=dossier,
             )
 
         if intent.intent != "execute":
@@ -725,9 +663,12 @@ OPERATIONAL:
                 skills_dir=self.skills_dir,
                 api_key=getattr(self.client, "api_key", None),
             )
+            chat_prompt = prompt
+            if dossier is not None and dossier.steps:
+                chat_prompt = f"{dossier.render()}\n\nUser request:\n{prompt}"
             with activate_usage_context(tier="conversate", handler="morpheus_chat"):
                 result = self.client.generate_with_action_plan(
-                    prompt=prompt,
+                    prompt=chat_prompt,
                     system_prompt=full_system_prompt,
                     tools=build_project_tools(allow_mutations=False),
                     tool_executor=tool_executor,
@@ -761,6 +702,32 @@ OPERATIONAL:
             from_approved_plan=bool(approved_task),
             quote_form=self._quote_form_from_history(conversation_history or []),
         )
+
+    def _investigate(self, prompt: str, *, system_prompt: str = "") -> Dossier | None:
+        """Run the mechanical investigation with the read-only tools; never raises."""
+        if not hasattr(self.client, "generate_with_action_plan"):
+            return None
+        try:
+            execute = make_project_tool_executor(
+                project_root=self.project_root,
+                repo_root=self.repo_root,
+                skills_dir=self.skills_dir,
+                api_key=getattr(self.client, "api_key", None),
+            )
+            dossier = investigate(prompt, execute=execute, focus_text=system_prompt or "")
+        except Exception:  # noqa: BLE001 - the model still gets the turn without the sheet
+            LOGGER.warning("morpheus_investigation_failed", exc_info=True)
+            return None
+        LOGGER.info(
+            "morpheus_investigation entities=%s pictures=%s looked=%s change=%s credits=%s tools=%s",
+            ",".join(dossier.entities) or "-",
+            ",".join(dossier.pictures) or "-",
+            dossier.looked,
+            dossier.change_kind or "-",
+            dossier.cost.get("credits_billed") if dossier.cost else "-",
+            ",".join(dossier.tool_calls),
+        )
+        return dossier
 
     def _project_is_direct_graph(self) -> bool:
         """Every project keeps its truth in the Story Atom graph.
@@ -1321,6 +1288,7 @@ OPERATIONAL:
         cache_key: str = "",
         max_tool_turns: int = 8,
         is_replan: bool = False,
+        dossier: Dossier | None = None,
     ) -> MorpheusResult:
         task = self._approval_task(prompt, intent)
         if not task:
@@ -1393,6 +1361,14 @@ OPERATIONAL:
             # against this, because the person to paint IN is the one the
             # reviewer says is missing, not the face it says is wrong.
             captured_mismatch: dict[str, list[str]] = {}
+            if dossier is not None:
+                # The investigation already priced and looked; seed the card
+                # from it. The model's own research may refine (last quote
+                # wins), and the reviewer's mismatches keep the swap honest.
+                captured_cost.update(dossier.cost)
+                captured_items.extend(dossier.items)
+                captured_call.update(dossier.quoted_call)
+                captured_mismatch.update(dossier.mismatch)
 
             def tool_executor(name: str, arguments_json: str) -> str:
                 result = raw_tool_executor(name, arguments_json)
@@ -1427,7 +1403,8 @@ OPERATIONAL:
                 "4. One short question only if the desired change is still unclear.\n\n"
                 "Do not say you will apply a tool name. Do not mutate. Do not ask for approval until "
                 "after you have described what you learned.\n\n"
-                f"User request:\n{task}"
+                + (f"{dossier.render()}\n\n" if dossier is not None and dossier.steps else "")
+                + f"User request:\n{task}"
             )
             try:
                 with activate_usage_context(tier="conversate", handler="morpheus_approval_plan"):
@@ -1458,6 +1435,8 @@ OPERATIONAL:
                 plan["quote_corrected"] = correction
             if captured_cost:
                 plan["cost"] = captured_cost
+            if dossier is not None and dossier.steps:
+                plan["investigation"] = list(dossier.steps)
             if captured_call:
                 plan["quoted_operation"] = {
                     **captured_call,

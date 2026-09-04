@@ -370,7 +370,16 @@ five presets and when to use each.
 > when it skipped the quote, and `reconcile_quote_with_review` re-quotes a
 > swap for the person the reviewer found missing (the model quoted the
 > wrongly drawn face). The corrected call is pinned as `quoted_operation` and
-> the execute tier runs it verbatim. Proof: [[2026-09-03 WP-11 S10 Chat Proof]].
+> the execute tier runs it verbatim.
+>
+> **Mechanical investigation** (`pipeline/llm/morpheus_dossier.py`): before
+> any model reasoning, `investigate()` identifies the targets (ids, focus,
+> project names in the sentence), collects each picture's context slice and
+> each entity's contact tree, looks at the pictures with `review_picture`
+> when the request is about how they look, classifies the change and quotes
+> it with the right tool — then hands the model a numbered findings sheet and
+> seeds the approval card. A change the investigation found goes straight to
+> the approval path without an LLM classifier. Proof: [[2026-09-03 WP-11 S10 Chat Proof]].
 
 Rewrite `pipeline/llm/prompts/m_core.md` to the operations catalogue above;
 withhold `update_entity_reference_and_propagate` and the legacy
