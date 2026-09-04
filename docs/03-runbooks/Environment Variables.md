@@ -109,7 +109,7 @@ byte-identical to today ([[ADR-009 Director agents steer prompts on the Morpheus
 `MORPHEUSWIRE_LOCAL_DEV_AUTH`, `MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS`,
 `MORPHEUSWIRE_ALLOW_QUEUE_CLAIMS`, `MORPHEUSWIRE_ALLOW_UNCONFIGURED_SUPABASE`
 (CI package smoke), `MORPHEUSWIRE_ENABLE_PACKAGE_SMOKE`,
-`MORPHEUSWIRE_PROJECTS_ROOT` (scratch working dir; `/data/projects` in the
+`MORPHEUSWIRE_PROJECTS_ROOT` (scratch working dir; `/tmp/morpheuswire/projects` in the
 image, ephemeral), `MORPHEUSWIRE_ALLOW_NETWORK_TESTS`.
 
 Related: [[Topology and Deployment]] · [[Deploy]] · [[Local Development]]

@@ -17,12 +17,13 @@ export PYTHONDONTWRITEBYTECODE=1
 # Production is a two-role deployment: the web service enqueues work and the
 # worker service claims it. One-process inline worker boot was removed with the
 # legacy local execution path.
-# Volumeless architecture: /data is ephemeral container disk only.
+# Volumeless architecture: /tmp/morpheuswire is ephemeral container scratch only.
 # All durable state syncs to Supabase DB and Supabase Storage.
-# Do NOT assume /data persists across container restarts.
-export MORPHEUSWIRE_PROJECTS_ROOT="${MORPHEUSWIRE_PROJECTS_ROOT:-${SCREENWIRE_PROJECTS_ROOT:-/data/projects}}"
+# Do NOT assume the scratch tree persists across container restarts.
+MORPHEUSWIRE_SCRATCH_ROOT="${MORPHEUSWIRE_SCRATCH_ROOT:-/tmp/morpheuswire}"
+export MORPHEUSWIRE_PROJECTS_ROOT="${MORPHEUSWIRE_PROJECTS_ROOT:-${SCREENWIRE_PROJECTS_ROOT:-${MORPHEUSWIRE_SCRATCH_ROOT}/projects}}"
 export SCREENWIRE_PROJECTS_ROOT="${SCREENWIRE_PROJECTS_ROOT:-${MORPHEUSWIRE_PROJECTS_ROOT}}"
-export MORPHEUSWIRE_LOG_DIR="${MORPHEUSWIRE_LOG_DIR:-${SCREENWIRE_LOG_DIR:-/data/logs}}"
+export MORPHEUSWIRE_LOG_DIR="${MORPHEUSWIRE_LOG_DIR:-${SCREENWIRE_LOG_DIR:-${MORPHEUSWIRE_SCRATCH_ROOT}/logs}}"
 export SCREENWIRE_LOG_DIR="${SCREENWIRE_LOG_DIR:-${MORPHEUSWIRE_LOG_DIR}}"
 # Prefer git SHAs shared by web + worker. Never fall back to
 # RAILWAY_DEPLOYMENT_ID here: that id differs per Railway service, so web
@@ -32,10 +33,10 @@ export SCREENWIRE_LOG_DIR="${SCREENWIRE_LOG_DIR:-${MORPHEUSWIRE_LOG_DIR}}"
 export MORPHEUSWIRE_BUILD_REVISION="${MORPHEUSWIRE_BUILD_REVISION:-${RAILWAY_GIT_COMMIT_SHA:-${GIT_COMMIT_SHA:-${SOURCE_COMMIT:-dev}}}}"
 export SUPABASE_SCAFFOLD_HYDRATE_CONCURRENCY="${SUPABASE_SCAFFOLD_HYDRATE_CONCURRENCY:-4}"
 export SUPABASE_HYDRATE_CONCURRENCY="${SUPABASE_HYDRATE_CONCURRENCY:-8}"
-mkdir -p "${MORPHEUSWIRE_PROJECTS_ROOT}" "${MORPHEUSWIRE_LOG_DIR}" /data/tmp
-export TMPDIR="${TMPDIR:-/data/tmp}"
-export TMP="${TMP:-/data/tmp}"
-export TEMP="${TEMP:-/data/tmp}"
+mkdir -p "${MORPHEUSWIRE_PROJECTS_ROOT}" "${MORPHEUSWIRE_LOG_DIR}" "${MORPHEUSWIRE_SCRATCH_ROOT}/tmp"
+export TMPDIR="${TMPDIR:-${MORPHEUSWIRE_SCRATCH_ROOT}/tmp}"
+export TMP="${TMP:-${MORPHEUSWIRE_SCRATCH_ROOT}/tmp}"
+export TEMP="${TEMP:-${MORPHEUSWIRE_SCRATCH_ROOT}/tmp}"
 MORPHEUSWIRE_LOG_RETENTION_DAYS="${MORPHEUSWIRE_LOG_RETENTION_DAYS:-7}"
 MORPHEUSWIRE_TMP_RETENTION_DAYS="${MORPHEUSWIRE_TMP_RETENTION_DAYS:-2}"
 MORPHEUSWIRE_MAINTENANCE_INTERVAL_SECONDS="${MORPHEUSWIRE_MAINTENANCE_INTERVAL_SECONDS:-3600}"
@@ -113,9 +114,9 @@ cleanup_runtime_files() {
   if [[ -d "${MORPHEUSWIRE_PROJECTS_ROOT}" ]]; then
     deleted_logs="$(find "${MORPHEUSWIRE_PROJECTS_ROOT}" -type f \( -path "*/logs/*.jsonl" -o -path "*/logs/*/*.jsonl" -o -path "*/logs/*.log" -o -path "*/logs/*/*.log" \) -mtime +"${MORPHEUSWIRE_LOG_RETENTION_DAYS}" -print -delete 2>/dev/null | wc -l | tr -d ' ')"
   fi
-  if [[ -d /data/tmp ]]; then
-    deleted_tmp="$(find /data/tmp -type f -mtime +"${MORPHEUSWIRE_TMP_RETENTION_DAYS}" -print -delete 2>/dev/null | wc -l | tr -d ' ')"
-    find /data/tmp -mindepth 1 -type d -empty -delete 2>/dev/null || true
+  if [[ -d "${MORPHEUSWIRE_SCRATCH_ROOT}/tmp" ]]; then
+    deleted_tmp="$(find "${MORPHEUSWIRE_SCRATCH_ROOT}/tmp" -type f -mtime +"${MORPHEUSWIRE_TMP_RETENTION_DAYS}" -print -delete 2>/dev/null | wc -l | tr -d ' ')"
+    find "${MORPHEUSWIRE_SCRATCH_ROOT}/tmp" -mindepth 1 -type d -empty -delete 2>/dev/null || true
   fi
   log_jsonl info runtime_maintenance "log_retention_days=${MORPHEUSWIRE_LOG_RETENTION_DAYS} deleted_logs=${deleted_logs} tmp_retention_days=${MORPHEUSWIRE_TMP_RETENTION_DAYS} deleted_tmp=${deleted_tmp}"
 }

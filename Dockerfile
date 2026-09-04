@@ -25,8 +25,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     MORPHEUSWIRE_WEB_DIST_DIR=/app/apps/morpheus-studio/dist \
-    MORPHEUSWIRE_PROJECTS_ROOT=/data/projects \
-    MORPHEUSWIRE_LOG_DIR=/data/logs \
+    MORPHEUSWIRE_PROJECTS_ROOT=/tmp/morpheuswire/projects \
+    MORPHEUSWIRE_LOG_DIR=/tmp/morpheuswire/logs \
     MORPHEUSWIRE_SERVICE_ROLE=web \
     PORT=8000
 
@@ -87,10 +87,10 @@ RUN chmod +x /tmp/restore_story_atom.sh \
 
 RUN chmod +x /app/bin/start-service.sh \
     && useradd --create-home --shell /bin/bash morpheuswire \
-    && mkdir -p /data/projects /data/logs /data/tmp \
-    && chown -R morpheuswire:morpheuswire /data /app
+    && mkdir -p /tmp/morpheuswire/projects /tmp/morpheuswire/logs /tmp/morpheuswire/tmp \
+    && chown -R morpheuswire:morpheuswire /tmp/morpheuswire /app
 
-# Volumeless architecture: /data is ephemeral container disk only.
+# Volumeless architecture: /tmp/morpheuswire is ephemeral container scratch only.
 # All durable state lives in Supabase DB and Supabase Storage.
 # Do NOT mount a persistent volume at /data.
 USER morpheuswire
