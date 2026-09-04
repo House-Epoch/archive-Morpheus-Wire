@@ -115,10 +115,26 @@ def capture_quote(
             _add_item(captured_items, "reference", entity_id)
 
 
+_KIND_BY_PREFIX = (("frame_", "frame"), ("panel_", "panel"), ("page_", "page"), ("clip_", "clip"))
+
+
+def _canonical_kind(kind: str, cid: str) -> str:
+    """The id says what it is; a loose 'picture' label must not double-list it."""
+    for prefix, canonical in _KIND_BY_PREFIX:
+        if cid.startswith(prefix):
+            return canonical
+    if cid.startswith(_ENTITY_PREFIXES):
+        return "reference"
+    return kind or "item"
+
+
 def _add_item(items: list[dict[str, str]], kind: str, cid: str) -> None:
-    row = {"kind": kind, "id": cid}
-    if row not in items:
-        items.append(row)
+    # Live 2026-09-04: plan_media_edit listed frame_scene_0001_0001 as a
+    # "picture" and preview_entity_swap listed it as a "frame", so the
+    # approval form showed the same shot twice and priced "2 frames".
+    if any(row.get("id") == cid for row in items):
+        return
+    items.append({"kind": _canonical_kind(kind, cid), "id": cid})
 
 
 def capture_review(name: str, result: str, captured_mismatch: dict[str, list[str]]) -> None:

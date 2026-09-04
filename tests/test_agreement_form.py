@@ -1,4 +1,4 @@
-"""Agreement form: jobs charge as jobs, rewrites as LLM usage."""
+﻿"""Agreement form: jobs charge as jobs, rewrites as LLM usage."""
 
 from __future__ import annotations
 
@@ -129,8 +129,27 @@ def test_job_total_is_what_was_used() -> None:
             "lines": [{"stage": "frames", "label": "Frame re-renders", "count": 30, "credits_billed": 8}],
         },
     )
-    assert "30 frames" in quote["charges"]["jobs"]["display"]
+    assert "30 images" in quote["charges"]["jobs"]["display"]
     total = build_job_total(quote=quote, media_credits=8, llm_credits=1)
     assert total["phase"] == "actual"
     assert total["job_total"] == 9
     assert total["display"].startswith("Job total: 9 credits used")
+
+
+def test_one_picture_quoted_under_two_kinds_is_one_row_and_one_charge_line() -> None:
+    # Live 2026-09-04: plan_media_edit filed frame_scene_0001_0001 as a
+    # "picture" and preview_entity_swap as a "frame"; the form showed the
+    # shot twice and said "~1 credits for 2 frames".
+    form = build_agreement_form(
+        task="fix Bowen's face",
+        cost=None,
+        extra_items=[
+            {"kind": "picture", "id": "frame_scene_0001_0001"},
+            {"kind": "frame", "id": "frame_scene_0001_0001"},
+            {"kind": "reference", "id": "cast_jimmy_bowen"},
+        ],
+    )
+    ids = [row["id"] for row in form["items"]]
+    assert ids == ["frame_scene_0001_0001", "cast_jimmy_bowen"]
+    assert form["charges"]["jobs"]["counts"]["frame"] == 1
+    assert form["charges"]["jobs"]["order"] == "1 image + 1 reference photo"

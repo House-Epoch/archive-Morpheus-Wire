@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import json
 import os
@@ -83,7 +83,7 @@ def test_morpheus_requests_permission_before_mutation(tmp_path: Path) -> None:
     )
 
     assert isinstance(response, MorpheusResult)
-    assert "review the agreement" in response.text.lower()
+    assert "review and approve" in response.text.lower()
     assert response.approval_plan is not None
     assert "Lin is downstairs" in response.approval_plan["task"]
     assert response.approval_plan["status"] == "pending"
@@ -117,7 +117,7 @@ def test_morpheus_approval_resolves_previous_permission_request(tmp_path: Path) 
     assert plan["steps"] == ["Patch the frame location.", "Regenerate the affected image."]
 
 
-# ── agent regeneration must not cost the operator their upload ────────
+# â”€â”€ agent regeneration must not cost the operator their upload â”€â”€â”€â”€â”€â”€â”€â”€
 #
 # The regeneration writes over the composite path, which is exactly where an
 # uploaded identity lives. Versioning the upload aside protects the pixels,
@@ -165,7 +165,7 @@ def test_the_approval_card_takes_its_price_from_the_swap_preview() -> None:
 
 def test_a_forgotten_quote_is_taken_from_the_ids_the_model_named() -> None:
     """When research names the targets but skips the pricing tool, the card
-    is still priced — from those ids, through the real quoting tools."""
+    is still priced â€” from those ids, through the real quoting tools."""
     import json
 
     from pipeline.llm.morpheus_agent import auto_quote_from_research, ids_in_text
@@ -267,3 +267,26 @@ def test_a_swap_quoted_for_the_wrong_face_is_re_quoted_for_the_missing_person() 
 
     # A quote that already names the missing person is left alone.
     assert reconcile_quote_with_review(call, mismatch, execute, cost, items) is None
+
+
+def test_capture_quote_files_one_picture_once_whatever_the_tool_called_it() -> None:
+    from pipeline.llm.morpheus_dossier import capture_quote
+
+    cost: dict = {}
+    items: list = []
+    capture_quote(
+        "plan_media_edit",
+        '{"pictures": [{"cid": "frame_scene_0001_0001", "kind": "picture"}], "cost": {"credits_billed": 1}}',
+        cost,
+        items,
+    )
+    capture_quote(
+        "preview_entity_swap",
+        '{"entity_id": "cast_jimmy_bowen", "frames": ["frame_scene_0001_0001"], "cost": {"credits_billed": 1}}',
+        cost,
+        items,
+    )
+    assert items == [
+        {"kind": "frame", "id": "frame_scene_0001_0001"},
+        {"kind": "reference", "id": "cast_jimmy_bowen"},
+    ]

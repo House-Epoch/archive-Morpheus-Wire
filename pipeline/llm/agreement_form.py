@@ -74,8 +74,13 @@ def media_order_count(cost: dict[str, Any] | None, extra_items: list[dict[str, s
         counts["clip"] = len(_ids(affected.get("clips")))
         counts["page"] = len(_ids(affected.get("pages") or affected.get("panels")))
     extras = {"reference": 0, "frame": 0, "clip": 0, "page": 0}
+    counted: set[str] = set()
     for row in extra_items or []:
         kind = str(row.get("kind") or "").strip().lower()
+        item_id = str(row.get("id") or "").strip()
+        if item_id and item_id in counted:
+            continue
+        counted.add(item_id)
         if kind in {"frame", "panel", "picture"}:
             extras["frame"] += 1
         elif kind in extras:
@@ -89,10 +94,10 @@ def media_order_count(cost: dict[str, Any] | None, extra_items: list[dict[str, s
 def describe_media_order(counts: dict[str, int]) -> str:
     parts: list[str] = []
     labels = (
-        ("frame", "frame", "frames"),
+        ("frame", "image", "images"),
         ("page", "page", "pages"),
-        ("clip", "clip", "clips"),
-        ("reference", "plate", "plates"),
+        ("clip", "video clip", "video clips"),
+        ("reference", "reference photo", "reference photos"),
     )
     for key, one, many in labels:
         n = int(counts.get(key) or 0)
@@ -131,14 +136,15 @@ def build_agreement_form(
 ) -> dict[str, Any]:
     """The request form the user must Yes/No before work starts."""
     items = items_from_cost(cost)
-    seen = {(row["kind"], row["id"]) for row in items}
+    seen = {row["id"] for row in items}
     for row in extra_items or []:
         kind = str(row.get("kind") or "item").strip() or "item"
         item_id = str(row.get("id") or "").strip()
-        if not item_id or (kind, item_id) in seen:
+        # One picture is one row whatever a tool called it.
+        if not item_id or item_id in seen:
             continue
         items.append({"kind": kind, "id": item_id})
-        seen.add((kind, item_id))
+        seen.add(item_id)
 
     job_credits = 0
     job_lines: list[dict[str, Any]] = []

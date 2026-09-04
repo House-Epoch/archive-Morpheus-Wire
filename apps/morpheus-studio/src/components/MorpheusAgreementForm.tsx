@@ -36,10 +36,14 @@ function itemGroups(plan: AgentApprovalPlan): Group[] {
   const items = plan.form?.items || [];
   if (items.length) {
     const byKind = new Map<string, string[]>();
+    const seen = new Set<string>();
     for (const item of items) {
-      const kind = item.kind || 'item';
+      // One picture is one row, whatever kind a tool filed it under.
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      const kind = item.kind === 'picture' ? (item.id.startsWith('panel_') ? 'panel' : 'frame') : item.kind || 'item';
       const list = byKind.get(kind) || [];
-      if (!list.includes(item.id)) list.push(item.id);
+      list.push(item.id);
       byKind.set(kind, list);
     }
     return Array.from(byKind.entries()).map(([kind, ids]) => ({ kind, ids }));
