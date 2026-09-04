@@ -50,6 +50,10 @@ Three layers, one durable store, no second graph.
 4. Verifiers are advisory ([[ADR-004 Verifiers are advisory]]).
 5. The Studio's design is frozen; only behaviour changes ([[ADR-005 Studio design is frozen]]).
 
+Refinements ratified after the redesign: [[ADR-008 Timeline player is an editor transport]]
+and [[ADR-009 Director agents steer prompts on the Morpheus side]] (Story Atom authors,
+Morpheus directs, handlers render).
+
 Detail per layer: [[Gateway]] · [[Worker and Job Lifecycle]] · [[Story Atom Runner]] ·
 [[Media Layer]] · [[Data Model]] · [[Storage and CDN]] · [[Studio Frontend]].
 What changes from the as-built system: [[Redesign Shape]].
