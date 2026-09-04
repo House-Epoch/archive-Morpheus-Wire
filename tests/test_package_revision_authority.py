@@ -1284,3 +1284,54 @@ def test_normal_authoring_gate_can_defer_revision_and_plan_authorization(
         / "media_spend_authorizations"
         / f"frames_{plan.plan_hash}.json"
     ).exists()
+
+
+def test_frame_execution_defers_a_single_unresolved_picture_surface(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One picture with no resolvable wardrobe state must not refuse the family.
+
+    Live 2026-09-04 ("The Orchid and the Florist take 2", 48 frames): the
+    compiler declared ``frame_surface_missing@frame_scene_0003_0007`` and marked
+    that one package ``provider_ready: false``. Frame consumption refused the
+    whole revision, so 0 of 48 frames rendered and the job ended
+    ``media_partial_failure`` on the package itself. Reliability Contract
+    rule 6: a non-renderable variant defers; it does not block its siblings.
+    """
+    from pipeline.media import workflow as media_workflow
+    from pipeline.storyatom.packages import FRAME_CONSUME_ALLOWED_GAP_KINDS
+
+    for kind in ("frame_surface_missing", "frame_surface_ambiguous", "frame_cast_age_missing"):
+        assert kind in FRAME_CONSUME_ALLOWED_GAP_KINDS
+
+    project, graph = _project(tmp_path)
+    payload = _manifest(_frame(), revision=REV_A)
+    payload["gaps"] = [
+        {
+            "kind": "frame_surface_missing",
+            "where": "frame_scene_0003_0007",
+            "detail": "cast_mei is manifested but no canonical wardrobe state resolves for this picture",
+        }
+    ]
+    _write(graph, payload)
+    observed: dict[str, object] = {}
+
+    async def fake_run_package_family(project_dir, **kwargs):
+        observed.update(kwargs)
+        return media_workflow.WorkflowReport(kind="image_generation", stage="frames")
+
+    monkeypatch.setattr(media_workflow, "_run_package_family", fake_run_package_family)
+
+    import asyncio
+
+    report = asyncio.run(
+        media_workflow.run_image_generation(
+            project,
+            handler=object(),
+            require_spend=False,
+            expected_authoring_revision=REV_A,
+        )
+    )
+
+    assert not report.failed
+    assert observed["kind"] == "frame"
