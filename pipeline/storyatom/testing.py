@@ -232,6 +232,9 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
         frame_budget: int | None = None,
     ) -> StoryAtomRunResult:
         sandbox_dir = Path(sandbox_root).resolve() / project_id
+        # Pending Morpheus story edits land in the store before any wave
+        # (ADR-010), exactly where the subprocess engine drains them.
+        self.drain_story_asks(sandbox_root=Path(sandbox_root), project_id=project_id)
         if not intake_complete(sandbox_dir):
             return self._result(
                 sandbox_dir,
@@ -336,6 +339,48 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
         }
         path = sandbox_dir / "usage.json"
         path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+    def apply_patchset(
+        self,
+        *,
+        sandbox_root: Path,
+        project_id: str,
+        ask_id: str,
+        approved_by: str,
+    ) -> StoryAtomRunResult:
+        """The fixture has no store; the vendor's apply is mirrored onto the graph JSON.
+
+        Writes the ask's fields onto the projection node and records the
+        approval under ``locked`` the way the store would, so a test can assert
+        the same facts a live apply leaves behind.
+        """
+        from pipeline.storyatom.story_patch import load_ask
+
+        sandbox_dir = Path(sandbox_root).resolve() / project_id
+        ask_path = sandbox_dir / "asks" / f"{ask_id}.json"
+        if not ask_path.is_file():
+            return self._result(sandbox_dir, project_id, phases=("apply",), ok=False, stderr=f"No patch set `{ask_id}`")
+        ask = load_ask(ask_path)
+        graph_path = sandbox_dir / "graph" / "project_graph.json"
+        try:
+            payload = json.loads(graph_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            return self._result(sandbox_dir, project_id, phases=("apply",), ok=False, stderr=f"graph unreadable: {exc}")
+        by_cid = {str(node.get("cid") or ""): node for node in payload.get("nodes") or [] if isinstance(node, dict)}
+        for patch in ask.patches:
+            node = by_cid.get(patch.cid)
+            if node is None:
+                return self._result(sandbox_dir, project_id, phases=("apply",), ok=False, stderr=f"no node {patch.cid}")
+            fields = node.get("fields") if isinstance(node.get("fields"), dict) else {}
+            fields[patch.field] = patch.after
+            node["fields"] = fields
+            locked = list(node.get("locked") or [])
+            if patch.field not in locked:
+                locked.append(patch.field)
+            node["locked"] = locked
+            node["locked_by"] = approved_by if ":" in approved_by else f"human:{approved_by}"
+        graph_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        return self._result(sandbox_dir, project_id, phases=("apply",), ok=True)
 
     def package(self, *, sandbox_root: Path, project_id: str) -> StoryAtomRunResult:
         sandbox_dir = Path(sandbox_root).resolve() / project_id

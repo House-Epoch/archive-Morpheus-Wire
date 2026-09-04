@@ -24,6 +24,7 @@ SQL and verification steps, written to be picked up cold.
 | 8 | Test suite rebuild on Story Atom fixtures — [[WP-8 Test Suite Rebuild]] | **done 2026-09-03** — CI green on `main`; coverage keeps growing with every package |
 | 9 | Sound leaf handler — [[WP-9 Sound Handler]] | later |
 | 10 | Director agents (frame, clip) and callsheet — [[WP-10 Director Agents and Callsheet]] | exploration, unscheduled |
+| 11 | Morpheus assistant: story edits through the store, media jobs, swap, upload commit form, vision review — [[WP-11 Morpheus Assistant]] | next, after [[Sidecar Retirement]] step 4 |
 
 ## WP-1 Derived status and terminal classes
 
