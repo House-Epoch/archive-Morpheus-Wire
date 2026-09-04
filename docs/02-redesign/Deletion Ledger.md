@@ -137,6 +137,32 @@ with them nine dependencies (`@radix-ui/react-{dialog,label,separator,slot,toggl
 missing: `playwright`, `matplotlib`, `json_repair`. `CONTRIBUTING.md`
 lines 6–22 and 45 describe the retired engine.
 
+**Deleted 2026-09-04 (WP-12 Part K, first pass, verified importer-free by a
+git-tracked text scan before removal):** `scripts/validation/repair_location_cast_mapping.py`,
+`pipeline/contracts/__main__.py`, `scripts/live_pipeline_probe.py`,
+`pipeline/ensemble/contracts.py`, `pipeline/media/frame_edit.py`,
+`pipeline/storyatom/reuse.py`, `core/credit_stops.py`, `scripts/retry_proof_jobs.py`,
+`pipeline/reporting.py`, `pipeline/cast_identity_quality.py`,
+`scripts/sync_projects_to_supabase.py` and the ten tests that existed only for
+them; Studio `FrameAtomDetails.tsx`, the three unused hooks, `lib/utils.ts`,
+ten shadcn leftovers under `components/ui/` (`sonner.tsx` stays: `main.tsx`
+mounts it), `components.json`, and the ten dependencies only they pulled
+(`@testing-library/dom` stays: it is `@testing-library/react`'s peer);
+`requirements.txt` lost `aiofiles`, `xai-sdk`, `cairosvg` (`reportlab` stays for
+the Story Atom wiki PDF). **Kept, contrary to the table above, because a
+production importer exists:** `scripts/export_featured_demo.py` (the featured
+demo manifest records it), `scripts/workflow_observability.py`
+(`observability/workflow_report.py`), `scripts/generate_project_cover.py`
+(`pipeline/project_cover.py`), `pipeline/storyatom/__main__.py` + `cli.py`
+(CI and `scripts/create_project.py`), `pipeline/storyatom/sa_video_prompt.py`
+(`v15_graph.py`), `pipeline/agent/operations/_envelope.py` (five readers),
+`WorkerActivity.tsx` and `LeftPanel.tsx` (typed by `types/index.ts`,
+`pipelineDisplay.ts`, `projectTabs.ts`). Still open from Tier 1:
+`pipeline/storyatom/frame_prompt.py` (four tests, one shared with live
+handler coverage), `scripts/reconcile_provider_billing.py` + `core/provider_billing.py`
+(waits on the M-9 schedule decision), `core/event_registry.py` (kept as the
+lint-as-test).
+
 **Tier 2, consolidate:** 204 delegation shims (71 of 147 functions in
 `gateway_app.py`, 81 of 159 in `sidecar_app.py`; `sidecar_replicate_runtime.py`
 is 16 shims and nothing else); `sidecar_chat_context.PHASE_NAMES` is

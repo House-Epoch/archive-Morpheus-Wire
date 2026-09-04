@@ -7,21 +7,22 @@ The implemented runtime map is `docs/04-decisions/ADR-006 Retire v5 authoring an
 Operational invariants live in `docs/03-runbooks/Deploy.md` and
 `docs/01-architecture/Observability.md`.
 
-The graph-v5 named-agent engine is the active path for new projects. The
-retained Stage 0–7 orchestrator, manifest language, phase-2 node-REP writer,
-and graph-v4 adapters are compatibility code for existing projects. Do not
-add new product behavior to a compatibility module when the graph-v5 boundary
-owns that behavior.
+Story Atom (`vendors/story_atom`, vendored under `pipeline/storyatom/`) is
+the only story model: it authors the graph and packages every render; the
+handlers in `pipeline/handlers/` read packaged leaves and never re-author
+prompts. Morpheus Wire owns gates, media, storage, editing and transactions
+(`AGENTS.md`, `docs/04-decisions/ADR-006 …`). The v5 graph, the ensemble
+engine and the prompt library were removed on 2026-09-03; do not add code
+that reads `narrative_graph*.json` or the manifest language.
 
 ## Repository layout
 
 - `apps/morpheus-studio/` — React/Vite Studio.
 - `web/` — authenticated gateway, sidecar, workspace, and admin routes.
 - `workers/` — hosted queue worker.
-- `pipeline/ensemble/` — active graph-v5 execution engine.
-- `pipeline/orchestrator.py` and `pipeline/phases/` — retained compatibility
-  renderer and phase adapters.
-- `pipeline/contracts/`, `docs/contracts/` — runtime and API contracts.
+- `pipeline/storyatom/` — Story Atom graph handle, packages and executor.
+- `pipeline/handlers/` — provider handlers that render packaged leaves.
+- `pipeline/contracts/` — runtime and API contracts.
 - `persistence/`, `supabase/` — database/storage access and migrations.
 - `tests/` — canonical pytest suite; generated reports and project fixtures are
   not source files.
