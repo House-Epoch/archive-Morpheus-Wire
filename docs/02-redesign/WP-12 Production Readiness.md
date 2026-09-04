@@ -266,6 +266,18 @@ PowerShell (the Git Bash temp dir is not writable for Playwright):
   which is the hydrate-on-first-touch path — the next latency target after
   L-6/L-7.
 
+After #646 (G), #647 (I) and #648 (J) each reached `main` (`ca52ee74`,
+`244a9df5`, `4f288666`), the probe passed on every build (latency within
+budget, 0 gateway stalls, smoke sign-in → workspace → agent panel):
+
+- Part I: covers answer 307/204 on the query token; the only 401 in 600
+  request lines was a runtime chat route on an expired bearer, not a
+  media path. No `?access_token=` reaches a JSON route.
+- Part J: `/openapi.json` and `/docs` now serve the SPA shell (the API
+  document is gone); `/ready` no longer carries `activeProjectId`;
+  `/auth/lookup` answers within the limit; `/metrics` stays public until
+  `MORPHEUSWIRE_METRICS_TOKEN` is set.
+
 - Part B's `cancel_subscription`, privacy maps and background syncs, and
   Part C's heartbeat, approval and team paths are proven by their unit tests;
   a live canary of a user Stop and of a gate approval under a failing
