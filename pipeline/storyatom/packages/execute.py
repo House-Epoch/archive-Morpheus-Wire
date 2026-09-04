@@ -172,6 +172,19 @@ def _provider_failure_retryable(value: Any) -> bool:
     )
 
 
+def _keep_reservation_on_failure(exc: BaseException) -> bool:
+    """A cancelled attempt keeps its media reservation (D-16, Reliability Contract rule 1).
+
+    A Stop arrives as ``CancelledError`` while the provider call may already
+    have returned. Releasing here handed the credits back before the worker's
+    cancel settlement could bill the clips and frames that did land, so
+    delivered work went unbilled and the healer re-rendered it on the next
+    attempt. The worker settles or releases the reservation from the
+    durable state; the executor only records that it stepped aside.
+    """
+    return isinstance(exc, asyncio.CancelledError)
+
+
 def _provider_failure_cause(value: Any) -> str:
     from core.replicate_retry_window import is_provider_transient_text
 
@@ -2560,6 +2573,13 @@ async def execute_packages(
                     } & executing_ids:
                         artifact_state.pop(artifact_id, None)
             save_production_state(root, state)
+            if _keep_reservation_on_failure(exc):
+                LOGGER.info(
+                    "media_item_reservation_kept_on_cancel item=%s identities=%s",
+                    lease.item_id,
+                    [row.identity for row in executing],
+                )
+                raise
             try:
                 await lease.release(
                     f"{type(exc).__name__}: {exc}",

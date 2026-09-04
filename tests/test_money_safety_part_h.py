@@ -47,3 +47,13 @@ def test_agent_run_error_message_is_redacted() -> None:
     assert handle.error_type == "RuntimeError"
     assert "eyJhbGciOiJIUzI1NiJ9" not in handle.error_message
     assert "owner@example.com" not in handle.error_message
+
+
+def test_cancellation_keeps_the_media_reservation_for_the_worker_to_settle() -> None:
+    import asyncio
+
+    # D-16: a Stop mid-render must not hand the credits back before the
+    # worker's cancel settlement has billed what landed.
+    assert execute._keep_reservation_on_failure(asyncio.CancelledError()) is True
+    assert execute._keep_reservation_on_failure(RuntimeError("provider 500")) is False
+    assert execute._keep_reservation_on_failure(KeyboardInterrupt()) is False
