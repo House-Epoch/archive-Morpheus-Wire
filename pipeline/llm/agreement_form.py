@@ -162,37 +162,39 @@ def build_agreement_form(
     media_display = (
         f"~{job_credits} credits for {order}" if job_credits else f"~media for {order}"
     )
+    # Client-facing copy. Short sentences, no billing jargon: the person
+    # reading this is approving a creative change, not auditing a ledger.
     return {
         "kind": "morpheus_agreement_form",
         "phase": "quote",
-        "title": "Agree to this work?",
+        "title": "Approve this change?",
         "agreement": (
-            "You will be charged. Media is a ~amount from this order at current rates "
-            "(e.g. 30 frames × that action). LLM usage is billed for what is used. "
-            "After the job we show the total."
+            "Here is what will change and what it will cost. "
+            "The cost is an estimate at today's rates. "
+            "You see the final total when the work is done."
         ),
         "task": task,
         "items": items,
         "charges": {
             "jobs": {
                 "kind": "job",
-                "label": "Media (will be charged)",
+                "label": "Pictures and video",
                 "estimate": True,
                 "credits_billed": job_credits,
                 "counts": counts,
                 "order": order,
                 "display": media_display,
                 "lines": job_lines,
-                "note": "Deterministic from the order pointing at those generations. Ceiling, not the bill.",
+                "note": "Priced from the items listed below. This is the most it can cost, not the final bill.",
             },
             "rewrites": {
                 **rewrites,
                 "will_be_charged": True,
                 "estimate": True,
-                "display": "+ LLM usage",
-                "note": "Charged for what is used. Not a media job. Total after the work lands.",
+                "display": "+ writing help",
+                "note": "Writing help is billed for what is used. The final total shows when the work is done.",
             },
-            "display_total": f"{media_display} + LLM" if job_credits else "~media + LLM",
+            "display_total": f"{media_display} + writing" if job_credits else "~media + writing",
             "total_credits_billed": job_credits,
         },
     }
