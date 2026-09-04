@@ -238,7 +238,7 @@ under production packages with no non-test importer (a lint-as-test).
 | H — pipeline money safety | [#645](https://github.com/houseepoch/morpheuse-wire/pull/645) (first slice) | D-17 overflow-window failure annotates (`complete_with_provider_overflow_warning`) instead of dropping the delivered clip; D-19 canonical artifact copies are atomic; D-23 add-frame keeps a paid render it could not splice; agent-run error text redacted. Second slice (the PR that carries this row): D-16 a Stop (`CancelledError`) no longer releases the media reservation; the worker's cancel settlement bills what landed and releases the rest. D-18 is covered: `download_output` already retries the GET with backoff and writes atomically, and the render is never repeated for a download failure. Still open: D-20 (a read timeout on the `Prefer: wait` create is neither retried nor recorded as a possible orphan charge), D-24 (failure classes), D-25/D-26 |
 | I — front-end resilience | see the PR that carries this row (first slice) | F-3 one `fetchWithTimeout` (30 s JSON, 180 s uploads) behind `fetchApi`, `bridgeFetch`, the economy, profile and admin-console clients; F-5 a 401 that a refresh cannot cure raises `morpheus:session-lost`, and the shell signs this browser out once and shows the signed-out state instead of polling with a dead token; F-4 the admin overview, project debug and spend-tracker pollers skip hidden tabs; F-1 `vendor-charts` (recharts, d3) and `vendor-stripe` chunks leave the shared vendor bundle; F-7 `?package-smoke=1` only mounts on a local hostname; A-2 the gateway reads `?access_token=` only on GET/HEAD of cover, file, thumbnail, archive and share paths (the ones the Studio stamps), never on a mutation or a JSON route. Still open: F-2 (re-normalising the snapshot per poll), poller backoff on repeated failure, the CSS split, F-6 (the remaining swallowed catches), F-8 |
 | J — observability floor | see the PR that carries this row | O-4 every Studio request carries an `x-correlation-id` claim (the gateway logs it as `client_cid_claim` beside its own id); server-fault messages end in `(ref <8 chars>)` so a user can quote the request; client error reports carry `user_id` and the build commit; retention `morpheuswire_prune_telemetry()` (client errors 30 d, pipeline events 90 d) scheduled nightly by pg_cron in `20260904140000_retention_client_errors_pipeline_events.sql` (to apply); A-3 `/auth/lookup` asks GoTrue for one filtered page instead of walking every user, decodes off the loop, and is limited per address (`MORPHEUSWIRE_AUTH_LOOKUP_RATE_LIMIT`, default 30/min, 429 + Retry-After); A-4 `/docs`, `/redoc` and `/openapi.json` are off unless `MORPHEUSWIRE_EXPOSE_API_DOCS=1`; `/metrics` requires `MORPHEUSWIRE_METRICS_TOKEN` when set; `/ready` no longer names the active project; L-7 token-usage sums page past PostgREST's 1,000-row cap. Not done: hidden sourcemaps (nothing consumes them yet), O-7 dead code (Part K), the same shape for known and unknown lookups (the sign-in form branches on `hasAccount`) |
-| K | — | any time |
+| K — cleanup | see the PR that carries this row (Tier 1, first pass) | 37 files gone: eleven importer-free Python modules with the ten tests that existed only for them, Studio `FrameAtomDetails`, three unused hooks, `lib/utils.ts`, ten shadcn leftovers and `components.json`, ten npm packages (43 removed from the lockfile), `aiofiles`/`xai-sdk`/`cairosvg` from `requirements.txt`; `CONTRIBUTING.md` no longer describes the retired engine. Each deletion was checked against a text scan of every tracked file (`[[Deletion Ledger]]` § Audit 2026-09-04 records the kept-after-all cases). Not done: Tier 2 consolidation, Tier 3 decisions, the orphan-module lint-as-test |
 
 ## Live proof 2026-09-04
 
@@ -265,6 +265,18 @@ PowerShell (the Git Bash temp dir is not writable for Playwright):
   login-recovery project 1.2 s. One open showed `workspace_ready` at 4.1 s,
   which is the hydrate-on-first-touch path — the next latency target after
   L-6/L-7.
+
+After #646 (G), #647 (I) and #648 (J) each reached `main` (`ca52ee74`,
+`244a9df5`, `4f288666`), the probe passed on every build (latency within
+budget, 0 gateway stalls, smoke sign-in → workspace → agent panel):
+
+- Part I: covers answer 307/204 on the query token; the only 401 in 600
+  request lines was a runtime chat route on an expired bearer, not a
+  media path. No `?access_token=` reaches a JSON route.
+- Part J: `/openapi.json` and `/docs` now serve the SPA shell (the API
+  document is gone); `/ready` no longer carries `activeProjectId`;
+  `/auth/lookup` answers within the limit; `/metrics` stays public until
+  `MORPHEUSWIRE_METRICS_TOKEN` is set.
 
 - Part B's `cancel_subscription`, privacy maps and background syncs, and
   Part C's heartbeat, approval and team paths are proven by their unit tests;
