@@ -44,6 +44,30 @@ from pipeline.storyatom.adapter import (
 from pipeline.storyatom.testing import FixtureStoryAtomEngine
 
 
+def test_stage4_comic_handoff_counts_pages_not_panels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A five-page comic may legitimately contain nineteen image panels."""
+    from pipeline.storyatom import readiness as sa_readiness
+    from pipeline.storyatom.packages import reader as package_reader
+
+    report = SimpleNamespace(
+        pictures=SimpleNamespace(observed={"pictures": 19}),
+        counts={"pages": 5, "panels": 19},
+    )
+    monkeypatch.setattr(sa_readiness, "inspect_sandbox", lambda *_a, **_k: report)
+    monkeypatch.setattr(package_reader, "discover_handoff_paths", lambda *_a, **_k: [tmp_path / "handoff.json"])
+    monkeypatch.setattr(
+        package_reader,
+        "load_manifest",
+        lambda *_a, **_k: SimpleNamespace(
+            packages=[{"package_kind": "comic_page"} for _ in range(5)]
+        ),
+    )
+
+    assert sa_adapter._stage4_handoff_complete(tmp_path, "comic")
+
+
 @pytest.fixture(autouse=True)
 def _hermetic_vendor_root(tmp_path_factory, monkeypatch: pytest.MonkeyPatch) -> None:
     """Point the adapter at a stand-in vendor tree instead of the real checkout.

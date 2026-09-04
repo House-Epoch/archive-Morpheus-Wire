@@ -480,7 +480,17 @@ def _stage4_handoff_complete(sandbox_dir: Path | str, storyatom_scope: str) -> b
 
     root = Path(sandbox_dir)
     readiness = inspect_sandbox(root, storyatom_scope)
-    expected = int((readiness.pictures.observed or {}).get("pictures") or 0)
+    normalized_scope = normalize_scope(storyatom_scope)
+    # Comics author an image leaf per panel, but their paid/executable package
+    # unit is the page. Comparing panel count to ``comic_page`` package count
+    # makes a valid multi-panel issue fail immediately after stage 4 has
+    # durably authored and packaged it.
+    expected_key = "pages" if normalized_scope == "comic" else "pictures"
+    expected = int(
+        (readiness.counts if normalized_scope == "comic" else readiness.pictures.observed)
+        .get(expected_key)
+        or 0
+    )
     if expected < 1:
         return False
     paths = discover_handoff_paths(root, scope=storyatom_scope)
@@ -490,7 +500,7 @@ def _stage4_handoff_complete(sandbox_dir: Path | str, storyatom_scope: str) -> b
         manifest = load_manifest(paths[0])
     except Exception:
         return False
-    kind = "comic_page" if normalize_scope(storyatom_scope) == "comic" else "frame"
+    kind = "comic_page" if normalized_scope == "comic" else "frame"
     packaged = sum(
         1 for item in manifest.packages if str(item.get("package_kind") or "") == kind
     )
