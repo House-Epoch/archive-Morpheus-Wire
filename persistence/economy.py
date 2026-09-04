@@ -707,14 +707,23 @@ class Economy(Usage):
         return rows[0]
 
     async def cancel_subscription(self, subscription_id: str) -> list[dict[str, Any]]:
-        return await self.upsert_rows(
+        """Flip one active/trialing/past_due subscription to ``cancelled``.
+
+        A filtered PATCH, never an upsert: ``user_id``, ``tier_id`` and
+        ``current_period_end`` are NOT NULL with no default, and a PostgREST
+        upsert is an INSERT whose NOT NULL check runs before the conflict
+        clause, so the previous partial upsert failed every cancel with
+        23502 and renewals kept charging (2026-09-04 Production Audit, D-5;
+        the same class as the settle_hold bug above). Returns the updated
+        rows; empty means no row was active for that id.
+        """
+        clean_id = (subscription_id or "").strip()
+        if not clean_id:
+            raise ValueError("subscription_id is required")
+        return await self.update_rows(
             USER_SUBSCRIPTIONS_TABLE,
-            {
-                "id": subscription_id,
-                "status": "cancelled",
-                "updated_at": _utc_now(),
-            },
-            on_conflict="id",
+            payload={"status": "cancelled", "updated_at": _utc_now()},
+            filters={"id": f"eq.{clean_id}", "status": "in.(active,trialing,past_due)"},
         )
 
     # -- Payment orders (purchase lifecycle) -----------------------------------

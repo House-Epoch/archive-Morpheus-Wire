@@ -19,6 +19,7 @@ def _client_for(
     *,
     user: dict[str, Any] | None = None,
     select_handler: Callable[[str, dict[str, str]], list[dict[str, Any]]] | None = None,
+    write_handler: Callable[[str, str, dict[str, Any]], Any] | None = None,
     calls: dict[str, Any] | None = None,
 ) -> TestClient:
     app = FastAPI()
@@ -47,6 +48,8 @@ def _client_for(
 
     async def supabase_rest_write(method: str, table: str, **kwargs: Any) -> list[dict[str, Any]]:
         calls["writes"].append((method, table, kwargs))
+        if write_handler is not None:
+            write_handler(method, table, kwargs)
         if method == "POST" and table == "rpc/morpheuswire_set_improvement_consent":
             body = kwargs.get("body") or {}
             event = {
@@ -158,14 +161,57 @@ def test_delete_account_pseudonymizes_deletes_and_removes_login() -> None:
 
     writes = calls["writes"]
     # Audit log is pseudonymized (PATCH), never deleted.
-    audit = [w for w in writes if w[1] == "screenwire_admin_audit_log"]
+    audit = [w for w in writes if w[1] == "morpheuswire_admin_audit_log"]
     assert audit and audit[0][0] == "PATCH"
     assert audit[0][2]["body"]["actor_email"] == "redacted@account-deleted.invalid"
     # Owned projects are deleted explicitly before the login is removed.
-    assert any(w[0] == "DELETE" and w[1] == "screenwire_projects" for w in writes)
+    assert any(w[0] == "DELETE" and w[1] == "morpheuswire_projects" for w in writes)
     assert any(w[0] == "DELETE" and w[1] == "beta_signups" for w in writes)
+    # Every table the route touches carries the current (post-rename) name.
+    # Migration 20260527110000 renamed screenwire_* to morpheuswire_*; the
+    # route kept the old names for months and every write 404'd
+    # (2026-09-04 Production Audit, D-2).
+    assert not [w for w in writes if w[1].startswith("screenwire_")]
+    assert body["warnings"] == []
     # The auth identity is deleted last.
     assert calls["deleted_users"] == ["uid-123"]
+
+
+def test_delete_account_keeps_the_login_when_a_data_delete_fails() -> None:
+    calls: dict[str, Any] = {}
+
+    def failing_write(_method: str, table: str, _kwargs: dict[str, Any]) -> None:
+        if table == "morpheuswire_pipeline_jobs":
+            raise RuntimeError("Upstream persistence error.")
+
+    client = _client_for(calls=calls, write_handler=failing_write)
+
+    response = client.request("DELETE", "/api/account")
+
+    # A failed purge step must never be followed by deleting the login: once
+    # the auth user is gone there is no identity left to retry against.
+    assert response.status_code == 503
+    assert response.headers.get("retry-after") == "60"
+    assert calls["deleted_users"] == []
+    assert "login" in response.json()["detail"].lower()
+    # The remaining purge steps still ran (the abort is decided at the end).
+    assert any(w[0] == "DELETE" and w[1] == "beta_signups" for w in calls["writes"])
+
+
+def test_export_reports_tables_it_could_not_read() -> None:
+    def handler(table: str, _params: dict[str, str]) -> list[dict[str, Any]]:
+        if table == "morpheuswire_usage_jobs":
+            raise RuntimeError("Upstream persistence error.")
+        return []
+
+    client = _client_for(select_handler=handler)
+
+    response = client.get("/api/account/export")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["complete"] is False
+    assert body["incomplete_tables"] == ["morpheuswire_usage_jobs"]
 
 
 def test_improvement_preference_is_off_and_ineligible_by_default() -> None:

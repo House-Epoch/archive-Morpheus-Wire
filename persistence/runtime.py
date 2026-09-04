@@ -339,87 +339,111 @@ def fetch_graph_snapshot_sync(
     return rows[0] if isinstance(rows, list) and rows else None
 
 
-def _get_background_loop() -> "asyncio.AbstractEventLoop":
-    """Return a long-lived daemon event loop, starting it on first use."""
-    global _background_loop
-    with _background_loop_lock:
-        if _background_loop is None or _background_loop.is_closed():
-            loop = asyncio.new_event_loop()
-
-            def _runner() -> None:
-                asyncio.set_event_loop(loop)
-                try:
-                    loop.run_forever()
-                finally:
-                    loop.close()
-
-            thread = _bg_threading.Thread(
-                target=_runner,
-                daemon=True,
-                name="supabase-persistence-bg",
-            )
-            thread.start()
-            _background_loop = loop
-        return _background_loop
+# Fire-and-forget scheduling for the small "sync this file now" writes
+# (graph snapshot, checkpoint, manifest). There used to be a daemon
+# background loop here; commit cb8b7452 deleted its globals but left the
+# functions that used them, so every call raised NameError and every caller
+# swallowed it -- the syncs silently never ran (2026-09-04 Production Audit,
+# D-1). Now: on a running loop the work is a tracked task; from synchronous
+# pipeline code it runs to completion inline, bounded.
+_BACKGROUND_TASKS: set["asyncio.Task[Any]"] = set()
+_shutting_down = False
+_INLINE_SYNC_TIMEOUT_S = 60.0
+_PERSISTENCE_LOGGER = "SupabasePersistence"
 
 
 def shutdown_persistence(*, drain_timeout: float = 20.0) -> None:
-    """Mark persistence shutting down and stop the background loop.
+    """Mark persistence shutting down.
 
-    Worker finally-blocks call this right before asyncio.run() returns.
-    Subsequent _fire_and_forget calls become no-ops, and the daemon
-    background loop is asked to stop so its run_forever() unwinds and
-    the thread exits cleanly. Idempotent.
+    Worker finally-blocks call this right after ``asyncio.run()`` returns.
+    Subsequent ``_fire_and_forget`` calls become no-ops so a late
+    checkpoint/manifest/graph-snapshot sync cannot fire into a torn-down
+    loop. Code that still owns a running loop drains pending work first with
+    ``drain_background_persistence``. Idempotent; ``drain_timeout`` is kept
+    for callers that pass it.
     """
     global _shutting_down
     _shutting_down = True
-    # Drain in-flight fire-and-forget work (graph/manifest snapshot syncs) BEFORE
-    # stopping the loop, so an awaiting httpx call isn't cut off with "Event loop
-    # is closed". Bounded so a hung upload can never block process exit.
-    with _inflight_lock:
-        pending = [f for f in _inflight_futures if not f.done()]
-    for fut in pending:
-        try:
-            fut.result(timeout=drain_timeout)
-        except Exception:  # noqa: bare-except-ok - best-effort drain; never block exit
-            pass
-    with _background_loop_lock:
-        loop = _background_loop
-        if loop is not None and not loop.is_closed():
-            try:
-                loop.call_soon_threadsafe(loop.stop)
-            except Exception:  # noqa: bare-except-ok
-                pass
 
 
-def _fire_and_forget(coro_factory) -> None:
-    """Schedule ``coro_factory()`` to run without blocking the caller.
+def _on_background_task_done(task: "asyncio.Task[Any]") -> None:
+    _BACKGROUND_TASKS.discard(task)
+    if task.cancelled():
+        return
+    exc = task.exception()
+    if exc is None:
+        return
+    logging.getLogger(_PERSISTENCE_LOGGER).error(
+        "persistence_background_task_failed",
+        exc_info=exc,
+        extra={
+            "event": "persistence_background_task_failed",
+            "fields": {"error_type": type(exc).__name__},
+        },
+    )
 
-    Uses the current running loop if there is one (web handlers / async
-    code), otherwise the dedicated background loop. Exceptions are logged
-    by the coroutine itself — this helper never raises. Becomes a no-op
-    once shutdown_persistence() has been called so we don't race the
-    host loop's executor teardown.
+
+async def drain_background_persistence(*, timeout: float = 20.0) -> None:
+    """Await every scheduled fire-and-forget task, bounded by ``timeout``.
+
+    Call it before an event loop is torn down (worker ``main`` finally,
+    gateway shutdown) so an in-flight upload is not cancelled mid-request.
+    """
+    pending = [task for task in _BACKGROUND_TASKS if not task.done()]
+    if not pending:
+        return
+    _done, still_pending = await asyncio.wait(pending, timeout=timeout)
+    if still_pending:
+        logging.getLogger(_PERSISTENCE_LOGGER).warning(
+            "persistence_background_drain_timeout",
+            extra={
+                "event": "persistence_background_drain_timeout",
+                "fields": {"pending": len(still_pending), "timeout_s": timeout},
+            },
+        )
+
+
+def _fire_and_forget(coro_factory: Callable[[], Awaitable[Any]]) -> None:
+    """Run ``coro_factory()`` without making the caller wait on a running loop.
+
+    - Inside a running loop (web handlers, the worker): a task, tracked in
+      ``_BACKGROUND_TASKS`` so it cannot be garbage-collected mid-flight and
+      so its failure is logged with a traceback.
+    - Outside any loop (synchronous pipeline code): the coroutine runs to
+      completion here, bounded by ``_INLINE_SYNC_TIMEOUT_S``, so the durable
+      copy lands before the caller moves on.
+
+    Never raises. A no-op after ``shutdown_persistence``.
     """
     if _shutting_down:
         return
     try:
-        loop = asyncio.get_running_loop()
-        loop.create_task(coro_factory())
-        return
+        loop: "asyncio.AbstractEventLoop | None" = asyncio.get_running_loop()
     except RuntimeError:
-        pass
+        loop = None
+    if loop is not None:
+        try:
+            task = loop.create_task(coro_factory())
+        except Exception:  # noqa: BLE001 - scheduling must never raise into callers
+            logging.getLogger(_PERSISTENCE_LOGGER).exception(
+                "persistence_background_schedule_failed"
+            )
+            return
+        _BACKGROUND_TASKS.add(task)
+        task.add_done_callback(_on_background_task_done)
+        return
     try:
-        bg_loop = _get_background_loop()
-        fut = asyncio.run_coroutine_threadsafe(coro_factory(), bg_loop)
-        # Track the future so shutdown can drain in-flight work; auto-remove on done.
-        with _inflight_lock:
-            _inflight_futures.add(fut)
-        fut.add_done_callback(
-            lambda f: _inflight_futures.discard(f)  # noqa: bare-except-ok - set discard never raises
+        asyncio.run(asyncio.wait_for(coro_factory(), timeout=_INLINE_SYNC_TIMEOUT_S))
+    except asyncio.TimeoutError:
+        logging.getLogger(_PERSISTENCE_LOGGER).warning(
+            "persistence_inline_sync_timeout",
+            extra={
+                "event": "persistence_inline_sync_timeout",
+                "fields": {"timeout_s": _INLINE_SYNC_TIMEOUT_S},
+            },
         )
-    except Exception:
-        logging.getLogger("SupabasePersistence").exception(
+    except Exception:  # noqa: BLE001 - scheduling must never raise into callers
+        logging.getLogger(_PERSISTENCE_LOGGER).exception(
             "persistence_background_schedule_failed"
         )
 
